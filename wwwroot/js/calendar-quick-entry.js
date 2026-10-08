@@ -1286,7 +1286,9 @@
         if (activeInput && activeInput._noteMode) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                commitNote();
+                var savedNoteCell = activeCell;
+                commitNote();   // closeInput() runs inside, before the POST: focus is on BODY until it is put back
+                if (savedNoteCell) savedNoteCell.focus({ preventScroll: true });
             } else if (e.key === 'Escape') {
                 e.preventDefault();
                 var noteCell = activeCell;
@@ -1327,6 +1329,7 @@
                 break;
             case 'Enter':
                 e.preventDefault();
+                var enterCell = activeCell;
                 if (choreTypeForTitle) {
                     commitChoreTitle();
                 } else if (activeInput && activeInput._eligActive && activeInput._eligState === 'loading') {
@@ -1351,6 +1354,10 @@
                         }
                     }
                 }
+                // Paths that close the input synchronously (commitChoreTitle, the direct-chore item) leave focus on BODY before the
+                // POST resolves; put it back on the cell so the refresh's own focus-restore (calendar-inline-edit.js) can carry it
+                // across the grid swap, as Esc already does.
+                if (enterCell && !activeInput && document.body.contains(enterCell)) enterCell.focus({ preventScroll: true });
                 break;
             case 'Tab':
                 e.preventDefault();
