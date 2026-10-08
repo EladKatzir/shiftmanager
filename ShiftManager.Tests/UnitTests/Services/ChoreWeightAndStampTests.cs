@@ -16,7 +16,7 @@ namespace ShiftManager.Tests.UnitTests.Services;
 
 /// <summary>
 /// Weight-resolution (pure, frozen) + template-stamp (rotate vs fan-out, skip-on-hard-error,
-/// one-per-day index, size cap) coverage. Stamp runs a real ChoreService over real SQLite with
+/// skip-on-same-day-conflict, size cap) coverage. Stamp runs a real ChoreService over real SQLite with
 /// permissive grant/director Moq stubs so CreateChoreAsync proceeds; eligibility hard-errors are
 /// exercised via an officer-only chore type.
 /// </summary>
@@ -193,7 +193,7 @@ public sealed class ChoreWeightAndStampTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Stamp_Honors_One_Active_Chore_Per_User_Per_Day()
+    public async Task Stamp_Skips_A_Second_Same_Day_Chore_Because_The_Warning_Needs_An_Override()
     {
         // First stamp creates a chore for user 10 on day 1; second stamp on the same day must skip
         // (the second create raises a CHORE_CONFLICT warning → BUSY_OVERRIDE_REQUIRED → skipped).

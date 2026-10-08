@@ -19,7 +19,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
 /// Covers the ChoreTemplates/Index stamp + CRUD handler wiring (IDOR + JSON shape). The deep stamp
-/// behavior (rotate / skip-on-error / one-per-day / size cap) is covered by Phase 2's ChoreService tests.
+/// behavior (rotate / skip-on-error / skip-on-same-day-conflict / size cap) is covered by Phase 2's ChoreService tests.
 /// </summary>
 public class ChoreTemplatesStampHandlerTests : IDisposable
 {

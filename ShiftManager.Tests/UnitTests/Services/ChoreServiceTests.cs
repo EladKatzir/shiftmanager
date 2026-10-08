@@ -590,7 +590,9 @@ public class ChoreServiceTests : IDisposable
     [Fact]
     public async Task CreateChoreAsync_SecondChoreSameDay_WithOverrideToken_Persists()
     {
-        // The warning promises "continue anyway"; the unique index used to make that promise a lie.
+        // The CHORE_CONFLICT warning offers "continue anyway", so a confirmed second same-day chore must persist.
+        // This guards the service flow only. It does not guard the dropped index (the index never fired on SQLite);
+        // that is ChoreFoundationSchemaTests.Chore_HasNoUniqueIndex_SoAPersonCanHoldSeveralChoresPerDay.
         SetupGrantPermissions();
         await SeedAssigneeAsync(id: 1);
         var date = new DateOnly(2026, 3, 15);

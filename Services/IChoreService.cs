@@ -47,7 +47,9 @@ public interface IChoreService
     /// Phase 2: stamps a <see cref="ChoreTemplate"/> across a date range. Loops the existing manual
     /// <see cref="CreateChoreAsync"/> per (date, assignee); each validates independently. A day that
     /// hard-errors (or otherwise fails) for an assignee is skipped and reported — never throws for a
-    /// single bad day. Respects the one-active-chore-per-user-per-day unique index per stamp. Rejects
+    /// single bad day. A day on which the assignee already holds a chore is skipped and reported too: the
+    /// per-day <see cref="CreateChoreAsync"/> call carries no override token, so BusyService's overrideable
+    /// CHORE_CONFLICT warning comes back as BUSY_OVERRIDE_REQUIRED (no database constraint is involved). Rejects
     /// outright (STAMP_TOO_LARGE) before any work when the date span exceeds 92 days OR the total
     /// prospective chores exceeds 500.
     /// </summary>
