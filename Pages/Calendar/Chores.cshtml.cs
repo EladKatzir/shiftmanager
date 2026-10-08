@@ -296,11 +296,7 @@ public class ChoresModel : PageModel
         }
 
         // Get chores for the date range and molecule
-        var chores = await _choreService.GetChoresAsync(
-            startDate: StartDate,
-            endDate: EndDate,
-            moleculeId: moleculeId,
-            includeCancel: false);
+        var chores = await _choreService.GetChoresForMoleculeAsync(moleculeId, StartDate, EndDate);
 
         // Apply chore type filter if set
         if (ChoreTypeFilter.HasValue)

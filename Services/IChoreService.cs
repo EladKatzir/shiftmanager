@@ -11,7 +11,14 @@ public interface IChoreService
     Task<(bool Success, string Message)> RestoreChoreAsync(int choreId);
     Task<(bool Success, string Message, Chore? Chore)> ReplaceShiftWithChoreAsync(int shiftAssignmentId, string title, string? notes = null);
     Task<(bool Success, string Message)> ReplaceChoreWithShiftAsync(int choreId, int shiftInstanceId);
-    Task<List<Chore>> GetChoresAsync(DateOnly? startDate = null, DateOnly? endDate = null, int? userId = null, bool? includeCancel = false, int? moleculeId = null);
+    Task<List<Chore>> GetChoresAsync(DateOnly? startDate = null, DateOnly? endDate = null, int? userId = null, bool? includeCancel = false);
+
+    /// <summary>
+    /// Molecule-wide chore read for the Chores calendar. Bypasses the per-company query filter on purpose
+    /// (the roster spans every company in the molecule and Chore.CompanyId is the ASSIGNEE's company).
+    /// DOES NOT AUTHORIZE: the caller must already have validated the viewer may see this molecule.
+    /// </summary>
+    Task<List<Chore>> GetChoresForMoleculeAsync(int moleculeId, DateOnly start, DateOnly end, bool includeCanceled = false);
     Task<Chore?> GetChoreByIdAsync(int choreId);
     Task<bool> HasActiveChoreOnDateAsync(int userId, DateOnly date);
     Task<bool> HasShiftOnDateAsync(int userId, DateOnly date);

@@ -567,9 +567,13 @@ public class ChoreService : IChoreService
                 return (false, "Assignee not found.", null);
             }
 
+            // The calendar reads chores by MoleculeId, so a chore without one would never appear.
+            var assigneeCompany = await _companyCacheService.GetCompanyAsync(assignee.CompanyId);
+
             var chore = new Chore
             {
                 CompanyId = assignee.CompanyId,
+                MoleculeId = assigneeCompany?.MoleculeId,
                 UserId = assigneeId,
                 Date = date,
                 Title = title.Trim(),
@@ -700,8 +704,7 @@ public class ChoreService : IChoreService
         DateOnly? startDate = null,
         DateOnly? endDate = null,
         int? userId = null,
-        bool? includeCanceled = false,
-        int? moleculeId = null)
+        bool? includeCanceled = false)
     {
         var query = _db.Chores
             .Include(c => c.User)
@@ -726,12 +729,30 @@ public class ChoreService : IChoreService
             query = query.Where(c => c.UserId == userId.Value);
         }
 
-        if (moleculeId.HasValue)
+        if (includeCanceled == false)
         {
-            query = query.Where(c => c.MoleculeId == moleculeId.Value);
+            query = query.Where(c => c.CanceledAt == null);
         }
 
-        if (includeCanceled == false)
+        return await query
+            .OrderBy(c => c.Date)
+            .ThenBy(c => c.CreatedAt)
+            .ToListAsync();
+    }
+
+    /// <inheritdoc/>
+    public async Task<List<Chore>> GetChoresForMoleculeAsync(int moleculeId, DateOnly start, DateOnly end, bool includeCanceled = false)
+    {
+        // SECURITY-AUDITED: SAFE — the Chores calendar roster is molecule-wide and Chore.CompanyId is the
+        // assignee's company, so the per-company query filter would hide sibling-company chores. Scoped by
+        // explicit moleculeId + date range. The caller (ChoresModel) only passes a MoleculeId it has already
+        // validated against the viewer's accessible molecules; this method does not authorize.
+        var query = _db.Chores
+            .IgnoreQueryFilters()
+            .Include(c => c.ChoreType)
+            .Where(c => c.MoleculeId == moleculeId && c.Date >= start && c.Date <= end);
+
+        if (!includeCanceled)
         {
             query = query.Where(c => c.CanceledAt == null);
         }

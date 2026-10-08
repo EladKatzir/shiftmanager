@@ -232,6 +232,40 @@ public class ChoreServiceTests : IDisposable
         chore.Notes.Should().Be("North gate");
     }
 
+    // --- ReplaceShiftWithChoreAsync ---
+
+    [Fact]
+    public async Task ReplaceShiftWithChoreAsync_StampsTheAssigneesMoleculeId()
+    {
+        // A chore with no MoleculeId can never be returned by the molecule-scoped calendar read.
+        SetupGrantPermissions();
+        var assignee = await SeedAssigneeAsync(id: 1);   // company 1 → molecule 1 via _companyCacheMock
+        var date = new DateOnly(2026, 3, 3);
+
+        _db.ShiftTypes.Add(new ShiftType
+        {
+            Id = 1, Key = ShiftType.KEY_MORNING, MoleculeId = 1,
+            Start = new TimeOnly(7, 0), End = new TimeOnly(15, 0)
+        });
+        await _db.SaveChangesAsync();
+        _db.ShiftInstances.Add(new ShiftInstance
+        {
+            Id = 1, CompanyId = CurrentUserCompanyId, ShiftTypeId = 1, WorkDate = date, StaffingRequired = 1
+        });
+        await _db.SaveChangesAsync();
+        _db.ShiftAssignments.Add(new ShiftAssignment
+        {
+            Id = 1, CompanyId = CurrentUserCompanyId, ShiftInstanceId = 1, UserId = assignee.Id
+        });
+        await _db.SaveChangesAsync();
+
+        var (success, _, chore) = await _service.ReplaceShiftWithChoreAsync(1, "Cleanup");
+
+        success.Should().BeTrue();
+        chore.Should().NotBeNull();
+        chore!.MoleculeId.Should().Be(1);
+    }
+
     // --- CancelChoreAsync ---
 
     [Fact]
@@ -372,24 +406,6 @@ public class ChoreServiceTests : IDisposable
 
         result.Should().HaveCount(1);
         result.First().UserId.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task GetChoresAsync_FiltersByMoleculeId()
-    {
-        await SeedAssigneeAsync(id: 1);
-        var date = new DateOnly(2026, 3, 15);
-
-        _db.Chores.AddRange(
-            new Chore { Id = 1, CompanyId = CurrentUserCompanyId, UserId = 1, Date = date, Title = "Mol1", CreatedBy = CurrentUserId, MoleculeId = 1 },
-            new Chore { Id = 2, CompanyId = CurrentUserCompanyId, UserId = 1, Date = date, Title = "Mol2", CreatedBy = CurrentUserId, MoleculeId = 2 }
-        );
-        await _db.SaveChangesAsync();
-
-        var result = await _service.GetChoresAsync(moleculeId: 1);
-
-        result.Should().HaveCount(1);
-        result.First().MoleculeId.Should().Be(1);
     }
 
     // --- GetChoreByIdAsync ---

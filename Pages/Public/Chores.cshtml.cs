@@ -100,15 +100,15 @@ public class ChoresModel : LocalizedPageModel
             return Page();
         }
 
-        // Get chores for the month (optionally filtered by molecule)
+        // Get chores for the month. Company-scoped by the Chore query filter: the moleculeId query-string
+        // value is NOT validated here, so it must never reach the filter-bypassing molecule read.
         var startDate = new DateOnly(Year, Month, 1);
         var endDate = startDate.AddMonths(1).AddDays(-1);
 
         Chores = await _choreService.GetChoresAsync(
             startDate: startDate,
             endDate: endDate,
-            includeCancel: false,
-            moleculeId: MoleculeId);
+            includeCancel: false);
 
         // Group chores by date for calendar display
         ChoresByDate = Chores
