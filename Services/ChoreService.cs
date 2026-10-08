@@ -553,9 +553,6 @@ public class ChoreService : IChoreService
                 return (false, "You cannot assign chores to this user.", null);
             }
 
-            // Delete the shift assignment
-            _db.ShiftAssignments.Remove(shiftAssignment);
-
             // Create the chore — bypass tenant filter; the assignee may legitimately belong to a
             // different company than the caller. Authorization above (CanUserManageChoreForAssigneeAsync)
             // already validated the caller has AssignChores for the assignee's company.
@@ -567,13 +564,22 @@ public class ChoreService : IChoreService
                 return (false, "Assignee not found.", null);
             }
 
-            // The calendar reads chores by MoleculeId, so a chore without one would never appear.
+            // The calendar reads chores by MoleculeId, so a chore without one would never appear. Same
+            // rejection as CreateChoreAsync — and it must come BEFORE the shift is removed, otherwise the
+            // work item would vanish from the shift calendar without ever showing up as a chore.
             var assigneeCompany = await _companyCacheService.GetCompanyAsync(assignee.CompanyId);
+            if (assigneeCompany?.MoleculeId == null)
+            {
+                return (false, "Unable to resolve molecule for chore assignment.", null);
+            }
+
+            // Delete the shift assignment
+            _db.ShiftAssignments.Remove(shiftAssignment);
 
             var chore = new Chore
             {
                 CompanyId = assignee.CompanyId,
-                MoleculeId = assigneeCompany?.MoleculeId,
+                MoleculeId = assigneeCompany.MoleculeId,
                 UserId = assigneeId,
                 Date = date,
                 Title = title.Trim(),

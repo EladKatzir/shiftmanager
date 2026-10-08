@@ -266,6 +266,52 @@ public class ChoreServiceTests : IDisposable
         chore!.MoleculeId.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)] // the assignee's company is not found in the cache
+    [InlineData(true)]  // the company is found but belongs to no molecule
+    public async Task ReplaceShiftWithChoreAsync_MoleculeUnresolvable_RejectsAndKeepsTheShift(bool companyFound)
+    {
+        // Parity with CreateChoreAsync. A chore with no MoleculeId can never be shown by the
+        // molecule-scoped calendar, so deleting the shift for it would make the work item vanish from both views.
+        SetupGrantPermissions();
+        var assignee = await SeedAssigneeAsync(id: 1);
+        // Replaces the happy-path cache setup SeedAssigneeAsync just installed (the last Setup wins).
+        _companyCacheMock.Setup(c => c.GetCompanyAsync(CurrentUserCompanyId))
+            .ReturnsAsync(companyFound
+                ? new Company { Id = CurrentUserCompanyId, MoleculeId = null, Name = "TestCo", DisplayName = "Test Company" }
+                : (Company?)null);
+        var date = new DateOnly(2026, 3, 3);
+
+        _db.ShiftTypes.Add(new ShiftType
+        {
+            Id = 1, Key = ShiftType.KEY_MORNING, MoleculeId = 1,
+            Start = new TimeOnly(7, 0), End = new TimeOnly(15, 0)
+        });
+        await _db.SaveChangesAsync();
+        _db.ShiftInstances.Add(new ShiftInstance
+        {
+            Id = 1, CompanyId = CurrentUserCompanyId, ShiftTypeId = 1, WorkDate = date, StaffingRequired = 1
+        });
+        await _db.SaveChangesAsync();
+        _db.ShiftAssignments.Add(new ShiftAssignment
+        {
+            Id = 1, CompanyId = CurrentUserCompanyId, ShiftInstanceId = 1, UserId = assignee.Id
+        });
+        await _db.SaveChangesAsync();
+
+        var (success, message, chore) = await _service.ReplaceShiftWithChoreAsync(1, "Cleanup");
+
+        success.Should().BeFalse();
+        message.Should().Be("Unable to resolve molecule for chore assignment.");
+        chore.Should().BeNull();
+        (await _db.ShiftAssignments.AnyAsync(sa => sa.Id == 1)).Should().BeTrue("the shift must survive a rejected replace");
+        (await _db.Chores.AnyAsync()).Should().BeFalse();
+        // Rejection must happen BEFORE the shift is removed: a pending delete left tracked in this context
+        // would be persisted by the next SaveChanges on the same request-scoped DbContext.
+        _db.ChangeTracker.Entries<ShiftAssignment>()
+            .Should().NotContain(e => e.State == EntityState.Deleted);
+    }
+
     // --- CancelChoreAsync ---
 
     [Fact]
