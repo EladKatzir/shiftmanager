@@ -17062,4 +17062,7 @@
   <data name="Team_Cancel" xml:space="preserve">
     <value>ביטול</value>
   </data>
+  <data name="QuickEntry_NotePlaceholder" xml:space="preserve">
+    <value>הוסף הערה…</value>
+  </data>
 </root>

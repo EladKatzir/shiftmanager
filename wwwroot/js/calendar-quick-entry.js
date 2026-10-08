@@ -56,6 +56,32 @@
         return btn ? btn.dataset.canAssign === 'true' : false;
     }
 
+    // Chores calendar: a cell click types a NOTE ("I'm unavailable") unless the user is in Quick Entry AND can
+    // assign chores, in which case it creates a chore (unchanged). The toggle button only renders for users
+    // with note permission (Model.CanWriteNote in Chores.cshtml), so its presence is the client-side "may
+    // write notes" signal; the server enforces.
+    function isChoreNoteMode() {
+        return isChoresCalendar()
+            && !!document.getElementById('quickEntryToggle')
+            && !(isActive && canUserAssign());
+    }
+
+    function commitNote() {
+        if (!activeInput || !activeCell) return;
+        var text = (activeInput.value || '').trim();
+        var cd = activeInput._cellData;
+        if (!text || !cd || !cd.rowId || cd.rowId.indexOf('user-') !== 0) {
+            closeInput();
+            return;
+        }
+        var userId = parseInt(cd.rowId.replace('user-', ''), 10);
+        var date = cd.date;
+        closeInput();
+        if (typeof window.quickAddTextEntry === 'function') {
+            window.quickAddTextEntry(date, userId, text);
+        }
+    }
+
     function getCulture() {
         var lang = document.documentElement.lang || 'en-US';
         return lang.startsWith('he') ? 'he-IL' : 'en-US';
@@ -79,7 +105,8 @@
             'QuickEntry_CreateChore': isHe ? '\u05E6\u05D5\u05E8 \u05EA\u05D5\u05E8\u05E0\u05D5\u05EA' : 'Create chore',
             'QuickEntry_TitlePlaceholder': isHe ? '\u05DB\u05D5\u05EA\u05E8\u05EA...' : 'Title...',
             'QuickEntry_EnterYesEscNo': isHe ? 'Enter=\u05DB\u05DF, Esc=\u05DC\u05D0' : 'Enter=yes, Esc=no',
-            'QuickEntry_AddDayNote': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05EA \u05D9\u05D5\u05DD' : 'Add day note'
+            'QuickEntry_AddDayNote': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05EA \u05D9\u05D5\u05DD' : 'Add day note',
+            'QuickEntry_NotePlaceholder': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05D4\u2026' : 'Add a note\u2026'
         };
         return labels[key] || key;
     }
@@ -987,7 +1014,12 @@
     // --- Cell click handler ---
 
     function handleCellClick(e) {
-        if (!isActive) return;
+        var noteOnly = isChoreNoteMode();
+        if (!isActive && !noteOnly) return;
+
+        // A click inside the cell whose note box is already open (e.g. to place the caret) must not re-open it:
+        // openInput() would discard the text typed so far.
+        if (activeInput && activeInput._noteMode && activeCell && activeCell.contains(e.target)) return;
 
         var cell = e.target.closest('.excel-calendar__cell');
         if (!cell) return;
@@ -1025,12 +1057,12 @@
         var cellData = window.CalendarBottomSheet.extractCellData(cell);
         if (!cellData || !cellData.rowId || !cellData.date) return;
 
-        openInput(cell, cellData);
+        openInput(cell, cellData, noteOnly);
     }
 
     // --- Input lifecycle ---
 
-    function openInput(cell, cellData) {
+    function openInput(cell, cellData, noteOnly) {
         closeInput();
         activeCell = cell;
         cell.classList.add('quick-entry-active');
@@ -1052,6 +1084,22 @@
         input._keyboardNavInitialized = true; // Prevent keyboard-nav.js from hijacking space key
 
         input._cellData = cellData;
+
+        if (noteOnly) {
+            // Plain text box: no eligibility fetch, no suggestion dropdown, no slash palette.
+            input._noteMode = true;
+            input.setAttribute('role', 'textbox');
+            input.removeAttribute('aria-expanded');
+            input.removeAttribute('aria-haspopup');
+            input.removeAttribute('aria-autocomplete');
+            input.maxLength = 200;                       // QuickAddTextEntry rejects longer text
+            input.placeholder = getLocalizedLabel('QuickEntry_NotePlaceholder');
+            input.addEventListener('keydown', handleKeydown);
+            input.addEventListener('compositionstart', function () { isComposing = true; });
+            input.addEventListener('compositionend', function () { isComposing = false; });
+            input.addEventListener('blur', handleBlur);
+            return;
+        }
 
         // 3b: per-shift eligibility fetch-on-focus. Only when the per-company flag is on AND this is a
         // shift-mode user-assignment cell. Otherwise _eligActive stays false and the legacy path runs.
@@ -1145,6 +1193,7 @@
     function handleInput() {
         if (isComposing) return;
         if (!activeInput) return;
+        if (activeInput._noteMode) return;   // note mode has no suggestions to filter
 
         savedInputState = saveInputState();
         var value = activeInput.value;
@@ -1168,6 +1217,19 @@
     function handleKeydown(e) {
         if (isComposing) {
             if (e.key === 'Tab') e.preventDefault();
+            return;
+        }
+
+        if (activeInput && activeInput._noteMode) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                commitNote();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                var noteCell = activeCell;
+                closeInput();
+                if (noteCell) noteCell.focus();
+            }
             return;
         }
 
@@ -1738,9 +1800,9 @@
         // triggerCalendarRefresh() (calendar-inline-edit.js) swaps the entire grid via
         // grid.replaceWith(fresh) after every assignment/note save. A listener bound to the
         // old node would be orphaned, leaving the UI "locked" (no input opens) until a full
-        // page reload — the Phase 1 lockup bug. handleCellClick already gates on isActive +
-        // closest('.excel-calendar__cell'), so document-level delegation is safe and immune
-        // to grid swaps. (The bottom-sheet cell handler only binds on touch devices, so there
+        // page reload — the Phase 1 lockup bug. handleCellClick already gates on isActive (or
+        // Chores note mode) + closest('.excel-calendar__cell'), so document-level delegation is
+        // safe and immune to grid swaps. (The bottom-sheet cell handler only binds on touch devices, so there
         // is no desktop conflict; on touch it runs in capture phase and still takes priority.)
         document.addEventListener('click', handleCellClick);
         // Re-point the SignalR DOM observer after each in-place grid refresh.
@@ -1748,8 +1810,19 @@
         setupDomObserver();
     }
 
+    // Chores: note mode must work with Quick Entry OFF, so the document-level click handler stays attached.
+    // (Document-level delegation also survives the in-place grid swaps, as attachListeners notes.)
+    // addEventListener ignores a duplicate (same type + listener), so attachListeners() re-adding it is a no-op.
+    function attachNoteModeListener() {
+        if (isChoresCalendar() && document.getElementById('quickEntryToggle')) {
+            document.addEventListener('click', handleCellClick);
+        }
+    }
+
     function detachListeners() {
-        document.removeEventListener('click', handleCellClick);
+        if (!(isChoresCalendar() && document.getElementById('quickEntryToggle'))) {
+            document.removeEventListener('click', handleCellClick);
+        }
         document.removeEventListener('calendar:grid-refreshed', handleGridRefreshed);
         calendarTable = null;
         teardownDomObserver();
@@ -2028,9 +2101,14 @@
         _tabKeydown: handleHelpTabKeydown
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initFromStorage);
-    } else {
+    function init() {
+        attachNoteModeListener();
         initFromStorage();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
     }
 })();
