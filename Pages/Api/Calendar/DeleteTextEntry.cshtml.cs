@@ -100,6 +100,7 @@ public class DeleteTextEntryModel : PageModel
             var callerIsAuthor = entry.CreatedByUserId == currentUserId;
             if (!callerOwnsRow && !callerIsAuthor)
             {
+                // Intentionally no IsActive filter: an in-scope assigner may remove a note left on a deactivated user's row.
                 var rowCompanyId = await _db.Users
                     .IgnoreQueryFilters()
                     .Where(u => u.Id == entry.UserId)

@@ -24,11 +24,12 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// DeleteTextEntry used to let ANY molecule member delete ANY note (it reused the broad note-reach check),
 /// although its own error message says "only on your own row, or as a manager within your scope".
 /// Rule now: the row's owner, the note's author, or an assign-tier user for the row's company.
-/// Seed: row owner = 7 (company 1); author = 8 (company 1); stranger = 9 (company 1); assigner = 5.
+/// Seed: row owner = 7 (company 1); author = 8 (company 1); stranger = 9 (company 1); assigner = 5 (company 1);
+/// other-company row user = 10 (company 2, same molecule).
 /// </summary>
 public sealed class DeleteTextEntryTests
 {
-    private const int RowOwner = 7, Author = 8, Stranger = 9, Assigner = 5;
+    private const int RowOwner = 7, Author = 8, Stranger = 9, Assigner = 5, OtherCompanyRowUser = 10;
     private static readonly DateOnly D = new(2026, 10, 9);
 
     private static async Task SeedAsync(AppDbContext db)
@@ -36,12 +37,15 @@ public sealed class DeleteTextEntryTests
         db.Projects.Add(new Project { Id = 1, Name = "P", DisplayName = "P" });
         db.Areas.Add(new Area { Id = 1, ProjectId = 1, Name = "A", DisplayName = "A" });
         db.Molecules.Add(new Molecule { Id = 1, AreaId = 1, Name = "M1", DisplayName = "M1", Type = MoleculeType.Workforce });
-        db.Companies.Add(new Company { Id = 1, Name = "A", Slug = "a", DisplayName = "A", MoleculeId = 1 });
+        db.Companies.AddRange(
+            new Company { Id = 1, Name = "A", Slug = "a", DisplayName = "A", MoleculeId = 1 },
+            new Company { Id = 2, Name = "B", Slug = "b", DisplayName = "B", MoleculeId = 1 });
         db.Users.AddRange(
             new AppUser { Id = RowOwner, Email = "o@test", DisplayName = "Owner", CompanyId = 1, IsActive = true },
             new AppUser { Id = Author, Email = "a@test", DisplayName = "Author", CompanyId = 1, IsActive = true },
             new AppUser { Id = Stranger, Email = "s@test", DisplayName = "Stranger", CompanyId = 1, IsActive = true },
-            new AppUser { Id = Assigner, Email = "m@test", DisplayName = "Assigner", CompanyId = 1, IsActive = true });
+            new AppUser { Id = Assigner, Email = "m@test", DisplayName = "Assigner", CompanyId = 1, IsActive = true },
+            new AppUser { Id = OtherCompanyRowUser, Email = "x@test", DisplayName = "OtherCompanyRow", CompanyId = 2, IsActive = true });
         await db.SaveChangesAsync();
     }
 
@@ -60,18 +64,29 @@ public sealed class DeleteTextEntryTests
     }
 
     private static DeleteTextEntryModel MakeModel(AppDbContext db, int entryId, int callerId, bool callerIsAssignerForCompany1)
+        => MakeModel(db, entryId, callerId, out _, (1, callerIsAssignerForCompany1));
+
+    // The assign check is answered only for the (companyId, result) pairs listed in assignChecks; the mock is
+    // Strict, so asking about any other company throws (the endpoint then returns 500 and the test fails).
+    // Whether the check is reached at all is asserted per test via the exposed mock (e.g. Verify Times.Never
+    // for the owner/author short-circuit).
+    private static DeleteTextEntryModel MakeModel(
+        AppDbContext db, int entryId, int callerId, out Mock<IGrantService> grants,
+        params (int CompanyId, bool IsAssigner)[] assignChecks)
     {
-        var grants = new Mock<IGrantService>(MockBehavior.Strict);
+        grants = new Mock<IGrantService>(MockBehavior.Strict);
         grants.Setup(g => g.HasCalendarNotePermissionAsync(callerId)).ReturnsAsync(true);
-        // Strict: this is only reachable for someone who is neither the row owner nor the author.
-        grants.Setup(g => g.HasCalendarAssignPermissionForCompanyAsync(callerId, 1)).ReturnsAsync(callerIsAssignerForCompany1);
+        foreach (var (companyId, isAssigner) in assignChecks)
+        {
+            grants.Setup(g => g.HasCalendarAssignPermissionForCompanyAsync(callerId, companyId)).ReturnsAsync(isAssigner);
+        }
 
         var loc = new Mock<IStringLocalizer<SharedResources>>();
         loc.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
 
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, callerId.ToString()) }, "test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, callerId.ToString(System.Globalization.CultureInfo.InvariantCulture)) }, "test"))
         };
         http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes($"{{\"id\":{entryId}}}"));
 
@@ -96,8 +111,9 @@ public sealed class DeleteTextEntryTests
         await SeedAsync(f.Db);
         var id = await SeedNoteAsync(f.Db);
 
-        StatusOf(await MakeModel(f.Db, id, RowOwner, false).OnPostAsync()).Should().Be(200);
+        StatusOf(await MakeModel(f.Db, id, RowOwner, out var grants).OnPostAsync()).Should().Be(200);
         (await CountAsync(f.Db)).Should().Be(0);
+        grants.Verify(g => g.HasCalendarAssignPermissionForCompanyAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
     [Fact]
@@ -107,8 +123,9 @@ public sealed class DeleteTextEntryTests
         await SeedAsync(f.Db);
         var id = await SeedNoteAsync(f.Db);
 
-        StatusOf(await MakeModel(f.Db, id, Author, false).OnPostAsync()).Should().Be(200);
+        StatusOf(await MakeModel(f.Db, id, Author, out var grants).OnPostAsync()).Should().Be(200);
         (await CountAsync(f.Db)).Should().Be(0);
+        grants.Verify(g => g.HasCalendarAssignPermissionForCompanyAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
     [Fact]
@@ -131,6 +148,34 @@ public sealed class DeleteTextEntryTests
 
         StatusOf(await MakeModel(f.Db, id, Assigner, true).OnPostAsync()).Should().Be(200);
         (await CountAsync(f.Db)).Should().Be(0);
+    }
+
+    // The note's own CompanyId is 1 here, while its row user belongs to company 2: the assign check must be
+    // asked about the ROW USER's company (2), not entry.CompanyId (1) and not the caller's company (1).
+    [Fact]
+    public async Task AnAssignerForTheRowUsersCompany_CanDelete_EvenWhenTheNoteCarriesAnotherCompanyId()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedAsync(f.Db);
+        var id = await SeedNoteAsync(f.Db, rowUserId: OtherCompanyRowUser);
+
+        // Granted for company 2 ONLY; the Strict mock has no setup for (Assigner, 1) and would throw.
+        StatusOf(await MakeModel(f.Db, id, Assigner, out var grants, (2, true)).OnPostAsync()).Should().Be(200);
+        (await CountAsync(f.Db)).Should().Be(0);
+        grants.Verify(g => g.HasCalendarAssignPermissionForCompanyAsync(Assigner, 2), Times.Once);
+    }
+
+    [Fact]
+    public async Task AnAssignerForOnlyTheCallersCompany_CannotDeleteANoteOnAnotherCompanysRow()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedAsync(f.Db);
+        var id = await SeedNoteAsync(f.Db, rowUserId: OtherCompanyRowUser);
+
+        // Granted for company 1 (the caller's own, and the note's own CompanyId) but explicitly NOT company 2.
+        StatusOf(await MakeModel(f.Db, id, Assigner, out var grants, (1, true), (2, false)).OnPostAsync()).Should().Be(403);
+        (await CountAsync(f.Db)).Should().Be(1, "the note must survive");
+        grants.Verify(g => g.HasCalendarAssignPermissionForCompanyAsync(Assigner, 2), Times.Once);
     }
 
     [Fact]
