@@ -193,9 +193,12 @@ public class ChoreApiService
         }
 
         // Create chore — untimed, type-less API path → the global fallback weight, frozen at create.
+        // The calendar reads chores by MoleculeId, so a chore without one would never appear (company.MoleculeId
+        // was null-checked above, before any insert) — same stamp as ChoreService.CreateChoreAsync.
         var chore = new Chore
         {
             CompanyId = companyId,
+            MoleculeId = company.MoleculeId,
             UserId = dto.UserId,
             Date = date,
             Title = dto.Title.Trim(),

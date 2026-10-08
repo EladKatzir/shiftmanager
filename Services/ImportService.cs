@@ -357,7 +357,7 @@ public class ImportService : IImportService
                                 break;
 
                             case "Chore":
-                                await ImportChoreAsync(dataElement, companyId, userLookup, request, result);
+                                await ImportChoreAsync(dataElement, companyId, importMoleculeId, userLookup, request, result);
                                 break;
 
                             case "OnDuty":
@@ -763,6 +763,7 @@ public class ImportService : IImportService
     private async Task ImportChoreAsync(
         JsonElement dataElement,
         int companyId,
+        int? moleculeId,
         Dictionary<string, int> userLookup,
         ImportRequest request,
         ImportResult result)
@@ -835,9 +836,19 @@ public class ImportService : IImportService
                 }
             }
 
+            // The calendar reads chores by MoleculeId, so a chore without one would import but never appear.
+            // A company with no molecule cannot import chores: count the row as Failed, the same outcome a
+            // ShiftInstance gets when its (molecule-scoped) shift type cannot be resolved.
+            if (!moleculeId.HasValue)
+            {
+                IncrementStat(result, "Chore", "Failed");
+                return;
+            }
+
             var chore = new Chore
             {
                 CompanyId = companyId,
+                MoleculeId = moleculeId,
                 UserId = userId,
                 Date = date,
                 Title = title,
