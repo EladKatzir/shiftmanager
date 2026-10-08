@@ -748,9 +748,10 @@
             }
         }
 
-        if (query.trim().length > 0 && isChoresCalendar() &&
+        if (query.trim().length > 0 && isChoresCalendar() && canUserAssign() &&
             activeInput._cellData && activeInput._cellData.rowId.indexOf('user-') === 0) {
-            // On Chores calendar: always offer creating a chore with typed text as title
+            // On Chores calendar: offer creating a chore with typed text as title — but only to someone who can
+            // assign (spec W5). A note-only user would get a 403 on save; their typed line is a note instead.
             var choreItem = { type: 'direct-chore', text: query.trim() };
             var choreIdx = filteredItems.length;
             filteredItems.push(choreItem);
@@ -1023,6 +1024,11 @@
 
         var cell = e.target.closest('.excel-calendar__cell');
         if (!cell) return;
+
+        // Note mode only: a Justice-highlighted cell (data-justice-hole="1", set by justice-panel.js) belongs to
+        // the candidate drawer, whose own document click handler opens it for this same click. Opening the note
+        // box as well would stack both. Quick Entry ON (noteOnly === false) is deliberately left as it was.
+        if (noteOnly && cell.getAttribute('data-justice-hole') === '1') return;
 
         // --past still blocks (QuickAddTextEntry rejects past dates).
         // --readonly no longer blocks: quick-entry owns its own permission tier (WriteOverviewNotes),
