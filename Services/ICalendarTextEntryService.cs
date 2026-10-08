@@ -11,6 +11,9 @@ public interface ICalendarTextEntryService
     Task<Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>>> GetForUsersAndDateRangeAsync(IEnumerable<int> userIds, DateOnly start, DateOnly end);
     Task<bool> DeleteAsync(int id);
 
+    /// <summary>Maps text-entry id → author (CreatedByUserId). Cross-company read; callers authorize.</summary>
+    Task<Dictionary<int, int>> GetAuthorIdsAsync(IEnumerable<int> entryIds);
+
     // --- Overview Notes (unified) ---
     Task<CalendarTextEntry> SetOverviewNoteAsync(int userId, DateOnly date, int companyId, string text, int createdByUserId);
     Task<bool> DeleteOverviewNoteAsync(int userId, DateOnly date, int companyId);

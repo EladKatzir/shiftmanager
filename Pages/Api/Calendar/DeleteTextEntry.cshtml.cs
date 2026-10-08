@@ -93,15 +93,27 @@ public class DeleteTextEntryModel : PageModel
                     { StatusCode = 403 };
             }
 
-            // SECURITY: mirror the write-side scope rule via CanReachUserForNoteAsync.
-            // Self-row is always allowed; non-self requires assign-grant-tier + accessible scope.
-            // (CanReachUserForNoteAsync short-circuits on self-target and enforces both gates for others.)
-            if (!await _grantService.CanReachUserForNoteAsync(currentUserId, entry.UserId))
+            // SECURITY (spec 2026-10-08, D2): the product says "only on your own row, or as a manager within
+            // your scope" (DeleteTextEntry_OwnRowOrManagerOnly). So: the row's owner, the note's author, or an
+            // assign-tier user for the row user's company. The broad note-WRITE reach check is NOT enough here.
+            var callerOwnsRow = entry.UserId == currentUserId;
+            var callerIsAuthor = entry.CreatedByUserId == currentUserId;
+            if (!callerOwnsRow && !callerIsAuthor)
             {
-                _logger.LogWarning("SECURITY: User {UserId} cannot delete entry {EntryId} on row {TargetUserId} (tier/scope fail)",
-                    currentUserId, data.Id, entry.UserId);
-                return new JsonResult(new { success = false, message = _localizer["DeleteTextEntry_OwnRowOrManagerOnly"].Value })
-                    { StatusCode = 403 };
+                var rowCompanyId = await _db.Users
+                    .IgnoreQueryFilters()
+                    .Where(u => u.Id == entry.UserId)
+                    .Select(u => (int?)u.CompanyId)
+                    .FirstOrDefaultAsync();
+
+                if (rowCompanyId is null
+                    || !await _grantService.HasCalendarAssignPermissionForCompanyAsync(currentUserId, rowCompanyId.Value))
+                {
+                    _logger.LogWarning("SECURITY: User {UserId} cannot delete entry {EntryId} on row {TargetUserId} (not owner/author/assigner)",
+                        currentUserId, data.Id, entry.UserId);
+                    return new JsonResult(new { success = false, message = _localizer["DeleteTextEntry_OwnRowOrManagerOnly"].Value })
+                        { StatusCode = 403 };
+                }
             }
 
             var deleted = await _textEntryService.DeleteAsync(data.Id);

@@ -119,6 +119,21 @@ public class CalendarTextEntryService : ICalendarTextEntryService
         return true;
     }
 
+    public async Task<Dictionary<int, int>> GetAuthorIdsAsync(IEnumerable<int> entryIds)
+    {
+        var ids = entryIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<int, int>();
+
+        // SECURITY-AUDITED: SAFE — IgnoreQueryFilters because an entry's CompanyId is its row user's
+        // company, which may differ from the caller's tenant. Read-only lookup by explicit entry ids that
+        // exposes only the author's user id (no text or other row data). Callers must pass only ids of
+        // entries they are already authorized to display.
+        return await _db.CalendarTextEntries
+            .IgnoreQueryFilters()
+            .Where(e => ids.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, e => e.CreatedByUserId);
+    }
+
     // --- Overview Notes (unified from UserDayNote) ---
 
     /// <summary>
