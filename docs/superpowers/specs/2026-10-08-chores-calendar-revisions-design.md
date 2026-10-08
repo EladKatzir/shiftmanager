@@ -60,7 +60,7 @@ A second, related discovery: **deleting a note is looser than the product says i
 
 ## 4. Design — five workstreams, in order
 
-Order rationale: W1 first (you cannot verify anything else visually if chores are invisible); W2 is small and independent; W3 (schema) must precede W4 so the "continue anyway" path is truthful; W5 last because it is the largest UI change.
+Order rationale: W1 first (you cannot verify anything else visually if chores are invisible); W2 is small and independent; W3 (schema) runs before W4 in this order, but W4 does not depend on it: W3 only removes a dead unique index (see the §3 correction), and the "continue anyway" path already worked without it; W5 last because it is the largest UI change.
 
 ### W1 — Molecule-wide chore visibility (item 3)
 
@@ -87,9 +87,9 @@ Order rationale: W1 first (you cannot verify anything else visually if chores ar
 - **Migration `AllowMultipleChoresPerUserPerDay`:** drop `IX_Chores_CompanyId_UserId_Date_CanceledAt`; the non-unique `IX_Chores_CompanyId_UserId_Date` remains for lookups. Remove the unique `HasIndex` block in `AppDbContext.cs:573-578`; update the snapshot.
 - **Behaviour:** `CHORE_CONFLICT` stays an *overrideable warning*; after the user confirms, the second chore saves (it already did before the migration — **CORRECTION (2026-10-08)**, see §3; the migration only removes a dead index). No change to `BusyService`'s severity.
 - **Unchanged on purpose:** REST v1 still refuses a same-day second chore — `ChoreApiService.cs:187` "V1 has no override mechanism … any warning blocks the create" (verified); stamping still skips such days as `BUSY_OVERRIDE_REQUIRED`; busy-state `hasChore` stays a boolean ("has ≥ 1").
-- **Draft Mode** (**CORRECTION 2026-10-08:** this bullet first said the migration made Draft Mode's multi-descriptor cells "consistent"; there was no constraint involved). `DraftChoreService.AddStagedChoreAsync` (`DraftChoreService.cs:212-254`) re-validates each descriptor through `BusyService` with `overrideToken: null`, treats warnings as the assigner's committed intent (`CanProceed` is `errors.Count == 0`), and inserts the chore directly, so several descriptors in one cell commit the same before and after the migration. `DraftChoreServiceTests.Commit_Preserves_A_Descriptor_In_Both_And_Only_Creates_The_New_One` pins a cell committing two descriptors (it passes with or without the migration). Fairness sums weights, so two short chores count correctly.
+- **Draft Mode** (**CORRECTION 2026-10-08:** this bullet first said the migration made Draft Mode's multi-descriptor cells "consistent"; there was no constraint involved). `DraftChoreService.AddStagedChoreAsync` (`DraftChoreService.cs:212-254`) re-validates each descriptor through `BusyService` with `overrideToken: null`, treats warnings as the assigner's committed intent (`CanProceed` is `errors.Count == 0`), and inserts the chore directly, so several descriptors in one cell commit the same before and after the migration. `DraftChoreServiceTests.Commit_Preserves_A_Descriptor_In_Both_And_Only_Creates_The_New_One` pins one new descriptor (Bathroom) staged beside a preserved baseline chore (Kitchen, id 500): the preserved chore keeps its Id and only the new one is created and notified. It passes with or without the migration. Two NEW descriptors staged in one commit is not separately pinned by a test. Fairness sums weights, so two short chores count correctly.
 - Fix the stale `Chore` doc comment ("mutually exclusive with shift assignments") — it describes behaviour that is now a warning.
-- **Tests:** create → override → second chore persists (two active rows; `ChoreServiceTests…SecondChoreSameDay_WithOverrideToken_Persists`); draft cell with two descriptors commits (already covered by `DraftChoreServiceTests.Commit_Preserves_A_Descriptor_In_Both_And_Only_Creates_The_New_One`); REST still refuses (`ChoreApiServiceTests.CreateChoreAsync_SecondSameDayChoreForTheSameUser_IsStillRefused`, added in the final fix wave).
+- **Tests:** create → override → second chore persists (two active rows; `ChoreServiceTests…SecondChoreSameDay_WithOverrideToken_Persists`); a draft cell with one new descriptor staged beside a preserved one commits (covered by `DraftChoreServiceTests.Commit_Preserves_A_Descriptor_In_Both_And_Only_Creates_The_New_One`; two NEW descriptors in one commit is not separately pinned); REST still refuses (`ChoreApiServiceTests.CreateChoreAsync_SecondSameDayChoreForTheSameUser_IsStillRefused`, added in the final fix wave).
 - **Verify before W4:** in the browser, add a second chore to a day with one, confirm the modal, see both chips.
 
 ### W4 — Commitment chips on the cell (item 2, second half)
@@ -128,7 +128,7 @@ Mode decides what a typed line becomes on a Chores cell:
 - **Function-reference gate (CLAUDE.md §1):** before any edit I confirm each referenced function is defined in-file or deliberately global (`window.quickAddChore`, `window.quickAddTextEntry`, `window.FeedbackModal` are exported; the bottom sheet and quick-entry files are IIFEs — I check each edit site).
 - **Resources:** every new string goes into both `SharedResources.resx` and `SharedResources.he-IL.resx`; grep a key before adding it (duplicate keys have broken tests before). Chores are "תורנויות" in this UI.
 - **Final validation (CLAUDE.md §2.3):** an Opus pass answering "Did we do everything correctly?" before I call it done.
-- **Committed, not pushed:** this spec is committed on branch `feat/chores-calendar-revisions` (`1d6acfb`) together with the implementation; nothing is pushed. Merge to `dev` is pending your decision.
+- **Committed, not pushed:** the spec and its implementation plan are committed on branch `feat/chores-calendar-revisions` in `1d6acfb` (a docs-only commit); the implementation follows in later commits on the same branch. Nothing is pushed. Merge to `dev` is pending your decision.
 
 ## 6. Falsifiable check for the root cause
 

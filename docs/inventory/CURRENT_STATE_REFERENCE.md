@@ -589,7 +589,7 @@ entity.CanceledBy = currentUserId;
 
 | Constraint | Enforcement | Notes |
 |------------|-------------|-------|
-| One active chore per user/date | Not enforced (BusyService `CHORE_CONFLICT` warning only) | The former unique index never rejected a row on SQLite (NULL `CanceledAt` key column); dropped 2026-10-08 |
+| One active chore per user/date | Not enforced by the database (BusyService `CHORE_CONFLICT` warning: overrideable in the UI; blocking in REST v1 and in template stamping) | The former unique index never rejected a row on SQLite (NULL `CanceledAt` key column); dropped 2026-10-08 |
 | CompanyId required | IBelongsToCompany + interceptor | May log warning if missing |
 | Soft delete audit trail | CanceledBy + CanceledAt | Never hard delete |
 | Shift assignment uniqueness | DB unique index | One user per shift instance |
