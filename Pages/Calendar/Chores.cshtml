@@ -359,6 +359,13 @@
 
         // Refresh calendar data via AJAX
         async function refreshCalendarData() {
+            // An open Quick Entry input (chore or note) would be destroyed by the location.reload() below,
+            // taking the text typed so far with it, so skip the refresh while one is open. This guards only the
+            // realtime refresh (window focus, tab visibility, SignalR); the in-place grid swap after a save is
+            // triggerCalendarRefresh (calendar-inline-edit.js), a separate function. A skipped update is not
+            // replayed when the box closes.
+            if (document.querySelector('.quick-entry-input')) return;
+
             const startDate = '@Model.StartDate.ToString("yyyy-MM-dd")';
             const endDate = '@Model.EndDate.ToString("yyyy-MM-dd")';
             const moleculeId = @Model.MoleculeId;
