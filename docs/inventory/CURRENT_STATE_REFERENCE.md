@@ -378,7 +378,7 @@ public class Chore : IBelongsToCompany
 |---------------|-----------|------------|
 | Shift conflict | `HasShiftOnDateAsync()` | Replace shift with chore (transactional) |
 | Vacation conflict | `GetVacationConflictDetailsAsync()` | Block unless `forceAssign=true` |
-| Duplicate chore | Unique index on (CompanyId, UserId, Date, CanceledAt IS NULL) | Blocked by DB |
+| Duplicate chore | `BusyService` `CHORE_CONFLICT` | Overrideable warning ("continue anyway"); several chores per person per day are allowed (the old unique index never fired on SQLite and was dropped 2026-10-08) |
 
 ### 4.5 Special Behaviors
 
@@ -589,7 +589,7 @@ entity.CanceledBy = currentUserId;
 
 | Constraint | Enforcement | Notes |
 |------------|-------------|-------|
-| Unique active chore per user/date | DB unique index | CanceledAt IS NULL condition |
+| One active chore per user/date | Not enforced (BusyService `CHORE_CONFLICT` warning only) | The former unique index never rejected a row on SQLite (NULL `CanceledAt` key column); dropped 2026-10-08 |
 | CompanyId required | IBelongsToCompany + interceptor | May log warning if missing |
 | Soft delete audit trail | CanceledBy + CanceledAt | Never hard delete |
 | Shift assignment uniqueness | DB unique index | One user per shift instance |

@@ -1,7 +1,7 @@
 # Chores Calendar Revisions — Design
 
 Date: 2026-10-08 · Branch: `dev` · Path: architectural (schema migration + cross-file UI/server changes)
-Status: **decisions D1 = A and D2 = B confirmed — awaiting your review of this written spec** (no code written)
+Status: **implemented on branch `feat/chores-calendar-revisions` and committed (not pushed); decisions D1 = A and D2 = B confirmed; pending final review / merge decision.** See the CORRECTION markers in §1, §3 and §4 (W3) for one premise that turned out to be wrong.
 
 ## 1. Purpose and success criteria
 
@@ -18,7 +18,7 @@ What you said vs. what I am assuming:
 | You said | I am assuming |
 |---|---|
 | Do all items, most logical order, verify each before continuing | Five workstreams (§4), each ending in a verification gate; I stop and report at each gate |
-| Several chores per day: yes | Drop the one-active-chore-per-user-per-day unique index; the existing "continue anyway" warning becomes real |
+| Several chores per day: yes | Drop the `Chore` unique index so the schema stops promising a one-per-day rule the product no longer wants. **CORRECTION (2026-10-08):** the index never rejected anything on SQLite (see §3), so the "continue anyway" warning already persisted the second chore; dropping the index is behaviour-neutral |
 | Ordinary users may write a note, own cell only | **See §2 (D1 and D2) — this rested on a wrong premise of mine and needs your re-confirmation** |
 | "Similar to the modal I like" | Reuse `FeedbackModal.confirm('warning', …)`, which the chore flow already calls (`calendar-inline-edit.js:157`) — no new modal |
 
@@ -54,7 +54,7 @@ A second, related discovery: **deleting a note is looser than the product says i
 
 - **Root cause of "chores never appear":** `ChoreService.GetChoresAsync` (`ChoreService.cs:699`) reads `_db.Chores` under the `Chore` company filter (`AppDbContext.cs:919`). `Chore.CompanyId` is the *assignee's* company; the roster is molecule-wide. Your three chores are `CompanyId=4`; you view as admin@local (Owner, company 15). Simulated page query: tenant 15 → 0 rows, tenant 4 → 3, unfiltered → 3. The `moleculeId` parameter (added 2026-02-02, `d3975393`) filters but never bypassed the tenant filter. *(Your active company is inferred from the symptom — see the falsifiable check in §6.)*
 - `GetOverlaysAsync` (`ShiftCalendarService.cs:445`) is already molecule-wide and already returns shift **names**; the Chores page passes them as `cell.Overlay.OtherItems`, but `_CalendarRow.cshtml` renders only vacation (icon), day-at (text), text entries and the overview note. `OtherItems` has no renderer anywhere.
-- The "continue anyway" modal is already wired for chores; `BusyService` already warns on vacation, shift (not HOME/OFFLINE), on-duty and an existing chore. The existing-chore warning currently cannot succeed: the live DB has `UNIQUE (CompanyId, UserId, Date) WHERE CanceledAt IS NULL` (`AppDbContext.cs:575`).
+- The "continue anyway" modal is already wired for chores; `BusyService` already warns on vacation, shift (not HOME/OFFLINE), on-duty and an existing chore. **CORRECTION (2026-10-08):** this spec first claimed the existing-chore warning "cannot succeed" because of a unique index. That was wrong. The index was `CREATE UNIQUE INDEX "IX_Chores_CompanyId_UserId_Date_CanceledAt" ON "Chores" ("CompanyId","UserId","Date","CanceledAt") WHERE CanceledAt IS NULL`; every indexed row has NULL in the 4th key column and SQLite treats NULLs as distinct in a unique index, so it never rejected anything. Two active same-day chores inserted fine on the pre-change schema (the service test `CreateChoreAsync_SecondChoreSameDay_WithOverrideToken_Persists` passed before the model change; proven in Task 3). The warning therefore always offered a "continue anyway" that worked.
 - With Quick Entry **off**, clicking a cell does nothing (`calendar-quick-entry.js:990`). With it **on**, the Chores branch always offers "Create chore" (`:724`) even to users who cannot assign — they get a 403 — and the "Save as text" branch (`:841`) is unreachable on Chores because it is an `else if` behind it.
 - `Public/Chores` passes an **unvalidated** query-string `moleculeId` to `GetChoresAsync` (`Public/Chores.cshtml.cs:107`); it is safe today only because the tenant filter protects it.
 
@@ -85,9 +85,9 @@ Order rationale: W1 first (you cannot verify anything else visually if chores ar
 ### W3 — Several chores per day (migration)
 
 - **Migration `AllowMultipleChoresPerUserPerDay`:** drop `IX_Chores_CompanyId_UserId_Date_CanceledAt`; the non-unique `IX_Chores_CompanyId_UserId_Date` remains for lookups. Remove the unique `HasIndex` block in `AppDbContext.cs:573-578`; update the snapshot.
-- **Behaviour:** `CHORE_CONFLICT` stays an *overrideable warning*; after the user confirms, the second chore now saves. No change to `BusyService`'s severity.
+- **Behaviour:** `CHORE_CONFLICT` stays an *overrideable warning*; after the user confirms, the second chore saves (it already did before the migration — **CORRECTION (2026-10-08)**, see §3; the migration only removes a dead index). No change to `BusyService`'s severity.
 - **Unchanged on purpose:** REST v1 still refuses a same-day second chore — `ChoreApiService.cs:187` "V1 has no override mechanism … any warning blocks the create" (verified); stamping still skips such days as `BUSY_OVERRIDE_REQUIRED`; busy-state `hasChore` stays a boolean ("has ≥ 1").
-- **Now consistent:** Draft Mode's multi-descriptor cells commit without hitting a constraint; fairness sums weights, so two short chores count correctly.
+- **Draft Mode** (**CORRECTION 2026-10-08:** this bullet first said the migration made Draft Mode's multi-descriptor cells "consistent"; there was no constraint involved). `DraftChoreService.AddStagedChoreAsync` (`DraftChoreService.cs:212-254`) re-validates each descriptor through `BusyService` with `overrideToken: null`, treats warnings as the assigner's committed intent (`CanProceed` is `errors.Count == 0`), and inserts the chore directly, so several descriptors in one cell commit the same before and after the migration. No test pins the two-descriptor case. Fairness sums weights, so two short chores count correctly.
 - Fix the stale `Chore` doc comment ("mutually exclusive with shift assignments") — it describes behaviour that is now a warning.
 - **Tests:** create → override → second chore persists (two active rows); draft cell with two descriptors commits; REST still refuses.
 - **Verify before W4:** in the browser, add a second chore to a day with one, confirm the modal, see both chips.
@@ -128,7 +128,7 @@ Mode decides what a typed line becomes on a Chores cell:
 - **Function-reference gate (CLAUDE.md §1):** before any edit I confirm each referenced function is defined in-file or deliberately global (`window.quickAddChore`, `window.quickAddTextEntry`, `window.FeedbackModal` are exported; the bottom sheet and quick-entry files are IIFEs — I check each edit site).
 - **Resources:** every new string goes into both `SharedResources.resx` and `SharedResources.he-IL.resx`; grep a key before adding it (duplicate keys have broken tests before). Chores are "תורנויות" in this UI.
 - **Final validation (CLAUDE.md §2.3):** an Opus pass answering "Did we do everything correctly?" before I call it done.
-- **Not committed:** this spec is left uncommitted pending your say-so; nothing is pushed.
+- **Committed, not pushed:** this spec is committed on branch `feat/chores-calendar-revisions` (`1d6acfb`) together with the implementation; nothing is pushed. Merge to `dev` is pending your decision.
 
 ## 6. Falsifiable check for the root cause
 

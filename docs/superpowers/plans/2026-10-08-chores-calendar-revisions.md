@@ -465,6 +465,8 @@ Claude-Session: https://claude.ai/code/session_015Ya2rbnQwiE8mzCfuDRPhE"
 
 ### Task 3: Allow several chores per person per day (migration)
 
+> **Correction (2026-10-08):** this task's premise that the unique index makes the confirmed insert fail was wrong (see the CORRECTION markers in the spec, §1/§3/§4 W3). The index was `UNIQUE ("CompanyId","UserId","Date","CanceledAt") WHERE CanceledAt IS NULL`; every indexed row has NULL in the 4th key column and SQLite treats NULLs as distinct, so it never rejected anything. Consequences for the text below: the code comment in the Step 1 test snippet ("the unique index used to make that promise a lie", `:484`) and the Step 2 expectation "both FAIL (a `DbUpdateException`/generic failure on the second create …" (`:520`) are false, as is the commit-message line "the index made that fail with a generic error" (`:568`). In reality `CreateChoreAsync_SecondChoreSameDay_WithOverrideToken_Persists` PASSED before the model change (it guards the service flow only), and the schema test `Chore_HasNoUniqueIndex_SoAPersonCanHoldSeveralChoresPerDay` is the real RED-to-GREEN guard against the index coming back. Dropping the index is behaviour-neutral; it removes a misleading schema promise. The shipped commit message (`c3a4a07`) already records the dead-index finding and the shipped test comments were corrected in `d6278c9`; the plan text below is left as written.
+
 **Files:**
 - Modify: `Data/AppDbContext.cs:573-578` (remove the unique index)
 - Modify: `Models/Chore.cs:5-8` (stale doc comment)

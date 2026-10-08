@@ -657,10 +657,10 @@ public class Chore : IBelongsToCompany
 
 **Indexes:**
 - `IX_Chores_CompanyId_Date` - Date range queries
-- `IX_Chores_CompanyId_UserId_Date_CanceledAt` (UNIQUE where CanceledAt IS NULL) - One chore per user per day
+- `IX_Chores_CompanyId_UserId_Date_CanceledAt` (UNIQUE where CanceledAt IS NULL) - **dropped 2026-10-08** (migration `AllowMultipleChoresPerUserPerDay`); it never rejected a row on SQLite because `CanceledAt` is in the key and NULLs are distinct
 
 **Constraints:**
-- CompanyId + UserId + Date must be unique when CanceledAt IS NULL (one chore per user per day)
+- No uniqueness constraint on CompanyId + UserId + Date: a person may hold several chores per day (BusyService raises an overrideable `CHORE_CONFLICT` warning)
 - Title is required
 - Soft delete: CanceledAt + CanceledById
 
