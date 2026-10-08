@@ -1279,6 +1279,10 @@
             return;
         }
 
+        // A held key auto-repeats into whatever is focused. The Enter that OPENED this input (keyboard-nav, or the user
+        // holding Enter) must never also confirm a suggestion/note, so ignore the repeats; a deliberate commit is a fresh keydown.
+        if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+
         if (activeInput && activeInput._noteMode) {
             if (e.key === 'Enter') {
                 e.preventDefault();

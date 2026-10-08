@@ -180,6 +180,8 @@
                 break;
             case 'Enter':
             case ' ': {
+                // A held Enter/Space auto-repeats onto the same cell: act once per press, not once per repeat.
+                if (e.repeat) { e.preventDefault(); break; }
                 var addBtn = cell.querySelector('.excel-calendar__add-btn');
                 // Quick Entry on: Enter is the keyboard twin of clicking the cell body (its input), not of clicking "+".
                 // Quick Entry off: Enter stays the twin of "+" (the sheet); Shift+Enter is the twin of clicking the cell
