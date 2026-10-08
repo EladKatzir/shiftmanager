@@ -560,11 +560,11 @@ public class ChoresModel : PageModel
     }
 
     /// <summary>
-    /// Sets IsRemovableByViewer on every note chip so the × follows DeleteTextEntry's ownership rule: the
-    /// viewer owns the row, authored the note, or holds an assign-tier grant for the row user's company.
+    /// Sets IsRemovableByViewer on every note chip so the × follows DeleteTextEntry's rules, in the endpoint's
+    /// order: the viewer needs note permission (HasCalendarNotePermissionAsync) first; then must own the row,
+    /// have authored the note, or hold an assign-tier grant for the row user's company.
     /// Without this, an ordinary user's grid (read-only) hides the × from the very people who can delete,
-    /// and an editor's grid shows an × that 403s. The endpoint's separate coarse gate (WriteOverviewNotes or
-    /// any calendar-edit grant) is not re-evaluated here; the endpoint still enforces it.
+    /// and an editor's grid shows an × that 403s. The endpoint still enforces all of it.
     /// </summary>
     internal async Task ApplyTextEntryRemovabilityAsync(List<ExcelCalendarRow> rows, List<AppUser> users)
     {
@@ -575,6 +575,14 @@ public class ChoresModel : PageModel
                 .Select(a => (Row: r, Chip: a)))
             .ToList();
         if (noteChips.Count == 0) return;
+
+        // DeleteTextEntry requires note permission before it looks at ownership; mirror that first gate so the
+        // × is never shown to someone the endpoint would refuse outright.
+        if (!await _grantService.HasCalendarNotePermissionAsync(CurrentUserId))
+        {
+            foreach (var (_, chip) in noteChips) chip.IsRemovableByViewer = false;
+            return;
+        }
 
         var authors = await _textEntryService.GetAuthorIdsAsync(noteChips.Select(n => n.Chip.Id).Distinct());
         var companyByUser = users.ToDictionary(u => u.Id, u => u.CompanyId);
