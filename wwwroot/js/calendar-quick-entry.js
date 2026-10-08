@@ -2111,7 +2111,7 @@
             '<div class="quick-entry-help-section-title">Keyboard</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
                 '<kbd>Enter</kbd><span>On a cell: open Quick Entry</span>' +
-                '<kbd>Shift+Enter</kbd><span>On a Chores cell: add a note</span>' +
+                '<kbd>Shift+Enter</kbd><span>On a Chores cell with Quick Entry off: add a note</span>' +
                 '<kbd>Tab</kbd><span>Next cell</span>' +
                 '<kbd>Shift+Tab</kbd><span>Previous cell</span>' +
                 '<kbd>Enter</kbd><span>Confirm selection</span>' +
@@ -2151,7 +2151,7 @@
             '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
                 '<kbd dir="ltr">Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0: \u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</span>' +
-                '<kbd dir="ltr">Shift+Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0 \u05D1\u05D3\u05E3 \u05D4\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA: \u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4</span>' +
+                '<kbd dir="ltr">Shift+Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0 \u05D1\u05D3\u05E3 \u05D4\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA \u05DB\u05E9\u05D4\u05D4\u05E7\u05E6\u05D0\u05D4 \u05D4\u05DE\u05D4\u05D9\u05E8\u05D4 \u05DB\u05D1\u05D5\u05D9\u05D4: \u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4</span>' +
                 '<kbd dir="ltr">Tab</kbd><span>\u05EA\u05D0 \u05D4\u05D1\u05D0</span>' +
                 '<kbd dir="ltr">Shift+Tab</kbd><span>\u05EA\u05D0 \u05E7\u05D5\u05D3\u05DD</span>' +
                 '<kbd dir="ltr">Enter</kbd><span>\u05D0\u05D9\u05E9\u05D5\u05E8 \u05D1\u05D7\u05D9\u05E8\u05D4</span>' +
