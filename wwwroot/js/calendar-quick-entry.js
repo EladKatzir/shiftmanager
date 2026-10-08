@@ -1892,7 +1892,10 @@
 
     function initFromStorage() {
         var saved = localStorage.getItem(LS_KEY_ACTIVE);
-        if (saved === 'true') {
+        // The #quickEntryToggle button is the only way to turn Quick Entry on (every calendar page renders it
+        // only for users who may use it). A page without it must not inherit a stored "on" state, e.g. one left
+        // behind by another account in the same browser: it would activate chore/duty entry the server then refuses.
+        if (saved === 'true' && document.getElementById('quickEntryToggle')) {
             setTimeout(function () { toggle(); }, 100);
         }
     }
