@@ -129,4 +129,11 @@ public sealed class ChoreFoundationSchemaTests : IAsyncLifetime
         reloaded.DoesChores.Should().BeTrue(
             "a new account participates in chores out of the box — see UserParticipationDefaultsTests");
     }
+
+    [Fact]
+    public void Chore_HasNoUniqueIndex_SoAPersonCanHoldSeveralChoresPerDay()
+    {
+        var choreType = _db.Model.FindEntityType(typeof(Chore))!;
+        choreType.GetIndexes().Where(i => i.IsUnique).Should().BeEmpty();
+    }
 }

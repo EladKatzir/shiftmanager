@@ -586,4 +586,28 @@ public class ChoreServiceTests : IDisposable
         success.Should().BeFalse();
         message.Should().Contain("expired");
     }
+
+    [Fact]
+    public async Task CreateChoreAsync_SecondChoreSameDay_WithOverrideToken_Persists()
+    {
+        // The warning promises "continue anyway"; the unique index used to make that promise a lie.
+        SetupGrantPermissions();
+        await SeedAssigneeAsync(id: 1);
+        var date = new DateOnly(2026, 3, 15);
+
+        var first = await _service.CreateChoreAsync(assigneeId: 1, date: date, title: "First");
+        first.Success.Should().BeTrue();
+
+        var blocked = await _service.CreateChoreAsync(assigneeId: 1, date: date, title: "Second");
+        blocked.Success.Should().BeFalse();
+        blocked.Message.Should().Be("BUSY_OVERRIDE_REQUIRED");
+        blocked.OverrideToken.Should().NotBeNullOrEmpty();
+
+        var second = await _service.CreateChoreAsync(
+            assigneeId: 1, date: date, title: "Second", overrideToken: blocked.OverrideToken);
+
+        second.Success.Should().BeTrue();
+        (await _db.Chores.CountAsync(c => c.UserId == 1 && c.Date == date && c.CanceledAt == null))
+            .Should().Be(2);
+    }
 }

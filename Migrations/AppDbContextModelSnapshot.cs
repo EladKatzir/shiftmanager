@@ -796,10 +796,6 @@ namespace ShiftManager.Migrations
 
                     b.HasIndex("CompanyId", "UserId", "Date");
 
-                    b.HasIndex("CompanyId", "UserId", "Date", "CanceledAt")
-                        .IsUnique()
-                        .HasFilter("CanceledAt IS NULL");
-
                     b.ToTable("Chores");
                 });
 

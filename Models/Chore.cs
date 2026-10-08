@@ -3,8 +3,9 @@ using ShiftManager.Models.Support;
 namespace ShiftManager.Models;
 
 /// <summary>
-/// Represents a chore assignment to a user on a specific date.
-/// Chores are mutually exclusive with shift assignments (user cannot have both on same day).
+/// Represents a chore assignment to a user on a specific date. A person may hold several chores on the same
+/// day. Overlaps with shifts, vacation, on-duty or another chore are overrideable BusyService warnings,
+/// not hard rules.
 /// </summary>
 public class Chore : IBelongsToCompany
 {

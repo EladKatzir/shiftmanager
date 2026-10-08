@@ -570,13 +570,6 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Chore>()
             .HasIndex(c => new { c.CompanyId, c.Date });
 
-        // Unique constraint: Only one active chore per user per day
-        // Filter ensures canceled chores don't count toward uniqueness
-        modelBuilder.Entity<Chore>()
-            .HasIndex(c => new { c.CompanyId, c.UserId, c.Date, c.CanceledAt })
-            .IsUnique()
-            .HasFilter("CanceledAt IS NULL");
-
         // Configure relationships
         modelBuilder.Entity<Chore>()
             .HasOne(c => c.User)
