@@ -339,6 +339,7 @@ public class ChoresModel : PageModel
         // legacy flat ChoreType grouping. Group id = "chorecategory-{id}"; company-{id} fallback.
         var (rows, groups) = await BuildChoreCategoryGroupedRowsAsync(
             users, moleculeId, chores, overlays, textEntries, overviewNotes, homeShifts, isHebrew);
+        await ApplyTextEntryRemovabilityAsync(rows, Users);
 
         CalendarData = new ExcelCalendarTableViewModel
         {
@@ -556,6 +557,52 @@ public class ChoresModel : PageModel
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Sets IsRemovableByViewer on every note chip so the × follows DeleteTextEntry's ownership rule: the
+    /// viewer owns the row, authored the note, or holds an assign-tier grant for the row user's company.
+    /// Without this, an ordinary user's grid (read-only) hides the × from the very people who can delete,
+    /// and an editor's grid shows an × that 403s. The endpoint's separate coarse gate (WriteOverviewNotes or
+    /// any calendar-edit grant) is not re-evaluated here; the endpoint still enforces it.
+    /// </summary>
+    internal async Task ApplyTextEntryRemovabilityAsync(List<ExcelCalendarRow> rows, List<AppUser> users)
+    {
+        var noteChips = rows
+            .SelectMany(r => r.Cells.Values
+                .SelectMany(c => c.Assignments)
+                .Where(a => a.Role == "text-entry" && a.Id > 0)
+                .Select(a => (Row: r, Chip: a)))
+            .ToList();
+        if (noteChips.Count == 0) return;
+
+        var authors = await _textEntryService.GetAuthorIdsAsync(noteChips.Select(n => n.Chip.Id).Distinct());
+        var companyByUser = users.ToDictionary(u => u.Id, u => u.CompanyId);
+        var assignTierByCompany = new Dictionary<int, bool>();
+
+        foreach (var (row, chip) in noteChips)
+        {
+            if (!TryParseRowId(row.Id, "user", out var rowUserId))
+            {
+                chip.IsRemovableByViewer = false;
+                continue;
+            }
+
+            var removable = rowUserId == CurrentUserId
+                            || (authors.TryGetValue(chip.Id, out var authorId) && authorId == CurrentUserId);
+
+            if (!removable && companyByUser.TryGetValue(rowUserId, out var companyId))
+            {
+                if (!assignTierByCompany.TryGetValue(companyId, out var hasTier))
+                {
+                    hasTier = await _grantService.HasCalendarAssignPermissionForCompanyAsync(CurrentUserId, companyId);
+                    assignTierByCompany[companyId] = hasTier;
+                }
+                removable = hasTier;
+            }
+
+            chip.IsRemovableByViewer = removable;
+        }
     }
 
     private Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForUser(

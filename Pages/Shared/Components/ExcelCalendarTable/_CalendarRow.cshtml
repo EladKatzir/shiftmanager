@@ -139,6 +139,11 @@
                         var isDraftOnDutyChip = Model.DraftSessionId != null && rowKind == "onduty" && assignment.UserId.HasValue;
                         // A "busy elsewhere" ghost (a shift on another tab) is view-only: never removable from here.
                         var showRemove = !isReadOnly && !assignment.IsBusyElsewhere && (assignment.Id > 0 || isDraftShiftChip || isDraftChoreChip || isDraftOnDutyChip);
+                        // Note chips on calendars that compute viewer-specific removability use that instead of the legacy rule.
+                        if (assignment.IsRemovableByViewer.HasValue)
+                        {
+                            showRemove = assignment.IsRemovableByViewer.Value && !assignment.IsBusyElsewhere;
+                        }
                         // A shadowing trainee splits the chip into two cubes (worker + trainee). Requires the
                         // Trainee navigation to be mapped to TraineeUserId (else TraineeName is always empty).
                         var hasTrainee = !isHomeChip && !string.IsNullOrEmpty(assignment.TraineeName);

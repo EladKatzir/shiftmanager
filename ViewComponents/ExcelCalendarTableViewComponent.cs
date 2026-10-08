@@ -193,6 +193,10 @@ public class ExcelCalendarAssignment
     /// Chores calendar). Rendered with the .chip-commitment style; never removable from the grid.</summary>
     public bool IsCommitment { get; set; }
 
+    /// <summary>For note (text-entry) chips on calendars that compute it: whether THIS viewer may delete the
+    /// note — kept equal to DeleteTextEntry's rule. Null = use the grid's legacy "!IsReadOnly" rule.</summary>
+    public bool? IsRemovableByViewer { get; set; }
+
     // Source-of-truth for HOME chip's source icon (Task 22):
     //   null → rotation HOME (icon = repeat)
     //   set + Type=Vacation (0) → vacation HOME (icon = plane)
