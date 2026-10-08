@@ -523,14 +523,17 @@ public class ShiftCalendarService : IShiftCalendarService
             .ToDictionaryAsync(st => st.Id);
 
         var culture = CultureInfo.CurrentUICulture.Name;
-        var shifts = new List<(int UserId, DateOnly WorkDate, string ShiftTypeName)>();
+        var shifts = new List<(int UserId, DateOnly WorkDate, string ShiftTypeName, string Start, string End, bool IsHome)>();
         foreach (var s in rawShifts)
         {
             var shiftType = shiftTypeMap.GetValueOrDefault(s.ShiftTypeId);
             var name = shiftType != null
                 ? await _localizationService.ResolveShiftTypeNameAsync(shiftType, s.CompanyId, culture)
                 : s.ShiftTypeId.ToString();
-            shifts.Add((s.UserId, s.WorkDate, name));
+            shifts.Add((s.UserId, s.WorkDate, name,
+                shiftType?.Start.ToString("HH:mm", CultureInfo.InvariantCulture) ?? string.Empty,
+                shiftType?.End.ToString("HH:mm", CultureInfo.InvariantCulture) ?? string.Empty,
+                shiftType?.IsHome ?? false));
         }
 
         // Build lookup dictionaries for O(1) access
@@ -581,10 +584,14 @@ public class ShiftCalendarService : IShiftCalendarService
                 var otherShifts = shiftLookup[(userId, date)]
                     .Select(s => s.ShiftTypeName)
                     .ToList();
+                var otherShiftDetails = shiftLookup[(userId, date)]
+                    .Select(s => new OverlayShiftItem(s.ShiftTypeName, s.Start, s.End, s.IsHome))
+                    .ToList();
 
                 if (hasVacation || dayAtLabel != null || choreItems.Count > 0 || onDutyItems.Count > 0 || otherShifts.Any())
                 {
-                    result[(userId, date)] = new FyiOverlayData(hasVacation, choreItems, onDutyItems, otherShifts, dayAtLabel);
+                    result[(userId, date)] = new FyiOverlayData(
+                        hasVacation, choreItems, onDutyItems, otherShifts, dayAtLabel, otherShiftDetails);
                 }
             }
         }

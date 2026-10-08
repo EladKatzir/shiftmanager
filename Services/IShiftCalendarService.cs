@@ -7,6 +7,9 @@ namespace ShiftManager.Services;
 /// </summary>
 public record FyiOverlayItem(string Name, string? Color);
 
+/// <summary>A shift a person works on a date, with its clock times, for read-only display on other calendars.</summary>
+public record OverlayShiftItem(string Name, string StartTime, string EndTime, bool IsHome);
+
 public record FyiOverlayData(
     bool HasVacation,
     List<FyiOverlayItem> ChoreItems,
@@ -14,7 +17,9 @@ public record FyiOverlayData(
     List<string> OtherShifts,
     // "Day at [X]" time-off (TimeOffType.DayAt): the free-text label the user entered, rendered on the
     // calendar as "יום {Label}" / "Day {Label}" instead of the vacation palm-tree. Null when none. (Issue: day-X)
-    string? DayAtLabel = null
+    string? DayAtLabel = null,
+    // Same shifts as OtherShifts, with times + a HOME flag. Null on records built before this existed.
+    List<OverlayShiftItem>? OtherShiftDetails = null
 )
 {
     /// <summary>Backward-compatible: true if any chore items exist.</summary>

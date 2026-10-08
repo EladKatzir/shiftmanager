@@ -898,6 +898,48 @@ public class ShiftCalendarServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetOverlaysAsync_ReturnsShiftDetails_WithTimesAndNotHome()
+    {
+        await SetupTestDataAsync();
+        var date = new DateOnly(2026, 3, 3);
+        _db.ShiftInstances.Add(new ShiftInstance { Id = 1, CompanyId = 1, ShiftTypeId = 1, WorkDate = date, StaffingRequired = 1 });
+        await _db.SaveChangesAsync();
+        _db.ShiftAssignments.Add(new ShiftAssignment { Id = 1, CompanyId = 1, ShiftInstanceId = 1, UserId = 1 });
+        await _db.SaveChangesAsync();
+
+        var result = await _service.GetOverlaysAsync(1, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 7));
+
+        var details = result[(1, date)].OtherShiftDetails;
+        details.Should().NotBeNull();
+        details!.Should().ContainSingle();
+        details[0].StartTime.Should().Be("07:00");
+        details[0].EndTime.Should().Be("15:00");
+        details[0].IsHome.Should().BeFalse();
+        result[(1, date)].OtherShifts.Should().HaveCount(1, "the legacy name list is unchanged");
+    }
+
+    [Fact]
+    public async Task GetOverlaysAsync_FlagsHomeShifts_SoCallersCanAvoidShowingThemTwice()
+    {
+        await SetupTestDataAsync();
+        var date = new DateOnly(2026, 3, 4);
+        _db.ShiftTypes.Add(new ShiftType
+        {
+            Id = 4, Key = ShiftType.KEY_HOME, MoleculeId = 1, JobTypeId = null,
+            Start = new TimeOnly(0, 0), End = new TimeOnly(23, 59)
+        });
+        await _db.SaveChangesAsync();
+        _db.ShiftInstances.Add(new ShiftInstance { Id = 2, CompanyId = 1, ShiftTypeId = 4, WorkDate = date, StaffingRequired = 1 });
+        await _db.SaveChangesAsync();
+        _db.ShiftAssignments.Add(new ShiftAssignment { Id = 2, CompanyId = 1, ShiftInstanceId = 2, UserId = 1 });
+        await _db.SaveChangesAsync();
+
+        var result = await _service.GetOverlaysAsync(1, new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 7));
+
+        result[(1, date)].OtherShiftDetails!.Should().ContainSingle().Which.IsHome.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task GetOverlaysAsync_ReturnsCompositeOverlay_WhenMultipleTypesOnSameDay()
     {
         var data = await SetupTestDataAsync();
