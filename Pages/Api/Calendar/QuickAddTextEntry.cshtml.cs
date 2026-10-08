@@ -113,8 +113,13 @@ public class QuickAddTextEntryModel : PageModel
                     { StatusCode = 403 };
             }
 
-            // SECURITY: verify the target user is within the caller's accessible scope
-            // (managers with assign grants: cross-company within molecule; note-only tier: own company only)
+            // SECURITY: verify the target user is within the caller's accessible scope. The check is scope-driven
+            // and molecule-wide, NOT "own company": self is always allowed; otherwise the target's company must lie
+            // inside the caller's resolved WriteOverviewNotes scope (every molecule member holds it at molecule
+            // scope — Issue 3 — so a note-only user reaches any company in their molecule; a company-scoped grant
+            // reaches only that company), or inside the companies an assign grant reaches (can extend further,
+            // e.g. an AreaAdmin's area-wide reach). See GrantService.CanReachUserForNoteAsync.
+            // Keeping this molecule-wide add rule is a deliberate decision (chores calendar revisions, D1 = A).
             if (!await _grantService.CanReachUserForNoteAsync(currentUserId, data.UserId))
             {
                 _logger.LogWarning("SECURITY: User {UserId} attempted to write note on out-of-scope user {TargetUserId}",
