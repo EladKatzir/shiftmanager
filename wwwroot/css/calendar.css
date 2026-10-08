@@ -4751,11 +4751,15 @@ body.bottom-sheet-open {
  * Commitment chip — read-only "already booked" marker (e.g. a shift shown on the Chores calendar).
  * Dashed neutral surface with FULL-contrast text: the assigner has to READ the name and time, so it is
  * deliberately not the faded .is-busy-elsewhere look. Tokens redeclare per theme, so light/dark both hold.
+ * The chip stacks the name over the time: in a row layout the time span takes its natural width first and
+ * (via the global .excel-calendar__assignment-name { flex: 1 }) starves the name down to a few px in a
+ * ~100px week cell, so the shift name — the whole point of the chip — would show as a single clipped letter.
  * =========================================================================== */
 .excel-calendar__assignment.chip-commitment {
   display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
   background-color: var(--surface-soft) !important;
   color: var(--text) !important;
   border: 1px dashed var(--border-strong);
@@ -4766,10 +4770,16 @@ body.bottom-sheet-open {
 .excel-calendar__assignment.chip-commitment .excel-calendar__assignment-name {
   color: var(--text) !important;
   font-weight: 500;
+  /* Size to the text (not the global flex: 1 fill) and shrink with an ellipsis inside a narrow cell. */
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .excel-calendar__assignment.chip-commitment .excel-calendar__assignment-note {
-  color: var(--text-muted) !important;
+  /* Full --text, not --text-muted: muted on the --surface-soft chip is 4.31:1 in light mode (< WCAG AA 4.5:1
+     for 11px text). The hierarchy comes from the smaller size here and the name's heavier weight. */
+  color: var(--text) !important;
   font-size: 0.7rem;
   /* A time range such as 20:00–02:00 must not be reordered by the surrounding RTL text. */
   direction: ltr;
