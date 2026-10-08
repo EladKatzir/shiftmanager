@@ -25,7 +25,7 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class ChoreApiServiceTests
 {
-    private const int CompanyId = 1, MoleculeId = 1, CreatorId = 5, AssigneeId = 7;
+    private const int CompanyId = 2, MoleculeId = 3, CreatorId = 5, AssigneeId = 7;
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30);
 
     private static async Task SeedAsync(AppDbContext db)
@@ -33,6 +33,9 @@ public sealed class ChoreApiServiceTests
         db.Projects.Add(new Project { Id = 1, Name = "P", DisplayName = "P" });
         db.Areas.Add(new Area { Id = 1, ProjectId = 1, Name = "A", DisplayName = "A" });
         db.Molecules.Add(new Molecule { Id = MoleculeId, AreaId = 1, Name = "M1", DisplayName = "M1", Type = MoleculeType.Workforce });
+        // A molecule whose id equals CompanyId, so stamping the company id into MoleculeId would still satisfy the
+        // foreign key and only the assertion (not a constraint error) can tell the two ids apart.
+        db.Molecules.Add(new Molecule { Id = CompanyId, AreaId = 1, Name = "M2", DisplayName = "M2", Type = MoleculeType.Workforce });
         db.Companies.Add(new Company { Id = CompanyId, Name = "A", Slug = "a", DisplayName = "A", MoleculeId = MoleculeId });
         db.Users.AddRange(
             new AppUser { Id = CreatorId, Email = "c@test", DisplayName = "Creator", CompanyId = CompanyId, IsActive = true },
