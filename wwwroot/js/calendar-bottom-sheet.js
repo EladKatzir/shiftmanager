@@ -461,101 +461,116 @@
                 }
             }
 
-            // User/ShiftType selector
-            var fieldGroup = document.createElement('div');
-            fieldGroup.className = 'bottom-sheet__field';
-
-            var selectLabel = document.createElement('label');
-            selectLabel.className = 'bottom-sheet__field-label';
-            selectLabel.setAttribute('for', 'bottom-sheet-user-select');
-
-            // Detect if dropdown shows shift types (user-mode) or users (shift-mode)
-            var hiddenSelect = document.querySelector('[data-role="assignee-select"]');
-            var itemType = hiddenSelect ? (hiddenSelect.dataset.itemType || 'user') : 'user';
-            if (itemType === 'shifttype') {
-                selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectShift || 'Select Shift');
+            var userSelect;
+            if (calendarType === 'chores') {
+                // The row IS the assignee ("user-{id}"): don't make the assigner re-pick the person they
+                // already clicked on. A hidden input keeps every downstream read of userSelect.value
+                // (assign click, eligibility hint) unchanged.
+                userSelect = document.createElement('input');
+                userSelect.type = 'hidden';
+                userSelect.id = 'bottom-sheet-user-select';
+                userSelect.value = (cellData.rowId && cellData.rowId.indexOf('user-') === 0)
+                    ? cellData.rowId.replace('user-', '')
+                    : '';
+                addSection.appendChild(userSelect);
+                bodyEl.appendChild(addSection);
             } else {
-                selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectUser || 'Select User');
-            }
-            fieldGroup.appendChild(selectLabel);
+                // User/ShiftType selector
+                var fieldGroup = document.createElement('div');
+                fieldGroup.className = 'bottom-sheet__field';
 
-            var userSelect = document.createElement('select');
-            userSelect.className = 'bottom-sheet__select';
-            userSelect.id = 'bottom-sheet-user-select';
-            userSelect.setAttribute('data-searchable', '');
+                var selectLabel = document.createElement('label');
+                selectLabel.className = 'bottom-sheet__field-label';
+                selectLabel.setAttribute('for', 'bottom-sheet-user-select');
 
-            // Default empty option
-            var defaultOpt = document.createElement('option');
-            defaultOpt.value = '';
-            defaultOpt.textContent = (window.AppLocalizer?.BottomSheet_DefaultOption || '-- Select --');
-            userSelect.appendChild(defaultOpt);
-
-            // For shift-mode rows, fetch eligible users per shift type. Tech molecules always use the
-            // endpoint (today's behavior); workforce molecules switch to it only when the 3b category
-            // flag is on — so flag-off keeps the legacy page-list behavior byte-identical.
-            var calPageConfig = window.CalendarPageConfig;
-            if (calPageConfig && (calPageConfig.isTechMolecule || calPageConfig.categoryEligibilityEnabled)
-                    && calPageConfig.moleculeId > 0
-                    && itemType === 'user' && cellData.rowId && cellData.rowId.startsWith('shift-')) {
-                var shiftTypeId = parseInt(cellData.rowId.replace('shift-', ''), 10);
-                if (!isNaN(shiftTypeId) && shiftTypeId > 0) {
-                    populateEligibleUsersAsync(userSelect, calPageConfig.moleculeId, shiftTypeId, cellData.date);
+                // Detect if dropdown shows shift types (user-mode) or users (shift-mode)
+                var hiddenSelect = document.querySelector('[data-role="assignee-select"]');
+                var itemType = hiddenSelect ? (hiddenSelect.dataset.itemType || 'user') : 'user';
+                if (itemType === 'shifttype') {
+                    selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectShift || 'Select Shift');
                 } else {
-                    // Malformed rowId — fall back to full molecule user list
-                    var fallbackUsers = getAvailableUsers(cellData);
-                    fallbackUsers.forEach(function (user) {
-                        var opt = document.createElement('option');
-                        opt.value = user.id;
-                        opt.textContent = user.name;
-                        opt.dataset.userName = user.name;
-                        userSelect.appendChild(opt);
-                    });
-                    if (cellData.date && calPageConfig && calPageConfig.moleculeId > 0) {
-                        decorateOptionsWithBusyAsync(userSelect, fallbackUsers.map(function (u) { return u.id; }), cellData.date, calPageConfig.moleculeId, null)
-                            .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                    selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectUser || 'Select User');
+                }
+                fieldGroup.appendChild(selectLabel);
+
+                userSelect = document.createElement('select');
+                userSelect.className = 'bottom-sheet__select';
+                userSelect.id = 'bottom-sheet-user-select';
+                userSelect.setAttribute('data-searchable', '');
+
+                // Default empty option
+                var defaultOpt = document.createElement('option');
+                defaultOpt.value = '';
+                defaultOpt.textContent = (window.AppLocalizer?.BottomSheet_DefaultOption || '-- Select --');
+                userSelect.appendChild(defaultOpt);
+
+                // For shift-mode rows, fetch eligible users per shift type. Tech molecules always use the
+                // endpoint (today's behavior); workforce molecules switch to it only when the 3b category
+                // flag is on — so flag-off keeps the legacy page-list behavior byte-identical.
+                var calPageConfig = window.CalendarPageConfig;
+                if (calPageConfig && (calPageConfig.isTechMolecule || calPageConfig.categoryEligibilityEnabled)
+                        && calPageConfig.moleculeId > 0
+                        && itemType === 'user' && cellData.rowId && cellData.rowId.startsWith('shift-')) {
+                    var shiftTypeId = parseInt(cellData.rowId.replace('shift-', ''), 10);
+                    if (!isNaN(shiftTypeId) && shiftTypeId > 0) {
+                        populateEligibleUsersAsync(userSelect, calPageConfig.moleculeId, shiftTypeId, cellData.date);
+                    } else {
+                        // Malformed rowId — fall back to full molecule user list
+                        var fallbackUsers = getAvailableUsers(cellData);
+                        fallbackUsers.forEach(function (user) {
+                            var opt = document.createElement('option');
+                            opt.value = user.id;
+                            opt.textContent = user.name;
+                            opt.dataset.userName = user.name;
+                            userSelect.appendChild(opt);
+                        });
+                        if (cellData.date && calPageConfig && calPageConfig.moleculeId > 0) {
+                            decorateOptionsWithBusyAsync(userSelect, fallbackUsers.map(function (u) { return u.id; }), cellData.date, calPageConfig.moleculeId, null)
+                                .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                        }
+                    }
+                } else {
+                    // Populate from available users (read from page data or cell context)
+                    var availableUsers = getAvailableUsers(cellData);
+                    // PF8: group "this tab" first ONLY when the options are USERS (shift-mode). In BY-USER mode
+                    // the options are shift TYPES (itemType === 'shifttype', no data-in-tab), so partition would
+                    // dump them ALL under an "Other in molecule" header — render those as a flat list instead.
+                    if (itemType === 'user') {
+                        appendUsersGrouped(userSelect, availableUsers.map(function (u) {
+                            return { id: u.id, name: u.name, companyName: u.companyName, inTab: !!u.inTab };
+                        }));
+                    } else {
+                        availableUsers.forEach(function (u) {
+                            var flatOpt = document.createElement('option');
+                            flatOpt.value = u.id;
+                            flatOpt.dataset.userName = u.name;
+                            flatOpt.textContent = u.companyName ? (u.name + ' — ' + u.companyName) : u.name;
+                            userSelect.appendChild(flatOpt);
+                        });
+                    }
+
+                    // Busy decoration for USER options (shift by-shift mode, chores, on-duty). SKIP by-user mode
+                    // (itemType === 'shifttype'): those option ids are shift-TYPE ids, not user ids, so decorating
+                    // them would query busy-status for the wrong/colliding user ids and paint bogus badges.
+                    if (itemType === 'user' && cellData.date && calPageConfig && calPageConfig.moleculeId > 0 && availableUsers.length > 0) {
+                        var userIdList = availableUsers
+                            .map(function (u) { return parseInt(u.id, 10); })
+                            .filter(function (n) { return !isNaN(n) && n > 0; });
+                        if (userIdList.length > 0) {
+                            decorateOptionsWithBusyAsync(userSelect, userIdList, cellData.date, calPageConfig.moleculeId, null)
+                                .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                        }
                     }
                 }
-            } else {
-                // Populate from available users (read from page data or cell context)
-                var availableUsers = getAvailableUsers(cellData);
-                // PF8: group "this tab" first ONLY when the options are USERS (shift-mode). In BY-USER mode
-                // the options are shift TYPES (itemType === 'shifttype', no data-in-tab), so partition would
-                // dump them ALL under an "Other in molecule" header — render those as a flat list instead.
-                if (itemType === 'user') {
-                    appendUsersGrouped(userSelect, availableUsers.map(function (u) {
-                        return { id: u.id, name: u.name, companyName: u.companyName, inTab: !!u.inTab };
-                    }));
-                } else {
-                    availableUsers.forEach(function (u) {
-                        var flatOpt = document.createElement('option');
-                        flatOpt.value = u.id;
-                        flatOpt.dataset.userName = u.name;
-                        flatOpt.textContent = u.companyName ? (u.name + ' — ' + u.companyName) : u.name;
-                        userSelect.appendChild(flatOpt);
-                    });
-                }
 
-                // Busy decoration for USER options (shift by-shift mode, chores, on-duty). SKIP by-user mode
-                // (itemType === 'shifttype'): those option ids are shift-TYPE ids, not user ids, so decorating
-                // them would query busy-status for the wrong/colliding user ids and paint bogus badges.
-                if (itemType === 'user' && cellData.date && calPageConfig && calPageConfig.moleculeId > 0 && availableUsers.length > 0) {
-                    var userIdList = availableUsers
-                        .map(function (u) { return parseInt(u.id, 10); })
-                        .filter(function (n) { return !isNaN(n) && n > 0; });
-                    if (userIdList.length > 0) {
-                        decorateOptionsWithBusyAsync(userSelect, userIdList, cellData.date, calPageConfig.moleculeId, null)
-                            .catch(function (err) { console.warn('Busy decoration failed:', err); });
-                    }
-                }
+                fieldGroup.appendChild(userSelect);
+                addSection.appendChild(fieldGroup);
+                bodyEl.appendChild(addSection);
+
+                // Creation-time hook: enhance now; async-populated options + busy decoration
+                // re-sync via the per-select observer (SEL-3/SEL-4). Width is measured on open.
+                if (window.SearchableSelect) window.SearchableSelect.enhance(userSelect);
             }
-
-            fieldGroup.appendChild(userSelect);
-            addSection.appendChild(fieldGroup);
-            bodyEl.appendChild(addSection);
-
-            // Creation-time hook: enhance now; async-populated options + busy decoration
-            // re-sync via the per-select observer (SEL-3/SEL-4). Width is measured on open.
-            if (window.SearchableSelect) window.SearchableSelect.enhance(userSelect);
 
             // Action buttons
             var assignBtn = document.createElement('button');
