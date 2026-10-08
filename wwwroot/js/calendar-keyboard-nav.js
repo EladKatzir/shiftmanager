@@ -30,6 +30,10 @@
     var CELL_SELECTOR = '.excel-calendar__cell[data-date]';
     var FOCUS_HINT_KEY = 'calKbdFocus';
 
+    // Whether the latest Enter/Space press on a cell was handled (Quick Entry claimed it, or it clicked "+"). Only then
+    // are that key's auto-repeats swallowed; an unclaimed key keeps its native repeat (a held Space keeps scrolling).
+    var lastActivationHandled = false;
+
     function isRtl() {
         return (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl';
     }
@@ -181,7 +185,8 @@
             case 'Enter':
             case ' ': {
                 // A held Enter/Space auto-repeats onto the same cell: act once per press, not once per repeat.
-                if (e.repeat) { e.preventDefault(); break; }
+                if (e.repeat) { if (lastActivationHandled) e.preventDefault(); break; }
+                lastActivationHandled = false;
                 var addBtn = cell.querySelector('.excel-calendar__add-btn');
                 // Quick Entry on: Enter is the keyboard twin of clicking the cell body (its input), not of clicking "+".
                 // Quick Entry off: Enter stays the twin of "+" (the sheet); Shift+Enter is the twin of clicking the cell
@@ -190,10 +195,12 @@
                 var qe = window.CalendarQuickEntry;
                 if (qe && typeof qe.activateCell === 'function' &&
                     qe.activateCell(cell, { wantsSheet: !!addBtn && !e.shiftKey })) {
+                    lastActivationHandled = true;
                     e.preventDefault();
                     break;
                 }
                 if (addBtn) {
+                    lastActivationHandled = true;
                     e.preventDefault();
                     addBtn.click();
                 }
