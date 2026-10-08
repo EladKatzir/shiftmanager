@@ -633,6 +633,25 @@ public class ChoresModel : PageModel
                     });
                 }
 
+                // Other commitments (shifts) — shown by name + time so the assigner weighs them. HOME shifts are
+                // skipped: they already render as their own chip via homeShifts above.
+                if (overlay.OtherShiftDetails != null)
+                {
+                    foreach (var shift in overlay.OtherShiftDetails.Where(s => !s.IsHome))
+                    {
+                        var range = string.IsNullOrEmpty(shift.StartTime) ? null : $"{shift.StartTime}–{shift.EndTime}";
+                        cell.Assignments.Add(new ExcelCalendarAssignment
+                        {
+                            Id = 0,
+                            Name = shift.Name,
+                            SubLabel = range,
+                            AssignmentTooltip = range == null ? shift.Name : $"{shift.Name} {range}",
+                            UserId = userId,
+                            IsCommitment = true
+                        });
+                    }
+                }
+
                 cell.Overlay = new ExcelCalendarOverlay
                 {
                     HasVacation = overlay.HasVacation,

@@ -189,6 +189,10 @@ public class ExcelCalendarAssignment
     // calendar while the person's cross-tab commitments stay visible (and conflict/hours still count them).
     public bool IsBusyElsewhere { get; set; }
 
+    /// <summary>True for a read-only "this person is already committed to X" chip (e.g. a shift shown on the
+    /// Chores calendar). Rendered with the .chip-commitment style; never removable from the grid.</summary>
+    public bool IsCommitment { get; set; }
+
     // Source-of-truth for HOME chip's source icon (Task 22):
     //   null → rotation HOME (icon = repeat)
     //   set + Type=Vacation (0) → vacation HOME (icon = plane)

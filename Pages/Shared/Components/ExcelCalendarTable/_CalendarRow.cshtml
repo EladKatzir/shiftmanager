@@ -146,6 +146,7 @@
                         if (hasTrainee) { chipClass += " has-trainee"; }
                         // Tab (לשונית): a shift on another tab renders greyed + non-interactive ("busy elsewhere").
                         if (assignment.IsBusyElsewhere) { chipClass += " is-busy-elsewhere"; }
+                        if (assignment.IsCommitment) { chipClass += " chip-commitment"; }
                         <div class="@chipClass"
                              data-assignment-id="@assignment.Id"
                              data-user-id="@assignment.UserId"

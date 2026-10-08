@@ -4747,6 +4747,36 @@ body.bottom-sheet-open {
   color: var(--shift-home-text) !important;
 }
 
+/* ===========================================================================
+ * Commitment chip — read-only "already booked" marker (e.g. a shift shown on the Chores calendar).
+ * Dashed neutral surface with FULL-contrast text: the assigner has to READ the name and time, so it is
+ * deliberately not the faded .is-busy-elsewhere look. Tokens redeclare per theme, so light/dark both hold.
+ * =========================================================================== */
+.excel-calendar__assignment.chip-commitment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background-color: var(--surface-soft) !important;
+  color: var(--text) !important;
+  border: 1px dashed var(--border-strong);
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+}
+
+.excel-calendar__assignment.chip-commitment .excel-calendar__assignment-name {
+  color: var(--text) !important;
+  font-weight: 500;
+}
+
+.excel-calendar__assignment.chip-commitment .excel-calendar__assignment-note {
+  color: var(--text-muted) !important;
+  font-size: 0.7rem;
+  margin-inline-start: 0.25rem;
+  /* A time range such as 20:00–02:00 must not be reordered by the surrounding RTL text. */
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 /* ================================================================
    Calendar Row Reorder — grip handles + drop-line styles
    ================================================================ */
