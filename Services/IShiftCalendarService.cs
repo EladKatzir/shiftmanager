@@ -18,7 +18,7 @@ public record FyiOverlayData(
     // "Day at [X]" time-off (TimeOffType.DayAt): the free-text label the user entered, rendered on the
     // calendar as "יום {Label}" / "Day {Label}" instead of the vacation palm-tree. Null when none. (Issue: day-X)
     string? DayAtLabel = null,
-    // Same shifts as OtherShifts, with times + a HOME flag. Null on records built before this existed.
+    // Same shifts as OtherShifts, with times + a HOME flag. Null when the record was constructed without it.
     List<OverlayShiftItem>? OtherShiftDetails = null
 )
 {

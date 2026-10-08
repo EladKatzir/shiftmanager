@@ -1094,6 +1094,7 @@
             input.removeAttribute('aria-autocomplete');
             input.maxLength = 200;                       // QuickAddTextEntry rejects longer text
             input.placeholder = getLocalizedLabel('QuickEntry_NotePlaceholder');
+            input.setAttribute('aria-label', input.placeholder);
             input.addEventListener('keydown', handleKeydown);
             input.addEventListener('compositionstart', function () { isComposing = true; });
             input.addEventListener('compositionend', function () { isComposing = false; });
@@ -2033,7 +2034,7 @@
             '<div class="quick-entry-help-section-title">Text Notes</div>' +
             '<p>Type any text without <code>/</code> to save it as a calendar note on that cell. ' +
             'Notes appear as \uD83D\uDCDD badges on other calendar views.</p>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Available in user-mode only (Shifts page).</p>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Available in user-mode (Shifts and Chores pages).</p>' +
 
             '<div class="quick-entry-help-section-title">Keyboard</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
@@ -2071,7 +2072,7 @@
             '<p>\u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9 \u05DC\u05DC\u05D0 <code dir="ltr">/</code> ' +
             '\u05DB\u05D3\u05D9 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D4\u05E2\u05E8\u05D4 \u05E2\u05DC \u05D4\u05EA\u05D0. ' +
             '\u05D4\u05E2\u05E8\u05D5\u05EA \u05DE\u05D5\u05E4\u05D9\u05E2\u05D5\u05EA \u05DB\u05E1\u05DE\u05DC \uD83D\uDCDD \u05D1\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA \u05DC\u05D5\u05D7 \u05E9\u05E0\u05D4 \u05D0\u05D7\u05E8\u05D5\u05EA.</p>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D6\u05DE\u05D9\u05DF \u05E8\u05E7 \u05D1\u05EA\u05E6\u05D5\u05D2\u05EA \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD (\u05D3\u05E3 \u05DE\u05E9\u05DE\u05E8\u05D5\u05EA).</p>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D6\u05DE\u05D9\u05DF \u05D1\u05EA\u05E6\u05D5\u05D2\u05EA \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD (\u05D3\u05E4\u05D9 \u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05D5\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA).</p>' +
 
             '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
             '<div class="quick-entry-help-kbd-grid">' +

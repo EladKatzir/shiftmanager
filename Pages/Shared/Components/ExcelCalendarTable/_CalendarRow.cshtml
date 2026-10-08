@@ -144,6 +144,8 @@
                         {
                             showRemove = assignment.IsRemovableByViewer.Value && !assignment.IsBusyElsewhere;
                         }
+                        // Commitment chips (e.g. a shift shown on the Chores calendar) are display-only.
+                        if (assignment.IsCommitment) { showRemove = false; }
                         // A shadowing trainee splits the chip into two cubes (worker + trainee). Requires the
                         // Trainee navigation to be mapped to TraineeUserId (else TraineeName is always empty).
                         var hasTrainee = !isHomeChip && !string.IsNullOrEmpty(assignment.TraineeName);

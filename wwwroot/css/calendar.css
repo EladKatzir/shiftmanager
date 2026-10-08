@@ -4771,7 +4771,6 @@ body.bottom-sheet-open {
 .excel-calendar__assignment.chip-commitment .excel-calendar__assignment-note {
   color: var(--text-muted) !important;
   font-size: 0.7rem;
-  margin-inline-start: 0.25rem;
   /* A time range such as 20:00–02:00 must not be reordered by the surrounding RTL text. */
   direction: ltr;
   unicode-bidi: isolate;

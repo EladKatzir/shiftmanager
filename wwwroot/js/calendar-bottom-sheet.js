@@ -588,10 +588,11 @@
             actionsEl.appendChild(assignBtn);
 
             // Wire the chore eligibility hint now that userSelect + assignBtn both exist (closure-safe).
-            // The user dropdown changes the assignee; the chore-type dropdown change is wired above.
+            // On chores the assignee is taken from the row (userSelect is a hidden input that never fires
+            // 'change'), so the hint is seeded once here; the chore-type dropdown's own change listener,
+            // wired above, handles later changes.
             if (calendarType === 'chores' && refreshElig) {
-                userSelect.addEventListener('change', refreshElig);
-                refreshElig(); // seed the hint for the row's default user + selected type
+                refreshElig(); // seed the hint for the row's user + the selected type
             }
         }
 
