@@ -150,9 +150,10 @@
             : "Chores and day-notes aren't part of a shift draft — use the Chores/On-Call calendar's draft";
     }
 
-    // A day-note/text entry is a live record (quickAddTextEntry sends no draftSessionId), so Chores note mode, which
-    // writes one per click, would bypass a Chores draft. Note mode is therefore refused while a Chores draft is
-    // active. Quick Entry ON as an assigner is not note mode: its chores stage into the draft as usual.
+    // A Chores note is a live per-user text entry (quickAddTextEntry sends no draftSessionId; the date-header day-note is a
+    // separate path, quickAddDayNote), so Chores note mode, which writes one per click, would bypass a Chores draft. Note
+    // mode is therefore refused while a Chores draft is active. Quick Entry ON as an assigner is not note mode: its chores
+    // stage into the draft as usual.
     function isChoresDraftActive() {
         return isChoresCalendar() && !!window.__draftSessionId;
     }
@@ -1068,8 +1069,9 @@
     }
 
     // Keyboard twin of clicking a cell body, called by calendar-keyboard-nav.js on Enter/Space at event time.
-    //   true  = Quick Entry (or Chores note mode) owns this activation — an input was opened or the open was
-    //           refused on purpose; the caller must NOT fall back to the "+" sheet.
+    //   true  = Quick Entry (or Chores note mode) owns this activation — an input was opened, or the open was
+    //           refused (on purpose for a blocked cell or a Chores draft; silently when extractCellData is unavailable or the
+    //           cell has no rowId/date, where openCell returns false); the caller must NOT fall back to the "+" sheet.
     //   false = Quick Entry has no claim; the caller keeps its own behaviour.
     // opts.wantsSheet: the caller would otherwise open the "+" sheet. With Quick Entry off that stays the
     // meaning of Enter, so the note box is only reached on such a cell by the caller's Shift variant.
@@ -2110,7 +2112,7 @@
 
             '<div class="quick-entry-help-section-title">Keyboard</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
-                '<kbd>Enter</kbd><span>On a cell: open Quick Entry</span>' +
+                '<kbd>Enter</kbd><span>On a cell: open Quick Entry (when it is on)</span>' +
                 '<kbd>Shift+Enter</kbd><span>On a Chores cell with Quick Entry off: add a note</span>' +
                 '<kbd>Tab</kbd><span>Next cell</span>' +
                 '<kbd>Shift+Tab</kbd><span>Previous cell</span>' +
@@ -2150,7 +2152,7 @@
 
             '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
-                '<kbd dir="ltr">Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0: \u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</span>' +
+                '<kbd dir="ltr">Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0: \u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 (\u05DB\u05E9\u05D4\u05D9\u05D0 \u05E4\u05E2\u05D9\u05DC\u05D4)</span>' +
                 '<kbd dir="ltr">Shift+Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0 \u05D1\u05D3\u05E3 \u05D4\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA \u05DB\u05E9\u05D4\u05D4\u05E7\u05E6\u05D0\u05D4 \u05D4\u05DE\u05D4\u05D9\u05E8\u05D4 \u05DB\u05D1\u05D5\u05D9\u05D4: \u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4</span>' +
                 '<kbd dir="ltr">Tab</kbd><span>\u05EA\u05D0 \u05D4\u05D1\u05D0</span>' +
                 '<kbd dir="ltr">Shift+Tab</kbd><span>\u05EA\u05D0 \u05E7\u05D5\u05D3\u05DD</span>' +
