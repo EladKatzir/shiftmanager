@@ -146,6 +146,11 @@
                         }
                         // Commitment chips (e.g. a shift shown on the Chores calendar) are display-only.
                         if (assignment.IsCommitment) { showRemove = false; }
+                        // The per-viewer verdict also goes to the DOM (null = no attribute) so the touch bottom sheet,
+                        // which rebuilds its own × from the chip, never offers one the server would answer with a 403.
+                        var removableAttr = assignment.IsRemovableByViewer.HasValue
+                            ? (assignment.IsRemovableByViewer.Value ? "true" : "false")
+                            : null;
                         // A shadowing trainee splits the chip into two cubes (worker + trainee). Requires the
                         // Trainee navigation to be mapped to TraineeUserId (else TraineeName is always empty).
                         var hasTrainee = !isHomeChip && !string.IsNullOrEmpty(assignment.TraineeName);
@@ -163,6 +168,7 @@
                              data-trainee-name="@(assignment.TraineeName ?? "")"
                              data-role-color="@roleColor"
                              data-entry-type="@(roleColor == "text-entry" ? "text" : "")"
+                             data-removable="@removableAttr"
                              data-is-home="@(isHomeChip ? "1" : "0")"
                              data-source-request-id="@(assignment.SourceTimeOffRequestId?.ToString() ?? "")"
                              data-source-request-type="@(assignment.SourceTimeOffRequestType?.ToString() ?? "")"

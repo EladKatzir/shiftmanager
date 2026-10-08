@@ -312,8 +312,9 @@
                     item.appendChild(badge);
                 }
 
-                // Remove button with tap-to-confirm pattern
-                if (!cellData.isReadOnly && assignment.id) {
+                // Remove button with tap-to-confirm pattern. An explicit data-removable="false" (the server's
+                // per-viewer verdict, same as the grid chip's ×) wins; absent keeps the original rule.
+                if (!cellData.isReadOnly && assignment.id && assignment.removable !== 'false') {
                     var removeBtn = document.createElement('button');
                     removeBtn.type = 'button';
                     removeBtn.className = 'bottom-sheet__remove-btn';
@@ -1361,6 +1362,9 @@
             var chipShiftTypeId = assignEl.dataset.shiftTypeId || '';
 
             var entryType = assignEl.dataset.entryType || '';
+            // Per-viewer removability, emitted by _CalendarRow.cshtml only for chips that compute it (note chips on
+            // the Chores calendar): 'true' | 'false', or '' when the server did not say.
+            var removable = assignEl.dataset.removable || '';
 
             assignments.push({
                 id: assignmentId ? parseInt(assignmentId, 10) : null,
@@ -1370,7 +1374,8 @@
                 traineeName: traineeName || null,
                 userId: chipUserId ? parseInt(chipUserId, 10) : null,
                 shiftTypeId: chipShiftTypeId ? parseInt(chipShiftTypeId, 10) : null,
-                entryType: entryType
+                entryType: entryType,
+                removable: removable
             });
         });
 
