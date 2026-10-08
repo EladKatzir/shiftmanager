@@ -98,7 +98,7 @@ Order rationale: W1 first (you cannot verify anything else visually if chores ar
 - **Chores page** (`BuildCellsForUser`, `Chores.cshtml.cs:565`): for each non-HOME shift add a read-only chip (`Id = 0`, so no ×) with the shift name and a `HH:mm–HH:mm` sub-label. HOME shifts keep their existing chip from `LoadHomeShiftsAsync` — they are **skipped** in the new chips to avoid showing HOME twice. OFFLINE is shown (informational; it still does not raise a warning).
 - Vacation and day-at already render (`_CalendarRow.cshtml:267-277`); on-duty already renders as chips. No change to those.
 - **Style:** a new `.chip-commitment` variant — dashed border, neutral surface, **full-contrast text** via design tokens. Not the `is-busy-elsewhere` fade (that rule lives inline in `Shifts.cshtml:536` at 45 % opacity and would make a name the assigner must read hard to read). Must satisfy `css_text_contrast_rules` in both themes and RTL. Put it in `calendar.css`; note the `@import` has no cache-bust, so browser checks must hard-refresh.
-- **Modal:** unchanged — `quickAddChore` already routes warnings through `FeedbackModal.confirm`. W3 makes the existing-chore case work.
+- **Modal:** unchanged — `quickAddChore` already routes warnings through `FeedbackModal.confirm`. The existing-chore case already worked before W3 (**CORRECTION 2026-10-08**, see §3); W3 only drops a dead index.
 - **Tests:** overlay returns shift details with times and localized names; Chores page cell contains a commitment chip for a shift assigned on `/Calendar/Shifts`, none duplicated for HOME; chip is non-removable.
 - **Verify before W5:** assign "party shift" to a person on Shifts; their Chores cell shows it; assigning a chore there raises the warning modal; "continue anyway" saves.
 

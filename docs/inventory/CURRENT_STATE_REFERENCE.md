@@ -378,7 +378,7 @@ public class Chore : IBelongsToCompany
 |---------------|-----------|------------|
 | Shift conflict | `HasShiftOnDateAsync()` | Replace shift with chore (transactional) |
 | Vacation conflict | `GetVacationConflictDetailsAsync()` | Block unless `forceAssign=true` |
-| Duplicate chore | `BusyService` `CHORE_CONFLICT` | Overrideable warning ("continue anyway"); several chores per person per day are allowed (the old unique index never fired on SQLite and was dropped 2026-10-08) |
+| Duplicate chore | `BusyService` `CHORE_CONFLICT` | Overrideable warning ("continue anyway") in the UI, blocking in REST v1 and template stamping; several chores per person per day are allowed (the old unique index never fired on SQLite and was dropped 2026-10-08) |
 
 ### 4.5 Special Behaviors
 
