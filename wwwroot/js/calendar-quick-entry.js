@@ -150,6 +150,26 @@
             : "Chores and day-notes aren't part of a shift draft — use the Chores/On-Call calendar's draft";
     }
 
+    // A day-note/text entry is a live record (quickAddTextEntry sends no draftSessionId), so Chores note mode, which
+    // writes one per click, would bypass a Chores draft. Note mode is therefore refused while a Chores draft is
+    // active. Quick Entry ON as an assigner is not note mode: its chores stage into the draft as usual.
+    function isChoresDraftActive() {
+        return isChoresCalendar() && !!window.__draftSessionId;
+    }
+
+    // Told once per page load: the refusal is silent afterwards, and a toast on every click would nag.
+    var choresDraftNoNotesToldOnce = false;
+
+    function notifyChoresDraftNoNotes() {
+        if (choresDraftNoNotesToldOnce) return;
+        if (typeof showToast === 'function') {
+            choresDraftNoNotesToldOnce = true;
+            showToast(getCulture() === 'he-IL'
+                ? 'הערות אינן חלק מטיוטת תורנויות — צאו ממצב טיוטה כדי להוסיף הערה'
+                : "Notes aren't part of a chores draft — leave draft mode to add a note", 'info');
+        }
+    }
+
     // Render a non-selectable, greyed hint row (used when a non-shift quick-add is disabled in shifts draft).
     function appendDraftDisabledHint() {
         if (!dropdown) return;
@@ -1031,6 +1051,11 @@
     // Opens the input on a cell: the shared tail of a click and of a keyboard activation. Returns whether an
     // input opened.
     function openCell(cell, noteOnly) {
+        if (noteOnly && isChoresDraftActive()) {
+            notifyChoresDraftNoNotes();
+            return false;
+        }
+
         if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') {
             return false;
         }
