@@ -1012,6 +1012,52 @@
         activeInput.setAttribute('aria-activedescendant', selectedItem.id || '');
     }
 
+    // --- Cell activation (click and keyboard) ---
+
+    // The two cell-level refusals shared by the click and keyboard paths (pure checks, so their order is moot).
+    // Note mode only: a Justice-highlighted cell (data-justice-hole="1", set by justice-panel.js) belongs to the
+    // candidate drawer, whose own document click handler opens it for this same click. Opening the note box as
+    // well would stack both. Quick Entry ON (noteOnly === false) is deliberately left as it was.
+    // --past still blocks (QuickAddTextEntry rejects past dates).
+    // --readonly no longer blocks: quick-entry owns its own permission tier (WriteOverviewNotes),
+    // and the server enforces scope via CanReachUserForNoteAsync. The toggle itself is only visible
+    // when the user has note permission (CanWriteNote on the page model), so if this runs
+    // the user is already authorized to attempt writes.
+    function cellBlocksInput(cell, noteOnly) {
+        if (noteOnly && cell.getAttribute('data-justice-hole') === '1') return true;
+        return cell.classList.contains('excel-calendar__cell--past');
+    }
+
+    // Opens the input on a cell: the shared tail of a click and of a keyboard activation. Returns whether an
+    // input opened.
+    function openCell(cell, noteOnly) {
+        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') {
+            return false;
+        }
+
+        var cellData = window.CalendarBottomSheet.extractCellData(cell);
+        if (!cellData || !cellData.rowId || !cellData.date) return false;
+
+        openInput(cell, cellData, noteOnly);
+        return true;
+    }
+
+    // Keyboard twin of clicking a cell body, called by calendar-keyboard-nav.js on Enter/Space at event time.
+    //   true  = Quick Entry (or Chores note mode) owns this activation — an input was opened or the open was
+    //           refused on purpose; the caller must NOT fall back to the "+" sheet.
+    //   false = Quick Entry has no claim; the caller keeps its own behaviour.
+    // opts.wantsSheet: the caller would otherwise open the "+" sheet. With Quick Entry off that stays the
+    // meaning of Enter, so the note box is only reached on such a cell by the caller's Shift variant.
+    function activateCell(cell, opts) {
+        if (!cell) return false;
+        var noteOnly = isChoreNoteMode();
+        if (!isActive && !noteOnly) return false;
+        if (!isActive && opts && opts.wantsSheet) return false;
+        if (cellBlocksInput(cell, noteOnly)) return true;
+        openCell(cell, noteOnly);
+        return true;
+    }
+
     // --- Cell click handler ---
 
     function handleCellClick(e) {
@@ -1025,19 +1071,7 @@
         var cell = e.target.closest('.excel-calendar__cell');
         if (!cell) return;
 
-        // Note mode only: a Justice-highlighted cell (data-justice-hole="1", set by justice-panel.js) belongs to
-        // the candidate drawer, whose own document click handler opens it for this same click. Opening the note
-        // box as well would stack both. Quick Entry ON (noteOnly === false) is deliberately left as it was.
-        if (noteOnly && cell.getAttribute('data-justice-hole') === '1') return;
-
-        // --past still blocks (QuickAddTextEntry rejects past dates).
-        // --readonly no longer blocks: quick-entry owns its own permission tier (WriteOverviewNotes),
-        // and the server enforces scope via CanReachUserForNoteAsync. The toggle itself is only visible
-        // when the user has note permission (CanWriteNote on the page model), so if this handler runs
-        // the user is already authorized to attempt writes.
-        if (cell.classList.contains('excel-calendar__cell--past')) {
-            return;
-        }
+        if (cellBlocksInput(cell, noteOnly)) return;
 
         // Don't intercept clicks on existing assignments or buttons.
         // The trainee picker is a runtime-injected <select> inserted as a sibling of the chip,
@@ -1056,14 +1090,7 @@
         e.preventDefault();
         e.stopPropagation();
 
-        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') {
-            return;
-        }
-
-        var cellData = window.CalendarBottomSheet.extractCellData(cell);
-        if (!cellData || !cellData.rowId || !cellData.date) return;
-
-        openInput(cell, cellData, noteOnly);
+        openCell(cell, noteOnly);
     }
 
     // --- Input lifecycle ---
@@ -2047,6 +2074,8 @@
 
             '<div class="quick-entry-help-section-title">Keyboard</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd>Enter</kbd><span>On a cell: open Quick Entry</span>' +
+                '<kbd>Shift+Enter</kbd><span>On a Chores cell: add a note</span>' +
                 '<kbd>Tab</kbd><span>Next cell</span>' +
                 '<kbd>Shift+Tab</kbd><span>Previous cell</span>' +
                 '<kbd>Enter</kbd><span>Confirm selection</span>' +
@@ -2085,6 +2114,8 @@
 
             '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd dir="ltr">Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0: \u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</span>' +
+                '<kbd dir="ltr">Shift+Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0 \u05D1\u05D3\u05E3 \u05D4\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA: \u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4</span>' +
                 '<kbd dir="ltr">Tab</kbd><span>\u05EA\u05D0 \u05D4\u05D1\u05D0</span>' +
                 '<kbd dir="ltr">Shift+Tab</kbd><span>\u05EA\u05D0 \u05E7\u05D5\u05D3\u05DD</span>' +
                 '<kbd dir="ltr">Enter</kbd><span>\u05D0\u05D9\u05E9\u05D5\u05E8 \u05D1\u05D7\u05D9\u05E8\u05D4</span>' +
@@ -2108,6 +2139,7 @@
         showHelp: showHelp,
         closeHelp: closeHelp,
         switchTab: switchHelpTab,
+        activateCell: activateCell,
         _tabKeydown: handleHelpTabKeydown
     };
 

@@ -6,7 +6,9 @@
  *                   they cross into the previous/next period and land on the matching edge cell.
  *   Up / Down     — move between shift/user rows (skipping group headers and collapsed/lazy-hidden
  *                   rows). They stop at the top/bottom row (no period change).
- *   Enter / Space — open the assignment picker on an editable cell.
+ *   Enter / Space — Quick Entry on: open its input on the cell (the twin of clicking the cell body).
+ *                   Quick Entry off: open the assignment picker via the cell's "+" button.
+ *                   Shift+Enter / Shift+Space on a Chores cell in note mode opens the note box instead.
  *
  * Implemented as a single delegated keydown listener on document, so it survives the in-place grid
  * refresh without any per-cell re-binding. Alt+Arrow is intentionally left to the existing toolbar
@@ -179,6 +181,16 @@
             case 'Enter':
             case ' ': {
                 var addBtn = cell.querySelector('.excel-calendar__add-btn');
+                // Quick Entry on: Enter is the keyboard twin of clicking the cell body (its input), not of clicking "+".
+                // Quick Entry off: Enter stays the twin of "+" (the sheet); Shift+Enter is the twin of clicking the cell
+                // body, which is how a keyboard user reaches the Chores note box on a cell that has a "+".
+                // calendar-quick-entry.js loads after this file, so it is resolved at event time, not at load time.
+                var qe = window.CalendarQuickEntry;
+                if (qe && typeof qe.activateCell === 'function' &&
+                    qe.activateCell(cell, { wantsSheet: !!addBtn && !e.shiftKey })) {
+                    e.preventDefault();
+                    break;
+                }
                 if (addBtn) {
                     e.preventDefault();
                     addBtn.click();
