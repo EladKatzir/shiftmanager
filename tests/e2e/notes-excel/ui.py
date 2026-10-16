@@ -228,29 +228,54 @@ class NetLog:
 
 
 # --- API calls from inside the page (same-origin cookies + CSRF header, like the app's own JS) ------------------
+EVIDENCE_BODY_LIMIT = 1500  # characters of the response body kept in the evidence copy (``res["body"]``)
+
 _API_POST_JS = """async ([url, body]) => {
   const h = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
   const tok = document.querySelector('input[name="__RequestVerificationToken"]');
   if (tok) h['RequestVerificationToken'] = tok.value;
   const r = await fetch(url, { method: 'POST', headers: h, credentials: 'same-origin', body: JSON.stringify(body) });
-  const text = await r.text();
-  return { status: r.status, body: text.slice(0, 1500) };
+  return { status: r.status, text: await r.text() };
 }"""
 
 
+def parse_api_response(status, text):
+    """Turn a raw HTTP response (status, full body text) into the result dict ``api_post`` returns.
+
+    The body is parsed in FULL; only the evidence copy is cut. Keys:
+      * ``status``    HTTP status;
+      * ``json``      the parsed body, or ``None`` when it is not valid JSON (see ``jsonError``);
+      * ``jsonError`` ``None`` when ``json`` is set, else why the body did not parse (empty / parser message);
+      * ``body``      the REDACTED body, at most ``EVIDENCE_BODY_LIMIT`` characters (evidence only - never parse it);
+      * ``truncated`` ``True`` when ``body`` is shorter than the real response; ``bodyLength`` is the real length.
+    """
+    res = {"status": status, "json": None, "jsonError": None}
+    if not text.strip():
+        res["jsonError"] = "empty body"
+    else:
+        try:
+            res["json"] = json.loads(text)
+        except ValueError as ex:
+            res["jsonError"] = str(ex)
+    redacted = common.redact(text)
+    res["bodyLength"] = len(text)
+    res["truncated"] = len(redacted) > EVIDENCE_BODY_LIMIT
+    res["body"] = redacted[:EVIDENCE_BODY_LIMIT]
+    return res
+
+
 def api_post(page, url, body, allow_reload_prone=False):
-    """POST JSON from inside ``page`` (reload rule: refuses Overview/On-Call/Chores). -> ``{status, body, json}``."""
+    """POST JSON from inside ``page`` (reload rule: refuses Overview/On-Call/Chores).
+
+    -> ``{status, json, jsonError, body, truncated, bodyLength}`` - see ``parse_api_response``. ``json`` is parsed from the
+    complete response, whatever its size.
+    """
     if not allow_reload_prone and is_reload_prone(page.url):
         raise RuntimeError(
             f"api_post from {path_of(page.url)}: that page reloads itself on live events (reload rule). "
             f"Use goto_actor_page(page) first - API calls run from {ACTOR_PAGE}.")
-    res = page.evaluate(_API_POST_JS, [url, body])
-    try:
-        res["json"] = json.loads(res["body"])
-    except ValueError:
-        res["json"] = None
-    res["body"] = common.redact(res["body"])
-    return res
+    raw = page.evaluate(_API_POST_JS, [url, body])
+    return parse_api_response(raw["status"], raw["text"])
 
 
 # --- lazy rows, cells ----------------------------------------------------------------------------------------------

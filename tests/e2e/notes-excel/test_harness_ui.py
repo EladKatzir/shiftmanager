@@ -46,7 +46,34 @@ def run(ctx):
     assert any(e["dir"] == "resp" and e["status"] == 400 and "QuickAddDayNote" in e["url"] for e in net.entries), net.dump()
     assert ctx.db.count("CalendarDayNotes", "Text = ?", ("QA-harness-selfcheck",)) == 0
     watch.assert_none("the Shifts page")
+    assert res["truncated"] is False and res["jsonError"] is None and res["bodyLength"] == len(res["body"]), res
     checks["api_post_netlog_reloadwatch"] = "ok"
+
+    # --- api_post parses the COMPLETE response: a JSON body far over the evidence limit must still parse ----------------------
+    import json as _json
+    big_obj = {"success": True, "items": [{"i": n, "text": "x" * 40} for n in range(120)]}
+    big_json = _json.dumps(big_obj)
+    big_html = "<html>" + ("y" * 4000) + "</html>"
+    assert len(big_json) > ui.EVIDENCE_BODY_LIMIT * 3 and len(big_html) > ui.EVIDENCE_BODY_LIMIT
+
+    def _fake(route):
+        body = big_html if route.request.url.endswith("QA-harness-big-html") else big_json
+        route.fulfill(status=200, content_type="text/html" if body is big_html else "application/json", body=body)
+
+    page.route("**/Api/Calendar/QA-harness-big-*", _fake)
+    try:
+        big = ui.api_post(page, "/Api/Calendar/QA-harness-big-json", {})
+        assert big["json"] == big_obj, "a valid JSON response over the evidence limit was not parsed"
+        assert big["jsonError"] is None and big["truncated"] is True
+        assert len(big["body"]) == ui.EVIDENCE_BODY_LIMIT and big["bodyLength"] == len(big_json)
+        html = ui.api_post(page, "/Api/Calendar/QA-harness-big-html", {})
+        assert html["json"] is None and html["jsonError"] and html["truncated"] is True and html["bodyLength"] == len(big_html)
+    finally:
+        page.unroute("**/Api/Calendar/QA-harness-big-*")
+    empty = ui.parse_api_response(204, "")
+    assert empty["json"] is None and empty["jsonError"] == "empty body" and empty["truncated"] is False
+    checks["api_post_large_json"] = {"jsonChars": len(big_json), "parsed": True, "evidenceBodyChars": len(big["body"]),
+                                     "nonJsonChars": len(big_html), "nonJsonJson": None}
 
     # --- poll_until (async condition, in-page loop) --------------------------------------------------------------------
     got = ui.poll_until(page, "async () => { window.__t = (window.__t || 0) + 1; return window.__t >= 3; }", timeout=5000, interval=50)
