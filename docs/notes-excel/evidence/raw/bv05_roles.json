@@ -1,0 +1,242 @@
+{
+ "steps": [
+  {
+   "aNote": [
+    {
+     "Id": 24
+    }
+   ],
+   "bNote74": [
+    {
+     "Id": 11
+    }
+   ],
+   "step": "fixtures"
+  },
+  {
+   "readonly": "true",
+   "qeToggle": 1,
+   "canAssign": "false",
+   "addBtns": 0,
+   "headerNotes": [
+    {
+     "text": "BV-A day note one",
+     "del": false
+    }
+   ],
+   "step": "emp.shifts"
+  },
+  {
+   "resp": {
+    "status": 403,
+    "body": "{\"success\":false,\"message\":\"Only the note\\u0027s author or a shift assigner can delete it\"}"
+   },
+   "step": "emp.api_delete_others_daynote"
+  },
+  {
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true,\"dayNoteId\":32,\"message\":\"Day note saved successfully\"}"
+   },
+   "step": "emp.api_add_daynote"
+  },
+  {
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true,\"deleted\":true,\"message\":\"Day note deleted\"}"
+   },
+   "step": "emp.api_delete_own_daynote"
+  },
+  {
+   "resp": {
+    "status": 403,
+    "body": "{\"success\":false,\"message\":\"You can only delete notes on your own row, or as a manager within your scope\"}"
+   },
+   "step": "emp.api_delete_B_on_colleague_row"
+  },
+  {
+   "readonly": "false",
+   "addBtns": 21,
+   "step": "emp.oncall"
+  },
+  {
+   "before": [
+    {
+     "Id": 9,
+     "UserId": 74,
+     "Date": "2026-11-03",
+     "Text": "BV-C overview note",
+     "CreatedByUserId": 23
+    },
+    {
+     "Id": 10,
+     "UserId": 74,
+     "Date": "2026-11-06",
+     "Text": "BV-C from S1 while S2 edits",
+     "CreatedByUserId": 23
+    }
+   ],
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true}"
+   },
+   "after": [
+    {
+     "Id": 9,
+     "UserId": 74,
+     "Date": "2026-11-03",
+     "Text": "BV-C overview note",
+     "CreatedByUserId": 23,
+     "UpdatedAt": null
+    },
+    {
+     "Id": 10,
+     "UserId": 74,
+     "Date": "2026-11-06",
+     "Text": "BV-C overwritten by employee",
+     "CreatedByUserId": 23,
+     "UpdatedAt": "2026-10-14 20:27:39.3526422"
+    }
+   ],
+   "step": "emp.overview_overwrite_colleague_C"
+  },
+  {
+   "dir": "rtl",
+   "lang": "he",
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 1,
+    "jobTypeId": 1,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "headerNotes": [
+    {
+     "text": "BV-A day note one",
+     "del": true
+    }
+   ],
+   "step": "kabarhir.shifts_alhut"
+  },
+  {
+   "d02": {
+    "add": true,
+    "readonlyCls": false,
+    "textChips": [
+     {
+      "t": "BV-B person text\n                                    ×",
+      "x": true
+     }
+    ],
+    "ovChips": [],
+    "plainNote": null
+   },
+   "d03": {
+    "add": true,
+    "readonlyCls": false,
+    "textChips": [],
+    "ovChips": [],
+    "plainNote": null
+   },
+   "step": "kabarhir.byperson_user74"
+  },
+  {
+   "rows": 30,
+   "hasUser74": false,
+   "step": "kabarhir.overview_rows"
+  },
+  {
+   "resp": {
+    "status": 400,
+    "body": "{\"success\":false,\"error\":\"User not found in company\"}"
+   },
+   "step": "kabarhir.api_overview_note_other_desk"
+  },
+  {
+   "status": "השיפטי של אלעד",
+   "d03": {
+    "add": true,
+    "readonlyCls": true,
+    "textChips": [],
+    "ovChips": [],
+    "plainNote": null
+   },
+   "step": "kabarhir.team_company1"
+  },
+  {
+   "focused": "2026-11-03",
+   "step": "kabarhir.rtl_arrowleft"
+  },
+  {
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 2,
+    "jobTypeId": 1,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "headerNotes": [],
+   "step": "ella.shifts_m1_requested"
+  },
+  {
+   "resp": {
+    "status": 403,
+    "body": "{\"success\":false,\"message\":\"You do not have access to this calendar\"}"
+   },
+   "step": "ella.api_add_daynote_m1"
+  },
+  {
+   "resp": {
+    "status": 403,
+    "body": "{\"success\":false,\"message\":\"Target user is outside your accessible scope\"}"
+   },
+   "step": "ella.api_add_text_entry_m1_user"
+  },
+  {
+   "resp": {
+    "status": 403,
+    "body": "{\"success\":false,\"message\":\"You do not have access to this calendar\"}"
+   },
+   "step": "ella.api_delete_m1_daynote"
+  },
+  {
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 9,
+    "jobTypeId": 2,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "hasGrid": false,
+   "headers": 0,
+   "empty": "No Shifts Found",
+   "dbNotesOnThisCalendar": [
+    {
+     "Id": 1,
+     "Date": "2026-09-18",
+     "Text": "חצי משמרת"
+    }
+   ],
+   "step": "owner2.system_molecule_shifts"
+  },
+  {
+   "hasGrid": true,
+   "headers": 7,
+   "step": "owner2.team_empty_company"
+  },
+  {
+   "afterArrowRight": "2026-11-03",
+   "enterOpensSheet": false,
+   "step": "moladmin.keyboard_ltr"
+  },
+  {
+   "modalOpen": false,
+   "qeInput": false,
+   "keyboardNavLoaded": false,
+   "step": "moladmin.overview_enter"
+  }
+ ]
+}

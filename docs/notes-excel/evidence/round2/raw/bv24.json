@@ -1,0 +1,14 @@
+{
+ "own_desk_kabar_tzafona": {
+  "url": "/Calendar/Team?Start=2026-11-15&SelectedCompanyId=1&SelectedJobTypeId=1",
+  "2026-11-16": "+ BV Kitchen BV2-B fixture",
+  "2026-11-17": "+ BV Kitchen BV2 realtime B2 secret",
+  "2026-11-18": "+ BV-untyped title BV2 realtime B secret"
+ },
+ "cross_desk_kabar_hir": {
+  "url": "/Calendar/Team?Start=2026-11-15&SelectedCompanyId=1&SelectedJobTypeId=1",
+  "2026-11-16": "+ BV2-B fixture",
+  "2026-11-17": "+ BV2 realtime B2 secret",
+  "2026-11-18": "+ BV2 realtime B secret"
+ }
+}

@@ -1,0 +1,413 @@
+{
+ "sections": {
+  "A_create_chore_type_ui": {
+   "panelInitiallyVisible": true,
+   "messages": [],
+   "db": [
+    {
+     "Id": 3,
+     "Name": "bv_kitchen",
+     "DisplayName": "BV Kitchen",
+     "MoleculeId": 1,
+     "IsActive": 1,
+     "Color": "#16a34a"
+    }
+   ]
+  },
+  "B_qe_typed_chore": {
+   "qeOn": true,
+   "itemsAfterTyping": [
+    {
+     "cls": "quick-entry-item",
+     "text": "BV Kitchen"
+    },
+    {
+     "cls": "quick-entry-item quick-entry-item--text-entry",
+     "text": "🧹Create chore: \"BV Kit\""
+    }
+   ],
+   "pickedIndex": 0,
+   "placeholderAfterPick": "Title...",
+   "typeChipInInput": null,
+   "post": {
+    "status": 200,
+    "body": "{\"date\":\"2026-11-16\",\"assigneeId\":74,\"title\":\"BV-typed title one\",\"notes\":null,\"choreTypeId\":3}"
+   },
+   "chips": [
+    {
+     "text": "BV Kitchen + ×",
+     "title": null,
+     "aria": null,
+     "style": "--_role-color: #16a34a",
+     "html": "<div class=\"excel-calendar__assignment\" data-assignment-id=\"13\" data-user-id=\"74\" data-shift-type-id=\"\" data-draft-chore-key=\"\" data-trainee-id=\"\" data-trainee-name=\"\" data-role-color=\"#16a34a\" data-entry-type=\"\" data-removable=\"\" data-is-home=\"0\" data-source-request-id=\"\" data-source-request-type=\"\" style=\"--_role-color: #16a34a\">\n                                <span class=\"excel-calendar__assignment-name\">BV Kitchen</span>\n                                    <button type=\"button\" class=\"excel-calendar__add-trainee-btn\" data-assignment-id=\"13\" data-shift-type-id=\"\" data-user-id=\"74\" aria-label=\"Add trainee BV Kitchen\" title=\"Add trainee\">+</button>\n                                    <butt"
+    }
+   ],
+   "db": [
+    {
+     "Id": 13,
+     "Title": "BV-typed title one",
+     "ChoreTypeId": 3,
+     "UserId": 74,
+     "Date": "2026-11-16",
+     "CanceledAt": null
+    }
+   ]
+  },
+  "C_qe_untyped_chore": {
+   "items": [
+    {
+     "cls": "quick-entry-item quick-entry-item--text-entry",
+     "text": "🧹Create chore: \"BV-untyped title\""
+    }
+   ],
+   "status": 200,
+   "chips": [
+    {
+     "text": "BV-untyped title + ×",
+     "title": null,
+     "aria": null,
+     "style": "",
+     "html": "<div class=\"excel-calendar__assignment\" data-assignment-id=\"14\" data-user-id=\"74\" data-shift-type-id=\"\" data-draft-chore-key=\"\" data-trainee-id=\"\" data-trainee-name=\"\" data-role-color=\"\" data-entry-type=\"\" data-removable=\"\" data-is-home=\"0\" data-source-request-id=\"\" data-source-request-type=\"\" style=\"\">\n                                <span class=\"excel-calendar__assignment-name\">BV-untyped title</span>\n                                    <button type=\"button\" class=\"excel-calendar__add-trainee-btn\" data-assignment-id=\"14\" data-shift-type-id=\"\" data-user-id=\"74\" aria-label=\"Add trainee BV-untyped title\" title=\"Add trainee\">+</button>\n                                    <button type=\"button\" "
+    }
+   ]
+  },
+  "D_sheet_discovery": {
+   "fields": [
+    {
+     "tag": "INPUT",
+     "name": "__RequestVerificationToken",
+     "id": "",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "__RequestVerificationToken",
+     "id": "",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "__RequestVerificationToken",
+     "id": "",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "ReturnUrl",
+     "id": "",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "CompanyIds",
+     "id": "",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "__RequestVerificationToken",
+     "id": "",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "moleculeSelect",
+     "ph": null,
+     "visible": true,
+     "opts": [
+      "אורן"
+     ]
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "choreTypeSelect",
+     "ph": null,
+     "visible": true,
+     "opts": [
+      "All",
+      "BV Kitchen"
+     ]
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "viewModeSelect",
+     "ph": null,
+     "visible": true,
+     "opts": [
+      "Week",
+      "Next 7 Days",
+      "Two Weeks",
+      "Month"
+     ]
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "datePickerInput",
+     "ph": "",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "assigneeSelect-chores",
+     "ph": null,
+     "visible": false,
+     "opts": [
+      "אביב אברהם",
+      "אביב רוזן",
+      "אביגיל גולן",
+      "אביגיל לוין",
+      "אביגיל פרץ",
+      "אגם בן דוד",
+      "אגם שמעוני",
+      "אור אוחיון"
+     ]
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "choreTypeSelect-quickentry",
+     "ph": null,
+     "visible": false,
+     "opts": [
+      "BV Kitchen"
+     ]
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "filterSearchInput",
+     "ph": "Type a name to filter...",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "commandPaletteInput",
+     "ph": "Search for pages...",
+     "visible": false,
+     "opts": null
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "justice-chore-type-select",
+     "ph": null,
+     "visible": true,
+     "opts": [
+      "(no type)"
+     ]
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "justice-chore-title-input",
+     "ph": "Title…",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "bottom-sheet-chore-title",
+     "ph": "Enter title...",
+     "visible": true,
+     "opts": null
+    },
+    {
+     "tag": "SELECT",
+     "name": "",
+     "id": "bottom-sheet-chore-type",
+     "ph": null,
+     "visible": true,
+     "opts": [
+      "All",
+      "BV Kitchen"
+     ]
+    },
+    {
+     "tag": "INPUT",
+     "name": "",
+     "id": "bottom-sheet-user-select",
+     "ph": "",
+     "visible": false,
+     "opts": null
+    }
+   ]
+  }
+ },
+ "net": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Organization/ChoreTypes?handler=Create",
+   "body": "MoleculeId=1&ChoreTypeName=bv_kitchen&ChoreTypeDisplayName=BV+Kitchen&ChoreTypeNameEn=BV+Kitchen&ChoreTypeNameHe=BV+%D7%9E%D7%98%D7%91%D7%97&ChoreTypeColor=%2316a34a&ChoreTypeCategoryId=&CreateWeightHours=0&__Invariant=CreateWeightHours&CreateWeightMinutes=0&__Invariant=CreateWeightMinutes&__RequestVerificationToken=<redacted>"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Organization/ChoreTypes?handler=Create",
+   "status": 302,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddChore",
+   "body": "{\"date\":\"2026-11-16\",\"assigneeId\":74,\"title\":\"BV-typed title one\",\"notes\":null,\"choreTypeId\":3}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddChore",
+   "status": 200,
+   "body": "{\"success\":true,\"choreId\":13,\"message\":\"Chore created successfully\"}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "status": 200,
+   "body": "{\"success\":true,\"count\":3}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddChore",
+   "body": "{\"date\":\"2026-11-18\",\"assigneeId\":74,\"title\":\"BV-untyped title\",\"notes\":null}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddChore",
+   "status": 200,
+   "body": "{\"success\":true,\"choreId\":14,\"message\":\"Chore created successfully\"}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  }
+ ]
+}

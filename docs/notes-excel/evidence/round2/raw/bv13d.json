@@ -1,0 +1,335 @@
+{
+ "p2_views_with_p1_ids": {
+  "shifts_m1": {
+   "url": "/Calendar/Shifts?Start=2026-11-15&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0",
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 11,
+    "jobTypeId": null,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "rows": 2,
+   "leak": false,
+   "empty": null
+  },
+  "team_desk1": {
+   "url": "/AccessDenied?ReturnUrl=%2FCalendar%2FTeam%3FStart%3D2026-11-15%26SelectedCompanyId%3D1%26SelectedJobTypeId%3D1",
+   "cfg": null,
+   "rows": 0,
+   "leak": false,
+   "empty": null
+  },
+  "chores_m1": {
+   "url": "/Calendar/Chores?Start=2026-11-15&MoleculeId=1",
+   "cfg": {
+    "isTechMolecule": false,
+    "moleculeId": 11
+   },
+   "rows": 1,
+   "leak": false,
+   "empty": null
+  },
+  "oncall_area1": {
+   "url": "/Calendar/OnCall?Start=2026-11-15&AreaId=1",
+   "cfg": null,
+   "rows": 3,
+   "leak": false,
+   "empty": null
+  },
+  "overview_desk1": {
+   "url": "/Calendar/Overview?Start=2026-11-15&CompanyId=1",
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 0
+   },
+   "rows": 1,
+   "leak": false,
+   "empty": null
+  }
+ },
+ "p2_writes_into_p1": {
+  "A_add_m1": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"You do not have access to this calendar\"}"
+  },
+  "A_delete_p1_fixture": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"You do not have access to this calendar\"}"
+  },
+  "B_on_p1_user74": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"Target user is outside your accessible scope\"}"
+  },
+  "B_delete_p1_fixture": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"You can only delete notes on your own row, or as a manager within your scope\"}"
+  },
+  "C_on_p1_user74": {
+   "status": 400,
+   "body": "{\"success\":false,\"error\":\"User not found in company\"}"
+  },
+  "chore_p1_user74": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"You cannot assign chores to this user\"}"
+  },
+  "onduty_p1_user74": {
+   "status": 200,
+   "body": "{\"success\":true,\"onDutyId\":18,\"message\":\"On-duty assignment created successfully\"}"
+  },
+  "assign_p1_shift_user74": {
+   "status": 200,
+   "body": "{\"success\":true,\"assignmentId\":57,\"employeeName\":\"\\u05D9\\u05D5\\u05D1\\u05DC \\u05DB\\u05D4\\u05DF\"}"
+  },
+  "db": {
+   "A": [
+    {
+     "Id": 24,
+     "Text": "BV2-A fixture"
+    }
+   ],
+   "BC": [
+    {
+     "Id": 8,
+     "EntryType": 0,
+     "Text": "BV2-B fixture"
+    },
+    {
+     "Id": 9,
+     "EntryType": 1,
+     "Text": "BV2-C fixture"
+    }
+   ],
+   "chore": [],
+   "onduty_by_p2": [
+    {
+     "Id": 16,
+     "Date": "2026-11-21",
+     "UserId": 74,
+     "CreatedBy": 618,
+     "CanceledAt": null
+    },
+    {
+     "Id": 17,
+     "Date": "2026-11-22",
+     "UserId": 74,
+     "CreatedBy": 618,
+     "CanceledAt": null
+    },
+    {
+     "Id": 18,
+     "Date": "2026-11-23",
+     "UserId": 74,
+     "CreatedBy": 618,
+     "CanceledAt": null
+    }
+   ],
+   "assign_by_p2": [
+    {
+     "Id": 56,
+     "UserId": 74,
+     "inst": 124,
+     "st": 3,
+     "instCompany": 39,
+     "WorkDate": "2026-11-25"
+    },
+    {
+     "Id": 57,
+     "UserId": 74,
+     "inst": 126,
+     "st": 2,
+     "instCompany": 39,
+     "WorkDate": "2026-11-26"
+    }
+   ]
+  }
+ },
+ "p2_reads_of_p1": {
+  "GetShiftsData_m1": {
+   "status": 403,
+   "len": 43,
+   "head": "{\"success\":false,\"message\":\"Access denied\"}",
+   "leak": false
+  },
+  "GetOverviewData_desk1": {
+   "status": 403,
+   "len": 43,
+   "head": "{\"success\":false,\"message\":\"Access denied\"}",
+   "leak": false
+  },
+  "GetChoresData_m1": {
+   "status": 403,
+   "len": 43,
+   "head": "{\"success\":false,\"message\":\"Access denied\"}",
+   "leak": false
+  },
+  "GetOnCallData_area1": {
+   "status": 403,
+   "len": 43,
+   "head": "{\"success\":false,\"message\":\"Access denied\"}",
+   "leak": false
+  }
+ },
+ "realtime_cross_project": {
+  "p2_listener": "Connected",
+  "p1_control_listener": "Connected",
+  "p1_writes": {
+   "C": {
+    "status": 200,
+    "body": "{\"success\":true}"
+   },
+   "B": {
+    "status": 200,
+    "body": "{\"success\":true,\"textEntryId\":39,\"message\":\"Text entry created successfully\"}"
+   },
+   "A": {
+    "status": 200,
+    "body": "{\"success\":true,\"dayNoteId\":43,\"message\":\"Day note saved successfully\"}"
+   },
+   "duty": {
+    "status": 200,
+    "body": "{\"success\":true,\"onDutyId\":19,\"message\":\"On-duty assignment created successfully\"}"
+   }
+  },
+  "p2_received": [],
+  "p1_control_received": [
+   {
+    "ev": "NoteChanged",
+    "args": "[{\"userId\":74,\"date\":\"2026-11-18\",\"note\":\"BV2 realtime C2 secret\",\"changeType\":\"updated\"}]"
+   },
+   {
+    "ev": "TextEntryChanged",
+    "args": "[{\"textEntryId\":39,\"userId\":74,\"date\":\"2026-11-17\",\"text\":\"BV2 realtime B2 secret\",\"changeType\":\"created\"}]"
+   },
+   {
+    "ev": "DayNoteChanged",
+    "args": "[{\"dayNoteId\":43,\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null,\"date\":\"2026-11-18\",\"changeType\":\"created\"}]"
+   }
+  ]
+ },
+ "owner1_into_p2": {
+  "shifts_m11_cfg": {
+   "isTechMolecule": false,
+   "categoryEligibilityEnabled": false,
+   "moleculeId": 9,
+   "jobTypeId": 2,
+   "activeTabId": null,
+   "tabPrioritize": false
+  },
+  "A_add_m11": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"You do not have access to this calendar\"}"
+  },
+  "B_on_p2_manager": {
+   "status": 403,
+   "body": "{\"success\":false,\"message\":\"Target user is outside your accessible scope\"}"
+  },
+  "onduty_p2_manager": {
+   "status": 200,
+   "body": "{\"success\":true,\"onDutyId\":20,\"message\":\"On-duty assignment created successfully\"}"
+  },
+  "GetShiftsData_m11": {
+   "status": 200,
+   "len": 326,
+   "head": "{\"success\":true,\"data\":{\"cells\":[],\"overlays\":[{\"userId\":618,\"date\":\"2026-11-19\",\"hasVacation\":false,\"hasChore\":false,\"hasOnDuty\":true,\"otherShifts\":[],\"choreItems\":[],\"onDutyItems\":[{\"name\":\"\\u05D7\\u05E7\\u0022\\u05DE\",\"color\":\"#8B4513\"}]}],",
+   "leak": false
+  },
+  "team_desk39": {
+   "url": "/AccessDenied?ReturnUrl=%2FCalendar%2FTeam%3FStart%3D2026-11-15%26SelectedCompanyId%3D39",
+   "rows": 0,
+   "empty": null
+  },
+  "db": {
+   "A": [],
+   "B": [],
+   "duty": [
+    {
+     "Id": 20,
+     "UserId": 618,
+     "Date": "2026-11-19",
+     "CreatedBy": 14,
+     "CanceledAt": null
+    }
+   ]
+  }
+ },
+ "cleanup": {
+  "onduty": [
+   {
+    "id": 16,
+    "byP1Admin": {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   },
+   {
+    "id": 17,
+    "byP1Admin": {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   },
+   {
+    "id": 18,
+    "byP1Admin": {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   }
+  ],
+  "assign": [
+   {
+    "id": 56,
+    "byP1Admin": {
+     "status": 403,
+     "body": "{\"success\":false,\"error\":\"Insufficient permissions to assign shifts\"}"
+    },
+    "byP2Manager": {
+     "status": 200,
+     "body": "{\"success\":true}"
+    }
+   },
+   {
+    "id": 57,
+    "byP1Admin": {
+     "status": 403,
+     "body": "{\"success\":false,\"error\":\"Insufficient permissions to assign shifts\"}"
+    },
+    "byP2Manager": {
+     "status": 200,
+     "body": "{\"success\":true}"
+    }
+   }
+  ],
+  "left": {
+   "onduty": [
+    {
+     "Id": 16,
+     "CanceledAt": "2026-10-15 01:02:06.794746"
+    },
+    {
+     "Id": 17,
+     "CanceledAt": "2026-10-15 01:02:06.8246692"
+    },
+    {
+     "Id": 18,
+     "CanceledAt": "2026-10-15 01:02:06.8535052"
+    }
+   ],
+   "assign": [
+    {
+     "Id": 56,
+     "UserId": null,
+     "CompanyId": 39
+    },
+    {
+     "Id": 57,
+     "UserId": null,
+     "CompanyId": 39
+    }
+   ]
+  }
+ }
+}

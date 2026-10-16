@@ -1,0 +1,49 @@
+{
+ "fixture_desk2_C": {
+  "status": 200,
+  "body": "{\"success\":true}"
+ },
+ "before_switch": {
+  "chores_u74": {
+   "ov": [
+    "BV2-C fixture"
+   ],
+   "plain": null
+  },
+  "chores_u98": {
+   "ov": [],
+   "plain": null
+  },
+  "overview_rows": 41
+ },
+ "switch_option_found": 1,
+ "after_switch_current": "חיר",
+ "after_switch": {
+  "overview_rows": 30,
+  "overview_has_u98": true,
+  "overview_u98_17": {
+   "ov": [],
+   "plain": "BV2-C desk2 fixture"
+  },
+  "chores_u74": {
+   "ov": [
+    "BV2-C fixture"
+   ],
+   "plain": null
+  },
+  "chores_u98": {
+   "ov": [],
+   "plain": null
+  }
+ },
+ "live_write": {
+  "status": 200,
+  "body": "{\"success\":true}"
+ },
+ "live_result": {
+  "mil1_switched_reloaded": false,
+  "mil1_sees_new_note": false,
+  "native_desk2_reloaded": true,
+  "native_sees_new_note": true
+ }
+}

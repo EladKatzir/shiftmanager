@@ -1,0 +1,27 @@
+{
+ "grantTypeOptionFound": true,
+ "areaOptions": [
+  {
+   "v": "",
+   "t": "All Areas"
+  },
+  {
+   "v": "1",
+   "t": "שיפטי / 190"
+  }
+ ],
+ "url": "http://127.0.0.1:5199/Admin/Organization/Grants?ViewMode=grants&FilterUserId=28",
+ "messages": [],
+ "db": [
+  {
+   "Id": 18356,
+   "Key": "ManageOnDuty",
+   "AreaId": 1,
+   "MoleculeId": null,
+   "CompanyId": null,
+   "GrantedByUserId": 25,
+   "Notes": "BV2 persona: on-duty-only manager"
+  }
+ ],
+ "net": []
+}

@@ -1,0 +1,76 @@
+{
+ "byperson": {
+  "חופש": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "🌴חופש"
+   }
+  ],
+  "חופשה": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "🌴חופש"
+   }
+  ],
+  "אפטר": [
+   {
+    "cls": "quick-entry-group-header",
+    "text": "📅משמרות"
+   },
+   {
+    "cls": "quick-entry-item",
+    "text": "אפטר (00:00-13:00)"
+   },
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "🌅אפטר"
+   }
+  ],
+  "יום ב ים": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "📍…יום ב: \"ים\""
+   }
+  ],
+  "יום בים": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--day-note",
+    "text": "📝הוסף הערת יום: \"יום בים\""
+   }
+  ],
+  "vacation": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "🌴חופש"
+   }
+  ],
+  "day at beach": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+    "text": "📍…יום ב: \"beach\""
+   }
+  ]
+ },
+ "chores": {
+  "מטבח": [
+   {
+    "cls": "quick-entry-item",
+    "text": "BV מטבח"
+   },
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry",
+    "text": "🧹צור תורנות: \"מטבח\""
+   }
+  ],
+  "BV Kit": [
+   {
+    "cls": "quick-entry-item quick-entry-item--text-entry",
+    "text": "🧹צור תורנות: \"BV Kit\""
+   }
+  ]
+ },
+ "lang": [
+  "he",
+  "rtl"
+ ]
+}

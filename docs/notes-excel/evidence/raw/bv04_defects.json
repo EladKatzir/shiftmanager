@@ -1,0 +1,171 @@
+{
+ "steps": [
+  {
+   "items": [
+    {
+     "cls": "quick-entry-group-header",
+     "text": "📅Shifts"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "DeptLead Pie — פאי"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "Emp Elem Alhut — אלמנט"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "Emp Elem Hakam — אלמנט"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "MolAdmin Ella — התעצמות"
+    },
+    {
+     "cls": "quick-entry-group-header",
+     "text": "🛡Day Shifts"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "Lead"
+    }
+   ],
+   "dutyItemCount": 2,
+   "step": "B1.dropdown"
+  },
+  {
+   "attempted": true,
+   "status": 200,
+   "requestBody": "{\"date\":\"2026-11-02\",\"assigneeId\":26,\"onDutyType\":0,\"notes\":null}",
+   "responseBody": "{\"success\":true,\"onDutyId\":12,\"message\":\"On-duty assignment created successfully\"}",
+   "createdRows": [
+    {
+     "Id": 12,
+     "UserId": 26,
+     "Email": "deptlead.pie@test",
+     "DisplayName": "DeptLead Pie",
+     "Type": 0,
+     "Date": "2026-11-02",
+     "CreatedBy": 23
+    }
+   ],
+   "cleanup": [
+    {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   ],
+   "step": "B1.result"
+  },
+  {
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true,\"onDutyId\":13,\"message\":\"On-duty assignment created successfully\"}"
+   },
+   "step": "E.seed_via_existing_api"
+  },
+  {
+   "chip": {
+    "styleAttr": "--_role-color: red; outline: 4px dashed rgb(255, 0, 0)",
+    "dataRoleColor": "red; outline: 4px dashed rgb(255, 0, 0)",
+    "outlineStyle": "dashed",
+    "outlineWidth": "4px",
+    "text": "יובל כהן\n                                    +\n                                    ×"
+   },
+   "step": "E.render"
+  },
+  {
+   "resp": [
+    {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   ],
+   "step": "E.cleanup"
+  },
+  {
+   "choreTypeUsed": [],
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true,\"choreId\":15,\"message\":\"Chore created successfully\"}"
+   },
+   "chips": [
+    {
+     "text": "BV-D chore title\n                                    +\n                                    ×",
+     "title": null
+    }
+   ],
+   "db": [
+    {
+     "Id": 15,
+     "Title": "BV-D chore title",
+     "Notes": "BV-D chore notes text",
+     "ChoreTypeId": null,
+     "MoleculeId": 1,
+     "CompanyId": 1
+    }
+   ],
+   "step": "D_B4.chore"
+  },
+  {
+   "hasNotes": true,
+   "hasTitle": true,
+   "url": "http://127.0.0.1:5199/My",
+   "step": "D.my_timeline"
+  },
+  {
+   "state": {
+    "inputPresent": false,
+    "value": null,
+    "cell": null
+   },
+   "posts": [
+    {
+     "dir": "req",
+     "method": "POST",
+     "url": "/Api/Calendar/QuickAddDayNote",
+     "body": "{\"date\":\"2026-11-05\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}"
+    }
+   ],
+   "step": "B5.tab_discard"
+  },
+  {
+   "helpText": " ? ",
+   "fillHandles": 0,
+   "step": "B6.help"
+  },
+  {
+   "toggleVisible": false,
+   "qeActive": true,
+   "maxTouchPoints": 1,
+   "step": "touch.toggle_visibility"
+  },
+  {
+   "sheetVisible": false,
+   "qeInput": false,
+   "step": "touch.qe_tap"
+  },
+  {
+   "sheetVisible": false,
+   "qeInput": false,
+   "sheetHasNoteField": false,
+   "step": "touch.chores_note_mode_tap"
+  }
+ ],
+ "network": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddDayNote",
+   "body": "{\"date\":\"2026-11-05\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Calendar/QuickAddDayNote",
+   "status": 200,
+   "body": "{\"success\":true,\"dayNoteId\":31,\"message\":\"Day note saved successfully\"}"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "cleared": [
+  {
+   "status": 200,
+   "body": "{\"success\":true}"
+  }
+ ],
+ "left": [
+  {
+   "Id": 54,
+   "UserId": null,
+   "inst": 122,
+   "CompanyId": 1,
+   "WorkDate": "2026-11-23"
+  },
+  {
+   "Id": 55,
+   "UserId": null,
+   "inst": 123,
+   "CompanyId": 1,
+   "WorkDate": "2026-11-24"
+  }
+ ]
+}

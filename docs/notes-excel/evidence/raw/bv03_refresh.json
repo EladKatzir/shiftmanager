@@ -1,0 +1,162 @@
+{
+ "steps": [
+  {
+   "s2Realtime": {
+    "connectionState": "connected",
+    "currentGroup": "shifts-1-1",
+    "isPolling": false,
+    "disconnectedSince": null,
+    "reconnectAttempts": 0,
+    "lastRefreshTime": "2026-10-14T20:20:25.200Z"
+   },
+   "s1Status": 200,
+   "s2Before": {
+    "inputPresent": true,
+    "value": "S2 typing in progress",
+    "focusedTag": "INPUT",
+    "modalOpen": false,
+    "modalText": null,
+    "navType": "navigate",
+    "timeOrigin": 1792009224990.8
+   },
+   "s2After": {
+    "inputPresent": false,
+    "value": null,
+    "focusedTag": "TD",
+    "modalOpen": false,
+    "modalText": null,
+    "navType": "navigate",
+    "timeOrigin": 1792009224990.8
+   },
+   "s2SeesNewNote": [
+    "BV-A from S1 during S2 typing"
+   ],
+   "step": "shifts.qe_vs_live_daynote"
+  },
+  {
+   "qeState": {
+    "toggleOn": true,
+    "ls": "true"
+   },
+   "result": {
+    "modalOpen": false,
+    "qeInput": true
+   },
+   "step": "overview.dblclick_with_qe_on"
+  },
+  {
+   "s1Status": 200,
+   "s2Before": {
+    "inputPresent": false,
+    "value": null,
+    "focusedTag": "TEXTAREA",
+    "modalOpen": true,
+    "modalText": "S2 unsaved overview text",
+    "navType": "navigate",
+    "timeOrigin": 1792009236629.3
+   },
+   "s2After": {
+    "inputPresent": false,
+    "value": null,
+    "focusedTag": "BODY",
+    "modalOpen": false,
+    "modalText": "",
+    "navType": "reload",
+    "timeOrigin": 1792009243175.8
+   },
+   "step": "overview.modal_vs_live_note"
+  },
+  {
+   "s1Status": 200,
+   "s2WithoutReload": [],
+   "s2AfterReload": [
+    "BV-B live check\n                                    ×"
+   ],
+   "step": "chores.B_live_propagation"
+  }
+ ],
+ "s2network": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "status": 200,
+   "body": "{\"success\":true,\"count\":3}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "status": 200,
+   "body": "{\"success\":true,\"count\":4}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "status": 200,
+   "body": "{\"success\":true,\"count\":2}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "status": 200,
+   "body": "{\"success\":true,\"count\":2}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Telemetry?handler=PerformanceBatch",
+   "body": null
+  }
+ ]
+}

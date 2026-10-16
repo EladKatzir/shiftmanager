@@ -1,0 +1,22 @@
+{
+ "post": {
+  "status": 200,
+  "body": "{\"date\":\"2026-11-17\",\"assigneeId\":74,\"title\":\"BV-typed title two\",\"notes\":null,\"choreTypeId\":3}",
+  "resp": "{\"success\":true,\"choreId\":15,\"message\":\"Chore created successfully\"}"
+ },
+ "cell": {
+  "text": "+ BV Kitchen + ×",
+  "htmlHasNeedle": false,
+  "titles": [
+   "Add trainee",
+   "Remove"
+  ]
+ },
+ "db": [
+  {
+   "Id": 15,
+   "Title": "BV-typed title two",
+   "ChoreTypeId": 3
+  }
+ ]
+}

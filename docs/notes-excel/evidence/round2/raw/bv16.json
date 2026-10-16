@@ -1,0 +1,107 @@
+{
+ "afterEnter": {
+  "url": "/Calendar/Shifts?Start=2026-11-29&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0&DraftMode=true",
+  "drafts": [
+   {
+    "Id": 4,
+    "OwnerUserId": 23,
+    "Status": 0
+   }
+  ],
+  "commitBtn": 1
+ },
+ "stage": {
+  "select": "assigneeSelect-shifts=67",
+  "dialogs": [],
+  "liveRowsWhileDraft": [],
+  "draftTables": [
+   {
+    "name": "DraftCells"
+   },
+   {
+    "name": "DraftChoreCells"
+   },
+   {
+    "name": "DraftDutyCells"
+   },
+   {
+    "name": "DraftSessions"
+   }
+  ]
+ },
+ "afterCommit": {
+  "s1url": "/Calendar/Shifts?Start=2026-11-29&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0",
+  "liveRows": [
+   {
+    "Id": 58,
+    "UserId": 74
+   }
+  ],
+  "drafts": [
+   {
+    "Id": 4,
+    "OwnerUserId": 23,
+    "Status": 1
+   }
+  ]
+ },
+ "s2": {
+  "refreshes": 1,
+  "inputStillOpen": false,
+  "inputValue": null,
+  "seesAssignment": true
+ },
+ "cleanup": [
+  {
+   "status": 200,
+   "body": "{\"success\":true}"
+  }
+ ],
+ "net": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=EnterDraft",
+   "body": "{\"moleculeId\":1,\"jobTypeId\":1,\"weekStart\":\"2026-11-29\",\"weekEnd\":\"2026-12-05\"}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=EnterDraft",
+   "status": 200,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "body": "{\"shiftTypeId\":2,\"date\":\"2026-11-30\",\"userId\":74,\"shiftInstanceId\":null,\"draftSessionId\":4}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "status": 200,
+   "body": "{\"success\":true,\"draft\":true}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=CommitDraft",
+   "body": "{\"draftSessionId\":4}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=CommitDraft",
+   "status": 200,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=ClearAssignment",
+   "body": "{\"assignmentId\":58}"
+  }
+ ]
+}

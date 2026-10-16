@@ -1,0 +1,123 @@
+{
+ "steps": [
+  {
+   "dropdown": [
+    {
+     "cls": "quick-entry-group-header",
+     "text": "📅Shifts"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "DeptLead Pie — פאי"
+    },
+    {
+     "cls": "quick-entry-group-header",
+     "text": "🛡Day Shifts"
+    },
+    {
+     "cls": "quick-entry-item",
+     "text": "Lead"
+    }
+   ],
+   "dutyItemIndex": "1",
+   "status": 200,
+   "requestBody": "{\"date\":\"2026-11-02\",\"assigneeId\":1,\"onDutyType\":0,\"notes\":null}",
+   "responseBody": "{\"success\":true,\"onDutyId\":14,\"message\":\"On-duty assignment created successfully\"}",
+   "createdRows": [
+    {
+     "Id": 14,
+     "UserId": 1,
+     "Email": "admin@local",
+     "DisplayName": "מנהל מערכת",
+     "Type": 0,
+     "Date": "2026-11-02"
+    }
+   ],
+   "cleanup": [
+    {
+     "status": 200,
+     "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+    }
+   ],
+   "step": "B1.exact"
+  },
+  {
+   "dropdown": [
+    {
+     "cls": "quick-entry-no-matches",
+     "text": "No matches"
+    }
+   ],
+   "after": {
+    "inputPresent": true,
+    "value": "",
+    "cell": "dutytype-1 2026-11-04"
+   },
+   "posts": [],
+   "step": "B5.oncall"
+  },
+  {
+   "text": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — /duty only",
+   "step": "B6.help"
+  },
+  {
+   "qeActive": true,
+   "tap": {
+    "tapped": false,
+    "pt": {
+     "found": true,
+     "x": null,
+     "y": null,
+     "w": 100,
+     "h": 67,
+     "note": "no free point"
+    }
+   },
+   "state": {
+    "bodyFlag": false,
+    "openSheets": 0,
+    "qeInput": false
+   },
+   "step": "touch.shifts_qe_on_tap"
+  },
+  {
+   "tap": {
+    "tapped": true,
+    "pt": {
+     "found": true,
+     "x": 198,
+     "y": 667.184375,
+     "w": 100,
+     "h": 67
+    },
+    "topElementAtPoint": "excel-calendar__cell   "
+   },
+   "state": {
+    "bodyFlag": true,
+    "openSheets": 1,
+    "qeInput": false,
+    "sheetFields": [
+     "INPUT:Enter title...",
+     "INPUT:bottom-sheet-user-select"
+    ]
+   },
+   "step": "touch.chores_note_mode_tap"
+  },
+  {
+   "pt": {
+    "found": true,
+    "x": 298,
+    "y": 827.69375,
+    "w": 100,
+    "h": 81
+   },
+   "state": {
+    "bodyFlag": false,
+    "openSheets": 0,
+    "qeInput": false
+   },
+   "modalOpen": false,
+   "step": "touch.overview_double_tap"
+  }
+ ]
+}

@@ -1,0 +1,171 @@
+{
+ "sections": {
+  "A_grid_today_is_server_local": {
+   "headers": [
+    {
+     "date": "2026-10-11",
+     "today": false,
+     "past": true
+    },
+    {
+     "date": "2026-10-12",
+     "today": false,
+     "past": true
+    },
+    {
+     "date": "2026-10-13",
+     "today": false,
+     "past": true
+    },
+    {
+     "date": "2026-10-14",
+     "today": true,
+     "past": false
+    },
+    {
+     "date": "2026-10-15",
+     "today": false,
+     "past": false
+    },
+    {
+     "date": "2026-10-16",
+     "today": false,
+     "past": false
+    },
+    {
+     "date": "2026-10-17",
+     "today": false,
+     "past": false
+    }
+   ]
+  },
+  "B_assign_endpoint_by_date": {
+   "2026-10-13": {
+    "status": 200,
+    "success": false,
+    "requiresOverride": true,
+    "warnings": [
+     null
+    ],
+    "errors": [],
+    "message": ""
+   },
+   "2026-10-14": {
+    "status": 200,
+    "success": false,
+    "requiresOverride": true,
+    "warnings": [
+     null
+    ],
+    "errors": [],
+    "message": ""
+   },
+   "2026-10-15": {
+    "status": 200,
+    "success": true,
+    "requiresOverride": null,
+    "warnings": [],
+    "errors": [],
+    "message": ""
+   }
+  },
+  "C_ui_assign_on_server_today": {
+   "error": "TimeoutError('Locator.click: Timeout 15000ms exceeded.\\nCall log:\\n  - waiting for locator(\"[role=dialog] button, .modal.is-open button, .feedback-modal button\").filter(has_text=\"Cancel\").first\\n    - locator resolved to <button type=\"button\" class=\"btn btn--ghost btn--sm\" onclick=\"closeQuickInfoConfig()\">Cancel</button>\\n  - attempting click action\\n    2 × waiting for element to be visible, enabled and stable\\n      - element is not visible\\n    - retrying click action\\n    - waiting 20ms\\n    2 × waiting for element to be visible, enabled and stable\\n      - element is not visible\\n    - retrying click action\\n      - waiting 100ms\\n    28 × waiting for element to be visible, enabled and stable\\n       - element is not visible\\n     - retrying click action\\n       - waiting 500ms\\n')",
+   "trace": ", in wrap_api_call\n    raise rewrite_error(error, f\"{parsed_st['apiName']}: {error}\") from None\nplaywright._impl._errors.TimeoutError: Locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator(\"[role=dialog] button, .modal.is-open button, .feedback-modal button\").filter(has_text=\"Cancel\").first\n    - locator resolved to <button type=\"button\" class=\"btn btn--ghost btn--sm\" onclick=\"closeQuickInfoConfig()\">Cancel</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is not visible\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is not visible\n    - retrying click action\n      - waiting 100ms\n    28 × waiting for element to be visible, enabled and stable\n       - element is not visible\n     - retrying click action\n       - waiting 500ms\n\n"
+  }
+ },
+ "net": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "body": "{\"shiftTypeId\":1,\"date\":\"2026-10-13\",\"userId\":74}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "status": 200,
+   "body": "{\"success\":false,\"requiresOverride\":true,\"warnings\":[{\"key\":\"PAST_DATE\",\"message\":\"This shift date has already passed. Assignment will modify historical records.\",\"category\":\"Concurrency\"}],\u0001<redacted>\",\"shiftInstanceId\":111}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "body": "{\"shiftTypeId\":1,\"date\":\"2026-10-14\",\"userId\":74}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "status": 200,
+   "body": "{\"success\":false,\"requiresOverride\":true,\"warnings\":[{\"key\":\"PAST_DATE\",\"message\":\"This shift date has already passed. Assignment will modify historical records.\",\"category\":\"Concurrency\"}],\u0001<redacted>\",\"shiftInstanceId\":114}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "body": "{\"shiftTypeId\":1,\"date\":\"2026-10-15\",\"userId\":74}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "status": 200,
+   "body": "{\"success\":true,\"assignmentId\":51,\"employeeName\":\"\\u05D9\\u05D5\\u05D1\\u05DC \\u05DB\\u05D4\\u05DF\"}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Calendar/GetBusyStates",
+   "body": "{\"userIds\":[67,15,31,27,65,19,68,23,64,12,9,10,11,13,8,57,70,147,99,153,105,178,82,130,124,76,172,146,98,118,166,94,142,190,155,107,97,193,145,72,73,170,74,122,83,179,131,611,148,100,151,103,173,125,77,102,150,126,78,174,123,75,171,149,101,80,176,128,154,106,104,152,177,81,129,71,127,607,79,175],\"date\":\"2026-10-14\",\"moleculeId\":1,\"target\":null}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Api/Calendar/GetBusyStates",
+   "status": 200,
+   "body": "{\"success\":true,\"busy\":{\"67\":{\"userId\":67,\"hasShift\":false,\"hasChore\":false,\"hasOnDuty\":false,\"hasVacation\":false,\"highest\":\"None\",\"hasHardError\":false},\"15\":{\"userId\":15,\"hasShift\":false,\"hasChore\":false,\"hasOnDuty\":false,\"hasVacation\":false,\"highest\":\"None\",\"hasHardError\":false},\"31\":{\"userId\":31,\"hasShift\":false,\"hasChore\":false,\"hasOnDuty\":false,\"hasVacation\":false,\"highest\":\"None\",\"hasHardError\":false},\"27\":{\"userId\":27,\"hasShift\":false,\"hasChore\":false,\"hasOnDuty\":false,\"hasVacation\":false,\"highest\":\"None\",\"hasHardError\":false},\"65\":{\"userId\":65,\"hasShift\":false,\"hasChore\":false,\"hasOnDu"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "body": "{\"shiftTypeId\":1,\"date\":\"2026-10-14\",\"userId\":74,\"shiftInstanceId\":null,\"draftSessionId\":null}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Calendar/Table?handler=AssignEmployee",
+   "status": 200,
+   "body": "{\"success\":false,\"requiresOverride\":true,\"warnings\":[{\"key\":\"PAST_DATE\",\"message\":\"This shift date has already passed. Assignment will modify historical records.\",\"category\":\"Concurrency\"}],\u0001<redacted>\",\"shiftInstanceId\":114}"
+  }
+ ],
+ "db_assignments_after": [
+  {
+   "Id": 40,
+   "WorkDate": "2026-10-15",
+   "UserId": null
+  },
+  {
+   "Id": 41,
+   "WorkDate": "2026-10-15",
+   "UserId": null
+  },
+  {
+   "Id": 42,
+   "WorkDate": "2026-10-15",
+   "UserId": null
+  },
+  {
+   "Id": 51,
+   "WorkDate": "2026-10-15",
+   "UserId": 74
+  },
+  {
+   "Id": 44,
+   "WorkDate": "2026-10-13",
+   "UserId": null
+  }
+ ]
+}

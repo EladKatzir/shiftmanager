@@ -1,0 +1,93 @@
+{
+ "steps": [
+  {
+   "section": "hiddenC",
+   "error": "no free body point in cell user-74 2026-11-10: {'found': True, 'x': None, 'y': None, 'w': 136.28125, 'h': 70.375, 'note': 'no free point'}",
+   "step": "SECTION-FAILED"
+  },
+  {
+   "assignResp": {
+    "status": 200,
+    "body": "{\"success\":true,\"assignmentId\":56,\"employeeName\":\"\\u05D9\\u05D5\\u05D1\\u05DC \\u05DB\\u05D4\\u05DF\"}"
+   },
+   "ondutyResp": {
+    "status": 403,
+    "body": "{\"success\":false,\"error\":\"OFFICER_RANK_REQUIRED\",\"message\":\"This duty type requires an officer rank. The selected user does not have the required rank.\",\"fix\":{\"label\":\"Change rank\",\"url\":\"/Admin/EditProfile?UserId=74\"}}"
+   },
+   "byShiftCell_d02": {
+    "chips": [
+     "יובל כהן\n                     "
+    ],
+    "textBadges": [
+     "BV-B person text"
+    ],
+    "ovBadge": []
+   },
+   "onCallCell_d03": {
+    "chips": [],
+    "ovBadge": [],
+    "textBadges": []
+   },
+   "byPersonCell_d03": {
+    "chips": [
+     {
+      "t": "BV-C overview note",
+      "role": "overview-note",
+      "removable": false
+     }
+    ]
+   },
+   "step": "badges.assigned_user"
+  },
+  {
+   "entered": true,
+   "draftId": 4,
+   "dropdown": [
+    {
+     "cls": "quick-entry-no-matches quick-entry-draft-disabled",
+     "text": "Chores and day-notes aren't part of a shift draft — use the Chores/On-Call calen"
+    }
+   ],
+   "banner": "Molecule\n                \n                        אורן\n                \n            \n\n            \n                Job Type\n                \n                   ",
+   "step": "draft.shifts_qe_notes"
+  },
+  {
+   "activeDrafts": [],
+   "step": "draft.discarded"
+  },
+  {
+   "badges": [
+    {
+     "text": "0/99",
+     "tag": "DIV",
+     "cell": "shift-55 2026-11-11"
+    },
+    {
+     "text": "0/99",
+     "tag": "DIV",
+     "cell": "shift-55 2026-11-12"
+    },
+    {
+     "text": "1/99",
+     "tag": "DIV",
+     "cell": "shift-7 2026-11-10"
+    },
+    {
+     "text": "0/99",
+     "tag": "DIV",
+     "cell": "shift-7 2026-11-11"
+    },
+    {
+     "text": "0/1",
+     "tag": "DIV",
+     "cell": "shift-1 2026-11-09"
+    }
+   ],
+   "step": "capacity.badges"
+  },
+  {
+   "sheetOpen": 1,
+   "step": "keyboard.enter_qe_off"
+  }
+ ]
+}

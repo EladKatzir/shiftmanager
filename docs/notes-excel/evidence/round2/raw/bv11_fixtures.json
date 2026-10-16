@@ -1,0 +1,46 @@
+{
+ "A": {
+  "status": 200,
+  "body": "{\"success\":true,\"dayNoteId\":24,\"message\":\"Day note saved successfully\"}"
+ },
+ "B": {
+  "status": 200,
+  "body": "{\"success\":true,\"textEntryId\":8,\"message\":\"Text entry created successfully\"}"
+ },
+ "C": {
+  "status": 200,
+  "body": "{\"success\":true}"
+ },
+ "db": {
+  "A": [
+   {
+    "Id": 24,
+    "Date": "2026-11-16",
+    "Text": "BV2-A fixture",
+    "MoleculeId": 1,
+    "JobTypeId": 1,
+    "TabId": null
+   }
+  ],
+  "BC": [
+   {
+    "Id": 8,
+    "EntryType": 0,
+    "UserId": 74,
+    "Date": "2026-11-16",
+    "Text": "BV2-B fixture",
+    "CompanyId": 1,
+    "CreatedByUserId": 23
+   },
+   {
+    "Id": 9,
+    "EntryType": 1,
+    "UserId": 74,
+    "Date": "2026-11-17",
+    "Text": "BV2-C fixture",
+    "CompanyId": 1,
+    "CreatedByUserId": 23
+   }
+  ]
+ }
+}

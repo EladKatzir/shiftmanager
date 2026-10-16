@@ -1,0 +1,283 @@
+{
+ "persona": "mgr.alhut.tz@test",
+ "user": {
+  "Id": 19,
+  "CompanyId": 1,
+  "Role": 1,
+  "RoleTemplateId": 3
+ },
+ "views": {
+  "shifts_byshift": {
+   "url": "/Calendar/Shifts?Start=2026-11-15&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "shifts",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "false",
+    "reorderContext": "shifts:1:1:shift",
+    "widthContext": "shifts:1:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "true",
+   "addBtns": 56,
+   "rows": 8,
+   "draftBtn": true,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 1,
+    "jobTypeId": 1,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "headerNotes16": [
+    {
+     "t": "BV2-A fixture",
+     "del": true
+    }
+   ]
+  },
+  "shifts_byperson": {
+   "url": "/Calendar/Shifts?Start=2026-11-15&Mode=user&MoleculeId=1&JobTypeId=1&Tab=0",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "shifts",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "false",
+    "reorderContext": "shifts:1:1:user",
+    "widthContext": "shifts:1:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "true",
+   "addBtns": 560,
+   "rows": 80,
+   "draftBtn": true,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 1,
+    "jobTypeId": 1,
+    "activeTabId": null,
+    "tabPrioritize": false
+   },
+   "u74_16": {
+    "add": true,
+    "readonlyCls": false,
+    "textChips": [
+     {
+      "t": "BV2-B fixture\n                          ",
+      "x": true
+     }
+    ],
+    "ovChips": [],
+    "plainNote": null
+   },
+   "u74_17": {
+    "add": true,
+    "readonlyCls": false,
+    "textChips": [],
+    "ovChips": [
+     "BV2-C fixture"
+    ],
+    "plainNote": null
+   },
+   "ownRow": true
+  },
+  "chores": {
+   "url": "/Calendar/Chores?Start=2026-11-15",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "chores",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "false",
+    "reorderContext": "chores:1",
+    "widthContext": "chores:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "true",
+   "addBtns": 770,
+   "rows": 110,
+   "draftBtn": true,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": {
+    "isTechMolecule": false,
+    "moleculeId": 1
+   },
+   "bodyClickQEoff_noteBox": {
+    "placeholder": "הוסף הערה…",
+    "maxlength": 200
+   }
+  },
+  "oncall": {
+   "url": "/Calendar/OnCall?Start=2026-11-15",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "oncall",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "false",
+    "reorderContext": "oncall:1",
+    "widthContext": "oncall:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "true",
+   "addBtns": 21,
+   "rows": 3,
+   "draftBtn": true,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": null
+  },
+  "overview": {
+   "url": "/Calendar/Overview?Start=2026-11-15",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "overview",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "false",
+    "reorderContext": "overview:1",
+    "widthContext": "overview:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "false",
+   "addBtns": 287,
+   "rows": 41,
+   "draftBtn": false,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 0
+   },
+   "ownRow": true,
+   "u74Row": true,
+   "dblclickModal": true
+  },
+  "team": {
+   "url": "/Calendar/Team?Start=2026-11-15",
+   "hasGrid": true,
+   "ds": {
+    "calendarType": "overview",
+    "startDate": "2026-11-15",
+    "endDate": "2026-11-21",
+    "readonly": "true",
+    "reorderContext": "team:1:1",
+    "widthContext": "team:1:1",
+    "minColWidth": "40",
+    "maxColWidth": "600"
+   },
+   "qeToggle": true,
+   "qeCanAssign": "false",
+   "addBtns": 140,
+   "rows": 20,
+   "draftBtn": false,
+   "accessDenied": false,
+   "emptyState": null,
+   "cfg": {
+    "isTechMolecule": false,
+    "categoryEligibilityEnabled": false,
+    "moleculeId": 0
+   }
+  }
+ },
+ "probes": {
+  "A_create_header_note": {
+   "create": {
+    "status": 200,
+    "body": "{\"success\":true,\"dayNoteId\":29,\"message\":\"Day note saved successfully\"}"
+   },
+   "deleteOwn": {
+    "status": 200,
+    "body": "{\"success\":true,\"deleted\":true,\"message\":\"Day note deleted\"}"
+   }
+  },
+  "A_delete_others": {
+   "delete": {
+    "status": 200,
+    "body": "{\"success\":true,\"deleted\":true,\"message\":\"Day note deleted\"}"
+   },
+   "stillThere": false
+  },
+  "B_on_colleague_74": {
+   "create": {
+    "status": 200,
+    "body": "{\"success\":true,\"textEntryId\":16,\"message\":\"Text entry created successfully\"}"
+   },
+   "deleteOwn": {
+    "status": 200,
+    "body": "{\"success\":true,\"message\":\"\\u05E2\\u05E8\\u05DA \\u05D4\\u05D8\\u05E7\\u05E1\\u05D8 \\u05E0\\u05DE\\u05D7\\u05E7\"}"
+   }
+  },
+  "B_on_own_row": {
+   "create": {
+    "status": 200,
+    "body": "{\"success\":true,\"textEntryId\":17,\"message\":\"Text entry created successfully\"}"
+   },
+   "deleteOwn": {
+    "status": 200,
+    "body": "{\"success\":true,\"message\":\"\\u05E2\\u05E8\\u05DA \\u05D4\\u05D8\\u05E7\\u05E1\\u05D8 \\u05E0\\u05DE\\u05D7\\u05E7\"}"
+   }
+  },
+  "C_on_colleague_74": {
+   "save": {
+    "status": 200,
+    "body": "{\"success\":true}"
+   },
+   "stored": [
+    {
+     "Id": 18,
+     "CreatedByUserId": 19
+    }
+   ]
+  },
+  "onduty_assign": {
+   "create": {
+    "status": 200,
+    "body": "{\"success\":true,\"onDutyId\":9,\"message\":\"\\u05D4\\u05E7\\u05E6\\u05D0\\u05EA \\u05D4\\u05DB\\u05D5\\u05E0\\u05E0\\u05D5\\u05EA \\u05E0\\u05D5\\u05E6\\u05E8\\u05D4 \\u05D1\\u05D4\\u05E6\\u05DC\\u05D7\\u05D4\"}"
+   },
+   "createdIds": [
+    8,
+    9
+   ]
+  },
+  "chore_assign": {
+   "create": {
+    "status": 200,
+    "body": "{\"success\":true,\"choreId\":17,\"message\":\"\\u05D4\\u05DE\\u05D8\\u05DC\\u05D4 \\u05E0\\u05D5\\u05E6\\u05E8\\u05D4 \\u05D1\\u05D4\\u05E6\\u05DC\\u05D7\\u05D4\"}"
+   },
+   "createdIds": [
+    17
+   ]
+  },
+  "shift_assign": {
+   "status": 200,
+   "success": true,
+   "requiresOverride": null,
+   "error": null,
+   "createdIds": [
+    51
+   ]
+  }
+ },
+ "landing": "/Home"
+}

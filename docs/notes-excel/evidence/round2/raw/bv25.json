@@ -1,0 +1,88 @@
+{
+ "request": [
+  {
+   "Id": 4,
+   "Status": 0
+  }
+ ],
+ "keyShownToApprover": true,
+ "keyRow": [
+  {
+   "Id": 4,
+   "CompanyId": 1,
+   "CreatedBy": 25,
+   "Scopes": "chore:write,chore:read",
+   "IsActive": 1
+  }
+ ],
+ "rest_create": {
+  "status": 201,
+  "body": "{\"id\":21,\"userId\":74,\"date\":\"2026-12-08\",\"title\":\"BV2 REST chore\",\"notes\":\"BV2 REST chore details: bring the radio\",\"createdBy\":25,\"createdAt\":\"2026-10-15T13:49:13.4884445Z\",\"isActive\":true,\"user\":{\"id\":74,\"email\":\"alhut1.tzafona@test\",\"displayName\":\"יובל כהן\",\"role\":\"Employee\",\"isActive\":true},\"creator\":{\"id\":25,\"email\":\"areaadmin@test\",\"displayName\":\"Area Admin\",\"role\":\"Manager\",\"isActive\":true}}"
+ },
+ "db_after_create": [
+  {
+   "Id": 21,
+   "Title": "BV2 REST chore",
+   "Notes": "BV2 REST chore details: bring the radio",
+   "UserId": 74,
+   "Date": "2026-12-08",
+   "ChoreTypeId": null,
+   "CreatedBy": 25,
+   "CompanyId": 1,
+   "MoleculeId": 1,
+   "CanceledAt": null
+  }
+ ],
+ "rest_get": {
+  "status": 200,
+  "body": "{\"id\":21,\"userId\":74,\"date\":\"2026-12-08\",\"title\":\"BV2 REST chore\",\"notes\":\"BV2 REST chore details: bring the radio\",\"createdBy\":25,\"createdAt\":\"2026-10-15T13:49:13.4884445\",\"isActive\":true,\"user\":{\"id\":74,\"email\":\"alhut1.tzafona@test\",\"displayName\":\"יובל כהן\",\"role\":\"Employee\",\"isActive\":true},\"creator\":{\"id\":25,\"email\":\"areaadmin@test\",\"displayName\":\"Area Admin\",\"role\":\"Manager\",\"isActive\":true}}"
+ },
+ "chores_grid_cell": {
+  "text": "+ BV2 REST chore + ×",
+  "notesInHtml": false,
+  "titles": [
+   "Add trainee",
+   "Remove"
+  ]
+ },
+ "byperson_overlay_cell": {
+  "text": "+ BV2 REST chore",
+  "notesInHtml": false
+ },
+ "assignee_my_page_has_notes": false,
+ "rest_delete": {
+  "status": 204,
+  "body": ""
+ },
+ "db_after_delete": [
+  {
+   "Id": 21,
+   "CanceledAt": "2026-10-15 13:49:21.8532375",
+   "CanceledBy": 25
+  }
+ ],
+ "revoke": [
+  {
+   "id": 4,
+   "status": 302
+  }
+ ],
+ "keysAfterRevoke": [
+  {
+   "Id": 1,
+   "IsActive": 0
+  },
+  {
+   "Id": 2,
+   "IsActive": 0
+  },
+  {
+   "Id": 3,
+   "IsActive": 0
+  },
+  {
+   "Id": 4,
+   "IsActive": 0
+  }
+ ]
+}

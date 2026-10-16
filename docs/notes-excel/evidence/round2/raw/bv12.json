@@ -1,0 +1,83 @@
+{
+ "oren_grants": [
+  {
+   "Key": "AssignShifts",
+   "MoleculeId": 1,
+   "CompanyId": null
+  }
+ ],
+ "before": [],
+ "oren_assign_m2": {
+  "status": 200,
+  "body": "{\"success\":true,\"assignmentId\":54,\"employeeName\":\"Emp Hit Alhut\"}"
+ },
+ "after_oren": [
+  {
+   "Id": 54,
+   "UserId": 35,
+   "inst": 122,
+   "instCompany": 1,
+   "ShiftTypeId": 9,
+   "WorkDate": "2026-11-23"
+  }
+ ],
+ "oren_ui_m2": {
+  "isTechMolecule": false,
+  "categoryEligibilityEnabled": false,
+  "moleculeId": 1,
+  "jobTypeId": 1,
+  "activeTabId": null,
+  "tabPrioritize": false
+ },
+ "oren_clear_m2": {
+  "status": 200,
+  "body": "{\"success\":true}"
+ },
+ "after_oren_clear": [
+  {
+   "Id": 54,
+   "UserId": null,
+   "inst": 122,
+   "instCompany": 1,
+   "ShiftTypeId": 9,
+   "WorkDate": "2026-11-23"
+  }
+ ],
+ "ella_cell": "+",
+ "audit": [
+  {
+   "Id": 376,
+   "Action": "ShiftCleared",
+   "EntityType": "ShiftAssignment",
+   "EntityId": 54,
+   "UserId": 23,
+   "d": "Cleared assignment on 2026-11-23"
+  },
+  {
+   "Id": 375,
+   "Action": "ShiftAssigned",
+   "EntityType": "ShiftAssignment",
+   "EntityId": 54,
+   "UserId": 23,
+   "d": "Assigned user 35 (Emp Hit Alhut) to shift type 9 on 2026-11-23"
+  },
+  {
+   "Id": 374,
+   "Action": "ShiftAssigned",
+   "EntityType": "ShiftAssignment",
+   "EntityId": 54,
+   "UserId": 23,
+   "d": "Assigned user 35 to shift instance 122"
+  }
+ ],
+ "final": [
+  {
+   "Id": 54,
+   "UserId": null,
+   "inst": 122,
+   "instCompany": 1,
+   "ShiftTypeId": 9,
+   "WorkDate": "2026-11-23"
+  }
+ ]
+}

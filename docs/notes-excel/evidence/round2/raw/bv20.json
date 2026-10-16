@@ -1,0 +1,46 @@
+{
+ "laptop_touch": {
+  "env": {
+   "maxTouchPoints": 1,
+   "ontouchstart": true,
+   "coarse": true,
+   "fine": false
+  },
+  "qeToggleVisible": false,
+  "qeActive": "true",
+  "shifts_qe_mouse_click": {
+   "qeInput": false,
+   "sheet": true
+  },
+  "overview_dblclick_mouse": {
+   "noteModal": true,
+   "sheet": true
+  },
+  "chores_click_qe_off": {
+   "noteBox": false,
+   "sheet": true
+  }
+ },
+ "desktop_control": {
+  "env": {
+   "maxTouchPoints": 0,
+   "ontouchstart": false,
+   "coarse": false,
+   "fine": true
+  },
+  "qeToggleVisible": true,
+  "qeActive": "true",
+  "shifts_qe_mouse_click": {
+   "qeInput": true,
+   "sheet": false
+  },
+  "overview_dblclick_mouse": {
+   "noteModal": true,
+   "sheet": false
+  },
+  "chores_click_qe_off": {
+   "noteBox": true,
+   "sheet": false
+  }
+ }
+}

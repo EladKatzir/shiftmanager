@@ -1,0 +1,370 @@
+{
+ "note": "Emails captured by a local HTTP mail-API sink attached to the ISOLATED instance (Email__ApiUrl override).",
+ "count": 52,
+ "emails": [
+  {
+   "t": "2026-10-15T03:39:31",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 16, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:39:34",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 18, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:41:37",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 17, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:48:03",
+   "endpoint": "/v1/mail/send",
+   "to": "emp.tz.text@test",
+   "subject": "Your permissions changed",
+   "bodyText": "Your permissions changed Hello Emp TZ Text , An administrator updated your permissions. This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:50:12",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-16: BV2-B fixture This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:50:34",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by assigner.oren This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:50:34",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:50:34",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:50:35",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:50:35",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Chore Canceled - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:01",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by trainee.alhut This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:51:15",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "נוסף רישום ליומן",
+   "bodyText": "נוסף רישום ליומן שלום יובל כהן , נוסף רישום ליומן שלך בתאריך 2026-11-19: BV2-B colleague by mgr.alhut.tz זהו הודעה אוטומטית. אנא אל תשיב. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:51:15",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "הקצאת תורנות",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:15",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:15",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "משימה חדשה - 21 נוב׳ 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:15",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Chore Canceled - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:28",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by dir.alhut This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:51:29",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:29",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:29",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:29",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Chore Canceled - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:42",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by areaadmin This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:51:42",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:42",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:42",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "New Chore Assignment - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #2196F3; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:42",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Chore Canceled - Nov 21, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:57",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by nogrants This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:51:58",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:51:58",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:11",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by emp.tz.text This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:52:11",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:11",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:24",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by group1 This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:52:24",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:24",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:37",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-19: BV2-B colleague by mil1 This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T03:52:37",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:52:38",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T03:59:44",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:00:31",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:00:34",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-18: BV2 realtime B secret This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T04:01:55",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:01:59",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Calendar entry added",
+   "bodyText": "Calendar entry added Hello יובל כהן , An entry was added to your calendar on 2026-11-17: BV2 realtime B2 secret This is an automated message. Please do not reply. Too many emails? Switch to Quiet mode"
+  },
+  {
+   "t": "2026-10-15T04:01:59",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:05",
+   "endpoint": "/v1/mail/send/allDayEvent",
+   "to": "bv2.manager@test",
+   "subject": "On-Duty Assignment",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #9C27B0; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:06",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:06",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:06",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:47",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:02:47",
+   "endpoint": "/v1/mail/send",
+   "to": "bv2.manager@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:09:13",
+   "endpoint": "/v1/mail/send",
+   "to": "alhut1.tzafona@test",
+   "subject": "Chore Canceled - Nov 29, 2026",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  },
+  {
+   "t": "2026-10-15T04:24:03",
+   "endpoint": "/v1/mail/send",
+   "to": "owner2@test",
+   "subject": "On-Duty Canceled",
+   "bodyText": "body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; } .container { max-width: 600px; margin: 0 auto; padding: 20px; } .header { background-color: #FF9800; color: white; padding: 15px; text-align: center; } .content { padding: 20px; background"
+  }
+ ]
+}

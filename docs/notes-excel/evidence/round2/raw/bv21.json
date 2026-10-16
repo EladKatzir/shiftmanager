@@ -1,0 +1,307 @@
+{
+ "byperson_names": {
+  "grid": [
+   {
+    "tag": "table",
+    "role": "grid",
+    "aria": null,
+    "title": null,
+    "text": "Name People ▾ Sunday 15/11 Monday 16/11 📝 BV2-A f",
+    "tabindex": null
+   }
+  ],
+  "headerDay": [
+   {
+    "tag": "th",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "Sunday 15/11",
+    "tabindex": null
+   },
+   {
+    "tag": "th",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "Monday 16/11 📝 BV2-A fixture × 📝1",
+    "tabindex": null
+   }
+  ],
+  "dayNote": [
+   {
+    "tag": "span",
+    "role": null,
+    "aria": null,
+    "title": "BV2-A fixture\nWritten by MolAdmin Oren",
+    "text": "📝 BV2-A fixture ×",
+    "tabindex": null
+   },
+   {
+    "tag": "span",
+    "role": null,
+    "aria": null,
+    "title": "BV2 realtime A secret\nWritten by MolAdmin Oren",
+    "text": "📝 BV2 realtime A secret ×",
+    "tabindex": null
+   }
+  ],
+  "dayNoteDelete": [
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Delete the note written by MolAdmin Oren",
+    "title": "Delete day note",
+    "text": "×",
+    "tabindex": "-1"
+   },
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Delete the note written by MolAdmin Oren",
+    "title": "Delete day note",
+    "text": "×",
+    "tabindex": "-1"
+   }
+  ],
+  "cell": [
+   {
+    "tag": "td",
+    "role": "gridcell",
+    "aria": null,
+    "title": null,
+    "text": "+",
+    "tabindex": "0"
+   },
+   {
+    "tag": "td",
+    "role": "gridcell",
+    "aria": null,
+    "title": null,
+    "text": "+",
+    "tabindex": "0"
+   }
+  ],
+  "addBtn": [
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Add Assignment",
+    "title": null,
+    "text": "+",
+    "tabindex": null
+   },
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Add Assignment",
+    "title": null,
+    "text": "+",
+    "tabindex": null
+   }
+  ],
+  "textChip": [
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV2-B fixture ×",
+    "tabindex": null
+   },
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV2 realtime B2 secret ×",
+    "tabindex": null
+   }
+  ],
+  "ovChip": [
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV2-C fixture",
+    "tabindex": null
+   },
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV2 realtime C2 secret",
+    "tabindex": null
+   }
+  ],
+  "plainNote": [],
+  "assignment": [
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV Kitchen",
+    "tabindex": null
+   },
+   {
+    "tag": "div",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "BV2-B fixture ×",
+    "tabindex": null
+   }
+  ]
+ },
+ "byperson_axe_grid": [
+  {
+   "id": "color-contrast",
+   "impact": "serious",
+   "nodes": 8,
+   "help": "Elements must meet minimum color contrast ratio thresholds",
+   "sample": [
+    "tr[aria-rowindex=\"2\"] > td[colspan=\"9\"] > .excel-calendar__group-toggle > .excel-calendar__group-count[data-group-total=\"1\"]",
+    "tr[aria-rowindex=\"4\"] > td[colspan=\"9\"] > .excel-calendar__group-toggle > .excel-calendar__group-count[data-group-total=\"1\"]"
+   ]
+  }
+ ],
+ "byshift_names": {
+  "grid": [
+   {
+    "tag": "table",
+    "role": "grid",
+    "aria": null,
+    "title": null,
+    "text": "Name Shifts ▾ Sunday 15/11 Monday 16/11 📝 BV2-A f",
+    "tabindex": null
+   }
+  ],
+  "headerDay": [
+   {
+    "tag": "th",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "Sunday 15/11",
+    "tabindex": null
+   },
+   {
+    "tag": "th",
+    "role": null,
+    "aria": null,
+    "title": null,
+    "text": "Monday 16/11 📝 BV2-A fixture × 📝1",
+    "tabindex": null
+   }
+  ],
+  "dayNote": [
+   {
+    "tag": "span",
+    "role": null,
+    "aria": null,
+    "title": "BV2-A fixture\nWritten by MolAdmin Oren",
+    "text": "📝 BV2-A fixture ×",
+    "tabindex": null
+   },
+   {
+    "tag": "span",
+    "role": null,
+    "aria": null,
+    "title": "BV2 realtime A secret\nWritten by MolAdmin Oren",
+    "text": "📝 BV2 realtime A secret ×",
+    "tabindex": null
+   }
+  ],
+  "dayNoteDelete": [
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Delete the note written by MolAdmin Oren",
+    "title": "Delete day note",
+    "text": "×",
+    "tabindex": "-1"
+   },
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Delete the note written by MolAdmin Oren",
+    "title": "Delete day note",
+    "text": "×",
+    "tabindex": "-1"
+   }
+  ],
+  "cell": [
+   {
+    "tag": "td",
+    "role": "gridcell",
+    "aria": null,
+    "title": null,
+    "text": "+",
+    "tabindex": "0"
+   },
+   {
+    "tag": "td",
+    "role": "gridcell",
+    "aria": null,
+    "title": null,
+    "text": "+",
+    "tabindex": "0"
+   }
+  ],
+  "addBtn": [
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Add Assignment",
+    "title": null,
+    "text": "+",
+    "tabindex": null
+   },
+   {
+    "tag": "button",
+    "role": null,
+    "aria": "Add Assignment",
+    "title": null,
+    "text": "+",
+    "tabindex": null
+   }
+  ],
+  "textChip": [],
+  "ovChip": [],
+  "plainNote": [],
+  "assignment": []
+ },
+ "byshift_axe_grid": [],
+ "overview_modal_axe": [
+  {
+   "id": "heading-order",
+   "impact": "moderate",
+   "nodes": 1,
+   "help": "Heading levels should only increase by one",
+   "sample": [
+    "#noteModalTitle"
+   ]
+  }
+ ],
+ "overview_modal_names": {
+  "role": "dialog",
+  "ariaModal": "true",
+  "labelledby": "noteModalTitle",
+  "textareaLabel": {
+   "aria": null,
+   "label": "Note",
+   "placeholder": "Enter a note for this user on this date..."
+  },
+  "focusInside": false
+ },
+ "chores_notebox_names": {
+  "aria": "Add a note…",
+  "labelledby": null,
+  "placeholder": "Add a note…",
+  "focused": true
+ },
+ "chores_aria_snapshot_row74": "- row \"Drag to reorder יובל כהן Add Assignment Add Assignment BV Kitchen BV2-B fixture Add Assignment BV Kitchen BV2 realtime B2 secret BV2-C fixture Add Assignment BV-untyped title BV2 realtime B secret BV2 realtime C2 secret Add Assignment Add Assignment\":\n  - gridcell \"Drag to reorder יובל כהן\":\n    - button \"Drag to reorder\": ⋮⋮\n    - text: יובל כהן\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +\n  - gridcell \"Add Assignment BV Kitchen BV2-B fixture\":\n    - button \"Add Assignment\": +\n    - text: BV Kitchen BV2-B fixture\n  - gridcell \"Add Assignment BV Kitchen BV2 realtime B2 secret BV2-C fixture\":\n    - button \"Add Assignment\": +\n    - text: BV Kitchen BV2 realtime B2 secret BV2-C fixture\n  - gridcell \"Add Assignment BV-untyped title BV2 realtime B secret BV2 realtime C2 secret\":\n    - button \"Add Assignment\": +\n    - text: BV-untyped title BV2 realtime B secret BV2 realtime C2 secret\n  - gridcell:\n    - textbox \"Add a note…\"\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +"
+}

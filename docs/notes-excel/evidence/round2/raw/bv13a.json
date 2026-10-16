@@ -1,0 +1,140 @@
+{
+ "steps": [
+  {
+   "project": []
+  },
+  {
+   "area": []
+  },
+  {
+   "areaOptionsOnMoleculePage": [
+    "=Select Area",
+    "2=BV2 Project - BV2 Area",
+    "1=שיפטי - 190"
+   ]
+  },
+  {
+   "molecule": []
+  },
+  {
+   "moleculeOptionsOnCompaniesPage": [
+    "=Choose a molecule...",
+    "11=BV2 Molecule",
+    "10=QA Testing",
+    "1=אורן",
+    "2=אלה",
+    "5=גפן",
+    "9=מערכת",
+    "7=נגדים",
+    "3=ערבה",
+    "4=שקד",
+    "8=שקלוט",
+    "6=שקמה"
+   ]
+  },
+  {
+   "company": []
+  }
+ ],
+ "db": {
+  "project": [
+   {
+    "Id": 2,
+    "Name": "bv2proj",
+    "DisplayName": "BV2 Project"
+   }
+  ],
+  "area": [
+   {
+    "Id": 2,
+    "Name": "bv2area",
+    "ProjectId": 2
+   }
+  ],
+  "molecules": [
+   {
+    "Id": 11,
+    "Name": "BV2Mol",
+    "AreaId": 2,
+    "Type": 0
+   }
+  ],
+  "companies": [
+   {
+    "Id": 38,
+    "Name": "HQ",
+    "MoleculeId": 11
+   },
+   {
+    "Id": 39,
+    "Name": "BV2Desk",
+    "MoleculeId": 11
+   }
+  ],
+  "manager": [
+   {
+    "Id": 618,
+    "Email": "bv2.manager@test",
+    "Role": 1,
+    "CompanyId": 39,
+    "RoleTemplateId": 2,
+    "IsActive": 1
+   }
+  ],
+  "managerGrants": []
+ },
+ "net": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Organization/Projects?handler=Create",
+   "body": "ProjectName=bv2proj&ProjectDisplayName=BV2+Project&\u0001<redacted>"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Organization/Projects?handler=Create",
+   "status": 302,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Organization/Areas?handler=Create",
+   "body": "SelectedProjectId=2&AreaName=bv2area&AreaDisplayName=BV2+Area&\u0001<redacted>"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Organization/Areas?handler=Create",
+   "status": 302,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Organization/Molecules?handler=Create",
+   "body": "SelectedAreaId=2&MoleculeName=BV2Mol&MoleculeDisplayName=BV2+Molecule&SelectedType=Workforce&\u0001<redacted>"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Organization/Molecules?handler=Create",
+   "status": 302,
+   "body": null
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Companies?handler=AddCompany",
+   "body": "SelectedMoleculeId=11&CompanyName=BV2Desk&CompanyNameHe=BV2+%D7%93%D7%A1%D7%A7&CompanySlug=bv2desk&CompanyDisplayName=BV2+Desk&SelectedDirectorId=&ManagerEmail=bv2.manager%40test&ManagerDisplayName=BV2+Manager&ManagerPassword=<redacted>&\u0001<redacted>"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Companies?handler=AddCompany",
+   "status": 302,
+   "body": null
+  }
+ ]
+}

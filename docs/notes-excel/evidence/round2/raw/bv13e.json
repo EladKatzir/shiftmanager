@@ -1,0 +1,26 @@
+{
+ "d19_byP1Admin": {
+  "status": 200,
+  "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+ },
+ "d20_byP1Admin": {
+  "status": 200,
+  "body": "{\"success\":true,\"message\":\"On-duty assignment deleted successfully\"}"
+ },
+ "left": [
+  {
+   "Id": 19,
+   "UserId": 74,
+   "CreatedBy": 23,
+   "CanceledAt": "2026-10-15 01:02:47.7595942",
+   "CanceledBy": 23
+  },
+  {
+   "Id": 20,
+   "UserId": 618,
+   "CreatedBy": 14,
+   "CanceledAt": "2026-10-15 01:02:47.9556964",
+   "CanceledBy": 23
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "stampButtonVisible": true,
+ "template": [
+  {
+   "Id": 2,
+   "Name": "BV2 template",
+   "DefaultTitle": "BV2 stamped chore",
+   "Notes": "BV2 template notes: bring the keys",
+   "MoleculeId": 1
+  }
+ ],
+ "stamp": {
+  "status": 200,
+  "body": "{\"success\":true,\"created\":1,\"skipped\":0,\"createdRows\":[{\"date\":\"2026-11-29\",\"user\":\"\\u05D9\\u05D5\\u05D1\\u05DC \\u05DB\\u05D4\\u05DF\"}],\"skippedRows\":[]}"
+ },
+ "chores": [
+  {
+   "Id": 20,
+   "Title": "BV2 stamped chore",
+   "Notes": "BV2 template notes: bring the keys",
+   "UserId": 74,
+   "Date": "2026-11-29",
+   "CanceledAt": null
+  }
+ ],
+ "chores_calendar_cell": {
+  "text": "+ BV2 stamped chore + ×",
+  "notesInHtml": false,
+  "titles": [
+   "Add trainee",
+   "Remove"
+  ]
+ },
+ "byperson_cell": {
+  "text": "+ BV2 stamped chore",
+  "notesInHtml": false
+ },
+ "my_page_has_notes": false,
+ "cleanup": [
+  {
+   "status": 200,
+   "body": "{\"success\":true,\"message\":\"Chore deleted successfully\"}"
+  }
+ ],
+ "net": [
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Admin/Organization/ChoreTemplates?handler=Stamp",
+   "body": "{\"TemplateId\":2,\"From\":\"2026-11-29\",\"To\":\"2026-11-29\",\"Weekdays\":[],\"AssigneeIds\":[74],\"Rotate\":false}"
+  },
+  {
+   "dir": "resp",
+   "method": "POST",
+   "url": "/Admin/Organization/ChoreTemplates?handler=Stamp",
+   "status": 200,
+   "body": "{\"success\":true,\"created\":1,\"skipped\":0,\"createdRows\":[{\"date\":\"2026-11-29\",\"user\":\"\\u05D9\\u05D5\\u05D1\\u05DC \\u05DB\\u05D4\\u05DF\"}],\"skippedRows\":[]}"
+  },
+  {
+   "dir": "req",
+   "method": "POST",
+   "url": "/Api/Calendar/DeleteChore",
+   "body": "{\"id\":20}"
+  }
+ ]
+}

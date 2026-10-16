@@ -1,0 +1,636 @@
+{
+ "landing": "/My/Onboarding",
+ "grantsAfterLogin": [
+  {
+   "Key": "AccessAdminNavigation",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ApproveExtendedLeave",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ApproveExtendedLeave",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ApproveSwaps",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ApproveVacations",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ApproveVacations",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "AssignChores",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "AssignGrants",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "AssignHakamDuties",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "AssignJobTypes",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "AssignRoles",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "AssignShifts",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "CanBeAssignedAlhutShifts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "CanBeAssignedBRShifts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "CanBeAssignedHakamShifts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "CanBeAssignedTextShifts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "CreateShiftPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "CreateShiftTypes",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "DeleteShiftPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "DirectorHubAccess",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditAreaCalendarPalette",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditChoreTypes",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditCompany",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditCompanyUsers",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "EditDutyPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditOnCallCalendar",
+   "p": null,
+   "a": 2,
+   "m": null,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "EditShiftPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "EditShiftTypes",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "EditUsers",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "InitiateSwap",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageAnnouncements",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageBRBlueprints",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageBRPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageCalendarTabs",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ManageDistributionLists",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ManageHakamBlueprints",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageHakamPrograms",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageJoinRequests",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageOnDuty",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ManageOnDutyTypes",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageShiftCapacity",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ManageShiftCategories",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ManagerHomeAccess",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "OverrideVacationLimits",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "RequestSwap",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "RequestVacation",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ResetPasswords",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "RevokeGrants",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewAlhutShiftCalendar",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewAllShifts",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ViewAllUsers",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewAnalytics",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewAuditLog",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewBRShiftCalendar",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewChores",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewCompanyCalendar",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewCompanyOnCall",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewCompanyUsers",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewDuties",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewGrants",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewHakamOnCall",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewHakamShiftCalendar",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewHierarchy",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewJusticeTable",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  },
+  {
+   "Key": "ViewReports",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewShifts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewSystemAlerts",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewTextShiftCalendar",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewUsers",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "ViewVacations",
+   "p": null,
+   "a": null,
+   "m": null,
+   "c": 39,
+   "auto": 1
+  },
+  {
+   "Key": "WriteOverviewNotes",
+   "p": null,
+   "a": null,
+   "m": 11,
+   "c": null,
+   "auto": 1
+  }
+ ],
+ "/Calendar/Shifts": {
+  "url": "/Calendar/Shifts",
+  "title": "BV2's shifty",
+  "hasGrid": true,
+  "rows": 2,
+  "empty": null,
+  "cfg": {
+   "isTechMolecule": false,
+   "categoryEligibilityEnabled": false,
+   "moleculeId": 11,
+   "jobTypeId": null,
+   "activeTabId": null,
+   "tabPrioritize": false
+  },
+  "h1": "Shifts Calendar"
+ },
+ "/Calendar/Overview": {
+  "url": "/Calendar/Overview",
+  "title": "BV2's shifty",
+  "hasGrid": true,
+  "rows": 1,
+  "empty": null,
+  "cfg": {
+   "isTechMolecule": false,
+   "categoryEligibilityEnabled": false,
+   "moleculeId": 0
+  },
+  "h1": "Overview Calendar"
+ },
+ "/Calendar/Chores": {
+  "url": "/Calendar/Chores",
+  "title": "BV2's shifty",
+  "hasGrid": true,
+  "rows": 1,
+  "empty": null,
+  "cfg": {
+   "isTechMolecule": false,
+   "moleculeId": 11
+  },
+  "h1": "Chores Calendar"
+ },
+ "/Calendar/OnCall": {
+  "url": "/Calendar/OnCall",
+  "title": "BV2's shifty",
+  "hasGrid": true,
+  "rows": 3,
+  "empty": null,
+  "cfg": null,
+  "h1": "On-Call Calendar"
+ },
+ "/Calendar/Team": {
+  "url": "/Calendar/Team",
+  "title": "BV2's shifty",
+  "hasGrid": false,
+  "rows": 0,
+  "empty": "No users found",
+  "cfg": {
+   "isTechMolecule": false,
+   "categoryEligibilityEnabled": false,
+   "moleculeId": 0
+  },
+  "h1": "Team"
+ }
+}

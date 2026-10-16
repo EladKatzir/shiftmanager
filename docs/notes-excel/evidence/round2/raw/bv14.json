@@ -1,0 +1,79 @@
+{
+ "request": [
+  {
+   "Id": 3,
+   "RequestedScopes": "shift:read",
+   "Status": 0
+  }
+ ],
+ "approverPageMessages": [],
+ "keyShownToApprover": true,
+ "keyShownToRequester": false,
+ "keyRow": [
+  {
+   "Id": 3,
+   "CompanyId": 1,
+   "CreatedBy": 25,
+   "Scopes": "onduty:write,onduty:read,chore:write,chore:read",
+   "IsActive": 1
+  }
+ ],
+ "rest_onduty_create": {
+  "status": 201,
+  "body": "{\"id\":21,\"userId\":74,\"date\":\"2026-11-24\",\"type\":\"Hakam\",\"notes\":\"BV2 REST note; outline: 4px dotted lime\",\"createdBy\":25,\"createdAt\":\"2026-10-15T01:07:12.3366636Z\",\"isActive\":true,\"user\":{\"id\":74,\"email\":\"alhut1.tzafona@test\",\"displayName\":\"יובל כהן\",\"role\":\"Employee\",\"isActive\":true},\"creator\":{\"id\":25,\"email\":\"areaadmin@test\",\"displayName\":\"Area Admin\",\"role\":\"Manager\",\"isActive\":true}}"
+ },
+ "rest_chore_create": {
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"BAD_REQUEST\",\"message\":\"User already has an on-duty assignment on this date\"}}"
+ },
+ "db": {
+  "onduty": [
+   {
+    "Id": 21,
+    "UserId": 74,
+    "Date": "2026-11-24",
+    "Type": 0,
+    "Notes": "BV2 REST note; outline: 4px dotted lime",
+    "CreatedBy": 25
+   }
+  ],
+  "chore": []
+ },
+ "oncall_chip": [
+  {
+   "text": "יובל כהן + ×",
+   "style": "--_role-color: BV2 REST note; outline: 4px dotted lime",
+   "outline": "dotted 4px rgb(0, 255, 0)"
+  }
+ ],
+ "chores_cell": {
+  "text": "+ חק\"מ",
+  "notesInHtml": false
+ },
+ "cleanup": [
+  {
+   "status": 204,
+   "body": ""
+  }
+ ],
+ "revoke": [
+  {
+   "id": 3,
+   "status": 302
+  }
+ ],
+ "keysAfterRevoke": [
+  {
+   "Id": 1,
+   "IsActive": 0
+  },
+  {
+   "Id": 2,
+   "IsActive": 0
+  },
+  {
+   "Id": 3,
+   "IsActive": 0
+  }
+ ]
+}

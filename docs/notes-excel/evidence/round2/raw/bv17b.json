@@ -1,0 +1,42 @@
+{
+ "swap_before": [
+  {
+   "Id": 1,
+   "Status": 0,
+   "FromAssignmentId": 59,
+   "FromUserId": 74,
+   "ToUserId": null,
+   "Reason": null
+  }
+ ],
+ "swap_form_fields": [
+  "SwapRequest.ShiftId:select-one"
+ ],
+ "approve_forms": [
+  {
+   "action": "/Requests?handler=ApproveSwap",
+   "id": "1"
+  }
+ ],
+ "form_found": 1,
+ "messages": [],
+ "swap_after": [
+  {
+   "Id": 1,
+   "Status": 2,
+   "ToUserId": null,
+   "DeclineReason": null,
+   "ReviewedBy": null
+  }
+ ],
+ "assignment_after": [
+  {
+   "Id": 59,
+   "UserId": 74
+  }
+ ],
+ "cleanup": {
+  "status": 200,
+  "body": "{\"success\":true}"
+ }
+}

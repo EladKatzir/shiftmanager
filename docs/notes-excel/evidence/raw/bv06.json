@@ -1,0 +1,291 @@
+{
+ "steps": [
+  {
+   "instancesBefore": 0,
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":true,\"assignmentId\":51,\"employeeName\":\"MolAdmin Oren\"}"
+   },
+   "instancesAfter": [
+    {
+     "Id": 121,
+     "StaffingRequired": 1,
+     "CompanyId": 1
+    }
+   ],
+   "assignmentsAfter": 1,
+   "step": "assign.cancelled_attempt"
+  },
+  {
+   "resp": {
+    "status": 200,
+    "body": "{\"success\":false,\"error\":\"This shift is already fully staffed\",\"errorKey\":\"SHIFT_FULLY_STAFFED\"}"
+   },
+   "chips": [
+    {
+     "id": "51",
+     "user": "23"
+    }
+   ],
+   "step": "assign.real"
+  },
+  {
+   "posts": [
+    [
+     "POST",
+     "/Calendar/Table?handler=ClearAssignment",
+     null,
+     "{\"assignmentId\":51}"
+    ],
+    [
+     "POST",
+     "/Calendar/Table?handler=ClearAssignment",
+     200,
+     "{\"success\":true}"
+    ]
+   ],
+   "instancesAfter": [
+    {
+     "Id": 121,
+     "StaffingRequired": 1
+    }
+   ],
+   "assignmentsAfter": [
+    {
+     "Id": 51,
+     "UserId": null
+    }
+   ],
+   "step": "assign.remove_via_chip_x"
+  },
+  {
+   "items": [
+    {
+     "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+     "text": "📍Day at…: \"BV-beach\""
+    }
+   ],
+   "status": 200,
+   "body": "{\"success\":true,\"requestId\":7}",
+   "db": [
+    {
+     "Id": 7,
+     "UserId": 74,
+     "StartDate": "2026-11-10",
+     "EndDate": "2026-11-10",
+     "Type": 2,
+     "Status": 1,
+     "Label": "BV-beach",
+     "Reason": "Entered on calendar",
+     "CompanyId": 1,
+     "ApproverId": 23
+    }
+   ],
+   "byPerson": {
+    "vacation": false,
+    "dayAt": "Day BV-beach",
+    "chips": [
+     {
+      "name": "Home",
+      "home": "1",
+      "src": "7",
+      "id": "52"
+     }
+    ]
+   },
+   "step": "dayat.create"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": "Day BV-beach",
+    "chips": [
+     {
+      "name": "Home",
+      "home": "1",
+      "src": "7",
+      "id": "0"
+     }
+    ]
+   },
+   "step": "dayat.overview"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": "Day BV-beach",
+    "chips": [
+     {
+      "name": "Home",
+      "home": "1",
+      "src": "7",
+      "id": "0"
+     }
+    ]
+   },
+   "step": "dayat.chores"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": "Day BV-beach",
+    "chips": [
+     {
+      "name": "Home",
+      "home": "1",
+      "src": "7",
+      "id": "0"
+     }
+    ]
+   },
+   "step": "dayat.team_own_desk"
+  },
+  {
+   "headerOrCells": 0,
+   "step": "dayat.byshift_no_row_expected"
+  },
+  {
+   "status": 200,
+   "db": [
+    {
+     "Id": 8,
+     "StartDate": "2026-11-11",
+     "EndDate": "2026-11-11",
+     "Type": 0,
+     "Status": 1,
+     "Reason": "Entered on calendar"
+    }
+   ],
+   "materialised": [
+    {
+     "Id": 54,
+     "WorkDate": "2026-11-11",
+     "Key": "HOME",
+     "SourceTimeOffRequestId": 8
+    },
+    {
+     "Id": 55,
+     "WorkDate": "2026-11-12",
+     "Key": "HOME_AM",
+     "SourceTimeOffRequestId": 8
+    }
+   ],
+   "d11": {
+    "vacation": true,
+    "dayAt": null,
+    "chips": [
+     {
+      "name": "Home",
+      "home": "1",
+      "src": "8",
+      "id": "54"
+     }
+    ]
+   },
+   "d12": {
+    "vacation": false,
+    "dayAt": null,
+    "chips": [
+     {
+      "name": "After",
+      "home": "1",
+      "src": "8",
+      "id": "55"
+     }
+    ]
+   },
+   "step": "vacation.create"
+  },
+  {
+   "dialogText": "Approved time-off request\n\nThis day is part of approved request #8 (Vacation). What would you like to do?\n\nCancel entire request\nClose",
+   "posts": [
+    [
+     "POST",
+     "/Api/TimeOffRequest/8?handler=Cancel",
+     null,
+     ""
+    ]
+   ],
+   "feedback": "Error\nHTTP 400\nOK",
+   "requestAfter": [
+    {
+     "Id": 8,
+     "Status": 1
+    }
+   ],
+   "step": "B2.repro_A_calendar_cancel"
+  },
+  {
+   "formFound": 1,
+   "requestAfter": [],
+   "orphanShifts": [
+    {
+     "Id": 54,
+     "WorkDate": "2026-11-11",
+     "Key": "HOME",
+     "SourceTimeOffRequestId": null
+    },
+    {
+     "Id": 55,
+     "WorkDate": "2026-11-12",
+     "Key": "HOME_AM",
+     "SourceTimeOffRequestId": null
+    }
+   ],
+   "step": "B2.repro_B_requests_delete"
+  },
+  {
+   "remaining": [],
+   "step": "B2.cleanup"
+  },
+  {
+   "typeOptions": [
+    "0:Regular Vacation",
+    "1:After-Duty Vacation",
+    "2:Day at…"
+   ],
+   "db": [
+    {
+     "Id": 9,
+     "Status": 0,
+     "Type": 0,
+     "Reason": "BV pending",
+     "CompanyId": 1,
+     "LeaveGroupId": null
+    }
+   ],
+   "step": "pending.create_via_my_requests_form"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": null,
+    "chips": []
+   },
+   "step": "pending.byperson"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": null,
+    "chips": []
+   },
+   "step": "pending.overview"
+  },
+  {
+   "cell": {
+    "vacation": false,
+    "dayAt": null,
+    "chips": [
+     {
+      "name": "בית",
+      "home": "1",
+      "src": "7",
+      "id": "0"
+     }
+    ]
+   },
+   "step": "team.cross_desk_dayat"
+  }
+ ]
+}
