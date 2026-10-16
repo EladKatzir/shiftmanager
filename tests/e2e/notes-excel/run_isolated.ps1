@@ -1,0 +1,436 @@
+<#
+.SYNOPSIS
+  Build and start the ISOLATED ShiftManager instance (127.0.0.1:5199) on a fresh copy of the frozen source snapshot.
+
+.DESCRIPTION
+  Never touches the developer's app (:5000) or its app.db. Steps:
+   1. Stop the process LISTENING on 127.0.0.1:5199 - by PID, only after verifying it is ShiftManager.exe under a
+      %TEMP%\sm-notes-pub* folder (stop_isolated.ps1 does the check; anything else aborts the run, never killed).
+   2. Publish the selected build with `dotnet publish -c Release` into a folder that no process uses:
+        default           the current checkout            -> %TEMP%\sm-notes-pub
+        -Build <sha>      a read-only checkout made with `git worktree add --detach %TEMP%\sm-notes-wt\<sha> <sha>`
+                          (the working tree is never touched)  -> %TEMP%\sm-notes-pub-<sha>
+   3. Unless -KeepDb: a fresh copy of the source with the SQLite online-backup API to %TEMP%\sm-notes-db\app.db
+      (stale -wal/-shm deleted first). -CopyOnly stops here.
+   4. Start the apphost ShiftManager.exe from the publish folder on 127.0.0.1:5199 with ASPNETCORE_ENVIRONMENT,
+      ConnectionStrings__Default, Backup__Directory, ApiKeyHmacSecret (+ Production / mail overrides).
+   5. Wait for /Auth/Login = 200 (timeout 180 s; the elapsed time is recorded).
+   6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...).
+
+  Locked file / file in use / stale binary => the script stops with BLOCKED (exit 5). It does not retry or work around.
+
+  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 [options]
+  Then:                    python tests\e2e\notes-excel\run_e2e.py        (needs SM_TEST_PWD, see README.md)
+
+.PARAMETER Build
+  Commit to build (e.g. e02fd55). Default: the current checkout (uncommitted changes included; recorded as buildDirty).
+.PARAMETER KeepDb
+  Restart on the existing copy (no new copy). The per-run HMAC secret is reused so API keys created earlier still work.
+.PARAMETER CopyOnly
+  Make the fresh copy and stop without starting an instance.
+.PARAMETER SourceDb
+  Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified).
+.PARAMETER Environment
+  Development (default; dev seeders run) or Production (release state: no dev seeders, personas come from the snapshot).
+.PARAMETER Mail
+  Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 and point Email__* at it.
+.PARAMETER StartupTimeoutSec
+  How long to wait for /Auth/Login (default 180).
+#>
+[CmdletBinding()]
+param(
+    [string]$Build,
+    [switch]$KeepDb,
+    [switch]$CopyOnly,
+    [string]$SourceDb,
+    [ValidateSet('Development', 'Production')][string]$Environment = 'Development',
+    [switch]$Mail,
+    [int]$MailPort = 5299,
+    [int]$StartupTimeoutSec = 180
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
+
+# ------------------------------------------------------------------------------------------------------------------
+# Constants
+# ------------------------------------------------------------------------------------------------------------------
+$Harness = $PSScriptRoot
+$Addr = '127.0.0.1'
+$Port = 5199
+$BaseUrl = "http://${Addr}:$Port"
+$Temp = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+$DbDir = Join-Path $Temp 'sm-notes-db'
+$DbPath = Join-Path $DbDir 'app.db'
+$BackupDir = Join-Path $DbDir 'backups'
+$EnvFile = Join-Path $Temp 'sm-notes-env.json'
+$EvidRoot = Join-Path $Temp 'sm-notes-evid'
+$LogDir = Join-Path $Temp 'sm-notes-logs'
+$WtRoot = Join-Path $Temp 'sm-notes-wt'
+$SnapshotJson = Join-Path $Harness 'baseline\source_snapshot.json'
+$SnapshotDir = Join-Path $Temp 'sm-notes-src'
+$StopScript = Join-Path $Harness 'stop_isolated.ps1'
+$DbPy = Join-Path $Harness 'db.py'
+$MailPy = Join-Path $Harness 'mail_sink.py'
+
+function Stop-Blocked([string]$Message) {
+    Write-Host "BLOCKED: $Message"
+    Write-Host 'Do not rebuild or retry around this (CLAUDE.md section 3). Stop whatever holds the file, then run again.'
+    exit 5
+}
+
+function Get-Sha256([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Remove-PathStrict([string]$Path) {
+    # Remove a file or folder; any failure is a lock => BLOCKED (never ignored).
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try {
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+    } catch {
+        Stop-Blocked "cannot delete $Path - $($_.Exception.Message)"
+    }
+}
+
+function Invoke-Git([string[]]$GitArgs) {
+    $out = & git @GitArgs
+    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') failed (exit $LASTEXITCODE)" }
+    return $out
+}
+
+function Wait-HttpOk([string]$Url, [int]$TimeoutSec, $Proc) {
+    # Polls until GET $Url answers 200. Returns elapsed seconds; throws when the process dies or time runs out.
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
+        if ($Proc -and $Proc.HasExited) { throw "process $($Proc.Id) exited with code $($Proc.ExitCode) before $Url answered" }
+        try {
+            $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 -MaximumRedirection 0
+            if ($r.StatusCode -eq 200) { return [math]::Round($sw.Elapsed.TotalSeconds, 1) }
+        } catch {
+            # connection refused / 5xx while starting - keep polling until the deadline
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "timed out after $TimeoutSec s waiting for 200 from $Url"
+}
+
+function Start-Detached([string]$ExePath, [string]$ExeArgs, [string]$WorkDir, [string]$OutLog, [string]$ErrLog) {
+    # Starts a long-lived program that does NOT keep the caller's stdin/stdout/stderr pipes open.
+    # Start-Process (CreateProcess with handle inheritance) does: a caller that waits for end-of-output - an
+    # agent tool, CI, `| tee` - would hang until the instance exits. Process.Start with UseShellExecute=true goes
+    # through ShellExecuteEx, which does not inherit handles; stdout/stderr go to files through cmd.exe.
+    # Returns the cmd.exe Process (the real program is its child).
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = '/S /C ""' + $ExePath + '" ' + $ExeArgs + ' > "' + $OutLog + '" 2> "' + $ErrLog + '" < NUL"'
+    $psi.WorkingDirectory = $WorkDir
+    $psi.UseShellExecute = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+function Get-ListenerPid([string]$Address, [int]$ListenPort, [int]$ExpectedParentPid, [string]$ExpectedExe) {
+    # PID of the single process LISTENING on Address:ListenPort; it must be a child of the cmd.exe we started and
+    # run ExpectedExe. Throws otherwise (a foreign process answering is never accepted as "our" instance).
+    $owner = @(Get-NetTCPConnection -LocalAddress $Address -LocalPort $ListenPort -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($owner.Count -ne 1) { throw "${Address}:$ListenPort is held by PID(s) '$($owner -join ',')', expected exactly one (the process we started)" }
+    $pi = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($owner[0])"
+    if (-not $pi -or $pi.ParentProcessId -ne $ExpectedParentPid) { throw "${Address}:$ListenPort is held by PID $($owner[0]) whose parent is not the process we started (cmd.exe PID $ExpectedParentPid)" }
+    if ($ExpectedExe -and ([string]$pi.ExecutablePath) -ine $ExpectedExe) { throw "PID $($owner[0]) runs '$($pi.ExecutablePath)', expected '$ExpectedExe'" }
+    return [int]$owner[0]
+}
+
+function Stop-StartedTree($CmdProc, [string]$ExpectedExe) {
+    # Stops what Start-Detached started: the child of our cmd.exe whose path matches (by PID), then the cmd.exe.
+    foreach ($child in @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($CmdProc.Id)")) {
+        if (([string]$child.ExecutablePath) -ieq $ExpectedExe) { Stop-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
+    }
+    if (-not $CmdProc.HasExited) { Stop-Process -Id $CmdProc.Id -ErrorAction SilentlyContinue }
+}
+
+function Write-EnvFile($Data) {
+    $json = $Data | ConvertTo-Json -Depth 8
+    [System.IO.File]::WriteAllText($EnvFile, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Prerequisites and argument validation (no side effects yet)
+# ------------------------------------------------------------------------------------------------------------------
+foreach ($tool in 'git', 'dotnet', 'python') {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "'$tool' is not on PATH" }
+}
+foreach ($f in $StopScript, $DbPy) {
+    if (-not (Test-Path -LiteralPath $f)) { throw "required harness file missing: $f" }
+}
+if ($Mail -and -not (Test-Path -LiteralPath $MailPy)) { throw "required harness file missing: $MailPy" }
+if ($KeepDb -and $CopyOnly) { throw '-KeepDb and -CopyOnly contradict each other (-CopyOnly makes a new copy).' }
+
+$RepoRoot = [System.IO.Path]::GetFullPath(((Invoke-Git @('-C', $Harness, 'rev-parse', '--show-toplevel')) | Select-Object -First 1).Trim())
+
+# Which commit is built and from where?
+$BuildFull = $null
+if ($Build) {
+    if ($Build -notmatch '^[0-9A-Za-z][0-9A-Za-z._/-]*$') { throw "-Build '$Build' is not a plain revision" }
+    $resolved = & git -C $RepoRoot rev-parse --verify --quiet "$Build^{commit}"
+    if ($LASTEXITCODE -ne 0 -or -not $resolved) { throw "-Build '$Build' does not resolve to a commit in $RepoRoot" }
+    $BuildFull = ($resolved | Select-Object -First 1).Trim()
+    $Short = $BuildFull.Substring(0, 7)
+    $SourceRoot = Join-Path $WtRoot $Short
+    $PubDir = Join-Path $Temp "sm-notes-pub-$Short"
+    $BuildSha = $BuildFull
+    $BuildDirty = $false
+} else {
+    $SourceRoot = $RepoRoot
+    $PubDir = Join-Path $Temp 'sm-notes-pub'
+    $BuildSha = ((Invoke-Git @('-C', $RepoRoot, 'rev-parse', 'HEAD')) | Select-Object -First 1).Trim()
+    $BuildDirty = [bool]((Invoke-Git @('-C', $RepoRoot, 'status', '--porcelain')) | Select-Object -First 1)
+}
+
+# The source database (only needed when a new copy is made)
+$SourceIsFrozen = $false
+$SourceSha = $null
+if (-not $KeepDb) {
+    if ($SourceDb) {
+        $SourceDb = [System.IO.Path]::GetFullPath($SourceDb)
+        if (-not (Test-Path -LiteralPath $SourceDb)) { throw "-SourceDb not found: $SourceDb" }
+        if ($SourceDb -ieq $DbPath) { throw '-SourceDb must not be the isolated instance database itself.' }
+    } else {
+        if (-not (Test-Path -LiteralPath $SnapshotJson)) { throw "No frozen snapshot recorded ($SnapshotJson). Run snapshot.ps1 first." }
+        $rec = Get-Content -LiteralPath $SnapshotJson -Raw | ConvertFrom-Json
+        $SourceDb = Join-Path $SnapshotDir $rec.snapshotFile
+        if (-not (Test-Path -LiteralPath $SourceDb)) { throw "Frozen snapshot file missing: $SourceDb. Restore it or re-capture explicitly (snapshot.ps1 -Force) AND capture new goldens." }
+        $SourceIsFrozen = $true
+    }
+    $SourceSha = Get-Sha256 $SourceDb
+    if ($SourceIsFrozen -and $SourceSha -ne $rec.sha256) {
+        throw "Frozen snapshot hash mismatch: file $SourceSha, recorded $($rec.sha256). Refusing to run on a drifted snapshot."
+    }
+} elseif (-not (Test-Path -LiteralPath $DbPath)) {
+    throw "-KeepDb needs the existing isolated copy, but $DbPath does not exist."
+}
+
+# KeepDb continues the same data set: carry over the previous run's HMAC secret and source info.
+$PrevEnv = $null
+if ($KeepDb -and (Test-Path -LiteralPath $EnvFile)) {
+    $PrevEnv = Get-Content -LiteralPath $EnvFile -Raw | ConvertFrom-Json
+    if ($PrevEnv.PSObject.Properties['SM_DB'] -and ($PrevEnv.SM_DB -ine $DbPath)) { $PrevEnv = $null }
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 1: stop the previous isolated instance (by PID, after the path check)
+# ------------------------------------------------------------------------------------------------------------------
+Write-Host '[1/6] Stopping any previous isolated instance on 127.0.0.1:5199 ...'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript -Quiet
+$stopExit = $LASTEXITCODE
+if ($stopExit -ne 0) {
+    Write-Host "Aborting: stop_isolated.ps1 exited with $stopExit (see its message above). Nothing was killed that is not ours."
+    exit $stopExit
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 2: publish the selected build into a folder no process uses
+# ------------------------------------------------------------------------------------------------------------------
+if ($Build) {
+    if (Test-Path -LiteralPath $SourceRoot) {
+        $head = ((Invoke-Git @('-C', $SourceRoot, 'rev-parse', 'HEAD')) | Select-Object -First 1).Trim()
+        if ($head -ne $BuildFull) { throw "$SourceRoot is at $head, not $BuildFull. Remove it with stop_isolated.ps1 -RemoveWorktrees." }
+        if ((Invoke-Git @('-C', $SourceRoot, 'status', '--porcelain')) | Select-Object -First 1) {
+            throw "$SourceRoot has local changes; remove it with stop_isolated.ps1 -RemoveWorktrees and run again."
+        }
+    } else {
+        New-Item -ItemType Directory -Force -Path $WtRoot | Out-Null
+        Write-Host "[2/6] Checking out $Short into $SourceRoot (git worktree add --detach) ..."
+        Invoke-Git @('-C', $RepoRoot, 'worktree', 'add', '--quiet', '--detach', $SourceRoot, $BuildFull) | Out-Null
+    }
+}
+
+Write-Host "[2/6] Publishing $($BuildSha.Substring(0, 7))$(if ($BuildDirty) { ' (+uncommitted changes)' }) from $SourceRoot -> $PubDir"
+Remove-PathStrict $PubDir
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+$pubLog = Join-Path $LogDir ('publish_' + $BuildSha.Substring(0, 7) + '.log')
+$pubErr = Join-Path $LogDir ('publish_' + $BuildSha.Substring(0, 7) + '.err.log')
+$swPub = [System.Diagnostics.Stopwatch]::StartNew()
+$publish = Start-Process -FilePath 'dotnet' `
+    -ArgumentList @('publish', 'ShiftManager.csproj', '-c', 'Release', '-o', "`"$PubDir`"", '--nologo', '-v:minimal', '-nodeReuse:false', '-p:UseSharedCompilation=false') `
+    -WorkingDirectory $SourceRoot -NoNewWindow -Wait -PassThru `
+    -RedirectStandardOutput $pubLog -RedirectStandardError $pubErr
+if ($publish.ExitCode -ne 0) {
+    Write-Host "dotnet publish failed (exit $($publish.ExitCode)). Last lines of $pubLog :"
+    Get-Content -LiteralPath $pubLog -Tail 25 | ForEach-Object { Write-Host "  $_" }
+    if (Select-String -LiteralPath $pubLog, $pubErr -Pattern 'being used by another process|locked|MSB3027|MSB3021' -Quiet) {
+        Stop-Blocked 'the publish reported a locked file / file in use.'
+    }
+    throw "publish failed - see $pubLog"
+}
+$AppExe = Join-Path $PubDir 'ShiftManager.exe'
+if (-not (Test-Path -LiteralPath $AppExe)) { throw "publish succeeded but $AppExe (the apphost) does not exist" }
+Write-Host ("      published in {0:N0} s" -f $swPub.Elapsed.TotalSeconds)
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 3: fresh database copy (online backup API), unless -KeepDb
+# ------------------------------------------------------------------------------------------------------------------
+New-Item -ItemType Directory -Force -Path $DbDir, $BackupDir, $EvidRoot, $LogDir | Out-Null
+if ($KeepDb) {
+    Write-Host "[3/6] -KeepDb: keeping the existing copy $DbPath"
+} else {
+    Write-Host "[3/6] Fresh copy of $SourceDb -> $DbPath (online backup)"
+    foreach ($f in @($DbPath, "$DbPath-wal", "$DbPath-shm")) { Remove-PathStrict $f }
+    $copyOut = & python $DbPy backup $SourceDb $DbPath
+    if ($LASTEXITCODE -ne 0) { throw "database copy failed (db.py backup exit $LASTEXITCODE) - aborting" }
+    Write-Host "      $copyOut"
+}
+
+# Secret for ApiKeyHmacSecret: one per run (reused with -KeepDb so keys created earlier still authenticate).
+if ($PrevEnv -and $PrevEnv.PSObject.Properties['hmacSecret'] -and $PrevEnv.hmacSecret) {
+    $HmacSecret = [string]$PrevEnv.hmacSecret
+} else {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $HmacSecret = [Convert]::ToBase64String($bytes)
+}
+if ($KeepDb -and $PrevEnv) {
+    if ($PrevEnv.PSObject.Properties['sourceSha256']) { $SourceSha = $PrevEnv.sourceSha256 }
+    if ($PrevEnv.PSObject.Properties['sourceIsFrozenSnapshot']) { $SourceIsFrozen = [bool]$PrevEnv.sourceIsFrozenSnapshot }
+    if ($PrevEnv.PSObject.Properties['sourceDb']) { $SourceDb = $PrevEnv.sourceDb }
+}
+
+$ConnectionString = "Data Source=$DbPath"
+$base = [ordered]@{
+    SM_BASE                = $BaseUrl
+    SM_DB                  = $DbPath
+    SM_EVID                = $EvidRoot
+    pid                    = $null
+    running                = $false
+    buildSha               = $BuildSha
+    buildDirty             = $BuildDirty
+    buildRef               = if ($Build) { $Build } else { 'current checkout' }
+    publishDir             = $PubDir
+    environment            = $Environment
+    connectionString       = $ConnectionString
+    backupDirectory        = $BackupDir
+    hmacSecret             = $HmacSecret
+    sourceDb               = if ($SourceDb) { $SourceDb } else { $null }
+    sourceSha256           = $SourceSha
+    sourceIsFrozenSnapshot = $SourceIsFrozen
+    keepDb                 = [bool]$KeepDb
+    mail                   = $null
+    startedAt              = $null
+    startupSeconds         = $null
+    logOut                 = $null
+    logErr                 = $null
+}
+
+if ($CopyOnly) {
+    Write-EnvFile $base
+    Write-Host '[4/6] -CopyOnly: copy made, instance not started.'
+    Write-Host "      SM_DB = $DbPath  (recorded in $EnvFile with running=false)"
+    exit 0
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Mail sink (optional)
+# ------------------------------------------------------------------------------------------------------------------
+$mailInfo = $null
+if ($Mail) {
+    if (@(Get-NetTCPConnection -LocalPort $MailPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) {
+        throw "mail sink port $MailPort is already in use by another program"
+    }
+    $sinkOut = Join-Path $EvidRoot ('mail_sink_' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.jsonl')
+    $pythonExe = (Get-Command python -ErrorAction Stop).Source
+    $sinkOutLog = Join-Path $LogDir 'mail_sink.out.log'
+    $sinkErrLog = Join-Path $LogDir 'mail_sink.err.log'
+    $sinkCmd = Start-Detached $pythonExe ('"' + $MailPy + '" --out "' + $sinkOut + '" --port ' + $MailPort) $Harness $sinkOutLog $sinkErrLog
+    try {
+        [void](Wait-HttpOk "http://${Addr}:$MailPort/health" 30 $sinkCmd)
+        $sinkPid = Get-ListenerPid $Addr $MailPort $sinkCmd.Id $pythonExe
+    } catch {
+        Stop-StartedTree $sinkCmd $pythonExe
+        throw
+    }
+    $mailInfo = [ordered]@{
+        pid         = $sinkPid
+        port        = $MailPort
+        apiUrl      = "http://${Addr}:$MailPort/v1/mail/send"
+        apiKey      = 'qa-sink-key'
+        fromAddress = 'qa-noreply@sm-notes.test'
+        out         = $sinkOut
+    }
+    Write-Host "      mail sink PID $sinkPid on port $MailPort -> $sinkOut"
+    $base['mail'] = $mailInfo
+    Write-EnvFile $base   # so stop_isolated.ps1 can find the sink even if the instance fails to start
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 4: start the apphost
+# ------------------------------------------------------------------------------------------------------------------
+Write-Host "[4/6] Starting $AppExe ($Environment) on $BaseUrl ..."
+foreach ($v in 'ASPNETCORE_URLS', 'DOTNET_ENVIRONMENT', 'urls') { [Environment]::SetEnvironmentVariable($v, $null, 'Process') }
+$childEnv = [ordered]@{
+    ASPNETCORE_ENVIRONMENT    = $Environment
+    ConnectionStrings__Default = $ConnectionString
+    Backup__Directory         = $BackupDir
+    ApiKeyHmacSecret          = $HmacSecret
+    EnableHttpsRedirection    = 'false'
+}
+if ($mailInfo) {
+    $childEnv['Email__Enabled'] = 'true'
+    $childEnv['Email__ApiUrl'] = $mailInfo.apiUrl
+    $childEnv['Email__ApiKey'] = $mailInfo.apiKey
+    $childEnv['Email__FromAddress'] = $mailInfo.fromAddress
+} else {
+    $childEnv['Email__Enabled'] = 'false'
+}
+foreach ($k in $childEnv.Keys) { [Environment]::SetEnvironmentVariable($k, [string]$childEnv[$k], 'Process') }
+
+$outLog = Join-Path $LogDir 'instance.out.log'
+$errLog = Join-Path $LogDir 'instance.err.log'
+$startedUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+try {
+    $proc = Start-Detached $AppExe "--urls $BaseUrl" $PubDir $outLog $errLog
+} finally {
+    foreach ($k in $childEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 5: wait for /Auth/Login = 200
+# ------------------------------------------------------------------------------------------------------------------
+Write-Host "[5/6] Waiting for $BaseUrl/Auth/Login (timeout $StartupTimeoutSec s) ..."
+try {
+    $startupSec = Wait-HttpOk "$BaseUrl/Auth/Login" $StartupTimeoutSec $proc
+} catch {
+    Write-Host "Start-up failed: $($_.Exception.Message)"
+    Write-Host "Last lines of $errLog :"
+    if (Test-Path -LiteralPath $errLog) { Get-Content -LiteralPath $errLog -Tail 20 | ForEach-Object { Write-Host "  $_" } }
+    Write-Host "Last lines of $outLog :"
+    if (Test-Path -LiteralPath $outLog) { Get-Content -LiteralPath $outLog -Tail 20 | ForEach-Object { Write-Host "  $_" } }
+    Stop-StartedTree $proc $AppExe
+    exit 6
+}
+
+# The process that answers must be the one we started (child of our cmd.exe), listening on exactly 127.0.0.1:5199.
+try {
+    $instancePid = Get-ListenerPid $Addr $Port $proc.Id $AppExe
+} catch {
+    Write-Host "ABORT: $($_.Exception.Message)"
+    exit 6
+}
+
+# ------------------------------------------------------------------------------------------------------------------
+# Step 6: record the environment
+# ------------------------------------------------------------------------------------------------------------------
+$base['pid'] = $instancePid
+$base['running'] = $true
+$base['mail'] = $mailInfo
+$base['startedAt'] = $startedUtc
+$base['startupSeconds'] = $startupSec
+$base['logOut'] = $outLog
+$base['logErr'] = $errLog
+Write-EnvFile $base
+
+Write-Host '[6/6] Ready.'
+Write-Host "      SM_BASE=$BaseUrl  PID=$instancePid  env=$Environment  build=$($BuildSha.Substring(0, 7))$(if ($BuildDirty) { '+dirty' })  startup=${startupSec}s"
+Write-Host "      SM_DB=$DbPath"
+Write-Host "      env file: $EnvFile"
+exit 0

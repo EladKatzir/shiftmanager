@@ -1,0 +1,15 @@
+{
+    "snapshotFile":  "app_20261017.db",
+    "snapshotDirectory":  "%TEMP%\\sm-notes-src",
+    "sha256":  "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+    "bytes":  7344128,
+    "createdUtc":  "2026-10-16T21:16:36Z",
+    "source":  "dev app.db of the main worktree",
+    "sourceLastWriteUtc":  "2026-10-15T07:33:57Z",
+    "sourceHadWal":  true,
+    "latestMigration":  "20261008063655_AllowMultipleChoresPerUserPerDay",
+    "tableCount":  105,
+    "userCount":  616,
+    "harnessGitHead":  "eb32a90dd38d6f71eeafc3163f3b65adaa6383ff",
+    "note":  "Frozen source for every isolated run. Re-capturing = a new snapshot AND new goldens, explicitly (snapshot.ps1 -Force)."
+}
