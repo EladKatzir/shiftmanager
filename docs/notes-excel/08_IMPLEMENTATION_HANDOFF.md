@@ -6,7 +6,7 @@
 - **Round 2 (2026-10-15):** the non-product blockers were closed on an isolated copy — see `03` §5 and `04` §1.
 - **Final multi-agent plan review (2026-10-16):** five reviewers (spec coverage, code grounding, security, QA/release, front-end/realtime) raised 108 findings.
   - Every finding is resolved in the docs: `09_REVIEW_RESOLUTIONS.md` maps each one to where it was fixed.
-  - Eleven review decisions were taken by the user (RD-01…11, `04` §9.3). Among them: the **always-on set**, area-wide shift types, keeping the existing API keys, the synthetic-data rehearsal, and the Owner-scope limitation, which is accepted for now.
+  - Twelve review decisions were taken by the user (RD-01…12, `04` §9.3). Among them: the **always-on set**, area-wide shift types, keeping the existing API keys, the synthetic-data rehearsal, and the Owner-scope limitation, which is accepted for now.
   - The plan now has **46 tasks**.
 
 ## 1. What this project does
@@ -14,7 +14,7 @@ Adds, to every ShiftManager calendar, calendar-local **Free Text** (one multilin
 
 ## 2. Which documents are authoritative
 1. Product spec `C:\Users\katzi\Downloads\ShiftManager_Calendar_Redesign_Product_Spec.md` (Decisions 1–43, AC 1–24) — product intent.
-2. The user's **decisions**: PDR-01…16 (`04_GAP_AND_RISK_REGISTER.md` §9.2) and RD-01…11 (`04` §9.3), with the deliberate spec deviations they cause (`05` §16). They override the spec where they differ.
+2. The user's **decisions**: PDR-01…16 (`04_GAP_AND_RISK_REGISTER.md` §9.2) and RD-01…12 (`04` §9.3), with the deliberate spec deviations they cause (`05` §16). They override the spec where they differ.
 3. `05_PROPOSED_ARCHITECTURE.md` — technical design.
 4. `06_IMPLEMENTATION_PLAN.md` — the task list (execute in dependency order, honour gates; each task names its model).
 5. `07_ACCEPTANCE_TEST_MATRIX.md` — definition of acceptance (AC 1–24, NT-01…76, RT-01…15).
@@ -64,7 +64,7 @@ Adds, to every ShiftManager calendar, calendar-local **Free Text** (one multilin
 **Release**
 * **One release for every desk**, controlled by a single global switch `FF_CALENDAR_ANNOTATIONS`: dark during development, `F(...)` at release.
 * An approved always-on set ships regardless of the switch: P0-01..04, P0-07..09, P0-11, and the P0-10 fixes for existing JS translation gaps (RD-09).
-* Two startup migrations, applied in this order: API keys, then annotations.
+* Three startup migrations, applied in this order: API keys, a VACUUM-only migration (safe to re-run), then annotations.
 
 ## 6. Implementation order
 1. **Phase 0:** test infrastructure, harness and golden baseline, the always-on fixes, the switch, the security fixes (P0-08 before P0-07).
@@ -80,7 +80,7 @@ Calendars are built one at a time but **released together in one cutover**. Deta
 ## 7. First concrete tasks
 1. **P0-10** (Razor partial renderer, second fixture context, JS localization test) and **P0-06** (E2E harness: PowerShell 5.1 runner, plain-Python runner, fresh DB copy per run, `SM_DB` assertion, golden baseline at `e02fd55` with relative dates).
 2. **P0-01, P0-02, P0-03, P0-04, P0-11** (always-on fixes), **P0-05** (switch).
-3. **P0-08** (API keys, migration 1), then **P0-07** (on-duty scope) and **P0-09** (shift-assign scope incl. Draft Mode and `/Assignments/Manage`).
+3. **P0-08** (API keys, migrations 1–2), then **P0-07** (on-duty scope) and **P0-09** (shift-assign scope incl. Draft Mode and `/Assignments/Manage`).
 4. All decisions are recorded (`04` §9.2/§9.3) — no task is gated and no expected result is left open.
 
 ## 8. How to run the app (never touch the user's :5000 instance or `app.db`)

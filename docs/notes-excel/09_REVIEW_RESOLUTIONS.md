@@ -13,7 +13,7 @@ Before handoff, five independent reviewers (read-only, strongest model) checked 
 
 Many findings overlap. The reviewers verified a large share of their claims in code; the main code citations behind the fixes were re-checked before writing them into the plan.
 
-The user decided eleven questions, RD-01…11 (`04` §9.3; RD-08 to RD-11 came from the re-verification round). Everything else was resolved by applying recorded decisions, or by correcting the plan.
+The user decided twelve questions, RD-01…12 (`04` §9.3; RD-08 to RD-12 came from the re-verification and confirmation rounds). Everything else was resolved by applying recorded decisions, or by correcting the plan.
 
 **Where to look.** Every row below names where the fix now lives:
 * `06` = task ID;
@@ -35,7 +35,7 @@ Severity: **B** = blocker, **M** = major, **m** = minor.
 | R1-06 | M | Dependency errors (EVT-02→EVT-04, TM-01→EVT-03, FND-04/OD-01→P0-07/09, UI-01 forward ref, CH-02/OD-02) | Dependencies corrected; EVT-03 moved before TM-01; UI-01 exposes `registerActivation` (UI-03 registers) | 06 phase map, task Dependencies |
 | R1-07 | M | P0-07 REST authorization depends on P0-08's owner claim | P0-07 depends on P0-08; release note | 06 P0-07, phase map |
 | R1-08 | M | P0-08 underspecified (placeholder hash, reveal state) | Never-shown secret hash at approval, `RevealedAt`, conditional owner reveal, unrevealed keys rejected | 06 P0-08; 07 NT-52 |
-| R1-09 | M | "One additive migration" false (P0-08 adds a second, irreversible one) | Two migrations listed and ordered (P0-08 before FND-02); QA-03 corrected | 05 §4, §13; 04 MIG-01; 06 FND-02, QA-03; 02 §1 |
+| R1-09 | M | "One additive migration" false (P0-08 adds a second, irreversible one) | Migrations listed and ordered (P0-08 before FND-02; three after the confirmation pass split out the VACUUM); QA-03 corrected | 05 §4, §13; 04 MIG-01; 06 FND-02, QA-03; 02 §1 |
 | R1-10 | M | LEG-05 contradicted PDR-07 (Shifts/Chores, authored notes) | Rewritten to NT-49 exactly | 06 LEG-05; 07 NT-49 |
 | R1-11 | M | Event record differed between 06 and 05; risk of copying the tab filter | One record (05 §10, string kinds); never filtered by tab on the server; client level filter defined | 05 §10; 06 FND-05 |
 | R1-12 | M | P0-07 writer list missed Public/OnDuty and the On-Call draft entry | Full writer inventory with a test each | 06 P0-07; 07 NT-51 |
@@ -47,7 +47,7 @@ Severity: **B** = blocker, **M** = major, **m** = minor.
 | R1-18 | m | Trainee "read-only" (PDR-14) vs notes allowed | Wording clarified from the recorded rules: no duty/shift Free Text, Cell Notes allowed | 04 §9.2 PDR-14; 05 §7; 06 FND-04, OD-01 |
 | R1-19 | m | Superseded base text (grammar without tab, UI-02 without tab, FND-06 scopeKey, FND-02 table list, P0-02 vs DEF-B1) | All tasks rewritten with integrated decisions | 06 FND-01, UI-02, FND-06, FND-02, P0-02; 04 DEF-B1 |
 | R1-20 | m | 01 R-SH-3 contradicts PDR-02; R-CH-8 points to NT-32; EVT-03 missing in 01/07 AC 10 | Fixed | 01 R-SH-3, R-CH-8, §8; 07 AC 10 |
-| R1-21 | m | Traceability table incomplete | Completed (all PDRs, one-go release, RD-01..11, security and new tasks) | 06 traceability |
+| R1-21 | m | Traceability table incomplete | Completed (all PDRs, one-go release, RD-01..12, security and new tasks) | 06 traceability |
 | R1-22 | m | DEF-COVR and DEF-AUDTXT had no owning step | LEG-02 shows "last updated" (no author claim); P0-11 + FND-05 audit tests | 06 LEG-02, P0-11, FND-05; 07 NT-67 |
 | R1-23 | m | Logout draft clearing impossible as written; Griffin/expiry paths | Submit handler on the layout forms + clearing on the logged-out page + purge of other users' / stale keys at load | 06 UI-03; 07 NT-11 |
 | R1-24 | m | Missing fields (approach, interfaces, tests) and no model per task | Every task has all fields and a Model line | 06 all tasks |
@@ -170,6 +170,14 @@ The five reviewers re-checked their own findings against the updated docs. Resul
 
 | R1 spec | 23 RESOLVED, 1 PARTIAL (R1-15: NT-60 had no step), 0 NOT RESOLVED; verdict: ready once the API-key behavior is confirmed | **N1:** keys without a request row and keys of deactivated owners → user decisions RD-08 (keep working) and RD-10 (refused while inactive), inventory and release note updated, NT-52 extended. **N2:** RD-02 wording now says LEG-01..04 with LEG-05 as the documented exception. **N3:** SH-03 and OD-01 depend on UI-06. **N4:** desk-move case in FND-02 (NT-60). **N5:** LEG-01 owns the `LegacyNote` endpoint scaffold; LEG-02/03 depend on LEG-01 and EVT-04; 05 §9 says B/C details use the popover, A keeps the day-notes panel. **N6:** UI-06 added to the PDR-05 rows of 04 and 01 |
 | R2 code | 20 RESOLVED, 3 PARTIAL (R2-02, R2-06, R2-09), 0 NOT RESOLVED; verdict: ready after the DepartmentLead rule and the `CreatedBy` fix | **N1:** desk-scoped AssignShifts (DepartmentLead) would lose molecule-wide types → user decision RD-11 (as today), explicit desk → molecule branch, DepartmentLead persona added. **R2-09:** `CreatedBy` is NOT NULL with a Restrict FK → `CreatedBy` becomes the owner (backfilled from the request; the approver moves to `ApprovedByUserId`), so deleting an approver works and the existing readers become correct (06 P0-08, 05 §4). **R2-02:** Owner-only import and purge writers listed as RD-04 exclusions; the draft staging handlers and the commit check labeled correctly. **R2-06:** the stamping rule's difference from today (claim desk vs active desk) stated and tested. **N2:** per-chip `IsRemovableByViewer` for duty chips. **N3:** company check first for rows with both CompanyId and Scope = Molecule. **Citations:** `keyboard-nav.js:564`, `:417-418`, `CalendarHub.cs:126-183`, CreateShiftInstance `:611`/`:628` |
+
+**Confirmation pass (2026-10-16, after `db5a408`):** R2 code — all seven items RESOLVED, verdict READY; one minor point applied: `IsKeyOwnerAsync` and `ListUserKeysAsync` now use `CreatedBy == userId` (they used the request link, which excluded RD-08 keys without a request row) (06 P0-08).
+
+**Confirmation pass — R4 QA (after `db5a408`):** N1–N4 and all eight partials RESOLVED, verdict READY. New: **NEW-A (major)** the HTML-growth target would fail at `dense` density because annotation text itself adds bytes → user decision RD-12, split budget (05 §14, 06 UI-02); **NEW-B** generated API keys must be hashed with the runner's per-run `ApiKeyHmacSecret` (06 P0-06); **NEW-C** NT-66 row aligned with the build-swap C clause (07).
+
+**Confirmation pass — R3 security (after `db5a408`):** every item RESOLVED, verdict READY after two edits, both applied: **(major)** VACUUM inside the irreversible migration could leave the database un-startable if the first start died mid-VACUUM (EF commits the earlier steps before a suppressed command and records the migration only afterwards) → VACUUM moved to its own final migration `ApiKeyVacuum`, plus an interrupted-VACUUM drill (06 P0-08, QA-03; 05 §4, §13); **(minor)** WAL mode → `PRAGMA wal_checkpoint(TRUNCATE)` after VACUUM and the no-plaintext check covers `app.db` and `app.db-wal`.
+
+**Confirmation pass — R1 spec (after `db5a408`):** all seven items RESOLVED, verdict READY; two wording nits applied (`always_on_delta.json` also filled by the P0-10 translation fixes; DEF-APIKEY names the RD-08/RD-10 cases). **All five reviewers now report READY** (R5 front-end in the re-verification round; R1, R2, R3, R4 in the confirmation pass).
 
 Two corrections from the lead's own validation pass in the same round:
 * **P0-01:** reuse the existing `ColorUtilities.SanitizeHexColor`. The Tabs admin page already sanitizes on save, so the remaining gap is render-side plus the service.
