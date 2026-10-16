@@ -356,6 +356,44 @@
         // Calendar tab prioritization (calendar-tab-prioritization.js)
         "CalendarTab_Group_ThisTab": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_Group_ThisTab"].Value)),
         "CalendarTab_Group_Other": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_Group_Other"].Value)),
-        "CalendarTab_OffTabWarning": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_OffTabWarning"].Value))
+        "CalendarTab_OffTabWarning": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_OffTabWarning"].Value)),
+
+        // Keys the JS already read but that were missing from this allowlist, so Hebrew users saw the English
+        // fallback (RD-09). JsLocalizationAllowlistTests fails when a key read by wwwroot/js is not listed here.
+        // site.js - keyboard shortcuts help dialog + command palette
+        "CommandPalette": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CommandPalette"].Value)),
+        "KeyboardShortcuts": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["KeyboardShortcuts"].Value)),
+        "CloseDialog": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CloseDialog"].Value)),
+        "PreviousMonth": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["PreviousMonth"].Value)),
+        "NextMonth": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["NextMonth"].Value)),
+        "TodayCalendar": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["TodayCalendar"].Value)),
+        "Nav_RoleTemplates": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Nav_RoleTemplates"].Value)),
+        "Nav_RoleTemplatesDesc": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Nav_RoleTemplatesDesc"].Value)),
+        // calendar-realtime.js
+        "Realtime_Disconnected": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Realtime_Disconnected"].Value)),
+        "Realtime_Reconnected": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Realtime_Reconnected"].Value)),
+        // calendar-row-reorder.js
+        "Calendar_DragRow": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Calendar_DragRow"].Value)),
+        // home-type-calendar.js
+        "HomeType_Preview_NoMatch": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["HomeType_Preview_NoMatch"].Value)),
+        // team.js
+        "Team_MissingSelection": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Team_MissingSelection"].Value)),
+        // searchable-select.js - loc() helper
+        "Search": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Search"].Value)),
+        "Select": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Select"].Value)),
+        "Remove": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Remove"].Value)),
+        "NoMatches": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["NoMatches"].Value)),
+        // calendar-quick-entry.js - getLocalizedLabel() / slash-command labels / close button
+        "Aria_CloseDialog": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Aria_CloseDialog"].Value)),
+        "QuickEntry_ShiftsGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_ShiftsGroup"].Value)),
+        "QuickEntry_ChoresGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_ChoresGroup"].Value)),
+        "QuickEntry_DutyGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DutyGroup"].Value)),
+        "QuickEntry_NoMatches": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_NoMatches"].Value)),
+        "QuickEntry_SaveAsText": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_SaveAsText"].Value)),
+        "QuickEntry_Tooltip": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_Tooltip"].Value)),
+        "QuickEntry_DisabledJustMine": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DisabledJustMine"].Value)),
+        "QuickEntry_CreateChore": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_CreateChore"].Value)),
+        "QuickEntry_TitlePlaceholder": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_TitlePlaceholder"].Value)),
+        "QuickEntry_EnterYesEscNo": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_EnterYesEscNo"].Value))
     };
 </script>

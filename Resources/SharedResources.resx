@@ -581,7 +581,7 @@
     <value>This Month</value>
   </data>
   <data name="NextMonth" xml:space="preserve">
-    <value>Next Month</value>
+    <value>Next Month (Calendar)</value>
   </data>
 
   
@@ -17104,5 +17104,35 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="QuickEntry_NotePlaceholder" xml:space="preserve">
     <value>Add a note…</value>
+  </data>
+  <data name="CommandPalette" xml:space="preserve">
+    <value>Command Palette</value>
+  </data>
+  <data name="KeyboardShortcuts" xml:space="preserve">
+    <value>Keyboard Shortcuts</value>
+  </data>
+  <data name="CloseDialog" xml:space="preserve">
+    <value>Close Dialog</value>
+  </data>
+  <data name="PreviousMonth" xml:space="preserve">
+    <value>Previous Month (Calendar)</value>
+  </data>
+  <data name="TodayCalendar" xml:space="preserve">
+    <value>Today (Calendar)</value>
+  </data>
+  <data name="HomeType_Preview_NoMatch" xml:space="preserve">
+    <value>No dates match the current rule in the next 60 days.</value>
+  </data>
+  <data name="NoMatches" xml:space="preserve">
+    <value>No matches</value>
+  </data>
+  <data name="QuickEntry_CreateChore" xml:space="preserve">
+    <value>Create chore</value>
+  </data>
+  <data name="QuickEntry_EnterYesEscNo" xml:space="preserve">
+    <value>Enter=yes, Esc=no</value>
+  </data>
+  <data name="QuickEntry_TitlePlaceholder" xml:space="preserve">
+    <value>Title...</value>
   </data>
 </root>

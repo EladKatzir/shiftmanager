@@ -38,17 +38,38 @@ namespace ShiftManager.Tests.Helpers;
 ///
 /// The fixture implements <see cref="IAsyncDisposable"/> — the connection is closed and the
 /// in-memory database is destroyed when disposed. Each fixture gets its own isolated DB.
+///
+/// **Second context**: <see cref="CreateContext"/> returns another <see cref="AppDbContext"/> on the same
+/// connection (own change tracker, same database) — for tests that need two writers/readers, such as optimistic
+/// concurrency conflicts.
 /// </summary>
 public sealed class SqliteDbContextFixture : IAsyncDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly ITenantResolver? _tenantResolver;
     public AppDbContext Db { get; }
 
-    private SqliteDbContextFixture(SqliteConnection connection, AppDbContext db)
+    private SqliteDbContextFixture(
+        SqliteConnection connection,
+        DbContextOptions<AppDbContext> options,
+        ITenantResolver? tenantResolver,
+        AppDbContext db)
     {
         _connection = connection;
+        _options = options;
+        _tenantResolver = tenantResolver;
         Db = db;
     }
+
+    /// <summary>
+    /// Returns a NEW <see cref="AppDbContext"/> on this fixture's single open connection, so it sees the same
+    /// in-memory database as <see cref="Db"/> (and every other context from this method) but has its own change
+    /// tracker. It uses the same options and tenant resolver as <see cref="Db"/>, so a tenant-aware fixture's
+    /// company query filters apply to it too. The caller owns the returned context and should dispose it; the
+    /// connection stays owned by the fixture.
+    /// </summary>
+    public AppDbContext CreateContext() => new(_options, _tenantResolver);
 
     /// <summary>
     /// Create a fresh SQLite-backed AppDbContext with the production schema applied.
@@ -80,10 +101,11 @@ public sealed class SqliteDbContextFixture : IAsyncDisposable
             optionsBuilder.ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory>();
         }
 
-        var db = new AppDbContext(optionsBuilder.Options, tenantResolver);
+        var options = optionsBuilder.Options;
+        var db = new AppDbContext(options, tenantResolver);
         await db.Database.EnsureCreatedAsync();
 
-        return new SqliteDbContextFixture(connection, db);
+        return new SqliteDbContextFixture(connection, options, tenantResolver, db);
     }
 
     public async ValueTask DisposeAsync()

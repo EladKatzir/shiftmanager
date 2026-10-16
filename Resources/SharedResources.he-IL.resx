@@ -577,7 +577,7 @@
     <value>החודש</value>
   </data>
   <data name="NextMonth" xml:space="preserve">
-    <value>החודש הבא</value>
+    <value>החודש הבא (לוח שנה)</value>
   </data>
 
   
@@ -17064,5 +17064,35 @@
   </data>
   <data name="QuickEntry_NotePlaceholder" xml:space="preserve">
     <value>הוסף הערה…</value>
+  </data>
+  <data name="CommandPalette" xml:space="preserve">
+    <value>לוח הפקודות</value>
+  </data>
+  <data name="KeyboardShortcuts" xml:space="preserve">
+    <value>קיצורי מקלדת</value>
+  </data>
+  <data name="CloseDialog" xml:space="preserve">
+    <value>סגירת חלון</value>
+  </data>
+  <data name="PreviousMonth" xml:space="preserve">
+    <value>החודש הקודם (לוח שנה)</value>
+  </data>
+  <data name="TodayCalendar" xml:space="preserve">
+    <value>היום (לוח שנה)</value>
+  </data>
+  <data name="HomeType_Preview_NoMatch" xml:space="preserve">
+    <value>אין תאריכים התואמים את הכלל הנוכחי ב-60 הימים הקרובים.</value>
+  </data>
+  <data name="NoMatches" xml:space="preserve">
+    <value>אין תוצאות</value>
+  </data>
+  <data name="QuickEntry_CreateChore" xml:space="preserve">
+    <value>צור תורנות</value>
+  </data>
+  <data name="QuickEntry_EnterYesEscNo" xml:space="preserve">
+    <value>Enter=כן, Esc=לא</value>
+  </data>
+  <data name="QuickEntry_TitlePlaceholder" xml:space="preserve">
+    <value>כותרת...</value>
   </data>
 </root>
