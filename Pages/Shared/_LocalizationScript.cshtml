@@ -358,8 +358,9 @@
         "CalendarTab_Group_Other": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_Group_Other"].Value)),
         "CalendarTab_OffTabWarning": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarTab_OffTabWarning"].Value)),
 
-        // Keys the JS already read but that were missing from this allowlist, so Hebrew users saw the English
-        // fallback (RD-09). JsLocalizationAllowlistTests fails when a key read by wwwroot/js is not listed here.
+        // Keys the JS already read but that were missing from this allowlist. JsLocalizationAllowlistTests fails
+        // when a key read by wwwroot/js is not listed here. For every group except calendar-quick-entry.js the JS
+        // had only an English fallback, so Hebrew users saw English (RD-09).
         // site.js - keyboard shortcuts help dialog + command palette
         "CommandPalette": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CommandPalette"].Value)),
         "KeyboardShortcuts": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["KeyboardShortcuts"].Value)),
@@ -383,7 +384,9 @@
         "Select": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Select"].Value)),
         "Remove": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Remove"].Value)),
         "NoMatches": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["NoMatches"].Value)),
-        // calendar-quick-entry.js - getLocalizedLabel() / slash-command labels / close button
+        // calendar-quick-entry.js - getLocalizedLabel() / slash-command labels / close button. Hebrew was already
+        // built into the JS (getLocalizedLabel table, line 2044); listed so the resx is the single source of truth
+        // (resx text matches the JS text, except Aria_CloseDialog which now uses its existing resx wording).
         "Aria_CloseDialog": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Aria_CloseDialog"].Value)),
         "QuickEntry_ShiftsGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_ShiftsGroup"].Value)),
         "QuickEntry_ChoresGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_ChoresGroup"].Value)),
