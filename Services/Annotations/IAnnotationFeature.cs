@@ -12,8 +12,8 @@ namespace ShiftManager.Services.Annotations;
 /// <para>
 /// Propagation: the process that saves the flag sees the new value at once (the feature-flag service invalidates
 /// its own cache). Another worker process sees it when its cached value expires — one minute for
-/// <see cref="IFeatureFlagService.IsEnabledAsync"/>; the release notes budget up to five minutes. Production runs
-/// one in-process worker.
+/// <see cref="IFeatureFlagService.IsEnabledAsync"/>; the release notes budget up to five minutes. Production is
+/// expected to run one in-process worker (to be confirmed in QA-03).
 /// </para>
 /// </summary>
 public interface IAnnotationFeature
