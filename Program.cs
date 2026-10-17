@@ -312,6 +312,10 @@ builder.Services.AddScoped<IImportService, ImportService>();
 // Feature Flag Service (UI Overhaul)
 builder.Services.AddScoped<IFeatureFlagService, FeatureFlagService>();
 
+// Calendar annotations redesign (P0-05): the single global emergency switch, FF_CALENDAR_ANNOTATIONS.
+// Scoped because it reads through the scoped IFeatureFlagService.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IAnnotationFeature, ShiftManager.Services.Annotations.AnnotationFeature>();
+
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();
 

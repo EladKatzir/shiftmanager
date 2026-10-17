@@ -129,6 +129,12 @@ public static class FeatureFlagSeed
 
             // Shift eligibility (3b) — default OFF; enable per-company after CategoryId backfill is verified.
             FDisabled(Flags.CategoryBasedShiftEligibility, "When enabled (per company): the assign user-picker is filtered to DoesShifts + the shift's ShiftCategory members instead of the legacy job-type list. Default OFF — enable only after ShiftType.CategoryId is backfilled and verified for the company.", now),
+
+            // Calendar annotations redesign (Free Text, Cell Notes, per-calendar modes) — the ONE global switch.
+            // Seeded DISABLED while the redesign is under development; QA-03 changes this entry to F(...) before the
+            // single release cutover. Seeding inserts only missing names, so that flip affects only databases that do
+            // not have the row yet. Server code reads it through IAnnotationFeature, never by this name.
+            FDisabled(Flags.CalendarAnnotations, "Single global switch for the calendar annotations redesign (Free Text, Cell Notes and the per-calendar modes). Read globally: company and user override rows are ignored, so every desk always sees the same calendars. Off = the calendars behave as before the redesign. Also the emergency rollback after release. A change is visible at once in the process that saves it and in other worker processes within a few minutes.", now),
         };
     }
 
@@ -263,5 +269,8 @@ public static class FeatureFlagSeed
 
         // Shift eligibility (3b) — default OFF; enable per-company after CategoryId backfill is verified.
         public const string CategoryBasedShiftEligibility = "FF_CATEGORY_BASED_SHIFT_ELIGIBILITY";
+
+        // Calendar annotations redesign — the one global switch, read via IAnnotationFeature (never by name).
+        public const string CalendarAnnotations = "FF_CALENDAR_ANNOTATIONS";
     }
 }

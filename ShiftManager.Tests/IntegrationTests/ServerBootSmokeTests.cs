@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShiftManager.Data;
+using ShiftManager.Services.Annotations;
 using System.Net;
 
 namespace ShiftManager.Tests.IntegrationTests;
@@ -77,6 +78,26 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
         AppDbContextModelCacheKeyFactory.Register(afterOnConfiguring);
         afterOnConfiguring.Options.Should().Be(options,
             "OnConfiguring must not change production options, or EF builds a second internal service provider");
+    }
+
+    [Fact]
+    public async Task AnnotationFeature_IsRegistered_AndAFreshDatabaseSeedsItsSwitchDisabled()
+    {
+        // P0-05: the single emergency switch of the calendar annotations redesign. Unit tests construct
+        // AnnotationFeature by hand, so only a boot of the real app proves (1) Program.cs registers
+        // IAnnotationFeature with resolvable dependencies and (2) the startup seeder inserts the missing
+        // FF_CALENDAR_ANNOTATIONS row — a database created by this boot is exactly an "older DB without the row".
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var rows = await db.FeatureFlags.Where(f => f.Name == "FF_CALENDAR_ANNOTATIONS").ToListAsync();
+        rows.Should().ContainSingle("the startup seeder inserts the switch once, as a global row")
+            .Which.IsEnabled.Should().BeFalse("the redesign ships dark during development");
+        rows[0].CompanyId.Should().BeNull();
+        rows[0].UserId.Should().BeNull();
+
+        var feature = scope.ServiceProvider.GetRequiredService<IAnnotationFeature>();
+        (await feature.IsEnabledAsync()).Should().BeFalse();
     }
 
     [Fact]
