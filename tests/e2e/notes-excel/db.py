@@ -12,6 +12,7 @@ CLI:
     python db.py backup <src> <dst>     online backup; <dst> must not exist
     python db.py describe <db>          JSON: integrity, latest EF migration, table list
 """
+import datetime
 import hashlib
 import json
 import os
@@ -35,6 +36,18 @@ def _ro_uri(path):
 def db_path():
     """The isolated instance's DB file (validated against the recorded start-up connection string)."""
     return common.load_config(require_running=False).db
+
+
+def immutable_scalar(path, sql, params=()):
+    """First column of the first row of a query against a FROZEN file (the source snapshot), opened ``mode=ro&immutable=1``:
+    SQLite then neither locks it nor creates ``-wal`` / ``-shm`` files next to it."""
+    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, timeout=30)
+    try:
+        row = conn.execute(sql, params).fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
 
 
 def connect_ro(path=None):
@@ -78,6 +91,147 @@ def count(table, where="1=1", params=(), path=None):
 
 def latest_migration(path=None):
     return scalar("SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId DESC LIMIT 1", (), path)
+
+
+def wait_for(predicate, timeout=10.0, interval=0.2, what="condition"):
+    """Condition wait on DATABASE state (background workers write after the HTTP response): polls ``predicate()`` until it is truthy
+    or ``timeout`` seconds pass. Returns its value; raises ``TimeoutError`` naming ``what``. Not a sleep: it returns as soon as
+    the condition holds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = predicate()
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"timed out after {timeout} s waiting for {what}")
+        time.sleep(interval)
+
+
+def user_id(email, path=None):
+    """Id of the user with this e-mail (case-insensitive) or ``None``."""
+    return scalar("SELECT Id FROM Users WHERE lower(Email) = lower(?)", (common.persona_email(email),), path)
+
+
+def next_id(table, path=None):
+    """The next free ``Id`` of ``table`` (``max(Id, sqlite_sequence)+1``) - for generators that assign ids explicitly."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise ValueError(f"not a table identifier: {table!r}")
+    top = scalar(f'SELECT COALESCE(MAX(Id), 0) FROM "{table}"', (), path) or 0
+    seq = scalar("SELECT seq FROM sqlite_sequence WHERE name = ?", (table,), path) if table_exists("sqlite_sequence", path) else None
+    return max(top, seq or 0) + 1
+
+
+# Tables whose rows the notes/calendar baselines care about: (table, first-date column, last-date column).
+_DATED_TABLES = (
+    ("ShiftInstances", "WorkDate", "WorkDate"),
+    ("Chores", "Date", "Date"),
+    ("OnDuties", "Date", "Date"),
+    ("TimeOffRequests", "StartDate", "EndDate"),
+    ("CalendarDayNotes", "Date", "Date"),
+    ("CalendarTextEntries", "Date", "Date"),
+)
+
+
+def week_is_clean(window_start, days=7, path=None):
+    """True when no calendar data (shift instances, chores, on-duty, time off, day notes, text entries) overlaps
+    ``window_start .. window_start+days-1`` in the isolated DB."""
+    first = window_start.isoformat()
+    last = (window_start + datetime.timedelta(days=days - 1)).isoformat()
+    for table, start_col, end_col in _DATED_TABLES:
+        if not table_exists(table, path):
+            continue
+        # a row overlaps the window when it starts on/before the last day and ends on/after the first day
+        n = scalar(f'SELECT COUNT(*) FROM "{table}" WHERE substr("{start_col}", 1, 10) <= ? AND substr("{end_col}", 1, 10) >= ?',
+                   (last, first), path)
+        if n:
+            return False
+    return True
+
+
+def first_clean_week(start=None, weeks=2, max_search_weeks=60, path=None):
+    """The first Sunday on/after ``start`` (default ``common.future_week_start()``) from which ``weeks`` consecutive
+    weeks hold no calendar data at all - the "first clean future week" every baseline and fixture works in.
+
+    The date is computed at run time (never hard-coded) and recorded in the evidence. Raises when none is found."""
+    day = start or common.future_week_start()
+    for _ in range(max_search_weeks):
+        if week_is_clean(day, days=7 * weeks, path=path):
+            return day
+        day += datetime.timedelta(days=7)
+    raise RuntimeError(f"no clean {weeks}-week window within {max_search_weeks} weeks after {start or common.future_week_start()}")
+
+
+def clean_window(weeks=3, start=None, path=None):
+    """``common.Window`` over the first ``weeks`` consecutive clean future weeks (default 3: a, b, c)."""
+    return common.Window(first_clean_week(start=start, weeks=weeks, path=path))
+
+
+# Tables that change on every request / login and carry no domain meaning for a before/after diff.
+DIFF_NOISE_TABLES = frozenset({
+    "sqlite_sequence", "__EFMigrationsHistory", "LoginAttempts", "UserSessions", "AuditLogs", "ActivityLogs", "RateLimitEntries",
+    "DataProtectionKeys", "TelemetryEvents", "ClientErrorLogs", "UserNotifications", "NotificationDeliveries",
+})
+
+
+_NOISE_SUFFIXES = ("Log", "Logs", "Metrics", "Sessions", "Attempts", "Events")
+
+
+def is_diff_noise(table):
+    """Request / audit / telemetry tables change with every page load: never part of a domain DB diff."""
+    return table in DIFF_NOISE_TABLES or table.endswith(_NOISE_SUFFIXES)
+
+
+def table_digests(tables=None, ignore=DIFF_NOISE_TABLES, path=None):
+    """``{table: {rowid: sha1(row)}}`` of the isolated DB - the "before" and "after" of a DB diff.
+
+    Every table (except SQLite internals and ``ignore``) is read ``mode=ro``; a row is identified by its rowid."""
+    conn = connect_ro(path)
+    try:
+        names = tables or [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        out = {}
+        for name in names:
+            if name in ignore or (ignore is DIFF_NOISE_TABLES and is_diff_noise(name)):
+                continue
+            rows = {}
+            for r in conn.execute(f'SELECT rowid, * FROM "{name}"'):
+                rows[r[0]] = hashlib.sha1(repr(r[1:]).encode("utf-8", "replace")).hexdigest()
+            out[name] = rows
+        return out
+    finally:
+        conn.close()
+
+
+def diff_digests(before, after):
+    """Compare two ``table_digests`` results -> ``{table: {"added": [rowid], "removed": [rowid], "changed": [rowid]}}``
+    for the tables that differ only."""
+    result = {}
+    for table in sorted(set(before) | set(after)):
+        b, a = before.get(table, {}), after.get(table, {})
+        added = sorted(k for k in a if k not in b)
+        removed = sorted(k for k in b if k not in a)
+        changed = sorted(k for k in a if k in b and a[k] != b[k])
+        if added or removed or changed:
+            result[table] = {"added": added, "removed": removed, "changed": changed}
+    return result
+
+
+_SENSITIVE_COLUMN = re.compile(r"(?i)password|salt|keyhash|plaintextkey|secret|token")
+
+
+def rows_by_rowid(table, rowids, path=None):
+    """Full rows of ``table`` for the given rowids (``mode=ro``) as dicts; secret-looking columns are withheld."""
+    if not rowids:
+        return []
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise ValueError(f"not a table identifier: {table!r}")
+    marks = ",".join("?" for _ in rowids)
+    rows = q(f'SELECT rowid AS _rowid, * FROM "{table}" WHERE rowid IN ({marks}) ORDER BY rowid', tuple(rowids), path)
+    for r in rows:
+        for col in list(r):
+            if _SENSITIVE_COLUMN.search(col):
+                r[col] = "<withheld>"
+    return rows
 
 
 # --------------------------------------------------------------------------------------------------
@@ -143,6 +297,51 @@ def fixture_write(sql, params=(), *, label, path=None):
     with open(os.path.join(common.evid_dir(), "fixture_writes.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return result
+
+
+def fixture_insert_many(table, columns, rows, *, label, label_column=None, path=None, chunk=5000):
+    """Bulk INSERT for the synthetic-data generator (``fixtures/make_dense_data.py``) - same guards as ``fixture_write``.
+
+    * the database must be a ``.db`` file under ``%TEMP%\\sm-notes-db``; the CALLER guarantees the instance is stopped;
+    * ``table`` / ``columns`` must be plain identifiers; values are always bound parameters;
+    * ``label`` (``QA-<name>``) is written to ``<evidence>/fixture_writes.jsonl`` with the table and the row count.
+      When ``label_column`` is given, EVERY row must carry the label in that column (users, titles, notes), so the
+      generated rows are recognisable in the DB; tables without a free-text column are label-logged only.
+
+    Returns the number of rows inserted."""
+    if not QA_LABEL_RE.match(label or ""):
+        raise ValueError(f"fixture_insert_many needs a label like 'QA-<name>', got {label!r}")
+    ident = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+    if not ident.fullmatch(table) or not all(ident.fullmatch(c) for c in columns):
+        raise ValueError("table and column names must be plain identifiers")
+    target = path or db_path()
+    _assert_fixture_path(target)
+    if label_column is not None:
+        idx = list(columns).index(label_column)
+        for r in rows:
+            if label not in str(r[idx]):
+                raise ValueError(f"row does not carry the label {label!r} in {label_column}: {r[idx]!r}")
+    quoted = ",".join('"' + c + '"' for c in columns)
+    sql = f'INSERT INTO "{table}" ({quoted}) VALUES ({",".join("?" for _ in columns)})'
+    conn = sqlite3.connect(target, timeout=60)
+    total = 0
+    try:
+        conn.execute("PRAGMA busy_timeout = 60000")
+        conn.execute("PRAGMA foreign_keys = ON")
+        for i in range(0, len(rows), chunk):
+            part = rows[i:i + chunk]
+            conn.executemany(sql, part)
+            total += len(part)
+        conn.commit()
+    finally:
+        conn.close()
+    global _fixture_seq
+    _fixture_seq += 1
+    entry = {"seq": _fixture_seq, "t": time.strftime("%Y-%m-%dT%H:%M:%S"), "label": label, "db": target, "bulk": True,
+             "table": table, "rows": total, "labelColumn": label_column}
+    with open(os.path.join(common.evid_dir(), "fixture_writes.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return total
 
 
 # --------------------------------------------------------------------------------------------------

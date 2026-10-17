@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "description": "Synthetic data profiles for fixtures/make_dense_data.py (P0-06 defaults; the user may override the sizes with the counts of fixtures/site_counts.sql). 'pre' = data that exists BEFORE the release (written on the e02fd55 schema, on a STOPPED isolated copy); 'post' = annotations, revisions and staged draft changes (written on the migrated schema by --stage post: built in P0-06c, after the annotation schema exists - the numbers are recorded here so both stages share one document).",
+  "profiles": {
+    "dense": {
+      "description": "performance profile: 1 molecule x 3 job types, 200 person rows PER job-type calendar, 2 weeks of data",
+      "pre": {
+        "molecules": 1,
+        "jobTypes": ["Alhut", "BR", "Text"],
+        "rowsPerJobType": 200,
+        "weeks": 2,
+        "startOffsetWeeks": 0,
+        "shiftStaffingPctPerDay": 30,
+        "chorePctPerDay": 8,
+        "dutiesPerDay": 2,
+        "timeOffPctUsersPerWeek": 10,
+        "legacy": { "A_pctOfCalendarDays": 10, "B_pctOfPersonDayCells": 10, "C_pctOfPersonDayCells": 10 },
+        "openDrafts": 5,
+        "apiKeys": 0
+      },
+      "post": {
+        "freeTextPctOfCells": 50,
+        "freeTextAvgChars": 120,
+        "cellNotesPerCell": 3,
+        "cellNotesPctOfCells": 30,
+        "legacyMigratedPctOfCells": 10
+      }
+    },
+    "rehearsal": {
+      "description": "release rehearsal (QA-03): TOTALS to reach, counting what the frozen snapshot already holds - 1 Project, 3 areas, 12 molecules, 60 desks, 3,000 users, 26 weeks (13 before and 13 after the window start) at normal staffing",
+      "pre": {
+        "projects": 1,
+        "areas": 3,
+        "molecules": 12,
+        "desks": 60,
+        "users": 3000,
+        "jobTypes": ["Alhut", "BR", "Text"],
+        "weeks": 26,
+        "startOffsetWeeks": -13,
+        "shiftStaffingPctPerDay": 15,
+        "chorePctPerDay": 4,
+        "dutiesPerDay": 3,
+        "timeOffPctUsersPerWeek": 10,
+        "legacy": { "A": 2000, "B": 5000, "C": 5000 },
+        "apiKeys": 100,
+        "apiKeysWithoutRequestRow": 20,
+        "openDrafts": 50
+      },
+      "post": {
+        "freeTexts": 20000,
+        "cellNotes": 30000
+      }
+    }
+  }
+}

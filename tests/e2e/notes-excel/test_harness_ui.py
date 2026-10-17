@@ -9,6 +9,10 @@ import common
 import ui
 
 TAGS = ("harness",)
+# The canary for the harness itself, not for the product: it stays OUT of the default selection and runs with
+#   python run_e2e.py --tag harness
+# (use it after changing ui.py / common.py / db.py or when the app markup the helpers rely on may have moved).
+DEFAULT = False
 
 PERSONA = common.DEFAULT_PERSONA
 

@@ -1,0 +1,482 @@
+{
+ "meta": {
+  "kind": "outputs",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:44",
+  "weekStart": "2026-11-29",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "managedCompany": "צפונה",
+  "cutoff": "<date>",
+  "flow": {
+   "previewCounts": {
+    "counts": "14 ShiftInstances 12 ShiftAssignments 0 SwapRequests 1 TimeOffRequests 2 Chores 4 OnDuty",
+    "total": 33
+   },
+   "createMessage": "Archive creation failed: The process cannot access the file '<profile>\\AppData\\Local\\Temp\\sm-notes-pub-e02fd55\\Archives\\archive_import_1_<stamp>.",
+   "newFileNames": [
+    "archive_csv_1_<stamp>.zip",
+    "archive_import_1_<stamp>.zip"
+   ]
+  },
+  "downloadNdjsonStatus": 404,
+  "ndjson": {
+   "entries": [
+    "data.ndjson",
+    "manifest.json"
+   ],
+   "manifest": {
+    "archiveId": 0,
+    "companyName": "Tzafona",
+    "companyId": 1,
+    "cutoffDate": "<date>",
+    "types": 31,
+    "createdAt": "<ts>",
+    "createdBy": 14,
+    "rowCounts": {},
+    "schemaVersion": 1
+   },
+   "records": {
+    "ShiftInstance": {
+     "count": 14,
+     "fields": [
+      "companyId",
+      "id",
+      "name",
+      "shiftTypeKey",
+      "staffingRequired",
+      "updatedAt",
+      "workDate"
+     ],
+     "rows": [
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "HOME",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 99,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "HOME_AM",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 99,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 2,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "CUSTOM_TACTICAL_MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "MORNING",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 1,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "HOME",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 99,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "HOME",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 99,
+       "updatedAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftTypeKey": "HOME_AM",
+       "workDate": "<date>",
+       "name": "",
+       "staffingRequired": 99,
+       "updatedAt": "<ts>"
+      }
+     ]
+    },
+    "ShiftAssignment": {
+     "count": 12,
+     "fields": [
+      "companyId",
+      "createdAt",
+      "id",
+      "shiftInstanceId",
+      "traineeEmail",
+      "traineeUserId",
+      "userEmail",
+      "userId"
+     ],
+     "rows": [
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": 74,
+       "userEmail": "alhut1.tzafona@test",
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": 74,
+       "userEmail": "alhut1.tzafona@test",
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": 74,
+       "userEmail": "alhut1.tzafona@test",
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": 27,
+       "userEmail": "emp.tz.alhut@test",
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": 27,
+       "userEmail": "emp.tz.alhut@test",
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "shiftInstanceId": "<id>",
+       "userId": null,
+       "userEmail": null,
+       "traineeUserId": null,
+       "traineeEmail": null,
+       "createdAt": "<ts>"
+      }
+     ]
+    },
+    "TimeOffRequest": {
+     "count": 1,
+     "fields": [
+      "companyId",
+      "createdAt",
+      "endDate",
+      "id",
+      "reason",
+      "startDate",
+      "status",
+      "type",
+      "userId"
+     ],
+     "rows": [
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "userId": 74,
+       "startDate": "<date>",
+       "endDate": "<date>",
+       "type": "Vacation",
+       "reason": "E2E test vacation - soldier persona",
+       "status": "Approved",
+       "createdAt": "<ts>"
+      }
+     ]
+    },
+    "Chore": {
+     "count": 2,
+     "fields": [
+      "canceledAt",
+      "canceledBy",
+      "companyId",
+      "createdAt",
+      "createdBy",
+      "date",
+      "id",
+      "notes",
+      "title",
+      "userId"
+     ],
+     "rows": [
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "userId": 82,
+       "date": "<date>",
+       "title": "VERIFY-D chore",
+       "notes": "VERIFY-D chore notes (bring gloves)",
+       "createdBy": 23,
+       "createdAt": "<ts>",
+       "canceledAt": "<ts>",
+       "canceledBy": 23
+      },
+      {
+       "id": "<id>",
+       "companyId": 1,
+       "userId": 23,
+       "date": "<date>",
+       "title": "VERIFY-D chore",
+       "notes": "VERIFY-D chore notes (bring gloves)",
+       "createdBy": 23,
+       "createdAt": "<ts>",
+       "canceledAt": null,
+       "canceledBy": null
+      }
+     ]
+    },
+    "OnDuty": {
+     "count": 4,
+     "fields": [
+      "canceledAt",
+      "canceledBy",
+      "createdAt",
+      "createdBy",
+      "date",
+      "id",
+      "notes",
+      "type",
+      "userId"
+     ],
+     "rows": [
+      {
+       "id": "<id>",
+       "userId": 76,
+       "date": "<date>",
+       "type": "Hakam",
+       "notes": null,
+       "createdBy": 23,
+       "createdAt": "<ts>",
+       "canceledAt": "<ts>",
+       "canceledBy": 23
+      },
+      {
+       "id": "<id>",
+       "userId": 76,
+       "date": "<date>",
+       "type": "Hakam",
+       "notes": null,
+       "createdBy": 23,
+       "createdAt": "<ts>",
+       "canceledAt": "<ts>",
+       "canceledBy": 23
+      },
+      {
+       "id": "<id>",
+       "userId": 92,
+       "date": "<date>",
+       "type": "Hakam",
+       "notes": null,
+       "createdBy": 96,
+       "createdAt": "<ts>",
+       "canceledAt": null,
+       "canceledBy": null
+      },
+      {
+       "id": "<id>",
+       "userId": 75,
+       "date": "<date>",
+       "type": "Hakam",
+       "notes": null,
+       "createdBy": 14,
+       "createdAt": "<ts>",
+       "canceledAt": null,
+       "canceledBy": null
+      }
+     ]
+    }
+   }
+  },
+  "csv": {
+   "README.txt": {
+    "lines": 16,
+    "header": "ShiftManager Data Archive (CSV Format)"
+   },
+   "csv/chores.csv": {
+    "lines": 3,
+    "header": "Id,CompanyId,UserId,Date,Title,Notes,CreatedBy,CreatedAt,CanceledAt,CanceledBy"
+   },
+   "csv/onduty.csv": {
+    "lines": 5,
+    "header": "Id,UserId,Date,Type,Notes,CreatedBy,CreatedAt,CanceledAt,CanceledBy"
+   },
+   "csv/shift_assignments.csv": {
+    "lines": 13,
+    "header": "Id,CompanyId,ShiftInstanceId,UserId,TraineeId,CreatedAt"
+   },
+   "csv/shift_instances.csv": {
+    "lines": 15,
+    "header": "Id,CompanyId,ShiftTypeKey,WorkDate,Name,StaffingRequired,UpdatedAt"
+   },
+   "csv/timeoff_requests.csv": {
+    "lines": 2,
+    "header": "Id,CompanyId,UserId,StartDate,EndDate,Type,Reason,Status,CreatedAt"
+   },
+   "csv/users_lookup.csv": {
+    "lines": 8,
+    "header": "UserId,DisplayName"
+   }
+  }
+ }
+}

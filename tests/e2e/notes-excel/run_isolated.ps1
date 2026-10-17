@@ -101,18 +101,23 @@ function Invoke-Git([string[]]$GitArgs) {
 
 function Wait-HttpOk([string]$Url, [int]$TimeoutSec, $Proc) {
     # Polls until GET $Url answers 200. Returns elapsed seconds; throws when the process dies or time runs out.
+    # The timeout message names the LAST observed HTTP status / exception so a hung start-up can be diagnosed.
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $last = 'no response received yet'
     while ($sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
-        if ($Proc -and $Proc.HasExited) { throw "process $($Proc.Id) exited with code $($Proc.ExitCode) before $Url answered" }
+        if ($Proc -and $Proc.HasExited) { throw "process $($Proc.Id) exited with code $($Proc.ExitCode) before $Url answered (last: $last)" }
         try {
             $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 -MaximumRedirection 0
             if ($r.StatusCode -eq 200) { return [math]::Round($sw.Elapsed.TotalSeconds, 1) }
+            $last = "HTTP $($r.StatusCode)"
         } catch {
-            # connection refused / 5xx while starting - keep polling until the deadline
+            # connection refused / 5xx while starting - keep polling until the deadline, but remember why
+            $resp = $_.Exception.Response
+            if ($resp) { $last = "HTTP $([int]$resp.StatusCode)" } else { $last = $_.Exception.Message }
         }
         Start-Sleep -Milliseconds 500
     }
-    throw "timed out after $TimeoutSec s waiting for 200 from $Url"
+    throw "timed out after $TimeoutSec s waiting for 200 from $Url (last: $last)"
 }
 
 function Start-Detached([string]$ExePath, [string]$ExeArgs, [string]$WorkDir, [string]$OutLog, [string]$ErrLog) {
@@ -143,10 +148,32 @@ function Get-ListenerPid([string]$Address, [int]$ListenPort, [int]$ExpectedParen
 
 function Stop-StartedTree($CmdProc, [string]$ExpectedExe) {
     # Stops what Start-Detached started: the child of our cmd.exe whose path matches (by PID), then the cmd.exe.
+    # Termination is VERIFIED (CLAUDE.md section 3): the function only returns when every process it targeted is gone;
+    # otherwise it stops the script with BLOCKED (exit 5) - nothing is retried or worked around.
+    $targets = New-Object System.Collections.Generic.List[int]
     foreach ($child in @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($CmdProc.Id)")) {
-        if (([string]$child.ExecutablePath) -ieq $ExpectedExe) { Stop-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
+        if (([string]$child.ExecutablePath) -ieq $ExpectedExe) { $targets.Add([int]$child.ProcessId) }
     }
-    if (-not $CmdProc.HasExited) { Stop-Process -Id $CmdProc.Id -ErrorAction SilentlyContinue }
+    $targets.Add([int]$CmdProc.Id)
+    foreach ($id in $targets) {
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+            try { Stop-Process -Id $id -ErrorAction Stop }
+            catch {
+                # it may have exited between the check and the stop; anything still alive is verified below
+                if (Get-Process -Id $id -ErrorAction SilentlyContinue) { throw }
+            }
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        $alive = @($targets | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        if ($alive.Count -eq 0) { return }
+        Start-Sleep -Milliseconds 200
+    }
+    $alive = @($targets | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+    if ($alive.Count -gt 0) {
+        Stop-Blocked "the started process tree did not exit within 30 s (PID(s) $($alive -join ',')). Investigate it; do not rebuild or retry around this."
+    }
 }
 
 function Write-EnvFile($Data) {
@@ -414,6 +441,7 @@ try {
     $instancePid = Get-ListenerPid $Addr $Port $proc.Id $AppExe
 } catch {
     Write-Host "ABORT: $($_.Exception.Message)"
+    Stop-StartedTree $proc $AppExe   # what answers is not (only) ours: stop what we started, verified, before exiting
     exit 6
 }
 

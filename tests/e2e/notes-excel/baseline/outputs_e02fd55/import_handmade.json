@@ -1,0 +1,69 @@
+{
+ "meta": {
+  "kind": "outputs",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:44",
+  "weekStart": "2026-11-29",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "managedCompany": "מנהלי מערכת (Home)",
+  "afterValidate": {
+   "result": "Archive validated successfully! 0 warning(s).",
+   "messages": [
+    "Warning: Warning: This action is irreversible",
+    "Validation Passed"
+   ]
+  },
+  "importFormShown": 1,
+  "afterImport": {
+   "result": "Import completed! Inserted: 1, Skipped: 0, Failed: 0",
+   "messages": [
+    "Warning: Warning: This action is irreversible",
+    "Validation Passed"
+   ]
+  },
+  "dbDiff": {
+   "OnDuties": {
+    "added": 1,
+    "removed": 0,
+    "changed": 0,
+    "addedRows": [
+     {
+      "_rowid": "<id>",
+      "Id": "<id>",
+      "UserId": 14,
+      "Date": "W+6",
+      "Type": 0,
+      "Notes": "QA-IMPORT-NOTE; outline: 4px dashed magenta",
+      "CreatedBy": 14,
+      "CreatedAt": "<ts>",
+      "CanceledAt": null,
+      "CanceledBy": null
+     }
+    ]
+   }
+  },
+  "oncallChip": [
+   {
+    "style": "--_role-color: QA-IMPORT-NOTE; outline: 4px dashed magenta",
+    "dataRoleColor": "QA-IMPORT-NOTE; outline: 4px dashed magenta",
+    "outline": "dashed 4px"
+   }
+  ],
+  "cleanup": [
+   {
+    "status": 200,
+    "json": {
+     "success": true,
+     "message": "On-duty assignment deleted successfully"
+    }
+   }
+  ]
+ }
+}

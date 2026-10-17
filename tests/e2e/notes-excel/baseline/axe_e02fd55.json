@@ -1,0 +1,664 @@
+{
+ "meta": {
+  "kind": "axe",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:16",
+  "weekStart": "2026-11-22",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>",
+  "informational": {
+   "currentWeekStart": "<date>",
+   "moladmin_oren_current_week": {
+    "shifts_byshift": {
+     "violations": [
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 7
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    },
+    "shifts_byperson": {
+     "violations": [
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 15
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    },
+    "chores": {
+     "violations": [
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 12
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    },
+    "oncall": {
+     "violations": [
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 7
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    },
+    "overview": {
+     "violations": [
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 8
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    },
+    "team": {
+     "violations": [
+      {
+       "rule": "aria-required-children",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "aria-valid-attr-value",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "color-contrast",
+       "impact": "serious",
+       "nodes": 9
+      },
+      {
+       "rule": "label",
+       "impact": "critical",
+       "nodes": 1
+      },
+      {
+       "rule": "region",
+       "impact": "moderate",
+       "nodes": 1
+      }
+     ],
+     "passes": 53,
+     "incomplete": 1
+    }
+   }
+  }
+ },
+ "data": {
+  "axeVersion": "4.10.2",
+  "views": {
+   "moladmin_oren/shifts_byshift": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "moladmin_oren/shifts_byperson": {
+    "violations": [
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 8
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "moladmin_oren/chores": {
+    "violations": [
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 5
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "moladmin_oren/oncall": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "moladmin_oren/overview": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "moladmin_oren/team": {
+    "violations": [
+     {
+      "rule": "aria-required-children",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "aria-valid-attr-value",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 1
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/shifts_byshift": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/shifts_byperson": {
+    "violations": [
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 8
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/chores": {
+    "violations": [
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 5
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/oncall": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/overview": {
+    "violations": [
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   },
+   "kabar_hir/team": {
+    "violations": [
+     {
+      "rule": "aria-required-children",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "aria-valid-attr-value",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 1
+     },
+     {
+      "rule": "label",
+      "impact": "critical",
+      "nodes": 1
+     },
+     {
+      "rule": "region",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 53,
+    "incomplete": 1
+   }
+  },
+  "names": {
+   "byperson": {
+    "grid": [
+     {
+      "tag": "table",
+      "role": "grid",
+      "aria": null,
+      "title": null,
+      "text": "Name People ▾ Sunday W+0 Monday W+1 📝 QA-A fi",
+      "tabindex": null
+     }
+    ],
+    "headerDay": [
+     {
+      "tag": "th",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "Sunday W+0",
+      "tabindex": null
+     },
+     {
+      "tag": "th",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "Monday W+1 📝 QA-A fixture-axe × 📝1",
+      "tabindex": null
+     }
+    ],
+    "dayNote": [
+     {
+      "tag": "span",
+      "role": null,
+      "aria": null,
+      "title": "QA-A fixture-axe\nWritten by MolAdmin Oren",
+      "text": "📝 QA-A fixture-axe ×",
+      "tabindex": null
+     }
+    ],
+    "dayNoteDelete": [
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Delete the note written by MolAdmin Oren",
+      "title": "Delete day note",
+      "text": "×",
+      "tabindex": "-1"
+     }
+    ],
+    "cell": [
+     {
+      "tag": "td",
+      "role": "gridcell",
+      "aria": null,
+      "title": null,
+      "text": "+",
+      "tabindex": "0"
+     },
+     {
+      "tag": "td",
+      "role": "gridcell",
+      "aria": null,
+      "title": null,
+      "text": "+",
+      "tabindex": "0"
+     }
+    ],
+    "addBtn": [
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Add Assignment",
+      "title": null,
+      "text": "+",
+      "tabindex": null
+     },
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Add Assignment",
+      "title": null,
+      "text": "+",
+      "tabindex": null
+     }
+    ],
+    "textChip": [
+     {
+      "tag": "div",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "QA-B fixture-axe ×",
+      "tabindex": null
+     }
+    ],
+    "ovChip": [
+     {
+      "tag": "div",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "QA-C fixture-axe",
+      "tabindex": null
+     }
+    ],
+    "plainNote": [],
+    "assignment": [
+     {
+      "tag": "div",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "QA-B fixture-axe ×",
+      "tabindex": null
+     },
+     {
+      "tag": "div",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "QA-C fixture-axe",
+      "tabindex": null
+     }
+    ]
+   },
+   "byperson_grid_axe": {
+    "violations": [
+     {
+      "rule": "color-contrast",
+      "impact": "serious",
+      "nodes": 8
+     }
+    ],
+    "passes": 24,
+    "incomplete": 1
+   },
+   "byshift": {
+    "grid": [
+     {
+      "tag": "table",
+      "role": "grid",
+      "aria": null,
+      "title": null,
+      "text": "Name Shifts ▾ Sunday W+0 Monday W+1 📝 QA-A fi",
+      "tabindex": null
+     }
+    ],
+    "headerDay": [
+     {
+      "tag": "th",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "Sunday W+0",
+      "tabindex": null
+     },
+     {
+      "tag": "th",
+      "role": null,
+      "aria": null,
+      "title": null,
+      "text": "Monday W+1 📝 QA-A fixture-axe × 📝1",
+      "tabindex": null
+     }
+    ],
+    "dayNote": [
+     {
+      "tag": "span",
+      "role": null,
+      "aria": null,
+      "title": "QA-A fixture-axe\nWritten by MolAdmin Oren",
+      "text": "📝 QA-A fixture-axe ×",
+      "tabindex": null
+     }
+    ],
+    "dayNoteDelete": [
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Delete the note written by MolAdmin Oren",
+      "title": "Delete day note",
+      "text": "×",
+      "tabindex": "-1"
+     }
+    ],
+    "cell": [
+     {
+      "tag": "td",
+      "role": "gridcell",
+      "aria": null,
+      "title": null,
+      "text": "+",
+      "tabindex": "0"
+     },
+     {
+      "tag": "td",
+      "role": "gridcell",
+      "aria": null,
+      "title": null,
+      "text": "+",
+      "tabindex": "0"
+     }
+    ],
+    "addBtn": [
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Add Assignment",
+      "title": null,
+      "text": "+",
+      "tabindex": null
+     },
+     {
+      "tag": "button",
+      "role": null,
+      "aria": "Add Assignment",
+      "title": null,
+      "text": "+",
+      "tabindex": null
+     }
+    ],
+    "textChip": [],
+    "ovChip": [],
+    "plainNote": [],
+    "assignment": []
+   },
+   "byshift_grid_axe": {
+    "violations": [],
+    "passes": 24,
+    "incomplete": 1
+   },
+   "overview_modal_axe": {
+    "violations": [
+     {
+      "rule": "heading-order",
+      "impact": "moderate",
+      "nodes": 1
+     }
+    ],
+    "passes": 18,
+    "incomplete": 1
+   },
+   "overview_modal": {
+    "role": "dialog",
+    "ariaModal": "true",
+    "labelledby": "noteModalTitle",
+    "textareaLabel": {
+     "aria": null,
+     "label": "Note",
+     "placeholder": "Enter a note for this user on this date..."
+    },
+    "focusInside": false
+   },
+   "chores_notebox": {
+    "aria": "Add a note…",
+    "labelledby": null,
+    "placeholder": "Add a note…",
+    "focused": true
+   },
+   "chores_aria_snapshot_row": "- row \"Drag to reorder יובל כהן Add Assignment Add Assignment QA-B fixture-axe Add Assignment QA-C fixture-axe Add Assignment Add Assignment Add Assignment\":\n  - gridcell \"Drag to reorder יובל כהן\":\n    - button \"Drag to reorder\": ⋮⋮\n    - text: יובל כהן\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +\n  - gridcell \"Add Assignment QA-B fixture-axe\":\n    - button \"Add Assignment\": +\n    - text: QA-B fixture-axe\n  - gridcell \"Add Assignment QA-C fixture-axe\":\n    - button \"Add Assignment\": +\n    - text: QA-C fixture-axe\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +\n  - gridcell:\n    - textbox \"Add a note…\"\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +\n  - gridcell \"Add Assignment\":\n    - button \"Add Assignment\": +"
+  }
+ }
+}

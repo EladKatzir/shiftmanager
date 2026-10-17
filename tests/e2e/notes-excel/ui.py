@@ -159,9 +159,50 @@ def poll_until(page, async_check_js, arg=None, timeout=15000, interval=250):
     try:
         page.wait_for_function("() => window.__smPoll && window.__smPoll.ok === true", timeout=timeout)
     except PlaywrightTimeout:
-        state = page.evaluate("() => { window.__smPoll.stop = true; return window.__smPoll; }")
+        # The page may have navigated or reloaded while we waited: then window.__smPoll no longer exists and a bare
+        # `window.__smPoll.stop = true` would throw a TypeError that hides the real timeout. Guard it and say so.
+        state = page.evaluate("() => { const s = window.__smPoll; if (!s) return null; s.stop = true; return s; }")
+        if state is None:
+            raise AssertionError(
+                f"poll_until timed out after {timeout} ms and the page no longer holds the poll state "
+                f"(it navigated or reloaded while waiting; now on {path_of(page.url)})") from None
         raise AssertionError(f"poll_until timed out after {timeout} ms; attempts={state['attempts']}, last={state['last']!r}, error={state['error']!r}") from None
-    return page.evaluate("() => { const s = window.__smPoll; s.stop = true; return { ok: s.ok, attempts: s.attempts, last: s.last }; }")
+    final = page.evaluate("() => { const s = window.__smPoll; if (!s) return null; s.stop = true; return { ok: s.ok, attempts: s.attempts, last: s.last }; }")
+    if final is None:
+        raise AssertionError(f"poll_until: the condition became true but the page navigated before the result was read (now on {path_of(page.url)})")
+    return final
+
+
+def wait_realtime(page, timeout=20000):
+    """Wait until the calendar page's SignalR connection is ``connected`` AND has joined its group (Shifts, Chores, On-Call,
+    Overview expose ``window.CalendarRealtime``; Team and /My do not)."""
+    page.wait_for_function(
+        "() => { const r = window.CalendarRealtime; if (!r || !r.getStatus) return false; const s = r.getStatus(); "
+        "return s.connectionState === 'connected' && !!s.currentGroup; }", timeout=timeout)
+
+
+def observe(page, js, arg=None, ms=4000):
+    """Bounded OBSERVATION of something that may never happen: ``True`` as soon as ``js`` (a synchronous predicate source)
+    is truthy, ``False`` when the deadline passes first. It is a condition wait with a deadline, not a sleep: a positive
+    result returns immediately; only a confirmed absence costs the full ``ms``. Use it for "does NOT propagate" checks,
+    after proving the connection is live (``wait_realtime``)."""
+    try:
+        page.wait_for_function(js, arg=arg, timeout=ms, polling="raf")
+        return True
+    except PlaywrightTimeout:
+        return False
+
+
+def doc_origin(page):
+    """Identity of the current document (``performance.timeOrigin``): changes whenever the page loads or reloads."""
+    return page.evaluate("() => performance.timeOrigin")
+
+
+def wait_new_document(page, origin, timeout=15000):
+    """Wait (condition) until the page has loaded a NEW document since ``origin = doc_origin(page)`` and is idle.
+    For handlers that finish with ``location.reload()`` (Overview save, live events on Overview / On-Call / Chores)."""
+    page.wait_for_function("(o) => performance.timeOrigin !== o", arg=origin, timeout=timeout)
+    page.wait_for_load_state("networkidle", timeout=timeout)
 
 
 def wait_response(page, url_part, method=None, status=None, timeout=15000):
@@ -190,7 +231,13 @@ def shot(page, name, full=False):
 
 # --- network log (ported from the research helpers) -----------------------------------------------------------
 class NetLog:
-    """Records non-GET requests (and calendar GETs) with bodies and statuses - redacted - for evidence."""
+    """Records non-GET requests (and calendar GETs) with request bodies and response STATUSES - redacted - for evidence.
+
+    Response BODIES are deliberately not recorded. Reading one needs a blocking Playwright call: inside the ``response`` handler
+    that re-enters the sync dispatcher and makes a concurrent ``page.expect_response(...)`` miss the very response it waits for
+    (found while porting BV-06: a 400 from ``/Api/TimeOffRequest/{id}?handler=Cancel`` never reached ``expect_response``), and
+    called later from the test's thread ``Response.text()`` can block indefinitely for a response whose page has moved on (the
+    same scenario hung for minutes). ``api_post`` returns its bodies; use ``page.expect_response`` when a test needs one."""
 
     def __init__(self, page, label=""):
         self.label = label
@@ -211,14 +258,8 @@ class NetLog:
     def _on_response(self, resp):
         req = resp.request
         if req.method != "GET" and self._interesting(req.url):
-            body = None
-            try:
-                body = resp.text()[:600]
-            except Exception:  # body not available (redirect, aborted) - the status is still recorded
-                body = "<body unavailable>"
             self.entries.append({"t": time.time(), "dir": "resp", "method": req.method,
-                                 "url": req.url.replace(self._base, ""), "status": resp.status,
-                                 "body": common.redact(body)})
+                                 "url": req.url.replace(self._base, ""), "status": resp.status})
 
     def dump(self):
         return [{k: v for k, v in e.items() if k != "t"} for e in self.entries]
@@ -246,8 +287,11 @@ def parse_api_response(status, text):
       * ``status``    HTTP status;
       * ``json``      the parsed body, or ``None`` when it is not valid JSON (see ``jsonError``);
       * ``jsonError`` ``None`` when ``json`` is set, else why the body did not parse (empty / parser message);
-      * ``body``      the REDACTED body, at most ``EVIDENCE_BODY_LIMIT`` characters (evidence only - never parse it);
-      * ``truncated`` ``True`` when ``body`` is shorter than the real response; ``bodyLength`` is the real length.
+      * ``body``      the REDACTED body, cut to at most ``EVIDENCE_BODY_LIMIT`` characters (evidence only - never parse it);
+      * ``truncated`` ``True`` when the evidence copy ``body`` was CUT, i.e. the redacted text was longer than
+        ``EVIDENCE_BODY_LIMIT``. It says nothing about ``json`` (always parsed from the complete text);
+      * ``bodyLength`` the RAW response length in characters, before redaction. Redaction may replace secrets by a
+        shorter placeholder, so ``bodyLength`` can exceed ``len(body)`` even when ``truncated`` is ``False``.
     """
     res = {"status": status, "json": None, "jsonError": None}
     if not text.strip():
@@ -337,14 +381,19 @@ _FIND_BODY_POINT_JS = """([rowId, date]) => {
 }"""
 
 
+FIND_BODY_POINT_JS = _FIND_BODY_POINT_JS   # public name: other modules (golden scenarios, probes) evaluate it directly
+
+
 def cell_selector(row_id, date):
     return f'.excel-calendar__cell[data-row-id="{row_id}"][data-date="{date}"]'
 
 
 def click_cell_body(page, row_id, date, dbl=False):
     """Click (or double-click) a free spot inside a cell - not on a chip, badge or button."""
-    if reveal_row(page, row_id) == "missing":
-        raise RuntimeError(f"row {row_id} not found")
+    state = reveal_row(page, row_id)
+    if state != "visible":
+        raise RuntimeError(f"row {row_id} not clickable: reveal_row returned {state!r} "
+                           "('missing' = no such row on this page, 'hidden' = still lazily hidden after scrolling)")
     pt = page.evaluate(_FIND_BODY_POINT_JS, [row_id, date])
     if not pt.get("found"):
         raise RuntimeError(f"cell not found {row_id} {date}")
@@ -352,6 +401,30 @@ def click_cell_body(page, row_id, date, dbl=False):
         raise RuntimeError(f"no free body point in cell {row_id} {date}: {pt}")
     (page.mouse.dblclick if dbl else page.mouse.click)(pt["x"], pt["y"])
     return pt
+
+
+def confirm_remove(button):
+    """The calendar's two-click removal of a chip: the first click puts the button in ``confirming`` state, the second (within
+    3 s) executes it. ``button`` is a Locator for the chip's ``.excel-calendar__remove-btn``; the second click waits for the
+    confirming class (a condition), not for a fixed delay."""
+    button.dispatch_event("click")
+    button.page.wait_for_function("(el) => el.dataset.confirming === 'true'", arg=button.element_handle())
+    button.dispatch_event("click")
+
+
+def dblclick_cell_center(page, row_id, date):
+    """Double-click the CENTRE of a cell. For cells whose body is fully covered by a chip (an assignment, a Day-at badge) where
+    ``click_cell_body`` finds no free point - the research "hidden Overview note" case (BV-07): the double-click then lands on the
+    chip, which is exactly what a user does."""
+    state = reveal_row(page, row_id)
+    if state != "visible":
+        raise RuntimeError(f"row {row_id} not clickable: reveal_row returned {state!r}")
+    loc = page.locator(cell_selector(row_id, date))
+    loc.scroll_into_view_if_needed()
+    box = loc.bounding_box()
+    if not box:
+        raise RuntimeError(f"cell not found {row_id} {date}")
+    page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
 # --- Quick Entry ---------------------------------------------------------------------------------------------------

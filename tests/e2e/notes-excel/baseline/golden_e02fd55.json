@@ -1,0 +1,1871 @@
+{
+ "meta": {
+  "kind": "golden",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:23:18",
+  "weekStart": "2026-11-08",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "window": {
+   "weekStart": "W+0",
+   "weeks": [
+    "W+0",
+    "W+7",
+    "W+14"
+   ],
+   "today": "<date>"
+  },
+  "scenarios": {
+   "bv01": {
+    "moladmin_oren": {
+     "shifts_byshift": {
+      "url": "/Calendar/Shifts?Start=W+0&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "shifts",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 8,
+      "uniqueRowIds": 8,
+      "sampleRowIds": [
+       "shift-55",
+       "shift-7",
+       "shift-3",
+       "shift-8",
+       "shift-56",
+       "shift-1"
+      ],
+      "cellCount": 56,
+      "addButtons": 56,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": true,
+      "tabs": [
+       "All",
+       "Geo",
+       "Tacti"
+      ],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 1,
+       "jobTypeId": 1,
+       "activeTabId": null,
+       "tabPrioritize": false
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "shifts_byperson": {
+      "url": "/Calendar/Shifts?Start=W+0&Mode=user&MoleculeId=1&JobTypeId=1&Tab=0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "shifts",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 80,
+      "uniqueRowIds": 80,
+      "sampleRowIds": [
+       "user-9",
+       "user-13",
+       "user-12",
+       "user-10",
+       "user-11",
+       "user-8"
+      ],
+      "cellCount": 560,
+      "addButtons": 560,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": true,
+      "tabs": [
+       "All",
+       "Geo",
+       "Tacti"
+      ],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 1,
+       "jobTypeId": 1,
+       "activeTabId": null,
+       "tabPrioritize": false
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "chores": {
+      "url": "/Calendar/Chores?Start=W+0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "chores",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 110,
+      "uniqueRowIds": 110,
+      "sampleRowIds": [
+       "user-158",
+       "user-147",
+       "user-153",
+       "user-146",
+       "user-164",
+       "user-166"
+      ],
+      "cellCount": 770,
+      "addButtons": 770,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "moleculeId": 1
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "oncall": {
+      "url": "/Calendar/OnCall?Start=W+0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "oncall",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 3,
+      "uniqueRowIds": 3,
+      "sampleRowIds": [
+       "dutytype-0",
+       "dutytype-1",
+       "dutytype-2"
+      ],
+      "cellCount": 21,
+      "addButtons": 21,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": null,
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "overview": {
+      "url": "/Calendar/Overview?Start=W+0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "overview",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 41,
+      "uniqueRowIds": 41,
+      "sampleRowIds": [
+       "user-25",
+       "user-61",
+       "user-67",
+       "user-15",
+       "user-27",
+       "user-29"
+      ],
+      "cellCount": 287,
+      "addButtons": 287,
+      "qeToggle": true,
+      "qeCanAssign": "false",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": false,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 0
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "team": {
+      "url": "/Calendar/Team?Start=W+0",
+      "htmlDir": "ltr",
+      "htmlLang": "en",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "overview",
+      "readonly": "true",
+      "dateHeaders": 7,
+      "rowCount": 20,
+      "uniqueRowIds": 20,
+      "sampleRowIds": [
+       "user-67",
+       "user-15",
+       "user-27",
+       "user-65",
+       "user-19",
+       "user-23"
+      ],
+      "cellCount": 140,
+      "addButtons": 140,
+      "qeToggle": true,
+      "qeCanAssign": "false",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": false,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 0
+      },
+      "readonlyBanner": true,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "consoleErrors": []
+    },
+    "kabar_hir": {
+     "shifts_byshift": {
+      "url": "/Calendar/Shifts?Start=W+0&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "shifts",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 8,
+      "uniqueRowIds": 8,
+      "sampleRowIds": [
+       "shift-55",
+       "shift-7",
+       "shift-3",
+       "shift-8",
+       "shift-56",
+       "shift-1"
+      ],
+      "cellCount": 56,
+      "addButtons": 56,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": true,
+      "tabs": [
+       "הכל",
+       "גאו",
+       "טקטי"
+      ],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 1,
+       "jobTypeId": 1,
+       "activeTabId": null,
+       "tabPrioritize": false
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "shifts_byperson": {
+      "url": "/Calendar/Shifts?Start=W+0&Mode=user&MoleculeId=1&JobTypeId=1&Tab=0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "shifts",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 80,
+      "uniqueRowIds": 80,
+      "sampleRowIds": [
+       "user-147",
+       "user-153",
+       "user-146",
+       "user-166",
+       "user-155",
+       "user-72"
+      ],
+      "cellCount": 560,
+      "addButtons": 560,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": true,
+      "tabs": [
+       "הכל",
+       "גאו",
+       "טקטי"
+      ],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 1,
+       "jobTypeId": 1,
+       "activeTabId": null,
+       "tabPrioritize": false
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "chores": {
+      "url": "/Calendar/Chores?Start=W+0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "chores",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 110,
+      "uniqueRowIds": 110,
+      "sampleRowIds": [
+       "user-158",
+       "user-147",
+       "user-153",
+       "user-146",
+       "user-164",
+       "user-166"
+      ],
+      "cellCount": 770,
+      "addButtons": 770,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "moleculeId": 1
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "oncall": {
+      "url": "/Calendar/OnCall?Start=W+0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "oncall",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 3,
+      "uniqueRowIds": 3,
+      "sampleRowIds": [
+       "dutytype-0",
+       "dutytype-1",
+       "dutytype-2"
+      ],
+      "cellCount": 21,
+      "addButtons": 21,
+      "qeToggle": true,
+      "qeCanAssign": "true",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": true,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": null,
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "overview": {
+      "url": "/Calendar/Overview?Start=W+0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "overview",
+      "readonly": "false",
+      "dateHeaders": 7,
+      "rowCount": 30,
+      "uniqueRowIds": 30,
+      "sampleRowIds": [
+       "user-17",
+       "user-31",
+       "user-33",
+       "user-34",
+       "user-32",
+       "user-21"
+      ],
+      "cellCount": 210,
+      "addButtons": 210,
+      "qeToggle": true,
+      "qeCanAssign": "false",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": false,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 0
+      },
+      "readonlyBanner": false,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "team": {
+      "url": "/Calendar/Team?Start=W+0",
+      "htmlDir": "rtl",
+      "htmlLang": "he",
+      "calendarModesAttr": null,
+      "hasGrid": true,
+      "calendarType": "overview",
+      "readonly": "true",
+      "dateHeaders": 7,
+      "rowCount": 7,
+      "uniqueRowIds": 7,
+      "sampleRowIds": [
+       "user-17",
+       "user-33",
+       "user-21",
+       "user-120",
+       "user-113",
+       "user-115"
+      ],
+      "cellCount": 49,
+      "addButtons": 49,
+      "qeToggle": true,
+      "qeCanAssign": "false",
+      "dayNoteChips": 0,
+      "dayNoteTriggers": 0,
+      "textEntryChips": 0,
+      "overviewNoteChips": 0,
+      "cellNotes": 0,
+      "assignmentChips": 0,
+      "fillHandles": 0,
+      "draftBtn": false,
+      "capacityLink": false,
+      "tabs": [],
+      "pageConfig": {
+       "isTechMolecule": false,
+       "categoryEligibilityEnabled": false,
+       "moleculeId": 0
+      },
+      "readonlyBanner": true,
+      "emptyState": null,
+      "qeActiveLS": null,
+      "httpStatus": 200
+     },
+     "consoleErrors": []
+    }
+   },
+   "bv02": {
+    "A_load_cfg": {
+     "isTechMolecule": false,
+     "categoryEligibilityEnabled": false,
+     "moleculeId": 1,
+     "jobTypeId": 1,
+     "activeTabId": null,
+     "tabPrioritize": false
+    },
+    "A_created": {
+     "qeOn": true,
+     "dropdown": [
+      {
+       "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--day-note",
+       "text": "📝Add day note: \"QA-A golden day note\""
+      }
+     ],
+     "status": 200,
+     "chipsInHeader": [
+      "QA-A golden day note"
+     ],
+     "dbDelta": 1,
+     "dbRow": [
+      {
+       "Id": "<id>",
+       "Date": "W+1",
+       "Text": "QA-A golden day note",
+       "MoleculeId": 1,
+       "JobTypeId": 1,
+       "TabId": null,
+       "CompanyId": 1,
+       "CreatedByUserId": 23
+      }
+     ],
+     "instancesForCell": 0
+    },
+    "A_byperson_same_calendar": [
+     "QA-A golden day note"
+    ],
+    "A_other_jobtype_text": [],
+    "A_real_tab_geo": {
+     "chips": [],
+     "activeTab": 1
+    },
+    "A_chores_header": 0,
+    "A_oncall_header": 0,
+    "A_overview_header": 0,
+    "B_created": {
+     "placeholder": "Add a note…",
+     "maxlength": "200",
+     "status": 200,
+     "chip": {
+      "text": "QA-B golden person text ×",
+      "hasRemove": true,
+      "removable": "true"
+     },
+     "dbDelta": 1,
+     "dbRow": [
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+1",
+       "Text": "QA-B golden person text",
+       "EntryType": 0,
+       "CompanyId": 1,
+       "CreatedByUserId": 23
+      }
+     ],
+     "subjectNotified": true
+    },
+    "B_shifts_byperson": {
+     "chips": [
+      "QA-B golden person text ×"
+     ],
+     "hasRemove": [
+      true
+     ],
+     "badges": [],
+     "ovChips": [],
+     "ovBadge": [],
+     "plainNote": null
+    },
+    "B_overview": {
+     "chips": [],
+     "hasRemove": [],
+     "badges": [
+      "QA-B golden person text"
+     ],
+     "ovChips": [],
+     "ovBadge": [],
+     "plainNote": null
+    },
+    "B_team": {
+     "chips": [],
+     "hasRemove": [],
+     "badges": [
+      "QA-B golden person text"
+     ],
+     "ovChips": [],
+     "ovBadge": [],
+     "plainNote": null
+    },
+    "C_created": {
+     "modalOnOpen": {
+      "text": "",
+      "deleteHidden": true,
+      "userName": "⋮⋮\n        \n            \n                יובל כהן\n            \n        \n    "
+     },
+     "status": 200,
+     "dbDelta": 1,
+     "dbRow": [
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+2",
+       "Text": "QA-C golden overview note",
+       "EntryType": 1,
+       "CompanyId": 1,
+       "CreatedByUserId": 23
+      }
+     ],
+     "cell": {
+      "chips": [],
+      "hasRemove": [],
+      "badges": [],
+      "ovChips": [],
+      "ovBadge": [],
+      "plainNote": "QA-C golden overview note"
+     }
+    },
+    "C_shifts_byperson": {
+     "chips": [],
+     "hasRemove": [],
+     "badges": [],
+     "ovChips": [
+      "QA-C golden overview note"
+     ],
+     "ovBadge": [],
+     "plainNote": null
+    },
+    "C_chores": {
+     "chips": [],
+     "hasRemove": [],
+     "badges": [],
+     "ovChips": [
+      "QA-C golden overview note"
+     ],
+     "ovBadge": [],
+     "plainNote": null
+    },
+    "C_team": {
+     "chips": [],
+     "hasRemove": [],
+     "badges": [],
+     "ovChips": [],
+     "ovBadge": [],
+     "plainNote": "QA-C golden overview note"
+    }
+   },
+   "bv03": {
+    "shifts_realtime": {
+     "connectionState": "connected",
+     "currentGroup": "shifts-1-1",
+     "isPolling": false
+    },
+    "shifts_qe_vs_live_daynote": {
+     "s1Status": 200,
+     "s2Before": {
+      "inputPresent": true,
+      "value": "S2 typing in progress",
+      "focusedTag": "INPUT",
+      "modalOpen": false,
+      "modalText": null,
+      "navType": "navigate",
+      "sameDocument": true
+     },
+     "s2After": {
+      "inputPresent": false,
+      "value": null,
+      "focusedTag": "TD",
+      "modalOpen": false,
+      "modalText": null,
+      "navType": "navigate",
+      "sameDocument": true
+     },
+     "s2SeesNewNote": [
+      "QA-A from S1 during S2 typing"
+     ]
+    },
+    "overview_dblclick_with_qe_on": {
+     "qeState": {
+      "toggleOn": true,
+      "ls": "true"
+     },
+     "modalOpen": false,
+     "qeInput": true
+    },
+    "overview_modal_vs_live_note": {
+     "s1Status": 200,
+     "s2Before": {
+      "inputPresent": false,
+      "value": null,
+      "focusedTag": "TEXTAREA",
+      "modalOpen": true,
+      "modalText": "S2 unsaved overview text",
+      "navType": "navigate",
+      "sameDocument": true
+     },
+     "s2Reloaded": true,
+     "s2After": {
+      "inputPresent": false,
+      "value": null,
+      "focusedTag": "BODY",
+      "modalOpen": false,
+      "modalText": "",
+      "navType": "reload",
+      "sameDocument": false
+     }
+    },
+    "chores_B_live_propagation": {
+     "s1Status": 200,
+     "arrivedLive": false,
+     "s2WithoutReload": null,
+     "s2AfterReload": {
+      "chips": [
+       "QA-B live check ×"
+      ],
+      "hasRemove": [
+       true
+      ],
+      "badges": [],
+      "ovChips": [],
+      "ovBadge": [],
+      "plainNote": null
+     }
+    }
+   },
+   "bv04": {
+    "B1_pick_duty_item": {
+     "dropdown": [
+      {
+       "cls": "quick-entry-group-header",
+       "text": "📅Shifts"
+      },
+      {
+       "cls": "quick-entry-item",
+       "text": "DeptLead Pie — פאי"
+      },
+      {
+       "cls": "quick-entry-group-header",
+       "text": "🛡Day Shifts"
+      },
+      {
+       "cls": "quick-entry-item",
+       "text": "Lead"
+      }
+     ],
+     "dutyItemIndex": "1",
+     "status": 200,
+     "requestBody": "{\"date\":\"W+1\",\"assigneeId\":1,\"onDutyType\":0,\"notes\":null}",
+     "responseJson": {
+      "success": true,
+      "onDutyId": "<id>",
+      "message": "On-duty assignment created successfully"
+     },
+     "createdRows": [
+      {
+       "Id": "<id>",
+       "UserId": 1,
+       "Email": "admin@local",
+       "DisplayName": "מנהל מערכת",
+       "Type": 0,
+       "Date": "W+1",
+       "CreatedBy": 23
+      }
+     ],
+     "cleanup": [
+      {
+       "status": 200,
+       "json": {
+        "success": true,
+        "message": "On-duty assignment deleted successfully"
+       }
+      }
+     ]
+    },
+    "B5_oncall_tab": {
+     "dropdown": [
+      {
+       "cls": "quick-entry-no-matches",
+       "text": "No matches"
+      }
+     ],
+     "inputGone": false,
+     "after": {
+      "inputPresent": true,
+      "value": "",
+      "cell": "dutytype-1 W+3"
+     },
+     "posts": []
+    },
+    "E_onduty_notes_as_css": {
+     "seed": {
+      "status": 200,
+      "json": {
+       "success": true,
+       "onDutyId": "<id>",
+       "message": "On-duty assignment created successfully"
+      },
+      "override": false
+     },
+     "chip": {
+      "styleAttr": "--_role-color: red; outline: 4px dashed rgb(255, 0, 0)",
+      "dataRoleColor": "red; outline: 4px dashed rgb(255, 0, 0)",
+      "outlineStyle": "dashed",
+      "outlineWidth": "4px",
+      "text": "יובל כהן\n                                    +\n                                    ×"
+     }
+    },
+    "E_cleanup": [
+     {
+      "status": 200,
+      "json": {
+       "success": true,
+       "message": "On-duty assignment deleted successfully"
+      }
+     }
+    ],
+    "D_B4_chore_notes": {
+     "choreTypeUsed": false,
+     "resp": {
+      "status": 200,
+      "json": {
+       "success": true,
+       "choreId": "<id>",
+       "message": "Chore created successfully"
+      },
+      "override": false
+     },
+     "chips": [
+      {
+       "text": "QA-D chore title + ×",
+       "title": null
+      }
+     ],
+     "myTimeline": {
+      "hasNotes": true,
+      "hasTitle": true,
+      "url": "/My"
+     },
+     "db": [
+      {
+       "Id": "<id>",
+       "Title": "QA-D chore title",
+       "Notes": "QA-D chore notes text",
+       "MoleculeId": 1,
+       "CompanyId": 1
+      }
+     ]
+    },
+    "B5_shifts_tab": {
+     "inputGone": true,
+     "state": {
+      "inputPresent": false,
+      "value": null,
+      "cell": null
+     },
+     "posts": [
+      {
+       "dir": "req",
+       "method": "POST",
+       "url": "/Api/Calendar/QuickAddDayNote",
+       "body": "{\"date\":\"W+4\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}"
+      }
+     ]
+    },
+    "B6_help": {
+     "text": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — /duty only",
+     "fillHandles": 0
+    },
+    "touch": {
+     "toggleVisible": false,
+     "qeActive": true,
+     "maxTouchPoints": 1,
+     "shifts_qe_on_tap": {
+      "tap": {
+       "tapped": false
+      },
+      "state": {
+       "bodyFlag": false,
+       "openSheets": 0,
+       "qeInput": false
+      }
+     },
+     "chores_note_mode_tap": {
+      "tap": {
+       "tapped": true,
+       "topElementAtPoint": "excel-calendar__cell   "
+      },
+      "state": {
+       "bodyFlag": true,
+       "openSheets": 1,
+       "qeInput": false,
+       "sheetFields": [
+        "INPUT:Enter title...",
+        "INPUT:bottom-sheet-user-select"
+       ]
+      }
+     },
+     "overview_double_tap": {
+      "state": {
+       "bodyFlag": false,
+       "openSheets": 0,
+       "qeInput": false
+      },
+      "modalOpen": false
+     }
+    },
+    "network": [
+     {
+      "dir": "req",
+      "method": "POST",
+      "url": "/Api/Calendar/QuickAddDayNote",
+      "body": "{\"date\":\"W+4\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}"
+     },
+     {
+      "dir": "resp",
+      "method": "POST",
+      "url": "/Api/Calendar/QuickAddDayNote",
+      "status": 200
+     }
+    ]
+   },
+   "bv05": {
+    "fixtures": {
+     "aNote": true,
+     "bNoteOnColleague": true
+    },
+    "emp_shifts": {
+     "readonly": "true",
+     "qeToggle": 1,
+     "canAssign": "false",
+     "addBtns": 0,
+     "headerNotes": [
+      {
+       "t": "QA-A golden day note",
+       "del": false
+      }
+     ]
+    },
+    "emp_api_delete_others_daynote": {
+     "status": 403,
+     "json": {
+      "success": false,
+      "message": "Only the note's author or a shift assigner can delete it"
+     }
+    },
+    "emp_api_add_daynote": {
+     "status": 200,
+     "json": {
+      "success": true,
+      "dayNoteId": "<id>",
+      "message": "Day note saved successfully"
+     }
+    },
+    "emp_api_delete_own_daynote": {
+     "status": 200,
+     "json": {
+      "success": true,
+      "deleted": true,
+      "message": "Day note deleted"
+     }
+    },
+    "emp_api_delete_B_on_colleague_row": {
+     "status": 403,
+     "json": {
+      "success": false,
+      "message": "You can only delete notes on your own row, or as a manager within your scope"
+     }
+    },
+    "emp_overview_overwrite_colleague_C": {
+     "before": [
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+2",
+       "Text": "QA-C golden overview note",
+       "CreatedByUserId": 23
+      },
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+5",
+       "Text": "QA-C from S1 while S2 edits",
+       "CreatedByUserId": 23
+      }
+     ],
+     "resp": {
+      "status": 200,
+      "json": {
+       "success": true
+      }
+     },
+     "after": [
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+2",
+       "Text": "QA-C golden overview note",
+       "CreatedByUserId": 23
+      },
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "Date": "W+5",
+       "Text": "QA-C overwritten by employee",
+       "CreatedByUserId": 23
+      }
+     ]
+    },
+    "emp_oncall": {
+     "readonly": "false",
+     "addBtns": 21
+    },
+    "kabarhir_shifts": {
+     "dir": "rtl",
+     "lang": "he",
+     "cfg": {
+      "isTechMolecule": false,
+      "categoryEligibilityEnabled": false,
+      "moleculeId": 1,
+      "jobTypeId": 1,
+      "activeTabId": null,
+      "tabPrioritize": false
+     },
+     "headerNotes": [
+      {
+       "t": "QA-A golden day note",
+       "del": true
+      }
+     ]
+    },
+    "kabarhir_byperson": {
+     "d1": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [
+       {
+        "t": "QA-B golden person text\n                ",
+        "x": true
+       }
+      ],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [
+       {
+        "name": "QA-B golden person text",
+        "home": "0",
+        "role": "text-entry",
+        "removable": true
+       }
+      ],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     },
+     "d2": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     }
+    },
+    "kabarhir_overview": {
+     "rows": 30,
+     "hasSubjectRow": false
+    },
+    "kabarhir_api_overview_note_other_desk": {
+     "status": 400,
+     "json": {
+      "success": false,
+      "error": "User not found in company"
+     }
+    },
+    "kabarhir_team_desk1": {
+     "title": "השיפטי של אלעד",
+     "d2": {
+      "add": true,
+      "readonlyCls": true,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     }
+    },
+    "kabarhir_rtl_arrowleft": {
+     "focused": "W+2"
+    },
+    "ella_shifts_m1_requested": {
+     "cfg": {
+      "isTechMolecule": false,
+      "categoryEligibilityEnabled": false,
+      "moleculeId": 2,
+      "jobTypeId": 1,
+      "activeTabId": null,
+      "tabPrioritize": false
+     },
+     "headerNotes": []
+    },
+    "ella_api_add_daynote_m1": {
+     "status": 403,
+     "json": {
+      "success": false,
+      "message": "You do not have access to this calendar"
+     }
+    },
+    "ella_api_add_text_entry_m1_user": {
+     "status": 403,
+     "json": {
+      "success": false,
+      "message": "Target user is outside your accessible scope"
+     }
+    },
+    "ella_api_delete_m1_daynote": {
+     "status": 403,
+     "json": {
+      "success": false,
+      "message": "You do not have access to this calendar"
+     }
+    },
+    "owner2_system_molecule_shifts": {
+     "cfg": {
+      "isTechMolecule": false,
+      "categoryEligibilityEnabled": false,
+      "moleculeId": 9,
+      "jobTypeId": 2,
+      "activeTabId": null,
+      "tabPrioritize": false
+     },
+     "hasGrid": false,
+     "headers": 0,
+     "empty": "No Shifts Found",
+     "dbNotesOnThisCalendar": [
+      {
+       "Id": "<id>",
+       "Date": "<date>",
+       "Text": "חצי משמרת"
+      }
+     ]
+    },
+    "owner2_team_empty_company": {
+     "hasGrid": true,
+     "headers": 7
+    },
+    "moladmin_keyboard_ltr": {
+     "afterArrowRight": "W+2",
+     "enterOpensSheet": false
+    },
+    "moladmin_overview_enter": {
+     "modalOpen": false,
+     "qeInput": false,
+     "keyboardNavLoaded": false
+    }
+   },
+   "bv06": {
+    "assign_cancelled_attempt": {
+     "instancesBefore": 0,
+     "resp": {
+      "status": 200,
+      "json": {
+       "success": true,
+       "assignmentId": "<id>",
+       "employeeName": "MolAdmin Oren"
+      }
+     },
+     "instancesAfter": [
+      {
+       "Id": "<id>",
+       "StaffingRequired": 1,
+       "CompanyId": 1
+      }
+     ],
+     "assignmentsAfter": 1
+    },
+    "assign_real": {
+     "resp": {
+      "status": 200,
+      "json": {
+       "success": false,
+       "error": "This shift is already fully staffed",
+       "errorKey": "SHIFT_FULLY_STAFFED"
+      },
+      "override": false
+     },
+     "chips": [
+      {
+       "id": "<id>",
+       "user": "23"
+      }
+     ]
+    },
+    "assign_remove_via_chip_x": {
+     "posts": [
+      [
+       "POST",
+       "/Calendar/Table?handler=ClearAssignment",
+       null
+      ],
+      [
+       "POST",
+       "/Calendar/Table?handler=ClearAssignment",
+       200
+      ]
+     ],
+     "instancesAfter": [
+      {
+       "Id": "<id>",
+       "StaffingRequired": 1
+      }
+     ],
+     "assignmentsAfter": [
+      {
+       "Id": "<id>",
+       "UserId": null
+      }
+     ]
+    },
+    "dayat_create": {
+     "items": [
+      {
+       "cls": "quick-entry-item quick-entry-item--text-entry quick-entry-item--time-off",
+       "text": "📍Day at…: \"QA-beach\""
+      }
+     ],
+     "status": 200,
+     "db": [
+      {
+       "Id": "<id>",
+       "UserId": 74,
+       "StartDate": "W+9",
+       "EndDate": "W+9",
+       "Type": 2,
+       "Status": 1,
+       "Label": "QA-beach",
+       "Reason": "Entered on calendar",
+       "CompanyId": 1,
+       "ApproverId": 23
+      }
+     ],
+     "byPerson": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [
+       {
+        "name": "Home",
+        "home": "1",
+        "role": "#F8E7B1",
+        "removable": true
+       }
+      ],
+      "vacation": false,
+      "dayAt": "Day QA-beach",
+      "noteBadges": [],
+      "textBadges": []
+     }
+    },
+    "dayat_overview": {
+     "add": true,
+     "readonlyCls": false,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [
+      {
+       "name": "Home",
+       "home": "1",
+       "role": "shift",
+       "removable": false
+      }
+     ],
+     "vacation": false,
+     "dayAt": "Day QA-beach",
+     "noteBadges": [],
+     "textBadges": []
+    },
+    "dayat_chores": {
+     "add": true,
+     "readonlyCls": false,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [
+      {
+       "name": "Home",
+       "home": "1",
+       "role": "shift",
+       "removable": false
+      }
+     ],
+     "vacation": false,
+     "dayAt": "Day QA-beach",
+     "noteBadges": [],
+     "textBadges": []
+    },
+    "dayat_team_own_desk": {
+     "add": true,
+     "readonlyCls": true,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [
+      {
+       "name": "Home",
+       "home": "1",
+       "role": "shift",
+       "removable": false
+      }
+     ],
+     "vacation": false,
+     "dayAt": "Day QA-beach",
+     "noteBadges": [],
+     "textBadges": []
+    },
+    "dayat_byshift_no_row_expected": 0,
+    "vacation_create": {
+     "status": 200,
+     "db": [
+      {
+       "Id": "<id>",
+       "StartDate": "W+10",
+       "EndDate": "W+10",
+       "Type": 0,
+       "Status": 1,
+       "Reason": "Entered on calendar"
+      }
+     ],
+     "materialised": [
+      {
+       "Id": "<id>",
+       "WorkDate": "W+10",
+       "Key": "HOME",
+       "SourceTimeOffRequestId": 8
+      },
+      {
+       "Id": "<id>",
+       "WorkDate": "W+11",
+       "Key": "HOME_AM",
+       "SourceTimeOffRequestId": 8
+      }
+     ],
+     "d3": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [
+       {
+        "name": "After",
+        "home": "1",
+        "role": "#F8E7B1",
+        "removable": true
+       }
+      ],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     },
+     "d4": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     }
+    },
+    "B2_repro_A_calendar_cancel": {
+     "dialogShown": true,
+     "dialogText": "Approved time-off request\n\nThis day is part of approved request #8 (Vacation). What would you like to do?\n\nCancel entire request\nClose",
+     "cancelButtons": 1,
+     "posts": [
+      [
+       "POST",
+       "/Api/TimeOffRequest/8?handler=Cancel",
+       null
+      ],
+      [
+       "POST",
+       "/Api/TimeOffRequest/8?handler=Cancel",
+       400
+      ]
+     ],
+     "feedback": null,
+     "requestAfter": [
+      {
+       "Id": "<id>",
+       "Status": 1
+      }
+     ]
+    },
+    "B2_repro_B_requests_delete": {
+     "formFound": 1,
+     "requestAfter": [],
+     "orphanShifts": [
+      {
+       "Id": "<id>",
+       "WorkDate": "W+10",
+       "Key": "HOME",
+       "SourceTimeOffRequestId": null
+      },
+      {
+       "Id": "<id>",
+       "WorkDate": "W+11",
+       "Key": "HOME_AM",
+       "SourceTimeOffRequestId": null
+      }
+     ]
+    },
+    "B2_cleanup": {
+     "remaining": []
+    },
+    "pending_create_via_my_requests_form": {
+     "typeOptions": [
+      "0:Regular Vacation",
+      "1:After-Duty Vacation",
+      "2:Day at…"
+     ],
+     "db": [
+      {
+       "Id": "<id>",
+       "Status": 0,
+       "Type": 0,
+       "Reason": "QA pending",
+       "CompanyId": 1,
+       "LeaveGroupId": null
+      }
+     ]
+    },
+    "pending_byperson": {
+     "add": true,
+     "readonlyCls": false,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [],
+     "vacation": false,
+     "dayAt": null,
+     "noteBadges": [],
+     "textBadges": []
+    },
+    "pending_overview": {
+     "add": true,
+     "readonlyCls": false,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [],
+     "vacation": false,
+     "dayAt": null,
+     "noteBadges": [],
+     "textBadges": []
+    },
+    "team_cross_desk_dayat": {
+     "add": true,
+     "readonlyCls": true,
+     "textChips": [],
+     "ovChips": [],
+     "plainNote": null,
+     "chips": [
+      {
+       "name": "בית",
+       "home": "1",
+       "role": "shift",
+       "removable": false
+      }
+     ],
+     "vacation": false,
+     "dayAt": null,
+     "noteBadges": [],
+     "textBadges": []
+    }
+   },
+   "bv07": {
+    "C_hidden_behind_assignment": {
+     "cellAfterSave": {
+      "chips": [
+       "Home\n                         "
+      ],
+      "plainNote": null,
+      "anyNoteText": false
+     },
+     "dbAfterFirstSave": [
+      {
+       "Id": "<id>",
+       "Text": "QA-C hidden behind a chip",
+       "CreatedByUserId": 23
+      }
+     ],
+     "editorOnReopen": {
+      "text": "",
+      "deleteHidden": true
+     },
+     "dbAfterSecondSave": [
+      {
+       "Id": "<id>",
+       "Text": "QA-C typed into the blank editor",
+       "CreatedByUserId": 23
+      }
+     ],
+     "auditTail": [
+      {
+       "Action": "OverviewNoteUpdated",
+       "EntityId": "<id>",
+       "Description": "updated overview note for user 74 on W+9: 'QA-C typed into the blank editor'"
+      },
+      {
+       "Action": "OverviewNoteCreated",
+       "EntityId": "<id>",
+       "Description": "created overview note for user 74 on W+9: 'QA-C hidden behind a chip'"
+      },
+      {
+       "Action": "OverviewNoteUpdated",
+       "EntityId": "<id>",
+       "Description": "updated overview note for user 74 on W+5: 'QA-C overwritten by employee'"
+      }
+     ]
+    },
+    "badges_assigned_user": {
+     "assignResp": {
+      "status": 200,
+      "json": {
+       "success": true,
+       "assignmentId": "<id>",
+       "employeeName": "יובל כהן"
+      },
+      "override": false
+     },
+     "ondutyResp": [
+      {
+       "status": 403,
+       "json": {
+        "success": false,
+        "error": "OFFICER_RANK_REQUIRED",
+        "message": "This duty type requires an officer rank. The selected user does not have the required rank.",
+        "fix": {
+         "label": "Change rank",
+         "url": "/Admin/EditProfile?UserId=74"
+        }
+       },
+       "override": false
+      },
+      {
+       "status": 200,
+       "json": {
+        "success": true,
+        "onDutyId": "<id>",
+        "message": "On-duty assignment created successfully"
+       },
+       "override": true
+      },
+      {
+       "status": 200,
+       "json": {
+        "success": true,
+        "onDutyId": "<id>",
+        "message": "On-duty assignment created successfully"
+       },
+       "override": true
+      }
+     ],
+     "byShiftCell_d1": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [],
+      "plainNote": null,
+      "chips": [
+       {
+        "name": "יובל כהן",
+        "home": "0",
+        "role": null,
+        "removable": true
+       }
+      ],
+      "vacation": false,
+      "dayAt": null,
+      "noteBadges": [],
+      "textBadges": []
+     },
+     "onCallCells": {
+      "lead_d2": {
+       "add": true,
+       "readonlyCls": false,
+       "textChips": [],
+       "ovChips": [],
+       "plainNote": null,
+       "chips": [],
+       "vacation": false,
+       "dayAt": null,
+       "noteBadges": [],
+       "textBadges": []
+      },
+      "hakam_d1": {
+       "add": true,
+       "readonlyCls": false,
+       "textChips": [],
+       "ovChips": [],
+       "plainNote": null,
+       "chips": [
+        {
+         "name": "יובל כהן",
+         "home": "0",
+         "role": null,
+         "removable": true
+        }
+       ],
+       "vacation": false,
+       "dayAt": null,
+       "noteBadges": [],
+       "textBadges": []
+      },
+      "hakam_d2": {
+       "add": true,
+       "readonlyCls": false,
+       "textChips": [],
+       "ovChips": [],
+       "plainNote": null,
+       "chips": [
+        {
+         "name": "יובל כהן",
+         "home": "0",
+         "role": null,
+         "removable": true
+        }
+       ],
+       "vacation": false,
+       "dayAt": null,
+       "noteBadges": [
+        "QA-C typed into the blank editor"
+       ],
+       "textBadges": []
+      }
+     },
+     "byPersonCell_d2": {
+      "add": true,
+      "readonlyCls": false,
+      "textChips": [],
+      "ovChips": [
+       "QA-C typed into the blank editor"
+      ],
+      "plainNote": null,
+      "chips": [
+       {
+        "name": "Home",
+        "home": "1",
+        "role": "#F8E7B1",
+        "removable": true
+       },
+       {
+        "name": "חק\"מ",
+        "home": "0",
+        "role": "#8B4513",
+        "removable": false
+       },
+       {
+        "name": "QA-C typed into the blank editor",
+        "home": "0",
+        "role": "overview-note",
+        "removable": false
+       }
+      ],
+      "vacation": false,
+      "dayAt": "Day QA-beach",
+      "noteBadges": [],
+      "textBadges": []
+     }
+    },
+    "draft_shifts_qe_notes": {
+     "entered": true,
+     "hasDraftId": true,
+     "dropdown": [
+      {
+       "cls": "quick-entry-no-matches quick-entry-draft-disabled",
+       "text": "Chores and day-notes aren't part of a shift draft — use the Chores/On-Call calen"
+      }
+     ],
+     "banner": "Molecule\n                \n                        אורן\n                \n            \n\n            \n                Job Type\n                \n                   "
+    },
+    "draft_discarded": {
+     "drafts": []
+    },
+    "capacity_badges": [
+     {
+      "text": "0/99",
+      "tag": "DIV",
+      "cell": "shift-55 W+10"
+     },
+     {
+      "text": "0/99",
+      "tag": "DIV",
+      "cell": "shift-55 W+11"
+     },
+     {
+      "text": "1/99",
+      "tag": "DIV",
+      "cell": "shift-7 W+9"
+     },
+     {
+      "text": "0/99",
+      "tag": "DIV",
+      "cell": "shift-7 W+10"
+     },
+     {
+      "text": "0/1",
+      "tag": "DIV",
+      "cell": "shift-1 W+8"
+     }
+    ],
+    "keyboard_enter_qe_off": {
+     "sheetOpen": 1
+    },
+    "overview_modal_layering": {
+     "deleteHiddenProp": true,
+     "deleteDisplay": "flex",
+     "deleteVisible": true,
+     "elementAtTextareaTop": "#noteText.form-control",
+     "textareaReachable": true,
+     "elementAtTitle": "#noteModalTitle.modal__title",
+     "elementAtUserInfo": "#noteDateDisplay.SPAN"
+    }
+   },
+   "bv08": {
+    "shifts_byperson_2w": {
+     "cells": 1120,
+     "rows": 80,
+     "domNodes": 5095,
+     "lazyHidden": 30,
+     "headers": 14,
+     "inPlaceRefresh": {
+      "available": true,
+      "ok": true
+     }
+    },
+    "shifts_byshift_2w": {
+     "cells": 112,
+     "rows": 8,
+     "domNodes": 1493,
+     "lazyHidden": 0,
+     "headers": 14,
+     "inPlaceRefresh": {
+      "available": true,
+      "ok": true
+     }
+    },
+    "chores_2w": {
+     "cells": 1540,
+     "rows": 110,
+     "domNodes": 6298,
+     "lazyHidden": 60,
+     "headers": 14,
+     "inPlaceRefresh": {
+      "available": true,
+      "ok": true
+     }
+    },
+    "overview_2w": {
+     "cells": 574,
+     "rows": 41,
+     "domNodes": 2821,
+     "lazyHidden": 0,
+     "headers": 14,
+     "inPlaceRefresh": {
+      "available": true,
+      "ok": true
+     }
+    },
+    "shifts_byperson_month": {
+     "cells": 2400,
+     "rows": 80,
+     "domNodes": 9003,
+     "lazyHidden": 30,
+     "headers": 30,
+     "inPlaceRefresh": {
+      "available": true,
+      "ok": true
+     }
+    }
+   }
+  }
+ }
+}

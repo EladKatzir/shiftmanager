@@ -12,6 +12,8 @@ Everything a test needs to know about the ISOLATED instance comes from here:
 Nothing in this harness may ever point at the developer's own app (:5000) or its ``app.db``.
 """
 import datetime
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -50,6 +52,23 @@ PERSONAS = {
     "alhut1_tzafona": "alhut1.tzafona@test",    # Employee (DoesChores), subject of notes
     "owner2": "owner2@test",                    # Owner (Feature Flags), row-less calendar
 }
+
+# Round-2 persona set (BV-11): one account per role template / grant shape, all seeded in the snapshot except the last.
+PERSONAS.update({
+    "areaadmin": "areaadmin@test",              # AreaAdmin
+    "assigner_oren": "assigner.oren@test",      # Assigner (AssignChores area-wide)
+    "dir_alhut": "dir.alhut@test",              # Director
+    "emp_tz_text": "emp.tz.text@test",          # Employee + ManageOnDuty (on-duty-only manager; granted by fixtures/bv11_fixtures.py)
+    "group1": "group1@test",                    # GroupUser
+    "mgr_alhut_tz": "mgr.alhut.tz@test",        # Lead
+    "mil1": "mil1@test",                        # Mil, member of desks 1 and 2 (desk-switch cases)
+    "nogrants": "nogrants@test",                # auto-granted employee baseline
+    "trainee_alhut": "trainee.alhut@test",      # Trainee
+    "deptlead_tz": "qa.deptlead.tz@test",       # DepartmentLead, desk 1 - NOT in the snapshot: created by fixtures/bv11_fixtures.py
+    "alhut2_tzafona": "alhut2.tzafona@test",    # second subject employee (Dana/Avi pair with alhut1)
+    "emp_hit_alhut": "emp.hit.alhut@test",      # Hitazmut desk, molecule 2, Alhut (other-molecule subject)
+})
+SECOND_TENANT_EMAIL = "bv2.manager@test"        # Project 2 manager; password = second_tenant_password() (derived, never stored)
 DEFAULT_PERSONA = "moladmin_oren"
 OWNER_PERSONA = "owner2"
 
@@ -262,6 +281,10 @@ _RE_FORM = re.compile(r"((?:__RequestVerificationToken|[A-Za-z]*[Pp]assword|[Aa]
 _RE_JSON = re.compile(
     r'("(?:token|overrideToken|__RequestVerificationToken|apiKey|[A-Za-z]*[Pp]assword)"\s*:\s*")[^"]*')
 _RE_HEADER = re.compile(r"(?i)((?:apikey|authorization|x-api-key|cookie|set-cookie)\s*[:=]\s*)[^\r\n]*")
+# Python reprs (assertion messages, `f"{ex}"`): {'token': 'abc'} / {'password': "it's"} - single-quoted keys, either quote style
+_RE_PYREPR = re.compile(
+    r"""('(?:token|overrideToken|__RequestVerificationToken|apiKey|[A-Za-z]*[Pp]assword)'\s*:\s*)"""
+    r"""(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")""")
 
 
 def _secret_literals():
@@ -271,7 +294,37 @@ def _secret_literals():
         lits.append(pwd)
     if _CONFIG is not None and _CONFIG.hmac_secret:
         lits.append(_CONFIG.hmac_secret)
+        lits.append("Qa" + derived_secret("second-tenant-manager", 20) + "9!")
+    lits.extend(_EXTRA_SECRETS)
     return [s for s in lits if len(s) >= 4]
+
+
+_EXTRA_SECRETS = []
+
+
+def register_secret(value):
+    """Add a run-time secret (e.g. a generated API key) to the redaction list; it never reaches a file or log."""
+    if value and value not in _EXTRA_SECRETS:
+        _EXTRA_SECRETS.append(value)
+    return value
+
+
+def derived_secret(purpose, length=24):
+    """A per-run secret derived from the run's HMAC secret (``hmacSecret`` in sm-notes-env.json), so every script of
+    the run computes the SAME value without anything being written down: ``HMAC-SHA256(secret, purpose)``, hex.
+
+    Needs a loaded config (the secret changes with every fresh copy; ``-KeepDb`` keeps it)."""
+    cfg = load_config(require_running=False)
+    if not cfg.hmac_secret:
+        raise ConfigError("sm-notes-env.json has no hmacSecret - restart the instance with run_isolated.ps1")
+    digest = hmac.new(cfg.hmac_secret.encode("utf-8"), purpose.encode("utf-8"), hashlib.sha256).hexdigest()
+    return digest[:length]
+
+
+def second_tenant_password():
+    """Password of the second-tenant manager ``bv2.manager@test``: derived per run, never stored, redacted from evidence.
+    Mixed case + digit + symbol so the app's password policy accepts it."""
+    return "Qa" + derived_secret("second-tenant-manager", 20) + "9!"
 
 
 def redact(text):
@@ -282,6 +335,7 @@ def redact(text):
         text = str(text)
     text = _RE_FORM.sub(lambda m: m.group(1) + "<redacted>", text)
     text = _RE_JSON.sub(lambda m: m.group(1) + "<redacted>", text)
+    text = _RE_PYREPR.sub(lambda m: m.group(1) + "'<redacted>'", text)
     text = _RE_HEADER.sub(lambda m: m.group(1) + "<redacted>", text)
     for lit in _secret_literals():
         text = text.replace(lit, "<redacted>")
@@ -332,9 +386,17 @@ def write_json(name, obj):
     return path
 
 
+def scrub_literals(text):
+    """Replace the known secret literals (password, HMAC secret, generated keys) in already-serialised text."""
+    for lit in _secret_literals():
+        text = text.replace(lit, "<redacted>")
+    return text
+
+
 def report(obj):
-    """Print ``obj`` as redacted JSON."""
-    print(redact(json.dumps(redact_obj(obj), ensure_ascii=False, indent=1, default=str)))
+    """Print ``obj`` as redacted JSON. The structure is redacted field by field (``redact_obj``) BEFORE it is serialised;
+    the serialised text only gets the literal-secret scrub, so a form-body redaction cannot eat a JSON closing quote."""
+    print(scrub_literals(json.dumps(redact_obj(obj), ensure_ascii=False, indent=1, default=str)))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -353,3 +415,27 @@ def future_week_start(min_days_ahead=7, today=None):
 
 def iso(day):
     return day.isoformat()
+
+
+class Window:
+    """The relative calendar window one run works in: ``a`` is the first Sunday of three consecutive CLEAN weeks
+    (see ``db.first_clean_week``), ``b`` and ``c`` the two after it. ``a.iso(n)`` style access is ``w.d(n)``:
+    ``w.d(0)`` = first day of week a, ``w.d(8)`` = Monday of week b, ... Every research date maps to an offset:
+    research weeks 11-01 / 11-08 / 11-15 are a / b / c."""
+
+    def __init__(self, start):
+        self.start = start
+        self.a = start
+        self.b = start + datetime.timedelta(days=7)
+        self.c = start + datetime.timedelta(days=14)
+
+    def day(self, n):
+        return self.start + datetime.timedelta(days=n)
+
+    def d(self, n):
+        """ISO string of ``start + n days``."""
+        return self.day(n).isoformat()
+
+    def record(self):
+        return {"weekStart": self.start.isoformat(), "weeks": [self.a.isoformat(), self.b.isoformat(), self.c.isoformat()],
+                "today": datetime.date.today().isoformat()}

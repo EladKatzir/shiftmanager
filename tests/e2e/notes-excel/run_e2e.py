@@ -10,9 +10,14 @@ Order of events
          in SM_DB (read ``mode=ro``) and is removed again through the API (and is gone from SM_DB).
      Any failure aborts with exit code 2 - no test runs against an instance whose DB we are not reading.
   2. DISCOVERY - every ``test_*.py`` next to this file (and in ``tests/``) that defines ``run(ctx)``.
-     Optional module attributes: ``TAGS = ("smoke", ...)``, ``NAME = "..."``.
+     Optional module attributes: ``TAGS = ("smoke", ...)``, ``NAME = "..."``, ``DEFAULT = False``.
+     ``DEFAULT = False`` keeps a test OUT of the default selection (no ``--only`` / ``--tag`` given): used for the
+     self-check of the harness helpers (``--tag harness``), the heavy probes that mutate the isolated DB
+     (``--tag probe``) and the baseline captures. A test selected with ``--only`` / ``--tag`` always runs.
      ``--only`` is an fnmatch glob on the file stem / name (``smoke*``, ``test_smoke_recon``); ``--tag`` selects
      tests carrying that tag; both may be repeated and are combined with AND between the two kinds.
+     ``--arg KEY=VALUE`` (repeatable) hands a free-form input to the tests (``ctx.args``), e.g.
+     ``--arg perf_baseline=<file>`` for ``test_bv08_perf``.
   3. RUN - each ``run(ctx)`` is isolated: AssertionError -> fail, ``Skip`` -> skipped, anything else -> error.
      A returned dict is stored as the test's result.
   4. SUMMARY - ``<SM_EVID>/<run id>/summary.json`` (redacted). Exit code 0 only when nothing failed or errored
@@ -25,9 +30,13 @@ import fnmatch
 import importlib.util
 import json
 import os
+import sqlite3
 import sys
 import time
 import traceback
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
 import db
@@ -43,8 +52,9 @@ HERE = common.HARNESS_DIR
 class Ctx:
     """Passed to every ``run(ctx)``."""
 
-    def __init__(self, cfg, playwright, browser):
+    def __init__(self, cfg, playwright, browser, args=None):
         self.cfg = cfg
+        self.args = dict(args or {})
         self.base = cfg.base
         self.playwright = playwright
         self.browser = browser
@@ -89,7 +99,26 @@ class PreflightError(Exception):
 
 
 def preflight(ctx):
-    """Prove that the instance answering on :5199 reads and writes SM_DB. Raises PreflightError otherwise."""
+    """Prove that the instance answering on :5199 reads and writes SM_DB. Raises PreflightError otherwise.
+
+    EVERY failure of the proof - configuration, login, a Playwright timeout/error, an API error, a database error -
+    is reported as PreflightError (documented exit code 2, with a summary.json), never as a traceback.
+    """
+    try:
+        return _preflight(ctx)
+    except PreflightError:
+        raise
+    except ConfigError as ex:
+        raise PreflightError(str(ex)) from ex
+    except PlaywrightTimeout as ex:
+        raise PreflightError(f"browser timeout during the preflight: {str(ex).splitlines()[0]}") from ex
+    except (PlaywrightError, RuntimeError, sqlite3.Error, OSError, ValueError, KeyError, TypeError) as ex:
+        first = (str(ex).splitlines() or [""])[0]
+        raise PreflightError(f"{type(ex).__name__} during the preflight: {first}") from ex
+
+
+def _preflight(ctx):
+    """The preflight proof itself (see ``preflight`` for the error mapping)."""
     t0 = time.monotonic()
     cfg = ctx.cfg
     try:
@@ -123,12 +152,19 @@ def preflight(ctx):
                 f"the instance reported note {note_id} saved, but SM_DB ({cfg.db}) holds {rows!r} - "
                 "the harness is NOT reading the database the instance writes to")
     finally:
-        # Always try to remove what we created, even when an assertion above failed.
+        # Always try to remove what we created, even when an assertion above failed. A failing cleanup must not
+        # replace the failure that brought us here, so it is recorded instead of raised.
         removed = None
         if note_id is not None:
-            res = ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": note_id})
-            removed = res["status"]
-        context.close()
+            try:
+                res = ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": note_id})
+                removed = res["status"]
+            except Exception as cleanup_ex:  # noqa: BLE001 - reported below / by the original error
+                removed = f"cleanup raised {type(cleanup_ex).__name__}"
+        try:
+            context.close()
+        except PlaywrightError:
+            pass  # already closed
 
     if removed != 200:
         raise PreflightError(f"DeleteDayNote answered HTTP {removed}; the QA- note {note_id} may remain in SM_DB")
@@ -160,13 +196,16 @@ def discover():
         if not callable(fn):
             raise ConfigError(f"{path} does not define run(ctx)")
         found.append({"name": getattr(mod, "NAME", stem), "stem": stem, "file": os.path.relpath(path, HERE),
-                      "tags": tuple(getattr(mod, "TAGS", ())), "run": fn})
+                      "tags": tuple(getattr(mod, "TAGS", ())), "default": bool(getattr(mod, "DEFAULT", True)), "run": fn})
     return found
 
 
 def select(tests, only, tags):
+    """Apply --only / --tag. Without either, tests marked ``DEFAULT = False`` are left out."""
     out = []
     for t in tests:
+        if not only and not tags and not t["default"]:
+            continue
         names = {t["name"], t["stem"], t["stem"][5:] if t["stem"].startswith("test_") else t["stem"]}
         if only and not any(fnmatch.fnmatch(n, g) for g in only for n in names):
             continue
@@ -183,9 +222,17 @@ def main(argv):
     ap = argparse.ArgumentParser(description="notes-excel E2E runner (isolated instance on 127.0.0.1:5199)")
     ap.add_argument("--only", action="append", default=[], metavar="GLOB", help="run tests whose name matches this glob (repeatable)")
     ap.add_argument("--tag", action="append", default=[], metavar="NAME", help="run tests carrying this tag (repeatable)")
+    ap.add_argument("--arg", action="append", default=[], metavar="KEY=VALUE", help="free-form input for the tests (ctx.args), repeatable")
     ap.add_argument("--list", action="store_true", help="list the selected tests and exit")
     ap.add_argument("--headed", action="store_true", help="show the browser window")
     args = ap.parse_args(argv)
+    test_args = {}
+    for item in args.arg:
+        if "=" not in item:
+            print(f"--arg expects KEY=VALUE, got {item!r}")
+            return 3
+        k, v = item.split("=", 1)
+        test_args[k.strip()] = v
 
     try:
         tests = select(discover(), args.only, args.tag)
@@ -194,7 +241,7 @@ def main(argv):
         return 3
     if args.list:
         for t in tests:
-            print(f"{t['name']:<28} {t['file']:<34} tags={','.join(t['tags']) or '-'}")
+            print(f"{t['name']:<28} {t['file']:<34} tags={','.join(t['tags']) or '-'}{'' if t['default'] else '  (not in the default selection)'}")
         return 0
     if not tests:
         print("No test matches the given --only/--tag filters.")
@@ -212,7 +259,7 @@ def main(argv):
 
     started = time.time()
     summary = {"runId": common.run_id(), "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
-               "config": cfg.public_summary(), "filters": {"only": args.only, "tag": args.tag},
+               "config": cfg.public_summary(), "filters": {"only": args.only, "tag": args.tag, "arg": sorted(test_args)},
                "preflight": None, "tests": [], "totals": {}}
     try:
         with open(common.SNAPSHOT_JSON, encoding="utf-8-sig") as f:
@@ -224,7 +271,7 @@ def main(argv):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=not args.headed)
         summary["browser"] = browser.version
-        ctx = Ctx(cfg, pw, browser)
+        ctx = Ctx(cfg, pw, browser, test_args)
         try:
             ctx.current = "preflight"
             try:

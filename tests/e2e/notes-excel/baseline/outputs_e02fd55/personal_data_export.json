@@ -1,0 +1,652 @@
+{
+ "meta": {
+  "kind": "outputs",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:44",
+  "weekStart": "2026-11-29",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "status": 200,
+  "contentType": "application/json",
+  "contentDisposition": "attachment; filename=UserData_74_<stamp>.json; filename*=UTF-8''UserData_74_<stamp>.json",
+  "topLevelKeys": [
+   "auditLogEntries",
+   "chores",
+   "dayNotes",
+   "exportVersion",
+   "exportedAt",
+   "friendships",
+   "gameScores",
+   "grants",
+   "notifications",
+   "onDutyEntries",
+   "profile",
+   "roleAssignments",
+   "shiftAssignments",
+   "swapRequests",
+   "timeOffRequests"
+  ],
+  "export": {
+   "exportedAt": "<ts>",
+   "exportVersion": "1.0",
+   "profile": {
+    "id": "<id>",
+    "companyId": 1,
+    "email": "alhut1.tzafona@test",
+    "displayName": "יובל כהן",
+    "preferredName": null,
+    "role": 2,
+    "isActive": true,
+    "phone": null,
+    "city": null,
+    "dateOfBirth": "<date>",
+    "jobTitle": null,
+    "hireDate": "<date>",
+    "skills": null,
+    "certifications": null,
+    "rank": 0,
+    "emergencyContactName": null,
+    "emergencyContactPhone": null,
+    "emergencyContactRelation": null,
+    "avatarFileName": null,
+    "profileLastUpdated": null,
+    "jobTypeId": 1,
+    "departmentId": null,
+    "failedLoginAttempts": 0,
+    "lockoutEnd": null,
+    "lastLoginAttempt": "<ts>"
+   },
+   "shiftAssignments": [
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "W+1",
+     "shiftType": "Morning Shift",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "<date>",
+     "shiftType": "Home",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "<date>",
+     "shiftType": "After",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "<date>",
+     "shiftType": "Home",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "<date>",
+     "shiftType": "Home",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "shiftInstanceId": "<id>",
+     "shiftDate": "<date>",
+     "shiftType": "Morning Shift",
+     "createdAt": "<ts>"
+    }
+   ],
+   "chores": [
+    {
+     "id": "<id>",
+     "date": "W+3",
+     "choreType": "Unknown",
+     "canceledAt": null,
+     "canceledBy": null,
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "choreType": "Unknown",
+     "canceledAt": "<ts>",
+     "canceledBy": 23,
+     "createdAt": "<ts>"
+    }
+   ],
+   "onDutyEntries": [
+    {
+     "id": "<id>",
+     "date": "W+2",
+     "type": 0,
+     "notes": "QA-ONDUTY-NOTE",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "type": 0,
+     "notes": null,
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "type": 0,
+     "notes": null,
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "type": 0,
+     "notes": "red; outline: 4px dashed rgb(255, 0, 0)",
+     "createdAt": "<ts>"
+    }
+   ],
+   "timeOffRequests": [
+    {
+     "id": "<id>",
+     "startDate": "<date>",
+     "endDate": "<date>",
+     "type": 0,
+     "reason": "QA pending",
+     "status": 0,
+     "createdAt": "<ts>",
+     "approverId": null
+    },
+    {
+     "id": "<id>",
+     "startDate": "<date>",
+     "endDate": "<date>",
+     "type": 2,
+     "reason": "Entered on calendar",
+     "status": 1,
+     "createdAt": "<ts>",
+     "approverId": 23
+    },
+    {
+     "id": "<id>",
+     "startDate": "<date>",
+     "endDate": "<date>",
+     "type": 0,
+     "reason": "E2E test vacation - soldier persona",
+     "status": 1,
+     "createdAt": "<ts>",
+     "approverId": null
+    }
+   ],
+   "swapRequests": [],
+   "notifications": [
+    {
+     "id": "<id>",
+     "type": 30,
+     "message": "An entry was added to your calendar on W+4: QA-OUT-B",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 12,
+     "message": "You have been assigned a chore: \"QA-CHORE-TITLE\" on Dec 02, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 14,
+     "message": "You have been assigned to on-duty Hakam on Dec 01, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 30,
+     "message": "An entry was added to your calendar on W-6: QA-B fixture-axe",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 15,
+     "message": "Your on-duty Hakam assignment on Nov 17, 2026 has been canceled.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 15,
+     "message": "Your on-duty Hakam assignment on Nov 16, 2026 has been canceled.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 14,
+     "message": "You have been assigned to on-duty Hakam on Nov 17, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 14,
+     "message": "You have been assigned to on-duty Hakam on Nov 16, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 16,
+     "message": "Your approved time-off for Nov 18, 2026 has been deleted by management.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 2,
+     "message": "Your time-off request for Nov 18, 2026 has been approved.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 2,
+     "message": "Your time-off request for Nov 17, 2026 has been approved.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 13,
+     "message": "Your chore \"QA-D chore title\" on Nov 11, 2026 has been canceled.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 12,
+     "message": "You have been assigned a chore: \"QA-D chore title\" on Nov 11, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 15,
+     "message": "Your on-duty Hakam assignment on Nov 10, 2026 has been canceled.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 14,
+     "message": "You have been assigned to on-duty Hakam on Nov 10, 2026.",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 30,
+     "message": "An entry was added to your calendar on <date>: QA-B live check",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 30,
+     "message": "An entry was added to your calendar on <date>: QA-B golden person text",
+     "createdAt": "<ts>",
+     "readAt": null
+    },
+    {
+     "id": "<id>",
+     "type": 2,
+     "message": "Your time-off request for Jul 20, 2026 - Jul 21, 2026 has been approved.",
+     "createdAt": "<ts>",
+     "readAt": null
+    }
+   ],
+   "gameScores": [],
+   "auditLogEntries": [],
+   "grants": [
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewShifts",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewDuties",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewChores",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewVacations",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "RequestVacation",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "RequestSwap",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewHierarchy",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewAlhutShiftCalendar",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewTextShiftCalendar",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewBRShiftCalendar",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewHakamShiftCalendar",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "CanBeAssignedAlhutShifts",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": 1,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "CanBeAssignedTextShifts",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": 1,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "CanBeAssignedBRShifts",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": 1,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "CanBeAssignedHakamShifts",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": 1,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "WriteOverviewNotes",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": 1,
+     "companyId": null,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewCompanyCalendar",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewCompanyUsers",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewHakamOnCall",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "ViewCompanyOnCall",
+     "projectId": null,
+     "areaId": null,
+     "moleculeId": null,
+     "companyId": 1,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    },
+    {
+     "id": "<id>",
+     "grantTypeKey": "EditOnCallCalendar",
+     "projectId": null,
+     "areaId": 1,
+     "moleculeId": null,
+     "companyId": null,
+     "jobTypeId": null,
+     "canOwn": true,
+     "canGive": false,
+     "grantedAt": "<ts>",
+     "grantedByUserId": null,
+     "isAutoGrant": true
+    }
+   ],
+   "roleAssignments": [],
+   "dayNotes": [
+    {
+     "id": "<id>",
+     "date": "W+5",
+     "text": "QA-OUT-C",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "W-5",
+     "text": "QA-C fixture-axe",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "text": "QA-C typed into the blank editor",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "text": "QA-C overwritten by employee",
+     "createdAt": "<ts>"
+    },
+    {
+     "id": "<id>",
+     "date": "<date>",
+     "text": "QA-C golden overview note",
+     "createdAt": "<ts>"
+    }
+   ],
+   "friendships": []
+  }
+ }
+}

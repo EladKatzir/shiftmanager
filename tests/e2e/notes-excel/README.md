@@ -26,11 +26,13 @@ repository root.
 # 1. build the current checkout, copy the snapshot, start the instance (about 1-2.5 minutes; stops a previous instance first)
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1
 
-# 2. preflight (proves the DB wiring) + all tests
+# 2. preflight (proves the DB wiring) + the default tests
 python tests\e2e\notes-excel\run_e2e.py
 python tests\e2e\notes-excel\run_e2e.py --only "smoke*"        # glob on the test name
 python tests\e2e\notes-excel\run_e2e.py --tag smoke            # tests carrying a tag
+python tests\e2e\notes-excel\run_e2e.py --tag persona --tag security   # opt-in tests (see "Which tests run when")
 python tests\e2e\notes-excel\run_e2e.py --list
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_baseline=C:\path\perf_e02fd55.json   # --arg KEY=VALUE -> ctx.args
 
 # 3. when done
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1
@@ -40,6 +42,21 @@ After a JS/CSS change: **stop -> republish -> start** (run `run_isolated.ps1 -Ke
 literal of the new code in what the instance serves: `ui.served_literal("/js/calendar-quick-entry.js", "<new literal>")`.
 Static files are minified at build time and a running instance serves its own published copy.
 
+### Which tests run when
+
+`run_e2e.py` without `--only` / `--tag` runs every `test_*.py` **except** those that declare `DEFAULT = False` - today the opt-in
+set (they write fixtures / probes into the isolated DB, or are slow). A test selected with `--only` / `--tag` always runs.
+
+| Tag | Tests | Default? |
+|---|---|---|
+| `smoke` | `test_smoke_recon` - login + BV-01-equivalent recon of the six views (read-only) | yes |
+| `harness` | `test_harness_ui` - self-check of the `ui.py` helpers. **The canary for the harness itself**: run it after changing `ui.py` / `common.py` / `db.py` or when the app markup the helpers rely on may have moved | no |
+| `persona`, `probe` | `test_bv11_persona` - persona capability matrix + probes vs `baseline/personas_e02fd55.json` (NT-73) | no |
+| `security`, `probe` | `test_bv12_aes_probe` (`--arg aes=fixed\|baseline`), `test_bv13d_isolation` (`--arg iso=fixed\|baseline`) | no |
+| `perf` | `test_bv08_perf` - 05 section 14 procedure; comparison baseline = `--arg perf_baseline=<file>` | no |
+| `a11y` | `test_bv21_a11y` - local axe-core on the six views + accessible names; "no new violations" vs `baseline/axe_e02fd55.json` | no |
+| `full` | all of the above | no |
+
 ### `run_isolated.ps1` modes
 
 | Option | Meaning |
@@ -47,19 +64,30 @@ Static files are minified at build time and a running instance serves its own pu
 | *(none)* | Build the current checkout (uncommitted changes included, recorded as `buildDirty`) -> `%TEMP%\sm-notes-pub`. |
 | `-Build <sha>` | Check the commit out with `git worktree add --detach %TEMP%\sm-notes-wt\<sha>` (your working tree is never touched) and publish to `%TEMP%\sm-notes-pub-<sha>`. |
 | `-KeepDb` | Restart on the existing copy (no new copy). The HMAC secret is reused so API keys created earlier still work. |
-| `-CopyOnly` | Make the fresh copy and stop; nothing is started. For fixtures that must write to a **stopped** copy. |
+| `-CopyOnly` | Make the fresh copy and stop; nothing is started. For fixtures that must write to a **stopped** copy (`fixtures/make_dense_data.py`). |
 | `-SourceDb <path>` | Copy something other than the frozen snapshot (recorded as `sourceIsFrozenSnapshot=false`). |
 | `-Environment Development\|Production` | Development (default) runs the dev seeders. Production = release state: no dev seeders (personas come from the snapshot), plain HTTP (`EnableHttpsRedirection=false`). |
 | `-Mail` | Start `mail_sink.py` on `127.0.0.1:5299` and point `Email__Enabled/ApiUrl/ApiKey/FromAddress` at it. Without `-Mail`, `Email__Enabled=false`. |
 
-Every mode passes a per-run `ApiKeyHmacSecret` (Production refuses to start without one; API keys the data generator creates
-must be hashed with the same secret - it is in `sm-notes-env.json`, field `hmacSecret`). The apphost is started detached from
-your terminal's pipes, so a caller waiting for end-of-output (`| tee`, an agent tool) returns as soon as the instance is ready.
+Every mode passes a per-run `ApiKeyHmacSecret` (Production refuses to start without one). **Where tests find it:** the secret is
+the field `hmacSecret` of `%TEMP%\sm-notes-env.json`, exposed as `Config.hmac_secret` by `common.load_config()` (the plan calls it
+`SM_HMAC_SECRET`; it is deliberately **not** an environment variable). API keys written by a generator must be hashed with it
+exactly like `ApiAuthenticationMiddleware.HashApiKey` (base64 of HMAC-SHA256) - see `output_probes.hash_api_key`. It is redacted from all
+evidence and must never be committed. The apphost is started detached from your terminal's pipes, so a caller waiting for
+end-of-output (`| tee`, an agent tool) returns as soon as the instance is ready.
 
 Safety rules baked in (CLAUDE.md section 3): the script stops only the process **LISTENING on exactly `127.0.0.1:5199`**, by PID,
 and only after verifying its executable is `ShiftManager.exe` under `%TEMP%\sm-notes-pub*`. Anything else on that port is reported
 (PID + path) and **never killed** (exit 2); a listener on another address is reported too (exit 3). Nothing is published into a
-running instance's folder. A locked file / file in use stops the run with `BLOCKED` (exit 5) - there is no retry.
+running instance's folder. A locked file / file in use stops the run with `BLOCKED` (exit 5) - there is no retry. When start-up
+fails (exit 6), or the process that answers is not the one the script started, the started process tree is stopped **and verified
+gone** (`Stop-StartedTree` waits for every PID to exit; if one does not, the script ends with `BLOCKED`, exit 5). The
+timeout message of the readiness wait names the last HTTP status / exception seen.
+
+**`-Mail` caveat:** the mail sink is accepted only if the process listening on its port is a child of the `cmd.exe` the script
+started *and* runs the interpreter `Get-Command python` resolved. With a launcher shim (the Microsoft Store `python.exe` alias, some
+venv launchers) the listener is a different executable and the script aborts with `runs '<path>', expected '<path>'`
+(and stops what it started). Use a real `python.exe` first on `PATH`.
 
 `stop_isolated.ps1 -RemoveWorktrees` also removes the `-Build` checkouts under `%TEMP%\sm-notes-wt`.
 
@@ -68,7 +96,7 @@ running instance's folder. A locked file / file in use stops the run with `BLOCK
 | Path | Content |
 |---|---|
 | `%TEMP%\sm-notes-env.json` | `SM_BASE`, `SM_DB`, `SM_EVID`, `pid`, `running`, `buildSha`, `environment`, `connectionString`, `hmacSecret`, source hash, mail sink, timings. Written by `run_isolated.ps1`, read by `common.py`. |
-| `%TEMP%\sm-notes-db\app.db` | The isolated database (the only place a test may write). |
+| `%TEMP%\sm-notes-db\app.db` | The isolated database (the only place a test may write). `dense_manifest.json` next to it is written by the generator. |
 | `%TEMP%\sm-notes-src\app_<date>.db` | The frozen snapshot. |
 | `%TEMP%\sm-notes-evid\<run id>\` | Evidence of one run: `summary.json`, per-test JSON, screenshots, `fixture_writes.jsonl`. |
 | `%TEMP%\sm-notes-logs\` | `instance.out.log` / `instance.err.log`, publish logs, mail sink logs. |
@@ -77,32 +105,139 @@ running instance's folder. A locked file / file in use stops the run with `BLOCK
 
 | File | Purpose |
 |---|---|
-| `common.py` | Reads `sm-notes-env.json`; **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, the known secrets); evidence folder; personas (emails only); relative dates (`future_week_start()`). |
-| `db.py` | Read helpers (`q`, `scalar`, `count`, ... always `mode=ro`); `fixture_write(sql, params, label="QA-...")` - the only write path, refuses any file outside `%TEMP%\sm-notes-db`, accepts only INSERT/REPLACE/UPDATE/DELETE, requires inserts to carry the `QA-` label and logs every write; `backup_db` (online backup; also `python db.py backup SRC DST`). |
-| `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `served_literal`, `poll_until`, `NetLog`, `ReloadWatch`, `api_post`, axe helpers. |
-| `run_e2e.py` | Preflight, discovery (`test_*.py` exposing `run(ctx)`), `--only/--tag/--list/--headed`, `summary.json`. Exit 0 green, 1 failure/error/nothing passed, 2 preflight failed, 3 configuration problem. |
+| `common.py` | Reads `sm-notes-env.json`; **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
+| `db.py` | Read helpers (`q`, `scalar`, `count`, ... always `mode=ro`); `clean_window()` / `first_clean_week()` (the first future weeks without calendar data); `table_digests` / `diff_digests` (DB diff); `fixture_write(sql, params, label="QA-...")` and `fixture_insert_many` - the only write paths, refuse any file outside `%TEMP%\sm-notes-db`, require the `QA-` label and audit every write; `backup_db`. |
+| `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `confirm_remove` (two-click chip removal), `served_literal`, `poll_until`, `observe` (bounded wait for something that may NOT happen), `wait_realtime`, `doc_origin` / `wait_new_document` (page reload detection), `NetLog`, `ReloadWatch`, `api_post`, axe helpers. |
+| `run_e2e.py` | Preflight, discovery (`test_*.py` exposing `run(ctx)`), `--only/--tag/--arg/--list/--headed`, `summary.json`. Exit 0 green, 1 failure/error/nothing passed, 2 preflight failed (any login / Playwright timeout / API / DB error during the proof is reported as a preflight failure), 3 configuration problem. |
 | `set_switch.py` | Flips a flag through Owner -> Feature Flags without a restart and measures the time until `<html data-calendar-modes>` shows it. See *Status*. |
 | `mail_sink.py` | Local mail API sink (`read_mail()` to assert). |
-| `test_smoke_recon.py` | Login + BV-01-equivalent recon of the six calendar views (relative dates, read-only). |
-| `test_harness_ui.py` | Self-check of the `ui.py` helpers. |
+| `scn.py` | `Ids` (every entity id the research scripts hard-coded, resolved by name / e-mail from the DB), `brief`, `post_override`, DOM probes. |
+| `baselines.py` | Normalization, baseline file format, comparison, the always-on delta. |
+| `capture_baselines.py` | Captures the baselines (`golden`, `personas`, `axe`, `outputs`, or `all`). |
+| `compare_baseline.py` | Prints only the differences that `baseline/always_on_delta.json` does not list. |
+| `golden_scenarios*.py` | The BV-01..BV-08-equivalent scenarios behind `golden_e02fd55.json`. |
+| `persona_matrix.py` | The BV-11 persona matrix behind `personas_e02fd55.json`. |
+| `axe_views.py` | BV-21 axe + accessible names behind `axe_e02fd55.json`. |
+| `output_probes.py` | The RT-11 outputs behind `outputs_e02fd55/`. |
+| `fixtures/` | `make_second_tenant.py`, `bv11_fixtures.py`, `make_dense_data.py`, `sizes.json`, `site_counts.sql`. |
 | `lib/axe.min.js` | axe-core 4.10.2 (the app CSP blocks CDNs). Inject it only in a context created with `bypass_csp=True`. |
 
 The preflight writes one `QA-` day note through the instance's own API, finds it in `SM_DB`, and removes it again - a run
 aborts (exit 2) if the harness is not reading the database the instance writes to.
 
+## Fixtures (`fixtures/`)
+
+All fixture scripts are idempotent, run against the isolated instance, create data through the same pages / endpoints the UI uses
+(except the synthetic generator, which writes SQLite on a stopped copy) and label what they create `QA-`.
+
+* **`bv11_fixtures.py`** - `display` (one legacy A/B/C note by the molecule admin), `onduty` (`areaadmin@test` grants `ManageOnDuty` to
+  `emp.tz.text@test` through Admin -> Grants), and **`deptlead`**: no seeded user carries the `DepartmentLead` role template (the
+  only desk-scoped `AssignShifts` template, `RoleTemplateSeed.cs` template 9; needed by P0-09 / RD-11), so `owner2@test` creates
+  `qa.deptlead.tz@test` (desk 1 "Tzafona", job type Alhut, password `SM_TEST_PWD`) on Admin -> Users -> Add. Persona alias `deptlead_tz`.
+  `python tests\e2e\notes-excel\fixtures\bv11_fixtures.py [display|onduty|deptlead|all]`.
+* **`make_second_tenant.py`** - Project 2 / Area / Molecule / desk + `bv2.manager@test` through the admin UI as `owner2@test`
+  (ported from `bv13a_project2_create.py`). The manager's password is `common.second_tenant_password()`, derived from the run's
+  HMAC secret: nothing is written down and every script of the run computes the same value.
+* **`make_dense_data.py --stage pre --profile dense|rehearsal`** - synthetic data on a **stopped** copy
+  (`run_isolated.ps1 -Build e02fd55 -CopyOnly` first, then `run_isolated.ps1 -KeepDb ...` to start on it). Sizes in `sizes.json`:
+  **`dense`** = 1 molecule x 3 job types, 200 person rows per job-type calendar, 2 weeks; **`rehearsal`** = totals of 1 Project, 3 areas,
+  12 molecules, 60 desks, 3,000 users, 26 weeks of shifts / chores / duties, time off for 10 % of the users per week, 2,000 A + 5,000 B +
+  5,000 C legacy notes, 100 API keys (20 without a request row), 50 open drafts. The numbers are TOTALS counting what the snapshot
+  already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations; sizes recorded in `sizes.json`) is
+  built in P0-06c and exits 64.
+* **`site_counts.sql`** - the one-SELECT, no-semicolon query for the Owner Database Console (QA-03).
+
+## Baselines at `e02fd55` (`baseline/`)
+
+| File | Content | Captured by |
+|---|---|---|
+| `source_snapshot.json` | SHA-256 of the frozen source DB every run copies | `snapshot.ps1` |
+| `golden_e02fd55.json` | BV-01..BV-08-equivalent recon (what the switch-off app must still do) | `capture_baselines.py golden` |
+| `personas_e02fd55.json` | persona capability matrix (11 personas incl. the DepartmentLead) - the persona regression diff of P0-07 / P0-09 / QA-01 compares against **this** file, never the research JSON | `... personas` |
+| `axe_e02fd55.json` | axe violations per view (LTR + RTL persona) + accessible names | `... axe` |
+| `outputs_e02fd55/` | ICS feed, REST v1 chore / on-duty GETs, personal-data export, archive export (CSV + NDJSON zips), archive round trip, hand-made import with a DB diff (`outputs.json` is the compared index) | `... outputs` |
+| `always_on_delta.json` | intended differences (empty today) | the always-on tasks |
+
+**Capture procedure** (committed baselines only from the golden build and a *fresh* copy, which `capture_baselines.py` verifies by
+comparing row counts with the snapshot):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55
+python tests\e2e\notes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
+```
+
+**Compare** a capture of any build (e.g. the new build with the switch off) with the goldens - on a fresh copy, same order:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1          # the build under test
+python tests\e2e\notes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-cmp --compare
+python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
+```
+
+`compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes or of different kinds; it
+prints only the differences not covered by `always_on_delta.json` and exits 1 when there are any.
+
+**Normalization.** `data` is comparable across days: ids of created rows -> `<id>` (keys such as `id`, `noteId`, `dayNoteId`,
+`assignmentId`, also inside JSON strings and query strings), timestamps -> `<ts>`, GUIDs / long tokens -> `<guid>` / `<token>`, calendar
+dates inside the run's window -> `W+n` (n days after the first day of the first clean week; the week is computed at run time and
+stored in `meta.weekStart`), other dates -> `<date>`.
+
+**`always_on_delta.json` format.** Each always-on task adds entries for the differences it causes on purpose:
+
+```json
+{"format": 1,
+ "entries": [
+   {"id": "P0-07-onduty-scope", "task": "P0-07", "kind": "personas",
+    "path": "/personas/emp_tz_text/probes/onduty_assign/*",
+    "change": "changed", "old": 200, "new": 403,
+    "reason": "on-duty writes are authorized against the target user's desk"}]}
+```
+
+`kind` is `golden|personas|axe|outputs` or `*`; `path` is an `fnmatch` glob over the flattened `/a/b/0/c` path (`*` matches across
+`/`); `change` is `changed|added|removed|any`; `old` / `new` (optional) must equal the values exactly. `compare_baseline.py
+--show-listed` prints what the delta covers, `--show-unused` the entries that matched nothing.
+
+Notes: ICS shifts are stored as local clock times (Israel DST rules are applied in `output_probes.israel_offset_hours`); the feed
+covers `today-7 .. today+120`, so only the events of the run's own window are compared. The REST key is created with
+`db.fixture_write` (hash = `HashApiKey` with the run's secret), removed afterwards, and never written anywhere. The archive cutoff
+is the day after the last row of the frozen snapshot, so the desk-1 archive holds the frozen seed data only.
+
+## Ported research probes
+
+The research scripts of `docs/notes-excel/evidence/**/scripts/` live on as harness tests with relative dates, ids resolved by name and
+condition waits:
+
+| Research script | Harness |
+|---|---|
+| `bv01..bv08*.py` | `golden_scenarios*.py` -> `golden_e02fd55.json` |
+| `bv11_fixtures.py`, `bv11a_grant_onduty.py`, `bv11_persona.py` | `fixtures/bv11_fixtures.py`, `persona_matrix.py`, `test_bv11_persona.py` -> `personas_e02fd55.json` |
+| `bv12_aes_probe.py` | `test_bv12_aes_probe.py` |
+| `bv13a_project2_create.py`, `bv13b_p2_login.py`, `bv13d_isolation.py` | `fixtures/make_second_tenant.py`, `test_bv13d_isolation.py` |
+| `bv08_perf.py` | `test_bv08_perf.py` (the baseline file is an input; the post-migration `perf_e02fd55.json` is P0-06c) |
+| `bv14_rest.py`, `bv18*_archive*.py`, `bv25_rest_chore.py` | `output_probes.py` -> `outputs_e02fd55/` |
+| `bv21_a11y.py` | `axe_views.py`, `test_bv21_a11y.py` -> `axe_e02fd55.json` |
+
+`--arg aes=baseline` / `--arg iso=baseline` make the security probes assert TODAY's (vulnerable) behaviour so the probes themselves can
+be proven on `e02fd55`; the default (`fixed`) asserts the behaviour after P0-07 / P0-09.
+
 ## Rules every test follows
 
-* **No fixed sleeps.** Use `wait_for_function` / `expect_response` / `poll_until`. A `wait_for_function` predicate must be
-  synchronous - Playwright does not await a returned Promise, so an `async` predicate "passes" immediately; use `ui.poll_until`
-  for conditions that need `fetch`.
+* **No fixed sleeps.** Use `wait_for_function` / `expect_response` / `poll_until` / `observe` (a bounded condition wait for something
+  that may never happen). A `wait_for_function` predicate must be synchronous - Playwright does not await a returned Promise, so an
+  `async` predicate "passes" immediately; use `ui.poll_until` for conditions that need `fetch`.
 * **Reload rule.** Overview, On-Call and Chores call `location.reload()` on live events while the annotation switch is off.
   Run API calls from the Shifts page (`ui.goto_actor_page`) and wait for live events on `/My` (`ui.goto_listener_page`);
   `ui.api_post` refuses to run on a reload-prone page.
-* **Lazy rows** hide rows past ~50 until scrolled: `ui.reveal_row` before touching a row by id.
+* **`NetLog` records no response bodies.** Reading one is a blocking call: inside the `response` handler it makes a concurrent
+  `page.expect_response(...)` miss its response, and later `Response.text()` can block for minutes on a page that has moved on.
+  `api_post` returns its bodies; use `expect_response` when a test needs one.
+* **Lazy rows** hide rows past ~50 until scrolled: `ui.reveal_row` before touching a row by id (`click_cell_body` raises if the row
+  is still hidden).
 * **SearchableSelect** needs real interaction: `ui.search_select` (click, type, click the option), never `select_option`.
 * **CSP.** The app blocks CDN scripts and `eval`; axe is injected from `lib/` only in a `bypass_csp` context.
-* **Fixed dates go stale.** Use `common.future_week_start()`; never `2026-11-01`.
+* **Fixed dates go stale.** Use `db.clean_window()` / `common.future_week_start()`; never `2026-11-01`.
 * **Personas are listed without passwords** (`common.PERSONAS`); the password always comes from `SM_TEST_PWD`.
+* **Secrets** (the HMAC secret, API keys, ICS tokens, the second-tenant password) are registered for redaction and never stored.
 
 ## Git Bash notes
 

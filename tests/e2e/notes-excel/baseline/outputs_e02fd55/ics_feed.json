@@ -1,0 +1,56 @@
+{
+ "meta": {
+  "kind": "outputs",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:44",
+  "weekStart": "2026-11-29",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "status": 200,
+  "contentType": "text/calendar; charset=utf-8",
+  "unknownTokenStatus": 404,
+  "header": [
+   "BEGIN:VCALENDAR",
+   "VERSION:2.0",
+   "PRODID:-//ShiftManager//Calendar Feed//EN",
+   "CALSCALE:GREGORIAN",
+   "METHOD:PUBLISH",
+   "X-WR-CALNAME:ShiftManager"
+  ],
+  "eventsInWindow": [
+   {
+    "allDay": false,
+    "startDate": "W+1",
+    "startTime": "08:00",
+    "endDate": "W+1",
+    "endTime": "16:00",
+    "uidKind": "shift",
+    "summary": "Morning Shift",
+    "otherFields": []
+   },
+   {
+    "allDay": true,
+    "startDate": "W+2",
+    "endDateExclusive": "W+3",
+    "uidKind": "onduty",
+    "summary": "Hakam",
+    "otherFields": []
+   },
+   {
+    "allDay": true,
+    "startDate": "W+3",
+    "endDateExclusive": "W+4",
+    "uidKind": "chore",
+    "summary": "QA-CHORE-TITLE",
+    "otherFields": []
+   }
+  ],
+  "eventCountTotalIsSeasonal": "the feed covers today-7 .. today+120; only the run's window is compared"
+ }
+}

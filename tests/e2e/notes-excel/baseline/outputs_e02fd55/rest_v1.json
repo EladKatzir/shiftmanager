@@ -1,0 +1,155 @@
+{
+ "meta": {
+  "kind": "outputs",
+  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "buildRef": "e02fd55",
+  "buildDirty": false,
+  "environment": "Development",
+  "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
+  "sourceIsFrozenSnapshot": true,
+  "capturedAt": "2026-10-17T20:24:44",
+  "weekStart": "2026-11-29",
+  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+ },
+ "data": {
+  "no_key_status": 401,
+  "wrong_scope_status": 403,
+  "chores_list": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "<id>",
+      "userId": 74,
+      "date": "W+3",
+      "title": "QA-CHORE-TITLE",
+      "notes": "QA-CHORE-NOTES",
+      "createdBy": 23,
+      "createdAt": "<ts>",
+      "isActive": true,
+      "user": {
+       "id": "<id>",
+       "email": "alhut1.tzafona@test",
+       "displayName": "יובל כהן",
+       "role": "Employee",
+       "isActive": true
+      },
+      "creator": {
+       "id": "<id>",
+       "email": "moladmin.oren@test",
+       "displayName": "MolAdmin Oren",
+       "role": "Manager",
+       "isActive": true
+      }
+     }
+    ],
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "totalCount": 1,
+     "totalPages": 1
+    }
+   }
+  },
+  "onduty_list": {
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "id": "<id>",
+      "userId": 74,
+      "date": "W+2",
+      "type": "Hakam",
+      "notes": "QA-ONDUTY-NOTE",
+      "createdBy": 23,
+      "createdAt": "<ts>",
+      "isActive": true,
+      "user": {
+       "id": "<id>",
+       "email": "alhut1.tzafona@test",
+       "displayName": "יובל כהן",
+       "role": "Employee",
+       "isActive": true
+      },
+      "creator": {
+       "id": "<id>",
+       "email": "moladmin.oren@test",
+       "displayName": "MolAdmin Oren",
+       "role": "Manager",
+       "isActive": true
+      }
+     }
+    ],
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "totalCount": 1,
+     "totalPages": 1
+    }
+   }
+  },
+  "chore_get": {
+   "status": 200,
+   "body": {
+    "id": "<id>",
+    "userId": 74,
+    "date": "W+3",
+    "title": "QA-CHORE-TITLE",
+    "notes": "QA-CHORE-NOTES",
+    "createdBy": 23,
+    "createdAt": "<ts>",
+    "isActive": true,
+    "user": {
+     "id": "<id>",
+     "email": "alhut1.tzafona@test",
+     "displayName": "יובל כהן",
+     "role": "Employee",
+     "isActive": true
+    },
+    "creator": {
+     "id": "<id>",
+     "email": "moladmin.oren@test",
+     "displayName": "MolAdmin Oren",
+     "role": "Manager",
+     "isActive": true
+    }
+   }
+  },
+  "onduty_get": {
+   "status": 200,
+   "body": {
+    "id": "<id>",
+    "userId": 74,
+    "date": "W+2",
+    "type": "Hakam",
+    "notes": "QA-ONDUTY-NOTE",
+    "createdBy": 23,
+    "createdAt": "<ts>",
+    "isActive": true,
+    "user": {
+     "id": "<id>",
+     "email": "alhut1.tzafona@test",
+     "displayName": "יובל כהן",
+     "role": "Employee",
+     "isActive": true
+    },
+    "creator": {
+     "id": "<id>",
+     "email": "moladmin.oren@test",
+     "displayName": "MolAdmin Oren",
+     "role": "Manager",
+     "isActive": true
+    }
+   }
+  },
+  "chore_get_missing": {
+   "status": 404,
+   "body": {
+    "error": {
+     "code": "CHORE_NOT_FOUND",
+     "message": "Chore not found: 99999999"
+    }
+   }
+  }
+ }
+}
