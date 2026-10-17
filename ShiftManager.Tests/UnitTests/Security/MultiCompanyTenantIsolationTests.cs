@@ -1,10 +1,8 @@
 using System.Security.Claims;
-using System.Threading;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -16,31 +14,6 @@ using ShiftManager.Services;
 using Xunit;
 
 namespace ShiftManager.Tests.UnitTests.Security;
-
-/// <summary>
-/// Forces EF Core to rebuild the model for every DbContext instance instead of reusing the
-/// process-wide cached model.
-///
-/// **Why this is required**: EF Core caches the compiled model per context type. The tenant
-/// query filters in <see cref="AppDbContext.OnModelCreating"/> are lambdas that close over the
-/// `_tenantResolver` instance of whichever context built the model FIRST. In the full test suite,
-/// an earlier test builds the AppDbContext model with a different resolver, so these tests' READ
-/// assertions would silently bind to the wrong resolver and fail (while passing in isolation).
-/// A dynamic cache key (unique per context instance) makes EF recompile the model for each test,
-/// binding the filters to THIS test's resolver. The write test is unaffected because
-/// CompanyIdInterceptor calls the resolver directly, bypassing the cached model.
-/// </summary>
-internal sealed class DynamicModelCacheKeyFactory : IModelCacheKeyFactory
-{
-    private static int _counter;
-
-    // EF Core 8/9 signature.
-    public object Create(DbContext context, bool designTime)
-        => (context.GetType(), designTime, Interlocked.Increment(ref _counter));
-
-    // Back-compat overload in case an older EF surface resolves the single-arg signature.
-    public object Create(DbContext context) => Create(context, false);
-}
 
 /// <summary>
 /// End-to-end tenant isolation tests for the multi-company membership feature.
@@ -56,11 +29,13 @@ internal sealed class DynamicModelCacheKeyFactory : IModelCacheKeyFactory
 ///   A real HttpContextAccessor is used (not a mock) because it has a settable HttpContext
 ///   property, letting us swap the active HTTP context (and therefore claims/cookies) between
 ///   the seeding phase and the assertion phase within a single test — both phases go through the
-///   SAME TenantResolver instance, which is the object captured in EF query-filter closures.
+///   SAME TenantResolver instance, which is the resolver of the context that runs the queries — EF
+///   evaluates a query filter's `_tenantResolver` against the EXECUTING context, never against the
+///   context that first built the cached model.
 ///
-///   Each test creates its own SqliteConnection (DataSource=:memory:;Foreign Keys=False) so
-///   EF's model cache is isolated: OnModelCreating runs fresh for each test and registers the
-///   query filters against that test's TenantResolver instance.
+///   Each test creates its own SqliteConnection (DataSource=:memory:;Foreign Keys=False), so each
+///   test has its own database. (The EF model itself is cached per process; AppDbContext keys that
+///   cache on whether the context has a resolver — see AppDbContextModelCacheKeyFactory.)
 ///
 ///   The CompanyIdInterceptor is wired via a ServiceProvider that exposes the SAME
 ///   ITenantResolver, matching the production DI pattern (see DistributionListServiceTests for
@@ -109,15 +84,9 @@ public sealed class MultiCompanyTenantIsolationTests : IAsyncLifetime
             NullLogger<CompanyIdInterceptor>.Instance);
 
         // Pass the resolver to AppDbContext so OnModelCreating registers query filters.
-        // ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory> forces EF to rebuild
-        // the model for THIS context instance rather than reusing a process-wide cached model that
-        // may have been built by an earlier test with a different resolver. Without this, the query
-        // filters' `_tenantResolver` closure binds to the wrong resolver in the full suite and the
-        // READ assertions fail (while passing in isolation).
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_connection)
             .AddInterceptors(interceptor)
-            .ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory>()
             .Options;
 
         _db = new AppDbContext(options, _resolver);

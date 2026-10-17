@@ -7,7 +7,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ShiftManager.Data;
@@ -15,7 +14,6 @@ using ShiftManager.Helpers;
 using ShiftManager.Middleware;
 using ShiftManager.Models;
 using ShiftManager.Services;
-using ShiftManager.Tests.UnitTests.Security;
 using Xunit;
 
 namespace ShiftManager.Tests.UnitTests.Services;
@@ -271,14 +269,11 @@ public class PreferredLanguagePhase1Tests : IDisposable
         // scoped to CompanyId==99 and the caller's own row (CompanyId==1) would never match.
         using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
         connection.Open();
-        // DynamicModelCacheKeyFactory — same isolation pattern as MultiCompanyTenantIsolationTests /
-        // HierarchyFollowsSwitchTests: without it, EF's default model cache (keyed only by context
-        // TYPE) would reuse the model built by this test class's own resolver-less shared `_db`
-        // (built in the constructor, which runs before every test), silently binding this
-        // context's query filter closures to the WRONG (or no) resolver.
+        // This class's shared `_db` (built in the constructor, before every test) has NO resolver.
+        // AppDbContext keys its cached model on whether a resolver is present, so this context still
+        // gets the model WITH the tenant filters even though `_db` built a model first.
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(connection)
-            .ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory>()
             .Options;
 
         var tenantResolverMock = new Mock<ITenantResolver>();

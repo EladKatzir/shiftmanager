@@ -18,6 +18,20 @@ public class AppDbContext : DbContext
         _tenantResolver = tenantResolver;
     }
 
+    /// <summary>
+    /// True when this context has a tenant resolver, so OnModelCreating registers the tenant query filters
+    /// (the <c>_tenantResolver != null</c> blocks). The model differs on this, so it is part of the model-cache
+    /// key — see <see cref="AppDbContextModelCacheKeyFactory"/>.
+    /// </summary>
+    internal bool HasTenantQueryFilters => _tenantResolver != null;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        // EF's default model-cache key is the context type alone; this context builds a different model with
+        // and without a tenant resolver, so the key must say which one it needs.
+        optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, AppDbContextModelCacheKeyFactory>();
+    }
+
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<ShiftType> ShiftTypes => Set<ShiftType>();

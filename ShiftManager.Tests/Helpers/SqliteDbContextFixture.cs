@@ -1,9 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using ShiftManager.Data;
 using ShiftManager.Services;
-using ShiftManager.Tests.UnitTests.Security;
 
 namespace ShiftManager.Tests.Helpers;
 
@@ -84,24 +82,13 @@ public sealed class SqliteDbContextFixture : IAsyncDisposable
         var connection = new SqliteConnection("DataSource=:memory:");
         await connection.OpenAsync();
 
-        var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite(connection);
-
         // A resolver switches the Chore/User/... company query filters ON (AppDbContext only
         // registers them when a resolver is present). Without one, cross-tenant bugs are invisible.
-        //
-        // EF caches the model per context type for the whole test process, and the filters are baked in
-        // (closing over the first builder's resolver) — or omitted entirely — at that point. So a
-        // tenant-aware fixture must get its own freshly built model, or it silently inherits whatever
-        // an earlier test built (no filters, or filters bound to another resolver) and the result
-        // depends on test order. Resolver-less callers keep the shared cached model: rebuilding it
-        // per test would slow every existing test for no benefit.
-        if (tenantResolver != null)
-        {
-            optionsBuilder.ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory>();
-        }
-
-        var options = optionsBuilder.Options;
+        // AppDbContext keys its cached model on whether a resolver is present, so a tenant-aware
+        // fixture always gets the filtered model, whatever an earlier test built.
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
         var db = new AppDbContext(options, tenantResolver);
         await db.Database.EnsureCreatedAsync();
 

@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Security.Claims;
@@ -63,11 +62,8 @@ public sealed class HierarchyFollowsSwitchTests : IAsyncLifetime
 
         var resolver = new TenantResolver(accessor, NullLogger<TenantResolver>.Instance);
 
-        // DynamicModelCacheKeyFactory — same isolation pattern as MultiCompanyTenantIsolationTests
-        // to prevent EF from reusing a cached model from an earlier test in the full suite.
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_connection)
-            .ReplaceService<IModelCacheKeyFactory, DynamicModelCacheKeyFactory>()
             .Options;
 
         _db = new AppDbContext(options, resolver);
