@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -53,6 +54,29 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
         using var client = _factory.CreateClient();
         var response = await client.GetAsync("/health");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void AppDbContextOptions_FromProgramCs_AlreadyCarryTheModelCacheKeyRegistration()
+    {
+        // The options the app's DI hands to AppDbContext: Program.cs's AddDbContext configuration (EF composes this
+        // factory's connection-string override on top of it, so the rest is the production configuration).
+        using var scope = _factory.Services.CreateScope();
+        var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>();
+
+        var replaced = options.FindExtension<CoreOptionsExtension>()!.ReplacedServices
+            ?? new Dictionary<(Type, Type?), Type>();
+        replaced.Should().Contain(
+            kv => kv.Key.Item1 == typeof(IModelCacheKeyFactory) && kv.Value == typeof(AppDbContextModelCacheKeyFactory),
+            "Program.cs must register the model-cache key factory in the options it builds");
+
+        // AppDbContext.OnConfiguring applies the same registration again. The base DbContext constructor resolves EF's
+        // internal service provider from the options BEFORE OnConfiguring, the configured context from the options
+        // AFTER it; only if both are equal does EF build one internal provider for production instead of two.
+        var afterOnConfiguring = new DbContextOptionsBuilder(options);
+        AppDbContextModelCacheKeyFactory.Register(afterOnConfiguring);
+        afterOnConfiguring.Options.Should().Be(options,
+            "OnConfiguring must not change production options, or EF builds a second internal service provider");
     }
 
     [Fact]

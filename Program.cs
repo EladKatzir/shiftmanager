@@ -154,6 +154,9 @@ builder.Services.AddDbContext<AppDbContext>((serviceProvider, opt) =>
        .EnableSensitiveDataLogging(builder.Environment.IsDevelopment())
        .AddInterceptors(interceptor)
        .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
+    // The same model-cache key registration AppDbContext.OnConfiguring makes. Putting it in these options too keeps
+    // OnConfiguring from changing them, so EF builds one internal service provider for production instead of two.
+    AppDbContextModelCacheKeyFactory.Register(opt);
 });
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

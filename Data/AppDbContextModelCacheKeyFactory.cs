@@ -22,11 +22,22 @@ namespace ShiftManager.Data;
 /// one runtime model. A design-time model (built by <c>dotnet ef</c>) stays separate through
 /// <c>designTime</c>, exactly as with EF's default key.
 ///
-/// Registered by <see cref="AppDbContext"/> itself (OnConfiguring), so it covers every construction path; see
-/// the constraints noted there.
+/// Registered through <see cref="Register"/> by <see cref="AppDbContext"/> itself (OnConfiguring), so it covers
+/// every construction path, and by the AddDbContext options in Program.cs; see the constraints noted in
+/// AppDbContext.OnConfiguring.
 /// </summary>
 internal sealed class AppDbContextModelCacheKeyFactory : IModelCacheKeyFactory
 {
     public object Create(DbContext context, bool designTime)
         => (context.GetType(), ((AppDbContext)context).HasTenantResolver, designTime);
+
+    /// <summary>
+    /// The one definition of this factory's registration. AppDbContext.OnConfiguring applies it to every context;
+    /// Program.cs applies it to the AddDbContext options too. Applying it to options that already carry it yields
+    /// EQUAL options, and that matters: the base DbContext constructor resolves EF's internal service provider from
+    /// the options as passed, before OnConfiguring runs. Options that already carry the registration therefore need
+    /// one internal provider; options without it need two (one before and one after OnConfiguring).
+    /// </summary>
+    internal static DbContextOptionsBuilder Register(DbContextOptionsBuilder optionsBuilder)
+        => optionsBuilder.ReplaceService<IModelCacheKeyFactory, AppDbContextModelCacheKeyFactory>();
 }

@@ -38,10 +38,12 @@ public class AppDbContext : DbContext
         //   is ever added, EF rejects this call ("A call was made to 'ReplaceService', but Entity Framework is not
         //   building its own internal service provider ..."); the replacement must then be registered in that provider.
         // - The base DbContext constructor resolves an internal service provider from the options AS PASSED (to set
-        //   up the DbSet properties); this call changes the options, so EF builds a second provider for the changed
-        //   options: two internal providers per distinct options configuration instead of one (measured on EF 9.0.9).
-        //   They count toward EF's limit of 20, whose ManyServiceProvidersCreatedWarning throws by default.
-        optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, AppDbContextModelCacheKeyFactory>();
+        //   up the DbSet properties). If those options lack this registration, this call changes them and EF builds a
+        //   second provider for the changed options (two per distinct options configuration; measured on EF 9.0.9),
+        //   and they count toward EF's limit of 20, whose ManyServiceProvidersCreatedWarning throws by default.
+        //   Program.cs therefore applies the same registration to the AddDbContext options, so production options
+        //   already carry it and EF builds one provider. A direct `new AppDbContext(options)` without it costs two.
+        AppDbContextModelCacheKeyFactory.Register(optionsBuilder);
     }
 
     public DbSet<Company> Companies => Set<Company>();
