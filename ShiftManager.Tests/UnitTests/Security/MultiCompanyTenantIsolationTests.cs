@@ -42,7 +42,8 @@ namespace ShiftManager.Tests.UnitTests.Security;
 ///   precedent).
 ///
 /// Entity choice: Announcement — implements IBelongsToCompany, has a standard
-///   CompanyId == GetCurrentTenantId() query filter in AppDbContext.OnModelCreating (line ~807),
+///   CompanyId == GetCurrentTenantId() query filter in AppDbContext.OnModelCreating (in the
+///   "Multitenancy Phase 2" <c>if (_tenantResolver != null)</c> block of tenant filters),
 ///   and can be constructed with minimal required fields (Title, Content, CreatedBy, CreatedAt).
 /// </summary>
 public sealed class MultiCompanyTenantIsolationTests : IAsyncLifetime

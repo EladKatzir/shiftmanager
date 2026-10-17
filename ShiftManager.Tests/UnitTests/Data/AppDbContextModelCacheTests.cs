@@ -12,41 +12,48 @@ using Xunit;
 namespace ShiftManager.Tests.UnitTests.Persistence;
 
 /// <summary>
-/// Guards the AppDbContext model-cache key. <see cref="AppDbContext"/> builds two different models: WITH the
-/// tenant query filters when it is constructed with an <see cref="ITenantResolver"/>, WITHOUT them when it is not.
-/// EF Core caches one model per cache key for the life of the process, and EF's default key is just the context
-/// type — so whichever AppDbContext built the model first decided it for every later one:
+/// Guards the AppDbContext model-cache key. <see cref="AppDbContext"/> builds two different models: WITH its
+/// resolver-only tenant query filters when it is constructed with an <see cref="ITenantResolver"/>, WITHOUT them
+/// when it is not (the CalendarDayNote filter is in both). EF Core caches one model per cache key for the life of
+/// the process, and EF's default key is just the context type — so whichever AppDbContext built the model first
+/// decided it for every later one:
 ///   - resolver context first  → a resolver-less context got the filters, and every filtered query threw a
 ///     NullReferenceException (the filter reads the EXECUTING context's null resolver);
 ///   - resolver-less context first → a resolver context silently lost its tenant filters.
 /// Under xUnit's random collection order that made the full suite pass or fail hundreds of tests from run to run.
 ///
-/// Each test gets a PRIVATE model cache (<c>UseMemoryCache</c>), so it decides which context builds the model
-/// first, independent of whatever the rest of the test process has already cached.
+/// The tests use their OWN model cache (<c>UseMemoryCache</c>), emptied before each test, so each test decides
+/// which context builds the model first, independent of whatever the rest of the test process has cached. The
+/// cache is one static instance, not one per test: every distinct memory cache gives EF another internal service
+/// provider for the rest of the process, and more than 20 of those throw ManyServiceProvidersCreatedWarning
+/// (EF's default for that warning is Throw).
 /// </summary>
 public sealed class AppDbContextModelCacheTests : IDisposable
 {
+    private static readonly MemoryCache SharedModelCache = new(new MemoryCacheOptions());
+    private static readonly string[] OnlyCompany1 = { "company-1" };
+    private static readonly string[] OnlyCompany2 = { "company-2" };
+
     private readonly SqliteConnection _connection;
-    private readonly MemoryCache _privateModelCache;
     private readonly DbContextOptions<AppDbContext> _options;
 
     public AppDbContextModelCacheTests()
     {
+        // xUnit creates this class once per test, and the tests of one class never run concurrently.
+        SharedModelCache.Compact(1.0);
+        SharedModelCache.Count.Should().Be(0,
+            "precondition: no model from an earlier test may remain, or the test cannot choose who builds first");
+
         // Foreign Keys=False: the seeded announcements reference a CreatedBy user that is not seeded.
         _connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
         _connection.Open();
-        _privateModelCache = new MemoryCache(new MemoryCacheOptions());
         _options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_connection)
-            .UseMemoryCache(_privateModelCache)
+            .UseMemoryCache(SharedModelCache)
             .Options;
     }
 
-    public void Dispose()
-    {
-        _privateModelCache.Dispose();
-        _connection.Dispose();
-    }
+    public void Dispose() => _connection.Dispose();
 
     [Fact]
     public async Task ContextWithoutResolver_AfterAResolverContextBuiltTheModel_QueriesWithoutTenantFilter()
@@ -60,7 +67,7 @@ public sealed class AppDbContextModelCacheTests : IDisposable
         }
 
         using var withoutResolver = new AppDbContext(_options);
-        withoutResolver.GetService<IMemoryCache>().Should().BeSameAs(_privateModelCache,
+        withoutResolver.GetService<IMemoryCache>().Should().BeSameAs(SharedModelCache,
             "precondition: both contexts must share one model cache, or this test proves nothing");
 
         (await withoutResolver.Announcements.CountAsync()).Should().Be(2,
@@ -79,11 +86,11 @@ public sealed class AppDbContextModelCacheTests : IDisposable
         }
 
         using var withResolver = new AppDbContext(_options, Tenant(1));
-        withResolver.GetService<IMemoryCache>().Should().BeSameAs(_privateModelCache,
+        withResolver.GetService<IMemoryCache>().Should().BeSameAs(SharedModelCache,
             "precondition: both contexts must share one model cache, or this test proves nothing");
 
         var titles = await withResolver.Announcements.Select(a => a.Title).ToListAsync();
-        titles.Should().Equal(new[] { "company-1" },
+        titles.Should().Equal(OnlyCompany1,
             "a context with a resolver must keep its tenant filter even when a resolver-less context built a model first");
     }
 
@@ -98,12 +105,12 @@ public sealed class AppDbContextModelCacheTests : IDisposable
         using var company1 = new AppDbContext(_options, Tenant(1));
         using var company2 = new AppDbContext(_options, Tenant(2));
 
-        // Production only ever creates contexts WITH a resolver (DI), so it must keep exactly one cached model ...
+        // Production only ever creates contexts WITH a resolver (DI), so it must keep one cached runtime model ...
         company2.Model.Should().BeSameAs(company1.Model,
             "contexts that all have a resolver must share one cached model, not rebuild it per context");
         // ... and that one shared model's filters read the resolver of the context that EXECUTES the query.
-        (await company1.Announcements.Select(a => a.Title).ToListAsync()).Should().Equal(new[] { "company-1" });
-        (await company2.Announcements.Select(a => a.Title).ToListAsync()).Should().Equal(new[] { "company-2" });
+        (await company1.Announcements.Select(a => a.Title).ToListAsync()).Should().Equal(OnlyCompany1);
+        (await company2.Announcements.Select(a => a.Title).ToListAsync()).Should().Equal(OnlyCompany2);
     }
 
     private static ITenantResolver Tenant(int companyId)

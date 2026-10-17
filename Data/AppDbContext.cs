@@ -19,16 +19,28 @@ public class AppDbContext : DbContext
     }
 
     /// <summary>
-    /// True when this context has a tenant resolver, so OnModelCreating registers the tenant query filters
-    /// (the <c>_tenantResolver != null</c> blocks). The model differs on this, so it is part of the model-cache
+    /// Whether this context was given a tenant resolver. OnModelCreating registers most of the tenant query
+    /// filters only when it was (the two <c>if (_tenantResolver != null)</c> blocks); the CalendarDayNote filter
+    /// is registered either way. The model therefore differs on this flag, so it is part of the model-cache
     /// key — see <see cref="AppDbContextModelCacheKeyFactory"/>.
     /// </summary>
-    internal bool HasTenantQueryFilters => _tenantResolver != null;
+    internal bool HasTenantResolver => _tenantResolver != null;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         // EF's default model-cache key is the context type alone; this context builds a different model with
         // and without a tenant resolver, so the key must say which one it needs.
+        //
+        // Constraints of registering it here:
+        // - OnConfiguring runs AFTER the options passed to the constructor are applied, so this replaces any
+        //   IModelCacheKeyFactory replacement a caller (e.g. a test) put in those options.
+        // - ReplaceService only works while EF builds its own internal service provider. If UseInternalServiceProvider
+        //   is ever added, EF rejects this call ("A call was made to 'ReplaceService', but Entity Framework is not
+        //   building its own internal service provider ..."); the replacement must then be registered in that provider.
+        // - The base DbContext constructor resolves an internal service provider from the options AS PASSED (to set
+        //   up the DbSet properties); this call changes the options, so EF builds a second provider for the changed
+        //   options: two internal providers per distinct options configuration instead of one (measured on EF 9.0.9).
+        //   They count toward EF's limit of 20, whose ManyServiceProvidersCreatedWarning throws by default.
         optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, AppDbContextModelCacheKeyFactory>();
     }
 
