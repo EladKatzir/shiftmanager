@@ -4,6 +4,7 @@
     python tests\\e2e\\notes-excel\\fixtures\\make_dense_data.py --stage pre --profile dense|rehearsal
     powershell ... run_isolated.ps1 -KeepDb ...                                                                      # start on the generated copy
 
+* A run that fails half-way leaves a partial copy (every table is committed on its own): make a fresh copy and run again.
 * Works on a **STOPPED** isolated copy only: it refuses when ``sm-notes-env.json`` says the instance runs or something listens on
   127.0.0.1:5199 (SQLite is written directly), and when the copy already holds generated rows (``qa-gen-*`` users).
 * The schema is the one of the build that made the copy (``e02fd55`` for the golden build). Sizes come from ``fixtures/sizes.json``
@@ -42,6 +43,10 @@ MANIFEST = os.path.join(common.DB_DIR, "dense_manifest.json")
 EXEMPLAR = "alhut1_tzafona"
 ADMIN = "moladmin_oren"
 JOB_TYPE_NAMES = ("Alhut", "BR", "Text")
+# NOT "@test": Program.cs (start-up, every environment) runs RepairUserGrantsAsync for every user whose e-mail ends with "@test" or
+# "@shifty.test" - for thousands of synthetic users that turned a 2-minute start into 7+ minutes (dense, Development) and more than 10
+# minutes (rehearsal). Generated users must look like real users to the start-up code.
+GEN_DOMAIN = "@qa-gen.example"
 NOW = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
@@ -121,7 +126,10 @@ def grow_organisation(g):
             b = base_jt[name]
             jid = g.next("JobTypes")
             mapping[name] = jid
-            rows.append((jid, aid, b["Color"], NOW, f"{g.label} {name}", 1, None, f"{name}", b["SortOrder"], b["IsWorkforceOnly"]))
+            # Job-type NAMES must stay unique among the molecule-less job types: the app's start-up (Program.cs:832, the role-template
+            # grant seeding) builds a Dictionary keyed by Name and crashes on a duplicate ("An item with the same key has already been
+            # added. Key: BR") - found when the first rehearsal copy was started. Clones of the area-1 types are therefore named per area.
+            rows.append((jid, aid, b["Color"], NOW, f"{g.label} {name} (area {aid})", 1, None, f"{g.label}-{name}-a{aid}", b["SortOrder"], b["IsWorkforceOnly"]))
         g.insert("JobTypes", ["Id", "AreaId", "Color", "CreatedAt", "DisplayName", "IsActive", "MoleculeId", "Name", "SortOrder", "IsWorkforceOnly"], rows)
         area_jt[aid] = mapping
 
@@ -138,9 +146,15 @@ def grow_organisation(g):
     # shift types for new molecules: clones of molecule 1 / Alhut (MORNING, AFTERNOON, NIGHT) for each of the three job types
     tmpl = db.q("SELECT * FROM ShiftTypes WHERE MoleculeId = (SELECT Id FROM Molecules WHERE Name = 'Oren') AND JobTypeId = ? AND Key IN ('MORNING', 'AFTERNOON', 'NIGHT') ORDER BY Id",
                 (base_jt["Alhut"]["Id"],))
+    home_tmpl = db.q("SELECT * FROM ShiftTypes WHERE MoleculeId = (SELECT Id FROM Molecules WHERE Name = 'Oren') AND JobTypeId IS NULL AND Key IN ('HOME', 'HOME_AM') ORDER BY Id")
     for mid in new_m:
         aid = db.scalar("SELECT AreaId FROM Molecules WHERE Id = ?", (mid,))
         ensure_shift_types(g, mid, aid, area_jt[aid], tmpl)
+        g.insert("ShiftTypes", ["Id", "AreaId", "CategoryId", "CompanyId", "CountsTowardHourLimits", "EligibleCompanyIds", "End", "IsBlocking", "JobTypeId", "Key",
+                                "MoleculeId", "NameEn", "NameHe", "NameKey", "RequiresOfficerRank", "RowColor", "Scope", "ShiftGroupingId", "Start", "TechShiftType"],
+                 [(g.next("ShiftTypes"), t["AreaId"], t["CategoryId"], None, t["CountsTowardHourLimits"], t["EligibleCompanyIds"], t["End"], t["IsBlocking"], None,
+                   t["Key"], mid, t["NameEn"], t["NameHe"], t["NameKey"], t["RequiresOfficerRank"], t["RowColor"], t["Scope"], t["ShiftGroupingId"], t["Start"],
+                   t["TechShiftType"]) for t in home_tmpl])
 
     # desks
     desks = db.scalar("SELECT COUNT(*) FROM Companies")
@@ -198,6 +212,8 @@ def make_users(g, area_jt):
             weights[k] = {"Alhut": 0.5, "BR": 0.2, "Text": 0.3}[k[1]]
         wsum = sum(weights.values())
         need = {k: int(total_new * w / wsum) for k, w in weights.items()}
+        first = next(iter(need))
+        need[first] += total_new - sum(need.values())          # rounding remainder: the profile total is exact
     user_rows, grant_rows, created = [], [], 0
     for (mid, name), count in need.items():
         area = next(m["AreaId"] for m in scope if m["Id"] == mid)
@@ -208,7 +224,7 @@ def make_users(g, area_jt):
             created += 1
             desk = desks[(uid + i) % len(desks)]
             chores = 1 if rnd.random() < 0.75 else 0
-            user_rows.append((uid, desk, f"{g.label} user {created}", 1, f"qa-gen-{g.name}-{created}@test", 0, 1, 1, jtid, 0, ex["PasswordHash"], ex["PasswordSalt"],
+            user_rows.append((uid, desk, f"{g.label} user {created}", 1, f"qa-gen-{g.name}-{created}{GEN_DOMAIN}", 0, 1, 1, jtid, 0, ex["PasswordHash"], ex["PasswordSalt"],
                               rnd.choice((0, 0, 0, 1)), 2, ex["RoleTemplateId"], chores, rnd.choice((0, 1, 2)), 0, 0, "en-US"))
             pool[(mid, name)].append(dict(Id=uid, CompanyId=desk, DoesChores=chores))
             for gr in g.exemplar_grants:
@@ -246,13 +262,25 @@ def make_calendar_data(g, pool, area_jt, start):
     duty_taken = {(r["UserId"], r["Date"][:10], r["Type"]) for r in db.q("SELECT UserId, Date, Type FROM OnDuties WHERE CanceledAt IS NULL")}
 
     inst_rows, asg_rows, chore_rows, duty_rows, off_rows = [], [], [], [], []
-    by_molecule = {}
+
+    def instance_for(shift_type_id, day, desk, staffing, name):
+        key = (shift_type_id, iso(day))
+        inst = existing_inst.get(key)
+        if inst is None:
+            inst = g.next("ShiftInstances")
+            existing_inst[key] = inst
+            inst_rows.append((inst, desk, 0, 0, name, None, None, shift_type_id, staffing, NOW, iso(day), None))
+        return inst
+
+    by_molecule, home_types = {}, {}
     for (mid, name), users in pool.items():
         by_molecule.setdefault(mid, {})[name] = users
     for mid, per_jt in by_molecule.items():
         area = db.scalar("SELECT AreaId FROM Molecules WHERE Id = ?", (mid,))
         desks = workforce_desks(mid)
         owner_desk = desks[0]
+        home_types.setdefault(mid, {r["Key"]: r["Id"] for r in db.q(
+            "SELECT Id, Key FROM ShiftTypes WHERE MoleculeId = ? AND JobTypeId IS NULL AND Key IN ('HOME', 'HOME_AM')", (mid,))})
         for name, users in per_jt.items():
             jtid = area_jt[area][name]
             types = db.q("SELECT Id, Key, NameEn FROM ShiftTypes WHERE MoleculeId = ? AND JobTypeId = ? AND Key IN ('MORNING', 'AFTERNOON', 'NIGHT') ORDER BY Id", (mid, jtid))
@@ -281,7 +309,19 @@ def make_calendar_data(g, pool, area_jt, start):
             for w in range(weeks):
                 for u in rnd.sample(users, round(len(users) * p["timeOffPctUsersPerWeek"] / 100)):
                     day = first + datetime.timedelta(days=w * 7 + rnd.randrange(7))
-                    off_rows.append((g.next("TimeOffRequests"), g.admin, u["CompanyId"], NOW, iso(day), None, None, 0, f"{g.label} time off", None, None, iso(day), 1, 0, u["Id"], None, None))
+                    rid = g.next("TimeOffRequests")
+                    off_rows.append((rid, g.admin, u["CompanyId"], NOW, iso(day), None, None, 0, f"{g.label} time off", None, None, iso(day), 1, 0, u["Id"], None, None))
+                    # An approved Vacation is MATERIALISED as HOME on each day + HOME_AM on the next (HomeMaterialiserService.ComputeDesiredRows).
+                    # Without these rows the app backfills them one request at a time at start-up (~0.4 s each: 40 minutes for 5,900 requests).
+                    for d2, key2 in ((day, "HOME"), (day + datetime.timedelta(days=1), "HOME_AM")):
+                        st2 = home_types[mid].get(key2)
+                        if st2 is None:
+                            continue
+                        inst2 = instance_for(st2, d2, u["CompanyId"], 99, key2)
+                        if (inst2, u["Id"]) in existing_asg:
+                            continue
+                        existing_asg.add((inst2, u["Id"]))
+                        asg_rows.append((g.next("ShiftAssignments"), u["CompanyId"], NOW, 0, None, None, inst2, rid, None, u["Id"]))
         # on-duty: dutiesPerDay rows per day among the molecule's users (Hakam=0 / Lead=1)
         all_users = [u for us in per_jt.values() for u in us]
         for d in days:
@@ -292,11 +332,12 @@ def make_calendar_data(g, pool, area_jt, start):
                 duty_taken.add((u["Id"], iso(d), typ))
                 duty_rows.append((g.next("OnDuties"), u["Id"], iso(d), typ, None, g.admin, NOW, None, None))
 
+    # TimeOffRequests before ShiftAssignments: the materialised HOME rows reference them (FK SourceTimeOffRequestId)
     g.insert("ShiftInstances", ["Id", "CompanyId", "Concurrency", "IsDetached", "Name", "OriginalProgramId", "OverriddenFields", "ShiftTypeId", "StaffingRequired", "UpdatedAt", "WorkDate", "RowVersion"], inst_rows)
+    g.insert("TimeOffRequests", ["Id", "ApproverId", "CompanyId", "CreatedAt", "EndDate", "FirstApprovalActedAt", "FirstApprovalActorId", "Private", "Reason", "SecondApprovalActedAt", "SecondApprovalActorId", "StartDate", "Status", "Type", "UserId", "Label", "LeaveGroupId"], off_rows, label_column="Reason")
     g.insert("ShiftAssignments", ["Id", "CompanyId", "CreatedAt", "IsTraineeShift", "Note", "RowVersion", "ShiftInstanceId", "SourceTimeOffRequestId", "TraineeUserId", "UserId"], asg_rows)
     g.insert("Chores", ["Id", "CanceledAt", "CanceledBy", "ChoreTypeId", "CompanyId", "CreatedAt", "CreatedBy", "Date", "MoleculeId", "Notes", "Title", "UserId", "EndTime", "StartTime", "WeightMinutes"], chore_rows, label_column="Title")
     g.insert("OnDuties", ["Id", "UserId", "Date", "Type", "Notes", "CreatedBy", "CreatedAt", "CanceledAt", "CanceledBy"], duty_rows)
-    g.insert("TimeOffRequests", ["Id", "ApproverId", "CompanyId", "CreatedAt", "EndDate", "FirstApprovalActedAt", "FirstApprovalActorId", "Private", "Reason", "SecondApprovalActedAt", "SecondApprovalActorId", "StartDate", "Status", "Type", "UserId", "Label", "LeaveGroupId"], off_rows, label_column="Reason")
     return days, by_molecule
 
 
@@ -324,14 +365,16 @@ def make_legacy_notes(g, by_molecule, area_jt, days):
             a_rows.append((g.next("CalendarDayNotes"), desk, NOW, g.admin, rnd.choice(days).isoformat(), jtid, mid, None, f"{g.label} A note", None, None))
         seen_c = set()
         for kind, entry_type in (("B", 0), ("C", 1)):
-            for _ in range(leg[kind]):
+            made = 0
+            while made < leg[kind]:
                 mid, jtid, users, desk = rnd.choice(calendars)
                 u, d = rnd.choice(users), rnd.choice(days).isoformat()
-                if entry_type == 1:
+                if entry_type == 1:                                  # one overview note (C) per person and day
                     if (u["Id"], d) in seen_c:
                         continue
                     seen_c.add((u["Id"], d))
                 bc_rows.append((g.next("CalendarTextEntries"), u["Id"], d, f"{g.label} {kind} text", u["CompanyId"], g.admin, NOW, entry_type, None))
+                made += 1
     g.insert("CalendarDayNotes", ["Id", "CompanyId", "CreatedAt", "CreatedByUserId", "Date", "JobTypeId", "MoleculeId", "TabId", "Text", "UpdatedAt", "UpdatedByUserId"], a_rows, label_column="Text")
     g.insert("CalendarTextEntries", ["Id", "UserId", "Date", "Text", "CompanyId", "CreatedByUserId", "CreatedAt", "EntryType", "UpdatedAt"], bc_rows, label_column="Text")
 

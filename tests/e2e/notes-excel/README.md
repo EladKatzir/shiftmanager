@@ -68,6 +68,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 | `-SourceDb <path>` | Copy something other than the frozen snapshot (recorded as `sourceIsFrozenSnapshot=false`). |
 | `-Environment Development\|Production` | Development (default) runs the dev seeders. Production = release state: no dev seeders (personas come from the snapshot), plain HTTP (`EnableHttpsRedirection=false`). |
 | `-Mail` | Start `mail_sink.py` on `127.0.0.1:5299` and point `Email__Enabled/ApiUrl/ApiKey/FromAddress` at it. Without `-Mail`, `Email__Enabled=false`. |
+| `-StartupTimeoutSec <n>` | How long to wait for `/Auth/Login` (default 180). **Raise it on a loaded machine**: the same Development start took 74-120 s normally but 228.7 s, 271.6 s and (on the generated dense copy, before the generator was fixed) 419.9 s - the first timeout of 180 s was exceeded once (exit 6, process tree stopped and verified). |
 
 Every mode passes a per-run `ApiKeyHmacSecret` (Production refuses to start without one). **Where tests find it:** the secret is
 the field `hmacSecret` of `%TEMP%\sm-notes-env.json`, exposed as `Config.hmac_secret` by `common.load_config()` (the plan calls it
@@ -144,7 +145,14 @@ All fixture scripts are idempotent, run against the isolated instance, create da
   12 molecules, 60 desks, 3,000 users, 26 weeks of shifts / chores / duties, time off for 10 % of the users per week, 2,000 A + 5,000 B +
   5,000 C legacy notes, 100 API keys (20 without a request row), 50 open drafts. The numbers are TOTALS counting what the snapshot
   already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations; sizes recorded in `sizes.json`) is
-  built in P0-06c and exits 64.
+  built in P0-06c and exits 64. Things the app's start-up code taught the generator (all documented in `make_dense_data.py`):
+  generated users use `@qa-gen.example` - **not** `@test` (start-up runs `RepairUserGrantsAsync` for every `@test` user: 7+ minutes for
+  ~1,100 users); approved vacations are generated **with** their materialised HOME / HOME_AM rows (otherwise start-up back-fills them one
+  at a time, ~0.4 s each); cloned job types get unique names (start-up crashes on two molecule-less job types named `BR`); a run that
+  fails half-way leaves a partial copy - make a fresh one. It writes `%TEMP%\sm-notes-db\dense_manifest.json` (profile, the window it
+  filled, counts); `test_bv08_perf --arg perf_window=manifest` measures that window. Start the generated copy with
+  `run_isolated.ps1 -KeepDb` (`-Environment Production` skips the dev seeders). Measured on this machine: dense copy (1,124 users) starts in 88 s,
+  rehearsal (3,000 users, 70k assignments) in 91 s in Production.
 * **`site_counts.sql`** - the one-SELECT, no-semicolon query for the Owner Database Console (QA-03).
 
 ## Baselines at `e02fd55` (`baseline/`)

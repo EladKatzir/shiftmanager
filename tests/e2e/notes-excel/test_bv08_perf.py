@@ -24,9 +24,14 @@ slower than the 5 s sanity ceiling. The threshold arithmetic is proven by ``_sel
 Baseline file format: ``{"meta": {...}, "data": {"views": {"<persona>/<view>": {"htmlBytesMedian", "ttfbMsMedian", "ttfbMsP95",
 "htmlBytesSamples": [30], "ttfbMsSamples": [30]}}}}``.
 
+``--arg perf_window=manifest`` measures the window that ``fixtures/make_dense_data.py`` filled (read from ``%TEMP%\sm-notes-db\dense_manifest.json``)
+instead of the first clean window.
+
 Not in the default selection: ``run_e2e.py --tag perf``.
 """
 import http.client
+import datetime
+import json
 import math
 import os
 import statistics
@@ -143,7 +148,12 @@ def run(ctx):
     phase = ctx.args.get("perf_phase", "overhead")
     assert phase in LIMITS, f"--arg perf_phase={phase!r}: use one of {sorted(LIMITS)}"
     ids = scn.Ids()
-    window = db.clean_window(weeks=2)
+    if ctx.args.get("perf_window") == "manifest":      # synthetic data: the generator recorded the window it filled
+        with open(os.path.join(common.DB_DIR, "dense_manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        window = common.Window(datetime.date.fromisoformat(manifest["perfWindowStart"]))
+    else:
+        window = db.clean_window(weeks=2)
     context, page = ctx.login("moladmin_oren")
     cookie = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies())
     common.register_secret(cookie)
