@@ -89,7 +89,7 @@
                 <span class="cal-tab" role="listitem" data-preview-tab-id="@t.Id" data-orig-name="@pillName">
                     @* Admin preview always shows a dot (with a ~#888 fallback) so the color is seen even
                        when unset — the real calendar omits the dot when no color is set. *@
-                    <span class="cal-tab__dot" style="background:@(string.IsNullOrWhiteSpace(t.Color) ? "#888" : t.Color)"></span>
+                    <span class="cal-tab__dot" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color) ?? "#888")"></span>
                     <bdi>@pillName</bdi>
                 </span>
             }
@@ -130,7 +130,7 @@
                     {
                         <tr>
                             <td>
-                                <span class="tab-color-dot" style="background:@(string.IsNullOrWhiteSpace(t.Color) ? "#888" : t.Color);"></span>
+                                <span class="tab-color-dot" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color) ?? "#888");"></span>
                                 <bdi>@t.NameEn</bdi> / <bdi>@t.NameHe</bdi>
                             </td>
                             <td>
