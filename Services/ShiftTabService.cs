@@ -53,7 +53,9 @@ public class ShiftTabService : IShiftTabService
             JobTypeId = jobTypeId,
             NameEn = nameEn,
             NameHe = nameHe,
-            Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim(),
+            // Strict #RRGGBB or no colour: the colour is rendered into an inline style (P0-01 / SEC-09), so the service
+            // applies the same sanitizer as the Tabs admin page rather than trusting every caller to.
+            Color = ColorUtilities.SanitizeHexColor(color),
             PrioritizeCompanyUsers = true,   // UD3
             SortOrder = nextSort + 1,
             IsActive = true,
@@ -82,7 +84,7 @@ public class ShiftTabService : IShiftTabService
 
         tab.NameEn = nameEn;
         tab.NameHe = nameHe;
-        tab.Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        tab.Color = ColorUtilities.SanitizeHexColor(color);   // same rule as CreateAsync: strict #RRGGBB or no colour
         tab.PrioritizeCompanyUsers = prioritizeCompanyUsers;
         tab.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();

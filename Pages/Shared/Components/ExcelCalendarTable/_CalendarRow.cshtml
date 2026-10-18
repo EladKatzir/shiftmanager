@@ -110,8 +110,10 @@
                 {
                     foreach (var assignment in cell.Assignments)
                     {
-                        var roleColor = assignment.Role ?? "";
-                        var assignStyle = !string.IsNullOrEmpty(roleColor) ? $"--_role-color: {roleColor}" : "";
+                        // P0-01 (DEF-E): Role is a free-form string, so nothing reaches style="" or data-role-color
+                        // unless it is a strict #RRGGBB (colour) or one of the CSS role tokens (data-role-color only).
+                        var roleColor = ShiftManager.ViewComponents.ExcelCalendarChipStyle.SafeRoleColorAttribute(assignment.Role);
+                        var assignStyle = ShiftManager.ViewComponents.ExcelCalendarChipStyle.SafeRoleColorStyle(assignment.Role) ?? "";
                         // HOME unification (Task 22): pick source icon for HOME chips.
                         //   no source request → rotation → "repeat"
                         //   source request Type=0 (Vacation) → "plane"

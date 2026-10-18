@@ -322,9 +322,12 @@
                 <a href="@(tabBaseQ)&Tab=@t.Id" role="tab"
                    aria-selected="@active.ToString().ToLowerInvariant()"
                    class="cal-tab @(active ? "cal-tab--active" : "")">
-                    @if (!string.IsNullOrEmpty(t.Color))
+                    @* P0-01 (DEF-TABCSS): the dot's background is emitted only for a strict #RRGGBB; a legacy or
+                       injected non-hex value renders no dot (and no inline style) rather than reaching CSS. *@
+                    @{ var tabDotColor = ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color); }
+                    @if (tabDotColor != null)
                     {
-                        <span class="cal-tab__dot" style="background:@t.Color"></span>
+                        <span class="cal-tab__dot" style="background:@tabDotColor"></span>
                     }
                     @* bidi-isolate the (possibly Latin) tab name so it renders unscrambled in the RTL strip (PF16/LOC-2). *@
                     <bdi>@tabName</bdi>

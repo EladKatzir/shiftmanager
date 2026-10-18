@@ -569,7 +569,9 @@ public class OnCallModel : PageModel
             {
                 Id = o.Id,
                 Name = o.User?.DisplayName ?? _localizer["Unknown"],
-                Role = o.Notes, // Use notes as additional info
+                // Role is deliberately left null. It feeds the chip's inline style and data-role-color, and
+                // OnDuty.Notes is user-written free text (internal endpoint, REST v1, archive import) — it must
+                // never reach CSS (P0-01 / DEF-E). Notes are not shown on the grid.
                 UserId = o.UserId,
                 AssignmentTooltip = o.Creator != null
                     ? string.Format(CultureInfo.CurrentCulture, _localizer["OnDuty_AssignedByTooltip"].Value, o.Creator.DisplayName, o.CreatedAt.ToString("d", CultureInfo.CurrentCulture))
