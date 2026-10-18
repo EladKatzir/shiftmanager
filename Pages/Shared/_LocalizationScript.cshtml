@@ -385,7 +385,8 @@
         "Remove": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Remove"].Value)),
         "NoMatches": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["NoMatches"].Value)),
         // calendar-quick-entry.js - getLocalizedLabel() / slash-command labels / close button. Hebrew was already
-        // built into the JS (getLocalizedLabel table, line 2044); listed so the resx is the single source of truth
+        // built into the JS (the getLocalizedLabel() table, wwwroot/js/calendar-quick-entry.js ~lines 90-111; the
+        // help dialog's close-button fallback, ~line 2044); listed so the resx is the single source of truth
         // (resx text matches the JS text, except Aria_CloseDialog which now uses its existing resx wording).
         "Aria_CloseDialog": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Aria_CloseDialog"].Value)),
         "QuickEntry_ShiftsGroup": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_ShiftsGroup"].Value)),
