@@ -22,17 +22,20 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
 /// P0-04: /Calendar/Overview is the only page that opts in to <see cref="ExcelCalendarTableViewModel.RenderNoteAttribute"/>
-/// (its note editor reads the legacy note from <c>data-legacy-overview-note</c>). The flag is set by the page model on
-/// the view model the shared <see cref="IOverviewCalendarBuilder"/> returns, so /Calendar/Team — which shares that
-/// builder — is not affected (see TeamPageTests.Get_DoesNotAskForTheLegacyNoteAttribute).
+/// (its note editor reads the legacy note from <c>data-legacy-overview-note</c>), and only for a viewer who has the
+/// editor: Overview.cshtml renders the modal and its script under <c>CanEditNotes</c> (WriteOverviewNotes). The flag is
+/// set by the page model on the view model the shared <see cref="IOverviewCalendarBuilder"/> returns, so /Calendar/Team
+/// — which shares that builder — is not affected (see TeamPageTests.Get_DoesNotAskForTheLegacyNoteAttribute).
 /// </summary>
 public sealed class OverviewLegacyNoteAttributeTests
 {
     private const int CompanyId = 5;
     private const int CallerId = 99;
 
-    [Fact]
-    public async Task OnGet_AsksTheCalendarToRenderTheLegacyNoteAttribute()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnGet_AsksForTheLegacyNoteAttribute_OnlyWhenTheViewerHasTheNoteEditor(bool canWriteOverviewNotes)
     {
         await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
         await connection.OpenAsync();
@@ -48,7 +51,7 @@ public sealed class OverviewLegacyNoteAttributeTests
         tenantResolver.Setup(t => t.GetCurrentTenantId()).Returns(CompanyId);
 
         var grantService = new Mock<IGrantService>();
-        grantService.Setup(g => g.HasGrantAsync(CallerId, "WriteOverviewNotes")).ReturnsAsync(true);
+        grantService.Setup(g => g.HasGrantAsync(CallerId, "WriteOverviewNotes")).ReturnsAsync(canWriteOverviewNotes);
 
         // What the shared builder hands back: a default view model, so the flag can only be true if the page set it.
         var builder = new Mock<IOverviewCalendarBuilder>();
@@ -83,7 +86,8 @@ public sealed class OverviewLegacyNoteAttributeTests
         var result = await model.OnGetAsync();
 
         result.Should().BeOfType<PageResult>();
-        model.CalendarData.RenderNoteAttribute.Should().BeTrue(
-            "Overview's note editor reads the legacy note from data-legacy-overview-note, so Overview must request it");
+        model.CanEditNotes.Should().Be(canWriteOverviewNotes);
+        model.CalendarData.RenderNoteAttribute.Should().Be(canWriteOverviewNotes,
+            "the attribute exists for Overview's note editor, so it is requested exactly when the editor is rendered");
     }
 }

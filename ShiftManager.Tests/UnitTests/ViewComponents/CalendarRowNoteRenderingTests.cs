@@ -33,6 +33,9 @@ public sealed class CalendarRowNoteRenderingTests
     /// <summary>A day cell's opening tag (the label cell's class is <c>excel-calendar__row-label</c>, so it never matches).</summary>
     private static readonly Regex DayCellOpeningTag = new("<td class=\"excel-calendar__cell [^>]*>", RegexOptions.Singleline);
 
+    /// <summary>A whole day cell, <c>&lt;td ...&gt;...&lt;/td&gt;</c> (a cell never nests another <c>&lt;td&gt;</c>).</summary>
+    private static readonly Regex DayCellMarkup = new("<td class=\"excel-calendar__cell [^>]*>.*?</td>", RegexOptions.Singleline);
+
     private readonly RazorPartialRenderer _renderer;
 
     public CalendarRowNoteRenderingTests(RazorPartialRenderer renderer) => _renderer = renderer;
@@ -281,6 +284,82 @@ public sealed class CalendarRowNoteRenderingTests
         AttributeOf(tags[0].Value).Should().Be("Day one note");
         AttributeOf(tags[1].Value).Should().BeNull("a cell without a legacy note carries no attribute");
         AttributeOf(tags[2].Value).Should().BeNull("a day with no cell at all carries no attribute");
+    }
+
+    // ---- flag off: the cell markup is pinned to what the partial rendered before P0-04 (563c647) ---------------
+
+    /// <summary>The string with every whitespace run collapsed to one space, so a pin does not depend on the .cshtml's indentation or line endings.</summary>
+    private static string Normalized(string markup) => Regex.Replace(markup, "\\s+", " ").Trim();
+
+    /// <summary>
+    /// The opening tag of a day cell of the chore-kind row "user-7" (future date, not read-only, not collapsed) exactly
+    /// as the partial rendered it before P0-04. <paramref name="eligible"/> is data-justice-cell-eligible: "1" for a cell
+    /// with no real assignment, "0" for one with a chip. Captured by rendering the 563c647 partial.
+    /// </summary>
+    private static string PreChangeCellOpeningTag(string date, string eligible) =>
+        "<td class=\"excel-calendar__cell \" data-row-id=\"user-7\" data-date=\"" + date + "\""
+        + " data-can-enter-timeoff=\"false\" data-justice-hole=\"0\" data-justice-row-kind=\"chore\""
+        + " data-justice-cell-eligible=\"" + eligible + "\" role=\"gridcell\" tabindex=\"0\">";
+
+    /// <summary>A whole such cell as the 563c647 partial rendered it, with <paramref name="content"/> inside the cell-content div.</summary>
+    private static string PreChangeCell(string date, string eligible, string content) =>
+        PreChangeCellOpeningTag(date, eligible)
+        + " <button type=\"button\" class=\"excel-calendar__add-btn\" aria-label=\"Add Assignment\">+</button>"
+        + " <div class=\"excel-calendar__cell-content\"> " + content + "</div> </td>";
+
+    private async Task<List<string>> NormalizedCellsAsync(ExcelCalendarRowViewModel model)
+    {
+        var html = await _renderer.RenderAsync(CalendarRowPartial, model);
+        return DayCellMarkup.Matches(html).Select(m => Normalized(m.Value)).ToList();
+    }
+
+    private static ExcelCalendarRowViewModel RowOfCells(params (DateOnly Day, ExcelCalendarCell Cell)[] cells)
+    {
+        var row = new ExcelCalendarRow { Id = "user-7", Label = "Dana Levi" };
+        foreach (var (day, cell) in cells) row.Cells[day] = cell;
+        return new ExcelCalendarRowViewModel
+        {
+            Row = row,
+            Days = cells.Select(c => c.Day).ToList(),
+            Today = Today,
+            RenderNoteAttribute = false,
+        };
+    }
+
+    [Fact]
+    public async Task FlagOff_CellWithoutANote_IsExactlyThePreChangeMarkup()
+    {
+        var cells = await NormalizedCellsAsync(RowOfCells((Today.AddDays(1), CellWith(null))));
+
+        cells.Should().ContainSingle().Which.Should().Be(PreChangeCell("2026-10-15", "1", string.Empty));
+    }
+
+    [Fact]
+    public async Task FlagOff_CellWithANote_KeepsThePreChangeOpeningTag()
+    {
+        var cells = await NormalizedCellsAsync(RowOfCells((Today.AddDays(1), CellWith("Note only"))));
+
+        cells.Should().ContainSingle().Which.Should().StartWith(PreChangeCellOpeningTag("2026-10-15", "1"),
+            "only Overview, with the flag, adds an attribute to the <td>");
+    }
+
+    [Fact]
+    public async Task FlagOff_CellWithANote_DiffersFromThePreChangeMarkup_OnlyByTheTitleOnTheNote()
+    {
+        var cells = await NormalizedCellsAsync(RowOfCells((Today.AddDays(1), CellWith("Note only"))));
+
+        var preChange = PreChangeCell("2026-10-15", "1", "<span class=\"excel-calendar__note\">Note only</span> ");
+        cells.Should().ContainSingle().Which.Should().Be(
+            preChange.Replace("<span class=\"excel-calendar__note\">", "<span class=\"excel-calendar__note\" title=\"Note only\">"),
+            "the title (full text for the clamp) is the one intentional change to a cell that already showed its note");
+    }
+
+    [Fact]
+    public async Task FlagOff_CellWithAChipAndANote_KeepsThePreChangeOpeningTag()
+    {
+        var cells = await NormalizedCellsAsync(RowOfCells((Today.AddDays(1), CellWith("Behind the chip", ChipOfKind("shift", 41)))));
+
+        cells.Should().ContainSingle().Which.Should().StartWith(PreChangeCellOpeningTag("2026-10-15", "0"));
     }
 
     // ---- the table view threads the flag to every row (all three row loops) ------------------------------------

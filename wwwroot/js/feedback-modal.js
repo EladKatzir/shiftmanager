@@ -67,6 +67,49 @@
     return div.innerHTML;
   }
 
+  // ----------------------------------------------------------------------
+  // Opening over another modal.
+  //
+  // A feedback dialog is raised by something the user just did, often from inside a page's own modal. Two
+  // things must hold there, and neither may depend on the page doing anything:
+  //
+  // 1. Stacking. A page modal is at --z-modal and its backdrop at --z-modal-backdrop. A dialog at the same
+  //    layer loses to that modal on DOM order, and its own backdrop (one layer lower) sits UNDER the page
+  //    modal, so a click outside the dialog lands on the page modal's backdrop instead. Both elements are
+  //    therefore raised above --z-modal (the token, so it follows the design scale; the fallback is its
+  //    current value). Inline style, because the stylesheets that define .modal / .modal-backdrop are
+  //    shared and must not change.
+  // 2. Page scroll lock. Every dialog locks body scrolling while open. Closing must hand back what the body
+  //    had before, not '': the page modal underneath may already hold the lock, and unlocking under it lets
+  //    the page scroll behind a modal that is still open. The first dialog to open records the value and the
+  //    last one to close restores it; owners are tracked per dialog element, so re-opening an open dialog
+  //    or closing twice cannot unbalance it.
+  // ----------------------------------------------------------------------
+  var Z_BACKDROP = 'calc(var(--z-modal, 1050) + 1)';
+  var Z_DIALOG = 'calc(var(--z-modal, 1050) + 2)';
+
+  function raiseAboveModals(modal, backdrop) {
+    backdrop.style.zIndex = Z_BACKDROP;
+    modal.style.zIndex = Z_DIALOG;
+  }
+
+  var scrollLockOwners = [];
+  var bodyOverflowBeforeLock = '';
+
+  function lockPageScroll(owner) {
+    if (scrollLockOwners.indexOf(owner) !== -1) return;
+    if (scrollLockOwners.length === 0) bodyOverflowBeforeLock = document.body.style.overflow;
+    scrollLockOwners.push(owner);
+    document.body.style.overflow = 'hidden';
+  }
+
+  function unlockPageScroll(owner) {
+    var i = scrollLockOwners.indexOf(owner);
+    if (i === -1) return;
+    scrollLockOwners.splice(i, 1);
+    if (scrollLockOwners.length === 0) document.body.style.overflow = bodyOverflowBeforeLock;
+  }
+
   // Clipboard write with a same-document <textarea> + execCommand fallback for browsers
   // without a secure context (air-gapped IIS sites may serve over HTTP).
   function copyToClipboard(text, sourceBtn, strings) {
@@ -127,6 +170,7 @@
     backdrop.className = 'modal-backdrop';
     backdrop.id = MODAL_ID + '-backdrop';
 
+    raiseAboveModals(modal, backdrop);
     document.body.appendChild(backdrop);
     document.body.appendChild(modal);
     return modal;
@@ -205,14 +249,14 @@
 
     modal.classList.add('is-open');
     backdrop.classList.add('is-open');
-    document.body.style.overflow = 'hidden';
+    lockPageScroll(modal);
 
     okBtn.focus();
 
     function close() {
       modal.classList.remove('is-open');
       backdrop.classList.remove('is-open');
-      document.body.style.overflow = '';
+      unlockPageScroll(modal);
       cleanup();
     }
 
@@ -374,6 +418,7 @@
     backdrop.className = 'modal-backdrop';
     backdrop.id = CONFIRM_MODAL_ID + '-backdrop';
 
+    raiseAboveModals(modal, backdrop);
     document.body.appendChild(backdrop);
     document.body.appendChild(modal);
     return modal;
@@ -453,7 +498,7 @@
 
       modal.classList.add('is-open');
       backdrop.classList.add('is-open');
-      document.body.style.overflow = 'hidden';
+      lockPageScroll(modal);
 
       // Focus Cancel by default — safer than auto-focusing Proceed.
       cancelBtn.focus();
@@ -461,7 +506,7 @@
       function close(result) {
         modal.classList.remove('is-open');
         backdrop.classList.remove('is-open');
-        document.body.style.overflow = '';
+        unlockPageScroll(modal);
         cleanup();
         resolve(result);
       }

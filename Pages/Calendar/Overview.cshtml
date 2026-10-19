@@ -386,8 +386,9 @@
                 destructiveOk: true
             });
             if (!confirmed) {
-                // The confirmation unlocks page scroll when it closes; the editor underneath is still open.
-                document.body.style.overflow = 'hidden';
+                // Cancelled: the editor is still open and the dialog's close took focus with it, so put the
+                // caret back where the user was typing.
+                document.getElementById('noteText').focus();
                 return;
             }
 
