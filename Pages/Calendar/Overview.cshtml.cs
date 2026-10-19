@@ -137,6 +137,10 @@ public class OverviewModel : PageModel
         // Build calendar data (shared builder — Task #9.2 — also used by /Calendar/Team)
         CalendarData = await _calendarBuilder.BuildAsync(CompanyId, Users, StartDate, EndDate, ViewMode, CanEditNotes, CanEnterTimeOff);
 
+        // P0-04: the note editor below reads a cell's stored note from data-legacy-overview-note. Only Overview opts
+        // in (Team shares the builder and the partial but has no editor), so the flag is set here, not in the builder.
+        CalendarData.RenderNoteAttribute = true;
+
         _logger.LogInformation(
             "Overview calendar loaded for User {UserId}, Company {CompanyId}, ViewMode {ViewMode}",
             currentUserId, CompanyId, ViewMode);

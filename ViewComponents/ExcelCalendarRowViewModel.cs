@@ -14,4 +14,8 @@ public class ExcelCalendarRowViewModel
 
     /// <summary>Active Draft Mode session id (Epic 4); non-null → render shift-chip × as a draft-clear.</summary>
     public int? DraftSessionId { get; set; }
+
+    /// <summary>Passed down from <see cref="ExcelCalendarTableViewModel.RenderNoteAttribute"/>: when true, a cell with
+    /// a legacy overview note also renders it as <c>data-legacy-overview-note</c> on its <c>&lt;td&gt;</c>.</summary>
+    public bool RenderNoteAttribute { get; set; }
 }

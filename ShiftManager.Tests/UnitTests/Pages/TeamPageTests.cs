@@ -251,6 +251,33 @@ public sealed class TeamPageTests : IAsyncLifetime
         model.CalendarData.Rows.Should().NotContain(r => r.Id == $"user-{inactive.Id}");
     }
 
+    /// <summary>
+    /// P0-04: Team shares Overview's calendar builder and partial, so it shows the legacy overview note behind
+    /// chips, but it has no note editor and must not opt in to the editor's <c>data-legacy-overview-note</c>
+    /// attribute (only /Calendar/Overview does).
+    /// </summary>
+    [Fact]
+    public async Task Get_DoesNotAskForTheLegacyNoteAttribute()
+    {
+        const int CallerId = 620, CompanyId = 5, JobTypeId = 2;
+        await SeedCompanyAsync(CompanyId, moleculeId: 1, "Tzafona");
+        await SeedUserAsync(CallerId, CompanyId, JobTypeId, "Caller");
+        await SeedUserAsync(801, CompanyId, JobTypeId, "Teammate");
+
+        var (model, _, jobTypeMock) = BuildModel(CallerId, CompanyId, accessibleCompanyIds: new List<int> { CompanyId });
+        jobTypeMock.Setup(j => j.GetJobTypesForMoleculeAsync(1))
+            .ReturnsAsync(new List<JobType> { new() { Id = JobTypeId, Name = "Alhut", AreaId = 1 } });
+
+        model.SelectedCompanyId = CompanyId;
+        model.SelectedJobTypeId = JobTypeId;
+
+        var result = await model.OnGetAsync();
+
+        result.Should().BeOfType<PageResult>();
+        model.CalendarData.Rows.Should().NotBeEmpty("the calendar was built, so the flag assertion is not vacuous");
+        model.CalendarData.RenderNoteAttribute.Should().BeFalse();
+    }
+
     // ---------------------------------------------------------------------------------------
     // (b) Crafted out-of-scope SelectedCompanyId → hard rejection, nothing loaded
     // ---------------------------------------------------------------------------------------

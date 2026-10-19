@@ -60,6 +60,22 @@
         var isTodayCell = day == today;
         var isPastCell = day < today;
 
+        // P0-04: the legacy overview note ("C"). It is shown on every cell that has one, behind chips too (below),
+        // and — only when the page opts in (Overview) — mirrored onto the <td> so the note editor reads the stored
+        // text from server data instead of scraping whatever the cell happens to display.
+        // Razor always writes a data-* attribute (a null value renders data-x=""), so "only when applicable" cannot be
+        // an attribute="@value". The attribute is therefore built as markup that is emitted or not; the builder
+        // HTML-encodes the note when it is written, with the app's configured encoder.
+        var legacyNote = cell?.Note;
+        Microsoft.AspNetCore.Html.IHtmlContent? legacyNoteAttribute = null;
+        if (Model.RenderNoteAttribute && !string.IsNullOrEmpty(legacyNote))
+        {
+            legacyNoteAttribute = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+                .AppendHtml(" data-legacy-overview-note=\"")
+                .Append(legacyNote)
+                .AppendHtml("\"");
+        }
+
         // Phase 2b/2d: cell-marker logic by row kind.
         //   shift   → hole when Capacity < DefaultCapacity (server-side determinable)
         //   onduty  → hole when no real assignment on the date (typeable assignments only,
@@ -88,7 +104,7 @@
             data-can-enter-timeoff="@(canEnterTimeOff ? "true" : "false")"
             data-justice-hole="@(isJusticeHole ? "1" : "0")"
             data-justice-row-kind="@rowKind"
-            data-justice-cell-eligible="@(isJusticeEligible ? "1" : "0")"
+            data-justice-cell-eligible="@(isJusticeEligible ? "1" : "0")"@legacyNoteAttribute
             role="gridcell"
             tabindex="0">
 
@@ -274,9 +290,13 @@
                         </div>
                     }
                 }
-                else if (!string.IsNullOrEmpty(cell?.Note))
+
+                @* P0-04 (DEF-HC): the legacy note is independent of the chips. It used to be the `else` of the chip
+                   branch, so a cell with a chip hid its stored note; the editor then opened blank and a save replaced
+                   the note. The title carries the full text for the 2-line clamp (Team has no editor to read it in). *@
+                @if (!string.IsNullOrEmpty(legacyNote))
                 {
-                    <span class="excel-calendar__note">@cell.Note</span>
+                    <span class="excel-calendar__note" title="@legacyNote">@legacyNote</span>
                 }
 
                 @if (cell?.Overlay != null)

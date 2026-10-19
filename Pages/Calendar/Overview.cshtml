@@ -375,7 +375,21 @@
         }
 
         async function deleteNote() {
-            if (!confirm('@Localizer["DeleteNoteConfirm"].Value.Trim()')) return;
+            // App-standard confirmation (no native confirm): FeedbackModal.confirm(severity, options) resolves to a
+            // boolean (wwwroot/js/feedback-modal.js). Looked up on window at call time; feedback-modal.js is
+            // loaded (deferred) by the layout long before a user can click Delete.
+            const confirmed = await window.FeedbackModal.confirm('warning', {
+                title: '@Localizer["Delete"].Value.Trim()',
+                message: '@Localizer["DeleteNoteConfirm"].Value.Trim()',
+                okLabel: '@Localizer["Delete"].Value.Trim()',
+                cancelLabel: '@Localizer["Cancel"].Value.Trim()',
+                destructiveOk: true
+            });
+            if (!confirmed) {
+                // The confirmation unlocks page scroll when it closes; the editor underneath is still open.
+                document.body.style.overflow = 'hidden';
+                return;
+            }
 
             // Save with empty note to delete
             document.getElementById('noteText').value = '';
@@ -395,8 +409,11 @@
 
                         const userId = parseInt(rowId.replace('user-', ''));
                         const date = this.dataset.date;
-                        const userName = row.querySelector('.excel-calendar__row-label')?.textContent || '';
-                        const existingNote = this.querySelector('.excel-calendar__note')?.textContent || '';
+                        // The name span only: the label cell also holds the reorder grip glyph and the sublabel.
+                        const userName = row.querySelector('.excel-calendar__row-label-name')?.textContent.trim() || '';
+                        // The stored note comes from server data (data-legacy-overview-note, rendered only on Overview),
+                        // never from the displayed text: that is clamped, and absent from cells that have chips.
+                        const existingNote = this.dataset.legacyOverviewNote || '';
 
                         openNoteModal(userId, date, userName, existingNote);
                     });
@@ -410,6 +427,9 @@
         // Handle Escape key to close modal
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
+                // Escape inside a FeedbackModal dialog (the delete confirmation, a save error) dismisses only that
+                // dialog; it must not also close the editor and discard what the user typed.
+                if (e.target.closest?.('.modal--feedback')) return;
                 closeNoteModal();
             }
         });
@@ -730,6 +750,30 @@
 
         .excel-calendar-cell--editable:hover {
             background: var(--surface-soft);
+        }
+
+        /* The note editor's Delete button carries [hidden] when the cell has no note. .btn sets display:flex,
+           which ties the UA [hidden] rule and wins, so [hidden] alone never hid it. */
+        #noteModal [hidden] {
+            display: none !important;
+        }
+
+        /* Legacy cell note (P0-04): shown under the chips, compact, at most two lines. The full text is in the
+           element's title and in the editor. Plain muted text on the cell's own background, so no contrast
+           pairing is introduced. Duplicated in Team.cshtml (same partial); neither goes in calendar.css, whose
+           @@import is not cache-busted. */
+        .excel-calendar__note {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
+            overflow: hidden;
+            max-width: 100%;
+            font-size: 0.7rem;
+            line-height: 1.3;
+            color: var(--text-muted);
+            overflow-wrap: anywhere;
+            unicode-bidi: isolate;
         }
 
         /* Responsive */

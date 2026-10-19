@@ -15,6 +15,16 @@ public class ExcelCalendarTableViewModel
     public bool CanEnterTimeOff { get; set; }
 
     public string CalendarType { get; set; } = "shifts"; // shifts, chores, oncall, overview
+
+    /// <summary>
+    /// When true, each day cell that has a legacy overview note (<see cref="ExcelCalendarCell.Note"/>)
+    /// also carries it as <c>data-legacy-overview-note</c>. Only /Calendar/Overview sets it: its note editor
+    /// reads the stored text from that server-rendered attribute instead of from the cell's displayed text,
+    /// which is clamped to two lines. Every other calendar (Team included) leaves it false, so their markup
+    /// is unchanged.
+    /// </summary>
+    public bool RenderNoteAttribute { get; set; }
+
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 

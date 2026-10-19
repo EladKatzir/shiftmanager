@@ -392,6 +392,24 @@
             font-size: 0.9rem;
         }
 
+        /* Legacy cell note (P0-04): the shared partial now shows it under the chips too. Compact, at most two
+           lines; the full text is in the element's title (Team has no note editor). Plain muted text on the
+           cell's own background, so no contrast pairing is introduced. Duplicated in Overview.cshtml; neither
+           goes in calendar.css, whose @@import is not cache-busted. */
+        .excel-calendar__note {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
+            overflow: hidden;
+            max-width: 100%;
+            font-size: 0.7rem;
+            line-height: 1.3;
+            color: var(--text-muted);
+            overflow-wrap: anywhere;
+            unicode-bidi: isolate;
+        }
+
         @@media (max-width: 768px) {
             .team-view-add {
                 margin-inline-start: 0;
