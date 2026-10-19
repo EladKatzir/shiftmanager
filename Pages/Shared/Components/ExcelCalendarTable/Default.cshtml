@@ -155,8 +155,9 @@
                                                about two glyphs for the note itself. The name is in the tooltip and
                                                spelled out in the panel. Mirrors .cal-tab__dot so a dot and its
                                                strip pill read as the same object. The colour is sanitised to a
-                                               strict #RRGGBB in the service — ShiftTab.Color is not validated on
-                                               write, and this lands inside a CSS declaration. *@
+                                               strict #RRGGBB in the service — a ShiftTab.Color stored before the
+                                               tab service validated it on write may still be non-hex, and this
+                                               lands inside a CSS declaration. *@
                                             <span class="excel-calendar__day-note-tab-dot"
                                                   style="@(dayNote.TabColor != null ? "background:" + dayNote.TabColor : null)"></span>
                                         }

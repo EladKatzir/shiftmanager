@@ -35,15 +35,12 @@ public class CalendarDayNoteService : ICalendarDayNoteService
     /// A tab colour is only passed on when it is a strict #RRGGBB literal; anything else becomes null.
     ///
     /// <para>This matters because the value ends up inside a CSS declaration in a <c>style</c>
-    /// attribute, and <see cref="Models.ShiftTab.Color"/> is NOT validated on write —
-    /// ShiftTabService only trims it. Razor HTML-encodes the attribute, so a value cannot break OUT of
-    /// it, but it could still inject further CSS declarations within it. Sanitising here rather than in
-    /// the view means every consumer of <see cref="DayNoteView.TabColor"/> is safe by construction.</para>
-    ///
-    /// <para>Note the pre-existing sibling: Shifts.cshtml's tab strip inlines the same unvalidated
-    /// value directly. The root fix is to validate on write in ShiftTabService and its admin page,
-    /// the way ChoreTypes and DutyTypes already do with their #RRGGBB regex — deliberately left
-    /// out of scope here rather than silently propagated.</para>
+    /// attribute. Razor HTML-encodes the attribute, so a value cannot break OUT of it, but it could still
+    /// inject further CSS declarations within it. <see cref="Models.ShiftTab.Color"/> is now validated on write
+    /// (<c>ShiftTabService.CreateAsync</c>/<c>RenameAsync</c> store only a strict #RRGGBB) and the tab strips
+    /// (Shifts.cshtml, the Tabs admin page) render it through <c>ColorUtilities.SanitizeHexColor</c>, but a value
+    /// stored before that validation can still be read back. Sanitising here rather than in the view means every
+    /// consumer of <see cref="DayNoteView.TabColor"/> is safe by construction.</para>
     /// </summary>
     private static string? SafeTabColor(string? color) =>
         color != null && System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$")
