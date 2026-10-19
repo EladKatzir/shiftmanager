@@ -47,7 +47,7 @@ JOB_TYPE_NAMES = ("Alhut", "BR", "Text")
 # "@shifty.test" - for thousands of synthetic users that turned a 2-minute start into 7+ minutes (dense, Development) and more than 10
 # minutes (rehearsal). Generated users must look like real users to the start-up code.
 GEN_DOMAIN = "@qa-gen.example"
-NOW = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")
+NOW = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 def load_profile(name):

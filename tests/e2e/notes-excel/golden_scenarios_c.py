@@ -4,6 +4,7 @@ import db
 import scn
 import ui
 from golden_scenarios import mark, wait_input
+import baselines
 
 LIVE_WAIT_MS = 15000
 
@@ -133,14 +134,14 @@ def bv06_timeoff(g):
     r1 = ui.api_post(page, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": st, "date": bd(1), "userId": g.admin_id})
     out["assign_cancelled_attempt"] = {
         "instancesBefore": inst0, "resp": scn.brief(r1),
-        "instancesAfter": db.q("SELECT Id, StaffingRequired, CompanyId FROM ShiftInstances WHERE ShiftTypeId = ? AND WorkDate = ?", (st, bd(1))),
+        "instancesAfter": db.q("SELECT Id, WorkDate, StaffingRequired, CompanyId FROM ShiftInstances WHERE ShiftTypeId = ? AND WorkDate = ?", (st, bd(1))),
         "assignmentsAfter": db.scalar("SELECT COUNT(*) FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId WHERE i.ShiftTypeId = ? AND i.WorkDate = ?", (st, bd(1)))}
     r2 = scn.post_override(page, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": st, "date": bd(1), "userId": subj})
     ui.goto(page, ids.shifts(bs, "shift"))
     cell = ui.cell_selector(ids.row_shift(st), bd(1))
-    chips = page.evaluate("(sel) => { const c = document.querySelector(sel); return c ? Array.from(c.querySelectorAll('.excel-calendar__assignment')).map(a => ({ id: a.dataset.assignmentId, user: a.dataset.userId })) : null; }", cell)
+    chips = page.evaluate("(sel) => { const c = document.querySelector(sel); return c ? Array.from(c.querySelectorAll('.excel-calendar__assignment')).map(a => ({ assignmentId: a.dataset.assignmentId, user: a.dataset.userId })) : null; }", cell)
     out["assign_real"] = {"resp": r2, "chips": chips}
-    aid = chips[0]["id"] if chips else None
+    aid = chips[0]["assignmentId"] if chips else None
     if aid:
         btn = page.locator(f'{cell} .excel-calendar__remove-btn[data-assignment-id="{aid}"]')
         net.clear()
@@ -149,8 +150,8 @@ def bv06_timeoff(g):
                                arg=[cell, aid], timeout=LIVE_WAIT_MS)
         out["assign_remove_via_chip_x"] = {
             "posts": posts(),
-            "instancesAfter": db.q("SELECT Id, StaffingRequired FROM ShiftInstances WHERE ShiftTypeId = ? AND WorkDate = ?", (st, bd(1))),
-            "assignmentsAfter": db.q("SELECT a.Id, a.UserId FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId WHERE i.ShiftTypeId = ? AND i.WorkDate = ?", (st, bd(1)))}
+            "instancesAfter": db.q("SELECT Id, WorkDate, StaffingRequired FROM ShiftInstances WHERE ShiftTypeId = ? AND WorkDate = ?", (st, bd(1))),
+            "assignmentsAfter": db.q("SELECT a.Id, i.WorkDate, a.UserId FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId WHERE i.ShiftTypeId = ? AND i.WorkDate = ?", (st, bd(1)))}
 
     # ---------- 2) "Day at X" via Quick Entry on a person row (By Person) ----------
     mark("bv06 part 2 day-at")
@@ -213,14 +214,14 @@ def bv06_timeoff(g):
         mark("B2A: after posts()")
         out["B2_repro_A_calendar_cancel"] = {"dialogShown": dlg_visible, "dialogText": dialog_text, "cancelButtons": cancel_buttons,
                                              "posts": _posts, "feedback": feedback,
-                                             "requestAfter": db.q("SELECT Id, Status FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(3)))}
+                                             "requestAfter": db.q("SELECT Id, StartDate, Status FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(3)))}
         mark("B2A: before shot")
         ui.shot(page, "golden_bv06_B2_repro_A")
         mark("B2A: before Escape")
         page.keyboard.press("Escape")
         mark("B2A: done")
     else:
-        out["B2_repro_A_calendar_cancel"] = {"error": "no HOME chip remove button found", "cell": scn.cell_info(page, ids.row_user(), bd(3))}
+        out["B2_repro_A_calendar_cancel"] = {baselines.HARNESS_ERROR_KEY: "no HOME chip remove button found", "cell": scn.cell_info(page, ids.row_user(), bd(3))}
 
     # ---------- 4) B2 repro B: delete the approved vacation from /Requests ----------
     mark("bv06 part 4 requests delete")
@@ -234,7 +235,7 @@ def bv06_timeoff(g):
                 form.first.evaluate("f => f.submit()")
             page.wait_for_load_state("networkidle")
         orphans = db.q("SELECT a.Id, i.WorkDate, st.Key, a.SourceTimeOffRequestId FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId JOIN ShiftTypes st ON st.Id = i.ShiftTypeId WHERE a.UserId = ? AND i.WorkDate BETWEEN ? AND ?", (subj, bd(3), bd(4)))
-        out["B2_repro_B_requests_delete"] = {"formFound": found, "requestAfter": db.q("SELECT Id, Status FROM TimeOffRequests WHERE Id = ?", (vac["Id"],)), "orphanShifts": orphans}
+        out["B2_repro_B_requests_delete"] = {"formFound": found, "requestAfter": db.q("SELECT Id, StartDate, Status FROM TimeOffRequests WHERE Id = ?", (vac["Id"],)), "orphanShifts": orphans}
         ui.goto(page, ids.shifts(bs, "user"))
         ui.reveal_row(page, ids.row_user())
         for d in (bd(3), bd(4)):
@@ -244,7 +245,7 @@ def bv06_timeoff(g):
                 page.wait_for_function("(id) => !document.querySelector('.excel-calendar__remove-btn[data-assignment-id=\"' + id + '\"]')", arg=aid2, timeout=LIVE_WAIT_MS)
         out["B2_cleanup"] = {"remaining": db.q("SELECT a.Id, i.WorkDate FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId WHERE a.UserId = ? AND i.WorkDate BETWEEN ? AND ?", (subj, bd(3), bd(4)))}
     else:
-        out["B2_repro_B_requests_delete"] = {"skipped": "no approved vacation row (the calendar cancel in step 3 removed it)"}
+        out["B2_repro_B_requests_delete"] = {baselines.HARNESS_ERROR_KEY: "no approved vacation row to delete from /Requests (the calendar cancel in step 3 removed it?)"}
 
     # ---------- 5) A pending request is not shown as approved leave ----------
     mark("bv06 part 5 pending")
@@ -259,7 +260,7 @@ def bv06_timeoff(g):
     p74.wait_for_load_state("networkidle")
     out["pending_create_via_my_requests_form"] = {
         "typeOptions": p74.evaluate("() => Array.from(document.querySelectorAll('#tof-type option')).map(o => o.value + ':' + o.textContent.trim())"),
-        "db": db.q("SELECT Id, Status, Type, Reason, CompanyId, LeaveGroupId FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(5)))}
+        "db": db.q("SELECT Id, StartDate, Status, Type, Reason, CompanyId, LeaveGroupId FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(5)))}
     ui.goto(page, ids.shifts(bs, "user"))
     out["pending_byperson"] = scn.cell_info(page, ids.row_user(), bd(5))
     ui.goto(page, f"/Calendar/Overview?Start={bs}")
@@ -302,7 +303,7 @@ def bv07_misc(g):
     cell = page.evaluate("""(sel) => { const c = document.querySelector(sel);
         return { chips: Array.from(c.querySelectorAll('.excel-calendar__assignment')).map(a => a.textContent.trim().slice(0, 30)), plainNote: (c.querySelector('.excel-calendar__note') || {}).textContent || null,
                  anyNoteText: c.innerText.includes('QA-C hidden') }; }""", ui.cell_selector(ids.row_user(), bd(2)))
-    db1 = db.q("SELECT Id, Text, CreatedByUserId FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (subj, bd(2)))
+    db1 = db.q("SELECT Id, Date, Text, CreatedByUserId FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (subj, bd(2)))
     ui.shot(page, "golden_bv07_hiddenC_after_save")
     ui.dblclick_cell_center(page, ids.row_user(), bd(2))
     page.wait_for_selector("#noteModal.is-open")
@@ -315,8 +316,8 @@ def bv07_misc(g):
     ui.wait_new_document(page, origin)
     out["C_hidden_behind_assignment"] = {
         "cellAfterSave": cell, "dbAfterFirstSave": db1, "editorOnReopen": reopened,
-        "dbAfterSecondSave": db.q("SELECT Id, Text, CreatedByUserId FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (subj, bd(2))),
-        "auditTail": db.q("SELECT Action, EntityId, substr(Description, 1, 120) AS Description FROM AuditLogs WHERE EntityType = 'CalendarTextEntry' ORDER BY Id DESC LIMIT 3")}
+        "dbAfterSecondSave": db.q("SELECT Id, Date, Text, CreatedByUserId FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (subj, bd(2))),
+        "auditTail": db.q("SELECT Action, EntityId, Timestamp, substr(Description, 1, 120) AS Description FROM AuditLogs WHERE EntityType = 'CalendarTextEntry' ORDER BY Id DESC LIMIT 3")}
 
     # ---------- Person badges on By Shift, On-Call and By Person for an assigned user ----------
     ui.goto_actor_page(page, f"?Start={bs}&Mode=shift&Tab=0")
@@ -363,7 +364,7 @@ def bv07_misc(g):
         with page.expect_navigation(wait_until="domcontentloaded"):
             disc.click()
         page.wait_for_load_state("networkidle")
-    out["draft_discarded"] = {"drafts": db.q("SELECT Id, Status, Surface FROM DraftSessions WHERE OwnerUserId = ? ORDER BY Id DESC LIMIT 3", (g.admin_id,))}
+    out["draft_discarded"] = {"drafts": db.q("SELECT Id, WeekStart, Status, Surface FROM DraftSessions WHERE OwnerUserId = ? ORDER BY Id DESC LIMIT 3", (g.admin_id,))}
 
     # ---------- Capacity Mode badge ----------
     ui.goto(page, ids.shifts(bs, "shift", extra="&CapacityMode=True"))

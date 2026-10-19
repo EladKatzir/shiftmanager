@@ -29,8 +29,8 @@ instead of the first clean window.
 
 Not in the default selection: ``run_e2e.py --tag perf``.
 """
-import http.client
 import datetime
+import http.client
 import json
 import math
 import os
@@ -98,8 +98,7 @@ def _selftest():
     assert len(evaluate("overhead", {"v": {"ttfbMsMedian": 116, "htmlBytesMedian": 1101}}, base)) == 2
     assert evaluate("annotated", {"v": {"ttfbMsMedian": 125, "htmlBytesMedian": 1100}}, base) == []
     assert evaluate("annotated", {"v": {"ttfbMsMedian": 126, "htmlBytesMedian": 1000}}, base)
-    assert evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, annotated_anchors=10, preview_bytes=1000) == [] \
-        or True  # (3000-1000-1000)/10 = 100 bytes per anchor: inside 250
+    # (3000 - 1000 - 1000) / 10 = 100 bytes of markup per anchor: inside the 250 limit; (5000 - 1000 - 1000) / 10 = 300: outside
     assert not evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, annotated_anchors=10, preview_bytes=1000)
     assert evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 5000}}, base, annotated_anchors=10, preview_bytes=1000)
 
@@ -143,14 +142,33 @@ def views(ids, start):
     }
 
 
+def load_dense_manifest():
+    """``dense_manifest.json`` of the generator - verified to belong to THIS database copy: the generated ``qa-gen-*`` users exist in the
+    number the manifest recorded, and the site counts (``fixtures/site_counts.sql``) are the ones it recorded."""
+    path = os.path.join(common.DB_DIR, "dense_manifest.json")
+    if not os.path.exists(path):
+        raise common.ConfigError(f"{path} does not exist: run fixtures/make_dense_data.py on a stopped copy first")
+    with open(path, encoding="utf-8") as f:
+        manifest = json.load(f)
+    users = db.count("Users", "Email LIKE 'qa-gen-%'")
+    want = manifest.get("insertedRows", {}).get("Users")
+    if not users or users != want:
+        raise common.ConfigError(f"dense_manifest.json does not belong to this database copy: {users} generated users here, the manifest recorded {want}")
+    with open(os.path.join(common.HARNESS_DIR, "fixtures", "site_counts.sql"), encoding="utf-8") as f:
+        counts = db.q(f.read().strip())[0]
+    if counts != manifest.get("siteCounts"):
+        raise common.ConfigError(f"dense_manifest.json does not belong to this database copy: site counts differ ({counts} vs {manifest.get('siteCounts')}); "
+                                 "something wrote to the copy after the generator ran")
+    return manifest
+
+
 def run(ctx):
     _selftest()
     phase = ctx.args.get("perf_phase", "overhead")
     assert phase in LIMITS, f"--arg perf_phase={phase!r}: use one of {sorted(LIMITS)}"
     ids = scn.Ids()
     if ctx.args.get("perf_window") == "manifest":      # synthetic data: the generator recorded the window it filled
-        with open(os.path.join(common.DB_DIR, "dense_manifest.json"), encoding="utf-8") as f:
-            manifest = json.load(f)
+        manifest = load_dense_manifest()
         window = common.Window(datetime.date.fromisoformat(manifest["perfWindowStart"]))
     else:
         window = db.clean_window(weeks=2)
@@ -176,7 +194,7 @@ def run(ctx):
         abs_res["cellFragment"] = {"ttfbMsP95": f["ttfbMsP95"], "bytesMedian": f["htmlBytesMedian"], "limits": {"ms": ABS["fragment_p95_ms"], "bytes": ABS["fragment_bytes"]}}
     abs_res["annotationQueriesPerRender"] = "not measurable from outside (needs a server-side counter)"
     out["absolute"] = abs_res
-    ctx.save("perf_measured", baselines.make_baseline("perf", out, window.start))
+    ctx.save("perf_measured", baselines.make_baseline("perf", out, window, baselines.NormCtx.for_run(window.start, cfg=ctx.cfg)))
 
     problems = []
     for key, v in out["views"].items():

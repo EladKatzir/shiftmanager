@@ -14,7 +14,7 @@
       (stale -wal/-shm deleted first). -CopyOnly stops here.
    4. Start the apphost ShiftManager.exe from the publish folder on 127.0.0.1:5199 with ASPNETCORE_ENVIRONMENT,
       ConnectionStrings__Default, Backup__Directory, ApiKeyHmacSecret (+ Production / mail overrides).
-   5. Wait for /Auth/Login = 200 (timeout 180 s; the elapsed time is recorded).
+   5. Wait for /Auth/Login = 200 (default timeout 420 s, see -StartupTimeoutSec; the elapsed time is recorded).
    6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...).
 
   Locked file / file in use / stale binary => the script stops with BLOCKED (exit 5). It does not retry or work around.
@@ -35,7 +35,8 @@
 .PARAMETER Mail
   Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 and point Email__* at it.
 .PARAMETER StartupTimeoutSec
-  How long to wait for /Auth/Login (default 180).
+  How long to wait for /Auth/Login (default 420). Measured on this machine: 74-120 s when idle, up to 271.6 s while a parallel job runs
+  the full xUnit suite. The elapsed time is always recorded (env file: startupSeconds); a timeout names this parameter and the elapsed time.
 #>
 [CmdletBinding()]
 param(
@@ -46,7 +47,7 @@ param(
     [ValidateSet('Development', 'Production')][string]$Environment = 'Development',
     [switch]$Mail,
     [int]$MailPort = 5299,
-    [int]$StartupTimeoutSec = 180
+    [int]$StartupTimeoutSec = 420
 )
 
 $ErrorActionPreference = 'Stop'
@@ -146,14 +147,32 @@ function Get-ListenerPid([string]$Address, [int]$ListenPort, [int]$ExpectedParen
     return [int]$owner[0]
 }
 
-function Stop-StartedTree($CmdProc, [string]$ExpectedExe) {
-    # Stops what Start-Detached started: the child of our cmd.exe whose path matches (by PID), then the cmd.exe.
-    # Termination is VERIFIED (CLAUDE.md section 3): the function only returns when every process it targeted is gone;
-    # otherwise it stops the script with BLOCKED (exit 5) - nothing is retried or worked around.
-    $targets = New-Object System.Collections.Generic.List[int]
-    foreach ($child in @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($CmdProc.Id)")) {
-        if (([string]$child.ExecutablePath) -ieq $ExpectedExe) { $targets.Add([int]$child.ProcessId) }
+function Get-DescendantPids([int]$RootPid) {
+    # Every descendant of $RootPid (children, grandchildren ...), deepest first, from ONE snapshot of the process table.
+    $all = @(Get-CimInstance -ClassName Win32_Process | Select-Object ProcessId, ParentProcessId)
+    $found = New-Object System.Collections.Generic.List[int]
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue($RootPid)
+    while ($queue.Count -gt 0) {
+        $parent = $queue.Dequeue()
+        foreach ($p in $all) {
+            if ($p.ParentProcessId -eq $parent -and $p.ProcessId -ne $RootPid -and -not $found.Contains([int]$p.ProcessId)) {
+                $found.Add([int]$p.ProcessId)
+                $queue.Enqueue([int]$p.ProcessId)
+            }
+        }
     }
+    $found.Reverse()
+    return $found
+}
+
+function Stop-StartedTree($CmdProc, [string]$ExpectedExe) {
+    # Stops EVERYTHING Start-Detached started: all descendants of our cmd.exe (by PID, deepest first), then the cmd.exe itself.
+    # ($ExpectedExe is what the direct child is expected to be - the apphost / the interpreter; it is only named in messages: every
+    # descendant of the cmd.exe WE launched is ours.) Termination is VERIFIED (CLAUDE.md section 3): the function only returns when every
+    # PID it collected is gone; otherwise it stops the script with BLOCKED (exit 5) - nothing is retried or worked around.
+    $targets = New-Object System.Collections.Generic.List[int]
+    foreach ($id in (Get-DescendantPids $CmdProc.Id)) { $targets.Add([int]$id) }
     $targets.Add([int]$CmdProc.Id)
     foreach ($id in $targets) {
         if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
@@ -172,7 +191,7 @@ function Stop-StartedTree($CmdProc, [string]$ExpectedExe) {
     }
     $alive = @($targets | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
     if ($alive.Count -gt 0) {
-        Stop-Blocked "the started process tree did not exit within 30 s (PID(s) $($alive -join ',')). Investigate it; do not rebuild or retry around this."
+        Stop-Blocked "the started process tree ($ExpectedExe) did not exit within 30 s (PID(s) $($alive -join ',')). Investigate it; do not rebuild or retry around this."
     }
 }
 
@@ -360,6 +379,8 @@ if ($CopyOnly) {
 # Mail sink (optional)
 # ------------------------------------------------------------------------------------------------------------------
 $mailInfo = $null
+$sinkCmd = $null
+$pythonExe = $null
 if ($Mail) {
     if (@(Get-NetTCPConnection -LocalPort $MailPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) {
         throw "mail sink port $MailPort is already in use by another program"
@@ -424,15 +445,17 @@ try {
 # Step 5: wait for /Auth/Login = 200
 # ------------------------------------------------------------------------------------------------------------------
 Write-Host "[5/6] Waiting for $BaseUrl/Auth/Login (timeout $StartupTimeoutSec s) ..."
+$swStartup = [System.Diagnostics.Stopwatch]::StartNew()
 try {
     $startupSec = Wait-HttpOk "$BaseUrl/Auth/Login" $StartupTimeoutSec $proc
 } catch {
-    Write-Host "Start-up failed: $($_.Exception.Message)"
+    Write-Host "Start-up failed after $([math]::Round($swStartup.Elapsed.TotalSeconds, 1)) s (-StartupTimeoutSec was $StartupTimeoutSec; raise it on a loaded machine): $($_.Exception.Message)"
     Write-Host "Last lines of $errLog :"
     if (Test-Path -LiteralPath $errLog) { Get-Content -LiteralPath $errLog -Tail 20 | ForEach-Object { Write-Host "  $_" } }
     Write-Host "Last lines of $outLog :"
     if (Test-Path -LiteralPath $outLog) { Get-Content -LiteralPath $outLog -Tail 20 | ForEach-Object { Write-Host "  $_" } }
     Stop-StartedTree $proc $AppExe
+    if ($sinkCmd) { Stop-StartedTree $sinkCmd $pythonExe }   # the optional mail sink is ours too: stop it the same verified way
     exit 6
 }
 
@@ -442,6 +465,7 @@ try {
 } catch {
     Write-Host "ABORT: $($_.Exception.Message)"
     Stop-StartedTree $proc $AppExe   # what answers is not (only) ours: stop what we started, verified, before exiting
+    if ($sinkCmd) { Stop-StartedTree $sinkCmd $pythonExe }
     exit 6
 }
 

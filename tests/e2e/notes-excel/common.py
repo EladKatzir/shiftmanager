@@ -407,10 +407,25 @@ def week_start(day):
     return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
 
 
+def window_shift_weeks():
+    """``SM_WINDOW_SHIFT_WEEKS`` (default 0): moves EVERY window of a run that many weeks into the future. It exists to PROVE that the
+    baselines do not depend on the run date: a capture with a shift of 3 must compare clean with one without it."""
+    raw = os.environ.get("SM_WINDOW_SHIFT_WEEKS", "").strip()
+    if not raw:
+        return 0
+    try:
+        weeks = int(raw)
+    except ValueError as ex:
+        raise ConfigError(f"SM_WINDOW_SHIFT_WEEKS must be a whole number of weeks, got {raw!r}") from ex
+    if not 0 <= weeks <= 12:
+        raise ConfigError("SM_WINDOW_SHIFT_WEEKS must be between 0 and 12 (the REST/ICS windows must stay inside the feed horizon)")
+    return weeks
+
+
 def future_week_start(min_days_ahead=7, today=None):
-    """First Sunday that is at least ``min_days_ahead`` days after today."""
+    """First Sunday that is at least ``min_days_ahead`` days after today (+ ``SM_WINDOW_SHIFT_WEEKS`` weeks, see above)."""
     today = today or datetime.date.today()
-    return week_start(today + datetime.timedelta(days=min_days_ahead + 6))
+    return week_start(today + datetime.timedelta(days=min_days_ahead + 6 + 7 * window_shift_weeks()))
 
 
 def iso(day):

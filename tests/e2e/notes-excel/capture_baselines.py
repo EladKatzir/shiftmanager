@@ -1,18 +1,25 @@
 """Capture the e02fd55 baselines (or a fresh capture of any build, to compare against them).
 
-    python capture_baselines.py {golden|personas|axe|outputs|all} [--out PATH] [--compare]
+    python capture_baselines.py {golden|personas|axe|outputs|all} [--out PATH] [--compare] [--allow-dirty]
 
 * Runs the preflight first (proves that the harness reads the database the instance writes to) and aborts on failure.
+* **Every capture - committed or ``--out`` - must run on a FRESH copy of the frozen snapshot**, which is verified by comparing row counts
+  with the snapshot (``assert_fresh_copy``). A comparison against the baselines is only meaningful when both sides went through the same
+  states. ``--allow-dirty`` is the explicit opt-out for development experiments: the file is marked ``freshCopy: false`` and ``--compare``
+  is refused.
 * Without ``--out`` the files go to ``baseline/`` (``golden_e02fd55.json``, ``personas_e02fd55.json``, ``axe_e02fd55.json``,
-  ``outputs_e02fd55/``) - allowed ONLY on a clean ``e02fd55`` build started with ``run_isolated.ps1 -Build e02fd55`` from a
-  fresh copy of the frozen snapshot (verified by row counts against the snapshot). Anything else (the new build, switch off,
-  a re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``).
+  ``outputs_e02fd55/``) - allowed ONLY on a clean ``e02fd55`` build started with ``run_isolated.ps1 -Build e02fd55``. Anything else
+  (the new build, switch off, a re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``).
 * ``all`` captures in the fixed order golden -> axe -> outputs -> personas, so two captures of the same build on two fresh
-  copies pass through the same states.
-* ``--compare`` compares the fresh capture with the committed baseline right away (same logic as ``compare_baseline.py``).
+  copies pass through the same states. Outputs and personas depend on what the earlier captures left behind (notification texts,
+  persona fixtures): compare them with ``all``, not kind by kind.
+* ``--compare`` compares the fresh capture with the committed baseline right away (same logic as ``compare_baseline.py``): differences
+  outside ``baseline/always_on_delta.json`` AND delta entries that matched nothing both fail.
 
-Every capture works in the first CLEAN future window computed at run time (``db.clean_window``), normalizes ids / timestamps /
-dates and stores the SHA-256 of the frozen snapshot it ran on.
+Every capture works in the first CLEAN future window computed at run time (``db.clean_window``). The session ANCHOR (the first clean
+week, computed once before the first capture) bounds the dates that count as run-derived; ``SM_WINDOW_SHIFT_WEEKS=n`` moves every window
+n weeks later - the proof that the baselines do not depend on the run date. A capture that contains a ``_harnessError`` marker (a step of
+the harness itself failed) is refused.
 """
 import argparse
 import os
@@ -45,8 +52,8 @@ def _destination(kind, out, cfg, many):
 
 
 def assert_fresh_copy(cfg):
-    """A committed golden must come from an UNTOUCHED copy of the frozen snapshot: compare row counts of the tables the
-    captures write to with the snapshot the copy was made from (the preflight adds and removes one note - net zero)."""
+    """A capture must start from an UNTOUCHED copy of the frozen snapshot: compare row counts of the tables the captures write to
+    with the snapshot the copy was made from (the preflight adds and removes one note - net zero)."""
     src = cfg.raw.get("sourceDb")
     if not src or not os.path.exists(src):
         raise ConfigError(f"cannot verify the copy is fresh: the source snapshot {src!r} is not readable")
@@ -61,57 +68,74 @@ def assert_fresh_copy(cfg):
     if drift:
         raise ConfigError(
             "the isolated DB is not a fresh copy of the frozen snapshot any more (table: snapshot -> now) "
-            f"{drift}. Restart with run_isolated.ps1 -Build {GOLDEN_SHA_PREFIX} (no -KeepDb) before capturing a committed baseline.")
+            f"{drift}. Restart with run_isolated.ps1 -Build {GOLDEN_SHA_PREFIX} (no -KeepDb), or pass --allow-dirty for a development experiment.")
 
 
-def capture_kind(kind, ctx):
-    """-> ``(baseline_dict_or_None, window)``; ``outputs`` returns its own file set (see ``output_probes``)."""
+def capture_kind(kind, ctx, anchor, fresh):
+    """-> ``(baseline dict, window)`` for one kind (outputs: the baseline whose ``data`` holds every section)."""
+    meta_extra = {"freshCopy": fresh}
     if kind == "personas":
         import persona_matrix
         from fixtures import bv11_fixtures
         window = db.clean_window(weeks=2)
+        nctx = baselines.NormCtx.for_run(window.start, anchor, ctx.cfg)
         fixtures = bv11_fixtures.ensure_all(ctx.browser, window)
         matrix = persona_matrix.run_matrix(ctx.browser, window)
-        return baselines.make_baseline("personas", baselines.normalize(matrix, window.start), window.start,
-                                       {"fixtures": "bv11_fixtures", "fixtureFacts": baselines.normalize(fixtures, window.start)}), window
+        baselines.assert_no_harness_errors(matrix, kind)
+        meta_extra.update(fixtures="bv11_fixtures", fixtureFacts=baselines.normalize(fixtures, nctx))
+        return baselines.make_baseline(kind, baselines.normalize(matrix, nctx), window, nctx, meta_extra), window
     if kind == "golden":
         import golden_scenarios
         window = db.clean_window(weeks=3)
+        nctx = baselines.NormCtx.for_run(window.start, anchor, ctx.cfg)
         data = golden_scenarios.capture(ctx, window)
-        return baselines.make_baseline("golden", baselines.normalize(data, window.start), window.start), window
+        baselines.assert_no_harness_errors(data, kind)
+        return baselines.make_baseline(kind, baselines.normalize(data, nctx), window, nctx, meta_extra), window
     if kind == "axe":
         import axe_views
         window = db.clean_window(weeks=2)
+        nctx = baselines.NormCtx.for_run(window.start, anchor, ctx.cfg)
         data = axe_views.capture(ctx, window)
         info = data.pop("_informational", None)     # depends on the data of the day: evidence in meta, never compared
-        return baselines.make_baseline("axe", baselines.normalize(data, window.start), window.start,
-                                       {"informational": baselines.normalize(info, window.start)}), window
+        baselines.assert_no_harness_errors(data, kind)
+        meta_extra["informational"] = baselines.normalize(info, nctx)
+        return baselines.make_baseline(kind, baselines.normalize(data, nctx), window, nctx, meta_extra), window
     if kind == "outputs":
         import output_probes
         window = db.clean_window(weeks=3)
-        return output_probes.capture(ctx, window), window
+        nctx = baselines.NormCtx.for_run(window.start, anchor, ctx.cfg)
+        data = output_probes.capture(ctx, window)
+        baselines.assert_no_harness_errors(data, kind)
+        return baselines.make_baseline(kind, baselines.normalize(data, nctx), window, nctx, meta_extra), window
     raise ValueError(kind)
 
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("kind", choices=list(baselines.KINDS) + ["all"])
-    ap.add_argument("--out", help="destination file (folder for 'outputs'); required unless this is the clean e02fd55 build")
+    ap.add_argument("--out", help="destination file (folder for 'all' / 'outputs'); required unless this is the clean e02fd55 build")
     ap.add_argument("--compare", action="store_true", help="compare the fresh capture with the committed baseline")
+    ap.add_argument("--allow-dirty", action="store_true", help="development only: do not require a fresh copy (file marked freshCopy=false; no --compare)")
     args = ap.parse_args(argv)
+    if args.allow_dirty and args.compare:
+        print("--compare needs a fresh copy; it cannot be combined with --allow-dirty")
+        return 3
 
     try:
         cfg = common.load_config()
         kinds = list(CAPTURE_ORDER) if args.kind == "all" else [args.kind]
         dests = {k: _destination(k, args.out, cfg, args.kind == "all") for k in kinds}
-        if not args.out:
+        if not args.allow_dirty:
             assert_fresh_copy(cfg)
         common.get_password()
         baselines.snapshot_sha256(cfg)
+        common.window_shift_weeks()          # validates SM_WINDOW_SHIFT_WEEKS before anything runs
     except ConfigError as ex:
         print(f"CONFIG ERROR: {ex}")
         return 3
     os.environ["SM_RUN_ID"] = common.run_id()
+    if common.window_shift_weeks():
+        print(f"NOTE: SM_WINDOW_SHIFT_WEEKS={common.window_shift_weeks()}: every window is moved that many weeks later (date-independence proof)")
 
     from playwright.sync_api import sync_playwright
     exit_code = 0
@@ -129,22 +153,23 @@ def main(argv):
             finally:
                 ctx.close_contexts()
 
+            anchor = db.first_clean_week(weeks=1)        # the session's first clean week: dates before it are frozen snapshot values
+            print(f"session anchor (first clean future week): {anchor}")
             for kind in kinds:
                 ctx.current = f"capture_{kind}"
                 t0 = time.monotonic()
                 try:
-                    result, window = capture_kind(kind, ctx)
+                    fresh, window = capture_kind(kind, ctx, anchor, not args.allow_dirty)
                 finally:
                     ctx.close_contexts()
                 dest = dests[kind]
                 if kind == "outputs":
-                    written = result["write"](dest)
+                    import output_probes
+                    written = output_probes.write_files(dest, fresh)
                     print(f"[{kind}] {len(written)} file(s) -> {dest}  window {window.start}  ({time.monotonic() - t0:.0f} s)")
-                    fresh = result["baseline"]
                 else:
-                    baselines.save_json(dest, result)
+                    baselines.save_json(dest, fresh)
                     print(f"[{kind}] -> {dest}  window {window.start}  ({time.monotonic() - t0:.0f} s)")
-                    fresh = result
                 if args.compare:
                     committed = baselines.default_path(kind)
                     if kind == "outputs":
@@ -159,13 +184,19 @@ def main(argv):
                         print(f"  --compare REFUSED: {ex}")
                         exit_code = 1
                         continue
-                    print(f"  --compare: {len(res['unlisted'])} unlisted difference(s), {len(res['listed'])} covered by the always-on delta")
+                    print(f"  --compare: {len(res['unlisted'])} unlisted difference(s), {len(res['listed'])} covered by the always-on delta, "
+                          f"{len(res['unused'])} unused delta entr{'y' if len(res['unused']) == 1 else 'ies'}")
                     for d in res["unlisted"][:60]:
                         print(baselines.format_diff(d))
-                    exit_code = exit_code or (1 if res["unlisted"] else 0)
+                    for e in res["unused"]:
+                        print(f"  unused always-on delta entry: {e['id']} ({e['path']})")
+                    if res["unlisted"] or res["unused"]:
+                        exit_code = 1
         finally:
             ctx.close_contexts()
             browser.close()
+    for note in ctx.notes:
+        print(f"NOTE: {note}")
     return exit_code
 
 

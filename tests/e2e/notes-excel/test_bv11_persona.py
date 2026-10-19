@@ -26,15 +26,7 @@ def run(ctx):
     ctx.save("personas_current", current)
     ctx.save("fixtures", fixtures)
 
-    problems = []
-    for alias, row in matrix["personas"].items():
-        if "login" in row:
-            problems.append(f"{alias}: {row['login']}")
-            continue
-        for view, info in row["views"].items():
-            if isinstance(info, dict) and "error" in info:
-                problems.append(f"{alias}/{view}: {info['error']}")
-    assert not problems, "persona matrix could not be captured: " + "; ".join(problems)
+    # (baselines.check already refused a payload holding a _harnessError marker: login / view / probe steps of the harness that failed)
     admin = matrix["personas"]["moladmin_oren"]["views"]
     assert admin["shifts_byshift"]["hasGrid"] and admin["shifts_byshift"]["qeToggle"], "the molecule admin lost its Shifts grid / Quick Entry"
     verdict = baselines.assert_matches("personas", result)

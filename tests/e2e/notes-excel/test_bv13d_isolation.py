@@ -65,7 +65,7 @@ def run(ctx):
     _, adm = ctx.login("moladmin_oren")
     ui.goto_actor_page(adm, f"?Start={start}&Mode=shift&Tab=0")
     p2ctx, p2 = make_second_tenant.login_manager(ctx.browser)
-    ctx._contexts.append(p2ctx)
+    ctx.track(p2ctx)
 
     # ---- 1) P2 asks for Project-1 views with Project-1 ids ----
     views = {}
@@ -115,7 +115,7 @@ def run(ctx):
 
     # ---- 4) SignalR: can P2 join Project-1 groups and receive their events? ----
     lp2_ctx, lp2 = make_second_tenant.login_manager(ctx.browser)
-    ctx._contexts.append(lp2_ctx)
+    ctx.track(lp2_ctx)
     _, lctl = ctx.login("kabar_tzafona")
     groups = [f"overview-{ids.desk}", f"shifts-{ids.mol}-{ids.jt}", f"shifts-{ids.mol}-0", f"chores-{ids.mol}", f"oncall-{ids.area}"]
     rt = {"p2_listener_state": _listener(lp2, groups + [f"overview-{p2_desk}"]), "p1_control_state": _listener(lctl, groups)}

@@ -3,11 +3,24 @@
 A baseline is a JSON file ``{"meta": {...}, "data": {...}}``:
 
 * ``meta`` says what it is and where it came from (kind, build, environment, the SHA-256 of the frozen source snapshot it
-  was captured from, capture time, the relative week the data refers to). ``meta`` is evidence; only ``kind`` and
+  was captured from, capture time, the run's window / anchor / clock threshold). ``meta`` is evidence; only ``kind`` and
   ``snapshotSha256`` take part in a comparison.
-* ``data`` is the NORMALIZED payload: ids of generated rows, timestamps and calendar dates are replaced by placeholders so
-  two runs of the same build on the same frozen snapshot produce the same ``data`` even though they ran on different days
-  (dates inside the run's relative window become ``W+n`` = "n days after the first day of the fixture week").
+* ``data`` is the NORMALIZED payload. The rule for what is masked: **only values that legitimately differ between two correct runs** -
+  values derived from the run date, ids of rows created during the run, and secrets. Stable values of the frozen snapshot are NEVER masked.
+
+  - *run-derived timestamps* (at or after the run threshold = the instance's start time minus 3 h) -> ``<ts>``; older ones are frozen
+    snapshot values and stay literal;
+  - *run-derived dates*: a date from the anchor (the first clean future week of the session) up to the end of the run's window span
+    -> ``W+n`` (``n`` = days from the first day of THIS capture's window; negative for dates of earlier captures of the same session,
+    e.g. in notification texts); dates before the anchor, and every date up to the last day the frozen snapshot itself covers
+    (``db.snapshot_last_date()``, 2026-11-04 for ``app_20261017.db`` - after the anchor of an early run), are frozen snapshot dates and
+    stay literal. Recognised shapes: ISO ``2026-11-09``,
+    ISO with time (the date part becomes ``W+n``, the time stays), iCalendar ``20261109``, ``Sunday 22/11`` (weekday word + dd/MM) and
+    ``Nov 17, 2026``;
+  - *ids*: keys that name a row the call just created (``dayNoteId``, ``assignmentId`` ...) are always masked; the ambiguous keys
+    ``id`` / ``Id`` / ``_rowid`` / ``EntityId`` / ``SourceTimeOffRequestId`` / ``shiftInstanceId`` ... are masked only when their record is
+    run-derived (it carries a run timestamp or a window date); ids of seeded rows stay (the snapshot is frozen);
+  - the window itself (``today``, the week list) is recorded in ``meta``, never in ``data``.
 
 Comparison (``compare_baseline.py``) refuses to compare files captured from different snapshots, flattens both payloads
 to ``/path -> value`` pairs, and prints only the differences that are not listed in ``baseline/always_on_delta.json``.
@@ -16,13 +29,15 @@ to ``/path -> value`` pairs, and prints only the differences that are not listed
 
     {"format": 1,
      "entries": [
-        {"id": "P0-07-a", "task": "P0-07", "kind": "personas",      # baseline kind, or "*" for all
-         "path": "/personas/emp.tz.text/probes/onduty_assign/*",      # fnmatch glob over the flattened path
-         "change": "changed",                                         # changed | added | removed | any
-         "old": 200, "new": 403,                                      # optional exact values
-         "reason": "on-duty writes are authorized against the target user's desk"}]}
+        {"id": "P0-07-a", "task": "P0-07", "kind": "personas",          # REQUIRED: one baseline kind (no "*")
+         "path": "/personas/emp_tz_text/probes/onduty_assign/*",         # REQUIRED: fnmatch glob over the flattened path; it must contain
+                                                                         #   at least two literal, wildcard-free segments (no catch-all patterns)
+         "change": "changed",                                            # changed | added | removed | any (default any)
+         "old": 200, "new": 403,                                         # optional exact values
+         "reason": "on-duty writes are authorized against the target user's desk"}]}      # REQUIRED
 
-It ships with NO entries; the always-on tasks (P0-01..04, P0-07..09, P0-11, P0-10's translation fixes) add theirs.
+It ships with NO entries; the always-on tasks (P0-01..04, P0-07..09, P0-11, P0-10's translation fixes) add theirs. An entry that matches
+no difference is an error (``compare_baseline.py`` exits 1; ``--allow-unused`` turns that off for exploratory runs).
 """
 import datetime
 import fnmatch
@@ -31,93 +46,232 @@ import os
 import re
 
 import common
+import db
 
 BASELINE_DIR = os.path.join(common.HARNESS_DIR, "baseline")
 DELTA_FILE = os.path.join(BASELINE_DIR, "always_on_delta.json")
 GOLDEN_BUILD = "e02fd55"
 
 KINDS = ("golden", "personas", "axe", "outputs")
+HARNESS_ERROR_KEY = "_harnessError"
 
 # --- normalization ---------------------------------------------------------------------------------------------------
-_RE_ISO_TS = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
-_RE_ICS_TS = re.compile(r"\d{8}T\d{6}Z?")
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_RE_ISO_TS = re.compile(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?")
+_RE_COMPACT_TS = re.compile(r"(?<![\d])(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)(?![\d])")           # iCalendar 20261109T080000Z
 _RE_DATE = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _RE_ICS_DATE = re.compile(r"(?<=[:=])(\d{4})(\d{2})(\d{2})(?=\r?\n|$|;|,)")
+_RE_LONG_DATE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2}), (\d{4})\b")  # "Dec 02, 2026"
+# the calendars print day headers as "Sunday 22/11" / a Hebrew weekday + "22/11": only that shape (weekday word, two-digit day / month) is a date
+_RE_DISPLAY_DATE = re.compile(r"(?<=[A-Za-z\u0590-\u05FF] )(\d{2})/(\d{2})(?![\d/])")
 _RE_WIN_PROFILE = re.compile(r"[A-Za-z]:\\Users\\[^\\'\"\s]+")      # C:\Users\<name> - a machine-specific path
-_RE_FILE_STAMP = re.compile(r"\d{8}_\d{6}")                                # archive_import_1_20261017_154055.zip
-# the calendars print day headers as "Sunday 22/11" / Hebrew weekday + "22/11": only that shape (weekday word, two-digit day / month) is a date
-_RE_DISPLAY_DATE = re.compile(r"(?<=[A-Za-z֐-׿] )(\d{2})/(\d{2})(?![\d/])")
-_RE_GUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
-_RE_TOKENISH = re.compile(r"\b[A-Za-z0-9_-]{40,}\b")
+_RE_FILE_STAMP = re.compile(r"(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")       # archive_import_1_20261017_154055.zip (run clock)
+_RE_ISO_DATE_FULL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-# JSON/DB keys whose value is the id of a row the run CREATED (auto-increment: differs between runs)
-MASK_KEYS = frozenset({
-    "id", "Id", "noteId", "dayNoteId", "entryId", "textEntryId", "assignmentId", "instanceId", "shiftInstanceId",
-    "requestId", "timeOffRequestId", "draftId", "sessionId", "draftSessionId", "choreId", "onDutyId", "keyId", "apiKeyId",
-    "_rowid", "LeaveGroupId", "leaveGroupId", "createdId", "newId", "EntityId",
+# JSON keys that name a row THE CALL JUST CREATED: always masked (also inside JSON / query strings)
+CREATED_ID_KEYS = frozenset({
+    "noteId", "dayNoteId", "entryId", "textEntryId", "assignmentId", "requestId", "timeOffRequestId", "draftId", "sessionId",
+    "draftSessionId", "choreId", "onDutyId", "keyId", "apiKeyId", "createdId", "newId",
 })
-
-
-def day_offset(day_str, week_start, span=28):
-    """``'2026-11-10'`` relative to ``week_start`` -> ``'W+2'`` when inside ``[-7, span)`` days, else ``'<date>'``."""
-    try:
-        d = datetime.date.fromisoformat(day_str)
-    except ValueError:
-        return day_str
-    n = (d - week_start).days
-    return f"W{n:+d}" if -7 <= n < span else "<date>"
-
-
-_ID_KEYS_RE = "|".join(sorted(re.escape(k) for k in ("id", "Id", "noteId", "dayNoteId", "entryId", "textEntryId", "assignmentId",
-                                                       "instanceId", "shiftInstanceId", "requestId", "timeOffRequestId", "draftId",
-                                                       "sessionId", "choreId", "onDutyId", "keyId", "apiKeyId", "createdId")))
+# Keys that may name a seeded row (stable) or a row created in this run: masked only when their record is run-derived
+AMBIGUOUS_ID_KEYS = frozenset({
+    "id", "Id", "_rowid", "EntityId", "SourceTimeOffRequestId", "shiftInstanceId", "ShiftInstanceId", "instanceId", "LeaveGroupId", "leaveGroupId",
+})
+# ids embedded in text / URLs of calls on rows the harness has JUST created: "approved request #36", /Api/TimeOffRequest/36?handler=Cancel
+_RE_URL_ID = re.compile(r"(/(?:Api/TimeOffRequest|api/v1/(?:chores|on-duty))/)\d+")
+_RE_REQUEST_HASH = re.compile(r"((?:request|Request) )#\d+")
+_ID_KEYS_RE = "|".join(sorted(re.escape(k) for k in CREATED_ID_KEYS))
 _RE_JSON_ID = re.compile(r'("(?:' + _ID_KEYS_RE + r')"\s*:\s*)\d+')
 _RE_FORM_ID = re.compile(r"([?&](?:" + _ID_KEYS_RE + r")=)\d+")
 
 
-def normalize_text(text, week_start):
-    """Placeholders for timestamps, GUIDs, long token-like strings, ids of created rows (inside JSON / query strings) and
-    calendar dates in one string."""
+class NormCtx:
+    """What the normalizer needs to know about THIS run: ``window_start`` (first day of the capture's own window), ``anchor`` (first day
+    of the session's first clean week; dates before it are frozen snapshot values), ``frozen_end`` (the last calendar day the frozen
+    snapshot itself covers: no date up to it is ever run-derived, even when it lies after the anchor), ``run_start`` (naive UTC datetime:
+    timestamps at or after it were produced during the run) and ``span_days`` (how far past the window start the run creates data)."""
+
+    def __init__(self, window_start, anchor=None, run_start=None, span_days=42, frozen_end=None):
+        self.w = window_start
+        self.anchor = anchor or window_start
+        self.frozen_end = frozen_end
+        self.run_start = run_start
+        self.span = datetime.timedelta(days=span_days)
+
+    @classmethod
+    def for_run(cls, window_start, anchor=None, cfg=None, span_days=42):
+        cfg = cfg or common.load_config(require_running=False)
+        started = (cfg.raw.get("startedAt") or "").replace("Z", "")
+        run_start = None
+        if started:
+            run_start = datetime.datetime.fromisoformat(started) - datetime.timedelta(hours=3)   # 3 h: local-time renderings of run stamps
+        return cls(window_start, anchor, run_start, span_days, frozen_end=db.snapshot_last_date(cfg.raw.get("sourceDb")))
+
+    def in_run_dates(self, d):
+        """True for a date the run itself derived from the run date: from the anchor on, inside the span, and after the last day the frozen
+        snapshot covers (a snapshot row dated after the anchor - e.g. the snapshot's last shift on 2026-11-04 - is a stable value)."""
+        return self.anchor <= d < self.w + self.span and (self.frozen_end is None or d > self.frozen_end)
+
+    def date_token(self, d):
+        return f"W{(d - self.w).days:+d}"
+
+    def is_run_stamp(self, dt):
+        """True for a datetime produced during the run: at or after the run threshold."""
+        return self.run_start is not None and dt >= self.run_start
+
+    def map_date(self, d, original):
+        """``W+n`` for a run-derived date, the original text for anything else (a frozen snapshot value)."""
+        return self.date_token(d) if self.in_run_dates(d) else original
+
+    def record(self):
+        return {"windowStart": self.w.isoformat(), "anchor": self.anchor.isoformat(), "spanDays": self.span.days,
+                "frozenEnd": self.frozen_end.isoformat() if self.frozen_end else None,
+                "runThresholdUtc": self.run_start.isoformat(timespec="seconds") if self.run_start else None}
+
+
+def _parse_iso_ts(m):
+    """-> naive UTC datetime of an ISO timestamp match, or None when it is not a valid one."""
+    y, mo, d, h, mi, sec, frac, tz = m.groups()
+    try:
+        dt = datetime.datetime(int(y), int(mo), int(d), int(h), int(mi), int(sec or 0), int((frac or "0")[:6].ljust(6, "0")))
+    except ValueError:
+        return None
+    if tz and tz != "Z":
+        sign = 1 if tz[0] == "+" else -1
+        digits = tz[1:].replace(":", "")
+        dt -= sign * datetime.timedelta(hours=int(digits[:2]), minutes=int(digits[2:4] or 0))
+    return dt
+
+
+def normalize_text(text, nctx):
+    """Placeholders for run-derived timestamps / dates / ids and machine-specific paths in one string (see the module doc)."""
+    def _iso_ts(m):
+        dt = _parse_iso_ts(m)
+        if dt is None:
+            return m.group(0)
+        if nctx.in_run_dates(dt.date()):                        # a scheduled time inside the window: relative date, same time of day
+            return f"{nctx.date_token(dt.date())}T{dt:%H:%M:%S}"
+        return "<ts>" if nctx.is_run_stamp(dt) else m.group(0)
+
+    def _compact_ts(m):
+        try:
+            dt = datetime.datetime(*(int(x) for x in m.groups()[:6]))
+        except ValueError:
+            return m.group(0)
+        if nctx.in_run_dates(dt.date()):
+            return f"{nctx.date_token(dt.date())}T{dt:%H%M%S}{m.group(7)}"
+        return "<ts>" if nctx.is_run_stamp(dt) else m.group(0)
+
+    def _file_stamp(m):
+        try:
+            dt = datetime.datetime(*(int(x) for x in m.groups()))
+        except ValueError:
+            return m.group(0)
+        return "<stamp>" if nctx.is_run_stamp(dt) else m.group(0)
+
+    def _date(m):
+        try:
+            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return m.group(0)
+        return nctx.map_date(d, m.group(0))
+
     def _display(m):
         day, month = int(m.group(1)), int(m.group(2))
-        for year in (week_start.year - 1, week_start.year, week_start.year + 1):
+        for year in (nctx.w.year - 1, nctx.w.year, nctx.w.year + 1):
             try:
-                n = (datetime.date(year, month, day) - week_start).days
+                d = datetime.date(year, month, day)
             except ValueError:
                 continue
-            if -7 <= n < 28:
-                return f"W{n:+d}"
-        return "<date>"
+            if nctx.in_run_dates(d):
+                return nctx.date_token(d)
+        return m.group(0)
 
-    text = _RE_DISPLAY_DATE.sub(_display, text)
+    def _long(m):
+        try:
+            d = datetime.date(int(m.group(3)), _MONTHS[m.group(1).lower()], int(m.group(2)))
+        except ValueError:
+            return m.group(0)
+        return nctx.map_date(d, m.group(0))
+
     text = _RE_WIN_PROFILE.sub("<profile>", text)
-    text = _RE_FILE_STAMP.sub("<stamp>", text)
+    text = _RE_FILE_STAMP.sub(_file_stamp, text)
+    text = _RE_URL_ID.sub(lambda m: m.group(1) + "<id>", text)
+    text = _RE_REQUEST_HASH.sub(lambda m: m.group(1) + "#<id>", text)
     text = _RE_JSON_ID.sub(lambda m: m.group(1) + '"<id>"', text)
     text = _RE_FORM_ID.sub(lambda m: m.group(1) + "<id>", text)
-    text = _RE_ISO_TS.sub("<ts>", text)
-    text = _RE_ICS_TS.sub("<ts>", text)
-    text = _RE_GUID.sub("<guid>", text)
-    text = _RE_TOKENISH.sub("<token>", text)
-
-    def _d(m):
-        return day_offset(f"{m.group(1)}-{m.group(2)}-{m.group(3)}", week_start)
-
-    text = _RE_DATE.sub(_d, text)
-    text = _RE_ICS_DATE.sub(_d, text)
+    text = _RE_ISO_TS.sub(_iso_ts, text)
+    text = _RE_COMPACT_TS.sub(_compact_ts, text)
+    text = _RE_LONG_DATE.sub(_long, text)
+    text = _RE_DISPLAY_DATE.sub(_display, text)
+    text = _RE_DATE.sub(_date, text)
+    text = _RE_ICS_DATE.sub(_date, text)
     return text
 
 
-def normalize(obj, week_start, _key=None):
+def _run_derived_value(value, nctx):
+    """Does this scalar prove that its record was created / scheduled during the run? (a run timestamp or a run-window date)"""
+    if not isinstance(value, str):
+        return False
+    v = value.strip()
+    m = _RE_ISO_TS.fullmatch(v)
+    if m:
+        dt = _parse_iso_ts(m)
+        return dt is not None and (nctx.is_run_stamp(dt) or nctx.in_run_dates(dt.date()))
+    if _RE_ISO_DATE_FULL.fullmatch(v):
+        try:
+            return nctx.in_run_dates(datetime.date.fromisoformat(v))
+        except ValueError:
+            return False
+    return False
+
+
+def _is_id_value(v):
+    return isinstance(v, (int, str)) and not isinstance(v, bool) and v not in (0, "", "0")
+
+
+def normalize(obj, nctx, _key=None):
     """Recursively normalize ``obj`` (see the module doc). Pure: returns a new structure."""
     if isinstance(obj, dict):
-        return {k: normalize(v, week_start, k) for k, v in obj.items()}
+        run_derived = None
+        out = {}
+        for k, v in obj.items():
+            if k in CREATED_ID_KEYS and _is_id_value(v):
+                out[k] = "<id>"
+            elif k in AMBIGUOUS_ID_KEYS and _is_id_value(v):
+                if run_derived is None:
+                    run_derived = any(_run_derived_value(x, nctx) for x in obj.values())
+                out[k] = "<id>" if run_derived else v
+            else:
+                out[k] = normalize(v, nctx, k)
+        return out
     if isinstance(obj, (list, tuple)):
-        return [normalize(v, week_start, _key) for v in obj]
-    if _key in MASK_KEYS and obj not in (None, "", 0, False):
-        return "<id>"
+        return [normalize(v, nctx, _key) for v in obj]
     if isinstance(obj, str):
-        return normalize_text(common.redact(obj), week_start)
+        return normalize_text(common.redact(obj), nctx)
     return obj
+
+
+def find_harness_errors(obj, path=""):
+    """Paths of every ``_harnessError`` marker in a payload. The marker is written ONLY by the harness when one of its own steps
+    failed (login, a missing element ...); it cannot collide with an application ``error`` field."""
+    found = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == HARNESS_ERROR_KEY:
+                found.append(f"{path}/{k}: {v}")
+            else:
+                found += find_harness_errors(v, f"{path}/{k}")
+    elif isinstance(obj, (list, tuple)):
+        for i, v in enumerate(obj):
+            found += find_harness_errors(v, f"{path}/{i}")
+    return found
+
+
+def assert_no_harness_errors(data, what="payload"):
+    errors = find_harness_errors(data)
+    if errors:
+        raise AssertionError(f"the harness itself failed while capturing the {what} ({len(errors)} marker(s)); first: {errors[0]}")
 
 
 # --- storage ----------------------------------------------------------------------------------------------------------
@@ -130,8 +284,8 @@ def snapshot_sha256(cfg=None):
     return sha
 
 
-def make_baseline(kind, data, week_start, extra_meta=None):
-    """Wrap a NORMALIZED payload with its ``meta``."""
+def make_baseline(kind, data, window, nctx, extra_meta=None):
+    """Wrap a NORMALIZED payload with its ``meta`` (the run's window / anchor / threshold live here, not in ``data``)."""
     cfg = common.load_config(require_running=False)
     meta = {
         "kind": kind,
@@ -142,8 +296,11 @@ def make_baseline(kind, data, week_start, extra_meta=None):
         "snapshotSha256": snapshot_sha256(cfg),
         "sourceIsFrozenSnapshot": cfg.raw.get("sourceIsFrozenSnapshot"),
         "capturedAt": datetime.datetime.now().isoformat(timespec="seconds"),
-        "weekStart": week_start.isoformat(),
-        "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>",
+        "weekStart": window.start.isoformat(),
+        "window": window.record(),
+        "normalization": nctx.record(),
+        "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; "
+                "frozen snapshot values are untouched",
     }
     meta.update(extra_meta or {})
     return {"meta": meta, "data": data}
@@ -202,17 +359,45 @@ def diff_data(golden, current):
     return diffs
 
 
+_CHANGES = ("changed", "added", "removed", "any")
+
+
+def validate_delta(delta, source="always_on_delta.json"):
+    """Strict check of the always-on delta: every entry has id / task / kind / path / reason, ``kind`` is one real kind (no ``*``), the
+    path is rooted and contains at least two literal (wildcard-free) segments (no catch-all patterns - fnmatch's ``*`` spans ``/``),
+    ``change`` is known, ids are unique. Raises ``ConfigError``."""
+    if delta.get("format") != 1 or not isinstance(delta.get("entries"), list):
+        raise common.ConfigError(f"{source}: expected {{\"format\": 1, \"entries\": [...]}}")
+    seen = set()
+    for i, e in enumerate(delta["entries"]):
+        where = f"{source} entry #{i} ({e.get('id', '?')})"
+        for key in ("id", "task", "kind", "path", "reason"):
+            if not isinstance(e.get(key), str) or not e[key].strip():
+                raise common.ConfigError(f"{where}: '{key}' is required (a non-empty string)")
+        if e["id"] in seen:
+            raise common.ConfigError(f"{where}: duplicate id")
+        seen.add(e["id"])
+        if e["kind"] not in KINDS:
+            raise common.ConfigError(f"{where}: 'kind' must be one of {KINDS} (no '*': an entry belongs to one baseline)")
+        if not e["path"].startswith("/"):
+            raise common.ConfigError(f"{where}: 'path' must start with '/'")
+        literal = [seg for seg in e["path"].strip("/").split("/") if seg and not any(ch in seg for ch in "*?[")]
+        if len(literal) < 2:
+            raise common.ConfigError(f"{where}: 'path' {e['path']!r} is a catch-all - it must name at least two literal (wildcard-free) segments")
+        if e.get("change", "any") not in _CHANGES:
+            raise common.ConfigError(f"{where}: 'change' must be one of {_CHANGES}")
+
+
 def load_delta(path=DELTA_FILE):
     if not os.path.exists(path):
         return {"format": 1, "entries": []}
     delta = load_json(path)
-    if delta.get("format") != 1 or not isinstance(delta.get("entries"), list):
-        raise common.ConfigError(f"{path}: expected {{\"format\": 1, \"entries\": [...]}}")
+    validate_delta(delta, os.path.basename(path))
     return delta
 
 
 def _entry_matches(entry, kind, d):
-    if entry.get("kind", "*") not in ("*", kind):
+    if entry["kind"] != kind:
         return False
     if not fnmatch.fnmatchcase(d["path"], entry["path"]):
         return False
@@ -227,7 +412,7 @@ def _entry_matches(entry, kind, d):
 
 def filter_delta(diffs, kind, delta):
     """-> ``(unlisted, listed, unused_entries)``: differences NOT covered by the always-on delta, the ones that are,
-    and the delta entries that matched nothing."""
+    and the delta entries of this kind that matched nothing."""
     used = set()
     unlisted, listed = [], []
     for d in diffs:
@@ -238,7 +423,7 @@ def filter_delta(diffs, kind, delta):
                 used.add(i)
                 break
         (listed if hit is not None else unlisted).append(d)
-    unused = [e for i, e in enumerate(delta["entries"]) if i not in used and e.get("kind", "*") in ("*", kind)]
+    unused = [e for i, e in enumerate(delta["entries"]) if i not in used and e["kind"] == kind]
     return unlisted, listed, unused
 
 
@@ -273,12 +458,14 @@ def format_diff(d, limit=200):
     return f"  + {d['path']}   (only in current: {short(d['new'])})"
 
 
-def check(kind, data, window, golden_path=None, extra_meta=None):
+def check(kind, data, window, golden_path=None, extra_meta=None, anchor=None):
     """Normalize ``data`` captured NOW, wrap it, and compare it with the committed baseline of ``kind``.
 
     -> ``(current_baseline, result)`` where ``result`` is the ``compare`` dict, or ``None`` when no baseline file exists
     (``SnapshotMismatch`` propagates: a baseline from another snapshot is never compared)."""
-    current = make_baseline(kind, normalize(data, window.start), window.start, extra_meta)
+    nctx = NormCtx.for_run(window.start, anchor)
+    assert_no_harness_errors(data, kind)
+    current = make_baseline(kind, normalize(data, nctx), window, nctx, extra_meta)
     path = golden_path or default_path(kind)
     if not os.path.exists(path):
         return current, None
@@ -286,11 +473,16 @@ def check(kind, data, window, golden_path=None, extra_meta=None):
 
 
 def assert_matches(kind, result):
-    """Raise ``AssertionError`` listing every difference that is not covered by the always-on delta."""
+    """Raise ``AssertionError`` listing every difference that is not covered by the always-on delta, and every delta entry that matched nothing."""
     if result is None:
         return "no baseline file"
+    problems = []
     if result["unlisted"]:
         shown = "\n".join(format_diff(d) for d in result["unlisted"][:40])
         more = f"\n  ... and {len(result['unlisted']) - 40} more" if len(result["unlisted"]) > 40 else ""
-        raise AssertionError(f"{len(result['unlisted'])} difference(s) from the {kind} baseline are not in the always-on delta:\n{shown}{more}")
+        problems.append(f"{len(result['unlisted'])} difference(s) from the {kind} baseline are not in the always-on delta:\n{shown}{more}")
+    if result["unused"]:
+        problems.append("always-on delta entries that matched no difference: " + ", ".join(e["id"] for e in result["unused"]))
+    if problems:
+        raise AssertionError("\n".join(problems))
     return f"matches ({len(result['listed'])} difference(s) covered by the always-on delta)"

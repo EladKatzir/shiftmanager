@@ -142,15 +142,16 @@ def bv01_recon(g):
     for alias in ("moladmin_oren", "kabar_hir"):
         _, page = g.login(alias)
         errors = []
-        page.on("console", lambda m, errors=errors: errors.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m, errors=errors: errors.append(m) if m.type == "error" else None)
         res = {}
         for name, path in pages:
             resp = ui.goto(page, path, expect_ok=False)
             info = page.evaluate(RECON_PROBE)
             info["httpStatus"] = resp.status if resp else None
             res[name] = info
-        # the app rate-limits its own telemetry beacon (HTTP 429 when the harness loads pages in quick succession): not a page error
-        res["consoleErrors"] = [e for e in errors if "429" not in e][:20]
+        # The app rate-limits its own telemetry beacon (POST /Api/Telemetry answers 429 when the harness loads pages in quick succession).
+        # That resource error is filtered by WHERE it came from (the telemetry URL), not by a substring of the text; everything else is kept.
+        res["consoleErrors"] = [m.text for m in errors if not (("/Api/Telemetry" in (m.location or {}).get("url", "")) and "429" in m.text)]
         out[alias] = res
     return out
 
@@ -273,7 +274,7 @@ def scenarios():
 def capture(ctx, window, only=None):
     """Run the scenarios in order -> ``{name: result}`` (raw; the caller normalizes)."""
     g = G(ctx, window)
-    out = {"window": window.record(), "scenarios": {}}
+    out = {"scenarios": {}}      # the window is recorded in the baseline meta
     try:
         for name, fn in scenarios().items():
             if only and name not in only:

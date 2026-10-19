@@ -11,6 +11,7 @@ The result is the payload of ``personas_e02fd55.json`` (normalized by ``baseline
 
 Dates are offsets of the run's clean window (``common.Window``): the matrix week is week ``a``; probes use days +4..+7.
 """
+import baselines
 import common
 import db
 import scn
@@ -39,7 +40,7 @@ def _section(bucket, name, fn):
     try:
         bucket[name] = fn()
     except (RuntimeError, AssertionError, PlaywrightError, PlaywrightTimeout, ValueError, KeyError, TypeError) as ex:
-        bucket[name] = {"error": _err(ex)}
+        bucket[name] = {baselines.HARNESS_ERROR_KEY: _err(ex)}      # a harness step failed: the capture / test refuses a payload with this marker
 
 
 def _wait_visible(page, selector, ms=NEGATIVE_WAIT_MS):
@@ -76,7 +77,10 @@ def run_persona(browser, adm, ella, alias, ids, window):
     # RoleTemplateId is left out on purpose: the FIRST login of some personas assigns their template (nogrants: NULL -> Employee), so the
     # field depends on whether the persona has logged in before - the persona regression diff is meant for a fresh copy, but this keeps
     # it from failing on a reused one for a reason that has nothing to do with the app's behaviour.
-    out = {"persona": email, "user": {k: v for k, v in me.items() if k != "RoleTemplateId"}, "views": {}, "probes": {}}
+    user = {k: v for k, v in me.items() if k != "RoleTemplateId"}
+    if db.is_new_row("Users", user["Id"]):      # created by a fixture in this run (the DepartmentLead): its id depends on the order of creation
+        user["Id"] = "<new>"
+    out = {"persona": email, "user": user, "views": {}, "probes": {}}
     start = window.d(0)
     subj = ids.subject
     cal = lambda mode: ids.shifts(start, mode)  # noqa: E731
@@ -86,7 +90,7 @@ def run_persona(browser, adm, ella, alias, ids, window):
         try:
             page = ui.login(ctx, alias)
         except RuntimeError as ex:
-            out["login"] = _err(ex)
+            out[baselines.HARNESS_ERROR_KEY] = "login failed: " + _err(ex)
             return out
         out["landing"] = ui.path_of(page.url)
 
@@ -115,7 +119,7 @@ def run_persona(browser, adm, ella, alias, ids, window):
                     g["bodyClickQEoff_noteBox"] = page.evaluate(NOTEBOX_JS) if _wait_visible(page, ".quick-entry-input") else None
                     page.keyboard.press("Escape")
                 except (RuntimeError, PlaywrightError, PlaywrightTimeout) as ex:
-                    g["bodyClickQEoff_noteBox"] = {"error": _err(ex)}
+                    g["bodyClickQEoff_noteBox"] = {baselines.HARNESS_ERROR_KEY: _err(ex)}
             return g
 
         def v_oncall():
@@ -134,7 +138,7 @@ def run_persona(browser, adm, ella, alias, ids, window):
                     g["dblclickModal"] = _wait_visible(page, "#noteModal.is-open")
                     page.keyboard.press("Escape")
                 except (RuntimeError, PlaywrightError, PlaywrightTimeout) as ex:
-                    g["dblclickModal"] = {"error": _err(ex)}
+                    g["dblclickModal"] = {baselines.HARNESS_ERROR_KEY: _err(ex)}
             return g
 
         def v_team():
@@ -229,7 +233,7 @@ def run_persona(browser, adm, ella, alias, ids, window):
 
 
 def run_matrix(browser, window, personas=None):
-    """The whole matrix -> ``{"window": ..., "personas": {alias: row}}`` (raw; normalize before storing)."""
+    """The whole matrix -> ``{"personas": {alias: row}}`` (raw; normalize before storing). The window is recorded in the baseline ``meta``."""
     ids = scn.Ids()
     actx = ui.new_context(browser)
     ectx = ui.new_context(browser)
@@ -244,4 +248,4 @@ def run_matrix(browser, window, personas=None):
     finally:
         actx.close()
         ectx.close()
-    return {"window": window.record(), "personas": rows}
+    return {"personas": rows}

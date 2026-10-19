@@ -64,11 +64,23 @@ class Ctx:
         self.evid = common.evid_dir()
         self.current = None
         self._contexts = []
+        self.notes = []          # harness-level observations that must not be lost (a context that failed to close ...): summary.json + stdout
 
     def new_context(self, **kw):
         c = ui.new_context(self.browser, **kw)
-        self._contexts.append(c)
-        return c
+        return self.track(c)
+
+    def track(self, context):
+        """Register a browser context for closing after the test (public API for tests that create their own). Returns it."""
+        self._contexts.append(context)
+        return context
+
+    def close_context(self, context, where=""):
+        """Close one context; a failure is RECORDED in ``notes`` (never swallowed)."""
+        try:
+            context.close()
+        except Exception as ex:  # noqa: BLE001 - recorded below
+            self.notes.append(f"{where or self.current or 'run'}: context.close() failed: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}")
 
     def login(self, persona=common.DEFAULT_PERSONA, **ctx_kw):
         """New browser context + real login. Returns ``(context, page)``; closed after the test."""
@@ -84,10 +96,7 @@ class Ctx:
 
     def close_contexts(self):
         for c in self._contexts:
-            try:
-                c.close()
-            except Exception:  # already closed by the test
-                pass
+            self.close_context(c)
         self._contexts = []
 
 
@@ -161,10 +170,7 @@ def _preflight(ctx):
                 removed = res["status"]
             except Exception as cleanup_ex:  # noqa: BLE001 - reported below / by the original error
                 removed = f"cleanup raised {type(cleanup_ex).__name__}"
-        try:
-            context.close()
-        except PlaywrightError:
-            pass  # already closed
+        ctx.close_context(context, "preflight")
 
     if removed != 200:
         raise PreflightError(f"DeleteDayNote answered HTTP {removed}; the QA- note {note_id} may remain in SM_DB")
@@ -314,6 +320,9 @@ def main(argv):
 
     counts = {k: sum(1 for t in summary["tests"] if t["status"] == k) for k in ("passed", "failed", "error", "skipped")}
     summary["totals"] = counts
+    summary["notes"] = ctx.notes
+    for note in ctx.notes:
+        print(f"NOTE: {note}")
     summary["finishedAt"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     summary["elapsedSec"] = round(time.time() - started, 1)
     if exit_code == 0 and counts["passed"] == 0:

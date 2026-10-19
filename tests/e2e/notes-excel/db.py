@@ -148,6 +148,25 @@ def week_is_clean(window_start, days=7, path=None):
     return True
 
 
+def snapshot_last_date(src=None):
+    """Last calendar day (``datetime.date``) any row of the FROZEN source snapshot covers - shift instances, chores, on-duty, time off, day
+    notes, text entries - or ``None`` when it holds no dated row. Every date up to it is a frozen snapshot value: it is the same whatever
+    day the run happens, so the baseline normalizer never turns it into a window-relative token."""
+    if src is None:
+        src = common.load_config(require_running=False).raw.get("sourceDb")
+    if not src or not os.path.exists(src):
+        raise ConfigError(f"source snapshot {src!r} is not readable")
+    last = None
+    for table, _start_col, end_col in _DATED_TABLES:
+        if not immutable_scalar(src, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)):
+            continue
+        top = immutable_scalar(src, f'SELECT MAX(substr("{end_col}", 1, 10)) FROM "{table}"')
+        if top:
+            day = datetime.date.fromisoformat(top)
+            last = day if last is None or day > last else last
+    return last
+
+
 def first_clean_week(start=None, weeks=2, max_search_weeks=60, path=None):
     """The first Sunday on/after ``start`` (default ``common.future_week_start()``) from which ``weeks`` consecutive
     weeks hold no calendar data at all - the "first clean future week" every baseline and fixture works in.
@@ -168,17 +187,40 @@ def clean_window(weeks=3, start=None, path=None):
 
 # Tables that change on every request / login and carry no domain meaning for a before/after diff.
 DIFF_NOISE_TABLES = frozenset({
-    "sqlite_sequence", "__EFMigrationsHistory", "LoginAttempts", "UserSessions", "AuditLogs", "ActivityLogs", "RateLimitEntries",
-    "DataProtectionKeys", "TelemetryEvents", "ClientErrorLogs", "UserNotifications", "NotificationDeliveries",
+    # SQLite / EF bookkeeping
+    "sqlite_sequence", "__EFMigrationsHistory", "__EFMigrationsLock",
+    # request, telemetry and audit logs: written by every page load
+    "ApiRequestLogs", "EmailApiLogs", "GriffinApiLogs", "PerformanceMetrics", "ClientAnalyticsEvents", "ClientErrors", "AuditLogs",
+    # written asynchronously by the notification worker after the request that caused them: an earlier step's rows can land inside a later
+    # before/after window (the archive import itself creates none)
+    "UserNotifications",
 })
-
-
-_NOISE_SUFFIXES = ("Log", "Logs", "Metrics", "Sessions", "Attempts", "Events")
+# An EXPLICIT list on purpose: suffix rules ("...Sessions", "...Logs") would hide the domain tables DraftSessions and DutyRotationLogs.
 
 
 def is_diff_noise(table):
     """Request / audit / telemetry tables change with every page load: never part of a domain DB diff."""
-    return table in DIFF_NOISE_TABLES or table.endswith(_NOISE_SUFFIXES)
+    return table in DIFF_NOISE_TABLES
+
+
+_SNAPSHOT_MAX_IDS = {}
+
+
+def snapshot_max_id(table):
+    """Highest ``Id`` of ``table`` in the FROZEN source snapshot (0 when empty). A row with a higher id was created after the snapshot."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise ValueError(f"not a table identifier: {table!r}")
+    if table not in _SNAPSHOT_MAX_IDS:
+        src = common.load_config(require_running=False).raw.get("sourceDb")
+        if not src or not os.path.exists(src):
+            raise ConfigError(f"source snapshot {src!r} is not readable")
+        _SNAPSHOT_MAX_IDS[table] = immutable_scalar(src, f'SELECT COALESCE(MAX(Id), 0) FROM "{table}"') or 0
+    return _SNAPSHOT_MAX_IDS[table]
+
+
+def is_new_row(table, row_id):
+    """True when ``row_id`` of ``table`` was created after the frozen snapshot (i.e. during the run)."""
+    return row_id is not None and row_id > snapshot_max_id(table)
 
 
 def table_digests(tables=None, ignore=DIFF_NOISE_TABLES, path=None):
@@ -191,7 +233,7 @@ def table_digests(tables=None, ignore=DIFF_NOISE_TABLES, path=None):
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
         out = {}
         for name in names:
-            if name in ignore or (ignore is DIFF_NOISE_TABLES and is_diff_noise(name)):
+            if name in ignore:
                 continue
             rows = {}
             for r in conn.execute(f'SELECT rowid, * FROM "{name}"'):

@@ -207,7 +207,7 @@ def bv04_defects(g):
           "hasTitle": mine.evaluate("() => document.body.innerText.includes('QA-D chore title')"), "url": ui.path_of(mine.url)}
     mctx.close()
     out["D_B4_chore_notes"] = {"choreTypeUsed": bool(ct), "resp": resp, "chips": chips, "myTimeline": my,
-                               "db": db.q("SELECT Id, Title, Notes, MoleculeId, CompanyId FROM Chores WHERE Date = ? AND UserId = ? AND CanceledAt IS NULL", (w.d(3), subj))}
+                               "db": db.q("SELECT Id, Date, Title, Notes, MoleculeId, CompanyId FROM Chores WHERE Date = ? AND UserId = ? AND CanceledAt IS NULL", (w.d(3), subj))}
     ui.goto_actor_page(page, f"?Start={start}&Mode=shift&Tab=0")
     for r in db.q("SELECT Id FROM Chores WHERE Date = ? AND UserId = ? AND CanceledAt IS NULL", (w.d(3), subj)):
         ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": r["Id"]})
@@ -282,7 +282,8 @@ def bv04_defects(g):
 
 
 def _json_or_none(response):
+    """The response body as JSON, ``None`` when the body is not JSON (a decode error only - a body that cannot be read at all raises)."""
     try:
         return response.json()
-    except Exception:  # noqa: BLE001 - a non-JSON body is recorded as None
+    except ValueError:
         return None

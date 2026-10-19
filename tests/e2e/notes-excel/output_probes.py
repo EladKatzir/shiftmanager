@@ -191,7 +191,7 @@ def rest_output(ctx, g, ids, window, fixture_rows):
     label = db.qa_label("restkey")
     db.fixture_write(
         'INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt) VALUES (?, ?, ?, ?, 1, 1000, ?, ?)',
-        (hash_api_key(key, secret), ids.desk, label, "chore:read,onduty:read", g.admin_id, datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f")),
+        (hash_api_key(key, secret), ids.desk, label, "chore:read,onduty:read", g.admin_id, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")),
         label=label)
     try:
         hdr = {"X-API-Key": key}
@@ -426,11 +426,12 @@ def handmade_import_output(g, ids, window, horizon):
 # entry point
 # ----------------------------------------------------------------------------------------------------------------------
 def capture(ctx, window):
+    """-> the RAW outputs payload (the caller normalizes it and wraps it with its ``meta``)."""
     import golden_scenarios as gs
     g = gs.G(ctx, window)
     ids = g.ids
     horizon = snapshot_horizon(ctx.cfg)
-    data = {"window": window.record(), "archiveCutoff": horizon.isoformat()}
+    data = {"archiveCutoff": horizon.isoformat()}      # derived from the FROZEN snapshot: stable, so it stays literal
     try:
         _, admin = g.login("moladmin_oren")
         ui.goto_actor_page(admin, f"?Start={window.d(0)}&Mode=shift&Tab=0")
@@ -444,16 +445,18 @@ def capture(ctx, window):
         data["import_handmade"] = handmade_import_output(g, ids, window, horizon)
     finally:
         g.close()
-    normalized = baselines.normalize(data, window.start)
-    baseline = baselines.make_baseline("outputs", normalized, window.start)
+    return data
 
-    def write(folder):
-        os.makedirs(folder, exist_ok=True)
-        paths = [baselines.save_json(os.path.join(folder, "outputs.json"), baseline)]
-        for key, name in (("ics_feed", "ics_feed.json"), ("rest_v1", "rest_v1.json"), ("personal_data_export", "personal_data_export.json"),
-                          ("archive_export_desk1", "archive_export_desk1.json"), ("archive_desk15", "archive_desk15.json"),
-                          ("import_handmade", "import_handmade.json")):
-            paths.append(baselines.save_json(os.path.join(folder, name), {"meta": baseline["meta"], "data": normalized[key]}))
-        return paths
 
-    return {"baseline": baseline, "write": write}
+SECTION_FILES = (("ics_feed", "ics_feed.json"), ("rest_v1", "rest_v1.json"), ("personal_data_export", "personal_data_export.json"),
+                 ("archive_export_desk1", "archive_export_desk1.json"), ("archive_desk15", "archive_desk15.json"),
+                 ("import_handmade", "import_handmade.json"))
+
+
+def write_files(folder, baseline):
+    """``outputs.json`` (the compared index = the whole baseline) plus one readable file per section."""
+    os.makedirs(folder, exist_ok=True)
+    paths = [baselines.save_json(os.path.join(folder, "outputs.json"), baseline)]
+    for key, name in SECTION_FILES:
+        paths.append(baselines.save_json(os.path.join(folder, name), {"meta": baseline["meta"], "data": baseline["data"][key]}))
+    return paths

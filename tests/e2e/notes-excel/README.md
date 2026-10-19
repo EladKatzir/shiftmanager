@@ -68,7 +68,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 | `-SourceDb <path>` | Copy something other than the frozen snapshot (recorded as `sourceIsFrozenSnapshot=false`). |
 | `-Environment Development\|Production` | Development (default) runs the dev seeders. Production = release state: no dev seeders (personas come from the snapshot), plain HTTP (`EnableHttpsRedirection=false`). |
 | `-Mail` | Start `mail_sink.py` on `127.0.0.1:5299` and point `Email__Enabled/ApiUrl/ApiKey/FromAddress` at it. Without `-Mail`, `Email__Enabled=false`. |
-| `-StartupTimeoutSec <n>` | How long to wait for `/Auth/Login` (default 180). **Raise it on a loaded machine**: the same Development start took 74-120 s normally but 228.7 s, 271.6 s and (on the generated dense copy, before the generator was fixed) 419.9 s - the first timeout of 180 s was exceeded once (exit 6, process tree stopped and verified). |
+| `-StartupTimeoutSec <n>` | How long to wait for `/Auth/Login` (**default 420**, controller ruling R13). Measured on this machine: 74-120 s idle, 228.7 s and 271.6 s while a parallel job ran the full xUnit suite, 419.9 s on a generated dense copy before the generator was fixed. The elapsed time is always recorded (`startupSeconds` in the env file); a timeout names this parameter and the elapsed time (exit 6, process tree - and the optional mail sink - stopped and verified). |
 
 Every mode passes a per-run `ApiKeyHmacSecret` (Production refuses to start without one). **Where tests find it:** the secret is
 the field `hmacSecret` of `%TEMP%\sm-notes-env.json`, exposed as `Config.hmac_secret` by `common.load_config()` (the plan calls it
@@ -166,29 +166,54 @@ All fixture scripts are idempotent, run against the isolated instance, create da
 | `outputs_e02fd55/` | ICS feed, REST v1 chore / on-duty GETs, personal-data export, archive export (CSV + NDJSON zips), archive round trip, hand-made import with a DB diff (`outputs.json` is the compared index) | `... outputs` |
 | `always_on_delta.json` | intended differences (empty today) | the always-on tasks |
 
-**Capture procedure** (committed baselines only from the golden build and a *fresh* copy, which `capture_baselines.py` verifies by
-comparing row counts with the snapshot):
+**Capture procedure** (committed baselines only from the golden build and a *fresh* copy; **every** capture - also one with `--out` -
+must start from a fresh copy, which `capture_baselines.py` verifies by comparing row counts with the snapshot; `--allow-dirty` is the
+explicit development opt-out, marks the file `freshCopy: false` and refuses `--compare`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55
-python tests\e2e\notes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
+powershell -ExecutionPolicy Bypass -File tests\e2e
+otes-excelun_isolated.ps1 -Build e02fd55
+python tests\e2e
+otes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
 ```
 
-**Compare** a capture of any build (e.g. the new build with the switch off) with the goldens - on a fresh copy, same order:
+**Compare** a capture of any build (e.g. the new build with the switch off) with the goldens - on a fresh copy, same order. The
+outputs and personas baselines depend on what the earlier captures of the session left behind (notification texts in the personal-data
+export, persona fixtures), so compare with `all`, not kind by kind:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1          # the build under test
-python tests\e2e\notes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-cmp --compare
-python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
+powershell -ExecutionPolicy Bypass -File tests\e2e
+otes-excelun_isolated.ps1          # the build under test
+python tests\e2e
+otes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-cmp --compare
+python tests\e2e
+otes-excel\compare_baseline.py tests\e2e
+otes-excelaseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
 ```
 
 `compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes or of different kinds; it
-prints only the differences not covered by `always_on_delta.json` and exits 1 when there are any.
+prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a delta entry matched
+nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
+login, a missing element ...; the marker cannot collide with an application `error` field) is refused.
 
-**Normalization.** `data` is comparable across days: ids of created rows -> `<id>` (keys such as `id`, `noteId`, `dayNoteId`,
-`assignmentId`, also inside JSON strings and query strings), timestamps -> `<ts>`, GUIDs / long tokens -> `<guid>` / `<token>`, calendar
-dates inside the run's window -> `W+n` (n days after the first day of the first clean week; the week is computed at run time and
-stored in `meta.weekStart`), other dates -> `<date>`.
+**What is normalized - and what is not.** The rule: mask only values that legitimately differ between two correct runs - values
+derived from the run date, ids created during the run, secrets. **Stable values of the frozen snapshot are never masked.**
+
+| Value | Treatment |
+|---|---|
+| timestamps at or after the run threshold (instance start - 3 h) | `<ts>`; older ones (frozen rows) stay literal |
+| dates from the session **anchor** (first clean future week) to the end of the window span, **after** the last day the frozen snapshot covers (`db.snapshot_last_date()`) | `W+n` = days from the first day of this capture's window (negative for dates of earlier captures of the session, e.g. in notifications); also inside ISO timestamps (`W+2T08:00:00`), iCalendar dates, `Sunday 22/11` and `Nov 17, 2026` |
+| dates before the anchor, and dates up to the snapshot's last calendar day (2026-11-04: a snapshot shift after the anchor of an early run) | frozen snapshot values: **literal** |
+| ids named `dayNoteId`, `assignmentId`, `onDutyId`, ... (the call just created the row); `#36` in "approved request #36" and `/Api/TimeOffRequest/36` | `<id>` |
+| `id` / `Id` / `_rowid` / `EntityId` / `SourceTimeOffRequestId` / `shiftInstanceId` ... | `<id>` only when their record is run-derived (carries a run timestamp or a window date); ids of seeded rows stay |
+| the window, `today`, the week list | recorded in `meta`, **not** in `data` |
+| long tokens / GUIDs | not masked: secrets are redacted by `common.redact` (key names and the known literals) and every file is scanned before a commit |
+
+"Comparable across days" is proven twice: `python tests\e2e
+otes-excel\compare_baseline.py --selftest` normalizes the SAME logical capture under seven
+run dates (Sundays, the days around the end of the frozen data, a date far away) and requires identical output while frozen values stay
+untouched; and a real capture with `SM_WINDOW_SHIFT_WEEKS=3` (every window moved three weeks later) was compared against the committed
+baselines (see the task report).
 
 **`always_on_delta.json` format.** Each always-on task adds entries for the differences it causes on purpose:
 
@@ -201,14 +226,18 @@ stored in `meta.weekStart`), other dates -> `<date>`.
     "reason": "on-duty writes are authorized against the target user's desk"}]}
 ```
 
-`kind` is `golden|personas|axe|outputs` or `*`; `path` is an `fnmatch` glob over the flattened `/a/b/0/c` path (`*` matches across
-`/`); `change` is `changed|added|removed|any`; `old` / `new` (optional) must equal the values exactly. `compare_baseline.py
---show-listed` prints what the delta covers, `--show-unused` the entries that matched nothing.
+`id`, `task`, `kind`, `path` and `reason` are required; `kind` is exactly one of `golden|personas|axe|outputs` (no `*`); `path` is an `fnmatch`
+glob over the flattened `/a/b/0/c` path (`*` matches across `/`) and must contain at least two literal segments (no catch-all patterns);
+`change` is `changed|added|removed|any`; `old` / `new` (optional) must equal the values exactly. The file is validated on every load.
+`compare_baseline.py --show-listed` prints what the delta covers.
 
 Notes: ICS shifts are stored as local clock times (Israel DST rules are applied in `output_probes.israel_offset_hours`); the feed
 covers `today-7 .. today+120`, so only the events of the run's own window are compared. The REST key is created with
 `db.fixture_write` (hash = `HashApiKey` with the run's secret), removed afterwards, and never written anywhere. The archive cutoff
-is the day after the last row of the frozen snapshot, so the desk-1 archive holds the frozen seed data only.
+is the day after the last row of the frozen snapshot, so the desk-1 archive holds the frozen seed data only. **The hand-made archive
+import (and the archive exports) run on the shared capture copy under the fixed-order rule above, not on a dedicated fresh copy**; the
+DB diff is taken immediately before and after the import. The first login of some personas changes their data (`nogrants`: template
+NULL -> Employee), so `RoleTemplateId` is not part of the persona payload.
 
 ## Ported research probes
 
