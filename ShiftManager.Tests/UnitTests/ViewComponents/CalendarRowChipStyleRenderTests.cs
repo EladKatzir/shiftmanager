@@ -8,8 +8,14 @@ namespace ShiftManager.Tests.UnitTests.ViewComponents;
 
 /// <summary>
 /// P0-01 (DEF-E), render level: <c>_CalendarRow.cshtml</c> must emit <c>--_role-color</c> only for a strict
-/// <c>#RRGGBB</c> role, and <c>data-role-color</c> only for a token role or a strict <c>#RRGGBB</c> — whatever
-/// string a chip's <c>Role</c> holds. Renders the real partial through the P0-10 <see cref="RazorPartialRenderer"/>.
+/// <c>#RRGGBB</c> role or one of the five CSS role tokens, and <c>data-role-color</c> only for a token role or a
+/// strict <c>#RRGGBB</c> — whatever string a chip's <c>Role</c> holds. Renders the real partial through the P0-10
+/// <see cref="RazorPartialRenderer"/>.
+///
+/// For legitimate roles (tokens, hex, null) the chip's opening tag is pinned to the exact markup the partial produced
+/// before P0-01, so the DOM — and with it every computed style, including the start border that the generic
+/// <c>[data-role-color]</c> rule draws from <c>--_role-color</c> — cannot drift. The expected string was captured by
+/// rendering the pre-change partial (<c>0dc67b8</c>) next to the current one and comparing the whole markup.
 /// </summary>
 [Collection(RazorPartialRenderer.CollectionName)]
 public sealed class CalendarRowChipStyleRenderTests
@@ -24,9 +30,10 @@ public sealed class CalendarRowChipStyleRenderTests
 
     public CalendarRowChipStyleRenderTests(RazorPartialRenderer renderer) => _renderer = renderer;
 
-    // Sad paths from the brief: ';', '}', 'url(', quotes, Hebrew.
+    // Sad paths from the brief: ';', '}', 'url(', quotes, Hebrew; plus the exact BV-04 note shape.
     public static TheoryData<string> InjectionPayloads() => new()
     {
+        "red; outline: 4px dashed #ff0000",                // BV-04, verbatim
         "red; outline: 4px dashed " + Marker,
         "x; y " + Marker,
         "} body { display: none } " + Marker,
@@ -34,6 +41,7 @@ public sealed class CalendarRowChipStyleRenderTests
         "\"quoted\" 'single' " + Marker,
         "\" onmouseover=\"alert(1)\" " + Marker,
         "#112233; outline: 4px dashed " + Marker,        // valid hex followed by a smuggled declaration
+        "chore; outline: 4px dashed " + Marker,            // a token followed by a smuggled declaration
         "הערה: מחליף את דני; חשוב " + Marker,
         "#12345" + Marker,
     };
@@ -74,6 +82,21 @@ public sealed class CalendarRowChipStyleRenderTests
         return m.Success ? m.Groups[1].Value : null;
     }
 
+    /// <summary>The tag with every whitespace run collapsed to one space, so a pin does not depend on the .cshtml's indentation or line endings.</summary>
+    private static string Normalized(string tag) => Regex.Replace(tag, "\\s+", " ");
+
+    /// <summary>
+    /// The chip opening tag exactly as the partial rendered it before P0-01, for a chip with Id 41, UserId 7, no
+    /// shift type / trainee / home / draft state. Only the three role-dependent attributes vary.
+    /// </summary>
+    private static string PreChangeOpeningTag(string dataRoleColor, string dataEntryType, string style) =>
+        "<div class=\"excel-calendar__assignment\""
+        + " data-assignment-id=\"41\" data-user-id=\"7\" data-shift-type-id=\"\" data-draft-chore-key=\"\""
+        + " data-trainee-id=\"\" data-trainee-name=\"\""
+        + $" data-role-color=\"{dataRoleColor}\" data-entry-type=\"{dataEntryType}\""
+        + " data-removable=\"\" data-is-home=\"0\" data-source-request-id=\"\" data-source-request-type=\"\""
+        + $" style=\"{style}\">";
+
     [Theory]
     [MemberData(nameof(InjectionPayloads))]
     public async Task ChipWithInjectionRole_RendersNoStyleDeclaration_AndNoRoleColorAttribute(string payload)
@@ -82,30 +105,17 @@ public sealed class CalendarRowChipStyleRenderTests
 
         var tag = ChipOpeningTag(html);
         tag.Should().NotContain("--_role-color");
-        (StyleValue(tag) ?? string.Empty).Should().BeEmpty("a non-colour role must produce no inline declaration at all");
+        tag.Should().NotContain("outline", "no declaration of the payload may reach the chip");
+        (StyleValue(tag) ?? string.Empty).Should().BeEmpty("a non-colour, non-token role must produce no inline declaration at all");
         tag.Should().Contain("data-role-color=\"\"", "only a token role or a strict #RRGGBB may be echoed into data-role-color");
         html.Should().NotContain(Marker, "no part of the role string may reach the markup");
-        html.Should().NotContain("outline");
         html.Should().Contain("Dana Levi", "the chip itself still renders");
-    }
-
-    [Fact]
-    public async Task ChipWithTheBriefsInjectionExample_RendersNoStyle()
-    {
-        // The exact BV-04 shape: an on-duty note "red; outline: 4px dashed …" rendered a dashed outline.
-        var html = await _renderer.RenderAsync(CalendarRowPartial,
-            RowWithOneChip("red; outline: 4px dashed #ff0000"));
-
-        var tag = ChipOpeningTag(html);
-        (StyleValue(tag) ?? string.Empty).Should().BeEmpty();
-        html.Should().NotContain("outline");
-        html.Should().NotContain("red;");
     }
 
     [Theory]
     [InlineData("#3b82f6")]
     [InlineData("#A1B2C3")]
-    public async Task ChipWithValidHexRole_KeepsItsColour(string hex)
+    public async Task ChipWithValidHexRole_KeepsItsColour_AndItsPreChangeOpeningTag(string hex)
     {
         var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithOneChip(hex));
 
@@ -113,36 +123,35 @@ public sealed class CalendarRowChipStyleRenderTests
         StyleValue(tag).Should().Be($"--_role-color: {hex}");
         tag.Should().Contain($"data-role-color=\"{hex}\"",
             "the generic coloured start border keys on a non-empty data-role-color, so a hex chip keeps it");
+        Normalized(tag).Should().Be(PreChangeOpeningTag(hex, "", $"--_role-color: {hex}"));
     }
 
+    // Tokens keep `--_role-color: <token>` on purpose (see ExcelCalendarChipStyle.SafeRoleColorStyle): the generic
+    // [data-role-color] rule outranks the token rules, and only an invalid-at-computed-value-time variable keeps its
+    // start border at none. The pinned tag is byte-for-byte what the partial rendered before P0-01.
     [Theory]
-    [InlineData("chore")]
-    [InlineData("duty")]
-    [InlineData("text-entry")]
-    [InlineData("overview-note")]
-    [InlineData("shift")]
-    public async Task ChipWithTokenRole_KeepsItsCssSelectorHook_AndNoStyle(string token)
+    [InlineData("chore", "")]
+    [InlineData("duty", "")]
+    [InlineData("text-entry", "text")]
+    [InlineData("overview-note", "")]
+    [InlineData("shift", "")]
+    public async Task ChipWithTokenRole_RendersTheExactPreChangeOpeningTag(string token, string expectedEntryType)
     {
         var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithOneChip(token, rowId: "user-7"));
 
         var tag = ChipOpeningTag(html);
-        tag.Should().Contain($"data-role-color=\"{token}\"");
-        tag.Should().NotContain("--_role-color");
-        (StyleValue(tag) ?? string.Empty).Should().BeEmpty();
-        if (token == "text-entry")
-            tag.Should().Contain("data-entry-type=\"text\"");
-        else
-            tag.Should().Contain("data-entry-type=\"\"");
+        StyleValue(tag).Should().Be($"--_role-color: {token}");
+        Normalized(tag).Should().Be(PreChangeOpeningTag(token, expectedEntryType, $"--_role-color: {token}"));
     }
 
     [Fact]
-    public async Task ChipWithNullRole_RendersNeitherStyleNorRoleColor()
+    public async Task ChipWithNullRole_RendersTheExactPreChangeOpeningTag_WithAnEmptyStyle()
     {
         var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithOneChip(null));
 
         var tag = ChipOpeningTag(html);
-        tag.Should().Contain("data-role-color=\"\"");
         tag.Should().NotContain("--_role-color");
-        (StyleValue(tag) ?? string.Empty).Should().BeEmpty();
+        // Unchanged from before P0-01: a colourless chip renders style="" (not an absent attribute).
+        Normalized(tag).Should().Be(PreChangeOpeningTag("", "", ""));
     }
 }

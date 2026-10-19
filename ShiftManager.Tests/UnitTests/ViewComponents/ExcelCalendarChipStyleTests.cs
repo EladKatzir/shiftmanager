@@ -6,7 +6,8 @@ namespace ShiftManager.Tests.UnitTests.ViewComponents;
 /// <summary>
 /// P0-01 (DEF-E): a calendar chip's <c>Role</c> is a free-form string — a token (<c>chore</c>, <c>duty</c>, ...),
 /// a strict <c>#RRGGBB</c> colour, or, before the fix, an on-duty note typed by a user. Only a strict
-/// <c>#RRGGBB</c> may ever reach an inline <c>style=""</c> attribute; anything else must produce no declaration at all.
+/// <c>#RRGGBB</c> or one of the five exact role tokens may ever reach an inline <c>style=""</c> attribute; anything
+/// else must produce no declaration at all.
 /// </summary>
 public sealed class ExcelCalendarChipStyleTests
 {
@@ -46,15 +47,32 @@ public sealed class ExcelCalendarChipStyleTests
     [InlineData("red")]
     [InlineData("rgb(1,2,3)")]
     [InlineData("var(--accent)")]
-    // The token roles are not colours: they must yield no style (their CSS comes from attribute selectors).
+    // Tokens are matched exactly (the CSS attribute selectors are case-sensitive), so near-misses are not tokens.
+    [InlineData("Chore")]
+    [InlineData("CHORE")]
+    [InlineData(" chore")]
+    [InlineData("chore;")]
+    [InlineData("chore; outline: 4px dashed red")]
+    [InlineData("text_entry")]
+    public void SafeRoleColorStyle_AnythingButStrictHexOrExactToken_ReturnsNull(string role)
+    {
+        ExcelCalendarChipStyle.SafeRoleColorStyle(role).Should().BeNull();
+    }
+
+    // The five role tokens are not colours, but they keep the variable on purpose: with the legacy
+    // "--_role-color: chore" the generic rule `.excel-calendar__assignment[data-role-color]:not([data-role-color=""])`
+    // (calendar.css, specificity 0,3,0, beating the token rules at 0,2,0) computes its border to none because
+    // `3px solid chore` is invalid at computed-value time. Dropping the variable would fall back to a visible grey
+    // `--border` start border on every token chip. The emitted string is an exact constant, never user data.
+    [Theory]
     [InlineData("chore")]
     [InlineData("duty")]
     [InlineData("text-entry")]
     [InlineData("overview-note")]
     [InlineData("shift")]
-    public void SafeRoleColorStyle_AnythingButStrictHex_ReturnsNull(string role)
+    public void SafeRoleColorStyle_TokenRole_KeepsTheVariableWithTheExactToken(string token)
     {
-        ExcelCalendarChipStyle.SafeRoleColorStyle(role).Should().BeNull();
+        ExcelCalendarChipStyle.SafeRoleColorStyle(token).Should().Be($"--_role-color: {token}");
     }
 
     [Theory]
