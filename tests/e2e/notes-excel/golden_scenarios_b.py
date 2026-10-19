@@ -202,7 +202,8 @@ def bv04_defects(g):
                           ui.cell_selector(ids.row_user(), w.d(3)))
     ui.shot(page, "golden_bv04_D_B4_chores")
     mctx, mine = g.login("alhut1_tzafona")
-    ui.goto(mine, "/My")
+    # an EXPLICIT range: the default "/My" shows [today, today + 1 month), so whether the chore is listed would depend on the run date
+    ui.goto(mine, f"/My?range=custom&customStart={w.d(0)}&customEnd={w.d(7)}")
     my = {"hasNotes": mine.evaluate("() => document.body.innerText.includes('QA-D chore notes text')"),
           "hasTitle": mine.evaluate("() => document.body.innerText.includes('QA-D chore title')"), "url": ui.path_of(mine.url)}
     mctx.close()

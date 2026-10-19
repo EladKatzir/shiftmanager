@@ -38,6 +38,9 @@ CAPTURE_ORDER = ("golden", "axe", "outputs", "personas")
 
 def _destination(kind, out, cfg, many):
     if out:
+        parent = os.path.dirname(os.path.abspath(out))
+        if not os.path.isdir(parent):      # e.g. a POSIX path (/c/Users/...) handed to Windows Python lands on the drive root: refuse, never create
+            raise ConfigError(f"--out {out!r}: the parent folder {parent!r} does not exist (use a Windows path such as C:/..., and create the parent first)")
         if many:   # ``all``: --out is a folder that receives the default file names
             return os.path.join(out, os.path.basename(baselines.default_path(kind)))
         return out

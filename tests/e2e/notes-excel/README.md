@@ -171,10 +171,8 @@ must start from a fresh copy, which `capture_baselines.py` verifies by comparing
 explicit development opt-out, marks the file `freshCopy: false` and refuses `--compare`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\e2e
-otes-excelun_isolated.ps1 -Build e02fd55
-python tests\e2e
-otes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55
+python tests\e2e\notes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
 ```
 
 **Compare** a capture of any build (e.g. the new build with the switch off) with the goldens - on a fresh copy, same order. The
@@ -182,13 +180,9 @@ outputs and personas baselines depend on what the earlier captures of the sessio
 export, persona fixtures), so compare with `all`, not kind by kind:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\e2e
-otes-excelun_isolated.ps1          # the build under test
-python tests\e2e
-otes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-cmp --compare
-python tests\e2e
-otes-excel\compare_baseline.py tests\e2e
-otes-excelaseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1          # the build under test
+python tests\e2e\notes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-cmp --compare
+python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
 ```
 
 `compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes or of different kinds; it
@@ -209,11 +203,13 @@ derived from the run date, ids created during the run, secrets. **Stable values 
 | the window, `today`, the week list | recorded in `meta`, **not** in `data` |
 | long tokens / GUIDs | not masked: secrets are redacted by `common.redact` (key names and the known literals) and every file is scanned before a commit |
 
-"Comparable across days" is proven twice: `python tests\e2e
-otes-excel\compare_baseline.py --selftest` normalizes the SAME logical capture under seven
-run dates (Sundays, the days around the end of the frozen data, a date far away) and requires identical output while frozen values stay
-untouched; and a real capture with `SM_WINDOW_SHIFT_WEEKS=3` (every window moved three weeks later) was compared against the committed
-baselines (see the task report).
+"Comparable across days" is proven three ways: `python tests\e2e\notes-excel\compare_baseline.py --selftest` normalizes the SAME logical
+capture under seven run dates (Sundays, the days around the end of the frozen data, a date far away) and requires identical output while
+frozen values stay untouched; two real captures made on different days (2026-10-18 and 2026-10-20: different anchor) compared with 0
+differences; and a real capture with `SM_WINDOW_SHIFT_WEEKS=3` (every window moved three weeks later) compared with the committed
+baselines (see the task report). The shifted capture also exposed a probe that depended on the run date - the golden read the default
+`/My` page, which lists `[today, today + 1 month)`, so a chore three weeks further out vanished; the probe now passes an explicit range
+(`/My?range=custom&customStart=..&customEnd=..`). A probe that reads a page with a today-relative horizon must do the same.
 
 **`always_on_delta.json` format.** Each always-on task adds entries for the differences it causes on purpose:
 
