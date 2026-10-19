@@ -202,8 +202,8 @@ derived from the run date, ids created during the run, secrets. **Stable values 
 | Value | Treatment |
 |---|---|
 | timestamps at or after the run threshold (instance start - 3 h) | `<ts>`; older ones (frozen rows) stay literal |
-| dates from the session **anchor** (first clean future week) to the end of the window span, **after** the last day the frozen snapshot covers (`db.snapshot_last_date()`) | `W+n` = days from the first day of this capture's window (negative for dates of earlier captures of the session, e.g. in notifications); also inside ISO timestamps (`W+2T08:00:00`), iCalendar dates, `Sunday 22/11` and `Nov 17, 2026` |
-| dates before the anchor, and dates up to the snapshot's last calendar day (2026-11-04: a snapshot shift after the anchor of an early run) | frozen snapshot values: **literal** |
+| dates from the session **anchor** (first clean future week) to the end of the window span, **after** the snapshot's last calendar day + 1 (`db.snapshot_last_date()`) | `W+n` = days from the first day of this capture's window (negative for dates of earlier captures of the session, e.g. in notifications); also inside ISO timestamps (`W+2T08:00:00`), iCalendar dates, `Sunday 22/11` and `Nov 17, 2026` |
+| dates before the anchor, and dates up to the day after the snapshot's last calendar day (2026-11-04 = a snapshot shift after the anchor of an early run; 2026-11-05 = the archive cutoff derived from it) | frozen snapshot values: **literal** |
 | ids named `dayNoteId`, `assignmentId`, `onDutyId`, ... (the call just created the row); `#36` in "approved request #36" and `/Api/TimeOffRequest/36` | `<id>` |
 | `id` / `Id` / `_rowid` / `EntityId` / `SourceTimeOffRequestId` / `shiftInstanceId` ... | `<id>` only when their record is run-derived (carries a run timestamp or a window date); ids of seeded rows stay |
 | the window, `today`, the week list | recorded in `meta`, **not** in `data` |

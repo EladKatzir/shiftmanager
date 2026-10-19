@@ -45,15 +45,10 @@ OWNER_DESK = 15                 # owner2@test belongs to the SystemAdmins desk
 # ----------------------------------------------------------------------------------------------------------------------
 def snapshot_horizon(cfg):
     """The day after the last dated row of the FROZEN source snapshot (shift instances, chores, on-duty, time off, notes)."""
-    src = cfg.raw.get("sourceDb")
-    if not src or not os.path.exists(src):
-        raise common.ConfigError(f"source snapshot {src!r} is not readable")
-    last = None
-    for table, _start, end in db._DATED_TABLES:
-        v = db.immutable_scalar(src, f'SELECT MAX(substr("{end}", 1, 10)) FROM "{table}"')
-        if v and (last is None or v > last):
-            last = v
-    return datetime.date.fromisoformat(last) + datetime.timedelta(days=1)
+    last = db.snapshot_last_date(cfg.raw.get("sourceDb"))
+    if last is None:
+        raise common.ConfigError("the frozen source snapshot holds no dated row: there is no horizon for the archive cutoff")
+    return last + datetime.timedelta(days=1)
 
 
 def israel_offset_hours(day):

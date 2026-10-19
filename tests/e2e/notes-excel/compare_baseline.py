@@ -78,6 +78,7 @@ def _fake_capture(today, session_offset_weeks=3):
         "frozen": {
             "id": 12, "Id": 31, "createdAt": "2026-07-15 01:38:46.7913625", "date": "2026-07-18", "cutoff": FROZEN_LAST_DATA_DAY.isoformat(),
             "lateRows": [{"WorkDate": FROZEN_LATE_ROWS[0].isoformat()}, {"workDate": FROZEN_LATE_ROWS[1].isoformat()}],
+            "horizon": (FROZEN_LAST_DATA_DAY + datetime.timedelta(days=1)).isoformat(),
             "lateText": f"Shift on {FROZEN_LATE_ROWS[0]:%b %d, %Y}",
             "hireDate": "2020-05-01", "text": "Jul 20, 2026 and Sunday 05/07", "ts": "2026-10-15T07:33:57Z", "userId": 74,
         },
@@ -156,7 +157,8 @@ def selftest():
     f = ref["frozen"]
     assert f["createdAt"] == "2026-07-15 01:38:46.7913625" and f["date"] == "2026-07-18" and f["cutoff"] == "2026-11-04" and f["hireDate"] == "2020-05-01", f
     assert f["id"] == 12 and f["Id"] == 31 and f["userId"] == 74, f                   # seeded ids stay
-    assert f["lateRows"] == [{"WorkDate": "2026-11-03"}, {"workDate": "2026-11-04"}] and f["lateText"] == "Shift on Nov 03, 2026", f   # snapshot rows after the anchor stay
+    assert f["lateRows"] == [{"WorkDate": "2026-11-03"}, {"workDate": "2026-11-04"}] and f["lateText"] == "Shift on Nov 03, 2026", f
+    assert f["horizon"] == "2026-11-05", f                                          # the archive cutoff derived from the snapshot stays literal   # snapshot rows after the anchor stay
     assert f["text"] == "Jul 20, 2026 and Sunday 05/07" and f["ts"] == "2026-10-15T07:33:57Z", f      # frozen text dates / stamps stay
     assert ref["created"]["id"] == "<id>" and ref["created"]["dayNoteId"] == "<id>" and ref["created"]["createdAt"] == "<ts>", ref["created"]
     assert ref["createdByWindowDate"]["Id"] == "<id>" and ref["createdByWindowDate"]["WorkDate"] == "W+5", ref["createdByWindowDate"]

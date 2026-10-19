@@ -13,8 +13,8 @@ A baseline is a JSON file ``{"meta": {...}, "data": {...}}``:
   - *run-derived dates*: a date from the anchor (the first clean future week of the session) up to the end of the run's window span
     -> ``W+n`` (``n`` = days from the first day of THIS capture's window; negative for dates of earlier captures of the same session,
     e.g. in notification texts); dates before the anchor, and every date up to the last day the frozen snapshot itself covers
-    (``db.snapshot_last_date()``, 2026-11-04 for ``app_20261017.db`` - after the anchor of an early run), are frozen snapshot dates and
-    stay literal. Recognised shapes: ISO ``2026-11-09``,
+    (``db.snapshot_last_date()``, 2026-11-04 for ``app_20261017.db`` - after the anchor of an early run) plus one day (the archive cutoff
+    the probes derive from it), are frozen snapshot dates and stay literal. Recognised shapes: ISO ``2026-11-09``,
     ISO with time (the date part becomes ``W+n``, the time stays), iCalendar ``20261109``, ``Sunday 22/11`` (weekday word + dd/MM) and
     ``Nov 17, 2026``;
   - *ids*: keys that name a row the call just created (``dayNoteId``, ``assignmentId`` ...) are always masked; the ambiguous keys
@@ -85,10 +85,14 @@ _RE_JSON_ID = re.compile(r'("(?:' + _ID_KEYS_RE + r')"\s*:\s*)\d+')
 _RE_FORM_ID = re.compile(r"([?&](?:" + _ID_KEYS_RE + r")=)\d+")
 
 
+_ONE_DAY = datetime.timedelta(days=1)
+
+
 class NormCtx:
     """What the normalizer needs to know about THIS run: ``window_start`` (first day of the capture's own window), ``anchor`` (first day
     of the session's first clean week; dates before it are frozen snapshot values), ``frozen_end`` (the last calendar day the frozen
-    snapshot itself covers: no date up to it is ever run-derived, even when it lies after the anchor), ``run_start`` (naive UTC datetime:
+    snapshot itself covers; neither it nor the day after it - the snapshot "horizon" the probes derive the archive cutoff from - is ever
+    run-derived, even when it lies after the anchor), ``run_start`` (naive UTC datetime:
     timestamps at or after it were produced during the run) and ``span_days`` (how far past the window start the run creates data)."""
 
     def __init__(self, window_start, anchor=None, run_start=None, span_days=42, frozen_end=None):
@@ -108,9 +112,10 @@ class NormCtx:
         return cls(window_start, anchor, run_start, span_days, frozen_end=db.snapshot_last_date(cfg.raw.get("sourceDb")))
 
     def in_run_dates(self, d):
-        """True for a date the run itself derived from the run date: from the anchor on, inside the span, and after the last day the frozen
-        snapshot covers (a snapshot row dated after the anchor - e.g. the snapshot's last shift on 2026-11-04 - is a stable value)."""
-        return self.anchor <= d < self.w + self.span and (self.frozen_end is None or d > self.frozen_end)
+        """True for a date the run itself derived from the run date: from the anchor on, inside the span, and after the snapshot horizon
+        (the day after the last day the frozen snapshot covers). A snapshot row dated after the anchor of an early run - the snapshot's
+        last shift on 2026-11-04 - and the archive cutoff derived from it (2026-11-05) are stable values."""
+        return self.anchor <= d < self.w + self.span and (self.frozen_end is None or d > self.frozen_end + _ONE_DAY)
 
     def date_token(self, d):
         return f"W{(d - self.w).days:+d}"
