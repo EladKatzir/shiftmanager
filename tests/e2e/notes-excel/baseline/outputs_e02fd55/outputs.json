@@ -7,21 +7,29 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:24:44",
+  "capturedAt": "2026-10-20T01:00:04",
   "weekStart": "2026-11-29",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+  "window": {
+   "weekStart": "2026-11-29",
+   "weeks": [
+    "2026-11-29",
+    "2026-12-06",
+    "2026-12-13"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-11-29",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true
  },
  "data": {
-  "window": {
-   "weekStart": "W+0",
-   "weeks": [
-    "W+0",
-    "W+7",
-    "W+14"
-   ],
-   "today": "<date>"
-  },
-  "archiveCutoff": "<date>",
+  "archiveCutoff": "2026-11-05",
   "fixtures": {
    "assign": {
     "status": 200,
@@ -132,14 +140,14 @@
        "createdAt": "<ts>",
        "isActive": true,
        "user": {
-        "id": "<id>",
+        "id": 74,
         "email": "alhut1.tzafona@test",
         "displayName": "יובל כהן",
         "role": "Employee",
         "isActive": true
        },
        "creator": {
-        "id": "<id>",
+        "id": 23,
         "email": "moladmin.oren@test",
         "displayName": "MolAdmin Oren",
         "role": "Manager",
@@ -169,14 +177,14 @@
        "createdAt": "<ts>",
        "isActive": true,
        "user": {
-        "id": "<id>",
+        "id": 74,
         "email": "alhut1.tzafona@test",
         "displayName": "יובל כהן",
         "role": "Employee",
         "isActive": true
        },
        "creator": {
-        "id": "<id>",
+        "id": 23,
         "email": "moladmin.oren@test",
         "displayName": "MolAdmin Oren",
         "role": "Manager",
@@ -204,14 +212,14 @@
      "createdAt": "<ts>",
      "isActive": true,
      "user": {
-      "id": "<id>",
+      "id": 74,
       "email": "alhut1.tzafona@test",
       "displayName": "יובל כהן",
       "role": "Employee",
       "isActive": true
      },
      "creator": {
-      "id": "<id>",
+      "id": 23,
       "email": "moladmin.oren@test",
       "displayName": "MolAdmin Oren",
       "role": "Manager",
@@ -231,14 +239,14 @@
      "createdAt": "<ts>",
      "isActive": true,
      "user": {
-      "id": "<id>",
+      "id": 74,
       "email": "alhut1.tzafona@test",
       "displayName": "יובל כהן",
       "role": "Employee",
       "isActive": true
      },
      "creator": {
-      "id": "<id>",
+      "id": 23,
       "email": "moladmin.oren@test",
       "displayName": "MolAdmin Oren",
       "role": "Manager",
@@ -290,9 +298,9 @@
      "isActive": true,
      "phone": null,
      "city": null,
-     "dateOfBirth": "<date>",
+     "dateOfBirth": "1998-01-01",
      "jobTitle": null,
-     "hireDate": "<date>",
+     "hireDate": "2023-01-02",
      "skills": null,
      "certifications": null,
      "rank": 0,
@@ -318,37 +326,37 @@
      {
       "id": "<id>",
       "shiftInstanceId": "<id>",
-      "shiftDate": "<date>",
+      "shiftDate": "W-12",
       "shiftType": "Home",
       "createdAt": "<ts>"
      },
      {
-      "id": "<id>",
-      "shiftInstanceId": "<id>",
-      "shiftDate": "<date>",
+      "id": 27,
+      "shiftInstanceId": 97,
+      "shiftDate": "2026-07-22",
       "shiftType": "After",
-      "createdAt": "<ts>"
+      "createdAt": "2026-07-18T01:28:12.7314187"
      },
      {
-      "id": "<id>",
-      "shiftInstanceId": "<id>",
-      "shiftDate": "<date>",
+      "id": 26,
+      "shiftInstanceId": 96,
+      "shiftDate": "2026-07-21",
       "shiftType": "Home",
-      "createdAt": "<ts>"
+      "createdAt": "2026-07-18T01:28:12.5748856"
      },
      {
-      "id": "<id>",
-      "shiftInstanceId": "<id>",
-      "shiftDate": "<date>",
+      "id": 25,
+      "shiftInstanceId": 95,
+      "shiftDate": "2026-07-20",
       "shiftType": "Home",
-      "createdAt": "<ts>"
+      "createdAt": "2026-07-18T01:28:12.4803928"
      },
      {
-      "id": "<id>",
-      "shiftInstanceId": "<id>",
-      "shiftDate": "<date>",
+      "id": 22,
+      "shiftInstanceId": 56,
+      "shiftDate": "2026-07-18",
       "shiftType": "Morning Shift",
-      "createdAt": "<ts>"
+      "createdAt": "2026-07-17T00:41:52.5079237"
      }
     ],
     "chores": [
@@ -362,7 +370,7 @@
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-18",
       "choreType": "Unknown",
       "canceledAt": "<ts>",
       "canceledBy": 23,
@@ -379,21 +387,21 @@
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-12",
       "type": 0,
       "notes": null,
       "createdAt": "<ts>"
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-13",
       "type": 0,
       "notes": null,
       "createdAt": "<ts>"
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-19",
       "type": 0,
       "notes": "red; outline: 4px dashed rgb(255, 0, 0)",
       "createdAt": "<ts>"
@@ -402,8 +410,8 @@
     "timeOffRequests": [
      {
       "id": "<id>",
-      "startDate": "<date>",
-      "endDate": "<date>",
+      "startDate": "W-9",
+      "endDate": "W-9",
       "type": 0,
       "reason": "QA pending",
       "status": 0,
@@ -412,8 +420,8 @@
      },
      {
       "id": "<id>",
-      "startDate": "<date>",
-      "endDate": "<date>",
+      "startDate": "W-12",
+      "endDate": "W-12",
       "type": 2,
       "reason": "Entered on calendar",
       "status": 1,
@@ -421,13 +429,13 @@
       "approverId": 23
      },
      {
-      "id": "<id>",
-      "startDate": "<date>",
-      "endDate": "<date>",
+      "id": 1,
+      "startDate": "2026-07-20",
+      "endDate": "2026-07-21",
       "type": 0,
       "reason": "E2E test vacation - soldier persona",
       "status": 1,
-      "createdAt": "<ts>",
+      "createdAt": "2026-07-17T00:32:40.656134",
       "approverId": null
      }
     ],
@@ -443,14 +451,14 @@
      {
       "id": "<id>",
       "type": 12,
-      "message": "You have been assigned a chore: \"QA-CHORE-TITLE\" on Dec 02, 2026.",
+      "message": "You have been assigned a chore: \"QA-CHORE-TITLE\" on W+3.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 14,
-      "message": "You have been assigned to on-duty Hakam on Dec 01, 2026.",
+      "message": "You have been assigned to on-duty Hakam on W+2.",
       "createdAt": "<ts>",
       "readAt": null
      },
@@ -464,99 +472,99 @@
      {
       "id": "<id>",
       "type": 15,
-      "message": "Your on-duty Hakam assignment on Nov 17, 2026 has been canceled.",
+      "message": "Your on-duty Hakam assignment on W-12 has been canceled.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 15,
-      "message": "Your on-duty Hakam assignment on Nov 16, 2026 has been canceled.",
+      "message": "Your on-duty Hakam assignment on W-13 has been canceled.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 14,
-      "message": "You have been assigned to on-duty Hakam on Nov 17, 2026.",
+      "message": "You have been assigned to on-duty Hakam on W-12.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 14,
-      "message": "You have been assigned to on-duty Hakam on Nov 16, 2026.",
+      "message": "You have been assigned to on-duty Hakam on W-13.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 16,
-      "message": "Your approved time-off for Nov 18, 2026 has been deleted by management.",
+      "message": "Your approved time-off for W-11 has been deleted by management.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 2,
-      "message": "Your time-off request for Nov 18, 2026 has been approved.",
+      "message": "Your time-off request for W-11 has been approved.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 2,
-      "message": "Your time-off request for Nov 17, 2026 has been approved.",
+      "message": "Your time-off request for W-12 has been approved.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 13,
-      "message": "Your chore \"QA-D chore title\" on Nov 11, 2026 has been canceled.",
+      "message": "Your chore \"QA-D chore title\" on W-18 has been canceled.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 12,
-      "message": "You have been assigned a chore: \"QA-D chore title\" on Nov 11, 2026.",
+      "message": "You have been assigned a chore: \"QA-D chore title\" on W-18.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 15,
-      "message": "Your on-duty Hakam assignment on Nov 10, 2026 has been canceled.",
+      "message": "Your on-duty Hakam assignment on W-19 has been canceled.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 14,
-      "message": "You have been assigned to on-duty Hakam on Nov 10, 2026.",
+      "message": "You have been assigned to on-duty Hakam on W-19.",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 30,
-      "message": "An entry was added to your calendar on <date>: QA-B live check",
+      "message": "An entry was added to your calendar on W-17: QA-B live check",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
       "id": "<id>",
       "type": 30,
-      "message": "An entry was added to your calendar on <date>: QA-B golden person text",
+      "message": "An entry was added to your calendar on W-20: QA-B golden person text",
       "createdAt": "<ts>",
       "readAt": null
      },
      {
-      "id": "<id>",
+      "id": 12,
       "type": 2,
       "message": "Your time-off request for Jul 20, 2026 - Jul 21, 2026 has been approved.",
-      "createdAt": "<ts>",
+      "createdAt": "2026-07-17T01:24:38.8123471",
       "readAt": null
      }
     ],
@@ -564,7 +572,7 @@
     "auditLogEntries": [],
     "grants": [
      {
-      "id": "<id>",
+      "id": 2874,
       "grantTypeKey": "ViewShifts",
       "projectId": null,
       "areaId": null,
@@ -573,12 +581,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1964022",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2876,
       "grantTypeKey": "ViewDuties",
       "projectId": null,
       "areaId": null,
@@ -587,12 +595,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1970254",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2875,
       "grantTypeKey": "ViewChores",
       "projectId": null,
       "areaId": null,
@@ -601,12 +609,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1968394",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2877,
       "grantTypeKey": "ViewVacations",
       "projectId": null,
       "areaId": null,
@@ -615,12 +623,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1972431",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2878,
       "grantTypeKey": "RequestVacation",
       "projectId": null,
       "areaId": null,
@@ -629,12 +637,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1974054",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2879,
       "grantTypeKey": "RequestSwap",
       "projectId": null,
       "areaId": null,
@@ -643,12 +651,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1975681",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2882,
       "grantTypeKey": "ViewHierarchy",
       "projectId": null,
       "areaId": null,
@@ -657,12 +665,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1980141",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2884,
       "grantTypeKey": "ViewAlhutShiftCalendar",
       "projectId": null,
       "areaId": null,
@@ -671,12 +679,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1983145",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2885,
       "grantTypeKey": "ViewTextShiftCalendar",
       "projectId": null,
       "areaId": null,
@@ -685,12 +693,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1984559",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2886,
       "grantTypeKey": "ViewBRShiftCalendar",
       "projectId": null,
       "areaId": null,
@@ -699,12 +707,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1986143",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2887,
       "grantTypeKey": "ViewHakamShiftCalendar",
       "projectId": null,
       "areaId": null,
@@ -713,12 +721,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1988283",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2888,
       "grantTypeKey": "CanBeAssignedAlhutShifts",
       "projectId": null,
       "areaId": null,
@@ -727,12 +735,12 @@
       "jobTypeId": 1,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1990174",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2889,
       "grantTypeKey": "CanBeAssignedTextShifts",
       "projectId": null,
       "areaId": null,
@@ -741,12 +749,12 @@
       "jobTypeId": 1,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1991706",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2890,
       "grantTypeKey": "CanBeAssignedBRShifts",
       "projectId": null,
       "areaId": null,
@@ -755,12 +763,12 @@
       "jobTypeId": 1,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1993101",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2891,
       "grantTypeKey": "CanBeAssignedHakamShifts",
       "projectId": null,
       "areaId": null,
@@ -769,12 +777,12 @@
       "jobTypeId": 1,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1994463",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2883,
       "grantTypeKey": "WriteOverviewNotes",
       "projectId": null,
       "areaId": null,
@@ -783,12 +791,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1981602",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2880,
       "grantTypeKey": "ViewCompanyCalendar",
       "projectId": null,
       "areaId": null,
@@ -797,12 +805,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1977258",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2881,
       "grantTypeKey": "ViewCompanyUsers",
       "projectId": null,
       "areaId": null,
@@ -811,12 +819,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1978667",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2892,
       "grantTypeKey": "ViewHakamOnCall",
       "projectId": null,
       "areaId": null,
@@ -825,12 +833,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1995926",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2893,
       "grantTypeKey": "ViewCompanyOnCall",
       "projectId": null,
       "areaId": null,
@@ -839,12 +847,12 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1997288",
       "grantedByUserId": null,
       "isAutoGrant": true
      },
      {
-      "id": "<id>",
+      "id": 2894,
       "grantTypeKey": "EditOnCallCalendar",
       "projectId": null,
       "areaId": 1,
@@ -853,7 +861,7 @@
       "jobTypeId": null,
       "canOwn": true,
       "canGive": false,
-      "grantedAt": "<ts>",
+      "grantedAt": "2026-07-16T23:46:23.1998658",
       "grantedByUserId": null,
       "isAutoGrant": true
      }
@@ -874,19 +882,19 @@
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-12",
       "text": "QA-C typed into the blank editor",
       "createdAt": "<ts>"
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-16",
       "text": "QA-C overwritten by employee",
       "createdAt": "<ts>"
      },
      {
       "id": "<id>",
-      "date": "<date>",
+      "date": "W-19",
       "text": "QA-C golden overview note",
       "createdAt": "<ts>"
      }
@@ -896,7 +904,7 @@
   },
   "archive_export_desk1": {
    "managedCompany": "צפונה",
-   "cutoff": "<date>",
+   "cutoff": "2026-11-05",
    "flow": {
     "previewCounts": {
      "counts": "14 ShiftInstances 12 ShiftAssignments 0 SwapRequests 1 TimeOffRequests 2 Chores 4 OnDuty",
@@ -918,7 +926,7 @@
      "archiveId": 0,
      "companyName": "Tzafona",
      "companyId": 1,
-     "cutoffDate": "<date>",
+     "cutoffDate": "2026-11-05",
      "types": 31,
      "createdAt": "<ts>",
      "createdBy": 14,
@@ -939,130 +947,130 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 106,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-10",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-08T22:31:51.7190134"
        },
        {
-        "id": "<id>",
+        "id": 107,
         "companyId": 1,
         "shiftTypeKey": "HOME",
-        "workDate": "<date>",
+        "workDate": "2026-11-03",
         "name": "",
         "staffingRequired": 99,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-08T22:41:21.9537887"
        },
        {
-        "id": "<id>",
+        "id": 108,
         "companyId": 1,
         "shiftTypeKey": "HOME_AM",
-        "workDate": "<date>",
+        "workDate": "2026-11-04",
         "name": "",
         "staffingRequired": 99,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-08T22:41:21.9589728"
        },
        {
-        "id": "<id>",
+        "id": 109,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-15",
         "name": "",
         "staffingRequired": 2,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T22:57:39.1872276"
        },
        {
-        "id": "<id>",
+        "id": 110,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-17",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T22:59:00.5550679"
        },
        {
-        "id": "<id>",
+        "id": 111,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-13",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T22:59:11.4620943"
        },
        {
-        "id": "<id>",
+        "id": 114,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-14",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T22:59:53.0290130"
        },
        {
-        "id": "<id>",
+        "id": 115,
         "companyId": 1,
         "shiftTypeKey": "CUSTOM_TACTICAL_MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-15",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T23:06:01.2338102"
        },
        {
-        "id": "<id>",
+        "id": 116,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-12",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T23:06:12.9549961"
        },
        {
-        "id": "<id>",
+        "id": 117,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-11",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T23:06:38.4349333"
        },
        {
-        "id": "<id>",
+        "id": 118,
         "companyId": 1,
         "shiftTypeKey": "MORNING",
-        "workDate": "<date>",
+        "workDate": "2026-10-16",
         "name": "",
         "staffingRequired": 1,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-10-12T23:08:10.4068065"
        },
        {
-        "id": "<id>",
+        "id": 95,
         "companyId": 1,
         "shiftTypeKey": "HOME",
-        "workDate": "<date>",
+        "workDate": "2026-07-20",
         "name": "",
         "staffingRequired": 99,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-07-18T01:28:12.3660400"
        },
        {
-        "id": "<id>",
+        "id": 96,
         "companyId": 1,
         "shiftTypeKey": "HOME",
-        "workDate": "<date>",
+        "workDate": "2026-07-21",
         "name": "",
         "staffingRequired": 99,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-07-18T01:28:12.4967345"
        },
        {
-        "id": "<id>",
+        "id": 97,
         "companyId": 1,
         "shiftTypeKey": "HOME_AM",
-        "workDate": "<date>",
+        "workDate": "2026-07-22",
         "name": "",
         "staffingRequired": 99,
-        "updatedAt": "<ts>"
+        "updatedAt": "2026-07-18T01:28:12.6581954"
        }
       ]
      },
@@ -1080,124 +1088,124 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 25,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 95,
         "userId": 74,
         "userEmail": "alhut1.tzafona@test",
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-07-18T01:28:12.4803928"
        },
        {
-        "id": "<id>",
+        "id": 26,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 96,
         "userId": 74,
         "userEmail": "alhut1.tzafona@test",
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-07-18T01:28:12.5748856"
        },
        {
-        "id": "<id>",
+        "id": 27,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 97,
         "userId": 74,
         "userEmail": "alhut1.tzafona@test",
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-07-18T01:28:12.7314187"
        },
        {
-        "id": "<id>",
+        "id": 38,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 107,
         "userId": 27,
         "userEmail": "emp.tz.alhut@test",
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-08T22:41:21.9553548"
        },
        {
-        "id": "<id>",
+        "id": 39,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 108,
         "userId": 27,
         "userEmail": "emp.tz.alhut@test",
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-08T22:41:21.9614932"
        },
        {
-        "id": "<id>",
+        "id": 40,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 109,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T22:57:39.2319743"
        },
        {
-        "id": "<id>",
+        "id": 41,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 109,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T22:58:12.4741406"
        },
        {
-        "id": "<id>",
+        "id": 42,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 109,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T22:58:12.6843287"
        },
        {
-        "id": "<id>",
+        "id": 43,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 110,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T22:59:00.5887574"
        },
        {
-        "id": "<id>",
+        "id": 44,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 111,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T22:59:11.5009675"
        },
        {
-        "id": "<id>",
+        "id": 47,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 116,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T23:06:12.9856929"
        },
        {
-        "id": "<id>",
+        "id": 48,
         "companyId": 1,
-        "shiftInstanceId": "<id>",
+        "shiftInstanceId": 118,
         "userId": null,
         "userEmail": null,
         "traineeUserId": null,
         "traineeEmail": null,
-        "createdAt": "<ts>"
+        "createdAt": "2026-10-12T23:08:10.4450313"
        }
       ]
      },
@@ -1216,15 +1224,15 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 1,
         "companyId": 1,
         "userId": 74,
-        "startDate": "<date>",
-        "endDate": "<date>",
+        "startDate": "2026-07-20",
+        "endDate": "2026-07-21",
         "type": "Vacation",
         "reason": "E2E test vacation - soldier persona",
         "status": "Approved",
-        "createdAt": "<ts>"
+        "createdAt": "2026-07-17T00:32:40.6561340"
        }
       ]
      },
@@ -1244,26 +1252,26 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 7,
         "companyId": 1,
         "userId": 82,
-        "date": "<date>",
+        "date": "2026-10-11",
         "title": "VERIFY-D chore",
         "notes": "VERIFY-D chore notes (bring gloves)",
         "createdBy": 23,
-        "createdAt": "<ts>",
-        "canceledAt": "<ts>",
+        "createdAt": "2026-10-09T05:43:12.6633604",
+        "canceledAt": "2026-10-09T05:51:45.8807445",
         "canceledBy": 23
        },
        {
-        "id": "<id>",
+        "id": 8,
         "companyId": 1,
         "userId": 23,
-        "date": "<date>",
+        "date": "2026-10-12",
         "title": "VERIFY-D chore",
         "notes": "VERIFY-D chore notes (bring gloves)",
         "createdBy": 23,
-        "createdAt": "<ts>",
+        "createdAt": "2026-10-09T05:44:36.9064725",
         "canceledAt": null,
         "canceledBy": null
        }
@@ -1284,46 +1292,46 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 4,
         "userId": 76,
-        "date": "<date>",
+        "date": "2026-10-09",
         "type": "Hakam",
         "notes": null,
         "createdBy": 23,
-        "createdAt": "<ts>",
-        "canceledAt": "<ts>",
+        "createdAt": "2026-10-08T22:37:18.8146381",
+        "canceledAt": "2026-10-09T05:51:21.8877091",
         "canceledBy": 23
        },
        {
-        "id": "<id>",
+        "id": 5,
         "userId": 76,
-        "date": "<date>",
+        "date": "2026-10-10",
         "type": "Hakam",
         "notes": null,
         "createdBy": 23,
-        "createdAt": "<ts>",
-        "canceledAt": "<ts>",
+        "createdAt": "2026-10-08T22:38:11.9629732",
+        "canceledAt": "2026-10-09T05:51:24.7711320",
         "canceledBy": 23
        },
        {
-        "id": "<id>",
+        "id": 1,
         "userId": 92,
-        "date": "<date>",
+        "date": "2026-07-18",
         "type": "Hakam",
         "notes": null,
         "createdBy": 96,
-        "createdAt": "<ts>",
+        "createdAt": "2026-07-17T02:10:28.3471243",
         "canceledAt": null,
         "canceledBy": null
        },
        {
-        "id": "<id>",
+        "id": 2,
         "userId": 75,
-        "date": "<date>",
+        "date": "2026-07-22",
         "type": "Hakam",
         "notes": null,
         "createdBy": 14,
-        "createdAt": "<ts>",
+        "createdAt": "2026-07-18T01:37:14.2359236",
         "canceledAt": null,
         "canceledBy": null
        }
@@ -1384,7 +1392,7 @@
      "archiveId": 0,
      "companyName": "SystemAdmins",
      "companyId": 15,
-     "cutoffDate": "<date>",
+     "cutoffDate": "2026-11-05",
      "types": 16,
      "createdAt": "<ts>",
      "createdBy": 14,
@@ -1407,14 +1415,14 @@
       ],
       "rows": [
        {
-        "id": "<id>",
+        "id": 7,
         "userId": 1,
-        "date": "<date>",
+        "date": "2026-10-17",
         "type": "Hakam",
         "notes": null,
         "createdBy": 23,
-        "createdAt": "<ts>",
-        "canceledAt": "<ts>",
+        "createdAt": "2026-10-12T23:05:18.6644783",
+        "canceledAt": "2026-10-12T23:05:30.3303444",
         "canceledBy": 23
        }
       ]
@@ -1461,7 +1469,7 @@
        "Type": 0,
        "Notes": "QA-IMPORT-NOTE; outline: 4px dashed magenta",
        "CreatedBy": 14,
-       "CreatedAt": "<ts>",
+       "CreatedAt": "2026-01-01 00:00:00",
        "CanceledAt": null,
        "CanceledBy": null
       }

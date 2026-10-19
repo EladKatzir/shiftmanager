@@ -186,7 +186,7 @@ def rest_output(ctx, g, ids, window, fixture_rows):
     label = db.qa_label("restkey")
     db.fixture_write(
         'INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt) VALUES (?, ?, ?, ?, 1, 1000, ?, ?)',
-        (hash_api_key(key, secret), ids.desk, label, "chore:read,onduty:read", g.admin_id, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")),
+        (common.register_secret(hash_api_key(key, secret)), ids.desk, label, "chore:read,onduty:read", g.admin_id, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")),
         label=label)
     try:
         hdr = {"X-API-Key": key}

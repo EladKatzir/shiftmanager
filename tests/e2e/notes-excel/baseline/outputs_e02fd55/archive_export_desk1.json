@@ -7,13 +7,30 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:24:44",
+  "capturedAt": "2026-10-20T01:00:04",
   "weekStart": "2026-11-29",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+  "window": {
+   "weekStart": "2026-11-29",
+   "weeks": [
+    "2026-11-29",
+    "2026-12-06",
+    "2026-12-13"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-11-29",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true
  },
  "data": {
   "managedCompany": "צפונה",
-  "cutoff": "<date>",
+  "cutoff": "2026-11-05",
   "flow": {
    "previewCounts": {
     "counts": "14 ShiftInstances 12 ShiftAssignments 0 SwapRequests 1 TimeOffRequests 2 Chores 4 OnDuty",
@@ -35,7 +52,7 @@
     "archiveId": 0,
     "companyName": "Tzafona",
     "companyId": 1,
-    "cutoffDate": "<date>",
+    "cutoffDate": "2026-11-05",
     "types": 31,
     "createdAt": "<ts>",
     "createdBy": 14,
@@ -56,130 +73,130 @@
      ],
      "rows": [
       {
-       "id": "<id>",
+       "id": 106,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-10",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-08T22:31:51.7190134"
       },
       {
-       "id": "<id>",
+       "id": 107,
        "companyId": 1,
        "shiftTypeKey": "HOME",
-       "workDate": "<date>",
+       "workDate": "2026-11-03",
        "name": "",
        "staffingRequired": 99,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-08T22:41:21.9537887"
       },
       {
-       "id": "<id>",
+       "id": 108,
        "companyId": 1,
        "shiftTypeKey": "HOME_AM",
-       "workDate": "<date>",
+       "workDate": "2026-11-04",
        "name": "",
        "staffingRequired": 99,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-08T22:41:21.9589728"
       },
       {
-       "id": "<id>",
+       "id": 109,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-15",
        "name": "",
        "staffingRequired": 2,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T22:57:39.1872276"
       },
       {
-       "id": "<id>",
+       "id": 110,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-17",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T22:59:00.5550679"
       },
       {
-       "id": "<id>",
+       "id": 111,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-13",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T22:59:11.4620943"
       },
       {
-       "id": "<id>",
+       "id": 114,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-14",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T22:59:53.0290130"
       },
       {
-       "id": "<id>",
+       "id": 115,
        "companyId": 1,
        "shiftTypeKey": "CUSTOM_TACTICAL_MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-15",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T23:06:01.2338102"
       },
       {
-       "id": "<id>",
+       "id": 116,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-12",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T23:06:12.9549961"
       },
       {
-       "id": "<id>",
+       "id": 117,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-11",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T23:06:38.4349333"
       },
       {
-       "id": "<id>",
+       "id": 118,
        "companyId": 1,
        "shiftTypeKey": "MORNING",
-       "workDate": "<date>",
+       "workDate": "2026-10-16",
        "name": "",
        "staffingRequired": 1,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-10-12T23:08:10.4068065"
       },
       {
-       "id": "<id>",
+       "id": 95,
        "companyId": 1,
        "shiftTypeKey": "HOME",
-       "workDate": "<date>",
+       "workDate": "2026-07-20",
        "name": "",
        "staffingRequired": 99,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-07-18T01:28:12.3660400"
       },
       {
-       "id": "<id>",
+       "id": 96,
        "companyId": 1,
        "shiftTypeKey": "HOME",
-       "workDate": "<date>",
+       "workDate": "2026-07-21",
        "name": "",
        "staffingRequired": 99,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-07-18T01:28:12.4967345"
       },
       {
-       "id": "<id>",
+       "id": 97,
        "companyId": 1,
        "shiftTypeKey": "HOME_AM",
-       "workDate": "<date>",
+       "workDate": "2026-07-22",
        "name": "",
        "staffingRequired": 99,
-       "updatedAt": "<ts>"
+       "updatedAt": "2026-07-18T01:28:12.6581954"
       }
      ]
     },
@@ -197,124 +214,124 @@
      ],
      "rows": [
       {
-       "id": "<id>",
+       "id": 25,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 95,
        "userId": 74,
        "userEmail": "alhut1.tzafona@test",
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-07-18T01:28:12.4803928"
       },
       {
-       "id": "<id>",
+       "id": 26,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 96,
        "userId": 74,
        "userEmail": "alhut1.tzafona@test",
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-07-18T01:28:12.5748856"
       },
       {
-       "id": "<id>",
+       "id": 27,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 97,
        "userId": 74,
        "userEmail": "alhut1.tzafona@test",
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-07-18T01:28:12.7314187"
       },
       {
-       "id": "<id>",
+       "id": 38,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 107,
        "userId": 27,
        "userEmail": "emp.tz.alhut@test",
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-08T22:41:21.9553548"
       },
       {
-       "id": "<id>",
+       "id": 39,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 108,
        "userId": 27,
        "userEmail": "emp.tz.alhut@test",
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-08T22:41:21.9614932"
       },
       {
-       "id": "<id>",
+       "id": 40,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 109,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T22:57:39.2319743"
       },
       {
-       "id": "<id>",
+       "id": 41,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 109,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T22:58:12.4741406"
       },
       {
-       "id": "<id>",
+       "id": 42,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 109,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T22:58:12.6843287"
       },
       {
-       "id": "<id>",
+       "id": 43,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 110,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T22:59:00.5887574"
       },
       {
-       "id": "<id>",
+       "id": 44,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 111,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T22:59:11.5009675"
       },
       {
-       "id": "<id>",
+       "id": 47,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 116,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T23:06:12.9856929"
       },
       {
-       "id": "<id>",
+       "id": 48,
        "companyId": 1,
-       "shiftInstanceId": "<id>",
+       "shiftInstanceId": 118,
        "userId": null,
        "userEmail": null,
        "traineeUserId": null,
        "traineeEmail": null,
-       "createdAt": "<ts>"
+       "createdAt": "2026-10-12T23:08:10.4450313"
       }
      ]
     },
@@ -333,15 +350,15 @@
      ],
      "rows": [
       {
-       "id": "<id>",
+       "id": 1,
        "companyId": 1,
        "userId": 74,
-       "startDate": "<date>",
-       "endDate": "<date>",
+       "startDate": "2026-07-20",
+       "endDate": "2026-07-21",
        "type": "Vacation",
        "reason": "E2E test vacation - soldier persona",
        "status": "Approved",
-       "createdAt": "<ts>"
+       "createdAt": "2026-07-17T00:32:40.6561340"
       }
      ]
     },
@@ -361,26 +378,26 @@
      ],
      "rows": [
       {
-       "id": "<id>",
+       "id": 7,
        "companyId": 1,
        "userId": 82,
-       "date": "<date>",
+       "date": "2026-10-11",
        "title": "VERIFY-D chore",
        "notes": "VERIFY-D chore notes (bring gloves)",
        "createdBy": 23,
-       "createdAt": "<ts>",
-       "canceledAt": "<ts>",
+       "createdAt": "2026-10-09T05:43:12.6633604",
+       "canceledAt": "2026-10-09T05:51:45.8807445",
        "canceledBy": 23
       },
       {
-       "id": "<id>",
+       "id": 8,
        "companyId": 1,
        "userId": 23,
-       "date": "<date>",
+       "date": "2026-10-12",
        "title": "VERIFY-D chore",
        "notes": "VERIFY-D chore notes (bring gloves)",
        "createdBy": 23,
-       "createdAt": "<ts>",
+       "createdAt": "2026-10-09T05:44:36.9064725",
        "canceledAt": null,
        "canceledBy": null
       }
@@ -401,46 +418,46 @@
      ],
      "rows": [
       {
-       "id": "<id>",
+       "id": 4,
        "userId": 76,
-       "date": "<date>",
+       "date": "2026-10-09",
        "type": "Hakam",
        "notes": null,
        "createdBy": 23,
-       "createdAt": "<ts>",
-       "canceledAt": "<ts>",
+       "createdAt": "2026-10-08T22:37:18.8146381",
+       "canceledAt": "2026-10-09T05:51:21.8877091",
        "canceledBy": 23
       },
       {
-       "id": "<id>",
+       "id": 5,
        "userId": 76,
-       "date": "<date>",
+       "date": "2026-10-10",
        "type": "Hakam",
        "notes": null,
        "createdBy": 23,
-       "createdAt": "<ts>",
-       "canceledAt": "<ts>",
+       "createdAt": "2026-10-08T22:38:11.9629732",
+       "canceledAt": "2026-10-09T05:51:24.7711320",
        "canceledBy": 23
       },
       {
-       "id": "<id>",
+       "id": 1,
        "userId": 92,
-       "date": "<date>",
+       "date": "2026-07-18",
        "type": "Hakam",
        "notes": null,
        "createdBy": 96,
-       "createdAt": "<ts>",
+       "createdAt": "2026-07-17T02:10:28.3471243",
        "canceledAt": null,
        "canceledBy": null
       },
       {
-       "id": "<id>",
+       "id": 2,
        "userId": 75,
-       "date": "<date>",
+       "date": "2026-07-22",
        "type": "Hakam",
        "notes": null,
        "createdBy": 14,
-       "createdAt": "<ts>",
+       "createdAt": "2026-07-18T01:37:14.2359236",
        "canceledAt": null,
        "canceledBy": null
       }

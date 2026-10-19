@@ -7,9 +7,26 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:24:44",
+  "capturedAt": "2026-10-20T01:00:04",
   "weekStart": "2026-11-29",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+  "window": {
+   "weekStart": "2026-11-29",
+   "weeks": [
+    "2026-11-29",
+    "2026-12-06",
+    "2026-12-13"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-11-29",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true
  },
  "data": {
   "no_key_status": 401,
@@ -28,14 +45,14 @@
       "createdAt": "<ts>",
       "isActive": true,
       "user": {
-       "id": "<id>",
+       "id": 74,
        "email": "alhut1.tzafona@test",
        "displayName": "יובל כהן",
        "role": "Employee",
        "isActive": true
       },
       "creator": {
-       "id": "<id>",
+       "id": 23,
        "email": "moladmin.oren@test",
        "displayName": "MolAdmin Oren",
        "role": "Manager",
@@ -65,14 +82,14 @@
       "createdAt": "<ts>",
       "isActive": true,
       "user": {
-       "id": "<id>",
+       "id": 74,
        "email": "alhut1.tzafona@test",
        "displayName": "יובל כהן",
        "role": "Employee",
        "isActive": true
       },
       "creator": {
-       "id": "<id>",
+       "id": 23,
        "email": "moladmin.oren@test",
        "displayName": "MolAdmin Oren",
        "role": "Manager",
@@ -100,14 +117,14 @@
     "createdAt": "<ts>",
     "isActive": true,
     "user": {
-     "id": "<id>",
+     "id": 74,
      "email": "alhut1.tzafona@test",
      "displayName": "יובל כהן",
      "role": "Employee",
      "isActive": true
     },
     "creator": {
-     "id": "<id>",
+     "id": 23,
      "email": "moladmin.oren@test",
      "displayName": "MolAdmin Oren",
      "role": "Manager",
@@ -127,14 +144,14 @@
     "createdAt": "<ts>",
     "isActive": true,
     "user": {
-     "id": "<id>",
+     "id": 74,
      "email": "alhut1.tzafona@test",
      "displayName": "יובל כהן",
      "role": "Employee",
      "isActive": true
     },
     "creator": {
-     "id": "<id>",
+     "id": 23,
      "email": "moladmin.oren@test",
      "displayName": "MolAdmin Oren",
      "role": "Manager",

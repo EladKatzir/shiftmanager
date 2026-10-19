@@ -7,20 +7,28 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:23:18",
+  "capturedAt": "2026-10-20T00:57:13",
   "weekStart": "2026-11-08",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+  "window": {
+   "weekStart": "2026-11-08",
+   "weeks": [
+    "2026-11-08",
+    "2026-11-15",
+    "2026-11-22"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-11-08",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true
  },
  "data": {
-  "window": {
-   "weekStart": "W+0",
-   "weeks": [
-    "W+0",
-    "W+7",
-    "W+14"
-   ],
-   "today": "<date>"
-  },
   "scenarios": {
    "bv01": {
     "moladmin_oren": {
@@ -911,6 +919,7 @@
      "db": [
       {
        "Id": "<id>",
+       "Date": "W+3",
        "Title": "QA-D chore title",
        "Notes": "QA-D chore notes text",
        "MoleculeId": 1,
@@ -1213,8 +1222,8 @@
      "empty": "No Shifts Found",
      "dbNotesOnThisCalendar": [
       {
-       "Id": "<id>",
-       "Date": "<date>",
+       "Id": 1,
+       "Date": "2026-09-18",
        "Text": "חצי משמרת"
       }
      ]
@@ -1247,6 +1256,7 @@
      "instancesAfter": [
       {
        "Id": "<id>",
+       "WorkDate": "W+8",
        "StaffingRequired": 1,
        "CompanyId": 1
       }
@@ -1265,7 +1275,7 @@
      },
      "chips": [
       {
-       "id": "<id>",
+       "assignmentId": "<id>",
        "user": "23"
       }
      ]
@@ -1286,12 +1296,14 @@
      "instancesAfter": [
       {
        "Id": "<id>",
+       "WorkDate": "W+8",
        "StaffingRequired": 1
       }
      ],
      "assignmentsAfter": [
       {
        "Id": "<id>",
+       "WorkDate": "W+8",
        "UserId": null
       }
      ]
@@ -1413,13 +1425,13 @@
        "Id": "<id>",
        "WorkDate": "W+10",
        "Key": "HOME",
-       "SourceTimeOffRequestId": 8
+       "SourceTimeOffRequestId": "<id>"
       },
       {
        "Id": "<id>",
        "WorkDate": "W+11",
        "Key": "HOME_AM",
-       "SourceTimeOffRequestId": 8
+       "SourceTimeOffRequestId": "<id>"
       }
      ],
      "d3": {
@@ -1456,17 +1468,17 @@
     },
     "B2_repro_A_calendar_cancel": {
      "dialogShown": true,
-     "dialogText": "Approved time-off request\n\nThis day is part of approved request #8 (Vacation). What would you like to do?\n\nCancel entire request\nClose",
+     "dialogText": "Approved time-off request\n\nThis day is part of approved request #<id> (Vacation). What would you like to do?\n\nCancel entire request\nClose",
      "cancelButtons": 1,
      "posts": [
       [
        "POST",
-       "/Api/TimeOffRequest/8?handler=Cancel",
+       "/Api/TimeOffRequest/<id>?handler=Cancel",
        null
       ],
       [
        "POST",
-       "/Api/TimeOffRequest/8?handler=Cancel",
+       "/Api/TimeOffRequest/<id>?handler=Cancel",
        400
       ]
      ],
@@ -1474,6 +1486,7 @@
      "requestAfter": [
       {
        "Id": "<id>",
+       "StartDate": "W+10",
        "Status": 1
       }
      ]
@@ -1508,6 +1521,7 @@
      "db": [
       {
        "Id": "<id>",
+       "StartDate": "W+12",
        "Status": 0,
        "Type": 0,
        "Reason": "QA pending",
@@ -1572,6 +1586,7 @@
      "dbAfterFirstSave": [
       {
        "Id": "<id>",
+       "Date": "W+9",
        "Text": "QA-C hidden behind a chip",
        "CreatedByUserId": 23
       }
@@ -1583,6 +1598,7 @@
      "dbAfterSecondSave": [
       {
        "Id": "<id>",
+       "Date": "W+9",
        "Text": "QA-C typed into the blank editor",
        "CreatedByUserId": 23
       }
@@ -1591,16 +1607,19 @@
       {
        "Action": "OverviewNoteUpdated",
        "EntityId": "<id>",
+       "Timestamp": "<ts>",
        "Description": "updated overview note for user 74 on W+9: 'QA-C typed into the blank editor'"
       },
       {
        "Action": "OverviewNoteCreated",
        "EntityId": "<id>",
+       "Timestamp": "<ts>",
        "Description": "created overview note for user 74 on W+9: 'QA-C hidden behind a chip'"
       },
       {
        "Action": "OverviewNoteUpdated",
        "EntityId": "<id>",
+       "Timestamp": "<ts>",
        "Description": "updated overview note for user 74 on W+5: 'QA-C overwritten by employee'"
       }
      ]

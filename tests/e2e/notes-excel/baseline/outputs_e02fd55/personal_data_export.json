@@ -7,9 +7,26 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:24:44",
+  "capturedAt": "2026-10-20T01:00:04",
   "weekStart": "2026-11-29",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>"
+  "window": {
+   "weekStart": "2026-11-29",
+   "weeks": [
+    "2026-11-29",
+    "2026-12-06",
+    "2026-12-13"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-11-29",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true
  },
  "data": {
   "status": 200,
@@ -45,9 +62,9 @@
     "isActive": true,
     "phone": null,
     "city": null,
-    "dateOfBirth": "<date>",
+    "dateOfBirth": "1998-01-01",
     "jobTitle": null,
-    "hireDate": "<date>",
+    "hireDate": "2023-01-02",
     "skills": null,
     "certifications": null,
     "rank": 0,
@@ -73,37 +90,37 @@
     {
      "id": "<id>",
      "shiftInstanceId": "<id>",
-     "shiftDate": "<date>",
+     "shiftDate": "W-12",
      "shiftType": "Home",
      "createdAt": "<ts>"
     },
     {
-     "id": "<id>",
-     "shiftInstanceId": "<id>",
-     "shiftDate": "<date>",
+     "id": 27,
+     "shiftInstanceId": 97,
+     "shiftDate": "2026-07-22",
      "shiftType": "After",
-     "createdAt": "<ts>"
+     "createdAt": "2026-07-18T01:28:12.7314187"
     },
     {
-     "id": "<id>",
-     "shiftInstanceId": "<id>",
-     "shiftDate": "<date>",
+     "id": 26,
+     "shiftInstanceId": 96,
+     "shiftDate": "2026-07-21",
      "shiftType": "Home",
-     "createdAt": "<ts>"
+     "createdAt": "2026-07-18T01:28:12.5748856"
     },
     {
-     "id": "<id>",
-     "shiftInstanceId": "<id>",
-     "shiftDate": "<date>",
+     "id": 25,
+     "shiftInstanceId": 95,
+     "shiftDate": "2026-07-20",
      "shiftType": "Home",
-     "createdAt": "<ts>"
+     "createdAt": "2026-07-18T01:28:12.4803928"
     },
     {
-     "id": "<id>",
-     "shiftInstanceId": "<id>",
-     "shiftDate": "<date>",
+     "id": 22,
+     "shiftInstanceId": 56,
+     "shiftDate": "2026-07-18",
      "shiftType": "Morning Shift",
-     "createdAt": "<ts>"
+     "createdAt": "2026-07-17T00:41:52.5079237"
     }
    ],
    "chores": [
@@ -117,7 +134,7 @@
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-18",
      "choreType": "Unknown",
      "canceledAt": "<ts>",
      "canceledBy": 23,
@@ -134,21 +151,21 @@
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-12",
      "type": 0,
      "notes": null,
      "createdAt": "<ts>"
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-13",
      "type": 0,
      "notes": null,
      "createdAt": "<ts>"
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-19",
      "type": 0,
      "notes": "red; outline: 4px dashed rgb(255, 0, 0)",
      "createdAt": "<ts>"
@@ -157,8 +174,8 @@
    "timeOffRequests": [
     {
      "id": "<id>",
-     "startDate": "<date>",
-     "endDate": "<date>",
+     "startDate": "W-9",
+     "endDate": "W-9",
      "type": 0,
      "reason": "QA pending",
      "status": 0,
@@ -167,8 +184,8 @@
     },
     {
      "id": "<id>",
-     "startDate": "<date>",
-     "endDate": "<date>",
+     "startDate": "W-12",
+     "endDate": "W-12",
      "type": 2,
      "reason": "Entered on calendar",
      "status": 1,
@@ -176,13 +193,13 @@
      "approverId": 23
     },
     {
-     "id": "<id>",
-     "startDate": "<date>",
-     "endDate": "<date>",
+     "id": 1,
+     "startDate": "2026-07-20",
+     "endDate": "2026-07-21",
      "type": 0,
      "reason": "E2E test vacation - soldier persona",
      "status": 1,
-     "createdAt": "<ts>",
+     "createdAt": "2026-07-17T00:32:40.656134",
      "approverId": null
     }
    ],
@@ -198,14 +215,14 @@
     {
      "id": "<id>",
      "type": 12,
-     "message": "You have been assigned a chore: \"QA-CHORE-TITLE\" on Dec 02, 2026.",
+     "message": "You have been assigned a chore: \"QA-CHORE-TITLE\" on W+3.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 14,
-     "message": "You have been assigned to on-duty Hakam on Dec 01, 2026.",
+     "message": "You have been assigned to on-duty Hakam on W+2.",
      "createdAt": "<ts>",
      "readAt": null
     },
@@ -219,99 +236,99 @@
     {
      "id": "<id>",
      "type": 15,
-     "message": "Your on-duty Hakam assignment on Nov 17, 2026 has been canceled.",
+     "message": "Your on-duty Hakam assignment on W-12 has been canceled.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 15,
-     "message": "Your on-duty Hakam assignment on Nov 16, 2026 has been canceled.",
+     "message": "Your on-duty Hakam assignment on W-13 has been canceled.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 14,
-     "message": "You have been assigned to on-duty Hakam on Nov 17, 2026.",
+     "message": "You have been assigned to on-duty Hakam on W-12.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 14,
-     "message": "You have been assigned to on-duty Hakam on Nov 16, 2026.",
+     "message": "You have been assigned to on-duty Hakam on W-13.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 16,
-     "message": "Your approved time-off for Nov 18, 2026 has been deleted by management.",
+     "message": "Your approved time-off for W-11 has been deleted by management.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 2,
-     "message": "Your time-off request for Nov 18, 2026 has been approved.",
+     "message": "Your time-off request for W-11 has been approved.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 2,
-     "message": "Your time-off request for Nov 17, 2026 has been approved.",
+     "message": "Your time-off request for W-12 has been approved.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 13,
-     "message": "Your chore \"QA-D chore title\" on Nov 11, 2026 has been canceled.",
+     "message": "Your chore \"QA-D chore title\" on W-18 has been canceled.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 12,
-     "message": "You have been assigned a chore: \"QA-D chore title\" on Nov 11, 2026.",
+     "message": "You have been assigned a chore: \"QA-D chore title\" on W-18.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 15,
-     "message": "Your on-duty Hakam assignment on Nov 10, 2026 has been canceled.",
+     "message": "Your on-duty Hakam assignment on W-19 has been canceled.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 14,
-     "message": "You have been assigned to on-duty Hakam on Nov 10, 2026.",
+     "message": "You have been assigned to on-duty Hakam on W-19.",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 30,
-     "message": "An entry was added to your calendar on <date>: QA-B live check",
+     "message": "An entry was added to your calendar on W-17: QA-B live check",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
      "id": "<id>",
      "type": 30,
-     "message": "An entry was added to your calendar on <date>: QA-B golden person text",
+     "message": "An entry was added to your calendar on W-20: QA-B golden person text",
      "createdAt": "<ts>",
      "readAt": null
     },
     {
-     "id": "<id>",
+     "id": 12,
      "type": 2,
      "message": "Your time-off request for Jul 20, 2026 - Jul 21, 2026 has been approved.",
-     "createdAt": "<ts>",
+     "createdAt": "2026-07-17T01:24:38.8123471",
      "readAt": null
     }
    ],
@@ -319,7 +336,7 @@
    "auditLogEntries": [],
    "grants": [
     {
-     "id": "<id>",
+     "id": 2874,
      "grantTypeKey": "ViewShifts",
      "projectId": null,
      "areaId": null,
@@ -328,12 +345,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1964022",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2876,
      "grantTypeKey": "ViewDuties",
      "projectId": null,
      "areaId": null,
@@ -342,12 +359,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1970254",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2875,
      "grantTypeKey": "ViewChores",
      "projectId": null,
      "areaId": null,
@@ -356,12 +373,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1968394",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2877,
      "grantTypeKey": "ViewVacations",
      "projectId": null,
      "areaId": null,
@@ -370,12 +387,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1972431",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2878,
      "grantTypeKey": "RequestVacation",
      "projectId": null,
      "areaId": null,
@@ -384,12 +401,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1974054",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2879,
      "grantTypeKey": "RequestSwap",
      "projectId": null,
      "areaId": null,
@@ -398,12 +415,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1975681",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2882,
      "grantTypeKey": "ViewHierarchy",
      "projectId": null,
      "areaId": null,
@@ -412,12 +429,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1980141",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2884,
      "grantTypeKey": "ViewAlhutShiftCalendar",
      "projectId": null,
      "areaId": null,
@@ -426,12 +443,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1983145",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2885,
      "grantTypeKey": "ViewTextShiftCalendar",
      "projectId": null,
      "areaId": null,
@@ -440,12 +457,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1984559",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2886,
      "grantTypeKey": "ViewBRShiftCalendar",
      "projectId": null,
      "areaId": null,
@@ -454,12 +471,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1986143",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2887,
      "grantTypeKey": "ViewHakamShiftCalendar",
      "projectId": null,
      "areaId": null,
@@ -468,12 +485,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1988283",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2888,
      "grantTypeKey": "CanBeAssignedAlhutShifts",
      "projectId": null,
      "areaId": null,
@@ -482,12 +499,12 @@
      "jobTypeId": 1,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1990174",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2889,
      "grantTypeKey": "CanBeAssignedTextShifts",
      "projectId": null,
      "areaId": null,
@@ -496,12 +513,12 @@
      "jobTypeId": 1,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1991706",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2890,
      "grantTypeKey": "CanBeAssignedBRShifts",
      "projectId": null,
      "areaId": null,
@@ -510,12 +527,12 @@
      "jobTypeId": 1,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1993101",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2891,
      "grantTypeKey": "CanBeAssignedHakamShifts",
      "projectId": null,
      "areaId": null,
@@ -524,12 +541,12 @@
      "jobTypeId": 1,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1994463",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2883,
      "grantTypeKey": "WriteOverviewNotes",
      "projectId": null,
      "areaId": null,
@@ -538,12 +555,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1981602",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2880,
      "grantTypeKey": "ViewCompanyCalendar",
      "projectId": null,
      "areaId": null,
@@ -552,12 +569,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1977258",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2881,
      "grantTypeKey": "ViewCompanyUsers",
      "projectId": null,
      "areaId": null,
@@ -566,12 +583,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1978667",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2892,
      "grantTypeKey": "ViewHakamOnCall",
      "projectId": null,
      "areaId": null,
@@ -580,12 +597,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1995926",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2893,
      "grantTypeKey": "ViewCompanyOnCall",
      "projectId": null,
      "areaId": null,
@@ -594,12 +611,12 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1997288",
      "grantedByUserId": null,
      "isAutoGrant": true
     },
     {
-     "id": "<id>",
+     "id": 2894,
      "grantTypeKey": "EditOnCallCalendar",
      "projectId": null,
      "areaId": 1,
@@ -608,7 +625,7 @@
      "jobTypeId": null,
      "canOwn": true,
      "canGive": false,
-     "grantedAt": "<ts>",
+     "grantedAt": "2026-07-16T23:46:23.1998658",
      "grantedByUserId": null,
      "isAutoGrant": true
     }
@@ -629,19 +646,19 @@
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-12",
      "text": "QA-C typed into the blank editor",
      "createdAt": "<ts>"
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-16",
      "text": "QA-C overwritten by employee",
      "createdAt": "<ts>"
     },
     {
      "id": "<id>",
-     "date": "<date>",
+     "date": "W-19",
      "text": "QA-C golden overview note",
      "createdAt": "<ts>"
     }

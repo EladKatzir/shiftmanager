@@ -7,9 +7,26 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-17T20:26:38",
+  "capturedAt": "2026-10-20T01:02:04",
   "weekStart": "2026-12-06",
-  "note": "data is normalized: generated ids -> <id>, timestamps -> <ts>, dates inside the run's window -> W+n, other dates -> <date>",
+  "window": {
+   "weekStart": "2026-12-06",
+   "weeks": [
+    "2026-12-06",
+    "2026-12-13",
+    "2026-12-20"
+   ],
+   "today": "2026-10-20"
+  },
+  "normalization": {
+   "windowStart": "2026-12-06",
+   "anchor": "2026-11-08",
+   "spanDays": 42,
+   "frozenEnd": "2026-11-04",
+   "runThresholdUtc": "2026-10-19T18:53:14"
+  },
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "freshCopy": true,
   "fixtures": "bv11_fixtures",
   "fixtureFacts": {
    "window": {
@@ -19,13 +36,13 @@
      "W+7",
      "W+14"
     ],
-    "today": "<date>"
+    "today": "2026-10-20"
    },
    "onduty": {
     "created": true,
     "grants": [
      {
-      "Id": "<id>",
+      "Id": 18442,
       "AreaId": 1,
       "MoleculeId": null,
       "CompanyId": null
@@ -75,20 +92,11 @@
   }
  },
  "data": {
-  "window": {
-   "weekStart": "W+0",
-   "weeks": [
-    "W+0",
-    "W+7",
-    "W+14"
-   ],
-   "today": "<date>"
-  },
   "personas": {
    "moladmin_oren": {
     "persona": "moladmin.oren@test",
     "user": {
-     "Id": "<id>",
+     "Id": 23,
      "CompanyId": 1,
      "Role": 1
     },
@@ -433,7 +441,7 @@
    "areaadmin": {
     "persona": "areaadmin@test",
     "user": {
-     "Id": "<id>",
+     "Id": 25,
      "CompanyId": 1,
      "Role": 1
     },
@@ -778,7 +786,7 @@
    "assigner_oren": {
     "persona": "assigner.oren@test",
     "user": {
-     "Id": "<id>",
+     "Id": 61,
      "CompanyId": 1,
      "Role": 5
     },
@@ -1118,7 +1126,7 @@
    "dir_alhut": {
     "persona": "dir.alhut@test",
     "user": {
-     "Id": "<id>",
+     "Id": 15,
      "CompanyId": 1,
      "Role": 3
     },
@@ -1463,7 +1471,7 @@
    "emp_tz_text": {
     "persona": "emp.tz.text@test",
     "user": {
-     "Id": "<id>",
+     "Id": 28,
      "CompanyId": 1,
      "Role": 2
     },
@@ -1799,7 +1807,7 @@
    "group1": {
     "persona": "group1@test",
     "user": {
-     "Id": "<id>",
+     "Id": 613,
      "CompanyId": 1,
      "Role": 2
     },
@@ -2135,7 +2143,7 @@
    "mgr_alhut_tz": {
     "persona": "mgr.alhut.tz@test",
     "user": {
-     "Id": "<id>",
+     "Id": 19,
      "CompanyId": 1,
      "Role": 1
     },
@@ -2480,7 +2488,7 @@
    "mil1": {
     "persona": "mil1@test",
     "user": {
-     "Id": "<id>",
+     "Id": 607,
      "CompanyId": 1,
      "Role": 2
     },
@@ -2816,7 +2824,7 @@
    "nogrants": {
     "persona": "nogrants@test",
     "user": {
-     "Id": "<id>",
+     "Id": 64,
      "CompanyId": 1,
      "Role": 2
     },
@@ -3152,7 +3160,7 @@
    "trainee_alhut": {
     "persona": "trainee.alhut@test",
     "user": {
-     "Id": "<id>",
+     "Id": 57,
      "CompanyId": 1,
      "Role": 4
     },
@@ -3487,7 +3495,7 @@
    "deptlead_tz": {
     "persona": "qa.deptlead.tz@test",
     "user": {
-     "Id": "<id>",
+     "Id": "<new>",
      "CompanyId": 1,
      "Role": 1
     },
