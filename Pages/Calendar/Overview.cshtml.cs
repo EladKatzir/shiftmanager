@@ -286,19 +286,23 @@ public class OverviewModel : PageModel
                 }
 
                 // Save note (upsert — creates or updates the single OverviewNote for this user/date/company)
-                var saved = await _textEntryService.SetOverviewNoteAsync(request.UserId, request.Date, companyId.Value, request.Note.Trim(), currentUserId);
+                var noteText = request.Note.Trim();
+                var saved = await _textEntryService.SetOverviewNoteAsync(request.UserId, request.Date, companyId.Value, noteText, currentUserId);
 
                 var changeType = saved.UpdatedAt.HasValue ? "updated" : "created";
+                // The audit row records ids, date, change type and text LENGTH only: audit readers are not necessarily
+                // readers of this cell, so the note text must not be copied into a row they can see (P0-11, AC-09).
                 await _auditLogService.LogAsync(
                     action: $"OverviewNote{(changeType == "created" ? "Created" : "Updated")}",
                     entityType: "CalendarTextEntry",
                     entityId: saved.Id,
-                    description: $"{changeType} overview note for user {request.UserId} on {request.Date:yyyy-MM-dd}: '{request.Note.Trim()}'");
+                    description: $"{changeType} overview note {saved.Id} for user {request.UserId} on {request.Date:yyyy-MM-dd} ({noteText.Length} characters)");
 
-                // Notify connected clients
+                // Notify connected clients. No note text on the wire: the hub group is wider than the set of people
+                // who may read this cell, and peers refresh from the ids (nothing reads the text) (P0-11, AC-09).
                 await _notificationService.NotifyNoteChangedAsync(
                     CalendarGroups.Overview(companyId.Value),
-                    new CalendarNoteChangedEvent(request.UserId, request.Date, request.Note.Trim(), changeType));
+                    new CalendarNoteChangedEvent(request.UserId, request.Date, null, changeType));
             }
 
             return new JsonResult(new { success = true });

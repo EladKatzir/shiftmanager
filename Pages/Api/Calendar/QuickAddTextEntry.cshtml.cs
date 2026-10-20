@@ -160,9 +160,11 @@ public class QuickAddTextEntryModel : PageModel
 
                 if (moleculeId.HasValue)
                 {
+                    // No entry text on the wire: the molecule's hub group is wider than the set of people who may read
+                    // this cell, and peers refresh from the ids (nothing reads the text) (P0-11, AC-09).
                     await _notificationService.NotifyTextEntryChangedAsync(
                         CalendarGroups.Shifts(moleculeId.Value, null),
-                        new CalendarTextEntryChangedEvent(entry.Id, entry.UserId, entry.Date, entry.Text, "created"));
+                        new CalendarTextEntryChangedEvent(entry.Id, entry.UserId, entry.Date, null, "created"));
                 }
                 else
                 {
