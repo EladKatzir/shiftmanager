@@ -4,8 +4,9 @@
     python compare_baseline.py baseline\\outputs_e02fd55 CURRENT_DIR          (the ``outputs`` kind: two folders)
     python compare_baseline.py --selftest                                    (offline proof of the rules, no instance needed)
 
-* Refuses (exit 3) to compare files captured from DIFFERENT frozen snapshots (``meta.snapshotSha256``) or of different kinds:
-  re-capturing means a new snapshot AND new goldens, explicitly.
+* Refuses (exit 3) to compare files captured from DIFFERENT frozen snapshots (``meta.snapshotSha256``) or of different kinds
+  (re-capturing means a new snapshot AND new goldens, explicitly), and a file whose ``meta.freshCopy`` is false (a development capture
+  made with ``--allow-dirty`` on a copy that was not fresh).
 * The comparison is on the normalized ``data`` only. What the normalizer masks - and, as important, what it never touches - is
   described in ``baselines.py``: run-derived timestamps / dates and ids created during the run are masked, stable values of the frozen
   snapshot are not. ``--selftest`` proves it by normalizing the same capture under several run dates.
@@ -158,7 +159,7 @@ def selftest():
     assert f["createdAt"] == "2026-07-15 01:38:46.7913625" and f["date"] == "2026-07-18" and f["cutoff"] == "2026-11-04" and f["hireDate"] == "2020-05-01", f
     assert f["id"] == 12 and f["Id"] == 31 and f["userId"] == 74, f                   # seeded ids stay
     assert f["lateRows"] == [{"WorkDate": "2026-11-03"}, {"workDate": "2026-11-04"}] and f["lateText"] == "Shift on Nov 03, 2026", f
-    assert f["horizon"] == "2026-11-05", f                                          # the archive cutoff derived from the snapshot stays literal   # snapshot rows after the anchor stay
+    assert f["horizon"] == "2026-11-05", f                                          # the archive cutoff derived from the snapshot stays literal
     assert f["text"] == "Jul 20, 2026 and Sunday 05/07" and f["ts"] == "2026-10-15T07:33:57Z", f      # frozen text dates / stamps stay
     assert ref["created"]["id"] == "<id>" and ref["created"]["dayNoteId"] == "<id>" and ref["created"]["createdAt"] == "<ts>", ref["created"]
     assert ref["createdByWindowDate"]["Id"] == "<id>" and ref["createdByWindowDate"]["WorkDate"] == "W+5", ref["createdByWindowDate"]
@@ -170,8 +171,154 @@ def selftest():
     raw, nctx = _fake_capture(todays[0])
     raw["frozen"]["date"] = "2026-07-19"
     assert baselines.diff_data(ref, baselines.normalize(raw, nctx)), "a changed frozen date must show up as a difference"
+    # --- 5. capture guards, fresh-copy refusal, the golden dev entry (pure Python: no instance, no browser) ------------------
+    import contextlib
+    import io
+    import json
+    import types
+
+    import axe_views
+    import capture_baselines
+    import db
+    import golden_scenarios
+    import run_e2e
+
+    # 5a. --out: a drive letter, inside %TEMP% or the worktree
+    drive = os.path.splitdrive(common.TEMP_DIR)[0]
+    for ok in (os.path.join(common.TEMP_DIR, "sm-out"), os.path.join(common.WORKTREE_DIR, "out")):
+        assert common.resolve_out_path(ok) == os.path.abspath(ok), ok
+    refused = [(drive + "/c/Users/x/out", "a stray folder on the same drive (C:/c/... left by a foreign session)"),
+               (os.path.join(common.TEMP_DIR, "..", "outside"), "a .. escape out of %TEMP%"),
+               (os.path.dirname(common.WORKTREE_DIR), "the folder above the worktree"), ("", "empty")]
+    if os.name == "nt":
+        refused += [("/c/Users/x/out", "POSIX-style, no drive letter"), ("rel/out", "drive-less relative path")]
+    for p, why in refused:
+        try:
+            common.resolve_out_path(p)
+        except ConfigError:
+            continue
+        raise AssertionError(f"--out {p!r} must be refused: {why}")
+
+    # 5b. the capture destination: --allow-dirty can never reach the committed files, --out never points into them
+    golden_cfg = types.SimpleNamespace(build_sha="e02fd55" + "0" * 33, raw={})
+    out_file = os.path.join(common.TEMP_DIR, "p006b_selftest_out.json")
+    assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
+    assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
+    for call, why in (
+            (lambda: capture_baselines._destination("golden", None, golden_cfg, False, allow_dirty=True), "--allow-dirty without --out"),
+            (lambda: capture_baselines._destination("golden", baselines.default_path("golden"), golden_cfg, False), "--out = a committed file"),
+            (lambda: capture_baselines._destination("golden", baselines.BASELINE_DIR, golden_cfg, True, allow_dirty=True), "--out = the committed folder"),
+            (lambda: capture_baselines._destination("golden", os.path.join(common.TEMP_DIR, "no_such_p006b", "x.json"), golden_cfg, False), "missing parent"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha="1234567" + "0" * 33, raw={}), False), "another build"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"keepDb": True}), False), "-KeepDb")):
+        try:
+            call()
+        except ConfigError:
+            continue
+        raise AssertionError(f"the capture destination must be refused: {why}")
+
+    # 5c. a baseline that did not come from a fresh copy is never compared (either side)
+    def mkf(fresh):
+        meta = {"kind": "golden", "snapshotSha256": "aaa", "buildRef": "x", "capturedAt": "t"}
+        if fresh is not None:
+            meta["freshCopy"] = fresh
+        return {"meta": meta, "data": {"n": 1}}
+
+    assert baselines.compare(mkf(True), mkf(True), none)["total"] == 0 and baselines.compare(mkf(None), mkf(None), none)["total"] == 0
+    for g_fresh, c_fresh in ((False, True), (True, False)):
+        try:
+            baselines.compare(mkf(g_fresh), mkf(c_fresh), none)
+        except baselines.SnapshotMismatch as ex:
+            assert "freshCopy=false" in str(ex), ex
+        else:
+            raise AssertionError("a freshCopy=false baseline must be refused")
+
+    # 5d. `python golden_scenarios.py bv02 bv03`: the normalizer call resolves and uses the NormCtx (instance and browser replaced by stubs)
+    raw, nctx = _fake_capture(todays[0])
+    parsed = json.loads(golden_scenarios.normalized_dump({"scenarios": {"bv02": raw}}, nctx))
+    assert parsed["scenarios"]["bv02"]["windowDates"] == ["W+0", "W+13"], parsed
+
+    class _Browser:
+        def close(self):
+            pass
+
+    class _Playwright:
+        chromium = types.SimpleNamespace(launch=lambda headless=True: _Browser())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class _Ctx:
+        def __init__(self, cfg, pw, browser):
+            self.notes = ["a note"]
+
+        def close_contexts(self):
+            pass
+
+    import playwright.sync_api as pw_api
+    capture_fn = golden_scenarios.capture
+    stubs = [(common, "load_config", lambda *a, **k: types.SimpleNamespace(raw={"startedAt": "2026-10-20T10:00:00Z", "sourceDb": None})),
+             (db, "first_clean_week", lambda *a, **k: nctx.anchor), (db, "clean_window", lambda *a, **k: common.Window(nctx.w)),
+             (db, "snapshot_last_date", lambda *a, **k: FROZEN_LAST_DATA_DAY), (run_e2e, "Ctx", _Ctx),
+             (pw_api, "sync_playwright", _Playwright)]
+    saved = [(o, n, getattr(o, n)) for o, n, _v in stubs]
+    try:
+        for o, n, v in stubs:
+            setattr(o, n, v)
+        for payload, want_exit in (({"scenarios": {"bv02": raw}}, 0), ({"scenarios": {"bv02": {baselines.HARNESS_ERROR_KEY: "boom"}}}, 1)):
+            golden_scenarios.capture = lambda ctx, window, only=None, _p=payload: _p
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = golden_scenarios.main(["bv02", "bv03"])
+            assert code == want_exit and "NOTE: a note" in err.getvalue(), (code, err.getvalue())
+            if want_exit == 0:
+                assert json.loads(out.getvalue())["scenarios"]["bv02"]["windowDates"] == ["W+0", "W+13"], out.getvalue()[:300]
+            else:
+                assert "HARNESS ERROR" in err.getvalue(), err.getvalue()
+    finally:
+        for o, n, v in saved:
+            setattr(o, n, v)
+        golden_scenarios.capture = capture_fn
+
+    # 5e. harness failures are RECORDED, never swallowed or stored as data: a context that fails to close; an aria snapshot that fails
+    class _BadContext:
+        def close(self):
+            raise RuntimeError("Target closed\nsecond line")
+
+    g = object.__new__(golden_scenarios.G)
+    g.ctx = types.SimpleNamespace(notes=[], current="capture_golden")
+    g.ctx.close_context = lambda c, where="": run_e2e.Ctx.close_context(g.ctx, c, where)
+    g._contexts = [_BadContext()]
+    g.close()
+    assert g._contexts == [] and len(g.ctx.notes) == 1 and "golden scenario: context.close() failed: RuntimeError: Target closed" in g.ctx.notes[0], g.ctx.notes
+
+    class _Page:
+        def __init__(self, fail):
+            self.fail = fail
+
+        def locator(self, selector):
+            return types.SimpleNamespace(aria_snapshot=self._snapshot)
+
+        def _snapshot(self):
+            if self.fail:
+                raise RuntimeError("Timeout 30000ms exceeded.\nCall log: ...")
+            return '- row "x":\n  - gridcell'
+
+    assert axe_views.aria_snapshot(_Page(False), "tr") == '- row "x":\n  - gridcell'
+    marked = axe_views.aria_snapshot(_Page(True), "tr")
+    assert list(marked) == [baselines.HARNESS_ERROR_KEY] and "RuntimeError: Timeout 30000ms exceeded." in marked[baselines.HARNESS_ERROR_KEY], marked
+    try:
+        baselines.assert_no_harness_errors({"names": {"chores_aria_snapshot_row": marked}}, "axe")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("an aria-snapshot failure must fail the capture")
     print(f"selftest ok: comparison rules; strict delta validation; harness-error markers; clock shift over {len(todays)} run dates "
-          f"({', '.join(t.isoformat() for t in todays)}) normalizes the same capture identically and leaves frozen snapshot values untouched")
+          f"({', '.join(t.isoformat() for t in todays)}) normalizes the same capture identically and leaves frozen snapshot values untouched; "
+          "--out guard, committed-file protection, freshCopy refusal, the golden dev entry and recorded harness failures")
     return 0
 
 

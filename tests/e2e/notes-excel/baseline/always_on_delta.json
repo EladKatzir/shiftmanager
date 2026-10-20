@@ -1,5 +1,5 @@
 {
   "format": 1,
-  "description": "Differences from the e02fd55 baselines that are INTENDED because the task ships always on (P0-01..04, P0-07..09, P0-11, P0-10 translation fixes - 04 section 9.3 RD-02/RD-09). compare_baseline.py prints only differences NOT matched by an entry. Each task adds its own entries; this file ships empty. Entry: {id, task, kind (golden|personas|axe|outputs|*), path (fnmatch glob over the flattened /a/b/0/c path), change (changed|added|removed|any), old?, new? (exact values), reason}. See README.md.",
+  "description": "Differences from the e02fd55 baselines that are INTENDED because the task ships always on (P0-01..04, P0-07..09, P0-11, P0-10 translation fixes - 04 section 9.3 RD-02/RD-09). compare_baseline.py prints only differences NOT matched by an entry, and FAILS on an entry that matched nothing. Each task adds its own entries; this file ships empty. Entry (all of id, task, kind, path, reason required; ids unique): {id, task, kind (exactly one of golden|personas|axe|outputs - no *), path (fnmatch glob over the flattened /a/b/0/c path; at least two literal wildcard-free segments, so no catch-all), change (changed|added|removed|any), old?, new? (exact values), reason}. See README.md.",
   "entries": []
 }

@@ -244,7 +244,7 @@ def _match_text(page, pattern, ms=4000):
     """First match of regex ``pattern`` in the visible page text (bounded condition wait for it to appear), whitespace collapsed and
     durations (``Duration: 1.2s``) neutralised; ``None`` when it never shows. TempData feedback is shown by the layout bridge."""
     ui.observe(page, "(p) => new RegExp(p).test(document.body.innerText)", arg=pattern, ms=ms)
-    text = page.evaluate("(p) => { const m = document.body.innerText.replace(/\s+/g, ' ').match(new RegExp(p)); return m ? m[0] : null; }", pattern)
+    text = page.evaluate("(p) => { const m = document.body.innerText.replace(/\\s+/g, ' ').match(new RegExp(p)); return m ? m[0] : null; }", pattern)
     return re.sub(r"Duration: [\d.]+s", "Duration: <s>", text) if text else None
 
 

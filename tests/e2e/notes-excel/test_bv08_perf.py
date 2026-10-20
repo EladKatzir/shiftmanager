@@ -24,7 +24,7 @@ slower than the 5 s sanity ceiling. The threshold arithmetic is proven by ``_sel
 Baseline file format: ``{"meta": {...}, "data": {"views": {"<persona>/<view>": {"htmlBytesMedian", "ttfbMsMedian", "ttfbMsP95",
 "htmlBytesSamples": [30], "ttfbMsSamples": [30]}}}}``.
 
-``--arg perf_window=manifest`` measures the window that ``fixtures/make_dense_data.py`` filled (read from ``%TEMP%\sm-notes-db\dense_manifest.json``)
+``--arg perf_window=manifest`` measures the window that ``fixtures/make_dense_data.py`` filled (read from ``%TEMP%/sm-notes-db/dense_manifest.json``)
 instead of the first clean window.
 
 Not in the default selection: ``run_e2e.py --tag perf``.

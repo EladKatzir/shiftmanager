@@ -168,7 +168,10 @@ All fixture scripts are idempotent, run against the isolated instance, create da
 
 **Capture procedure** (committed baselines only from the golden build and a *fresh* copy; **every** capture - also one with `--out` -
 must start from a fresh copy, which `capture_baselines.py` verifies by comparing row counts with the snapshot; `--allow-dirty` is the
-explicit development opt-out, marks the file `freshCopy: false` and refuses `--compare`):
+explicit development opt-out: it **requires `--out`** (a capture on a copy that is not fresh can never become a committed baseline), marks the
+file `freshCopy: false` and refuses `--compare`; `baselines.compare` / `compare_baseline.py` refuse such a file on either side. `--out` must
+be an absolute Windows path **with a drive letter** that lies inside `%TEMP%` or the worktree and not inside `baseline/` - a POSIX-style
+`/c/Users/...` would be resolved by Windows Python on the drive root and silently write to `C:\c\Users\...`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55
@@ -185,7 +188,8 @@ python tests\e2e\notes-excel\capture_baselines.py all --out $env:TEMP\sm-notes-c
 python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\golden_e02fd55.json $env:TEMP\sm-notes-cmp\golden_e02fd55.json
 ```
 
-`compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes or of different kinds; it
+`compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes, of different kinds or with
+`freshCopy: false`; it
 prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a delta entry matched
 nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
 login, a missing element ...; the marker cannot collide with an application `error` field) is refused.
@@ -203,11 +207,13 @@ derived from the run date, ids created during the run, secrets. **Stable values 
 | the window, `today`, the week list | recorded in `meta`, **not** in `data` |
 | long tokens / GUIDs | not masked: secrets are redacted by `common.redact` (key names and the known literals) and every file is scanned before a commit |
 
-"Comparable across days" is proven three ways: `python tests\e2e\notes-excel\compare_baseline.py --selftest` normalizes the SAME logical
+"Comparable across days" rests on two proofs: `python tests\e2e\notes-excel\compare_baseline.py --selftest` normalizes the SAME logical
 capture under seven run dates (Sundays, the days around the end of the frozen data, a date far away) and requires identical output while
-frozen values stay untouched; two real captures made on different days (2026-10-18 and 2026-10-20: different anchor) compared with 0
-differences; and a real capture with `SM_WINDOW_SHIFT_WEEKS=3` (every window moved three weeks later) compared with the committed
-baselines (see the task report). The shifted capture also exposed a probe that depended on the run date - the golden read the default
+frozen values stay untouched; and a real capture with `SM_WINDOW_SHIFT_WEEKS=3` (every window moved three weeks later) compared with the
+committed baselines: 0 differences in golden, axe, outputs and personas (see the task report). A weaker, partial check: an earlier capture
+of 2026-10-18 (anchor 10-25) against one of 2026-10-20 (anchor 11-08) gave 0 differences in golden and axe, 4 in outputs (all the archive
+cutoff, which led to treating the snapshot horizon as a frozen value) and was not compared for personas.
+The shifted capture also exposed a probe that depended on the run date - the golden read the default
 `/My` page, which lists `[today, today + 1 month)`, so a chore three weeks further out vanished; the probe now passes an explicit range
 (`/My?range=custom&customStart=..&customEnd=..`). A probe that reads a page with a today-relative horizon must do the same.
 

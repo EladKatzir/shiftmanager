@@ -5,11 +5,13 @@
 * Runs the preflight first (proves that the harness reads the database the instance writes to) and aborts on failure.
 * **Every capture - committed or ``--out`` - must run on a FRESH copy of the frozen snapshot**, which is verified by comparing row counts
   with the snapshot (``assert_fresh_copy``). A comparison against the baselines is only meaningful when both sides went through the same
-  states. ``--allow-dirty`` is the explicit opt-out for development experiments: the file is marked ``freshCopy: false`` and ``--compare``
-  is refused.
+  states. ``--allow-dirty`` is the explicit opt-out for development experiments: it REQUIRES ``--out`` (it can never write the committed
+  files), the file is marked ``freshCopy: false`` and ``--compare`` is refused; ``baselines.compare`` refuses such a file on either side.
 * Without ``--out`` the files go to ``baseline/`` (``golden_e02fd55.json``, ``personas_e02fd55.json``, ``axe_e02fd55.json``,
   ``outputs_e02fd55/``) - allowed ONLY on a clean ``e02fd55`` build started with ``run_isolated.ps1 -Build e02fd55``. Anything else
-  (the new build, switch off, a re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``).
+  (the new build, switch off, a re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``). ``--out`` must be an
+  absolute Windows path with a drive letter that lies inside %TEMP% or the worktree (``common.resolve_out_path``: a POSIX-style
+  ``/c/Users/...`` would land on ``C:/c/...``) and never inside the committed ``baseline/`` folder.
 * ``all`` captures in the fixed order golden -> axe -> outputs -> personas, so two captures of the same build on two fresh
   copies pass through the same states. Outputs and personas depend on what the earlier captures left behind (notification texts,
   persona fixtures): compare them with ``all``, not kind by kind.
@@ -36,14 +38,20 @@ GOLDEN_SHA_PREFIX = "e02fd55"
 CAPTURE_ORDER = ("golden", "axe", "outputs", "personas")
 
 
-def _destination(kind, out, cfg, many):
+def _destination(kind, out, cfg, many, allow_dirty=False):
     if out:
-        parent = os.path.dirname(os.path.abspath(out))
-        if not os.path.isdir(parent):      # e.g. a POSIX path (/c/Users/...) handed to Windows Python lands on the drive root: refuse, never create
-            raise ConfigError(f"--out {out!r}: the parent folder {parent!r} does not exist (use a Windows path such as C:/..., and create the parent first)")
+        out = common.resolve_out_path(out)      # drive letter + inside %TEMP% or the worktree: never a path that Windows Python resolves on the drive root
+        if common.is_inside(out, baselines.BASELINE_DIR):
+            raise ConfigError(f"--out {out!r} lies inside the committed baseline folder: the committed files are written only by a capture WITHOUT --out "
+                              f"on the clean {GOLDEN_SHA_PREFIX} build (which checks the build, -KeepDb and the fresh copy)")
+        parent = os.path.dirname(out)
+        if not os.path.isdir(parent):
+            raise ConfigError(f"--out {out!r}: the parent folder {parent!r} does not exist (create it first)")
         if many:   # ``all``: --out is a folder that receives the default file names
             return os.path.join(out, os.path.basename(baselines.default_path(kind)))
         return out
+    if allow_dirty:
+        raise ConfigError("--allow-dirty needs --out: a capture on a copy that is not fresh must never become a committed baseline")
     if not (cfg.build_sha or "").startswith(GOLDEN_SHA_PREFIX) or cfg.raw.get("buildDirty"):
         raise ConfigError(
             f"refusing to overwrite the committed {GOLDEN_SHA_PREFIX} baselines: the running build is "
@@ -127,7 +135,7 @@ def main(argv):
     try:
         cfg = common.load_config()
         kinds = list(CAPTURE_ORDER) if args.kind == "all" else [args.kind]
-        dests = {k: _destination(k, args.out, cfg, args.kind == "all") for k in kinds}
+        dests = {k: _destination(k, args.out, cfg, args.kind == "all", args.allow_dirty) for k in kinds}
         if not args.allow_dirty:
             assert_fresh_copy(cfg)
         common.get_password()

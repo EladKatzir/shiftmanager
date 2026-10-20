@@ -32,6 +32,7 @@ except Exception:  # pragma: no cover - only when stdout is not a text stream
 
 HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMP_DIR = os.path.realpath(os.environ.get("TEMP") or tempfile.gettempdir())
+WORKTREE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(HARNESS_DIR)))   # tests/e2e/notes-excel -> the repository / worktree root
 
 ISOLATED_HOST = "127.0.0.1"
 ISOLATED_PORT = 5199
@@ -141,6 +142,26 @@ def is_inside(path, folder):
         return os.path.commonpath([p, f]) == f
     except ValueError:  # different drives
         return False
+
+
+def resolve_out_path(path, roots=None):
+    """Validate the ``--out`` path of a capture and return its absolute form.
+
+    * On Windows the path must carry a drive letter: a POSIX-style path (``/c/Users/...``) or a drive-less one is resolved against the
+      current drive root by Windows Python and would silently write to ``C:/c/Users/...``;
+    * it must resolve inside %TEMP% or the worktree (``roots`` overrides the allowed folders, for the self-test) - never somewhere else
+      on the machine (the main checkout, another project, a stray folder that happens to exist).
+    """
+    if not path or not str(path).strip():
+        raise ConfigError("--out is empty")
+    if os.name == "nt" and not os.path.splitdrive(path)[0]:
+        raise ConfigError(
+            f"--out {path!r} has no drive letter: Windows Python resolves a POSIX-style (/c/Users/...) or drive-less path against the drive root "
+            "and would write to C:/c/... - give an absolute Windows path such as C:/Users/<you>/AppData/Local/Temp/<folder>")
+    allowed = list(roots) if roots is not None else [TEMP_DIR, WORKTREE_DIR]
+    if not any(is_inside(path, r) for r in allowed):
+        raise ConfigError(f"--out {path!r} resolves to {os.path.realpath(path)!r}, outside the allowed folders ({'; '.join(allowed)})")
+    return os.path.abspath(path)
 
 
 def load_config(require_running=True, reload=False):

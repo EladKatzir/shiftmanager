@@ -21,7 +21,6 @@ import common
 import db
 import scn
 import ui
-from playwright.sync_api import Error as PlaywrightError
 
 QE_INPUT = ".quick-entry-input"
 
@@ -50,10 +49,7 @@ class G:
 
     def close(self):
         for c in self._contexts:
-            try:
-                c.close()
-            except PlaywrightError:
-                pass
+            self.ctx.close_context(c, where="golden scenario")     # a context that fails to close is RECORDED in ctx.notes, never swallowed
         self._contexts = []
 
 
@@ -286,13 +282,25 @@ def capture(ctx, window, only=None):
     return out
 
 
+def normalized_dump(data, nctx):
+    """The text ``python golden_scenarios.py`` prints: the captured scenarios normalized like a committed baseline, redacted, in full."""
+    import baselines
+    return json.dumps(common.redact_obj(baselines.normalize(data, nctx)), ensure_ascii=False, indent=1)
+
+
 def main(argv):
     import baselines
     from playwright.sync_api import sync_playwright
     import run_e2e
-    cfg = common.load_config()
+    try:
+        cfg = common.load_config()
+    except common.ConfigError as ex:
+        print(f"CONFIG ERROR: {ex}", file=sys.stderr)
+        return 3
     only = set(argv) or None
+    anchor = db.first_clean_week(weeks=1)        # like capture_baselines: the session anchor is taken before the first capture consumes a week
     window = db.clean_window(weeks=3)
+    nctx = baselines.NormCtx.for_run(window.start, anchor, cfg)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         ctx = run_e2e.Ctx(cfg, pw, browser)
@@ -301,8 +309,13 @@ def main(argv):
         finally:
             ctx.close_contexts()
             browser.close()
-    print(json.dumps(common.redact_obj(baselines.normalize(data, window.start)), ensure_ascii=False, indent=1)[:60000])
-    return 0
+    print(normalized_dump(data, nctx))
+    for note in ctx.notes:
+        print(f"NOTE: {note}", file=sys.stderr)
+    errors = baselines.find_harness_errors(data)
+    for e in errors:
+        print(f"HARNESS ERROR: {e}", file=sys.stderr)
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

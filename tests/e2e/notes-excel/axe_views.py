@@ -13,6 +13,7 @@ rule with MORE failing nodes. Fewer violations are an improvement and never a fa
 """
 import datetime
 
+import baselines
 import common
 import scn
 import ui
@@ -32,6 +33,16 @@ NAMES_JS = r"""() => {
            textChip: pick('[data-entry-type="text"]', 2), ovChip: pick('[data-role-color="overview-note"]', 2),
            plainNote: pick('.excel-calendar__note', 2), assignment: pick('.excel-calendar__assignment', 2) };
 }"""
+
+
+def aria_snapshot(page, selector):
+    """The complete ARIA snapshot of the element ``selector`` - or a ``_harnessError`` marker when Playwright cannot take it. An exception
+    name is never baseline data: the marker makes the capture (``baselines.assert_no_harness_errors``) and the test (``baselines.check``) fail."""
+    try:
+        return page.locator(selector).aria_snapshot()
+    except Exception as ex:  # noqa: BLE001 - recorded as a harness-error marker, see above
+        first = (str(ex).splitlines() or [""])[0][:160]
+        return {baselines.HARNESS_ERROR_KEY: f"aria_snapshot({selector}) failed: {type(ex).__name__}: {first}"}
 
 
 def _violations(page, selector=None):
@@ -95,10 +106,7 @@ def capture(ctx, window):
                 wait_input(page)
                 out["names"]["chores_notebox"] = page.evaluate("""() => { const t = Array.from(document.querySelectorAll('textarea, input[type=text]')).find(e => e.offsetParent && /note|הערה/i.test(e.placeholder || ''));
                     return t ? {aria: t.getAttribute('aria-label'), labelledby: t.getAttribute('aria-labelledby'), placeholder: t.placeholder, focused: document.activeElement === t} : null; }""")
-                try:
-                    out["names"]["chores_aria_snapshot_row"] = page.locator(f'tr[data-row-id="{ids.row_user()}"]').aria_snapshot()[:1500]
-                except Exception as ex:  # noqa: BLE001 - recorded, the baseline then says why it is empty
-                    out["names"]["chores_aria_snapshot_row"] = f"{type(ex).__name__}"
+                out["names"]["chores_aria_snapshot_row"] = aria_snapshot(page, f'tr[data-row-id="{ids.row_user()}"]')
                 page.keyboard.press("Escape")
                 # informational: the CURRENT week (past columns and today) - depends on the data of the day, so it is
                 # evidence in meta, never part of the compared payload

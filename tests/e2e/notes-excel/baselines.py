@@ -433,7 +433,8 @@ def filter_delta(diffs, kind, delta):
 
 
 class SnapshotMismatch(Exception):
-    """The two baselines come from different frozen snapshots - comparing them would be meaningless."""
+    """The comparison is refused: the two baselines come from different frozen snapshots / kinds, or one of them did not come from a fresh
+    copy (``meta.freshCopy`` is false) - comparing them would be meaningless."""
 
 
 def compare(golden, current, delta=None):
@@ -447,6 +448,10 @@ def compare(golden, current, delta=None):
         raise SnapshotMismatch(
             f"snapshot hash differs: golden {str(gm.get('snapshotSha256'))[:16]}..., current {str(cm.get('snapshotSha256'))[:16]}... - "
             "refusing to compare. Re-capturing = a new snapshot AND new goldens, explicitly.")
+    for side, meta in (("golden", gm), ("current", cm)):
+        if meta.get("freshCopy") is False:       # --allow-dirty development capture: its states differ from a fresh run's
+            raise SnapshotMismatch(f"the {side} baseline is marked freshCopy=false (a development capture on a copy that was not fresh) - "
+                                   "refusing to compare; capture it again on a fresh copy of the frozen snapshot")
     diffs = diff_data(golden["data"], current["data"])
     unlisted, listed, unused = filter_delta(diffs, gm["kind"], delta if delta is not None else load_delta())
     return {"kind": gm["kind"], "unlisted": unlisted, "listed": listed, "unused": unused, "total": len(diffs)}
