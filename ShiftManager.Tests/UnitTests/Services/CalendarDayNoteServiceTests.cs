@@ -400,9 +400,10 @@ public class CalendarDayNoteServiceTests
         await using var f = await SeededAsync();
         var svc = new CalendarDayNoteService(f.Db);
 
-        // ShiftTab.Color is NOT validated on write (ShiftTabService only trims it), and this value
-        // lands inside a CSS declaration in a style attribute. Razor stops it breaking OUT of the
-        // attribute, but not from adding further declarations inside it.
+        // ShiftTabService now stores only a strict #RRGGBB, but a colour stored before that validation (or
+        // written straight to the table, as this test does) is still read back as-is, and this value lands
+        // inside a CSS declaration in a style attribute. Razor stops it breaking OUT of the attribute, but
+        // not from adding further declarations inside it.
         var tab = await f.Db.ShiftTabs.FirstAsync(t => t.Id == TabGeo);
         tab.Color = stored;
         await f.Db.SaveChangesAsync();

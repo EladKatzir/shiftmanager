@@ -111,7 +111,9 @@
                     foreach (var assignment in cell.Assignments)
                     {
                         // P0-01 (DEF-E): Role is a free-form string, so nothing reaches style="" or data-role-color
-                        // unless it is a strict #RRGGBB (colour) or one of the CSS role tokens (data-role-color only).
+                        // unless it is a strict #RRGGBB or one of the five CSS role tokens (chore, duty, text-entry,
+                        // overview-note, shift). Both kinds get "--_role-color: <value>" in style and the value in
+                        // data-role-color; a token is kept as the variable on purpose (see ExcelCalendarChipStyle).
                         var roleColor = ShiftManager.ViewComponents.ExcelCalendarChipStyle.SafeRoleColorAttribute(assignment.Role);
                         var assignStyle = ShiftManager.ViewComponents.ExcelCalendarChipStyle.SafeRoleColorStyle(assignment.Role) ?? "";
                         // HOME unification (Task 22): pick source icon for HOME chips.
