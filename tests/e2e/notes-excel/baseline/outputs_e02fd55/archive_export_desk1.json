@@ -7,7 +7,7 @@
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-20T01:00:04",
+  "capturedAt": "2026-10-21T19:42:39",
   "weekStart": "2026-11-29",
   "window": {
    "weekStart": "2026-11-29",
@@ -16,16 +16,16 @@
     "2026-12-06",
     "2026-12-13"
    ],
-   "today": "2026-10-20"
+   "today": "2026-10-21"
   },
   "normalization": {
    "windowStart": "2026-11-29",
    "anchor": "2026-11-08",
    "spanDays": 42,
    "frozenEnd": "2026-11-04",
-   "runThresholdUtc": "2026-10-19T18:53:14"
+   "runThresholdUtc": "2026-10-21T13:35:40"
   },
-  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; frozen snapshot values are untouched",
+  "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>, the user profile -> <profile>, the publish folder name -> sm-notes-pub-<build>; frozen snapshot values are untouched",
   "freshCopy": true
  },
  "data": {
@@ -36,7 +36,7 @@
     "counts": "14 ShiftInstances 12 ShiftAssignments 0 SwapRequests 1 TimeOffRequests 2 Chores 4 OnDuty",
     "total": 33
    },
-   "createMessage": "Archive creation failed: The process cannot access the file '<profile>\\AppData\\Local\\Temp\\sm-notes-pub-e02fd55\\Archives\\archive_import_1_<stamp>.",
+   "createMessage": "Archive creation failed: The process cannot access the file '<profile>\\AppData\\Local\\Temp\\sm-notes-pub-<build>\\Archives\\archive_import_1_<stamp>.",
    "newFileNames": [
     "archive_csv_1_<stamp>.zip",
     "archive_import_1_<stamp>.zip"
