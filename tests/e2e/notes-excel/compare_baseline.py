@@ -11,8 +11,8 @@
   described in ``baselines.py``: run-derived timestamps / dates and ids created during the run are masked, stable values of the frozen
   snapshot are not. ``--selftest`` proves it by normalizing the same capture under several run dates.
 * ``baseline/always_on_delta.json`` lists the differences that are INTENDED because a task ships always on (P0-01..04,
-  P0-07..09, P0-11, P0-10's translation fixes). It is validated strictly (id / task / kind / path / reason, no catch-all path) and it
-  ships empty. **A delta entry that matches no difference is an error** (exit 1): either the intended change did not happen or the
+  P0-07..09, P0-11, P0-10's translation fixes). It is validated strictly (id / task / kind / path / reason, no catch-all path) and each
+  task adds its own entries. **A delta entry that matches no difference is an error** (exit 1): either the intended change did not happen or the
   baseline moved; ``--allow-unused`` is for exploratory runs only.
 
 Exit codes: 0 no unlisted difference and no unused entry, 1 otherwise, 3 refused / bad input.
@@ -75,6 +75,10 @@ def _fake_capture(today, session_offset_weeks=3):
         "created": {"id": 900 + today.toordinal() % 50, "createdAt": stamp, "date": d(2).isoformat(), "dayNoteId": 40 + today.toordinal() % 7},
         "createdByWindowDate": {"Id": 700 + today.toordinal() % 9, "WorkDate": d(5).isoformat()},
         "requestText": f"approved request #{300 + today.toordinal() % 11} (Vacation)",
+        # the archive-creation failure embeds the isolated PUBLISH FOLDER, which is named after the build under test (here: a "different build"
+        # per run date) and the user profile of the machine
+        "archiveMessage": ("Archive creation failed: The process cannot access the file "
+                           f"'C:\\Users\\someone\\AppData\\Local\\Temp\\sm-notes-pub-{today.toordinal():07x}\\Archives\\archive_import_1_{now:%Y%m%d_%H%M%S}.zip'."),
         # --- frozen snapshot values: identical whatever the run date, and they must come out untouched ---
         "frozen": {
             "id": 12, "Id": 31, "createdAt": "2026-07-15 01:38:46.7913625", "date": "2026-07-18", "cutoff": FROZEN_LAST_DATA_DAY.isoformat(),
@@ -167,6 +171,27 @@ def selftest():
     assert ref["header"].endswith("Sunday W+0 Monday W+1") and ref["scheduled"] == "W+2T08:00:00", ref
     assert ref["notification"] == "Shift on W+3 and W+10; earlier capture W-18", ref["notification"]
     assert ref["requestText"] == "approved request #<id> (Vacation)" and ref["fileName"] == "archive_import_1_<stamp>.zip", ref
+    assert ref["archiveMessage"] == ("Archive creation failed: The process cannot access the file "
+                                     "'<profile>\\AppData\\Local\\Temp\\sm-notes-pub-<build>\\Archives\\archive_import_1_<stamp>.zip'."), ref["archiveMessage"]
+    # the publish folder name: the default folder and any short sha become the same placeholder; only a whole path segment is masked
+    raw, nctx = _fake_capture(todays[0])
+    norm = lambda s: baselines.normalize_text(s, nctx)   # noqa: E731
+    pub = baselines.PUB_FOLDER_PLACEHOLDER
+    for given, want in (
+            ("C:\\Temp\\sm-notes-pub-e02fd55\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),          # -Build e02fd55
+            ("C:\\Temp\\sm-notes-pub-edcbe6d\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),          # another build: same placeholder
+            ("C:\\Temp\\sm-notes-pub-1234567\\Archives", f"C:\\Temp\\{pub}\\Archives"),                       # an all-digit sha is not mistaken for a date
+            ("C:\\Temp\\sm-notes-pub\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),                   # the current-checkout folder
+            ("C:/Temp/sm-notes-pub-e02fd55/Archives", f"C:/Temp/{pub}/Archives"),                              # forward slashes
+            ("C:\\Temp\\sm-notes-pub-e02fd55", f"C:\\Temp\\{pub}"),                                            # at the end of the string
+            # NOT the publish folder: other harness folders, longer names, a non-hex suffix, no separator before the name
+            ("C:\\Temp\\sm-notes-db\\app.db", "C:\\Temp\\sm-notes-db\\app.db"),
+            ("C:\\Temp\\sm-notes-evid\\run1", "C:\\Temp\\sm-notes-evid\\run1"),
+            ("C:\\Temp\\sm-notes-pub-e02fd55x\\a", "C:\\Temp\\sm-notes-pub-e02fd55x\\a"),
+            ("C:\\Temp\\sm-notes-pub-notes\\a", "C:\\Temp\\sm-notes-pub-notes\\a"),
+            ("C:\\Temp\\sm-notes-pubx\\a", "C:\\Temp\\sm-notes-pubx\\a"),
+            ("the sm-notes-pub-e02fd55 build", "the sm-notes-pub-e02fd55 build")):
+        assert norm(given) == want, (given, norm(given), want)
     # a frozen value that DID move would be noticed:
     raw, nctx = _fake_capture(todays[0])
     raw["frozen"]["date"] = "2026-07-19"

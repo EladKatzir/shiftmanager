@@ -20,6 +20,9 @@ A baseline is a JSON file ``{"meta": {...}, "data": {...}}``:
   - *ids*: keys that name a row the call just created (``dayNoteId``, ``assignmentId`` ...) are always masked; the ambiguous keys
     ``id`` / ``Id`` / ``_rowid`` / ``EntityId`` / ``SourceTimeOffRequestId`` / ``shiftInstanceId`` ... are masked only when their record is
     run-derived (it carries a run timestamp or a window date); ids of seeded rows stay (the snapshot is frozen);
+  - *machine / build paths*: the Windows user-profile path -> ``<profile>`` and the isolated publish folder name
+    ``sm-notes-pub[-<sha>]`` -> ``sm-notes-pub-<build>`` (values the harness creates and the build under test names, not application
+    behaviour);
   - the window itself (``today``, the week list) is recorded in ``meta``, never in ``data``.
 
 Comparison (``compare_baseline.py``) refuses to compare files captured from different snapshots, flattens both payloads
@@ -65,6 +68,13 @@ _RE_LONG_DATE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)
 # the calendars print day headers as "Sunday 22/11" / a Hebrew weekday + "22/11": only that shape (weekday word, two-digit day / month) is a date
 _RE_DISPLAY_DATE = re.compile(r"(?<=[A-Za-z\u0590-\u05FF] )(\d{2})/(\d{2})(?![\d/])")
 _RE_WIN_PROFILE = re.compile(r"[A-Za-z]:\\Users\\[^\\'\"\s]+")      # C:\Users\<name> - a machine-specific path
+# The isolated instance's PUBLISH FOLDER, a folder the harness itself creates and names after the build under test (run_isolated.ps1:
+# %TEMP%\sm-notes-pub for the current checkout, %TEMP%\sm-notes-pub-<7-hex short sha> for -Build <sha>). An error message that embeds the
+# path (the archive-creation failure) therefore differs between two correct runs of DIFFERENT builds, exactly like <profile> does between
+# two machines. Only the folder NAME is masked, and only as a whole path segment (preceded by a separator, followed by neither a letter,
+# a digit nor a hyphen): sm-notes-db, sm-notes-evid, or a longer name that merely starts like it stay untouched.
+_RE_PUB_FOLDER = re.compile(r"(?<=[\\/])sm-notes-pub(?:-[0-9a-f]{7})?(?![0-9A-Za-z-])")
+PUB_FOLDER_PLACEHOLDER = "sm-notes-pub-<build>"
 _RE_FILE_STAMP = re.compile(r"(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")       # archive_import_1_20261017_154055.zip (run clock)
 _RE_ISO_DATE_FULL = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -149,7 +159,8 @@ def _parse_iso_ts(m):
 
 
 def normalize_text(text, nctx):
-    """Placeholders for run-derived timestamps / dates / ids and machine-specific paths in one string (see the module doc)."""
+    """Placeholders for run-derived timestamps / dates / ids and machine-specific paths (the user profile, the build-named publish
+    folder) in one string (see the module doc)."""
     def _iso_ts(m):
         dt = _parse_iso_ts(m)
         if dt is None:
@@ -200,6 +211,7 @@ def normalize_text(text, nctx):
         return nctx.map_date(d, m.group(0))
 
     text = _RE_WIN_PROFILE.sub("<profile>", text)
+    text = _RE_PUB_FOLDER.sub(PUB_FOLDER_PLACEHOLDER, text)       # before the date rules: a short sha can be all digits
     text = _RE_FILE_STAMP.sub(_file_stamp, text)
     text = _RE_URL_ID.sub(lambda m: m.group(1) + "<id>", text)
     text = _RE_REQUEST_HASH.sub(lambda m: m.group(1) + "#<id>", text)
@@ -304,8 +316,8 @@ def make_baseline(kind, data, window, nctx, extra_meta=None):
         "weekStart": window.start.isoformat(),
         "window": window.record(),
         "normalization": nctx.record(),
-        "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>; "
-                "frozen snapshot values are untouched",
+        "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>, "
+                "the user profile -> <profile>, the publish folder name -> sm-notes-pub-<build>; frozen snapshot values are untouched",
     }
     meta.update(extra_meta or {})
     return {"meta": meta, "data": data}
