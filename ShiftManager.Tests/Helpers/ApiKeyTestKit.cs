@@ -236,14 +236,8 @@ internal sealed class ApiKeyTestDb : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearPool(new SqliteConnection(ConnectionString));
-        try
-        {
-            System.IO.Directory.Delete(Directory, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A temp folder another handle still holds is left for the OS temp cleanup; it never affects a result.
-        }
+        // Not best-effort: a failure means a connection was left open, which is a leak in the test.
+        System.IO.Directory.Delete(Directory, recursive: true);
     }
 }
 

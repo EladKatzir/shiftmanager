@@ -369,7 +369,9 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
             await StartupMigrator.MigrateAsync(ctx, NullLogger.Instance);
         }
 
-        var foreignKeys = new SqliteConnectionStringBuilder(_cs) { ForeignKeys = true }.ToString();
+        // Not pooled: a different connection string is a different pool, which Dispose's pool release would not reach,
+        // so a pooled connection would keep app.db open after the test.
+        var foreignKeys = new SqliteConnectionStringBuilder(_cs) { ForeignKeys = true, Pooling = false }.ToString();
         await using (var conn = new SqliteConnection(foreignKeys))
         {
             await conn.OpenAsync();

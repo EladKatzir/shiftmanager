@@ -86,17 +86,11 @@ public sealed class PreP008DatabaseTemplate : IDisposable
         DeleteDirectory(_directory);
     }
 
-    public static void DeleteDirectory(string directory)
-    {
-        try
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A handle another test still holds; the OS temp cleanup removes it. Never affects a result.
-        }
-    }
+    /// <summary>
+    /// Deletes a test's temp folder. Deliberately not best-effort: a failure means a connection to one of its databases
+    /// was left open, which is a leak in the test, not noise to hide.
+    /// </summary>
+    public static void DeleteDirectory(string directory) => Directory.Delete(directory, recursive: true);
 }
 
 [CollectionDefinition(PreP008DatabaseTemplate.CollectionName)]
