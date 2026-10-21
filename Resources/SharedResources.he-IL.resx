@@ -7696,13 +7696,13 @@
     <value>מפתח API בוטל בהצלחה</value>
   </data>
   <data name="ApiKey_Success_Refreshed" xml:space="preserve">
-    <value>מפתח API רוענן בהצלחה. שמור את המפתח החדש - הוא לא יוצג שוב!</value>
+    <value>מפתח ה-API רוענן. המפתח הישן כבר לא פועל — לחץ על הצג מפתח כדי לראות את המפתח החדש פעם אחת.</value>
   </data>
   <data name="ApiKey_Error_Unauthorized" xml:space="preserve">
     <value>אין הרשאה</value>
   </data>
   <data name="ApiKey_Success_Approved" xml:space="preserve">
-    <value>בקשת מפתח API אושרה. שמור את המפתח - הוא לא יוצג שוב!</value>
+    <value>בקשת מפתח ה-API אושרה. המבקש יכול כעת להציג את המפתח פעם אחת בדף מפתחות ה-API שלו.</value>
   </data>
   <data name="ApiKey_Success_Rejected" xml:space="preserve">
     <value>בקשת מפתח API נדחתה</value>
@@ -17094,5 +17094,23 @@
   </data>
   <data name="QuickEntry_TitlePlaceholder" xml:space="preserve">
     <value>כותרת...</value>
+  </data>
+  <data name="ApiKey_RevealButton" xml:space="preserve">
+    <value>הצג מפתח</value>
+  </data>
+  <data name="ApiKey_RevealHint" xml:space="preserve">
+    <value>יוצג פעם אחת בלבד — העתק אותו מיד</value>
+  </data>
+  <data name="ApiKey_Error_NotFound" xml:space="preserve">
+    <value>מפתח ה-API לא נמצא</value>
+  </data>
+  <data name="ApiKey_Error_NotOwner" xml:space="preserve">
+    <value>ניתן לנהל רק מפתחות API שביקשת.</value>
+  </data>
+  <data name="ApiKey_Error_RevealInactive" xml:space="preserve">
+    <value>מפתח ה-API אינו פעיל ולא ניתן להציג אותו.</value>
+  </data>
+  <data name="ApiKey_Error_AlreadyRevealed" xml:space="preserve">
+    <value>מפתח ה-API כבר הוצג. כדי לקבל מפתח חדש, רענן אותו והצג אותו שוב.</value>
   </data>
 </root>

@@ -8208,13 +8208,13 @@ Are you absolutely sure you want to delete this user?</value>
     <value>API key revoked successfully</value>
   </data>
   <data name="ApiKey_Success_Refreshed" xml:space="preserve">
-    <value>API key refreshed successfully. Save the new key - it won't be shown again!</value>
+    <value>API key refreshed. The old key no longer works — use Reveal key to see the new one once.</value>
   </data>
   <data name="ApiKey_Error_Unauthorized" xml:space="preserve">
     <value>Unauthorized</value>
   </data>
   <data name="ApiKey_Success_Approved" xml:space="preserve">
-    <value>API key request approved. Make sure to save the key - it won't be shown again!</value>
+    <value>API key request approved. The requester can now reveal the key once on their API keys page.</value>
   </data>
   <data name="ApiKey_Success_Rejected" xml:space="preserve">
     <value>API key request rejected</value>
@@ -17134,5 +17134,23 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="QuickEntry_TitlePlaceholder" xml:space="preserve">
     <value>Title...</value>
+  </data>
+  <data name="ApiKey_RevealButton" xml:space="preserve">
+    <value>Reveal key</value>
+  </data>
+  <data name="ApiKey_RevealHint" xml:space="preserve">
+    <value>Shown only once — copy it right away</value>
+  </data>
+  <data name="ApiKey_Error_NotFound" xml:space="preserve">
+    <value>API key not found</value>
+  </data>
+  <data name="ApiKey_Error_NotOwner" xml:space="preserve">
+    <value>You can only manage API keys you requested.</value>
+  </data>
+  <data name="ApiKey_Error_RevealInactive" xml:space="preserve">
+    <value>This API key is inactive and cannot be revealed.</value>
+  </data>
+  <data name="ApiKey_Error_AlreadyRevealed" xml:space="preserve">
+    <value>This API key was already revealed. To get a new key, refresh it and reveal it again.</value>
   </data>
 </root>

@@ -11,15 +11,19 @@ public class ApiKey : IBelongsToCompany
     public int Id { get; set; }
 
     /// <summary>
-    /// The actual API key string (hashed in database)
+    /// HMAC-SHA256 hash of the key (<see cref="Middleware.ApiAuthenticationMiddleware.HashApiKey"/>). The key
+    /// itself is never stored. Until the owner reveals the key (<see cref="RevealedAt"/> is null), this is the hash
+    /// of a random secret that was never shown to anyone: it satisfies NOT NULL + UNIQUE, and nobody can
+    /// authenticate with it.
     /// </summary>
     public string KeyHash { get; set; } = string.Empty;
 
     /// <summary>
-    /// Plain text API key (stored for owner access - SECURITY WARNING)
-    /// This allows owners to retrieve keys at any time.
-    /// In production, consider encrypting this field.
+    /// Former plaintext copy of the key. Never written or read since P0-08 (DEF-APIKEY): migration
+    /// ApiKeyOwnerHashOnly nulled every stored value and ApiKeyVacuum erased the freed pages. The column stays
+    /// mapped only until a later cleanup migration drops it.
     /// </summary>
+    [Obsolete("API keys exist only as a hash (P0-08). Never write or read this column; it is dropped by a later cleanup migration.")]
     public string? PlainTextKey { get; set; }
 
     /// <summary>
@@ -48,9 +52,24 @@ public class ApiKey : IBelongsToCompany
     public int RateLimitPerMinute { get; set; } = 100;
 
     /// <summary>
-    /// User ID who created this API key
+    /// The key's OWNER: the user whose request it was approved for (keys created before P0-08 without a request
+    /// row keep the user who created them, RD-08). REST calls made with the key run as this user (the
+    /// middleware's <c>UserId</c> claim); only this user can list, reveal, revoke and regenerate it on
+    /// /My/ApiKeys; company transfer and user deletion remove the user's own keys through this column.
     /// </summary>
     public int CreatedBy { get; set; }
+
+    /// <summary>
+    /// The administrator who approved the request. Null when that user was deleted (FK ON DELETE SET NULL — the
+    /// owner's key survives) and for keys approved before this column existed whose approver was deleted.
+    /// </summary>
+    public int? ApprovedByUserId { get; set; }
+
+    /// <summary>
+    /// When the owner revealed the key — once. Null means not revealed yet: <see cref="KeyHash"/> belongs to a
+    /// secret nobody has seen and the middleware rejects the key. Approval and regeneration set it to null.
+    /// </summary>
+    public DateTime? RevealedAt { get; set; }
 
     /// <summary>
     /// When this API key was created
@@ -70,6 +89,7 @@ public class ApiKey : IBelongsToCompany
     // Navigation properties
     public Company? Company { get; set; }
     public AppUser? CreatedByUser { get; set; }
+    public AppUser? ApprovedByUser { get; set; }
 
     /// <summary>
     /// Check if this API key has a specific scope

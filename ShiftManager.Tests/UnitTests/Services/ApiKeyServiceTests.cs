@@ -189,22 +189,28 @@ public class ApiKeyServiceTests : IDisposable
     // --- ApproveRequestAsync ---
 
     [Fact]
-    public async Task ApproveRequestAsync_HappyPath_GeneratesKeyAndUpdatesStatus()
+    public async Task ApproveRequestAsync_HappyPath_ApprovesAndCreatesAnUnrevealedKeyForTheRequester()
     {
+        // P0-08: approval returns NO key — not to the approver, not to anyone. It creates the key for the requester,
+        // unrevealed (its stored hash belongs to a secret that is never shown); the owner reveals it once.
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
 
-        var (apiKey, request, error) = await _service.ApproveRequestAsync(req!.Id, ReviewerId,
+        var (request, error) = await _service.ApproveRequestAsync(req!.Id, ReviewerId,
             reviewNotes: "Approved for testing");
 
         error.Should().BeNull();
-        apiKey.Should().NotBeNull();
-        apiKey.Should().StartWith("sk_");
         request.Should().NotBeNull();
         request!.Status.Should().Be(ApiKeyRequestStatus.Approved);
         request.ReviewedBy.Should().Be(ReviewerId);
         request.ReviewedAt.Should().NotBeNull();
         request.ReviewNotes.Should().Be("Approved for testing");
         request.GeneratedApiKeyId.Should().NotBeNull();
+
+        var key = await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == request.GeneratedApiKeyId);
+        key.CreatedBy.Should().Be(UserId, "the requester owns the key");
+        key.ApprovedByUserId.Should().Be(ReviewerId);
+        key.RevealedAt.Should().BeNull();
+        key.KeyHash.Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -212,7 +218,7 @@ public class ApiKeyServiceTests : IDisposable
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
 
-        var (apiKey, request, error) = await _service.ApproveRequestAsync(req!.Id, ReviewerId,
+        var (request, error) = await _service.ApproveRequestAsync(req!.Id, ReviewerId,
             approvedScopes: "user:read,shift:read",
             rateLimitPerMinute: 50,
             expiresAt: new DateTime(2027, 1, 1));
@@ -232,7 +238,7 @@ public class ApiKeyServiceTests : IDisposable
     [Fact]
     public async Task ApproveRequestAsync_RequestNotFound_ReturnsError()
     {
-        var (_, _, error) = await _service.ApproveRequestAsync(999, ReviewerId);
+        var (_, error) = await _service.ApproveRequestAsync(999, ReviewerId);
 
         error.Should().Contain("not found");
     }
@@ -243,7 +249,7 @@ public class ApiKeyServiceTests : IDisposable
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
         await _service.ApproveRequestAsync(req!.Id, ReviewerId);
 
-        var (_, _, error) = await _service.ApproveRequestAsync(req.Id, ReviewerId);
+        var (_, error) = await _service.ApproveRequestAsync(req.Id, ReviewerId);
 
         error.Should().Contain("not pending");
     }
@@ -292,7 +298,7 @@ public class ApiKeyServiceTests : IDisposable
     public async Task RevokeApiKeyAsync_HappyPath_DeactivatesKey()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
 
         var (revokedKey, error) = await _service.RevokeApiKeyAsync(request!.GeneratedApiKeyId!.Value, ReviewerId, "No longer needed", callerIsAdmin: true);
 
@@ -305,7 +311,7 @@ public class ApiKeyServiceTests : IDisposable
     public async Task RevokeApiKeyAsync_AlreadyInactive_ReturnsError()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
         var keyId = request!.GeneratedApiKeyId!.Value;
 
         await _service.RevokeApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
@@ -329,8 +335,8 @@ public class ApiKeyServiceTests : IDisposable
     {
         var (req1, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "Key1", "Desc", "user:read");
         var (req2, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "Key2", "Desc", "shift:read");
-        var (_, request1, _) = await _service.ApproveRequestAsync(req1!.Id, ReviewerId);
-        var (_, request2, _) = await _service.ApproveRequestAsync(req2!.Id, ReviewerId);
+        var (request1, _) = await _service.ApproveRequestAsync(req1!.Id, ReviewerId);
+        var (request2, _) = await _service.ApproveRequestAsync(req2!.Id, ReviewerId);
 
         // Revoke one
         await _service.RevokeApiKeyAsync(request1!.GeneratedApiKeyId!.Value, ReviewerId, callerIsAdmin: true);
@@ -346,7 +352,7 @@ public class ApiKeyServiceTests : IDisposable
     {
         var (req1, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "Key1", "Desc", "user:read");
         var (req2, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "Key2", "Desc", "shift:read");
-        var (_, request1, _) = await _service.ApproveRequestAsync(req1!.Id, ReviewerId);
+        var (request1, _) = await _service.ApproveRequestAsync(req1!.Id, ReviewerId);
         await _service.ApproveRequestAsync(req2!.Id, ReviewerId);
 
         await _service.RevokeApiKeyAsync(request1!.GeneratedApiKeyId!.Value, ReviewerId, callerIsAdmin: true);
@@ -401,7 +407,7 @@ public class ApiKeyServiceTests : IDisposable
     public async Task GetKeyByIdAsync_ExistingKey_Returns()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
 
         var result = await _service.GetKeyByIdAsync(request!.GeneratedApiKeyId!.Value);
 
@@ -420,25 +426,29 @@ public class ApiKeyServiceTests : IDisposable
     // --- RegenerateApiKeyAsync ---
 
     [Fact]
-    public async Task RegenerateApiKeyAsync_HappyPath_GeneratesNewKey()
+    public async Task RegenerateApiKeyAsync_HappyPath_RotatesTheHash_ReturnsNoKey_AndLeavesTheKeyUnrevealed()
     {
+        // P0-08: regeneration (here by an admin, as a security action) returns NO key; the owner reveals the new
+        // one once.
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (originalKey, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
         var keyId = request!.GeneratedApiKeyId!.Value;
+        var originalHash = (await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == keyId)).KeyHash;
 
-        var (newKey, error) = await _service.RegenerateApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
+        var (ok, error) = await _service.RegenerateApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
 
         error.Should().BeNull();
-        newKey.Should().NotBeNull();
-        newKey.Should().StartWith("sk_");
-        newKey.Should().NotBe(originalKey); // New key should be different
+        ok.Should().BeTrue();
+        var stored = await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == keyId);
+        stored.KeyHash.Should().NotBe(originalHash, "the old key must stop working");
+        stored.RevealedAt.Should().BeNull("only the owner can reveal the new key");
     }
 
     [Fact]
     public async Task RegenerateApiKeyAsync_InactiveKey_ReturnsError()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
         var keyId = request!.GeneratedApiKeyId!.Value;
 
         await _service.RevokeApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
@@ -460,7 +470,7 @@ public class ApiKeyServiceTests : IDisposable
     public async Task RegenerateApiKeyAsync_ResetsLastUsedAt()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, UserId, "TestKey", "Desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
         var keyId = request!.GeneratedApiKeyId!.Value;
 
         // Simulate usage
@@ -470,7 +480,9 @@ public class ApiKeyServiceTests : IDisposable
 
         await _service.RegenerateApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
 
-        var refreshed = await _db.ApiKeys.FindAsync(keyId);
-        refreshed!.LastUsedAt.Should().BeNull();
+        // Regenerate is one conditional ExecuteUpdate, which bypasses this context's change tracker: read the stored
+        // row, not the tracked copy loaded above.
+        var refreshed = await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == keyId);
+        refreshed.LastUsedAt.Should().BeNull();
     }
 }

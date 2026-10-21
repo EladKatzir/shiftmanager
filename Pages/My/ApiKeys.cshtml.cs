@@ -37,23 +37,21 @@ public class ApiKeysModel : LocalizedPageModel
     public List<ApiKeyRequest> AllCompanyRequests { get; set; } = new();
 
     public bool IsAdmin { get; set; }
-    public bool IsOwner { get; set; }
 
     // Message / Error inline-alert properties removed - migrated to the unified feedback surface.
     // Handlers now set TempData["SuccessMessage"] / TempData["ErrorMessage"] (+ TempData["ErrorId"])
     // directly; the _Layout.cshtml bridge opens a FeedbackModal on the next page load.
 
+    /// <summary>
+    /// The key the owner has just revealed, carried across the redirect once (TempData is removed when read). Only
+    /// <see cref="OnPostRevealAsync"/> sets it (P0-08): approval and regeneration never return a key.
+    /// </summary>
     [TempData]
     public string? GeneratedApiKey { get; set; }
 
     private async Task<bool> CheckIsAdminAsync(int userId)
     {
         return await _grantService.HasGrantAsync(userId, "AccessAdminNavigation");
-    }
-
-    private async Task<bool> CheckIsOwnerAsync(int userId)
-    {
-        return await _grantService.HasGrantAsync(userId, "AdminAccess");
     }
 
     public async Task<IActionResult> OnGetAsync()
@@ -73,7 +71,6 @@ public class ApiKeysModel : LocalizedPageModel
 
         // Grant-based access checks
         IsAdmin = await CheckIsAdminAsync(userId);
-        IsOwner = await CheckIsOwnerAsync(userId);
 
         // Load user's own keys and requests
         ActiveKeys = await _apiKeyService.ListUserKeysAsync(companyId, userId);
@@ -154,17 +151,41 @@ public class ApiKeysModel : LocalizedPageModel
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return RedirectToPage();
 
-        var (newApiKey, error) = await _apiKeyService.RegenerateApiKeyAsync(keyId, userId);
+        // P0-08: no key comes back — the regenerated key is unrevealed, and its owner reveals it once.
+        var (ok, error) = await _apiKeyService.RegenerateApiKeyAsync(keyId, userId);
 
-        if (error != null)
+        if (!ok)
         {
             TempData["ErrorMessage"] = error;
             TempData["ErrorId"] = HttpContext.TraceIdentifier;
         }
         else
         {
-            GeneratedApiKey = newApiKey;
             TempData["SuccessMessage"] = _localizer["ApiKey_Success_Refreshed"].Value;
+        }
+
+        return RedirectToPage();
+    }
+
+    /// <summary>
+    /// The owner's one-time view of their key (P0-08). The service refuses anyone but the owner, an inactive key and a
+    /// key already revealed; its refusals are SharedResources keys.
+    /// </summary>
+    public async Task<IActionResult> OnPostRevealAsync(int keyId)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return RedirectToPage();
+
+        var (apiKey, error) = await _apiKeyService.RevealApiKeyAsync(keyId, userId);
+
+        if (error != null)
+        {
+            TempData["ErrorMessage"] = _localizer[error].Value;
+            TempData["ErrorId"] = HttpContext.TraceIdentifier;
+        }
+        else
+        {
+            GeneratedApiKey = apiKey;
         }
 
         return RedirectToPage();
@@ -192,7 +213,7 @@ public class ApiKeysModel : LocalizedPageModel
             ? DateTime.UtcNow.AddDays(expiresInDays.Value)
             : null;
 
-        var (apiKey, request, error) = await _apiKeyService.ApproveRequestAsync(
+        var (request, error) = await _apiKeyService.ApproveRequestAsync(
             requestId,
             reviewerId,
             reviewNotes,
@@ -207,7 +228,6 @@ public class ApiKeysModel : LocalizedPageModel
         }
         else
         {
-            GeneratedApiKey = apiKey;
             TempData["SuccessMessage"] = _localizer["ApiKey_Success_Approved", request!.RequestedByUser?.DisplayName ?? ""].Value;
         }
 

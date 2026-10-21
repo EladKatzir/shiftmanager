@@ -619,7 +619,9 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
-        await db.Database.MigrateAsync();
+        // P0-08 (ruling R20): migrations run under an OS-level lock so that a start killed mid-migration (e.g. during
+        // the ApiKeyVacuum VACUUM) cannot leave EF Core's migration-lock row blocking every later start.
+        await StartupMigrator.MigrateAsync(db, logger);
     }
     catch (Exception ex)
     {

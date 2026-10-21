@@ -24,12 +24,10 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// the page renders with a copy-to-clipboard button. Credential theft and denial of service in one
 /// request.
 ///
-/// THE OWNERSHIP TRAP (why the obvious fix is wrong): <c>ApiKey.CreatedBy</c> is the APPROVING
-/// REVIEWER, not the owner — <c>ApiKeyService</c> sets
-/// <c>CreatedBy = reviewerId, // Reviewer creates it on behalf of requester</c>. Adding
-/// <c>k.CreatedBy == callerId</c> would have LOCKED THE REAL OWNER OUT of their own key and left only
-/// the approving admin able to rotate it. The true owner is the user whose approved request generated
-/// the key: <c>ApiKeyRequest.GeneratedApiKeyId == key.Id</c> → <c>ApiKeyRequest.RequestedBy</c>.
+/// THE OWNERSHIP RULE: at the time of this fix <c>ApiKey.CreatedBy</c> held the APPROVING REVIEWER, so
+/// ownership was derived from the request link. Since P0-08 (DEF-APIKEY) <c>CreatedBy</c> IS the owner — the
+/// requester (migration ApiKeyOwnerHashOnly backfilled it from that same link) — and it is the single ownership
+/// rule. Regeneration no longer returns any key, to anyone: the owner reveals the new key once.
 ///
 /// The tests below therefore pin BOTH directions: the attacker is refused AND the legitimate owner
 /// (and an admin) still succeed. Availability is as much the contract here as authorization.
@@ -42,7 +40,7 @@ public class ApiKeyOwnershipTests : IDisposable
 
     private const int CompanyId = 1;
     private const int OwnerUserId = 1;    // requests the key -> the true owner
-    private const int ReviewerId = 2;     // approves it -> ends up in ApiKey.CreatedBy
+    private const int ReviewerId = 2;     // approves it -> ApiKey.ApprovedByUserId (never the owner)
     private const int AttackerId = 3;     // same company, no relationship to the key
 
     public ApiKeyOwnershipTests()
@@ -74,7 +72,7 @@ public class ApiKeyOwnershipTests : IDisposable
     private async Task<int> CreateApprovedKeyForOwnerAsync()
     {
         var (req, _) = await _service.RequestApiKeyAsync(CompanyId, OwnerUserId, "Owner Key", "desc", "user:read");
-        var (_, request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
+        var (request, _) = await _service.ApproveRequestAsync(req!.Id, ReviewerId);
         return request!.GeneratedApiKeyId!.Value;
     }
 
@@ -88,10 +86,10 @@ public class ApiKeyOwnershipTests : IDisposable
         var keyId = await CreateApprovedKeyForOwnerAsync();
         var before = await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == keyId);
 
-        var (newKey, error) = await _service.RegenerateApiKeyAsync(keyId, AttackerId);
+        var (ok, error) = await _service.RegenerateApiKeyAsync(keyId, AttackerId);
 
         error.Should().NotBeNull();
-        newKey.Should().BeNull("the plaintext must never be handed to a non-owner");
+        ok.Should().BeFalse("a non-owner must not be able to rotate the key");
 
         var after = await _db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == keyId);
         after.KeyHash.Should().Be(before.KeyHash, "the victim's key must not be rotated — that alone is a denial of service");
@@ -111,7 +109,6 @@ public class ApiKeyOwnershipTests : IDisposable
 
     // ---------------------------------------------------------------------------------
     // The availability half — the fix must NOT lock legitimate users out.
-    // ApiKey.CreatedBy is the REVIEWER, so a naive CreatedBy check would fail this test.
     // ---------------------------------------------------------------------------------
 
     [Fact]
@@ -119,21 +116,25 @@ public class ApiKeyOwnershipTests : IDisposable
     {
         var keyId = await CreateApprovedKeyForOwnerAsync();
 
-        var (newKey, error) = await _service.RegenerateApiKeyAsync(keyId, OwnerUserId);
+        var (ok, error) = await _service.RegenerateApiKeyAsync(keyId, OwnerUserId);
 
-        error.Should().BeNull("the user who requested the key owns it, even though CreatedBy is the reviewer");
-        newKey.Should().NotBeNullOrWhiteSpace();
+        error.Should().BeNull("the user who requested the key owns it");
+        ok.Should().BeTrue();
     }
 
     [Fact]
-    public async Task Regenerate_ByAdmin_Succeeds()
+    public async Task Regenerate_ByAdmin_Succeeds_ButTheAdminNeverSeesTheKey()
     {
         var keyId = await CreateApprovedKeyForOwnerAsync();
 
-        var (newKey, error) = await _service.RegenerateApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
+        var (ok, error) = await _service.RegenerateApiKeyAsync(keyId, ReviewerId, callerIsAdmin: true);
 
         error.Should().BeNull("an administrator must retain the ability to rotate a key");
-        newKey.Should().NotBeNullOrWhiteSpace();
+        ok.Should().BeTrue();
+        // P0-08: regeneration returns no key, and only the owner can reveal the new one.
+        var (adminView, adminError) = await _service.RevealApiKeyAsync(keyId, ReviewerId);
+        adminView.Should().BeNull("admins never see a key");
+        adminError.Should().Be(ApiKeyRevealErrors.NotOwner);
     }
 
     [Fact]

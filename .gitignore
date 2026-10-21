@@ -64,6 +64,8 @@ app.db
 *.db
 *.db-shm
 *.db-wal
+# Startup migration lock (Data/StartupMigrator.cs, P0-08): empty file the app holds open while migrating
+*.db.migrate.lock
 *.sqlite
 *.sqlite3
 

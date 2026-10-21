@@ -1131,12 +1131,24 @@ public class AppDbContext : DbContext
             .HasForeignKey(k => k.CompanyId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // CreatedBy is the key's OWNER (the requester; P0-08). Restrict: deleting a user removes their own keys
+        // explicitly first (Pages/Admin/Users.cshtml.cs, UserCompanyTransferService).
         modelBuilder.Entity<ApiKey>()
             .HasOne(k => k.CreatedByUser)
             .WithMany()
             .HasForeignKey(k => k.CreatedBy)
             .OnDelete(DeleteBehavior.Restrict)
             .IsRequired(false);  // Navigation is optional due to query filters
+
+        // The approving administrator. SetNull: deleting the approver must leave the owner's key working.
+        // Migration ApiKeyOwnerHashOnly adds this FK with a native ALTER TABLE ... ADD COLUMN ... REFERENCES
+        // (no table rebuild), so its schema must stay exactly what this mapping produces.
+        modelBuilder.Entity<ApiKey>()
+            .HasOne(k => k.ApprovedByUser)
+            .WithMany()
+            .HasForeignKey(k => k.ApprovedByUserId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
 
         modelBuilder.Entity<ApiRequestLog>()
             .HasIndex(l => new { l.CompanyId, l.Timestamp });

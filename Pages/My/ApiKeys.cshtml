@@ -69,14 +69,17 @@
                             <tr style="border-bottom: 1px solid var(--border);">
                                 <td style="padding: 1rem; color: var(--text);">
                                     <div style="font-weight: 600;">@key.Name</div>
-                                    @if (Model.IsOwner && !string.IsNullOrEmpty(key.PlainTextKey))
+                                    @* P0-08: a key is never stored or displayed; its owner reveals it once. *@
+                                    @if (key.RevealedAt == null)
                                     {
-                                        <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace; display: flex; align-items: center; gap: 0.5rem;">
-                                            <span style="user-select: all;">@key.PlainTextKey</span>
-                                            <button type="button" onclick="copyToClipboard('@key.PlainTextKey')" style="background: var(--primary); color: var(--primary-contrast); border: none; padding: 0.25rem 0.5rem; border-radius: 0.25rem; font-size: 0.75rem; cursor: pointer;">
-                                                <icon name="file-text" /> @Localizer["CopyToClipboard"]
+                                        <form method="post" asp-page-handler="Reveal" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="keyId" value="@key.Id" />
+                                            <button type="submit" data-reveal-key-id="@key.Id" style="background: var(--primary); color: var(--primary-contrast); border: none; padding: 0.25rem 0.75rem; border-radius: 0.25rem; font-size: 0.8rem; cursor: pointer;">
+                                                @Localizer["ApiKey_RevealButton"]
                                             </button>
-                                        </div>
+                                            <span style="font-size: 0.8rem; color: var(--muted);">@Localizer["ApiKey_RevealHint"]</span>
+                                        </form>
                                     }
                                     else
                                     {
@@ -334,19 +337,8 @@
                                             <div style="font-weight: 600;">@key.Name</div>
                                         </td>
                                         <td style="padding: 1rem;">
-                                            @if (Model.IsOwner && !string.IsNullOrEmpty(key.PlainTextKey))
-                                            {
-                                                <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace; display: flex; align-items: center; gap: 0.5rem;">
-                                                    <span style="user-select: all; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@key.PlainTextKey</span>
-                                                    <button type="button" onclick="copyToClipboard('@key.PlainTextKey')" style="background: var(--primary); color: var(--primary-contrast); border: none; padding: 0.25rem 0.5rem; border-radius: 0.25rem; font-size: 0.75rem; cursor: pointer; flex-shrink: 0;">
-                                                        <icon name="file-text" /> @Localizer["CopyToClipboard"]
-                                                    </button>
-                                                </div>
-                                            }
-                                            else
-                                            {
-                                                <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace;">sk_••••••••</div>
-                                            }
+                                            @* P0-08: admins never see a key. *@
+                                            <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace;">sk_••••••••</div>
                                         </td>
                                         <td style="padding: 1rem; color: var(--text); font-size: 0.9rem;">
                                             @key.CreatedByUser?.DisplayName

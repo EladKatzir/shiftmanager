@@ -76,6 +76,9 @@ namespace ShiftManager.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("ApprovedByUserId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("CompanyId")
                         .HasColumnType("INTEGER");
 
@@ -108,11 +111,16 @@ namespace ShiftManager.Migrations
                     b.Property<int>("RateLimitPerMinute")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("RevealedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Scopes")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
 
                     b.HasIndex("CompanyId");
 
@@ -4518,6 +4526,11 @@ namespace ShiftManager.Migrations
 
             modelBuilder.Entity("ShiftManager.Models.Api.ApiKey", b =>
                 {
+                    b.HasOne("ShiftManager.Models.AppUser", "ApprovedByUser")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ShiftManager.Models.Company", "Company")
                         .WithMany()
                         .HasForeignKey("CompanyId")
@@ -4528,6 +4541,8 @@ namespace ShiftManager.Migrations
                         .WithMany()
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ApprovedByUser");
 
                     b.Navigation("Company");
 

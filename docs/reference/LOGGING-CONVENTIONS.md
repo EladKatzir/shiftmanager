@@ -33,7 +33,7 @@ in the same file don't collide with sibling files.
 | 6000–6099      | `Controllers/Api/V1/TimeOffController.cs`| ✅ In use (25 methods cover 37 call sites) |
 | 7000–7099      | `Services/GriffinConfigService.cs`       | ✅ In use (24 methods cover 38 call sites) |
 | 8000–8099      | `Pages/My/Requests.cshtml.cs`            | ✅ In use (35 methods cover 38 call sites) |
-| 9000–9099      | Middleware (`ApiAuthenticationMiddleware`, `ApiRequestLoggingMiddleware`, `RateLimitingMiddleware`) | Pending |
+| 9000–9099      | Middleware (`ApiAuthenticationMiddleware`, `ApiRequestLoggingMiddleware`, `RateLimitingMiddleware`) | ✅ In use (2 of 100 IDs: 9000–9001 `ApiAuthenticationMiddleware`, P0-08) |
 | 12000–12099    | `Pages/Admin/Users.cshtml.cs`            | ✅ In use (43 methods cover 60 call sites) |
 | 13000–13099    | `Controllers/Api/V1/ChoresController.cs` | ✅ In use (19 methods cover 35 call sites) |
 | 14000–14099    | `Controllers/Api/V1/OnDutyController.cs` | ✅ In use (20 methods cover 35 call sites) |
@@ -41,6 +41,8 @@ in the same file don't collide with sibling files.
 | 16000–16099    | `Controllers/Api/V1/FeedbackController.cs` | ✅ In use (17 methods cover 32 call sites) |
 | 17000–17099    | `Services/GriffinService.cs`             | ✅ In use (18 methods cover 26 call sites) |
 | 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (26 methods cover 26 call sites) |
+| 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
+| 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,

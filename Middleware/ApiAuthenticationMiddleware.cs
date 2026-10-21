@@ -12,7 +12,7 @@ namespace ShiftManager.Middleware;
 /// Authenticates API requests using X-API-Key header.
 /// Validates API key, checks scopes, and sets up claims for downstream authorization.
 /// </summary>
-public class ApiAuthenticationMiddleware
+public partial class ApiAuthenticationMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<ApiAuthenticationMiddleware> _logger;
@@ -153,6 +153,30 @@ public class ApiAuthenticationMiddleware
             return;
         }
 
+        // P0-08: a key its owner has not revealed holds the hash of a secret nobody has seen (approval and regenerate
+        // both leave it that way), so it must not authenticate even if a matching hash were ever presented.
+        if (apiKey.RevealedAt == null)
+        {
+            LogUnrevealedKeyRejected(_logger, apiKey.CompanyId, apiKey.Id);
+            await WriteUnauthorizedResponse(context, "API key has not been revealed");
+            return;
+        }
+
+        // RD-10: REST calls run as the key's OWNER (the UserId claim below). Deactivating a user keeps their grants,
+        // so without this check a departed employee's key would keep writing as them; reactivation restores the key.
+        // SECURITY-AUDITED: runs before any tenant context exists; reads one flag of the user the key itself names.
+        var ownerIsActive = await dbContext.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Id == apiKey.CreatedBy)
+            .Select(u => (bool?)u.IsActive)
+            .FirstOrDefaultAsync();
+        if (ownerIsActive != true)
+        {
+            LogInactiveOwnerKeyRejected(_logger, apiKey.CompanyId, apiKey.Id);
+            await WriteUnauthorizedResponse(context, "API key owner is inactive");
+            return;
+        }
+
         // Check scope permissions for this endpoint
         var requiredScope = DetermineRequiredScope(context.Request.Path, context.Request.Method);
         if (!string.IsNullOrEmpty(requiredScope) && !apiKey.HasScope(requiredScope))
@@ -163,7 +187,8 @@ public class ApiAuthenticationMiddleware
             return;
         }
 
-        // Set up claims for the authenticated API request
+        // Set up claims for the authenticated API request. UserId is the key's OWNER (CreatedBy is the requester since
+        // P0-08), so REST writes are credited to the person who requested the key, never to the approving admin.
         var claims = new List<Claim>
         {
             new Claim("ApiKeyId", apiKey.Id.ToString()),
@@ -427,6 +452,16 @@ public class ApiAuthenticationMiddleware
     // A-09: Debounce cache for LastUsedAt updates — prevents SQLITE_BUSY from concurrent writes
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateTime> _lastUsedCache = new();
     private static int _updatesSinceLastCleanupCheck = 0;
+
+    // EventIds 9000-9099: Middleware (docs/reference/LOGGING-CONVENTIONS.md).
+
+    [LoggerMessage(EventId = 9000, Level = LogLevel.Warning,
+        Message = "Unrevealed API key used, CompanyId: {CompanyId}, KeyId: {KeyId}")]
+    private static partial void LogUnrevealedKeyRejected(ILogger logger, int companyId, int keyId);
+
+    [LoggerMessage(EventId = 9001, Level = LogLevel.Warning,
+        Message = "API key of an inactive or missing owner used, CompanyId: {CompanyId}, KeyId: {KeyId}")]
+    private static partial void LogInactiveOwnerKeyRejected(ILogger logger, int companyId, int keyId);
 
     /// <summary>
     /// Writes a 401 Unauthorized response
