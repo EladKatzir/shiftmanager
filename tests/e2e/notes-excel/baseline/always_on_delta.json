@@ -1,5 +1,76 @@
 {
   "format": 1,
-  "description": "Differences from the e02fd55 baselines that are INTENDED because the task ships always on (P0-01..04, P0-07..09, P0-11, P0-10 translation fixes - 04 section 9.3 RD-02/RD-09). compare_baseline.py prints only differences NOT matched by an entry, and FAILS on an entry that matched nothing. Each task adds its own entries; this file ships empty. Entry (all of id, task, kind, path, reason required; ids unique): {id, task, kind (exactly one of golden|personas|axe|outputs - no *), path (fnmatch glob over the flattened /a/b/0/c path; at least two literal wildcard-free segments, so no catch-all), change (changed|added|removed|any), old?, new? (exact values), reason}. See README.md.",
-  "entries": []
+  "description": "Differences from the e02fd55 baselines that are INTENDED because the task ships always on (P0-01..04, P0-07..09, P0-11, P0-10 translation fixes - 04 section 9.3 RD-02/RD-09). compare_baseline.py prints only differences NOT matched by an entry, and FAILS on an entry that matched nothing. Each task adds its own entries (an entry is added only for a difference a capture really shows). Entry (all of id, task, kind, path, reason required; ids unique): {id, task, kind (exactly one of golden|personas|axe|outputs - no *), path (fnmatch glob over the flattened /a/b/0/c path; at least two literal wildcard-free segments, so no catch-all), change (changed|added|removed|any), old?, new? (exact values), reason}. See README.md.",
+  "entries": [
+    {
+      "id": "P0-01-golden-bv04-chip-style",
+      "task": "P0-01",
+      "kind": "golden",
+      "path": "/scenarios/bv04/E_onduty_notes_as_css/chip/styleAttr",
+      "change": "changed",
+      "old": "--_role-color: red; outline: 4px dashed rgb(255, 0, 0)",
+      "new": "",
+      "reason": "DEF-E: an on-duty note is no longer written into the chip's inline style (the BV-04 payload used to inject '--_role-color: red; outline: 4px dashed ...')"
+    },
+    {
+      "id": "P0-01-golden-bv04-chip-role-color",
+      "task": "P0-01",
+      "kind": "golden",
+      "path": "/scenarios/bv04/E_onduty_notes_as_css/chip/dataRoleColor",
+      "change": "changed",
+      "old": "red; outline: 4px dashed rgb(255, 0, 0)",
+      "new": "",
+      "reason": "DEF-E: an on-duty note no longer reaches the chip's data-role-color attribute (the on-call chip carries no Role)"
+    },
+    {
+      "id": "P0-01-golden-bv04-chip-outline-style",
+      "task": "P0-01",
+      "kind": "golden",
+      "path": "/scenarios/bv04/E_onduty_notes_as_css/chip/outlineStyle",
+      "change": "changed",
+      "old": "dashed",
+      "new": "none",
+      "reason": "DEF-E: the injected 'outline: 4px dashed' is gone, so the chip's computed outline-style is the normal 'none'"
+    },
+    {
+      "id": "P0-01-golden-bv04-chip-outline-width",
+      "task": "P0-01",
+      "kind": "golden",
+      "path": "/scenarios/bv04/E_onduty_notes_as_css/chip/outlineWidth",
+      "change": "changed",
+      "old": "4px",
+      "new": "0px",
+      "reason": "DEF-E: the injected 4px outline is gone (computed outline-width 0px with outline-style none)"
+    },
+    {
+      "id": "P0-01-outputs-import-chip-style",
+      "task": "P0-01",
+      "kind": "outputs",
+      "path": "/import_handmade/oncallChip/0/style",
+      "change": "changed",
+      "old": "--_role-color: QA-IMPORT-NOTE; outline: 4px dashed magenta",
+      "new": "",
+      "reason": "DEF-E via archive import (BV-18): the imported on-duty note is no longer written into the on-call chip's inline style"
+    },
+    {
+      "id": "P0-01-outputs-import-chip-role-color",
+      "task": "P0-01",
+      "kind": "outputs",
+      "path": "/import_handmade/oncallChip/0/dataRoleColor",
+      "change": "changed",
+      "old": "QA-IMPORT-NOTE; outline: 4px dashed magenta",
+      "new": "",
+      "reason": "DEF-E via archive import (BV-18): the imported on-duty note no longer reaches the chip's data-role-color attribute"
+    },
+    {
+      "id": "P0-01-outputs-import-chip-outline",
+      "task": "P0-01",
+      "kind": "outputs",
+      "path": "/import_handmade/oncallChip/0/outline",
+      "change": "changed",
+      "old": "dashed 4px",
+      "new": "none 0px",
+      "reason": "DEF-E via archive import (BV-18): the injected outline (computed 'dashed 4px') is gone"
+    }
+  ]
 }
