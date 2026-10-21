@@ -55,6 +55,8 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 | `security`, `probe` | `test_bv12_aes_probe` (`--arg aes=fixed\|baseline`), `test_bv13d_isolation` (`--arg iso=fixed\|baseline`) | no |
 | `perf` | `test_bv08_perf` - 05 section 14 procedure; comparison baseline = `--arg perf_baseline=<file>` | no |
 | `a11y` | `test_bv21_a11y` - local axe-core on the six views + accessible names; "no new violations" vs `baseline/axe_e02fd55.json` | no |
+| `p0-01`, `security`, `css` | `test_p0_01_css_injection` - an on-duty note and a stored tab colour never reach inline CSS (Shifts tab strip, On-Call chips, `/Admin/Organization/Tabs`); RED on a build without P0-01, GREEN with it. Writes QA- fixtures (on-duty rows, QA tabs) and removes them again | no |
+| `p0-01`, `appearance` | `test_p0_01_appearance` - computed styles + row screenshots of every chip kind and tab dot; run FIRST on a fresh copy of the base build, then on the P0-01 build with `--arg compare=<the first run's test_p0_01_appearance_appearance.json>` (must show no difference) | no |
 | `full` | all of the above | no |
 
 ### `run_isolated.ps1` modes
@@ -286,6 +288,8 @@ be proven on `e02fd55`; the default (`fixed`) asserts the behaviour after P0-07 
 
 ## Status of `set_switch.py`
 
-`FF_CALENDAR_ANNOTATIONS` and `<html data-calendar-modes>` do not exist yet (P0-05 adds them). Until then only the Owner-page
-toggle is proven (on an existing, behaviourally inert flag, with `--no-probe` and with a generic attribute probe); the
-`data-calendar-modes` probe itself is **unproven until P0-05**.
+`FF_CALENDAR_ANNOTATIONS` exists since P0-05 (seeded dark, `IsEnabled = 0`), so the Owner-page toggle is now proven on the real flag
+(on the P0-01 build, `set_switch.py on|off --no-probe --screenshot <name>`: DB row `0 -> 1 -> 0`, card text `Disabled -> Enabled ->
+Disabled`; `--screenshot` saves the flag's card and the page into the evidence folder after the save). `<html data-calendar-modes>` does
+**not** exist yet - no page reads `IAnnotationFeature` - so the probe path (without `--no-probe`) is **still unproven**; it needs the
+task that adds the attribute.
