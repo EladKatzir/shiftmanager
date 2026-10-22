@@ -115,12 +115,13 @@ internal sealed class ApiKeyTestDb : IDisposable
     }
 
     /// <summary>Requests a key as <paramref name="ownerId"/> and approves it as <paramref name="approverId"/>.</summary>
-    public async Task<int> CreateApprovedKeyAsync(int ownerId = OwnerId, int approverId = ApproverId, string? name = null)
+    public async Task<int> CreateApprovedKeyAsync(int ownerId = OwnerId, int approverId = ApproverId, string? name = null,
+        DateTime? expiresAt = null)
     {
         name ??= "key-" + Guid.NewGuid().ToString("N")[..8];
         var (request, error) = await WithServiceAsync(s => s.RequestApiKeyAsync(CompanyId, ownerId, name, "integration", Scopes));
         if (error != null) throw new InvalidOperationException(error);
-        var (approved, approveError) = await WithServiceAsync(s => s.ApproveRequestAsync(request!.Id, approverId));
+        var (approved, approveError) = await WithServiceAsync(s => s.ApproveRequestAsync(request!.Id, approverId, expiresAt: expiresAt));
         if (approveError != null) throw new InvalidOperationException(approveError);
         return approved!.GeneratedApiKeyId!.Value;
     }

@@ -177,6 +177,36 @@ public sealed class ApiKeyRevealTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExpiredKey_CannotBeRevealed_AndTheRevealIsNotUsedUp()
+    {
+        // An expired key can never authenticate (ApiKey.IsValid), so revealing it would only use up the reveal and hand
+        // out a dead credential. It is refused like a revoked key, and the stored state stays exactly as it was.
+        var db = await DbAsync();
+        var keyId = await db.CreateApprovedKeyAsync(expiresAt: DateTime.UtcNow.AddDays(-1));
+        var before = await db.ReadKeyAsync(keyId);
+
+        var (apiKey, error) = await db.RevealAsync(keyId, ApiKeyTestDb.OwnerId);
+
+        apiKey.Should().BeNull();
+        error.Should().Be(ApiKeyRevealErrors.Expired);
+        var after = await db.ReadKeyAsync(keyId);
+        after!.RevealedAt.Should().BeNull("the reveal is not used up");
+        after.KeyHash.Should().Be(before!.KeyHash);
+    }
+
+    [Fact]
+    public async Task AKeyThatExpiresLater_CanBeRevealed()
+    {
+        var db = await DbAsync();
+        var keyId = await db.CreateApprovedKeyAsync(expiresAt: DateTime.UtcNow.AddDays(30));
+
+        var (apiKey, error) = await db.RevealAsync(keyId, ApiKeyTestDb.OwnerId);
+
+        error.Should().BeNull();
+        (await db.AuthenticateAsync(apiKey)).Authenticated.Should().BeTrue("the key is valid until it expires");
+    }
+
+    [Fact]
     public async Task ARevokedKey_CannotBeRevealed()
     {
         var db = await DbAsync();

@@ -372,17 +372,19 @@ public partial class ApiKeyService : IApiKeyService
     {
         var companyId = _tenantResolver.GetCurrentTenantId();
         var (shownOnce, keyHash) = GenerateApiKey();
-        var revealedAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
 
-        // ONE conditional update that must affect exactly one row: only the owner, only an active key, only while it
-        // is unrevealed. A second reveal — or the loser of two parallel reveals — matches nothing and is refused, so a
-        // key is shown at most once and only to its owner. Only the hash of the shown key is stored.
+        // ONE conditional update that must affect exactly one row: only the owner, only an active key that has not
+        // expired, only while it is unrevealed. A second reveal — or the loser of two parallel reveals — matches nothing
+        // and is refused, so a key is shown at most once and only to its owner. Only the hash of the shown key is stored.
+        // An expired key is refused like a revoked one: it can never authenticate (ApiKey.IsValid), so revealing it
+        // would only use up the reveal. "Expired" is the middleware's rule: ExpiresAt earlier than now.
         var updated = await _context.ApiKeys
             .Where(k => k.Id == keyId && k.CompanyId == companyId && k.CreatedBy == requesterUserId
-                        && k.RevealedAt == null && k.IsActive)
+                        && k.RevealedAt == null && k.IsActive && (k.ExpiresAt == null || k.ExpiresAt >= now))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(k => k.KeyHash, keyHash)
-                .SetProperty(k => k.RevealedAt, revealedAt));
+                .SetProperty(k => k.RevealedAt, now));
 
         if (updated != 1)
         {
@@ -390,6 +392,7 @@ public partial class ApiKeyService : IApiKeyService
             return (null, state == null ? ApiKeyRevealErrors.NotFound
                 : !IsKeyOwner(state.CreatedBy, requesterUserId) ? ApiKeyRevealErrors.NotOwner
                 : !state.IsActive ? ApiKeyRevealErrors.Inactive
+                : state.ExpiresAt < now ? ApiKeyRevealErrors.Expired
                 : ApiKeyRevealErrors.AlreadyRevealed);
         }
 
@@ -406,12 +409,12 @@ public partial class ApiKeyService : IApiKeyService
         return (shownOnce, null);
     }
 
-    private sealed record KeyState(string Name, int CreatedBy, bool IsActive, string KeyHash);
+    private sealed record KeyState(string Name, int CreatedBy, bool IsActive, string KeyHash, DateTime? ExpiresAt);
 
     private Task<KeyState?> ReadKeyStateAsync(int keyId, int companyId) =>
         _context.ApiKeys.AsNoTracking()
             .Where(k => k.Id == keyId && k.CompanyId == companyId)
-            .Select(k => new KeyState(k.Name, k.CreatedBy, k.IsActive, k.KeyHash))
+            .Select(k => new KeyState(k.Name, k.CreatedBy, k.IsActive, k.KeyHash, k.ExpiresAt))
             .FirstOrDefaultAsync();
 
     private static string? RegenerateRefusal(KeyState? key, int callerId, bool callerIsAdmin)

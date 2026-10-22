@@ -100,9 +100,9 @@ public interface IApiKeyService
 
     /// <summary>
     /// The OWNER's one-time view of a key: generates a new secret, stores only its hash and sets
-    /// <see cref="ApiKey.RevealedAt"/>, in one conditional update that succeeds only for an active, unrevealed key
-    /// the caller owns (<c>WHERE Id AND CreatedBy = caller AND RevealedAt IS NULL AND IsActive</c>, exactly one
-    /// row). A second or parallel reveal therefore gets "already revealed"; nobody else — the approver included —
+    /// <see cref="ApiKey.RevealedAt"/>, in one conditional update that succeeds only for an active, unexpired,
+    /// unrevealed key the caller owns (<c>WHERE Id AND CreatedBy = caller AND RevealedAt IS NULL AND IsActive AND NOT
+    /// expired</c>, exactly one row). A second or parallel reveal therefore gets "already revealed"; nobody else — the approver included —
     /// can ever reveal it. The returned key is never stored and cannot be shown again.
     /// </summary>
     /// <returns>The key on success; otherwise null and a SharedResources key naming the refusal
@@ -119,5 +119,6 @@ public static class ApiKeyRevealErrors
     public const string NotFound = "ApiKey_Error_NotFound";
     public const string NotOwner = "ApiKey_Error_NotOwner";
     public const string Inactive = "ApiKey_Error_RevealInactive";
+    public const string Expired = "ApiKey_Error_RevealExpired";
     public const string AlreadyRevealed = "ApiKey_Error_AlreadyRevealed";
 }

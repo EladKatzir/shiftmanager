@@ -56,6 +56,14 @@ public class ApiKeysModel : LocalizedPageModel
 
     public async Task<IActionResult> OnGetAsync()
     {
+        // P0-08: the response that shows a just-revealed key must never be stored — otherwise Back/Forward or the disk
+        // cache on a shared workstation could show the key again. (Program.cs sets no-store only for /api paths.)
+        if (!string.IsNullOrEmpty(GeneratedApiKey))
+        {
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
+            Response.Headers["Pragma"] = "no-cache";
+        }
+
         if (!_featureFlagService.IsEnabled(FeatureFlagSeed.Flags.EnableApiKeyManagement))
             return RedirectToPage("/Home/Index");
 
@@ -213,7 +221,7 @@ public class ApiKeysModel : LocalizedPageModel
             ? DateTime.UtcNow.AddDays(expiresInDays.Value)
             : null;
 
-        var (request, error) = await _apiKeyService.ApproveRequestAsync(
+        var (_, error) = await _apiKeyService.ApproveRequestAsync(
             requestId,
             reviewerId,
             reviewNotes,
@@ -228,7 +236,7 @@ public class ApiKeysModel : LocalizedPageModel
         }
         else
         {
-            TempData["SuccessMessage"] = _localizer["ApiKey_Success_Approved", request!.RequestedByUser?.DisplayName ?? ""].Value;
+            TempData["SuccessMessage"] = _localizer["ApiKey_Success_Approved"].Value;
         }
 
         return RedirectToPage();

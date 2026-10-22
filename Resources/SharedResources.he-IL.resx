@@ -17113,4 +17113,7 @@
   <data name="ApiKey_Error_AlreadyRevealed" xml:space="preserve">
     <value>מפתח ה-API כבר הוצג. כדי לקבל מפתח חדש, רענן אותו והצג אותו שוב.</value>
   </data>
+  <data name="ApiKey_Error_RevealExpired" xml:space="preserve">
+    <value>פג תוקפו של מפתח ה-API ולא ניתן להציג אותו.</value>
+  </data>
 </root>
