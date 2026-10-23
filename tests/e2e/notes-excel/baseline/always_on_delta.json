@@ -71,6 +71,96 @@
       "old": "dashed 4px",
       "new": "none 0px",
       "reason": "DEF-E via archive import (BV-18): the injected outline (computed 'dashed 4px') is gone"
+    },
+    {
+      "id": "P0-04-golden-bv02-editor-name",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv02/C_created/modalOnOpen/userName",
+      "change": "changed",
+      "old": "⋮⋮\n        \n            \n                יובל כהן\n            \n        \n    ",
+      "new": "יובל כהן",
+      "reason": "DEF-HC satellite: the Overview note editor names the user from the row-label NAME span, not the whole label cell, so the reorder grip glyph (and the markup whitespace around the name) no longer end up in the editor title"
+    },
+    {
+      "id": "P0-04-golden-bv07-hidden-c-visible-flag",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/cellAfterSave/anyNoteText",
+      "change": "changed",
+      "old": false,
+      "new": true,
+      "reason": "DEF-HC: a legacy overview note (C) on a cell that holds a chip is now rendered in the cell (it used to be the else-branch of the chips)"
+    },
+    {
+      "id": "P0-04-golden-bv07-hidden-c-visible-note",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/cellAfterSave/plainNote",
+      "change": "changed",
+      "old": null,
+      "new": "QA-C hidden behind a chip",
+      "reason": "DEF-HC: the C note behind the HOME chip is now rendered as .excel-calendar__note after the chip (the BV-07 \"hidden C\")"
+    },
+    {
+      "id": "P0-04-golden-bv07-hidden-c-editor-delete",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/editorOnReopen/deleteHidden",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "DEF-HC: reopening the editor on a cell that has a note shows Delete (the editor now knows the stored note, so its Delete visibility is right)"
+    },
+    {
+      "id": "P0-04-golden-bv07-hidden-c-editor-text",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/editorOnReopen/text",
+      "change": "changed",
+      "old": "",
+      "new": "QA-C hidden behind a chip",
+      "reason": "DEF-HC: the editor is pre-filled with the stored note (it used to open blank and a save replaced the note); the text now comes from data-legacy-overview-note"
+    },
+    {
+      "id": "P0-04-golden-bv07-modal-delete-display",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/overview_modal_layering/deleteDisplay",
+      "change": "changed",
+      "old": "flex",
+      "new": "none",
+      "reason": "The editor Delete button carries [hidden] when the cell has no note; .btn set display:flex, which beat [hidden] (Delete was always visible). #noteModal [hidden] {display:none !important} makes it hide"
+    },
+    {
+      "id": "P0-04-golden-bv07-modal-delete-visible",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/overview_modal_layering/deleteVisible",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "Same cause: Delete is no longer visible in the editor opened on a cell without a note"
+    },
+    {
+      "id": "P0-04-golden-bv07-modal-element-at-user-info",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv07/overview_modal_layering/elementAtUserInfo",
+      "change": "changed",
+      "old": "#noteDateDisplay.SPAN",
+      "new": ".modal__user-info",
+      "reason": "Side effect of the clean editor name: .modal__user-info is white-space:pre-wrap, so the scraped label text (grip glyph + layout whitespace) used to render as ~7 lines and the probe point landed on the date span inside that block; the name is a single line now and the point lands on .modal__user-info"
+    },
+    {
+      "id": "P0-04-golden-bv08-overview-2w-dom-nodes",
+      "task": "P0-04",
+      "kind": "golden",
+      "path": "/scenarios/bv08/overview_2w/domNodes",
+      "change": "changed",
+      "old": 2821,
+      "new": 2822,
+      "reason": "DEF-HC: one C note that was hidden behind a chip in the 2-week Overview is now rendered (+1 element, the .excel-calendar__note span)"
     }
   ]
 }
