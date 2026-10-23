@@ -161,6 +161,36 @@
       "old": 2821,
       "new": 2822,
       "reason": "DEF-HC: one C note that was hidden behind a chip in the 2-week Overview is now rendered (+1 element, the .excel-calendar__note span)"
+    },
+    {
+      "id": "P0-11-golden-bv07-audit-tail-0",
+      "task": "P0-11",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/auditTail/0/Description",
+      "change": "changed",
+      "old": "updated overview note for user 74 on W+9: 'QA-C typed into the blank editor'",
+      "new": "updated overview note 12 for user 74 on W+9 (32 characters)",
+      "reason": "AC-09 / DEF-AUDTXT (P0-11): the Overview note save audit description holds the note id, user, date, change type and the text LENGTH, never the note text (was \"<changeType> overview note for user <uid> on <date>: '<text>'\")"
+    },
+    {
+      "id": "P0-11-golden-bv07-audit-tail-1",
+      "task": "P0-11",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/auditTail/1/Description",
+      "change": "changed",
+      "old": "created overview note for user 74 on W+9: 'QA-C hidden behind a chip'",
+      "new": "created overview note 12 for user 74 on W+9 (25 characters)",
+      "reason": "AC-09 / DEF-AUDTXT (P0-11): the Overview note save audit description holds the note id, user, date, change type and the text LENGTH, never the note text (was \"<changeType> overview note for user <uid> on <date>: '<text>'\")"
+    },
+    {
+      "id": "P0-11-golden-bv07-audit-tail-2",
+      "task": "P0-11",
+      "kind": "golden",
+      "path": "/scenarios/bv07/C_hidden_behind_assignment/auditTail/2/Description",
+      "change": "changed",
+      "old": "updated overview note for user 74 on W+5: 'QA-C overwritten by employee'",
+      "new": "updated overview note 10 for user 74 on W+5 (28 characters)",
+      "reason": "AC-09 / DEF-AUDTXT (P0-11): the Overview note save audit description holds the note id, user, date, change type and the text LENGTH, never the note text (was \"<changeType> overview note for user <uid> on <date>: '<text>'\")"
     }
   ]
 }
