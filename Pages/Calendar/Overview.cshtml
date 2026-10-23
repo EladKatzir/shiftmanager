@@ -665,7 +665,9 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            z-index: 1000;
+            /* The modal layer token: it must be above the sticky toolbar / columns / headers (--z-sticky*, 1019-1023) and --z-fixed. A literal 1000
+               left the editor UNDER the sticky toolbar, which hid its title and X (the dialog is centred, so how much it hid depended on its height). */
+            z-index: var(--z-modal);
         }
 
         #noteModal[hidden] {
