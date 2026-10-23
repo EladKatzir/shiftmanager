@@ -25,8 +25,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
 /// P0-11 (RD-02 item 8, AC-09): the legacy note realtime events never carry note text. A SignalR group is wider than
-/// the set of people who may read a given cell, so the text must not travel over it. Peers refresh from the event's
-/// ids; no client reads <c>Note</c>/<c>Text</c> (the only consumers are <c>calendar-realtime.js</c> pass-throughs and
+/// the set of people who may read a given cell, so the text must not travel over it. Peers refresh without reading the
+/// payload; no client reads <c>Note</c>/<c>Text</c> (the only consumers are <c>calendar-realtime.js</c> pass-throughs and
 /// <c>Overview.cshtml</c>'s <c>handleNoteChanged</c>, which ignores the payload).
 ///
 /// Covered: Overview note save (event C, "created" and "updated"), Quick Entry create (event B, "created"); the two
@@ -55,11 +55,16 @@ public sealed class LegacyNoteEventPayloadTests
         });
 
         ((JsonResult)result).StatusCode.Should().BeNull("the save succeeded, so the broadcast step was reached");
+        // The text is not lost: the (trimmed) note is what the page handed to the save call, once.
+        h.TextEntries.Verify(
+            s => s.SetOverviewNoteAsync(
+                OverviewNoteSaveHarness.TargetUserId, Tomorrow, OverviewNoteSaveHarness.CompanyId, NoteText, OverviewNoteSaveHarness.CallerId),
+            Times.Once);
         var broadcast = h.NoteEvents.Should().ContainSingle().Subject;
         broadcast.Group.Should().Be(CalendarGroups.Overview(OverviewNoteSaveHarness.CompanyId));
         broadcast.Event.Should().Be(
             new CalendarNoteChangedEvent(OverviewNoteSaveHarness.TargetUserId, Tomorrow, null, expectedChangeType),
-            "peers still refresh from the ids, date and change type; only the text is gone");
+            "the event still carries the ids, date and change type; only the text is gone");
         JsonSerializer.Serialize(broadcast.Event).Should().NotContain(NoteText).And.NotContain("Dentist");
     }
 
@@ -161,7 +166,7 @@ public sealed class LegacyNoteEventPayloadTests
         broadcast.Group.Should().Be(CalendarGroups.Shifts(1, null));
         broadcast.Event.Should().Be(
             new CalendarTextEntryChangedEvent(created.Id, RowUser, Tomorrow, null, "created"),
-            "peers still refresh from the ids, date and change type; only the text is gone");
+            "the event still carries the ids, date and change type; only the text is gone");
         JsonSerializer.Serialize(broadcast.Event).Should().NotContain(NoteText).And.NotContain("Dentist");
     }
 

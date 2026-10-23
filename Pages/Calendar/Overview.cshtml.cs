@@ -299,7 +299,7 @@ public class OverviewModel : PageModel
                     description: $"{changeType} overview note {saved.Id} for user {request.UserId} on {request.Date:yyyy-MM-dd} ({noteText.Length} characters)");
 
                 // Notify connected clients. No note text on the wire: the hub group is wider than the set of people
-                // who may read this cell, and peers refresh from the ids (nothing reads the text) (P0-11, AC-09).
+                // who may read this cell, and peers refresh without reading the payload (nothing reads the text) (P0-11, AC-09).
                 await _notificationService.NotifyNoteChangedAsync(
                     CalendarGroups.Overview(companyId.Value),
                     new CalendarNoteChangedEvent(request.UserId, request.Date, null, changeType));

@@ -34,16 +34,21 @@ internal sealed class OverviewNoteSaveHarness : IAsyncDisposable
     private OverviewNoteSaveHarness(
         SqliteDbContextFixture fixture,
         OverviewModel model,
+        Mock<ICalendarTextEntryService> textEntries,
         List<(string Action, string EntityType, int? EntityId, string Description, string? Details)> auditEntries,
         List<(string Group, CalendarNoteChangedEvent Event)> noteEvents)
     {
         _fixture = fixture;
         Model = model;
+        TextEntries = textEntries;
         AuditEntries = auditEntries;
         NoteEvents = noteEvents;
     }
 
     public OverviewModel Model { get; }
+
+    /// <summary>The mocked text-entry service, so a test can verify what the page handed to the save / delete call.</summary>
+    public Mock<ICalendarTextEntryService> TextEntries { get; }
 
     /// <summary>Every <c>LogAsync(action, entityType, entityId, description, details)</c> call, in order.</summary>
     public List<(string Action, string EntityType, int? EntityId, string Description, string? Details)> AuditEntries { get; }
@@ -122,7 +127,7 @@ internal sealed class OverviewNoteSaveHarness : IAsyncDisposable
             },
         };
 
-        return new OverviewNoteSaveHarness(fixture, model, auditEntries, noteEvents);
+        return new OverviewNoteSaveHarness(fixture, model, textEntries, auditEntries, noteEvents);
     }
 
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();

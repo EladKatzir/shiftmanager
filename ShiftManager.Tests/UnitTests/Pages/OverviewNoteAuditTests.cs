@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
+using Moq;
 using ShiftManager.Tests.Helpers;
 using Xunit;
 using OverviewModel = ShiftManager.Pages.Calendar.OverviewModel;
@@ -32,6 +33,11 @@ public sealed class OverviewNoteAuditTests
         });
 
         ((JsonResult)result).StatusCode.Should().BeNull("the save succeeded, so the audit step was reached");
+        // The text is not lost: the (trimmed) note is what the page handed to the save call, once.
+        h.TextEntries.Verify(
+            s => s.SetOverviewNoteAsync(
+                OverviewNoteSaveHarness.TargetUserId, D, OverviewNoteSaveHarness.CompanyId, text, OverviewNoteSaveHarness.CallerId),
+            Times.Once);
         var entry = h.AuditEntries.Should().ContainSingle().Subject;
         entry.Action.Should().Be(expectedAction);
         entry.EntityType.Should().Be("CalendarTextEntry");
@@ -55,6 +61,11 @@ public sealed class OverviewNoteAuditTests
             UserId = OverviewNoteSaveHarness.TargetUserId, Date = D, Note = text
         });
 
+        // The text is not lost: the page handed it to the save call, once (the audit row simply does not copy it).
+        h.TextEntries.Verify(
+            s => s.SetOverviewNoteAsync(
+                OverviewNoteSaveHarness.TargetUserId, D, OverviewNoteSaveHarness.CompanyId, text, OverviewNoteSaveHarness.CallerId),
+            Times.Once);
         var entry = h.AuditEntries.Should().ContainSingle().Subject;
         var everything = $"{entry.Action}|{entry.EntityType}|{entry.Description}|{entry.Details}";
         everything.Should().NotContain(text);
