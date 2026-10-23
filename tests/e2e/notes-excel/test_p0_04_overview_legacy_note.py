@@ -520,6 +520,7 @@ def _r17_steps(problems, where, page, text, st, rtl):
     check(problems, st and st["open"], f"{where}/backdrop: a click outside the confirmation closed the EDITOR (it landed on the editor's own backdrop)")
     check(problems, st and st["text"] == text + " EDITED", f"{where}/backdrop: the typed text is {st and st['text']!r}, expected it to survive")
     check(problems, st and st["activeId"] == "noteText", f"{where}/backdrop: focus is on {st and st['activeId']!r} after the backdrop click dismissed the confirmation, expected 'noteText'")
+    STACK_LOG.append({"where": where + "/backdrop", "focusAfterDismissal": st and st["activeId"]})
 
     # (b) Escape on the confirmation closes only the confirmation
     if st and st["open"]:
@@ -534,6 +535,7 @@ def _r17_steps(problems, where, page, text, st, rtl):
         st = editor(page)
         check(problems, st and st["open"] and st["text"] == text + " EDITED", f"{where}/escape: Escape on the confirmation must leave the editor open with its text ({st})")
         check(problems, st and st["activeId"] == "noteText", f"{where}/escape: focus is on {st and st['activeId']!r} after Escape dismissed the confirmation, expected 'noteText'")
+        STACK_LOG.append({"where": where + "/escape", "focusAfterDismissal": st and st["activeId"]})
 
     # (c) Cancel button: focus back in the textarea, overflow restored to what it was when the confirmation opened
     if st and st["open"]:
@@ -547,6 +549,7 @@ def _r17_steps(problems, where, page, text, st, rtl):
         st = editor(page)
         check(problems, st and st["open"] and st["text"] == text + " EDITED", f"{where}/cancel: Cancel must keep the editor and its text ({st})")
         check(problems, st and st["activeId"] == "noteText", f"{where}/cancel: focus is on {st and st['activeId']!r}, expected 'noteText'")
+        STACK_LOG.append({"where": where + "/cancel", "focusAfterDismissal": st and st["activeId"]})
         check(problems, st and st["bodyOverflow"] == overflow_before, f"{where}/cancel: body overflow is {st and st['bodyOverflow']!r}, expected the prior {overflow_before!r}")
         close_editor_cancel(page)
         check(problems, page.evaluate("() => document.body.style.overflow") == "", f"{where}/cancel: body overflow after the editor closed is not restored")
@@ -618,10 +621,10 @@ def readonly_editor_flow(problems, where, page, ids, start, day_note, text, day_
     cc = cell(page, ids, day_empty)
     check(problems, cc is not None and cc["attr"] is None and cc["note"] is None, f"{where}/empty: an empty cell has no note and no data-legacy-overview-note ({cc and cc['attr']!r})")
     close_editor_cancel(page)
+    with Section(problems, where + "/edit-save"):      # before R17: a build without the FeedbackModal stops R17 at the confirmation, this case must still run
+        edit_save_flow(problems, where + "/edit-save", page, ids, start, day_note, text, NOTE_EDIT_SUFFIX["he" if rtl else "en"])
     before = note_row(ids, day_note)
     r17_flow(problems, where + "/r17", page, ids, day_note, text, before, rtl=rtl)
-    with Section(problems, where + "/edit-save"):
-        edit_save_flow(problems, where + "/edit-save", page, ids, start, day_note, text, NOTE_EDIT_SUFFIX["he" if rtl else "en"])
 
 
 # ----------------------------------------------------------------------------------------------------------------------
