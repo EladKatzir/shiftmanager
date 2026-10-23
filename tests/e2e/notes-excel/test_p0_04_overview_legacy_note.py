@@ -4,7 +4,8 @@ Always-on fix, so this test has no switch: it must be GREEN on the build with P0
 (``run_isolated.ps1 -Build <sha>`` for each).  It runs on the ISOLATED instance and its database only.
 
 What it proves (each item is a "section"; a failing or crashing section is recorded as a problem and the run continues, so a
-RED run on the base build lists everything that is wrong, and still captures the base-build visuals):
+RED run on the base build lists everything that is wrong, and still captures the base-build visuals; a harness safety refusal,
+``common.ConfigError``, is not a recorded problem: it aborts the run):
 
  1. Visible.   A C note on a cell that holds a HOME chip (seeded through Quick Entry "day at") is rendered after the chip; so is
                one behind many chips and one behind a shift chip.  Team's own-desk view shows it behind the chip too.
@@ -13,10 +14,14 @@ RED run on the base build lists everything that is wrong, and still captures the
  3. Delete.    The Delete button is shown only when a note exists (hidden on an empty cell, with COMPUTED display none), and the
                delete goes through ``FeedbackModal.confirm`` - ``window.confirm`` is instrumented and must never be called.
  4. Safe.      Reopen + cancel / Escape / close leaves the DB row byte-identical and sends no SaveNote request.
+ 4b. Edit.     Changing the prefilled text of an existing note and saving stores exactly the edited text (byte for byte; a Hebrew
+               string in the RTL flow), the cell shows it, and the note is then put back so cleanup finds nothing.
  5. R17.       Over the editor, the confirmation's dialog and backdrop are above the editor, the editor is not reachable while
                it is open, a click on the confirmation's backdrop cancels it and leaves the editor open with the typed text, Escape
-               on it closes only the confirmation, Cancel returns focus to ``#noteText`` and restores ``body`` overflow to the
-               value it had when the confirmation opened.
+               on it closes only the confirmation; after the backdrop click, after Escape and after Cancel focus is back in
+               ``#noteText``; Cancel also restores ``body`` overflow to the value it had when the confirmation opened.  The
+               confirmation shows what Overview passes to ``FeedbackModal.confirm`` - title and OK label "Delete", Cancel label
+               "Cancel" (Hebrew: the he-IL strings in the RTL flow), a message - and a destructive (``btn-danger``) OK button.
  6. Sad paths. A 500-character note (the legacy limit) is clamped to two lines in the cell but whole in the editor and the title;
                a ``<script>`` note is shown as text everywhere and never executes; a cell with many chips shows the note after
                the last chip.
@@ -24,7 +29,9 @@ RED run on the base build lists everything that is wrong, and still captures the
  8. Warm cache. The new styles are inline ``<style>`` of the page documents (not an external, possibly stale, stylesheet) and apply on
                a warm-cache navigation.  For the real "no hard refresh across a deploy" proof run it twice with one browser profile:
                ``--arg warm=prime --arg warm_profile=<dir>`` on the base build, then ``--arg warm=check --arg warm_profile=<dir>``
-               on the build with P0-04.
+               on the build with P0-04.  ``prime`` writes the build it ran on into a marker file in the profile folder; ``check``
+               records a problem when the marker is missing or names the build under test (a profile primed by the same build
+               proves nothing across builds).
  9. Served.    The minified ``/js/feedback-modal.js`` the instance serves contains the stacking literal of this change.
 
 It also records VISUAL evidence (computed styles, rectangles, element screenshots, the print layout via ``emulate_media``) for the
@@ -33,6 +40,7 @@ Overview and Team cells with and without notes: ``--arg compare=<the other build
 Opt-in (``DEFAULT = False``): it writes QA fixtures (a day-at, shifts, a chore, a text entry, an on-duty, notes) into the isolated DB
 and removes them again; the run fails when anything is left.
 """
+import contextlib
 import json
 import os
 import sqlite3
@@ -60,6 +68,15 @@ NOTE_MANY = "QA-P004 note behind many chips"
 NOTE_RTL = "QA-P004 הערה מאחורי שבץ"
 NOTE_LONG = (" ".join(f"long{n:02d}" for n in range(1, 120)) + " end")[:500].rstrip()
 NOTE_SCRIPT = "<script>window.__p004xss=1</script> & \"quoted\" 'single' <b>bold</b>"
+# appended to the prefilled note by the edit-and-save case (the he-IL one is Hebrew with quotes, so the RTL flow stores Hebrew text)
+NOTE_EDIT_SUFFIX = {"en": " -- edited by the QA run", "he": " -- נערך: \"שלום\" 'עולם'"}
+
+# What Overview's deleteNote() passes to FeedbackModal.confirm (Pages/Calendar/Overview.cshtml): title and okLabel = Localizer["Delete"],
+# cancelLabel = Localizer["Cancel"], message = Localizer["DeleteNoteConfirm"] (checked for being non-empty).  The values are the ones in
+# Resources/SharedResources.resx (en) and Resources/SharedResources.he-IL.resx (he).
+CONFIRM_STRINGS = {"en": {"title": "Delete", "ok": "Delete", "cancel": "Cancel"},
+                   "he": {"title": "מחק", "ok": "מחק", "cancel": "ביטול"}}
+WARM_MARKER_FILE = "p004-primed-build.txt"      # written into the browser profile folder by ``--arg warm=prime``
 
 # ----------------------------------------------------------------------------------------------------------------------
 # page-side probes
@@ -129,7 +146,7 @@ STACK_JS = r"""() => {
   const controls = {};
   [['textarea', '#noteText'], ['save', '#noteModal .btn-primary'], ['cancel', '#noteModal .btn-ghost'], ['delete', '#deleteNoteBtn'], ['close', '#noteModal .modal__close']]
     .forEach(([k, s]) => { const e = document.querySelector(s); if (e) { const [x, y] = center(e); controls[k] = at(x, y); } });
-  return { present: true, open: conf.classList.contains('is-open'), confirmZ: z(conf), backdropZ: z(back), editorZ: z(ed),
+  return { present: true, open: conf.classList.contains('is-open'), lang: document.documentElement.lang, confirmZ: z(conf), backdropZ: z(back), editorZ: z(ed),
            outsideTopmost: at(8, 8), controls, bodyOverflow: document.body.style.overflow,
            title: (conf.querySelector('.modal__title') || {}).textContent, message: (conf.querySelector('.feedback-message') || {}).textContent,
            okLabel: (conf.querySelector('[data-action="ok"]') || {}).textContent, okClass: (conf.querySelector('[data-action="ok"]') || {}).className,
@@ -161,8 +178,13 @@ class Section:
     def __exit__(self, et, ev, tb):
         if et is None:
             return False
+        if issubclass(et, common.ConfigError):
+            return False          # a harness safety refusal (wrong instance, a path outside the allowed folders ...) aborts the run; it is not a finding
         if issubclass(et, (PlaywrightTimeout, PlaywrightError, AssertionError, RuntimeError)):
             first = " | ".join(l.strip() for l in str(ev).splitlines()[:30] if l.strip())[:2400]
+            earlier = ev.__context__
+            if earlier is not None and earlier is not ev and not ev.__suppress_context__:
+                first += f" [raised while handling {type(earlier).__name__}: {(str(earlier).splitlines() or [''])[0][:300]}]"
             self.problems.append(f"{self.name}: section stopped by {et.__name__}: {first}")
             return True
         return False
@@ -324,20 +346,31 @@ OVER_MODAL_READ_JS = r"""(dialogId) => {
 
 OVER_MODAL_TEARDOWN_JS = r"""() => { const h = document.getElementById('p004ModalProbe'); if (h) h.remove(); document.body.style.overflow = ''; }"""
 
+Z_MODAL_JS = "() => getComputedStyle(document.documentElement).getPropertyValue('--z-modal')"
+
+
+def z_modal_token(page):
+    """The page's own ``--z-modal`` design token as an int (None when it is missing or not an integer)."""
+    raw = (page.evaluate(Z_MODAL_JS) or "").strip()
+    return int(raw) if raw.isdigit() else None
+
 
 def component_over_modal_checks(problems, page, start):
     """The shared FeedbackModal opened while ANOTHER modal at --z-modal is open: its dialog and backdrop must be above that modal, a click outside
     must dismiss the dialog (not reach the modal underneath), and closing must give the page lock back to the modal, not release it."""
     ui.goto(page, overview_url(start))
+    token = z_modal_token(page)
+    check(problems, token is not None, "component: the --z-modal design token on <html> is missing or not an integer, so the stacking order cannot be derived")
     for kind, dialog_id in (("confirm", "js-feedback-confirm"), ("show", "js-feedback-modal")):
         setup = page.evaluate(OVER_MODAL_SETUP_JS, kind)
         try:
             page.wait_for_selector(f"#{dialog_id}.is-open", timeout=SHORT_WAIT)
             r = page.evaluate(OVER_MODAL_READ_JS, dialog_id)
             where = f"component/{kind}-over-modal"
-            check(problems, setup["hostZ"] == 1050, f"{where}: the probe modal should sit at --z-modal (1050), is {setup['hostZ']}")
-            check(problems, r["dialogZ"] is not None and r["hostZ"] is not None and r["dialogZ"] > r["hostZ"], f"{where}: the dialog (z {r['dialogZ']}) is not above the page modal (z {r['hostZ']})")
-            check(problems, r["backdropZ"] is not None and r["hostZ"] is not None and r["backdropZ"] > r["hostZ"], f"{where}: the dialog backdrop (z {r['backdropZ']}) is not above the page modal (z {r['hostZ']})")
+            # the page's own token, not a number copied into this file: the page modal sits AT --z-modal, the dialog 2 above it, its backdrop 1 above it
+            check(problems, token is not None and setup["hostZ"] == token, f"{where}: the probe modal should sit at the --z-modal token ({token}), is {setup['hostZ']}")
+            check(problems, token is not None and r["dialogZ"] == token + 2, f"{where}: the dialog's z-index is {r['dialogZ']}, expected --z-modal + 2 = {token if token is None else token + 2}")
+            check(problems, token is not None and r["backdropZ"] == token + 1, f"{where}: the dialog backdrop's z-index is {r['backdropZ']}, expected --z-modal + 1 = {token if token is None else token + 1}")
             check(problems, r["outside"] == "dialog-backdrop", f"{where}: outside the dialog the topmost element is {r['outside']!r}, expected the dialog's backdrop")
             check(problems, r["overProbeButton"] in ("dialog", "dialog-backdrop"), f"{where}: the page modal's button is still reachable under the open dialog ({r['overProbeButton']!r})")
             check(problems, r["bodyOverflow"] == "hidden", f"{where}: body overflow while open is {r['bodyOverflow']!r}")
@@ -352,7 +385,7 @@ def component_over_modal_checks(problems, page, start):
             check(problems, after["bodyOverflow"] == "hidden", f"{where}: closing the dialog released the page scroll lock held by the modal underneath (body overflow {after['bodyOverflow']!r})")
             if kind == "confirm":
                 check(problems, after["result"] is False, f"{where}: a backdrop click must resolve the confirmation to false, got {after['result']!r}")
-            STACK_LOG.append({"where": where, **r, "after": after})
+            STACK_LOG.append({"where": where, "zModalToken": token, **r, "after": after})
         finally:
             page.evaluate(OVER_MODAL_TEARDOWN_JS)
             if page.evaluate("(id) => { const d = document.getElementById(id); return !!d && d.classList.contains('is-open'); }", dialog_id):
@@ -404,8 +437,22 @@ def check_editor_prefill(problems, where, ids, state, text, row_name):
 STACK_LOG = []     # every STACK_JS reading of the run (evidence)
 
 
+def confirm_text_checks(problems, where, s, rtl=False):
+    """The delete confirmation (read with STACK_JS) shows what Overview's deleteNote() passes to FeedbackModal.confirm, in the page's culture:
+    title and OK label = the localized "Delete", Cancel label = the localized "Cancel", a non-empty message, a destructive OK button."""
+    want = CONFIRM_STRINGS["he" if rtl else "en"]
+    expect_lang = "he" if rtl else "en"
+    check(problems, (s.get("lang") or "").lower().startswith(expect_lang),
+          f"{where}: the page culture is {s.get('lang')!r}, expected {expect_lang!r} - the localized-string checks would compare the wrong language")
+    check(problems, (s.get("title") or "").strip() == want["title"], f"{where}: the confirmation title is {s.get('title')!r}, expected the localized Delete {want['title']!r}")
+    check(problems, (s.get("okLabel") or "").strip() == want["ok"], f"{where}: the confirmation OK label is {s.get('okLabel')!r}, expected the localized Delete {want['ok']!r}")
+    check(problems, (s.get("cancelLabel") or "").strip() == want["cancel"], f"{where}: the confirmation Cancel label is {s.get('cancelLabel')!r}, expected the localized Cancel {want['cancel']!r}")
+    check(problems, bool((s.get("message") or "").strip()), f"{where}: the confirmation shows no message ({s.get('message')!r})")
+    check(problems, "btn-danger" in (s.get("okClass") or "").split(), f"{where}: the destructive confirmation should use btn-danger ({s.get('okClass')!r})")
+
+
 def stacking_checks(problems, where, page, rtl=False):
-    """Run with the delete confirmation open over the editor (R17)."""
+    """Run with the delete confirmation open over the editor (R17); also checks the confirmation's strings (``rtl`` = the he-IL flow)."""
     s = page.evaluate(STACK_JS)
     STACK_LOG.append({"where": where, **s})
     if not check(problems, s.get("present") and s.get("open"), f"{where}: the delete confirmation did not open as the FeedbackModal ({s})"):
@@ -417,7 +464,7 @@ def stacking_checks(problems, where, page, rtl=False):
     check(problems, s["outsideTopmost"] == "confirm-backdrop", f"{where}: the topmost element outside the dialog is {s['outsideTopmost']!r}, expected the confirmation backdrop")
     bad = {k: v for k, v in s["controls"].items() if v not in ("confirm-box", "confirm-backdrop")}
     check(problems, not bad, f"{where}: editor controls still reachable while the confirmation is open: {bad}")
-    check(problems, s["okClass"] and "btn-danger" in s["okClass"], f"{where}: the destructive confirmation should use btn-danger ({s['okClass']!r})")
+    confirm_text_checks(problems, where, s, rtl=rtl)
     return s
 
 
@@ -428,20 +475,41 @@ def wait_confirm_open(page, what):
         raise AssertionError(f"{what}: Delete did not open the FeedbackModal confirmation (#js-feedback-confirm); the page used a native confirm instead or nothing") from None
 
 
-def r17_flow(problems, where, page, ids, day, text, dbrow_before):
-    """Delete -> confirmation: stacking; backdrop click cancels it and keeps the editor + typed text; Escape closes only the
-    confirmation; Cancel returns focus and restores body overflow.  Leaves the editor open and the DB untouched."""
+@contextlib.contextmanager
+def save_note_requests(page):
+    """Collect the URLs of the SaveNote POSTs the page sends while the block runs.  The listener is removed again afterwards, so a flow does
+    not leave its ``request`` handler on the page."""
+    posts = []
+
+    def on_request(r):
+        if r.method == "POST" and "handler=SaveNote" in r.url:
+            posts.append(r.url)
+
+    page.on("request", on_request)
+    try:
+        yield posts
+    finally:
+        page.remove_listener("request", on_request)
+
+
+def r17_flow(problems, where, page, ids, day, text, dbrow_before, rtl=False):
+    """Delete -> confirmation: strings + stacking; a backdrop click cancels it and keeps the editor + typed text; Escape closes only the
+    confirmation; after the backdrop click, Escape and Cancel focus is back in the textarea; Cancel restores body overflow.  Leaves the DB untouched."""
     open_editor(page, ids, day)
     st = editor(page)
     check(problems, st and st["bodyOverflow"] == "hidden", f"{where}: body overflow with the editor open is {st and st['bodyOverflow']!r}, expected 'hidden'")
     page.fill("#noteText", text + " EDITED")
-    posts = []
-    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "handler=SaveNote" in r.url else None)
+    with save_note_requests(page) as posts:
+        _r17_steps(problems, where, page, text, st, rtl)
+    check(problems, not posts, f"{where}: SaveNote was sent although nothing was confirmed: {posts}")
+    check(problems, note_row(ids, day) == dbrow_before, f"{where}: the stored note changed: {note_row(ids, day)} != {dbrow_before}")
 
+
+def _r17_steps(problems, where, page, text, st, rtl):
     # (a) backdrop click
     page.click("#deleteNoteBtn", timeout=SHORT_WAIT)
     wait_confirm_open(page, where)
-    stacking_checks(problems, where + "/backdrop", page)
+    stacking_checks(problems, where + "/backdrop", page, rtl=rtl)
     page.mouse.click(8, 8)
     try:
         page.wait_for_function("() => !document.getElementById('js-feedback-confirm').classList.contains('is-open')", timeout=3000)
@@ -451,6 +519,7 @@ def r17_flow(problems, where, page, ids, day, text, dbrow_before):
     st = editor(page)
     check(problems, st and st["open"], f"{where}/backdrop: a click outside the confirmation closed the EDITOR (it landed on the editor's own backdrop)")
     check(problems, st and st["text"] == text + " EDITED", f"{where}/backdrop: the typed text is {st and st['text']!r}, expected it to survive")
+    check(problems, st and st["activeId"] == "noteText", f"{where}/backdrop: focus is on {st and st['activeId']!r} after the backdrop click dismissed the confirmation, expected 'noteText'")
 
     # (b) Escape on the confirmation closes only the confirmation
     if st and st["open"]:
@@ -464,6 +533,7 @@ def r17_flow(problems, where, page, ids, day, text, dbrow_before):
             problems.append(f"{where}/escape: Escape did not close the confirmation")
         st = editor(page)
         check(problems, st and st["open"] and st["text"] == text + " EDITED", f"{where}/escape: Escape on the confirmation must leave the editor open with its text ({st})")
+        check(problems, st and st["activeId"] == "noteText", f"{where}/escape: focus is on {st and st['activeId']!r} after Escape dismissed the confirmation, expected 'noteText'")
 
     # (c) Cancel button: focus back in the textarea, overflow restored to what it was when the confirmation opened
     if st and st["open"]:
@@ -480,8 +550,50 @@ def r17_flow(problems, where, page, ids, day, text, dbrow_before):
         check(problems, st and st["bodyOverflow"] == overflow_before, f"{where}/cancel: body overflow is {st and st['bodyOverflow']!r}, expected the prior {overflow_before!r}")
         close_editor_cancel(page)
         check(problems, page.evaluate("() => document.body.style.overflow") == "", f"{where}/cancel: body overflow after the editor closed is not restored")
-    check(problems, not posts, f"{where}: SaveNote was sent although nothing was confirmed: {posts}")
-    check(problems, note_row(ids, day) == dbrow_before, f"{where}: the stored note changed: {note_row(ids, day)} != {dbrow_before}")
+
+
+def stored_note_text(ids, day):
+    """The text of the day's single stored C note, None when there is not exactly one row."""
+    rows = note_row(ids, day)
+    return rows[0]["Text"] if len(rows) == 1 else None
+
+
+def same_bytes(stored, expected):
+    """The stored text equals the expected text byte for byte (UTF-8)."""
+    return isinstance(stored, str) and stored.encode("utf-8") == expected.encode("utf-8")
+
+
+def edit_save_flow(problems, where, page, ids, start, day, original, suffix):
+    """The happy path: open a cell that already has a legacy note, change the prefilled text, Save.  The row holds exactly the edited text
+    (byte for byte) and the cell shows it.  Then the note is put back through the same editor (which also proves the saved edit is what
+    the editor prefills), so the fixture is as it was and cleanup finds nothing."""
+    edited = original + suffix
+    edit_sent = False
+    open_overview(page, start)
+    ui.reveal_row(page, ids.row_user())
+    try:
+        open_editor(page, ids, day)
+        st = editor(page)
+        check(problems, st and st["text"] == original, f"{where}: before the edit the editor holds {st and st['text']!r}, expected the stored note {original!r}")
+        page.fill("#noteText", edited)
+        edit_sent = True
+        status = save_editor(page)
+        check(problems, status == 200, f"{where}: SaveNote answered HTTP {status}")
+        stored = stored_note_text(ids, day)
+        check(problems, same_bytes(stored, edited), f"{where}: the stored note is {stored!r}, expected exactly the edited text {edited!r}")
+        ui.reveal_row(page, ids.row_user())
+        check_note_visible(problems, where + "/cell", cell(page, ids, day), edited, expect_attr=edited)
+    finally:
+        if edit_sent:
+            open_overview(page, start)
+            ui.reveal_row(page, ids.row_user())
+            open_editor(page, ids, day)
+            now = editor(page)
+            check(problems, now and now["text"] == edited, f"{where}/restore: the reopened editor holds {now and now['text']!r}, expected the saved edit {edited!r}")
+            page.fill("#noteText", original)
+            save_editor(page)
+            stored = stored_note_text(ids, day)
+            check(problems, same_bytes(stored, original), f"{where}/restore: the stored note is {stored!r}, expected the original {original!r} back")
 
 
 def readonly_editor_flow(problems, where, page, ids, start, day_note, text, day_empty, rtl=False):
@@ -507,7 +619,9 @@ def readonly_editor_flow(problems, where, page, ids, start, day_note, text, day_
     check(problems, cc is not None and cc["attr"] is None and cc["note"] is None, f"{where}/empty: an empty cell has no note and no data-legacy-overview-note ({cc and cc['attr']!r})")
     close_editor_cancel(page)
     before = note_row(ids, day_note)
-    r17_flow(problems, where + "/r17", page, ids, day_note, text, before)
+    r17_flow(problems, where + "/r17", page, ids, day_note, text, before, rtl=rtl)
+    with Section(problems, where + "/edit-save"):
+        edit_save_flow(problems, where + "/edit-save", page, ids, start, day_note, text, NOTE_EDIT_SUFFIX["he" if rtl else "en"])
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -528,6 +642,14 @@ VISUAL_CASES = [
 def capture_visuals(page, ids, start, days, sha, rtl_tag=""):
     """Computed styles, rectangles and element screenshots of the cells, screen and print media."""
     out = {}
+    try:
+        _capture_visuals(page, ids, start, days, sha, rtl_tag, out)
+    finally:
+        page.emulate_media(media="screen")      # always put screen media back: a failure above must not leave print media on for the later sections
+    return out
+
+
+def _capture_visuals(page, ids, start, days, sha, rtl_tag, out):
     for media in ("screen", "print"):
         page.emulate_media(media=media)
         for kind, url in (("overview", overview_url(start)), ("team", f"/Calendar/Team?Start={start}&SelectedCompanyId={ids.desk}&SelectedJobTypeId={ids.jt}")):
@@ -554,8 +676,6 @@ def capture_visuals(page, ids, start, days, sha, rtl_tag=""):
                 out["print/pdf"] = os.path.basename(path)
             except PlaywrightError as ex:
                 out["print/pdf"] = f"pdf failed: {(str(ex).splitlines() or [''])[0][:120]}"
-    page.emulate_media(media="screen")
-    return out
 
 
 def visual_diff(base, head):
@@ -601,10 +721,37 @@ def warm_cache_checks(problems, ctx, page, ids, start, day_note, evidence):
     close_editor_cancel(page)
 
 
+def write_warm_marker(profile, build_sha):
+    """``prime``: record, inside the browser profile folder, which build filled its HTTP cache."""
+    path = os.path.join(profile, WARM_MARKER_FILE)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(build_sha)
+    return path
+
+
+def read_warm_marker(profile, build_sha):
+    """``check``: -> (primed_build or None, problem or None).  The cross-build claim needs a profile primed by ANOTHER build, so a missing
+    marker (the profile was not primed by ``--arg warm=prime``), an empty one, or one naming the build under test is a problem."""
+    path = os.path.join(profile, WARM_MARKER_FILE)
+    if not build_sha:
+        return None, "warm-check: the build under test is unknown (no buildSha in the instance configuration), so the cross-build claim cannot be proven"
+    if not os.path.isfile(path):
+        return None, f"warm-check: {WARM_MARKER_FILE} is missing in the profile folder - the profile was not primed by '--arg warm=prime' on another build"
+    with open(path, encoding="utf-8") as f:
+        primed = f.read().strip()
+    if not primed:
+        return None, f"warm-check: {WARM_MARKER_FILE} in the profile folder is empty"
+    if primed == build_sha:
+        return primed, (f"warm-check: the profile was primed by the SAME build ({build_sha[:7]}) - a warm cache filled by the build under test "
+                        "says nothing about a cache filled by another build; prime it on the base build")
+    return primed, None
+
+
 def warm_profile_run(problems, ctx, ids, start, day_note, evidence):
     """Cross-build proof: ``--arg warm=prime|check --arg warm_profile=<dir>`` with ONE persistent browser profile.  ``prime`` (base build)
-    loads login + Overview twice to fill the profile's HTTP cache; ``check`` (P0-04 build) loads Overview with that warm cache and
-    NO hard refresh and must show the new behaviour."""
+    loads login + Overview twice to fill the profile's HTTP cache and writes its build into a marker file in the profile folder; ``check``
+    (P0-04 build) fails when that marker is missing or names this same build, then loads Overview with that warm cache and NO hard
+    refresh and must show the new behaviour."""
     mode, profile = ctx.args.get("warm"), ctx.args.get("warm_profile")
     if not mode:
         return
@@ -612,51 +759,60 @@ def warm_profile_run(problems, ctx, ids, start, day_note, evidence):
         problems.append("warm: --arg warm must be prime|check and --arg warm_profile=<dir> is required")
         return
     profile = common.resolve_out_path(profile)
+    build_sha = ctx.cfg.build_sha
+    primed_build = None
+    if mode == "check":
+        primed_build, marker_problem = read_warm_marker(profile, build_sha)
+        if marker_problem:
+            problems.append(marker_problem)
     context = ctx.track(ctx.playwright.chromium.launch_persistent_context(
         profile, headless=True, viewport={"width": 1600, "height": 1000}))
     context.set_default_timeout(15000)
     page = context.pages[0] if context.pages else context.new_page()
-    try:
-        # a persistent profile may still hold a session cookie of an earlier build/DB: always log in again
-        context.clear_cookies()
-        # The FIRST document this run loads is the login page: whatever the profile's HTTP cache holds from the primed run is used (or
-        # revalidated with a conditional request) here, before anything of this run could have filled the cache.  That is the "cache is warm"
-        # precondition: a stylesheet whose transfer is a small fraction of its decoded size was not downloaded again (the login page loads
-        # tokens.css + auth.css: cold ~3.5 KB each, warm ~300 B).  The dev server answers conditional requests with 304, so a warm file
-        # shows transferSize ~300, not 0.
-        page = context.pages[0] if context.pages else context.new_page()
-        ui.goto(page, "/Auth/Login")
-        res0 = page.evaluate(RESOURCES_JS)
-        page = ui.login(context, PERSONA)
-        ui.goto(page, overview_url(start))
-        res1 = page.evaluate(RESOURCES_JS)
-        ui.goto(page, overview_url(start))
-        res2 = page.evaluate(RESOURCES_JS)
-        info = {"mode": mode, "profile": profile, "loginPageLoad": res0, "firstLoad": res1, "secondLoad": res2}
-        reused = [r["name"] for r in res0 if "/css/" in r["name"] and r["decodedBodySize"] >= 5000 and r["transferSize"] * 5 < r["decodedBodySize"]]
-        info["loginPageReusedFromProfileCache"] = reused
-        if mode == "check":
-            check(problems, bool(reused),
-                  "warm-check: the profile's cache does not look warm (no stylesheet was reused on the login page, the first load of this run) - was it primed on the base build with the same profile?")
-            inline = page.evaluate(INLINE_STYLES_JS)
-            info["inlineStyles"] = inline
-            check(problems, bool(inline) and inline[0]["hasClamp"] and inline[0]["hasHiddenRule"], f"warm-check: new page styles missing from the document: {inline}")
-            ui.reveal_row(page, ids.row_user())
-            c = cell(page, ids, day_note)
-            check_note_visible(problems, "warm-check", c, NOTE_C)
-            open_editor(page, ids, day_note)
-            e = editor(page)
-            check(problems, e and e["deleteShown"], "warm-check: Delete must be shown")
-            page.fill("#noteText", "warm cache stacking probe")
-            page.click("#deleteNoteBtn")
-            wait_confirm_open(page, "warm-check")
-            stacking_checks(problems, "warm-check/r17", page)
-            info["feedbackModalRequest"] = [r for r in res2 if "feedback-modal" in r["name"]]
-            page.click("#js-feedback-confirm [data-action=\"cancel\"]")
-            close_editor_cancel(page)
-        evidence["warmProfile"] = info
-    finally:
-        pass
+    # a persistent profile may still hold a session cookie of an earlier build/DB: always log in again
+    context.clear_cookies()
+    # The FIRST document this run loads is the login page: whatever the profile's HTTP cache holds from the primed run is used (or
+    # revalidated with a conditional request) here, before anything of this run could have filled the cache.  That is the "cache is warm"
+    # precondition: a stylesheet whose transfer is a small fraction of its decoded size was not downloaded again (the login page loads
+    # tokens.css + auth.css: cold ~3.5 KB each, warm ~300 B).  The dev server answers conditional requests with 304, so a warm file
+    # shows transferSize ~300, not 0.
+    page = context.pages[0] if context.pages else context.new_page()
+    ui.goto(page, "/Auth/Login")
+    res0 = page.evaluate(RESOURCES_JS)
+    page = ui.login(context, PERSONA)
+    ui.goto(page, overview_url(start))
+    res1 = page.evaluate(RESOURCES_JS)
+    ui.goto(page, overview_url(start))
+    res2 = page.evaluate(RESOURCES_JS)
+    info = {"mode": mode, "profile": profile, "build": build_sha, "primedBuild": primed_build,
+            "loginPageLoad": res0, "firstLoad": res1, "secondLoad": res2}
+    reused = [r["name"] for r in res0 if "/css/" in r["name"] and r["decodedBodySize"] >= 5000 and r["transferSize"] * 5 < r["decodedBodySize"]]
+    info["loginPageReusedFromProfileCache"] = reused
+    if mode == "prime":
+        if build_sha:
+            info["marker"] = write_warm_marker(profile, build_sha)
+        else:
+            problems.append("warm-prime: the build under test is unknown (no buildSha in the instance configuration), so no marker can be written")
+    if mode == "check":
+        check(problems, bool(reused),
+              "warm-check: the profile's cache does not look warm (no stylesheet was reused on the login page, the first load of this run) - was it primed on the base build with the same profile?")
+        inline = page.evaluate(INLINE_STYLES_JS)
+        info["inlineStyles"] = inline
+        check(problems, bool(inline) and inline[0]["hasClamp"] and inline[0]["hasHiddenRule"], f"warm-check: new page styles missing from the document: {inline}")
+        ui.reveal_row(page, ids.row_user())
+        c = cell(page, ids, day_note)
+        check_note_visible(problems, "warm-check", c, NOTE_C)
+        open_editor(page, ids, day_note)
+        e = editor(page)
+        check(problems, e and e["deleteShown"], "warm-check: Delete must be shown")
+        page.fill("#noteText", "warm cache stacking probe")
+        page.click("#deleteNoteBtn")
+        wait_confirm_open(page, "warm-check")
+        stacking_checks(problems, "warm-check/r17", page)
+        info["feedbackModalRequest"] = [r for r in res2 if "feedback-modal" in r["name"]]
+        page.click("#js-feedback-confirm [data-action=\"cancel\"]")
+        close_editor_cancel(page)
+    evidence["warmProfile"] = info
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -788,36 +944,35 @@ def run(ctx):
             open_overview(page, start)
             ui.reveal_row(page, ids.row_user())
             before = note_row(ids, days["home"])
-            posts = []
-            page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "handler=SaveNote" in r.url else None)
-            open_editor(page, ids, days["home"])
-            check_editor_prefill(problems, "reopen", ids, editor(page), NOTE_C, row_name)
-            shot_settled(page, f"p0_04_{sha}_editor_reopened")
-            page.fill("#noteText", NOTE_C + " -- typed, then cancelled")
-            close_editor_cancel(page)                                   # Cancel button
-            open_editor(page, ids, days["home"])
-            again = editor(page)["text"]
-            check(problems, again == NOTE_C, f"reopen: after a cancelled edit the editor must show the stored note again, got {again!r}")
-            page.fill("#noteText", "typed, then Escape")
-            page.keyboard.press("Escape")                               # Escape
-            page.wait_for_function("() => !document.getElementById('noteModal').classList.contains('is-open')", timeout=SHORT_WAIT)
-            wait_hidden(page, "noteModal")
-            open_editor(page, ids, days["home"])
-            # The X: a REAL click when nothing covers it.  When something does, that is recorded as a problem and the X's own handler is dispatched
-            # so the rest of the section still runs (a RED run on a build whose editor sits under the sticky toolbar lists everything).
-            evidence["editorCloseButton"] = page.evaluate("""() => { const x = document.querySelector('#noteModal .modal__close'); const r = x.getBoundingClientRect();
-                const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const c = document.querySelector('#noteModal .modal__content').getBoundingClientRect();
-                const tb = document.querySelector('.overview-calendar__toolbar').getBoundingClientRect();
-                return { reachable: !!e && (e === x || x.contains(e)), topmost: e ? (e.tagName + '#' + e.id + '.' + (e.className || '').toString().slice(0, 40)) : null,
-                         closeRect: [r.left, r.top, r.width, r.height].map(Math.round), editorRect: [c.left, c.top, c.width, c.height].map(Math.round),
-                         toolbarRect: [tb.left, tb.top, tb.width, tb.height].map(Math.round), scrollY: window.scrollY }; }""")
-            if evidence["editorCloseButton"]["reachable"]:
-                page.click("#noteModal .modal__close", timeout=SHORT_WAIT)    # the X
-            else:
-                problems.append(f"reopen: the editor's X is covered by {evidence['editorCloseButton']['topmost']} (close {evidence['editorCloseButton']['closeRect']}, toolbar {evidence['editorCloseButton']['toolbarRect']})")
-                page.dispatch_event("#noteModal .modal__close", "click")
-            page.wait_for_function("() => !document.getElementById('noteModal').classList.contains('is-open')", timeout=SHORT_WAIT)
-            wait_hidden(page, "noteModal")
+            with save_note_requests(page) as posts:
+                open_editor(page, ids, days["home"])
+                check_editor_prefill(problems, "reopen", ids, editor(page), NOTE_C, row_name)
+                shot_settled(page, f"p0_04_{sha}_editor_reopened")
+                page.fill("#noteText", NOTE_C + " -- typed, then cancelled")
+                close_editor_cancel(page)                                   # Cancel button
+                open_editor(page, ids, days["home"])
+                again = editor(page)["text"]
+                check(problems, again == NOTE_C, f"reopen: after a cancelled edit the editor must show the stored note again, got {again!r}")
+                page.fill("#noteText", "typed, then Escape")
+                page.keyboard.press("Escape")                               # Escape
+                page.wait_for_function("() => !document.getElementById('noteModal').classList.contains('is-open')", timeout=SHORT_WAIT)
+                wait_hidden(page, "noteModal")
+                open_editor(page, ids, days["home"])
+                # The X: a REAL click when nothing covers it.  When something does, that is recorded as a problem and the X's own handler is dispatched
+                # so the rest of the section still runs (a RED run on a build whose editor sits under the sticky toolbar lists everything).
+                evidence["editorCloseButton"] = page.evaluate("""() => { const x = document.querySelector('#noteModal .modal__close'); const r = x.getBoundingClientRect();
+                    const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const c = document.querySelector('#noteModal .modal__content').getBoundingClientRect();
+                    const tb = document.querySelector('.overview-calendar__toolbar').getBoundingClientRect();
+                    return { reachable: !!e && (e === x || x.contains(e)), topmost: e ? (e.tagName + '#' + e.id + '.' + (e.className || '').toString().slice(0, 40)) : null,
+                             closeRect: [r.left, r.top, r.width, r.height].map(Math.round), editorRect: [c.left, c.top, c.width, c.height].map(Math.round),
+                             toolbarRect: [tb.left, tb.top, tb.width, tb.height].map(Math.round), scrollY: window.scrollY }; }""")
+                if evidence["editorCloseButton"]["reachable"]:
+                    page.click("#noteModal .modal__close", timeout=SHORT_WAIT)    # the X
+                else:
+                    problems.append(f"reopen: the editor's X is covered by {evidence['editorCloseButton']['topmost']} (close {evidence['editorCloseButton']['closeRect']}, toolbar {evidence['editorCloseButton']['toolbarRect']})")
+                    page.dispatch_event("#noteModal .modal__close", "click")
+                page.wait_for_function("() => !document.getElementById('noteModal').classList.contains('is-open')", timeout=SHORT_WAIT)
+                wait_hidden(page, "noteModal")
             check(problems, not posts, f"reopen: cancelling sent SaveNote requests: {posts}")
             check(problems, note_row(ids, days["home"]) == before, f"reopen: the stored note changed after reopen + cancel: {note_row(ids, days['home'])} != {before}")
             check(problems, page.evaluate("() => document.body.style.overflow") == "", "reopen: body overflow not restored after the editor closed")
@@ -836,8 +991,8 @@ def run(ctx):
             page.click("#deleteNoteBtn", timeout=SHORT_WAIT)
             wait_confirm_open(page, "delete")
             s = page.evaluate(STACK_JS)
-            check(problems, s.get("message") and "note" in (s["message"] or "").lower() or bool(s.get("message")), f"delete: the confirmation shows no message ({s})")
-            evidence["deleteConfirm"] = {k: s.get(k) for k in ("title", "message", "okLabel", "cancelLabel", "okClass")}
+            confirm_text_checks(problems, "delete", s, rtl=False)
+            evidence["deleteConfirm"] = {k: s.get(k) for k in ("lang", "title", "message", "okLabel", "cancelLabel", "okClass")}
             shot_settled(page, f"p0_04_{sha}_confirm_over_editor")
             origin = ui.doc_origin(page)
             with page.expect_response(lambda r: "handler=SaveNote" in r.url, timeout=15000) as ri:
