@@ -38,9 +38,10 @@ What "as before" means (asserted identically on the base build and on the build 
 What it proves:
  (a) Non-vacuous: the NoteChanged (created, updated, deleted) and TextEntryChanged (created, deleted) frames WERE received by the
      peer, for this run's user / date / change type, after the peer had joined the expected group.
- (b) No frame received by any page of the run contains a marker text, neither in the raw frame text (also as a JSON ``\\uXXXX``
-     escape) nor in any decoded JSON string; and the ``note`` / ``text`` property of every NoteChanged / TextEntryChanged payload
-     is null.
+ (b) No calendar-hub frame (a frame of a ``/hubs/calendar`` websocket; any other websocket is only recorded as ``otherSockets``,
+     not scanned) received by any page of the run contains a marker text, neither in the raw frame text (also as a JSON
+     ``\\uXXXX`` escape) nor in any decoded JSON string; and the ``note`` / ``text`` property of every NoteChanged /
+     TextEntryChanged payload is null.
  (c) The audit row written by each C save (read from the isolated DB) is exactly
      ``<created|updated> overview note <id> for user <uid> on <date> (<n> characters)`` with n the length of the saved text,
      and no audit column holds any marker text.
@@ -386,166 +387,208 @@ def run(ctx):
     c_watch, b_watch = ui.ReloadWatch(c_peer), ui.ReloadWatch(b_peer)
     note_url = "/Calendar/Overview?handler=SaveNote"
     row_subject = ids.row_user()
+    # Every value a later section reads is initialised HERE, before the sections, to "not produced": a failure in an earlier
+    # section is then RECORDED (the dependent step is skipped and the missing input named) instead of surfacing as a NameError /
+    # KeyError / None input that aborts the run and loses the evidence.
     c_steps = {}
+    evidence["c"] = c_steps                 # filled step by step by c_save
+    evidence["b"] = {}                      # filled field by field by B/create and B/delete
+    b_origin = None                         # B/setup: identity of the B peer's document before the create
+    entry_id = None                         # B/create: id of the new text entry
+
+    def save_evidence(escaping=None):
+        """Complete and write the evidence file.  Runs once, on every path that ends the run (the normal end, or an exception
+        escaping the sections / the cleanup).  ``escaping`` = that exception: its type and first line go under ``aborted``."""
+        evidence["sockets"] = {k: v.summary() for k, v in logs.items()}
+        # the event frames (and join answers) of every page, redacted, for the evidence folder; pings and handshakes are only counted
+        evidence["eventFrames"] = {k: [{"socket": i, "target": rec.get("target"), "args": rec.get("arguments")}
+                                       for i, s in enumerate(v.socks) for t in s.rx for rec in records(t)
+                                       if rec.get("type") == 1 and rec.get("target") in ("NoteChanged", "TextEntryChanged")] for k, v in logs.items()}
+        evidence["notes"] = notes
+        left = evidence.get("cleanup") or {}
+        if any(v for v in left.values()):
+            problems.append(f"cleanup left fixtures behind: {left}")
+        if escaping is not None:
+            evidence["aborted"] = f"{type(escaping).__name__}: {(str(escaping).splitlines() or [''])[0][:300]}"
+        evidence["problems"] = problems
+        ctx.save("evidence", evidence)
 
     try:
-        # ------------------------------------------------------------------------------------ C: Overview note
-        with Section(problems, "C/setup"):
-            ui.goto(c_peer, f"/Calendar/Overview?Start={start}")           # the real listener: reloads on NoteChanged
-            ui.wait_realtime(c_peer)
-            logs["c_peer"].wait_joined(group_c)
-            ui.goto_actor_page(c_actor, f"?Start={start}&Mode=user")        # reload-free page for the API calls
-            check(problems, overview_note_of(c_peer, row_subject, day_c) is None, "C/setup: the Overview cell must start without a note")
-
-        def c_save(step, text, change_type, expect_shown):
-            """One C step: the actor saves ``text`` (empty = delete); wait for the peer's frame; then the peer's reload."""
-            origin = ui.doc_origin(c_peer)
-            c_watch.arm()
-            res, frame = expect_event_during(
-                logs["c_peer"], "NoteChanged", change_type, ids.subject, day_c,
-                lambda: ui.api_post(c_actor, note_url, {"userId": ids.subject, "date": day_c, "note": text}))
-            check(problems, res["status"] == 200 and (res.get("json") or {}).get("success") is True, f"C/{step}: SaveNote answered {res['status']} {res['body'][:120]}")
-            ui.wait_new_document(c_peer, origin)                              # (d) the peer reloaded its document ...
-            check(problems, c_watch.count == 1, f"C/{step}: the Overview peer navigated {c_watch.count} time(s) after the event, expected exactly 1 reload")
-            ui.wait_realtime(c_peer)
-            logs["c_peer"].wait_joined(group_c)
-            shown = overview_note_of(c_peer, row_subject, day_c)               # ... and shows the note as stored
-            check(problems, shown == expect_shown, f"C/{step}: the reloaded Overview cell shows {shown!r}, expected {expect_shown!r}")
-            c_steps[step] = {"saveStatus": res["status"], "reloads": c_watch.count, "shown": shown, "eventFrame": common.redact(frame)[:400]}
-
-        with Section(problems, "C/create"):
-            c_save("create", marker_c1, "created", marker_c1)
-        note_id = db.scalar("SELECT Id FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c))
-        check(problems, note_id is not None, "C/create: the note row was not stored")
-        with Section(problems, "C/update"):
-            c_save("update", marker_c2, "updated", marker_c2)
-        stored = db.scalar("SELECT Text FROM CalendarTextEntries WHERE Id = ?", (note_id,)) if note_id else None
-        check(problems, stored == marker_c2, f"C/update: the stored note is {stored!r}, expected the updated text")
-        with Section(problems, "C/delete"):
-            c_save("delete", "", "deleted", None)
-        check(problems, db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)) == 0, "C/delete: the note row is still stored")
-        evidence["c"] = c_steps
-
-        # ------------------------------------------------------------------------------------ (c) the audit rows of the C saves
-        with Section(problems, "C/audit"):
-            rows = audit_rows(audit_before, ("OverviewNoteCreated", "OverviewNoteUpdated", "OverviewNoteDeleted"))
-            evidence["cAuditRows"] = rows
-            by_action = {r["Action"]: r for r in rows}
-            check(problems, [r["Action"] for r in rows] == ["OverviewNoteCreated", "OverviewNoteUpdated", "OverviewNoteDeleted"],
-                  f"C/audit: expected one Created, Updated and Deleted audit row in order, found {[r['Action'] for r in rows]}")
-            for action, change_type, text in (("OverviewNoteCreated", "created", marker_c1), ("OverviewNoteUpdated", "updated", marker_c2)):
-                row = by_action.get(action)
-                if row is None:
-                    continue
-                expected = f"{change_type} overview note {note_id} for user {ids.subject} on {day_c} ({len(text)} characters)"
-                check(problems, row["Description"] == expected,
-                      f"C/audit: the {action} description is {row['Description']!r}, expected {expected!r} (ids, date, change type and the text LENGTH only)")
-                check(problems, row["EntityId"] == note_id and row["EntityType"] == "CalendarTextEntry", f"C/audit: the {action} row points at {row['EntityType']}/{row['EntityId']}, expected CalendarTextEntry/{note_id}")
-                everything = "|".join(str(row[k]) for k in ("Action", "EntityType", "Description", "Details"))
-                leaked = [t for t in tokens if t in everything]
-                check(problems, not leaked, f"C/audit: the {action} audit row holds note text: {leaked} in {common.redact(everything)[:300]!r}")
-                check(problems, row["Details"] in (None, ""), f"C/audit: the {action} Details column is {row['Details']!r}, expected empty")
-            row = by_action.get("OverviewNoteDeleted")
-            if row is not None:
-                leaked = [t for t in tokens if t in row["Description"]]
-                check(problems, not leaked, f"C/audit: the OverviewNoteDeleted row holds note text: {leaked}")
-
-        # ------------------------------------------------------------------------------------ B: Quick Entry text entry
-        entry_id = None
-        with Section(problems, "B/setup"):
-            ui.goto(b_peer, f"/Calendar/Shifts?Start={start}&Mode=user")
-            ui.goto(b_actor, f"/Calendar/Shifts?Start={start}&Mode=user")
-            for page in (b_peer, b_actor):
-                ui.wait_realtime(page)
-            logs["b_peer"].wait_joined(group_b)
-            logs["b_actor"].wait_joined(group_b)
-            ui.reveal_row(b_peer, f"user-{pie}")
-            check(problems, b_peer.evaluate(NO_TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b]), "B/setup: the peer's cell must start without the entry")
-            b_origin = ui.doc_origin(b_peer)
-            b_watch.arm()
-
-        with Section(problems, "B/create"):
-            res, frame = expect_event_during(
-                logs["b_peer"], "TextEntryChanged", "created", pie, day_b,
-                lambda: ui.api_post(b_actor, "/Api/Calendar/QuickAddTextEntry", {"userId": pie, "date": day_b, "text": marker_b}))
-            ok = res["status"] == 200 and isinstance(res.get("json"), dict) and res["json"].get("success") is True
-            check(problems, ok, f"B/create: QuickAddTextEntry answered {res['status']} {res['body'][:160]}")
-            entry_id = (res.get("json") or {}).get("textEntryId")
-            check(problems, db.scalar("SELECT Text FROM CalendarTextEntries WHERE Id = ?", (entry_id,)) == marker_b, "B/create: the entry was not stored with its text")
-            ui.wait_fn(b_peer, TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b])      # (d) the peer's grid shows the new entry, as stored
-            check(problems, ui.doc_origin(b_peer) == b_origin and b_watch.count == 0,
-                  f"B/create: the Tech Shifts peer replaced its document / navigated ({b_watch.count}); the refresh must be in place")
-            evidence["b"] = {"createStatus": res["status"], "entryId": entry_id, "eventFrame": common.redact(frame)[:400], "peerNavigations": b_watch.count}
-            created_ev = [a for _, a in logs["b_peer"].events("TextEntryChanged") if a.get("changeType") == "created"]
-            check(problems, any(a.get("textEntryId") == entry_id for a in created_ev), f"B/create: no created TextEntryChanged names entry {entry_id}: {created_ev}")
-
-        with Section(problems, "B/delete"):
-            res, frame = expect_event_during(
-                logs["b_peer"], "TextEntryChanged", "deleted", pie, day_b,
-                lambda: ui.api_post(b_actor, "/Api/Calendar/DeleteTextEntry", {"id": entry_id}))
-            check(problems, res["status"] == 200, f"B/delete: DeleteTextEntry answered {res['status']} {res['body'][:160]}")
-            ui.wait_fn(b_peer, NO_TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b])  # (d) the chip is gone again
-            check(problems, ui.doc_origin(b_peer) == b_origin and b_watch.count == 0, f"B/delete: the Tech Shifts peer navigated ({b_watch.count})")
-            evidence["b"]["deleteStatus"] = res["status"]
-        b_audit = audit_rows(audit_before, ("TextEntryCreated", "TextEntryDeleted"))
-        evidence["bAuditRowsStillHoldText"] = sum(1 for r in b_audit if any(t in r["Description"] for t in tokens))
-        evidence["bAuditRows"] = b_audit
-
-        # ------------------------------------------------------------------------------------ (a) + (b): the frames
-        with Section(problems, "frames"):
-            peer_c, peer_b = logs["c_peer"], logs["b_peer"]
-            for target, log, group, user, day, wanted in (
-                    ("NoteChanged", peer_c, group_c, ids.subject, day_c, ["created", "updated", "deleted"]),
-                    ("TextEntryChanged", peer_b, group_b, pie, day_b, ["created", "deleted"])):
-                got = [a for _, a in log.events(target) if a.get("userId") == user and a.get("date") == day]
-                check(problems, len(got) >= len(wanted) and [a["changeType"] for a in got] == wanted,
-                      f"frames: {log.label} received {target} frames {[a.get('changeType') for a in got]}, expected {wanted} (non-vacuity)")
-                check(problems, group in log.groups_joined(), f"frames: {log.label} never joined {group}: {log.groups_joined()}")
-                for a in got:
-                    for prop in ("note", "text", "Note", "Text"):
-                        check(problems, a.get(prop) is None, f"frames: {target} {a.get('changeType')} carries {prop}={common.redact(str(a.get(prop)))[:80]!r}; the payload text must be null")
-            hits = scan_frames(list(logs.values()), tokens)
-            evidence["frameHits"] = [{"log": h[0], "socket": h[1], "where": h[2], "token": h[3], "in": h[4]} for h in hits[:40]]
-            check(problems, not hits, f"frames: {len(hits)} marker occurrence(s) in received frames, e.g. {[(h[0], h[2], h[3], h[4]) for h in hits[:4]]}")
-    finally:
-        # ---------------------------------------------------------------------------------- cleanup: through the app, then labelled DB deletes
-        cleanup_notes = []
         try:
-            ui.goto_actor_page(c_actor, f"?Start={start}&Mode=user")
-            if db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)):
-                ui.api_post(c_actor, note_url, {"userId": ids.subject, "date": day_c, "note": ""})
-            ui.goto(b_actor, f"/Calendar/Shifts?Start={start}&Mode=user")
-            for r in db.q("SELECT Id FROM CalendarTextEntries WHERE Text LIKE 'QA-P011-%'"):
-                ui.api_post(b_actor, "/Api/Calendar/DeleteTextEntry", {"id": r["Id"]})
-        except Exception as ex:  # noqa: BLE001 - recorded; the labelled deletes below still run
-            cleanup_notes.append(f"cleanup through the app failed: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}")
-        try:
-            # The audit rows the saves above wrote (they hold QA text on a build without P0-11, and the B rows always do):
-            # exactly the rows this run created, by id.
-            for r in audit_rows(audit_before, AUDIT_ACTIONS):
-                if r["UserId"] in (oren, pie):
-                    db.fixture_write("DELETE FROM AuditLogs WHERE Id = ?", (r["Id"],), label=label)
-        except Exception as ex:  # noqa: BLE001 - recorded
-            cleanup_notes.append(f"labelled delete of the audit rows failed: {type(ex).__name__}: {ex}")
-        leftovers = {
-            "notes": db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)),
-            "textEntries": db.count("CalendarTextEntries", "Text LIKE 'QA-P011-%'"),
-            "auditRows": len(audit_rows(audit_before, AUDIT_ACTIONS)),
-            "auditRowsWithQaText": db.count("AuditLogs", "Description LIKE '%QA-P011-%'"),
-        }
-        evidence["cleanup"] = leftovers
-        notes.extend(cleanup_notes)
+            # ------------------------------------------------------------------------------------ C: Overview note
+            with Section(problems, "C/setup"):
+                ui.goto(c_peer, f"/Calendar/Overview?Start={start}")           # the real listener: reloads on NoteChanged
+                ui.wait_realtime(c_peer)
+                logs["c_peer"].wait_joined(group_c)
+                ui.goto_actor_page(c_actor, f"?Start={start}&Mode=user")        # reload-free page for the API calls
+                check(problems, overview_note_of(c_peer, row_subject, day_c) is None, "C/setup: the Overview cell must start without a note")
 
-    evidence["sockets"] = {k: v.summary() for k, v in logs.items()}
-    # the event frames (and join answers) of every page, redacted, for the evidence folder; pings and handshakes are only counted
-    evidence["eventFrames"] = {k: [{"socket": i, "target": rec.get("target"), "args": rec.get("arguments")}
-                                   for i, s in enumerate(v.socks) for t in s.rx for rec in records(t)
-                                   if rec.get("type") == 1 and rec.get("target") in ("NoteChanged", "TextEntryChanged")] for k, v in logs.items()}
-    evidence["notes"] = notes
-    if any(v for v in leftovers.values()):
-        problems.append(f"cleanup left fixtures behind: {leftovers}")
-    evidence["problems"] = problems
-    ctx.save("evidence", evidence)
+            def c_save(step, text, change_type, expect_shown):
+                """One C step: the actor saves ``text`` (empty = delete); wait for the peer's frame; then the peer's reload."""
+                origin = ui.doc_origin(c_peer)
+                c_watch.arm()
+                res, frame = expect_event_during(
+                    logs["c_peer"], "NoteChanged", change_type, ids.subject, day_c,
+                    lambda: ui.api_post(c_actor, note_url, {"userId": ids.subject, "date": day_c, "note": text}))
+                check(problems, res["status"] == 200 and (res.get("json") or {}).get("success") is True, f"C/{step}: SaveNote answered {res['status']} {res['body'][:120]}")
+                ui.wait_new_document(c_peer, origin)                              # (d) the peer reloaded its document ...
+                check(problems, c_watch.count == 1, f"C/{step}: the Overview peer navigated {c_watch.count} time(s) after the event, expected exactly 1 reload")
+                ui.wait_realtime(c_peer)
+                logs["c_peer"].wait_joined(group_c)
+                shown = overview_note_of(c_peer, row_subject, day_c)               # ... and shows the note as stored
+                check(problems, shown == expect_shown, f"C/{step}: the reloaded Overview cell shows {shown!r}, expected {expect_shown!r}")
+                c_steps[step] = {"saveStatus": res["status"], "reloads": c_watch.count, "shown": shown, "eventFrame": common.redact(frame)[:400]}
+
+            with Section(problems, "C/create"):
+                c_save("create", marker_c1, "created", marker_c1)
+            note_id = db.scalar("SELECT Id FROM CalendarTextEntries WHERE EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c))
+            check(problems, note_id is not None, "C/create: the note row was not stored")
+            with Section(problems, "C/update"):
+                c_save("update", marker_c2, "updated", marker_c2)
+            stored = db.scalar("SELECT Text FROM CalendarTextEntries WHERE Id = ?", (note_id,)) if note_id else None
+            check(problems, stored == marker_c2, f"C/update: the stored note is {stored!r}, expected the updated text")
+            with Section(problems, "C/delete"):
+                c_save("delete", "", "deleted", None)
+            check(problems, db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)) == 0, "C/delete: the note row is still stored")
+
+            # ------------------------------------------------------------------------------------ (c) the audit rows of the C saves
+            with Section(problems, "C/audit"):
+                rows = audit_rows(audit_before, ("OverviewNoteCreated", "OverviewNoteUpdated", "OverviewNoteDeleted"))
+                evidence["cAuditRows"] = rows
+                by_action = {r["Action"]: r for r in rows}
+                check(problems, [r["Action"] for r in rows] == ["OverviewNoteCreated", "OverviewNoteUpdated", "OverviewNoteDeleted"],
+                      f"C/audit: expected one Created, Updated and Deleted audit row in order, found {[r['Action'] for r in rows]}")
+                for action, change_type, text in (("OverviewNoteCreated", "created", marker_c1), ("OverviewNoteUpdated", "updated", marker_c2)):
+                    row = by_action.get(action)
+                    if row is None:
+                        continue
+                    if note_id is None:
+                        problems.append(f"C/audit: the {action} description and entity-id checks were skipped, C/create produced no note id")
+                    else:
+                        expected = f"{change_type} overview note {note_id} for user {ids.subject} on {day_c} ({len(text)} characters)"
+                        check(problems, row["Description"] == expected,
+                              f"C/audit: the {action} description is {row['Description']!r}, expected {expected!r} (ids, date, change type and the text LENGTH only)")
+                        check(problems, row["EntityId"] == note_id and row["EntityType"] == "CalendarTextEntry", f"C/audit: the {action} row points at {row['EntityType']}/{row['EntityId']}, expected CalendarTextEntry/{note_id}")
+                    everything = "|".join(str(row[k]) for k in ("Action", "EntityType", "Description", "Details"))
+                    leaked = [t for t in tokens if t in everything]
+                    check(problems, not leaked, f"C/audit: the {action} audit row holds note text: {leaked} in {common.redact(everything)[:300]!r}")
+                    check(problems, row["Details"] in (None, ""), f"C/audit: the {action} Details column is {row['Details']!r}, expected empty")
+                row = by_action.get("OverviewNoteDeleted")
+                if row is not None:
+                    leaked = [t for t in tokens if t in row["Description"]]
+                    check(problems, not leaked, f"C/audit: the OverviewNoteDeleted row holds note text: {leaked}")
+
+            # ------------------------------------------------------------------------------------ B: Quick Entry text entry
+            with Section(problems, "B/setup"):
+                ui.goto(b_peer, f"/Calendar/Shifts?Start={start}&Mode=user")
+                ui.goto(b_actor, f"/Calendar/Shifts?Start={start}&Mode=user")
+                for page in (b_peer, b_actor):
+                    ui.wait_realtime(page)
+                logs["b_peer"].wait_joined(group_b)
+                logs["b_actor"].wait_joined(group_b)
+                ui.reveal_row(b_peer, f"user-{pie}")
+                check(problems, b_peer.evaluate(NO_TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b]), "B/setup: the peer's cell must start without the entry")
+                b_origin = ui.doc_origin(b_peer)
+                b_watch.arm()
+
+            with Section(problems, "B/create"):
+                res, frame = expect_event_during(
+                    logs["b_peer"], "TextEntryChanged", "created", pie, day_b,
+                    lambda: ui.api_post(b_actor, "/Api/Calendar/QuickAddTextEntry", {"userId": pie, "date": day_b, "text": marker_b}))
+                evidence["b"]["createStatus"] = res["status"]
+                ok = res["status"] == 200 and isinstance(res.get("json"), dict) and res["json"].get("success") is True
+                check(problems, ok, f"B/create: QuickAddTextEntry answered {res['status']} {res['body'][:160]}")
+                entry_id = (res.get("json") or {}).get("textEntryId")
+                evidence["b"]["entryId"] = entry_id
+                evidence["b"]["eventFrame"] = common.redact(frame)[:400]
+                if entry_id is None:
+                    problems.append("B/create: the answer carried no textEntryId, so the stored-text and the frame-names-entry checks were skipped")
+                else:
+                    check(problems, db.scalar("SELECT Text FROM CalendarTextEntries WHERE Id = ?", (entry_id,)) == marker_b, "B/create: the entry was not stored with its text")
+                ui.wait_fn(b_peer, TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b])      # (d) the peer's grid shows the new entry, as stored
+                if b_origin is None:
+                    problems.append("B/create: the in-place refresh check was skipped, B/setup produced no document origin")
+                else:
+                    check(problems, ui.doc_origin(b_peer) == b_origin and b_watch.count == 0,
+                          f"B/create: the Tech Shifts peer replaced its document / navigated ({b_watch.count}); the refresh must be in place")
+                evidence["b"]["peerNavigations"] = b_watch.count
+                if entry_id is not None:
+                    created_ev = [a for _, a in logs["b_peer"].events("TextEntryChanged") if a.get("changeType") == "created"]
+                    check(problems, any(a.get("textEntryId") == entry_id for a in created_ev), f"B/create: no created TextEntryChanged names entry {entry_id}: {created_ev}")
+
+            if entry_id is None:
+                problems.append("B/delete: skipped, B/create produced no entry id")
+            else:
+                with Section(problems, "B/delete"):
+                    res, frame = expect_event_during(
+                        logs["b_peer"], "TextEntryChanged", "deleted", pie, day_b,
+                        lambda: ui.api_post(b_actor, "/Api/Calendar/DeleteTextEntry", {"id": entry_id}))
+                    evidence["b"]["deleteStatus"] = res["status"]
+                    check(problems, res["status"] == 200, f"B/delete: DeleteTextEntry answered {res['status']} {res['body'][:160]}")
+                    ui.wait_fn(b_peer, NO_TEXT_CHIP_JS, [f"user-{pie}", day_b, marker_b])  # (d) the chip is gone again
+                    if b_origin is None:
+                        problems.append("B/delete: the in-place refresh check was skipped, B/setup produced no document origin")
+                    else:
+                        check(problems, ui.doc_origin(b_peer) == b_origin and b_watch.count == 0, f"B/delete: the Tech Shifts peer navigated ({b_watch.count})")
+            b_audit = audit_rows(audit_before, ("TextEntryCreated", "TextEntryDeleted"))
+            evidence["bAuditRowsStillHoldText"] = sum(1 for r in b_audit if any(t in r["Description"] for t in tokens))
+            evidence["bAuditRows"] = b_audit
+
+            # ------------------------------------------------------------------------------------ (a) + (b): the frames
+            with Section(problems, "frames"):
+                peer_c, peer_b = logs["c_peer"], logs["b_peer"]
+                for target, log, group, user, day, wanted in (
+                        ("NoteChanged", peer_c, group_c, ids.subject, day_c, ["created", "updated", "deleted"]),
+                        ("TextEntryChanged", peer_b, group_b, pie, day_b, ["created", "deleted"])):
+                    got = [a for _, a in log.events(target) if a.get("userId") == user and a.get("date") == day]
+                    check(problems, len(got) >= len(wanted) and [a["changeType"] for a in got] == wanted,
+                          f"frames: {log.label} received {target} frames {[a.get('changeType') for a in got]}, expected {wanted} (non-vacuity)")
+                    check(problems, group in log.groups_joined(), f"frames: {log.label} never joined {group}: {log.groups_joined()}")
+                    for a in got:
+                        for prop in ("note", "text", "Note", "Text"):
+                            check(problems, a.get(prop) is None, f"frames: {target} {a.get('changeType')} carries {prop}={common.redact(str(a.get(prop)))[:80]!r}; the payload text must be null")
+                hits = scan_frames(list(logs.values()), tokens)
+                evidence["frameHits"] = [{"log": h[0], "socket": h[1], "where": h[2], "token": h[3], "in": h[4]} for h in hits[:40]]
+                check(problems, not hits, f"frames: {len(hits)} marker occurrence(s) in received frames, e.g. {[(h[0], h[2], h[3], h[4]) for h in hits[:4]]}")
+        finally:
+            # ---------------------------------------------------------------------------------- cleanup: through the app, then labelled DB deletes
+            cleanup_notes = []
+            try:
+                ui.goto_actor_page(c_actor, f"?Start={start}&Mode=user")
+                if db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)):
+                    ui.api_post(c_actor, note_url, {"userId": ids.subject, "date": day_c, "note": ""})
+                ui.goto(b_actor, f"/Calendar/Shifts?Start={start}&Mode=user")
+                for r in db.q("SELECT Id FROM CalendarTextEntries WHERE Text LIKE 'QA-P011-%'"):
+                    ui.api_post(b_actor, "/Api/Calendar/DeleteTextEntry", {"id": r["Id"]})
+            except Exception as ex:  # noqa: BLE001 - recorded; the labelled deletes below still run
+                cleanup_notes.append(f"cleanup through the app failed: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}")
+            try:
+                # The audit rows the saves above wrote (they hold QA text on a build without P0-11, and the B rows always do):
+                # exactly the rows this run created, by id.
+                for r in audit_rows(audit_before, AUDIT_ACTIONS):
+                    if r["UserId"] in (oren, pie):
+                        db.fixture_write("DELETE FROM AuditLogs WHERE Id = ?", (r["Id"],), label=label)
+            except Exception as ex:  # noqa: BLE001 - recorded
+                cleanup_notes.append(f"labelled delete of the audit rows failed: {type(ex).__name__}: {ex}")
+            leftovers = {
+                "notes": db.count("CalendarTextEntries", "EntryType = 1 AND UserId = ? AND Date = ?", (ids.subject, day_c)),
+                "textEntries": db.count("CalendarTextEntries", "Text LIKE 'QA-P011-%'"),
+                "auditRows": len(audit_rows(audit_before, AUDIT_ACTIONS)),
+                "auditRowsWithQaText": db.count("AuditLogs", "Description LIKE '%QA-P011-%'"),
+            }
+            evidence["cleanup"] = leftovers
+            notes.extend(cleanup_notes)
+    except Exception as ex:
+        # An exception escaped the sections or the cleanup (a common.ConfigError, or an unexpected type): the cleanup above has
+        # already run; keep what was gathered, then let the exception propagate unchanged (the run still ends failed / error).
+        try:
+            save_evidence(ex)
+        except Exception as save_ex:  # noqa: BLE001 - recorded; a failure to save must not hide the original exception
+            ctx.notes.append(f"evidence not saved after {type(ex).__name__}: {type(save_ex).__name__}: {(str(save_ex).splitlines() or [''])[0][:160]}")
+        ctx.notes.extend(notes)
+        raise
+
+    save_evidence()
     ctx.notes.extend(notes)
     assert not problems, f"{len(problems)} problem(s) on build {sha}:\n  - " + "\n  - ".join(problems[:60])
     return {"build": sha, "problems": 0, "cleanup": leftovers, "bAuditRowsStillHoldText": evidence.get("bAuditRowsStillHoldText"),
