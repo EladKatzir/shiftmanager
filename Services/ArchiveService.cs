@@ -564,6 +564,18 @@ public class ArchiveService : IArchiveService
         var zipFileName = $"archive_import_{metadata.CompanyId}_{timestamp}.zip";
         var zipPath = Path.Combine(archivesFolder, zipFileName);
 
+        // The zip is complete only once its ZipArchive (and the data.ndjson writer) has been disposed, so it is
+        // written by a separate method and hashed after that method has returned.
+        await WriteNdjsonZipAsync(data, metadata, zipPath);
+
+        // Calculate SHA-256 hash
+        var hash = await CalculateSha256Async(zipPath);
+
+        return (zipPath, hash);
+    }
+
+    private async Task WriteNdjsonZipAsync(ArchiveData data, ArchiveMetadata metadata, string zipPath)
+    {
         // E-06: NDJSON uses UserIds instead of emails for PII protection
 
         using var zipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
@@ -710,11 +722,6 @@ public class ArchiveService : IArchiveService
             };
             await dataWriter.WriteLineAsync(JsonSerializer.Serialize(record, _jsonOptions));
         }
-
-        // Calculate SHA-256 hash
-        var hash = await CalculateSha256Async(zipPath);
-
-        return (zipPath, hash);
     }
 
     private async Task<string> CalculateSha256Async(string filePath)
