@@ -28,14 +28,17 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// disposed (the central directory is written then), so the recorded hash must be taken after that.
 ///
 /// These tests use REAL files in a private temp folder (never a mocked filesystem) and an independent SHA-256
-/// of the bytes on disk, so they fail on the original ordering on Windows (the read is refused) and would also
-/// fail wherever the read is allowed (the recorded hash would not match the finished file).
+/// of the bytes on disk. Shown: on the original ordering on Windows they fail RED, because the read is refused
+/// with the sharing violation described above. Reasoning, not a shown result: <c>ZipArchive</c> writes its
+/// central directory only on dispose, so on a platform that allows the read, a hash taken before disposal would
+/// not match the finished file. That case was not run (this application deploys to Windows/IIS).
 /// </summary>
 public class ArchiveServiceZipHashTests : IDisposable
 {
     private const int TestCompanyId = 1;
     private static readonly DateOnly Cutoff = new(2026, 6, 1);
     private static readonly string[] ArchiveKinds = { "csv", "import" };
+    private static readonly string[] ExpectedUserLookupRows = { "1,\"Alice \"\"The Ace\"\"\"", "2,\"Bob\"" };
 
     private readonly string _contentRoot;
     private readonly string _archivesFolder;
@@ -308,7 +311,7 @@ public class ArchiveServiceZipHashTests : IDisposable
 
         var userLines = ReadLines(result.CsvZipPath, "csv/users_lookup.csv");
         userLines[0].Should().Be("UserId,DisplayName");
-        userLines.Skip(1).Should().BeEquivalentTo(new[] { "1,\"Alice \"\"The Ace\"\"\"", "2,\"Bob\"" });
+        userLines.Skip(1).Should().BeEquivalentTo(ExpectedUserLookupRows);
         ReadLines(result.CsvZipPath, "csv/shift_instances.csv").Should().HaveCount(2);   // header + 1
         ReadLines(result.CsvZipPath, "csv/shift_assignments.csv").Should().HaveCount(3); // header + 2
         ReadLines(result.CsvZipPath, "csv/swap_requests.csv").Should().HaveCount(2);
@@ -387,6 +390,7 @@ public class ArchiveServiceZipHashTests : IDisposable
         Directory.CreateDirectory(_archivesFolder);
         var start = DateTime.Now;
         var placeholders = new List<(string path, byte[] bytes)>();
+        var csvDecoyNames = new List<string>();
         for (var s = 0; s <= 5; s++)
         {
             var ts = start.AddSeconds(s).ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture);
@@ -396,6 +400,10 @@ public class ArchiveServiceZipHashTests : IDisposable
                 var bytes = new byte[] { 1, 2, 3, (byte)s };
                 File.WriteAllBytes(path, bytes);
                 placeholders.Add((path, bytes));
+                if (kind == "csv")
+                {
+                    csvDecoyNames.Add(Path.GetFileName(path));
+                }
             }
         }
 
@@ -403,6 +411,11 @@ public class ArchiveServiceZipHashTests : IDisposable
 
         result.Success.Should().BeFalse("a same-named archive already exists and must not be overwritten");
         result.Error.Should().NotBeNullOrEmpty();
+        // The CSV zip is created first (GenerateCsvZipAsync runs before GenerateNdjsonZipAsync), so the refusal must
+        // be the "already exists" failure for one of the CSV decoys. The .NET IOException text carries the full
+        // path, so the file name is a stable part of it whatever the OS language; this rules out a failure for an
+        // unrelated reason that never touched the decoys.
+        result.Error.Should().ContainAny(csvDecoyNames, "the failure must name the existing CSV zip that was refused");
         foreach (var (path, bytes) in placeholders)
         {
             File.ReadAllBytes(path).Should().Equal(bytes, $"{Path.GetFileName(path)} must be untouched");
