@@ -42,6 +42,7 @@ to ``/path -> value`` pairs, and prints only the differences that are not listed
 It ships with NO entries; the always-on tasks (P0-01..04, P0-07..09, P0-11, P0-10's translation fixes) add theirs. An entry that matches
 no difference is an error (``compare_baseline.py`` exits 1; ``--allow-unused`` turns that off for exploratory runs).
 """
+import copy
 import datetime
 import fnmatch
 import json
@@ -53,7 +54,25 @@ import db
 
 BASELINE_DIR = os.path.join(common.HARNESS_DIR, "baseline")
 DELTA_FILE = os.path.join(BASELINE_DIR, "always_on_delta.json")
-GOLDEN_BUILD = "e02fd55"
+GOLDEN_BUILD = "e02fd55"      # file-name suffix of the committed baselines (``*_e02fd55.json``, ``outputs_e02fd55/``): the BASE the redesign is measured against
+
+# THE approved golden build (controller rulings R22 / R39): e02fd55 + the P0-ARC archive fix, the local branch ``ne/p0-arc-e02fd55`` (e02fd55 plus
+# cherry-picks of cecbc6f and 805cda6; never merged). On plain e02fd55 every archive creation fails (a ZipArchive is still open while its SHA-256
+# is read), so a baseline captured there would record the failure instead of real archives. The committed baselines are written ONLY from this
+# build (``capture_baselines._destination``: the exact full sha, no prefix match) and ``make_baseline`` records it in ``meta``. One place, used
+# by both.
+GOLDEN_BRANCH = "ne/p0-arc-e02fd55"
+GOLDEN_BASE = "e02fd55fd94734809ace24ccfcfe7af49abcfba6"
+GOLDEN_PATCHES = [{"task": "P0-ARC",
+                   "commits": ["885ebc97d7d763211c380cbc73ec0435ee7e7eed", "52d33ab7d5e71537cea5b647d1ffe8b975e130c3"],   # the picks on GOLDEN_BRANCH, in order
+                   "from": ["cecbc6f5162a62a35f9fc4ab8c7506b8b1107e29", "805cda695366ccde5e6f358683845b832e07592d"]}]      # the commits on ne/p0-arc they came from
+GOLDEN_BUILD_SHA = GOLDEN_PATCHES[-1]["commits"][-1]       # the tip of GOLDEN_BRANCH
+
+
+def is_golden_build(build_sha, dirty=False):
+    """True only for the exact full sha of the golden build's tip, not dirty. No prefix match: plain e02fd55 is NOT the golden build."""
+    return build_sha == GOLDEN_BUILD_SHA and not dirty
+
 
 KINDS = ("golden", "personas", "axe", "outputs")
 HARNESS_ERROR_KEY = "_harnessError"
@@ -319,6 +338,9 @@ def make_baseline(kind, data, window, nctx, extra_meta=None):
         "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>, "
                 "the user profile -> <profile>, the publish folder name -> sm-notes-pub-<build>; frozen snapshot values are untouched",
     }
+    if is_golden_build(cfg.build_sha, cfg.raw.get("buildDirty")):      # a capture of the approved golden build says what it is made of
+        meta["goldenBase"] = GOLDEN_BASE
+        meta["goldenPatches"] = copy.deepcopy(GOLDEN_PATCHES)
     meta.update(extra_meta or {})
     return {"meta": meta, "data": data}
 

@@ -1,4 +1,4 @@
-"""Capture the e02fd55 baselines (or a fresh capture of any build, to compare against them).
+"""Capture the golden baselines - the build e02fd55 + the P0-ARC archive fix (or a fresh capture of any build, to compare against them).
 
     python capture_baselines.py {golden|personas|axe|outputs|all} [--out PATH] [--compare] [--allow-dirty]
 
@@ -8,8 +8,10 @@
   states. ``--allow-dirty`` is the explicit opt-out for development experiments: it REQUIRES ``--out`` (it can never write the committed
   files), the file is marked ``freshCopy: false`` and ``--compare`` is refused; ``baselines.compare`` refuses such a file on either side.
 * Without ``--out`` the files go to ``baseline/`` (``golden_e02fd55.json``, ``personas_e02fd55.json``, ``axe_e02fd55.json``,
-  ``outputs_e02fd55/``) - allowed ONLY on a clean ``e02fd55`` build started with ``run_isolated.ps1 -Build e02fd55``. Anything else
-  (the new build, switch off, a re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``). ``--out`` must be an
+  ``outputs_e02fd55/``) - allowed ONLY on the approved golden build (``baselines.GOLDEN_BUILD_SHA`` = the tip of the branch
+  ``baselines.GOLDEN_BRANCH`` = e02fd55 + the P0-ARC archive fix, exact full sha, clean) started with ``run_isolated.ps1 -Build <that sha>``.
+  Plain e02fd55 is refused: its archive creation fails, so it would record the failure. Anything else (the new build, switch off, a
+  re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``). ``--out`` must be an
   absolute Windows path with a drive letter that lies inside %TEMP% or the worktree (``common.resolve_out_path``: a POSIX-style
   ``/c/Users/...`` would land on ``C:/c/...``) and never inside the committed ``baseline/`` folder.
 * ``all`` captures in the fixed order golden -> axe -> outputs -> personas, so two captures of the same build on two fresh
@@ -34,7 +36,6 @@ import db
 import run_e2e
 from common import ConfigError
 
-GOLDEN_SHA_PREFIX = "e02fd55"
 CAPTURE_ORDER = ("golden", "axe", "outputs", "personas")
 
 
@@ -43,7 +44,7 @@ def _destination(kind, out, cfg, many, allow_dirty=False):
         out = common.resolve_out_path(out)      # drive letter + inside %TEMP% or the worktree: never a path that Windows Python resolves on the drive root
         if common.is_inside(out, baselines.BASELINE_DIR):
             raise ConfigError(f"--out {out!r} lies inside the committed baseline folder: the committed files are written only by a capture WITHOUT --out "
-                              f"on the clean {GOLDEN_SHA_PREFIX} build (which checks the build, -KeepDb and the fresh copy)")
+                              f"on the golden build {baselines.GOLDEN_BRANCH} (which checks the build, -KeepDb and the fresh copy)")
         parent = os.path.dirname(out)
         if not os.path.isdir(parent):
             raise ConfigError(f"--out {out!r}: the parent folder {parent!r} does not exist (create it first)")
@@ -52,11 +53,13 @@ def _destination(kind, out, cfg, many, allow_dirty=False):
         return out
     if allow_dirty:
         raise ConfigError("--allow-dirty needs --out: a capture on a copy that is not fresh must never become a committed baseline")
-    if not (cfg.build_sha or "").startswith(GOLDEN_SHA_PREFIX) or cfg.raw.get("buildDirty"):
+    if not baselines.is_golden_build(cfg.build_sha, cfg.raw.get("buildDirty")):
         raise ConfigError(
-            f"refusing to overwrite the committed {GOLDEN_SHA_PREFIX} baselines: the running build is "
-            f"{(cfg.build_sha or '?')[:10]}{'+dirty' if cfg.raw.get('buildDirty') else ''}. "
-            "Start the golden build (run_isolated.ps1 -Build e02fd55) or pass --out for a comparison capture.")
+            f"refusing to overwrite the committed baselines: the running build is "
+            f"{(cfg.build_sha or '?')[:10]}{'+dirty' if cfg.raw.get('buildDirty') else ''}, the approved golden build is "
+            f"{baselines.GOLDEN_BUILD_SHA[:10]} (branch {baselines.GOLDEN_BRANCH} = e02fd55 + the P0-ARC archive fix; plain e02fd55 is refused: "
+            "its archive creation fails, so a baseline captured there would record the failure). "
+            f"Start the golden build with: run_isolated.ps1 -Build {baselines.GOLDEN_BUILD_SHA} (no -KeepDb), or pass --out for a comparison capture.")
     if cfg.raw.get("keepDb"):
         raise ConfigError("the instance was started with -KeepDb: a golden must come from a FRESH copy of the frozen snapshot")
     return baselines.default_path(kind)
@@ -79,7 +82,7 @@ def assert_fresh_copy(cfg):
     if drift:
         raise ConfigError(
             "the isolated DB is not a fresh copy of the frozen snapshot any more (table: snapshot -> now) "
-            f"{drift}. Restart with run_isolated.ps1 -Build {GOLDEN_SHA_PREFIX} (no -KeepDb), or pass --allow-dirty for a development experiment.")
+            f"{drift}. Restart with run_isolated.ps1 (no -KeepDb; -Build {baselines.GOLDEN_BUILD_SHA} for the golden build), or pass --allow-dirty for a development experiment.")
 
 
 def capture_kind(kind, ctx, anchor, fresh):
@@ -124,7 +127,7 @@ def capture_kind(kind, ctx, anchor, fresh):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("kind", choices=list(baselines.KINDS) + ["all"])
-    ap.add_argument("--out", help="destination file (folder for 'all' / 'outputs'); required unless this is the clean e02fd55 build")
+    ap.add_argument("--out", help="destination file (folder for 'all' / 'outputs'); required unless this is the clean golden build (e02fd55 + P0-ARC)")
     ap.add_argument("--compare", action="store_true", help="compare the fresh capture with the committed baseline")
     ap.add_argument("--allow-dirty", action="store_true", help="development only: do not require a fresh copy (file marked freshCopy=false; no --compare)")
     args = ap.parse_args(argv)

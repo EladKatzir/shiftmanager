@@ -1,31 +1,45 @@
 {
  "meta": {
   "kind": "outputs",
-  "build": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
-  "buildRef": "e02fd55",
+  "build": "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
+  "buildRef": "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
   "buildDirty": false,
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-10-21T19:42:39",
-  "weekStart": "2026-11-29",
+  "capturedAt": "2026-11-18T23:57:19",
+  "weekStart": "2026-12-20",
   "window": {
-   "weekStart": "2026-11-29",
+   "weekStart": "2026-12-20",
    "weeks": [
-    "2026-11-29",
-    "2026-12-06",
-    "2026-12-13"
+    "2026-12-20",
+    "2026-12-27",
+    "2027-01-03"
    ],
-   "today": "2026-10-21"
+   "today": "2026-11-18"
   },
   "normalization": {
-   "windowStart": "2026-11-29",
-   "anchor": "2026-11-08",
+   "windowStart": "2026-12-20",
+   "anchor": "2026-11-29",
    "spanDays": 42,
    "frozenEnd": "2026-11-04",
-   "runThresholdUtc": "2026-10-21T13:35:40"
+   "runThresholdUtc": "2026-11-18T18:51:52"
   },
   "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>, the user profile -> <profile>, the publish folder name -> sm-notes-pub-<build>; frozen snapshot values are untouched",
+  "goldenBase": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
+  "goldenPatches": [
+   {
+    "task": "P0-ARC",
+    "commits": [
+     "885ebc97d7d763211c380cbc73ec0435ee7e7eed",
+     "52d33ab7d5e71537cea5b647d1ffe8b975e130c3"
+    ],
+    "from": [
+     "cecbc6f5162a62a35f9fc4ab8c7506b8b1107e29",
+     "805cda695366ccde5e6f358683845b832e07592d"
+    ]
+   }
+  ],
   "freshCopy": true
  },
  "data": {
@@ -910,7 +924,7 @@
      "counts": "14 ShiftInstances 12 ShiftAssignments 0 SwapRequests 1 TimeOffRequests 2 Chores 4 OnDuty",
      "total": 33
     },
-    "createMessage": "Archive creation failed: The process cannot access the file '<profile>\\AppData\\Local\\Temp\\sm-notes-pub-<build>\\Archives\\archive_import_1_<stamp>.",
+    "createMessage": "Archive created successfully! CSV: <size>, Re-importable: <size>",
     "newFileNames": [
      "archive_csv_1_<stamp>.zip",
      "archive_import_1_<stamp>.zip"
@@ -1377,7 +1391,7 @@
      "counts": "1 OnDuty",
      "total": 1
     },
-    "createMessage": "Archive creation failed: The process cannot access the file '<profile>\\AppData\\Local\\Temp\\sm-notes-pub-<build>\\Archives\\archive_import_15_<stamp>.",
+    "createMessage": "Archive created successfully! CSV: <size>, Re-importable: <size>",
     "newFileNames": [
      "archive_csv_15_<stamp>.zip",
      "archive_import_15_<stamp>.zip"

@@ -240,12 +240,25 @@ def _select_company(page, company_id):
     return label
 
 
+_RE_ARCHIVE_SIZE = re.compile(r"((?:CSV|Re-importable): )\d[\d.,]* (?:B|KB|MB|GB)\b")
+
+
+def neutralise(text):
+    """Values in a page message that legitimately differ between two correct runs: the duration of a step (``Duration: 1.2s``) and the
+    size of an archive zip in the creation message (``CSV: 2.23 KB, Re-importable: 1.42 KB``). The zip size moves by a few bytes from run
+    to run: the deflated ``manifest.json`` holds the run's ``createdAt`` (7 fractional digits, trailing zeros dropped), so the compressed
+    size of one and the same archive varied by 4 bytes over random ``createdAt`` values. What the baseline records of an archive is its
+    CONTENT (entries, manifest, records, CSV lines), read from the zips themselves - not their byte size."""
+    text = re.sub(r"Duration: [\d.]+s", "Duration: <s>", text)
+    return _RE_ARCHIVE_SIZE.sub(r"\1<size>", text)
+
+
 def _match_text(page, pattern, ms=4000):
     """First match of regex ``pattern`` in the visible page text (bounded condition wait for it to appear), whitespace collapsed and
-    durations (``Duration: 1.2s``) neutralised; ``None`` when it never shows. TempData feedback is shown by the layout bridge."""
+    run-dependent values neutralised (``neutralise``); ``None`` when it never shows. TempData feedback is shown by the layout bridge."""
     ui.observe(page, "(p) => new RegExp(p).test(document.body.innerText)", arg=pattern, ms=ms)
     text = page.evaluate("(p) => { const m = document.body.innerText.replace(/\\s+/g, ' ').match(new RegExp(p)); return m ? m[0] : null; }", pattern)
-    return re.sub(r"Duration: [\d.]+s", "Duration: <s>", text) if text else None
+    return neutralise(text) if text else None
 
 
 def _messages(page):
@@ -260,10 +273,14 @@ def archive_dir():
 def _create_archive(page, cutoff, types):
     """Preview + Create archive on the Archive tab. ``types`` = subset of {Shifts, SwapRequests, TimeOff, Chores, OnDuty}.
 
-    -> ``{previewCounts, createFailedMessageShown, newFiles: {csv: path|None, ndjson: path|None}}``. NOTE (e02fd55 defect, recorded
-    in the baseline): on Windows ``ArchiveService.GenerateNdjsonZipAsync`` hashes the zip while its ZipArchive is still open
-    (``IOException: file in use``), so the page reports "Archive creation failed" and no archive row is saved - although the CSV
-    and re-importable zips are complete on disk. The download handlers therefore answer 404; the zips are read from ``Archives``."""
+    -> ``{previewCounts, createMessage, newFileNames, files: {csv: path|None, ndjson: path|None}}``. ``createMessage`` is the page's
+    "Archive created successfully! CSV: <size>, Re-importable: <size>" / "Archive creation failed: ..." text (sizes neutralised), ``files``
+    the zips the click added to the instance's ``Archives`` folder (the harness reads them from disk, not through the download handlers).
+    History: plain e02fd55 hashed the NDJSON zip while its ZipArchive was still open, so on Windows every creation failed ("file in use")
+    and no archive row was saved, although both zips were complete on disk. P0-ARC fixed that (``ArchiveService.GenerateNdjsonZipAsync``);
+    the committed baselines are captured on the golden build = e02fd55 + that fix (``baselines.GOLDEN_BRANCH``). The download handlers
+    still answer 404 on the golden build (recorded as ``downloadNdjsonStatus``): they rebuild the file name from the UTC ``CreatedAt``
+    while the zips are named with the local clock - see the P0-ARC report, step 2."""
     folder = archive_dir()
     before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
     ui.goto(page, "/Owner/DataLifecycle")
@@ -286,7 +303,8 @@ def _create_archive(page, cutoff, types):
     with page.expect_navigation(wait_until="domcontentloaded", timeout=120000):
         create.evaluate("f => f.requestSubmit()")
     page.wait_for_load_state("networkidle")
-    failed = _match_text(page, r"Archive creation failed[^.]*\.?|Archive created successfully[^.]*\.?")
+    # the success text holds decimal sizes ("CSV: 2.23 KB"), so it is matched whole, not up to the first full stop
+    failed = _match_text(page, r"Archive creation failed[^.]*\.?|Archive created successfully! CSV: \d[\d.,]* \w+, Re-importable: \d[\d.,]* \w+")
     new = sorted(set(os.listdir(folder)) - before) if os.path.isdir(folder) else []
     files = {"csv": next((os.path.join(folder, n) for n in new if n.startswith("archive_csv_")), None),
              "ndjson": next((os.path.join(folder, n) for n in new if n.startswith("archive_import_")), None)}

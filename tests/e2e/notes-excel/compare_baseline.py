@@ -75,8 +75,9 @@ def _fake_capture(today, session_offset_weeks=3):
         "created": {"id": 900 + today.toordinal() % 50, "createdAt": stamp, "date": d(2).isoformat(), "dayNoteId": 40 + today.toordinal() % 7},
         "createdByWindowDate": {"Id": 700 + today.toordinal() % 9, "WorkDate": d(5).isoformat()},
         "requestText": f"approved request #{300 + today.toordinal() % 11} (Vacation)",
-        # the archive-creation failure embeds the isolated PUBLISH FOLDER, which is named after the build under test (here: a "different build"
-        # per run date) and the user profile of the machine
+        # a message that embeds the isolated PUBLISH FOLDER, which is named after the build under test (here: a "different build" per run date)
+        # and the user profile of the machine. The text is the archive-creation failure of plain e02fd55 (fixed by P0-ARC, so no current build
+        # prints it): it stays as the normalizer fixture because it is a real message with both kinds of machine-specific path in it
         "archiveMessage": ("Archive creation failed: The process cannot access the file "
                            f"'C:\\Users\\someone\\AppData\\Local\\Temp\\sm-notes-pub-{today.toordinal():07x}\\Archives\\archive_import_1_{now:%Y%m%d_%H%M%S}.zip'."),
         # --- frozen snapshot values: identical whatever the run date, and they must come out untouched ---
@@ -225,7 +226,7 @@ def selftest():
         raise AssertionError(f"--out {p!r} must be refused: {why}")
 
     # 5b. the capture destination: --allow-dirty can never reach the committed files, --out never points into them
-    golden_cfg = types.SimpleNamespace(build_sha="e02fd55" + "0" * 33, raw={})
+    golden_cfg = types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA, raw={})      # the approved golden build: e02fd55 + the P0-ARC archive fix
     out_file = os.path.join(common.TEMP_DIR, "p006b_selftest_out.json")
     assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
     assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
@@ -235,12 +236,49 @@ def selftest():
             (lambda: capture_baselines._destination("golden", baselines.BASELINE_DIR, golden_cfg, True, allow_dirty=True), "--out = the committed folder"),
             (lambda: capture_baselines._destination("golden", os.path.join(common.TEMP_DIR, "no_such_p006b", "x.json"), golden_cfg, False), "missing parent"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha="1234567" + "0" * 33, raw={}), False), "another build"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BASE, raw={}), False), "plain e02fd55 (its archive creation fails)"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA[:7], raw={}), False), "a short prefix of the golden sha"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"buildDirty": True}), False), "a dirty golden build"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"keepDb": True}), False), "-KeepDb")):
         try:
             call()
         except ConfigError:
             continue
         raise AssertionError(f"the capture destination must be refused: {why}")
+
+    # 5b2. the golden build is described in ONE place (baselines.GOLDEN_*): consistent, and only a capture of exactly that build records it in ``meta``
+    assert len(baselines.GOLDEN_BASE) == 40 and baselines.GOLDEN_BASE.startswith(baselines.GOLDEN_BUILD), "GOLDEN_BASE must be the full e02fd55 sha"
+    golden_patch = baselines.GOLDEN_PATCHES[0]
+    assert golden_patch["task"] == "P0-ARC" and len(golden_patch["commits"]) == len(golden_patch["from"]) == 2 and baselines.GOLDEN_BUILD_SHA == golden_patch["commits"][-1]
+    assert all(len(s) == 40 and set(s) <= set("0123456789abcdef") for s in [baselines.GOLDEN_BASE] + golden_patch["commits"] + golden_patch["from"]), "full shas only"
+    assert baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA, True)
+    assert not baselines.is_golden_build(baselines.GOLDEN_BASE) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA[:7]) and not baselines.is_golden_build(None)
+    _, meta_nctx = _fake_capture(todays[0])
+    meta_window = types.SimpleNamespace(start=todays[0], record=lambda: {})
+    real_load_config = common.load_config
+    try:
+        for build, dirty, golden in ((baselines.GOLDEN_BUILD_SHA, False, True), (baselines.GOLDEN_BUILD_SHA, True, False),
+                                     (baselines.GOLDEN_BASE, False, False), ("1234567" + "0" * 33, False, False)):
+            common.load_config = lambda require_running=True, reload=False, _b=build, _d=dirty: types.SimpleNamespace(
+                build_sha=_b, raw={"buildDirty": _d}, environment="Development", source_sha256="a" * 64)
+            meta = baselines.make_baseline("golden", {}, meta_window, meta_nctx)["meta"]
+            assert meta["build"] == build, meta["build"]
+            if golden:
+                assert meta["goldenBase"] == baselines.GOLDEN_BASE and meta["goldenPatches"] == baselines.GOLDEN_PATCHES, meta
+            else:
+                assert "goldenBase" not in meta and "goldenPatches" not in meta, f"{build[:7]} dirty={dirty}: only the clean golden build records its patches"
+    finally:
+        common.load_config = real_load_config
+
+    # 5b3. the archive-creation message of a SUCCESSFUL archive is recorded without the zip sizes (they move by bytes between correct runs)
+    import output_probes
+    for given, want in (
+            ("Archive created successfully! CSV: 2.23 KB, Re-importable: 1.42 KB", "Archive created successfully! CSV: <size>, Re-importable: <size>"),
+            ("Archive created successfully! CSV: 847 B, Re-importable: 537 B", "Archive created successfully! CSV: <size>, Re-importable: <size>"),
+            ("Archive created successfully! CSV: 1.5 MB, Re-importable: 1,024 B", "Archive created successfully! CSV: <size>, Re-importable: <size>"),
+            ("Archive creation failed: no archive could be written. Duration: 1.2s", "Archive creation failed: no archive could be written. Duration: <s>"),
+            ("Import completed! Inserted: 1, Skipped: 0, Failed: 0", "Import completed! Inserted: 1, Skipped: 0, Failed: 0")):
+        assert output_probes.neutralise(given) == want, (given, output_probes.neutralise(given))
 
     # 5c. a baseline that did not come from a fresh copy is never compared (either side)
     def mkf(fresh):
