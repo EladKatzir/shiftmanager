@@ -168,8 +168,6 @@ public class ArchiveService : IArchiveService
             var archivesFolder = Path.Combine(_env.ContentRootPath, "Archives");
             Directory.CreateDirectory(archivesFolder);
 
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-
             // Collect data
             var data = await CollectArchiveDataAsync(request.CutoffDate, request.Types);
 
@@ -184,6 +182,10 @@ public class ArchiveService : IArchiveService
                 CreatedBy = GetCurrentUserIdFromContext(),
                 SchemaVersion = 1
             };
+
+            // One timestamp for one archive: the zip names are formatted from the stored UTC creation time, the
+            // value the audit row below records and the Owner download handlers rebuild the file names from.
+            var timestamp = metadata.CreatedAt.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
 
             // Generate CSV ZIP
             var csvZipPath = await GenerateCsvZipAsync(data, metadata, archivesFolder, timestamp);

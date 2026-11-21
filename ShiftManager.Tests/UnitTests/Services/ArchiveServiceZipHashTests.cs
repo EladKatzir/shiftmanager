@@ -249,7 +249,8 @@ public class ArchiveServiceZipHashTests : IDisposable
         result.Sha256Hash.Should().MatchRegex("^[0-9a-f]{64}$", "the hash is 64 lowercase hex characters");
         AssertHashAndSizesDescribeTheFinishedFiles(result);
 
-        // File-name contract (unchanged): archive_{csv|import}_{company}_{yyyyMMdd_HHmmss}.zip, one shared
+        // File-name contract (format unchanged; since phase A2 the stamp is the UTC creation time, see ARC-10 in
+        // ArchiveDownloadTests): archive_{csv|import}_{company}_{yyyyMMdd_HHmmss}.zip, one shared
         // timestamp, and nothing else (no temporary or partial file) is left in the folder.
         var importName = Regex.Match(result.NdjsonZipFileName, $@"^archive_import_{TestCompanyId}_(\d{{8}}_\d{{6}})\.zip$");
         importName.Success.Should().BeTrue($"unexpected re-importable file name {result.NdjsonZipFileName}");
@@ -378,17 +379,17 @@ public class ArchiveServiceZipHashTests : IDisposable
 
     /// <summary>
     /// ARC-06 (sad path: same-second file name): file names are <c>archive_{csv|import}_{company}_{yyyyMMdd_HHmmss}.zip</c>
-    /// (ArchiveService.CreateArchiveAsync takes the timestamp once with <c>DateTime.Now</c>) and
+    /// (ArchiveService.CreateArchiveAsync formats the stamp once from the stored UTC creation time, phase A2) and
     /// <c>ZipFile.Open(..., Create)</c> refuses a file that already exists ("... already exists"), so a second
     /// archive in the same second is never written over the first: the request fails with an error result and the
     /// first archive's bytes are untouched. This is today's behaviour and the fix keeps it. The clock is not
-    /// injectable, so the colliding names are pre-created for every second the call can fall in.
+    /// injectable, so the colliding names are pre-created, in UTC like the real names, for every second the call can fall in.
     /// </summary>
     [Fact]
     public async Task ARC06_ExistingFileWithTheSameName_IsNeverOverwritten()
     {
         Directory.CreateDirectory(_archivesFolder);
-        var start = DateTime.Now;
+        var start = DateTime.UtcNow;
         var placeholders = new List<(string path, byte[] bytes)>();
         var csvDecoyNames = new List<string>();
         for (var s = 0; s <= 5; s++)
