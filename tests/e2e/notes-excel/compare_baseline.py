@@ -226,7 +226,7 @@ def selftest():
         raise AssertionError(f"--out {p!r} must be refused: {why}")
 
     # 5b. the capture destination: --allow-dirty can never reach the committed files, --out never points into them
-    golden_cfg = types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA, raw={})      # the approved golden build: e02fd55 + the P0-ARC archive fix
+    golden_cfg = types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA, raw={})      # the approved golden build: e02fd55 + the P0-ARC archive fixes
     out_file = os.path.join(common.TEMP_DIR, "p006b_selftest_out.json")
     assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
     assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
@@ -249,7 +249,7 @@ def selftest():
     # 5b2. the golden build is described in ONE place (baselines.GOLDEN_*): consistent, and only a capture of exactly that build records it in ``meta``
     assert len(baselines.GOLDEN_BASE) == 40 and baselines.GOLDEN_BASE.startswith(baselines.GOLDEN_BUILD), "GOLDEN_BASE must be the full e02fd55 sha"
     golden_patch = baselines.GOLDEN_PATCHES[0]
-    assert golden_patch["task"] == "P0-ARC" and len(golden_patch["commits"]) == len(golden_patch["from"]) == 2 and baselines.GOLDEN_BUILD_SHA == golden_patch["commits"][-1]
+    assert golden_patch["task"] == "P0-ARC" and len(golden_patch["commits"]) == len(golden_patch["from"]) == 4 and baselines.GOLDEN_BUILD_SHA == golden_patch["commits"][-1]
     assert all(len(s) == 40 and set(s) <= set("0123456789abcdef") for s in [baselines.GOLDEN_BASE] + golden_patch["commits"] + golden_patch["from"]), "full shas only"
     assert baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA, True)
     assert not baselines.is_golden_build(baselines.GOLDEN_BASE) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA[:7]) and not baselines.is_golden_build(None)

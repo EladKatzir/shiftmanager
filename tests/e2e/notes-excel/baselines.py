@@ -56,16 +56,20 @@ BASELINE_DIR = os.path.join(common.HARNESS_DIR, "baseline")
 DELTA_FILE = os.path.join(BASELINE_DIR, "always_on_delta.json")
 GOLDEN_BUILD = "e02fd55"      # file-name suffix of the committed baselines (``*_e02fd55.json``, ``outputs_e02fd55/``): the BASE the redesign is measured against
 
-# THE approved golden build (controller rulings R22 / R39): e02fd55 + the P0-ARC archive fix, the local branch ``ne/p0-arc-e02fd55`` (e02fd55 plus
-# cherry-picks of cecbc6f and 805cda6; never merged). On plain e02fd55 every archive creation fails (a ZipArchive is still open while its SHA-256
-# is read), so a baseline captured there would record the failure instead of real archives. The committed baselines are written ONLY from this
-# build (``capture_baselines._destination``: the exact full sha, no prefix match) and ``make_baseline`` records it in ``meta``. One place, used
-# by both.
+# THE approved golden build (controller rulings R22 / R39 / R41): e02fd55 + the P0-ARC archive fixes, the local branch ``ne/p0-arc-e02fd55`` (e02fd55
+# plus cherry-picks of cecbc6f + 805cda6 = hash each zip only after it is written, and fc38d30 + 2980e71 = name the zips from the stored UTC
+# creation time so the Owner downloads find them; never merged). On plain e02fd55 every archive creation fails (a ZipArchive is still open while its
+# SHA-256 is read) and, once that is fixed, every download answers 404 on a machine whose zone is not UTC (local-time file name vs the UTC
+# CreatedAt of the audit row), so a baseline captured there would record the failures instead of real, downloadable archives. The committed
+# baselines are written ONLY from this build (``capture_baselines._destination``: the exact full sha, no prefix match) and ``make_baseline``
+# records it in ``meta``. One place, used by both.
 GOLDEN_BRANCH = "ne/p0-arc-e02fd55"
 GOLDEN_BASE = "e02fd55fd94734809ace24ccfcfe7af49abcfba6"
 GOLDEN_PATCHES = [{"task": "P0-ARC",
-                   "commits": ["885ebc97d7d763211c380cbc73ec0435ee7e7eed", "52d33ab7d5e71537cea5b647d1ffe8b975e130c3"],   # the picks on GOLDEN_BRANCH, in order
-                   "from": ["cecbc6f5162a62a35f9fc4ab8c7506b8b1107e29", "805cda695366ccde5e6f358683845b832e07592d"]}]      # the commits on ne/p0-arc they came from
+                   "commits": ["885ebc97d7d763211c380cbc73ec0435ee7e7eed", "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
+                               "f215449e7e45471a70588d80881ea94a61af9f37", "2ae1cd8b7a548bd5f3c397aed105aaf265915526"],   # the picks on GOLDEN_BRANCH, in order
+                   "from": ["cecbc6f5162a62a35f9fc4ab8c7506b8b1107e29", "805cda695366ccde5e6f358683845b832e07592d",
+                            "fc38d300da3d65803652c6e76cc51fb5bfb7ac3d", "2980e7128b9e29437153ab4947743b252a8e9ecc"]}]      # the commits on ne/p0-arc they came from
 GOLDEN_BUILD_SHA = GOLDEN_PATCHES[-1]["commits"][-1]       # the tip of GOLDEN_BRANCH
 
 

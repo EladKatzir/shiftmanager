@@ -1,4 +1,4 @@
-"""Capture the golden baselines - the build e02fd55 + the P0-ARC archive fix (or a fresh capture of any build, to compare against them).
+"""Capture the golden baselines - the build e02fd55 + the P0-ARC archive fixes (or a fresh capture of any build, to compare against them).
 
     python capture_baselines.py {golden|personas|axe|outputs|all} [--out PATH] [--compare] [--allow-dirty]
 
@@ -9,7 +9,7 @@
   files), the file is marked ``freshCopy: false`` and ``--compare`` is refused; ``baselines.compare`` refuses such a file on either side.
 * Without ``--out`` the files go to ``baseline/`` (``golden_e02fd55.json``, ``personas_e02fd55.json``, ``axe_e02fd55.json``,
   ``outputs_e02fd55/``) - allowed ONLY on the approved golden build (``baselines.GOLDEN_BUILD_SHA`` = the tip of the branch
-  ``baselines.GOLDEN_BRANCH`` = e02fd55 + the P0-ARC archive fix, exact full sha, clean) started with ``run_isolated.ps1 -Build <that sha>``.
+  ``baselines.GOLDEN_BRANCH`` = e02fd55 + the P0-ARC archive fixes, exact full sha, clean) started with ``run_isolated.ps1 -Build <that sha>``.
   Plain e02fd55 is refused: its archive creation fails, so it would record the failure. Anything else (the new build, switch off, a
   re-capture to compare) needs ``--out`` (a file for one kind, a FOLDER for ``all``). ``--out`` must be an
   absolute Windows path with a drive letter that lies inside %TEMP% or the worktree (``common.resolve_out_path``: a POSIX-style
@@ -57,7 +57,7 @@ def _destination(kind, out, cfg, many, allow_dirty=False):
         raise ConfigError(
             f"refusing to overwrite the committed baselines: the running build is "
             f"{(cfg.build_sha or '?')[:10]}{'+dirty' if cfg.raw.get('buildDirty') else ''}, the approved golden build is "
-            f"{baselines.GOLDEN_BUILD_SHA[:10]} (branch {baselines.GOLDEN_BRANCH} = e02fd55 + the P0-ARC archive fix; plain e02fd55 is refused: "
+            f"{baselines.GOLDEN_BUILD_SHA[:10]} (branch {baselines.GOLDEN_BRANCH} = e02fd55 + the P0-ARC archive fixes; plain e02fd55 is refused: "
             "its archive creation fails, so a baseline captured there would record the failure). "
             f"Start the golden build with: run_isolated.ps1 -Build {baselines.GOLDEN_BUILD_SHA} (no -KeepDb), or pass --out for a comparison capture.")
     if cfg.raw.get("keepDb"):

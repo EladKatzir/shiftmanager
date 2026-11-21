@@ -277,10 +277,11 @@ def _create_archive(page, cutoff, types):
     "Archive created successfully! CSV: <size>, Re-importable: <size>" / "Archive creation failed: ..." text (sizes neutralised), ``files``
     the zips the click added to the instance's ``Archives`` folder (the harness reads them from disk, not through the download handlers).
     History: plain e02fd55 hashed the NDJSON zip while its ZipArchive was still open, so on Windows every creation failed ("file in use")
-    and no archive row was saved, although both zips were complete on disk. P0-ARC fixed that (``ArchiveService.GenerateNdjsonZipAsync``);
-    the committed baselines are captured on the golden build = e02fd55 + that fix (``baselines.GOLDEN_BRANCH``). The download handlers
-    still answer 404 on the golden build (recorded as ``downloadNdjsonStatus``): they rebuild the file name from the UTC ``CreatedAt``
-    while the zips are named with the local clock - see the P0-ARC report, step 2."""
+    and no archive row was saved, although both zips were complete on disk. P0-ARC fixed that (``ArchiveService.GenerateNdjsonZipAsync``).
+    A second defect then showed: the zips were named with the local clock while the Owner download handlers rebuild the file name from the
+    UTC ``CreatedAt`` of the audit row, so on a machine whose zone is not UTC every download answered 404; P0-ARC fixed that too (the zip
+    names are formatted from the stored UTC creation time). The committed baselines are captured on the golden build = e02fd55 + both
+    fixes (``baselines.GOLDEN_BRANCH``), where the download handler answers 200 (recorded as ``downloadNdjsonStatus``)."""
     folder = archive_dir()
     before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
     ui.goto(page, "/Owner/DataLifecycle")

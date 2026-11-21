@@ -1,13 +1,13 @@
 {
  "meta": {
   "kind": "outputs",
-  "build": "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
-  "buildRef": "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
+  "build": "2ae1cd8b7a548bd5f3c397aed105aaf265915526",
+  "buildRef": "2ae1cd8b7a548bd5f3c397aed105aaf265915526",
   "buildDirty": false,
   "environment": "Development",
   "snapshotSha256": "acf8df1ef45ca2f557f4234161cfb2fe1cacc4a03b7ea6be2d07ecbcadc84550",
   "sourceIsFrozenSnapshot": true,
-  "capturedAt": "2026-11-18T23:57:19",
+  "capturedAt": "2026-11-21T03:18:09",
   "weekStart": "2026-12-20",
   "window": {
    "weekStart": "2026-12-20",
@@ -16,14 +16,14 @@
     "2026-12-27",
     "2027-01-03"
    ],
-   "today": "2026-11-18"
+   "today": "2026-11-21"
   },
   "normalization": {
    "windowStart": "2026-12-20",
    "anchor": "2026-11-29",
    "spanDays": 42,
    "frozenEnd": "2026-11-04",
-   "runThresholdUtc": "2026-11-18T18:51:52"
+   "runThresholdUtc": "2026-11-20T22:12:13"
   },
   "note": "data is normalized (see baselines.py): run-derived timestamps -> <ts>, run-derived dates -> W+n, ids created in the run -> <id>, the user profile -> <profile>, the publish folder name -> sm-notes-pub-<build>; frozen snapshot values are untouched",
   "goldenBase": "e02fd55fd94734809ace24ccfcfe7af49abcfba6",
@@ -32,11 +32,15 @@
     "task": "P0-ARC",
     "commits": [
      "885ebc97d7d763211c380cbc73ec0435ee7e7eed",
-     "52d33ab7d5e71537cea5b647d1ffe8b975e130c3"
+     "52d33ab7d5e71537cea5b647d1ffe8b975e130c3",
+     "f215449e7e45471a70588d80881ea94a61af9f37",
+     "2ae1cd8b7a548bd5f3c397aed105aaf265915526"
     ],
     "from": [
      "cecbc6f5162a62a35f9fc4ab8c7506b8b1107e29",
-     "805cda695366ccde5e6f358683845b832e07592d"
+     "805cda695366ccde5e6f358683845b832e07592d",
+     "fc38d300da3d65803652c6e76cc51fb5bfb7ac3d",
+     "2980e7128b9e29437153ab4947743b252a8e9ecc"
     ]
    }
   ],
@@ -930,7 +934,7 @@
      "archive_import_1_<stamp>.zip"
     ]
    },
-   "downloadNdjsonStatus": 404,
+   "downloadNdjsonStatus": 200,
    "ndjson": {
     "entries": [
      "data.ndjson",

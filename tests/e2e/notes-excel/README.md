@@ -161,22 +161,25 @@ All fixture scripts are idempotent, run against the isolated instance, create da
 
 ## Baselines at `e02fd55` (`baseline/`)
 
-**The golden build is `e02fd55` + the P0-ARC archive fix** (controller rulings R22 / R39): the local branch `ne/p0-arc-e02fd55`, tip
-`52d33ab7d5e71537cea5b647d1ffe8b975e130c3` = `e02fd55` plus cherry-picks of `cecbc6f` (the fix: `ArchiveService` finishes writing each zip before
-hashing it) and `805cda6` (its test-only review fixes); nothing else differs from `e02fd55`. The branch only keeps the recorded build reproducible;
-it is never merged or pushed. Why: on plain `e02fd55` every Owner archive creation fails on Windows ("Archive creation failed ... being used by
-another process", no archive row), so baselines captured there would record that failure instead of real archives. The file names keep `e02fd55`
-(the base the redesign is measured against). `meta.build` is the full sha of the build that was running; `meta.goldenBase` (full `e02fd55` sha) and
-`meta.goldenPatches` (the two cherry-picks and the commits they came from) say what a golden-build capture is made of. `capture_baselines.py`
-writes the committed files **only** from exactly that build (full sha, no prefix match, not dirty, fresh copy, not `-KeepDb`); plain `e02fd55` is
-refused. When the golden build replaced plain `e02fd55`, only `outputs_e02fd55/` changed (the two archive-creation messages). golden, axe and
-personas showed 0 differences in two captures of the golden build, so those three files stay as captured on plain `e02fd55` (their `meta.build`
-is `e02fd55`); the next capture of them from the golden build is a no-op.
+**The golden build is `e02fd55` + the P0-ARC archive fixes** (controller rulings R22 / R39 / R41): the local branch `ne/p0-arc-e02fd55`, tip
+`2ae1cd8b7a548bd5f3c397aed105aaf265915526` = `e02fd55` plus four cherry-picks: `cecbc6f` (`ArchiveService` finishes writing each zip before
+hashing it) and `805cda6` (its test-only review fixes), then `fc38d30` (the zips are named from the stored UTC creation time, so the Owner
+download handlers find them) and `2980e71` (its test-only review fixes); nothing else differs from `e02fd55`. The branch only keeps the recorded
+build reproducible; it is never merged or pushed. Why: on plain `e02fd55` every Owner archive creation fails on Windows ("Archive creation failed
+... being used by another process", no archive row), and once that is fixed every download answers 404 on a machine whose zone is not UTC (the file
+is named from the local clock, the handlers look for the UTC `CreatedAt` of the audit row), so baselines captured there would record those failures
+instead of real, downloadable archives. The file names keep `e02fd55` (the base the redesign is measured against). `meta.build` is the full sha
+of the build that was running; `meta.goldenBase` (full `e02fd55` sha) and `meta.goldenPatches` (the four cherry-picks and the commits they came
+from) say what a golden-build capture is made of. `capture_baselines.py` writes the committed files **only** from exactly that build (full sha, no
+prefix match, not dirty, fresh copy, not `-KeepDb`); plain `e02fd55` and the earlier golden tip `52d33ab` are refused. History of the files: when
+the first golden build replaced plain `e02fd55`, only `outputs_e02fd55/` changed (the two archive-creation messages); golden, axe and personas
+showed 0 differences in two captures of that build and stayed as captured on plain `e02fd55`. When the download fix was added, only the download
+status in `outputs_e02fd55/` changed (404 -> 200); the other three files again showed 0 differences and stay as they were (their `meta.build`
+is still `e02fd55`); the next capture of them from the golden build is a no-op.
 
-**Known on the golden build** (recorded as it is, a fix would change this baseline): `archive_export_desk1/downloadNdjsonStatus` is 404 here as
-well, now for another reason - the download handlers rebuild the zip name from the UTC `CreatedAt` of the archive's audit row while `ArchiveService`
-names the files with the local clock, so on a machine whose time zone is not UTC the file is not found. `validationOfUnmodifiedExport` is
-"Validation Failed" because the exporter writes a camelCase `manifest.json` and `ImportService` reads PascalCase names. Neither is part of P0-ARC.
+**Known on the golden build** (recorded as it is, a fix would change this baseline): `validationOfUnmodifiedExport` is "Validation Failed"
+because the exporter writes a camelCase `manifest.json` and `ImportService` reads PascalCase names. Not part of P0-ARC. (The Owner downloads work
+on the golden build: `archive_export_desk1/downloadNdjsonStatus` is 200.)
 
 | File | Content | Captured by |
 |---|---|---|
@@ -184,7 +187,7 @@ names the files with the local clock, so on a machine whose time zone is not UTC
 | `golden_e02fd55.json` | BV-01..BV-08-equivalent recon (what the switch-off app must still do) | `capture_baselines.py golden` |
 | `personas_e02fd55.json` | persona capability matrix (11 personas incl. the DepartmentLead) - the persona regression diff of P0-07 / P0-09 / QA-01 compares against **this** file, never the research JSON | `... personas` |
 | `axe_e02fd55.json` | axe violations per view (LTR + RTL persona) + accessible names | `... axe` |
-| `outputs_e02fd55/` | ICS feed, REST v1 chore / on-duty GETs, personal-data export, archive export (CSV + NDJSON zips: real archives, the page reports "Archive created successfully!", the zips are parsed from disk), archive round trip, hand-made import with a DB diff (`outputs.json` is the compared index) | `... outputs` |
+| `outputs_e02fd55/` | ICS feed, REST v1 chore / on-duty GETs, personal-data export, archive export (CSV + NDJSON zips: real archives, the page reports "Archive created successfully!", the NDJSON download answers 200, the zips are parsed from disk), archive round trip, hand-made import with a DB diff (`outputs.json` is the compared index) | `... outputs` |
 | `always_on_delta.json` | intended differences, one entry per deliberate always-on change (entries exist for P0-01 and P0-04; every later always-on task adds its own) | the always-on tasks |
 
 **Capture procedure** (committed baselines only from the golden build - the exact sha above - and a *fresh* copy; **every** capture - also one with `--out` -
@@ -195,7 +198,7 @@ be an absolute Windows path **with a drive letter** that lies inside `%TEMP%` or
 `/c/Users/...` would be resolved by Windows Python on the drive root and silently write to `C:\c\Users\...`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build 52d33ab7d5e71537cea5b647d1ffe8b975e130c3
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build 2ae1cd8b7a548bd5f3c397aed105aaf265915526
 python tests\e2e\notes-excel\capture_baselines.py all            # order: golden, axe, outputs, personas
 ```
 
