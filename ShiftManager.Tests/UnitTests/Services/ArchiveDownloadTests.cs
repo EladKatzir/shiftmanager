@@ -160,6 +160,17 @@ public class ArchiveDownloadTests : IDisposable
     private static string UtcStamp(DateTime createdAtUtc)
         => createdAtUtc.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// How far the old code's file name (server local time) sat from the real name (UTC): this machine's UTC offset at
+    /// the creation time. On a machine whose zone is UTC the offset is zero, which would make the "near miss" the real
+    /// name, so two hours (Israel's winter offset) is used there; the result is never zero.
+    /// </summary>
+    private static TimeSpan NearMissShiftFor(DateTime createdAtUtc)
+    {
+        var offset = TimeZoneInfo.Local.GetUtcOffset(createdAtUtc);
+        return offset == TimeSpan.Zero ? TimeSpan.FromHours(2) : offset;
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Tests
     // ---------------------------------------------------------------------------------------------
@@ -256,20 +267,77 @@ public class ArchiveDownloadTests : IDisposable
     }
 
     /// <summary>
-    /// ARC-12 (no fallback): when the latest archive's file really is gone, the handlers still answer 404 "Archive
-    /// file not found.". The fix does not search the folder for a "close enough" file.
+    /// ARC-12 (no fallback): when the latest archive's file is gone and the only zips in the folder carry the
+    /// near-miss names (same company and kind, stamped with the creation time shifted to the server's local time, which
+    /// is what the old code wrote), the handlers still answer 404 "Archive file not found." and never return a near-miss
+    /// file. The fix does not search the folder for a "close enough" file. The near-miss zips are valid zips (the real
+    /// bytes, renamed), so only the name stops the handlers from returning them.
+    /// On a server whose zone is UTC the local-time name would equal the real name, so the near-miss is shifted by
+    /// <see cref="NearMissShiftFor"/> (two hours, Israel's winter offset) instead; it differs from the real name on every
+    /// machine.
     /// </summary>
     [Fact]
     public async Task ARC12_LatestArchiveFileDeleted_BothDownloadsAnswerArchiveFileNotFound()
     {
         var created = await CreateArchiveAsync();
+        var nearMissStamp = UtcStamp(created.Metadata.CreatedAt + NearMissShiftFor(created.Metadata.CreatedAt));
+        var nearMissCsvPath = Path.Combine(_archivesFolder, $"archive_csv_{TestCompanyId}_{nearMissStamp}.zip");
+        var nearMissNdjsonPath = Path.Combine(_archivesFolder, $"archive_import_{TestCompanyId}_{nearMissStamp}.zip");
+
+        // The real files become the near-miss files: same bytes, the name the old code would have written.
+        var csvBytes = File.ReadAllBytes(created.CsvZipPath);
+        var ndjsonBytes = File.ReadAllBytes(created.NdjsonZipPath);
         File.Delete(created.CsvZipPath);
         File.Delete(created.NdjsonZipPath);
+        File.WriteAllBytes(nearMissCsvPath, csvBytes);
+        File.WriteAllBytes(nearMissNdjsonPath, ndjsonBytes);
 
         var csv = await BuildPageModel().OnGetDownloadCsvAsync();
         var ndjson = await BuildPageModel().OnGetDownloadNdjsonAsync();
 
-        csv.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().Be("Archive file not found.");
-        ndjson.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().Be("Archive file not found.");
+        csv.Should().BeOfType<NotFoundObjectResult>("the handler answered {0}", Describe(csv))
+            .Which.Value.Should().Be("Archive file not found.");
+        ndjson.Should().BeOfType<NotFoundObjectResult>("the handler answered {0}", Describe(ndjson))
+            .Which.Value.Should().Be("Archive file not found.");
+        Directory.GetFiles(_archivesFolder).Select(Path.GetFileName)
+            .Should().BeEquivalentTo(new[] { Path.GetFileName(nearMissCsvPath), Path.GetFileName(nearMissNdjsonPath) },
+                "the near-miss zips are still there, untouched, and nothing was written under the real names");
+    }
+
+    /// <summary>
+    /// ARC-13 (production culture): the app's default culture is he-IL. The handlers format <c>latest.CreatedAt</c>
+    /// with the current culture while <see cref="ArchiveService"/> formats it with the invariant culture, so a future
+    /// change that makes the two formats differ under he-IL would send both downloads to 404 "Archive file not found.".
+    /// This runs the real chain (create, then both downloads, as ARC-07 and ARC-08 do) with the current culture and
+    /// the current UI culture set to he-IL, and restores both afterwards. It is a new test case and not a theory row
+    /// over ARC-07/ARC-08 so that those two tests, and the suite count they are part of, stay exactly as reviewed.
+    /// </summary>
+    [Fact]
+    public async Task ARC13_DownloadsUnderHeIlCulture_StillFindTheZipsJustCreated()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var originalUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            var heIl = new CultureInfo("he-IL");
+            CultureInfo.CurrentCulture = heIl;
+            CultureInfo.CurrentUICulture = heIl;
+            CultureInfo.CurrentCulture.Name.Should().Be("he-IL", "the test must really run under the production culture");
+
+            var created = await CreateArchiveAsync();
+
+            var csv = await BuildPageModel().OnGetDownloadCsvAsync();
+            var ndjson = await BuildPageModel().OnGetDownloadNdjsonAsync();
+
+            csv.Should().BeOfType<FileContentResult>("the CSV handler answered {0}", Describe(csv))
+                .Which.FileDownloadName.Should().Be(created.CsvZipFileName);
+            ndjson.Should().BeOfType<FileContentResult>("the NDJSON handler answered {0}", Describe(ndjson))
+                .Which.FileDownloadName.Should().Be(created.NdjsonZipFileName);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+        }
     }
 }
