@@ -305,11 +305,11 @@ def _create_archive(page, cutoff, types):
         create.evaluate("f => f.requestSubmit()")
     page.wait_for_load_state("networkidle")
     # the success text holds decimal sizes ("CSV: 2.23 KB"), so it is matched whole, not up to the first full stop
-    failed = _match_text(page, r"Archive creation failed[^.]*\.?|Archive created successfully! CSV: \d[\d.,]* \w+, Re-importable: \d[\d.,]* \w+")
+    create_message = _match_text(page, r"Archive creation failed[^.]*\.?|Archive created successfully! CSV: \d[\d.,]* \w+, Re-importable: \d[\d.,]* \w+")
     new = sorted(set(os.listdir(folder)) - before) if os.path.isdir(folder) else []
     files = {"csv": next((os.path.join(folder, n) for n in new if n.startswith("archive_csv_")), None),
              "ndjson": next((os.path.join(folder, n) for n in new if n.startswith("archive_import_")), None)}
-    return {"previewCounts": counts, "createMessage": failed, "newFileNames": [re.sub(r"\d{8}_\d{6}", "<stamp>", n) for n in new], "files": files}
+    return {"previewCounts": counts, "createMessage": create_message, "newFileNames": [re.sub(r"\d{8}_\d{6}", "<stamp>", n) for n in new], "files": files}
 
 
 def _read_ndjson_zip(data):

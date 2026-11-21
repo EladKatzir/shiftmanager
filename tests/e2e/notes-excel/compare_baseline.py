@@ -227,6 +227,9 @@ def selftest():
 
     # 5b. the capture destination: --allow-dirty can never reach the committed files, --out never points into them
     golden_cfg = types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA, raw={})      # the approved golden build: e02fd55 + the P0-ARC archive fixes
+    # the EARLIER golden tip (the first two picks only, before the download fix): refused like plain e02fd55. Asserted to be 52d33ab, so the cases below cannot test another sha
+    earlier_golden_tip = baselines.GOLDEN_PATCHES[0]["commits"][1]
+    assert earlier_golden_tip.startswith("52d33ab") and earlier_golden_tip != baselines.GOLDEN_BUILD_SHA, earlier_golden_tip
     out_file = os.path.join(common.TEMP_DIR, "p006b_selftest_out.json")
     assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
     assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
@@ -237,6 +240,7 @@ def selftest():
             (lambda: capture_baselines._destination("golden", os.path.join(common.TEMP_DIR, "no_such_p006b", "x.json"), golden_cfg, False), "missing parent"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha="1234567" + "0" * 33, raw={}), False), "another build"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BASE, raw={}), False), "plain e02fd55 (its archive creation fails)"),
+            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=earlier_golden_tip, raw={}), False), "the earlier golden tip 52d33ab (the downloads answer 404)"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA[:7], raw={}), False), "a short prefix of the golden sha"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"buildDirty": True}), False), "a dirty golden build"),
             (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"keepDb": True}), False), "-KeepDb")):
@@ -253,12 +257,13 @@ def selftest():
     assert all(len(s) == 40 and set(s) <= set("0123456789abcdef") for s in [baselines.GOLDEN_BASE] + golden_patch["commits"] + golden_patch["from"]), "full shas only"
     assert baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA, True)
     assert not baselines.is_golden_build(baselines.GOLDEN_BASE) and not baselines.is_golden_build(baselines.GOLDEN_BUILD_SHA[:7]) and not baselines.is_golden_build(None)
+    assert not baselines.is_golden_build(earlier_golden_tip), "the earlier golden tip 52d33ab is not the golden build"
     _, meta_nctx = _fake_capture(todays[0])
     meta_window = types.SimpleNamespace(start=todays[0], record=lambda: {})
     real_load_config = common.load_config
     try:
         for build, dirty, golden in ((baselines.GOLDEN_BUILD_SHA, False, True), (baselines.GOLDEN_BUILD_SHA, True, False),
-                                     (baselines.GOLDEN_BASE, False, False), ("1234567" + "0" * 33, False, False)):
+                                     (baselines.GOLDEN_BASE, False, False), (earlier_golden_tip, False, False), ("1234567" + "0" * 33, False, False)):
             common.load_config = lambda require_running=True, reload=False, _b=build, _d=dirty: types.SimpleNamespace(
                 build_sha=_b, raw={"buildDirty": _d}, environment="Development", source_sha256="a" * 64)
             meta = baselines.make_baseline("golden", {}, meta_window, meta_nctx)["meta"]

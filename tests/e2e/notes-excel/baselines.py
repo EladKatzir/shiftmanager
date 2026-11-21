@@ -93,8 +93,10 @@ _RE_DISPLAY_DATE = re.compile(r"(?<=[A-Za-z\u0590-\u05FF] )(\d{2})/(\d{2})(?![\d
 _RE_WIN_PROFILE = re.compile(r"[A-Za-z]:\\Users\\[^\\'\"\s]+")      # C:\Users\<name> - a machine-specific path
 # The isolated instance's PUBLISH FOLDER, a folder the harness itself creates and names after the build under test (run_isolated.ps1:
 # %TEMP%\sm-notes-pub for the current checkout, %TEMP%\sm-notes-pub-<7-hex short sha> for -Build <sha>). An error message that embeds the
-# path (the archive-creation failure) therefore differs between two correct runs of DIFFERENT builds, exactly like <profile> does between
-# two machines. Only the folder NAME is masked, and only as a whole path segment (preceded by a separator, followed by neither a letter,
+# path therefore differs between two correct runs of DIFFERENT builds, exactly like <profile> does between two machines. Since the P0-ARC
+# fixes no committed baseline holds such a message; the rule stays for any path-bearing failure, and the archive-creation failure of plain
+# e02fd55 is the historical example (it is the normalizer fixture ``archiveMessage`` in ``compare_baseline.py``). Only the folder NAME is
+# masked, and only as a whole path segment (preceded by a separator, followed by neither a letter,
 # a digit nor a hyphen): sm-notes-db, sm-notes-evid, or a longer name that merely starts like it stay untouched.
 _RE_PUB_FOLDER = re.compile(r"(?<=[\\/])sm-notes-pub(?:-[0-9a-f]{7})?(?![0-9A-Za-z-])")
 PUB_FOLDER_PLACEHOLDER = "sm-notes-pub-<build>"

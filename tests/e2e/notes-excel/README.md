@@ -165,9 +165,13 @@ All fixture scripts are idempotent, run against the isolated instance, create da
 `2ae1cd8b7a548bd5f3c397aed105aaf265915526` = `e02fd55` plus four cherry-picks: `cecbc6f` (`ArchiveService` finishes writing each zip before
 hashing it) and `805cda6` (its test-only review fixes), then `fc38d30` (the zips are named from the stored UTC creation time, so the Owner
 download handlers find them) and `2980e71` (its test-only review fixes); nothing else differs from `e02fd55`. The branch only keeps the recorded
-build reproducible; it is never merged or pushed. Why: on plain `e02fd55` every Owner archive creation fails on Windows ("Archive creation failed
-... being used by another process", no archive row), and once that is fixed every download answers 404 on a machine whose zone is not UTC (the file
-is named from the local clock, the handlers look for the UTC `CreatedAt` of the audit row), so baselines captured there would record those failures
+build reproducible; it is never merged or pushed. A committed capture starts the build with `run_isolated.ps1 -Build <GOLDEN_BUILD_SHA>` (the capture
+command below), which needs that commit to resolve in this repository, and the branch is what keeps it there: it must exist with its tip equal to
+`GOLDEN_BUILD_SHA` (`baselines.py`). It is kept until the user decides at the final review; if it is ever removed, a new committed capture needs
+the branch re-created by cherry-picking the `from` commits of `GOLDEN_PATCHES` onto `e02fd55`, and `GOLDEN_PATCHES` (and the shas in this README)
+updated - re-created picks get new shas, so the guard refuses the old ones. Why: on plain `e02fd55` every Owner archive creation fails on Windows
+("Archive creation failed ... being used by another process", no archive row), and once that is fixed every download answers 404 on a machine whose
+zone is not UTC (the file is named from the local clock, the handlers look for the UTC `CreatedAt` of the audit row), so baselines captured there would record those failures
 instead of real, downloadable archives. The file names keep `e02fd55` (the base the redesign is measured against). `meta.build` is the full sha
 of the build that was running; `meta.goldenBase` (full `e02fd55` sha) and `meta.goldenPatches` (the four cherry-picks and the commits they came
 from) say what a golden-build capture is made of. `capture_baselines.py` writes the committed files **only** from exactly that build (full sha, no
@@ -175,11 +179,14 @@ prefix match, not dirty, fresh copy, not `-KeepDb`); plain `e02fd55` and the ear
 the first golden build replaced plain `e02fd55`, only `outputs_e02fd55/` changed (the two archive-creation messages); golden, axe and personas
 showed 0 differences in two captures of that build and stayed as captured on plain `e02fd55`. When the download fix was added, only the download
 status in `outputs_e02fd55/` changed (404 -> 200); the other three files again showed 0 differences and stay as they were (their `meta.build`
-is still `e02fd55`); the next capture of them from the golden build is a no-op.
+is still `e02fd55`); a new capture of them from the golden build changes no `data`, but it does change `meta` (`build`, `goldenBase`,
+`goldenPatches`, `note`, `capturedAt`).
 
 **Known on the golden build** (recorded as it is, a fix would change this baseline): `validationOfUnmodifiedExport` is "Validation Failed"
-because the exporter writes a camelCase `manifest.json` and `ImportService` reads PascalCase names. Not part of P0-ARC. (The Owner downloads work
-on the golden build: `archive_export_desk1/downloadNdjsonStatus` is 200.)
+because the exporter writes a camelCase `manifest.json` and `ImportService` reads PascalCase names. Not part of P0-ARC. (On the golden build the
+harness records the NDJSON download answering 200, `archive_export_desk1/downloadNdjsonStatus`; it does not probe the CSV download. Both download
+handlers, CSV and NDJSON, are covered by the xUnit tests `ARC07_DownloadCsv_ReturnsTheCsvZipJustCreated` and
+`ARC08_DownloadNdjson_ReturnsTheImportZipJustCreated_WithTheRecordedHash` in `ShiftManager.Tests/UnitTests/Services/ArchiveDownloadTests.cs`.)
 
 | File | Content | Captured by |
 |---|---|---|
