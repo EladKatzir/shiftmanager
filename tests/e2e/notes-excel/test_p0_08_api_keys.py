@@ -214,8 +214,10 @@ def post_form(page, path, fields):
 
 
 def owner_row(page, name):
-    """The row of the signed-in user's OWN key table (the only table whose rows carry the Refresh form)."""
-    return page.locator("tr", has=page.locator('form[action*="handler=Refresh"]'), has_text=name)
+    """The row of the signed-in user's OWN key table.  Anchored on the owner's Revoke form (``handler=Revoke``, ends-with, so the
+    admin's ``handler=RevokeAdmin`` modal never matches), the one control every owner row carries whatever the key's state:
+    Refresh is not a safe anchor, it may be removed from expired keys (open item E) and the lookup must not break then."""
+    return page.locator("tr", has=page.locator('form[action$="handler=Revoke"]'), has_text=name)
 
 
 def row_state(page, name):
@@ -241,16 +243,43 @@ def safe_row(row):
     return None if row is None else {k: v for k, v in row.items() if k not in ("KeyHash", "PlainTextKey")}
 
 
-def db_bytes():
-    """The raw bytes of the isolated DB and its WAL: every committed page is in one of the two (checkpointed pages in app.db, the
-    rest in app.db-wal), so a value that is stored anywhere is found by a byte search over both."""
-    base = db.db_path()
-    out = {}
-    for path in (base, base + "-wal"):
+def _read_pair(paths):
+    """One read of the files that exist: ``({file name: bytes}, {file name: ((size, mtime_ns) before the read, (size, mtime_ns)
+    after it)})``, both stats taken from the open handle."""
+    blobs, stamps = {}, {}
+    for path in paths:
         if os.path.exists(path):
             with open(path, "rb") as f:
-                out[os.path.basename(path)] = f.read()
-    return out
+                before = os.fstat(f.fileno())
+                data = f.read()
+                after = os.fstat(f.fileno())
+            blobs[os.path.basename(path)] = data
+            stamps[os.path.basename(path)] = ((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
+    return blobs, stamps
+
+
+def db_bytes(attempts=5):
+    """The raw bytes of the isolated DB and its WAL: every committed page is in one of the two (checkpointed pages in app.db, the
+    rest in app.db-wal), so a value that is stored anywhere is found by a byte search over both.
+
+    The instance is live and NO flush is done here: a ``wal_checkpoint`` from the harness would write to the instance's database
+    and change the very state being searched.  What a live read can get wrong is a checkpoint or a commit landing BETWEEN the two
+    file reads: a page that has just moved from the WAL into app.db, with later writes overwriting the freed WAL frames, could then
+    be missed in both blobs.  A pair of files is therefore read twice and used only if (1) each file had the same size and mtime
+    before and after its own read, (2) both reads saw the same files with the same sizes and mtimes, and (3) the two reads returned
+    the same bytes (a stat cannot see an in-place overwrite that keeps size and mtime, the bytes can).  Then nothing was written to
+    either file from the start of the first read to the end of the second, the first read is one consistent state, and the union
+    of its two blobs holds every committed page.  Otherwise the read is repeated, at most ``attempts`` times; a pair that never
+    settles fails loudly (RuntimeError, recorded against the label by ``Section``) instead of being searched.  A byte search over an
+    inconsistent read would make "0 occurrences" meaningless; the hash control in (g) still exposes a systematic miss."""
+    base = db.db_path()
+    paths = (base, base + "-wal")
+    for _ in range(attempts):
+        blobs, stamps = _read_pair(paths)
+        again_blobs, again_stamps = _read_pair(paths)
+        if all(a == b for a, b in stamps.values()) and stamps == again_stamps and blobs == again_blobs:
+            return blobs
+    raise RuntimeError(f"the DB files kept changing: {attempts} reads of {[os.path.basename(p) for p in paths]} never saw the same sizes and mtimes twice")
 
 
 def occurrences(blobs, needle):
@@ -495,7 +524,10 @@ def run(ctx):
             # ------------------------------------------------------------------------------------------------ (d) a second reveal is refused
             with Section(checks, "d", "second reveal"):
                 ui.goto(rpage, "/My/ApiKeys")
-                checks.check("d", rpage.locator(f'button[data-reveal-key-id="{key_id}"]').count() == 0, "the Reveal form is still on the page after the reveal")
+                after_reveal = row_state(rpage, name_key)
+                evidence["pageAfterReveal"] = after_reveal
+                checks.check("d", after_reveal.get("rows") == 1 and after_reveal.get("masked") is True and after_reveal.get("revealButtons") == 0,
+                             f"the revealed key's row is not rendered masked with no Reveal button (an empty page would also show no button): {after_reveal}")
                 hash_before = key_row(name_key)
                 res = post_form(rpage, "/My/ApiKeys?handler=Reveal", {"keyId": str(key_id)})
                 evidence["secondReveal"] = {k: v for k, v in res.items() if k != "body"}

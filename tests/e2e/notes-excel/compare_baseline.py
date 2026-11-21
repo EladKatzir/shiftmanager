@@ -302,6 +302,31 @@ def selftest():
     assert "RevealedAt" in sql_p008 and "RevealedAt" not in sql_legacy
     for cols in ([], ["KeyHash"], ["revealedat"]):            # only the exact column name selects the revealed variant
         assert output_probes.rest_key_insert(cols)[0] == todays_literal, cols
+    # ... and each statement is EXECUTED against a real table of its shape, with the parameters in the order the function names them
+    # (the strings above cannot see a wrong name-to-column mapping): every value is distinct, so a swapped pair lands in the wrong column
+    import sqlite3
+    fixture_values = {"keyHash": "hash-value", "companyId": 7, "name": "key-name", "scopes": "chore:read,onduty:read", "createdBy": 3,
+                      "createdAt": "2026-01-02 03:04:05.000006"}
+    expected_row = {"KeyHash": "hash-value", "CompanyId": 7, "Name": "key-name", "Scopes": "chore:read,onduty:read", "IsActive": 1,
+                    "RateLimitPerMinute": 1000, "CreatedBy": 3, "CreatedAt": "2026-01-02 03:04:05.000006"}
+    for columns, sql, names in ((legacy_columns, sql_legacy, names_legacy), (legacy_columns + ["ApprovedByUserId", "RevealedAt"], sql_p008, names_p008)):
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE ApiKeys (Id INTEGER PRIMARY KEY AUTOINCREMENT, " + ", ".join(c for c in columns if c != "Id") + ")")
+            conn.row_factory = sqlite3.Row
+            conn.execute(sql, tuple(fixture_values[n] for n in names))
+            rows = [dict(r) for r in conn.execute("SELECT * FROM ApiKeys")]
+        finally:
+            conn.close()
+        assert len(rows) == 1, (columns, rows)
+        row = rows[0]
+        assert {k: row[k] for k in expected_row} == expected_row, row                      # the legacy row is complete, column by column
+        assert all(row[c] is None for c in ("ExpiresAt", "LastUsedAt", "PlainTextKey")), row  # nothing else is written
+        if "RevealedAt" in columns:
+            assert row["RevealedAt"] == row["CreatedAt"] == fixture_values["createdAt"], row   # P0-08: revealed at creation, like the migration's backfill
+            assert row["ApprovedByUserId"] is None, row
+        else:
+            assert "RevealedAt" not in row, row
 
     # 5c. a baseline that did not come from a fresh copy is never compared (either side)
     def mkf(fresh):
@@ -405,7 +430,7 @@ def selftest():
     print(f"selftest ok: comparison rules; strict delta validation; harness-error markers; clock shift over {len(todays)} run dates "
           f"({', '.join(t.isoformat() for t in todays)}) normalizes the same capture identically and leaves frozen snapshot values untouched; "
           "--out guard, committed-file protection, freshCopy refusal, the golden dev entry, the REST probe's key fixture (legacy statement byte-identical, "
-          "revealed variant with RevealedAt) and recorded harness failures")
+          "revealed variant with RevealedAt, both statements executed on in-memory tables and read back) and recorded harness failures")
     return 0
 
 
