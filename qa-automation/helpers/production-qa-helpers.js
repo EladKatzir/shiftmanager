@@ -94,13 +94,22 @@ async function login(page, email, password, options = {}) {
 }
 
 /**
- * Login as the seeded Owner (admin@local). STRICT: asserts Owner nav is visible.
+ * Login as the seeded Owner (admin@local). STRICT: proves the account is the Owner by loading an
+ * Owner-only page, not by looking for a sidebar link. The sidebar groups are collapsed by default, so a
+ * link inside one is hidden after every successful login, and /Owner/Programs (ManagerHomeAccess) is
+ * rendered for managers too. /Owner/FeatureFlags needs Grant:SystemConfiguration, which only the Owner
+ * role template holds (Data/SeedData/RoleTemplateSeed.cs). The server enforces it, and a caller without
+ * it is redirected to /AccessDenied?ReturnUrl=... (which still contains the path), so the check reads
+ * the final pathname, not the whole URL.
  */
 async function loginAsOwner(page) {
   await login(page, 'admin@local', 'admin123');
-  // STRICT: Verify owner-level navigation is present
-  const ownerNav = page.locator('a[href*="/Owner"]').first();
-  await expect(ownerNav).toBeVisible({ timeout: 10000 });
+  // STRICT: Verify the Owner-only page itself loads: final status 200, final path unchanged, its own heading shown
+  const response = await page.goto(`${BASE_URL}/Owner/FeatureFlags`);
+  expect(response, 'no response for /Owner/FeatureFlags').not.toBeNull();
+  expect(response.status(), 'status of /Owner/FeatureFlags after the owner login').toBe(200);
+  await expect(page).toHaveURL(url => url.pathname === '/Owner/FeatureFlags');
+  await expect(page.locator('.feature-flags-container h1')).toBeVisible({ timeout: 10000 });
 }
 
 /**
