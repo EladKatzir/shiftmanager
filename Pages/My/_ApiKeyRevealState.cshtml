@@ -1,0 +1,26 @@
+@model ShiftManager.Models.Api.ApiKey
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@* P0-08: a key is never stored or displayed; its owner reveals it once. An unrevealed key that has expired has no
+   Reveal form: the service refuses to reveal it (it could never authenticate), so the button could only produce an
+   error. The page says why instead. "Expired" is ApiKey.IsExpired, the same rule as the middleware and the service. *@
+@if (Model.RevealedAt != null)
+{
+    <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace;">sk_••••••••</div>
+}
+else if (Model.IsExpired(DateTime.UtcNow))
+{
+    <div style="font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem;">@Localizer["ApiKey_Error_RevealExpired"]</div>
+}
+else
+{
+    <form method="post" asp-page-handler="Reveal" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="keyId" value="@Model.Id" />
+        <button type="submit" data-reveal-key-id="@Model.Id" style="background: var(--primary); color: var(--primary-contrast); border: none; padding: 0.25rem 0.75rem; border-radius: 0.25rem; font-size: 0.8rem; cursor: pointer;">
+            @Localizer["ApiKey_RevealButton"]
+        </button>
+        <span style="font-size: 0.8rem; color: var(--muted);">@Localizer["ApiKey_RevealHint"]</span>
+    </form>
+}

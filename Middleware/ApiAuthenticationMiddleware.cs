@@ -144,7 +144,7 @@ public partial class ApiAuthenticationMiddleware
         if (!apiKey.IsValid())
         {
             var reason = !apiKey.IsActive ? "API key is inactive" :
-                         apiKey.ExpiresAt.HasValue && apiKey.ExpiresAt.Value < DateTime.UtcNow ? "API key has expired" :
+                         apiKey.IsExpired(DateTime.UtcNow) ? "API key has expired" :
                          "API key is invalid";
 
             _logger.LogWarning("Invalid API key used: {Reason}, CompanyId: {CompanyId}, KeyId: {KeyId}",

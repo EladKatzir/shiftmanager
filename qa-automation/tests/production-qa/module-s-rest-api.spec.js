@@ -4,6 +4,79 @@ const { loginAsOwner, saveEvidence, saveApiEvidence, navigateTo, BASE_URL } = re
 
 const EVIDENCE = '19-rest-api';
 
+// Scopes this module's calls need. ApiAuthenticationMiddleware.DetermineRequiredScope maps GET to <resource>:read and
+// POST/PUT/DELETE to <resource>:write, with /time-off-requests -> time-off, /on-duty -> onduty and
+// /swap-requests -> swap-request. The approver types them into the approval's "approved scopes" field.
+const REQUIRED_SCOPES = [
+  'shift:read', 'shift:write', 'chore:read', 'chore:write', 'time-off:read', 'time-off:write',
+  'swap-request:read', 'swap-request:write', 'onduty:read', 'onduty:write', 'user:read',
+  'notification:read', 'analytics:read', 'audit:read', 'feedback:write',
+].join(',');
+
+/**
+ * Acknowledges the blocking FeedbackModal that _Layout opens after a POST (the TempData bridge). STRICT: the modal
+ * must appear, and when it is not the expected kind the error carries the modal's own text.
+ * @param {import('@playwright/test').Page} page
+ * @param {'success'|'error'|'warning'|'info'} kind
+ */
+async function acknowledgeFeedback(page, kind) {
+  const modal = page.locator('#js-feedback-modal');
+  await expect(modal, `a ${kind} feedback modal must follow the POST`).toBeVisible({ timeout: 15000 });
+  const classes = (await modal.getAttribute('class')) || '';
+  if (!classes.includes(`modal--feedback-${kind}`)) {
+    throw new Error(`Expected a ${kind} feedback modal but the page showed: ${(await modal.innerText()).trim()}`);
+  }
+  await modal.locator('[data-action="ok"]').click();
+  await expect(modal).toBeHidden({ timeout: 5000 });
+}
+
+/**
+ * Obtains an API key the supported way (P0-08: stored only as a hash, shown once to its owner):
+ *   1. the signed-in owner has an unrevealed key: reveal it;
+ *   2. otherwise request a key, approve it (the owner is an administrator and approves it with REQUIRED_SCOPES) and
+ *      reveal it, all through the pages of /My/ApiKeys.
+ * Throws when any step does not happen; never returns an empty key.
+ * @param {import('@playwright/test').Page} page - signed in as the owner, loaded on /My/ApiKeys
+ * @returns {Promise<string>} the revealed key
+ */
+async function revealOwnApiKey(page) {
+  let revealButton = page.locator('button[data-reveal-key-id]').first();
+
+  if ((await page.locator('button[data-reveal-key-id]').count()) === 0) {
+    const keyName = `QA Module S REST key ${Date.now()}`;
+
+    // Request.
+    await page.locator('button[onclick="showRequestModal()"]').click();
+    const requestForm = page.locator('form[action*="handler=Request"]');
+    await requestForm.locator('[name=name]').fill(keyName);
+    await requestForm.locator('[name=description]').fill('Module S REST API coverage (QA run)');
+    await requestForm.locator('input[name=scopes][value="shift:read"]').check();
+    await requestForm.locator('button[type=submit]').click();
+    await acknowledgeFeedback(page, 'success');
+
+    // Approve: the approver never sees the key, only the requester can reveal it.
+    await page.locator(`button[data-request-scopes][data-request-name="${keyName}"]`).click();
+    const approveForm = page.locator('form[action*="handler=Approve"]');
+    await approveForm.locator('[name=approvedScopes]').fill(REQUIRED_SCOPES);
+    await approveForm.locator('button[type=submit]').first().click();
+    await acknowledgeFeedback(page, 'success');
+
+    revealButton = page.locator('tr', { hasText: keyName }).locator('button[data-reveal-key-id]');
+  }
+
+  // Reveal: the page that follows shows the key once (#copyApiKeyBtn), or a feedback modal saying why not.
+  await revealButton.click();
+  await expect(page.locator('#copyApiKeyBtn, #js-feedback-modal').first()).toBeVisible({ timeout: 15000 });
+  if ((await page.locator('#copyApiKeyBtn').count()) === 0) {
+    throw new Error(`The reveal was refused: ${(await page.locator('#js-feedback-modal').innerText()).trim()}`);
+  }
+  const key = await page.locator('#copyApiKeyBtn').getAttribute('data-api-key');
+  if (!key || !key.startsWith('sk_')) {
+    throw new Error('The reveal did not show an sk_ API key.');
+  }
+  return key;
+}
+
 /**
  * Module S: REST API v1 Coverage
  *
@@ -12,9 +85,13 @@ const EVIDENCE = '19-rest-api';
  *   2. Feature flags to be enabled in configuration (default: false)
  *
  * Strategy:
- *   - First, login as owner and attempt to obtain/generate an API key via
- *     the /My/ApiKeys page. If no key exists, the test for key provisioning
- *     will fail explicitly rather than silently skipping.
+ *   - First, login as owner and obtain an API key the way P0-08 supports it: a
+ *     key exists only as a hash and its OWNER reveals it once on /My/ApiKeys.
+ *     The setup reveals one of the owner's unrevealed keys or, when there is
+ *     none, requests a key, approves it (the owner is an administrator) and
+ *     reveals it, all through the app's own pages. A step that does not happen
+ *     fails the setup explicitly (so every test in the module fails); nothing
+ *     is skipped silently.
  *   - Because feature flags default to false, the v1 endpoints will return
  *     404 ("not enabled") even with a valid API key. Tests account for this
  *     by expecting EITHER the feature-enabled response OR the 404 "not enabled"
@@ -32,42 +109,36 @@ test.describe('Module S: REST API Coverage', () => {
   let apiKeyAvailable = false;
 
   // -------------------------------------------------------------------------
-  // Setup: Login as owner, navigate to API Keys page, and attempt to extract
-  // an existing API key. If the owner has a PlainTextKey visible (owner-only
-  // feature), capture it for use in subsequent tests.
+  // Setup: Login as owner and get an API key through the reveal flow (reveal
+  // the owner's unrevealed key, or request -> approve -> reveal one). The key
+  // is shown once, so it is read from the page that follows the reveal.
   // -------------------------------------------------------------------------
   test.beforeAll(async ({ browser }) => {
+    // Provisioning is a request, an approval and a reveal: three page round trips plus the login.
+    test.setTimeout(180000);
+
     const ctx = await browser.newContext({ baseURL: BASE_URL });
-    const page = await ctx.newPage();
+    try {
+      const page = await ctx.newPage();
 
-    await loginAsOwner(page);
-    await navigateTo(page, '/My/ApiKeys');
-    await page.waitForLoadState('networkidle');
+      await loginAsOwner(page);
+      await navigateTo(page, '/My/ApiKeys');
+      // The page bounces to Home when API key management is switched off: say so instead of failing on a missing button.
+      await expect(page, '/My/ApiKeys redirected away: is API key management enabled for this instance?')
+        .toHaveURL(/\/My\/ApiKeys/);
 
-    // Try to find an existing plain-text API key on the page (owner-only feature)
-    const keyElement = page.locator('span[style*="user-select: all"]').first();
-    if (await keyElement.isVisible({ timeout: 5000 }).catch(() => false)) {
-      const keyText = await keyElement.textContent();
-      if (keyText && keyText.trim().startsWith('sk_')) {
-        apiKey = keyText.trim();
-        apiKeyAvailable = true;
-      }
+      apiKey = await revealOwnApiKey(page);
+      apiKeyAvailable = true;
+
+      // Load the page again: the one-time key is gone, so the evidence screenshot shows the key row masked and
+      // never the key itself.
+      await navigateTo(page, '/My/ApiKeys');
+      await expect(page.locator('#copyApiKeyBtn')).toHaveCount(0);
+
+      await saveEvidence(page, EVIDENCE, 'S-00-apikeys-page.png');
+    } finally {
+      await ctx.close();
     }
-
-    // If no key found, check if GeneratedApiKey is displayed (after approval)
-    if (!apiKeyAvailable) {
-      const generatedKeyDiv = page.locator('div[style*="font-family: monospace"][style*="word-break"]').first();
-      if (await generatedKeyDiv.isVisible({ timeout: 3000 }).catch(() => false)) {
-        const keyText = await generatedKeyDiv.textContent();
-        if (keyText && keyText.trim().length > 10) {
-          apiKey = keyText.trim();
-          apiKeyAvailable = true;
-        }
-      }
-    }
-
-    await saveEvidence(page, EVIDENCE, 'S-00-apikeys-page.png');
-    await ctx.close();
   });
 
   // -------------------------------------------------------------------------

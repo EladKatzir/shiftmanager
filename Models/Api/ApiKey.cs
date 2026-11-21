@@ -104,12 +104,24 @@ public class ApiKey : IBelongsToCompany
     }
 
     /// <summary>
+    /// THE expiry rule. A key is expired once its expiry is earlier than <paramref name="nowUtc"/>; no expiry (null)
+    /// never expires, and at the exact instant of expiry the key is still valid. <see cref="IsExpired"/>,
+    /// <see cref="IsValid"/>, the API middleware's rejection reason, the reveal refusal's classification
+    /// (<see cref="Services.ApiKeyService.RevealApiKeyAsync"/>) and /My/ApiKeys all decide through this one method.
+    /// The reveal's conditional UPDATE needs the same comparison as SQL (an <c>ExecuteUpdate</c> predicate cannot call
+    /// C#), so it is written out there once; <c>ApiKeyExpiryTests</c> pins that the two agree.
+    /// </summary>
+    public static bool IsExpiredAt(DateTime? expiresAt, DateTime nowUtc) =>
+        expiresAt.HasValue && expiresAt.Value < nowUtc;
+
+    /// <summary>
+    /// Whether this key has expired at <paramref name="nowUtc"/> (<see cref="IsExpiredAt"/>). An expired key never
+    /// authenticates, so it cannot be revealed either.
+    /// </summary>
+    public bool IsExpired(DateTime nowUtc) => IsExpiredAt(ExpiresAt, nowUtc);
+
+    /// <summary>
     /// Check if this API key is valid (active, not expired)
     /// </summary>
-    public bool IsValid()
-    {
-        if (!IsActive) return false;
-        if (ExpiresAt.HasValue && ExpiresAt.Value < DateTime.UtcNow) return false;
-        return true;
-    }
+    public bool IsValid() => IsActive && !IsExpired(DateTime.UtcNow);
 }

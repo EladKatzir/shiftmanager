@@ -37,6 +37,9 @@ namespace ShiftManager.Tests.Helpers;
 /// The partial is rendered anonymously (no signed-in user) with no layout and no <c>_ViewStart</c>. The returned
 /// HTML is exactly what Razor wrote: the default HTML encoder escapes non-ASCII characters, so decode with
 /// <c>WebUtility.HtmlDecode</c> before asserting on Hebrew text.
+///
+/// A partial that holds a Razor Pages form or link tag helper (<c>asp-page-handler</c>, <c>asp-page</c>) needs the
+/// route of the page it sits in: pass that page's path as <c>page</c> (see <see cref="RenderAsync{TModel}"/>).
 /// </summary>
 public sealed class RazorPartialRenderer : IDisposable
 {
@@ -59,8 +62,14 @@ public sealed class RazorPartialRenderer : IDisposable
     /// <paramref name="model"/> as its <c>@model</c>.
     /// </summary>
     /// <param name="uiCulture">Culture the partial renders in (what <c>IStringLocalizer</c> resolves against); English by default.</param>
+    /// <param name="page">
+    /// The Razor Page the partial is rendered inside, as its route path (e.g. <c>/My/ApiKeys</c>). Set it when the
+    /// partial has an <c>asp-page-handler</c> form or an <c>asp-page</c> link: the tag helpers resolve the target
+    /// through the endpoint router from the request's ambient <c>page</c> route value, exactly as for a request to that
+    /// page. Left null (the default) the partial is rendered without routing, as before, and such a tag helper throws.
+    /// </param>
     /// <exception cref="InvalidOperationException">The view was not found; the message lists the searched locations.</exception>
-    public async Task<string> RenderAsync<TModel>(string viewPath, TModel model, CultureInfo? uiCulture = null)
+    public async Task<string> RenderAsync<TModel>(string viewPath, TModel model, CultureInfo? uiCulture = null, string? page = null)
     {
         var culture = uiCulture ?? DefaultCulture;
         var previousCulture = CultureInfo.CurrentCulture;
@@ -73,7 +82,16 @@ public sealed class RazorPartialRenderer : IDisposable
             var services = scope.ServiceProvider;
 
             var httpContext = new DefaultHttpContext { RequestServices = services };
-            var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+            var routeData = new RouteData();
+            if (page != null)
+            {
+                // What the Razor Pages router sets for a request to the page. The ambient "page" value is what
+                // asp-page-handler falls back on; the endpoint makes IUrlHelperFactory pick the endpoint-routing helper
+                // (without one it builds the legacy UrlHelper, which throws "Could not find an IRouter").
+                routeData.Values["page"] = page;
+                httpContext.SetEndpoint(new Endpoint(requestDelegate: null, EndpointMetadataCollection.Empty, displayName: page));
+            }
+            var actionContext = new ActionContext(httpContext, routeData, new ActionDescriptor());
 
             var view = services.GetRequiredService<IRazorViewEngine>()
                 .GetView(executingFilePath: null, viewPath: viewPath, isMainPage: false)

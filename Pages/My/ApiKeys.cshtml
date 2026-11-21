@@ -69,22 +69,8 @@
                             <tr style="border-bottom: 1px solid var(--border);">
                                 <td style="padding: 1rem; color: var(--text);">
                                     <div style="font-weight: 600;">@key.Name</div>
-                                    @* P0-08: a key is never stored or displayed; its owner reveals it once. *@
-                                    @if (key.RevealedAt == null)
-                                    {
-                                        <form method="post" asp-page-handler="Reveal" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.25rem;">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="keyId" value="@key.Id" />
-                                            <button type="submit" data-reveal-key-id="@key.Id" style="background: var(--primary); color: var(--primary-contrast); border: none; padding: 0.25rem 0.75rem; border-radius: 0.25rem; font-size: 0.8rem; cursor: pointer;">
-                                                @Localizer["ApiKey_RevealButton"]
-                                            </button>
-                                            <span style="font-size: 0.8rem; color: var(--muted);">@Localizer["ApiKey_RevealHint"]</span>
-                                        </form>
-                                    }
-                                    else
-                                    {
-                                        <div style="font-size: 0.85rem; color: var(--muted); font-family: monospace;">sk_••••••••</div>
-                                    }
+                                    @* P0-08: a key is never stored or displayed; its owner reveals it once (_ApiKeyRevealState). *@
+                                    @await Html.PartialAsync("_ApiKeyRevealState", key)
                                 </td>
                                 <td style="padding: 1rem;">
                                     @foreach (var scope in key.Scopes.Split(',', StringSplitOptions.RemoveEmptyEntries))

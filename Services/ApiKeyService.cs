@@ -378,7 +378,9 @@ public partial class ApiKeyService : IApiKeyService
         // expired, only while it is unrevealed. A second reveal — or the loser of two parallel reveals — matches nothing
         // and is refused, so a key is shown at most once and only to its owner. Only the hash of the shown key is stored.
         // An expired key is refused like a revoked one: it can never authenticate (ApiKey.IsValid), so revealing it
-        // would only use up the reveal. "Expired" is the middleware's rule: ExpiresAt earlier than now.
+        // would only use up the reveal. "Expired" is ApiKey.IsExpiredAt (ExpiresAt earlier than now), the one rule the
+        // middleware and /My/ApiKeys use too; it is spelled out as SQL here because an ExecuteUpdate predicate cannot
+        // call C# (ApiKeyExpiryTests pins that the two agree).
         var updated = await _context.ApiKeys
             .Where(k => k.Id == keyId && k.CompanyId == companyId && k.CreatedBy == requesterUserId
                         && k.RevealedAt == null && k.IsActive && (k.ExpiresAt == null || k.ExpiresAt >= now))
@@ -392,7 +394,7 @@ public partial class ApiKeyService : IApiKeyService
             return (null, state == null ? ApiKeyRevealErrors.NotFound
                 : !IsKeyOwner(state.CreatedBy, requesterUserId) ? ApiKeyRevealErrors.NotOwner
                 : !state.IsActive ? ApiKeyRevealErrors.Inactive
-                : state.ExpiresAt < now ? ApiKeyRevealErrors.Expired
+                : ApiKey.IsExpiredAt(state.ExpiresAt, now) ? ApiKeyRevealErrors.Expired
                 : ApiKeyRevealErrors.AlreadyRevealed);
         }
 
