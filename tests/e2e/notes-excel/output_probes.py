@@ -177,6 +177,28 @@ def ics_output(g, ids, window):
             "eventCountTotalIsSeasonal": "the feed covers today-7 .. today+120; only the run's window is compared"}
 
 
+# The two statements of the REST probe's key fixture.  The fixture means "a usable key of an active owner".  ApiAuthenticationMiddleware
+# (P0-08) refuses a key whose RevealedAt is NULL (401 "API key has not been revealed"), so on a build whose ApiKeys table has the
+# column a usable key is a REVEALED one; without the column (the golden build and every build before P0-08) the statement is exactly
+# what the golden outputs were captured with.  RevealedAt = CreatedAt is the value the P0-08 migration gives every legacy key
+# (ApiKeyOwnerHashOnly, "UPDATE ApiKeys SET RevealedAt = CreatedAt").  CreatedBy is the key's owner on every build (the middleware
+# reads it as the REST identity), so it needs no other column: ApprovedByUserId is nullable and the middleware does not read it.
+_REST_KEY_INSERT_BASE = ("INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt{extra}) "
+                         "VALUES (?, ?, ?, ?, 1, 1000, ?, ?{marks})")
+_REST_KEY_PARAMS = ("keyHash", "companyId", "name", "scopes", "createdBy", "createdAt")
+
+
+def rest_key_insert(table_columns):
+    """The ApiKeys INSERT of the REST probe's key and the order of its bound parameters, for a table with ``table_columns``.
+
+    Pure: no I/O.  -> ``(sql, names)``; ``names`` are the keys of the caller's value dict, in placeholder order.  Without a
+    ``RevealedAt`` column the statement is byte-identical to the one the golden outputs were captured with; with it, the key is
+    inserted revealed (``RevealedAt`` = the row's ``CreatedAt``)."""
+    if "RevealedAt" in table_columns:
+        return _REST_KEY_INSERT_BASE.format(extra=", RevealedAt", marks=", ?"), _REST_KEY_PARAMS + ("createdAt",)
+    return _REST_KEY_INSERT_BASE.format(extra="", marks=""), _REST_KEY_PARAMS
+
+
 def rest_output(ctx, g, ids, window, fixture_rows):
     cfg = ctx.cfg
     key = common.register_secret(secrets.token_urlsafe(32))
@@ -184,10 +206,13 @@ def rest_output(ctx, g, ids, window, fixture_rows):
     if not secret:
         raise common.ConfigError("no hmacSecret in sm-notes-env.json - the REST key cannot be hashed like the instance does")
     label = db.qa_label("restkey")
-    db.fixture_write(
-        'INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt) VALUES (?, ?, ?, ?, 1, 1000, ?, ?)',
-        (common.register_secret(hash_api_key(key, secret)), ids.desk, label, "chore:read,onduty:read", g.admin_id, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")),
-        label=label)
+    created_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+    # The statement is chosen from the LIVE schema of the instance's ApiKeys table (db.columns = PRAGMA table_info through the
+    # read-only path): a build whose table has RevealedAt (P0-08) needs a REVEALED key, every other build gets today's statement.
+    sql, order = rest_key_insert(db.columns("ApiKeys"))
+    values = {"keyHash": common.register_secret(hash_api_key(key, secret)), "companyId": ids.desk, "name": label,
+              "scopes": "chore:read,onduty:read", "createdBy": g.admin_id, "createdAt": created_at}
+    db.fixture_write(sql, tuple(values[name] for name in order), label=label)
     try:
         hdr = {"X-API-Key": key}
         rng = f"startDate={window.d(0)}&endDate={window.d(20)}&pageSize=100&includeRelated=true&includeCanceled=true"

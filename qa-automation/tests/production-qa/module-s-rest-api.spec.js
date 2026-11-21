@@ -1,5 +1,5 @@
 // @ts-check
-const { test, expect } = require('@playwright/test');
+const { test, expect, request: apiRequest } = require('@playwright/test');
 const { loginAsOwner, saveEvidence, saveApiEvidence, navigateTo, BASE_URL } = require('../../helpers/production-qa-helpers');
 
 const EVIDENCE = '19-rest-api';
@@ -30,42 +30,41 @@ async function acknowledgeFeedback(page, kind) {
   await expect(modal).toBeHidden({ timeout: 5000 });
 }
 
+/** The key this run provisioned, for the revoke in afterAll. `approved` is true once the approval created the key. */
+const provisioned = { keyName: '', approved: false };
+
 /**
- * Obtains an API key the supported way (P0-08: stored only as a hash, shown once to its owner):
- *   1. the signed-in owner has an unrevealed key: reveal it;
- *   2. otherwise request a key, approve it (the owner is an administrator and approves it with REQUIRED_SCOPES) and
- *      reveal it, all through the pages of /My/ApiKeys.
+ * Provisions this run's own API key the way P0-08 supports it (stored only as a hash, shown once to its owner):
+ * request, approve (the signed-in owner is an administrator and approves it with REQUIRED_SCOPES), then reveal, all
+ * through the pages of /My/ApiKeys. It never reveals a key it did not request itself: a reveal is irreversible and
+ * another key's scopes may not fit.
  * Throws when any step does not happen; never returns an empty key.
  * @param {import('@playwright/test').Page} page - signed in as the owner, loaded on /My/ApiKeys
  * @returns {Promise<string>} the revealed key
  */
-async function revealOwnApiKey(page) {
-  let revealButton = page.locator('button[data-reveal-key-id]').first();
+async function provisionApiKey(page) {
+  const keyName = `QA Module S REST key ${Date.now()}`;
+  provisioned.keyName = keyName;
 
-  if ((await page.locator('button[data-reveal-key-id]').count()) === 0) {
-    const keyName = `QA Module S REST key ${Date.now()}`;
+  // Request.
+  await page.locator('button[onclick="showRequestModal()"]').click();
+  const requestForm = page.locator('form[action*="handler=Request"]');
+  await requestForm.locator('[name=name]').fill(keyName);
+  await requestForm.locator('[name=description]').fill('Module S REST API coverage (QA run)');
+  await requestForm.locator('input[name=scopes][value="shift:read"]').check();
+  await requestForm.locator('button[type=submit]').click();
+  await acknowledgeFeedback(page, 'success');
 
-    // Request.
-    await page.locator('button[onclick="showRequestModal()"]').click();
-    const requestForm = page.locator('form[action*="handler=Request"]');
-    await requestForm.locator('[name=name]').fill(keyName);
-    await requestForm.locator('[name=description]').fill('Module S REST API coverage (QA run)');
-    await requestForm.locator('input[name=scopes][value="shift:read"]').check();
-    await requestForm.locator('button[type=submit]').click();
-    await acknowledgeFeedback(page, 'success');
-
-    // Approve: the approver never sees the key, only the requester can reveal it.
-    await page.locator(`button[data-request-scopes][data-request-name="${keyName}"]`).click();
-    const approveForm = page.locator('form[action*="handler=Approve"]');
-    await approveForm.locator('[name=approvedScopes]').fill(REQUIRED_SCOPES);
-    await approveForm.locator('button[type=submit]').first().click();
-    await acknowledgeFeedback(page, 'success');
-
-    revealButton = page.locator('tr', { hasText: keyName }).locator('button[data-reveal-key-id]');
-  }
+  // Approve: the approver never sees the key, only the requester can reveal it.
+  await page.locator(`button[data-request-scopes][data-request-name="${keyName}"]`).click();
+  const approveForm = page.locator('form[action*="handler=Approve"]');
+  await approveForm.locator('[name=approvedScopes]').fill(REQUIRED_SCOPES);
+  await approveForm.locator('button[type=submit]').first().click();
+  await acknowledgeFeedback(page, 'success');
+  provisioned.approved = true;
 
   // Reveal: the page that follows shows the key once (#copyApiKeyBtn), or a feedback modal saying why not.
-  await revealButton.click();
+  await page.locator('tr', { hasText: keyName }).locator('button[data-reveal-key-id]').click();
   await expect(page.locator('#copyApiKeyBtn, #js-feedback-modal').first()).toBeVisible({ timeout: 15000 });
   if ((await page.locator('#copyApiKeyBtn').count()) === 0) {
     throw new Error(`The reveal was refused: ${(await page.locator('#js-feedback-modal').innerText()).trim()}`);
@@ -85,13 +84,16 @@ async function revealOwnApiKey(page) {
  *   2. Feature flags to be enabled in configuration (default: false)
  *
  * Strategy:
- *   - First, login as owner and obtain an API key the way P0-08 supports it: a
- *     key exists only as a hash and its OWNER reveals it once on /My/ApiKeys.
- *     The setup reveals one of the owner's unrevealed keys or, when there is
- *     none, requests a key, approves it (the owner is an administrator) and
- *     reveals it, all through the app's own pages. A step that does not happen
- *     fails the setup explicitly (so every test in the module fails); nothing
- *     is skipped silently.
+ *   - First, login as owner and provision this run's own API key the way P0-08
+ *     supports it: a key exists only as a hash and its OWNER reveals it once on
+ *     /My/ApiKeys. The setup always requests a key, approves it (the owner is an
+ *     administrator) and reveals it, all through the app's own pages; it never
+ *     reveals a key that already exists. A step that does not happen throws in
+ *     the setup hook, so the setup fails explicitly and nothing is skipped
+ *     silently. The setup then makes one authenticated call that must not
+ *     return 401, because assertApiResponse accepts 401 and a rejected key
+ *     would otherwise pass every test. An afterAll hook revokes the key through
+ *     the app's own revoke control, so no key is left active.
  *   - Because feature flags default to false, the v1 endpoints will return
  *     404 ("not enabled") even with a valid API key. Tests account for this
  *     by expecting EITHER the feature-enabled response OR the 404 "not enabled"
@@ -109,12 +111,13 @@ test.describe('Module S: REST API Coverage', () => {
   let apiKeyAvailable = false;
 
   // -------------------------------------------------------------------------
-  // Setup: Login as owner and get an API key through the reveal flow (reveal
-  // the owner's unrevealed key, or request -> approve -> reveal one). The key
-  // is shown once, so it is read from the page that follows the reveal.
+  // Setup: Login as owner and provision this run's own API key through the
+  // reveal flow (request -> approve -> reveal). The key is shown once, so it
+  // is read from the page that follows the reveal. A failed step fails the
+  // setup explicitly.
   // -------------------------------------------------------------------------
   test.beforeAll(async ({ browser }) => {
-    // Provisioning is a request, an approval and a reveal: three page round trips plus the login.
+    // Provisioning is a request, an approval and a reveal: three page round trips plus the login and the key probe.
     test.setTimeout(180000);
 
     const ctx = await browser.newContext({ baseURL: BASE_URL });
@@ -127,7 +130,18 @@ test.describe('Module S: REST API Coverage', () => {
       await expect(page, '/My/ApiKeys redirected away: is API key management enabled for this instance?')
         .toHaveURL(/\/My\/ApiKeys/);
 
-      apiKey = await revealOwnApiKey(page);
+      apiKey = await provisionApiKey(page);
+
+      // Prove the revealed key authenticates before any test relies on it: assertApiResponse accepts 401, so a
+      // rejected key would otherwise pass every test. A 404 "not enabled" is fine here: the key is checked before
+      // the feature flag. A cookie-less context, so only the key can authenticate the call.
+      const api = await apiRequest.newContext({ baseURL: BASE_URL });
+      try {
+        const probe = await api.get('/api/v1/chores?pageSize=1', { headers: { 'X-API-Key': apiKey } });
+        expect(probe.status(), 'the revealed key must authenticate (not 401)').not.toBe(401);
+      } finally {
+        await api.dispose();
+      }
       apiKeyAvailable = true;
 
       // Load the page again: the one-time key is gone, so the evidence screenshot shows the key row masked and
@@ -136,6 +150,46 @@ test.describe('Module S: REST API Coverage', () => {
       await expect(page.locator('#copyApiKeyBtn')).toHaveCount(0);
 
       await saveEvidence(page, EVIDENCE, 'S-00-apikeys-page.png');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Teardown: revoke the key this run provisioned through the app's own revoke
+  // control (the admin revoke dialog of /My/ApiKeys; the signed-in owner is an
+  // administrator), so no key is left active. Nothing to revoke when the setup
+  // stopped before the approval created the key.
+  // -------------------------------------------------------------------------
+  test.afterAll(async ({ browser }) => {
+    if (!provisioned.approved) return;
+    test.setTimeout(120000);
+
+    const ctx = await browser.newContext({ baseURL: BASE_URL });
+    try {
+      const page = await ctx.newPage();
+      await loginAsOwner(page);
+      await navigateTo(page, '/My/ApiKeys');
+      await expect(page, '/My/ApiKeys redirected away: cannot revoke the key this run provisioned')
+        .toHaveURL(/\/My\/ApiKeys/);
+
+      const revokeButton = page.locator(`button[data-key-name="${provisioned.keyName}"]`);
+      await revokeButton.click();
+      const revokeForm = page.locator('form[action*="handler=RevokeAdmin"]');
+      await expect(revokeForm).toBeVisible();
+      await revokeForm.locator('button[type=submit]').click();
+      await acknowledgeFeedback(page, 'success');
+      await expect(revokeButton, 'the revoked key must be gone from the active keys').toHaveCount(0);
+
+      if (apiKey) {
+        const api = await apiRequest.newContext({ baseURL: BASE_URL });
+        try {
+          const res = await api.get('/api/v1/chores?pageSize=1', { headers: { 'X-API-Key': apiKey } });
+          expect(res.status(), 'the revoked key must be refused').toBe(401);
+        } finally {
+          await api.dispose();
+        }
+      }
     } finally {
       await ctx.close();
     }

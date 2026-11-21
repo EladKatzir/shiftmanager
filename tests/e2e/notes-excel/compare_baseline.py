@@ -285,6 +285,24 @@ def selftest():
             ("Import completed! Inserted: 1, Skipped: 0, Failed: 0", "Import completed! Inserted: 1, Skipped: 0, Failed: 0")):
         assert output_probes.neutralise(given) == want, (given, output_probes.neutralise(given))
 
+    # 5b4. the REST probe's key fixture (P0-08): a table without RevealedAt gets EXACTLY the statement the golden outputs were captured with
+    # (the literal below is that statement, copied from the pre-P0-08 output_probes.py); a table with it gets the revealed variant
+    todays_literal = ('INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt) '
+                      'VALUES (?, ?, ?, ?, 1, 1000, ?, ?)')
+    legacy_columns = ["Id", "KeyHash", "CompanyId", "Name", "Scopes", "IsActive", "RateLimitPerMinute", "CreatedBy", "CreatedAt", "ExpiresAt",
+                      "LastUsedAt", "PlainTextKey"]
+    sql_legacy, names_legacy = output_probes.rest_key_insert(legacy_columns)
+    assert sql_legacy == todays_literal, sql_legacy
+    assert names_legacy == ("keyHash", "companyId", "name", "scopes", "createdBy", "createdAt"), names_legacy
+    sql_p008, names_p008 = output_probes.rest_key_insert(legacy_columns + ["ApprovedByUserId", "RevealedAt"])
+    assert sql_p008 == ('INSERT INTO ApiKeys (KeyHash, CompanyId, Name, Scopes, IsActive, RateLimitPerMinute, CreatedBy, CreatedAt, RevealedAt) '
+                        'VALUES (?, ?, ?, ?, 1, 1000, ?, ?, ?)'), sql_p008
+    assert names_p008 == names_legacy + ("createdAt",) and names_p008[-1] == names_p008[-2], names_p008      # RevealedAt = the row's CreatedAt
+    assert sql_p008.count("?") == len(names_p008) and sql_legacy.count("?") == len(names_legacy)
+    assert "RevealedAt" in sql_p008 and "RevealedAt" not in sql_legacy
+    for cols in ([], ["KeyHash"], ["revealedat"]):            # only the exact column name selects the revealed variant
+        assert output_probes.rest_key_insert(cols)[0] == todays_literal, cols
+
     # 5c. a baseline that did not come from a fresh copy is never compared (either side)
     def mkf(fresh):
         meta = {"kind": "golden", "snapshotSha256": "aaa", "buildRef": "x", "capturedAt": "t"}
@@ -386,7 +404,8 @@ def selftest():
         raise AssertionError("an aria-snapshot failure must fail the capture")
     print(f"selftest ok: comparison rules; strict delta validation; harness-error markers; clock shift over {len(todays)} run dates "
           f"({', '.join(t.isoformat() for t in todays)}) normalizes the same capture identically and leaves frozen snapshot values untouched; "
-          "--out guard, committed-file protection, freshCopy refusal, the golden dev entry and recorded harness failures")
+          "--out guard, committed-file protection, freshCopy refusal, the golden dev entry, the REST probe's key fixture (legacy statement byte-identical, "
+          "revealed variant with RevealedAt) and recorded harness failures")
     return 0
 
 
