@@ -4,6 +4,18 @@ const { loginAsOwner, saveEvidence, saveApiEvidence, navigateTo, BASE_URL } = re
 
 const EVIDENCE = '19-rest-api';
 
+// Evidence policy (P0-08). A REST key exists only as a hash; its owner sees it ONCE, on the page that follows the reveal, and
+// this module then sends it as the X-API-Key header on every call. playwright.production-qa.config.js records trace 'on',
+// screenshot 'on' and video 'retain-on-failure', and Playwright records hook contexts too (the browser context of beforeAll and
+// afterAll, and every API request context): the trace would hold the key page (DOM snapshots) and every X-API-Key header, the
+// HTML report embeds those traces, and a screenshot or video taken while the key page is open would show the key. So this
+// module records none of them: the spec itself keeps the key out of the evidence, no CLI flag is needed (a command line
+// without one must not write the key either). The module's evidence stays the explicit saveEvidence / saveApiEvidence calls.
+// trace, screenshot and video are worker-scoped options in the installed @playwright/test (1.57), which refuses them inside a
+// describe ("forces a new worker"), so they are set for the file; this file holds the one describe of Module S.
+// provisionApiKey also leaves the key page straight after reading the key, so no context can close while it shows the key.
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
 // Scopes this module's calls need. ApiAuthenticationMiddleware.DetermineRequiredScope maps GET to <resource>:read and
 // POST/PUT/DELETE to <resource>:write, with /time-off-requests -> time-off, /on-duty -> onduty and
 // /swap-requests -> swap-request. The approver types them into the approval's "approved scopes" field.
@@ -30,8 +42,11 @@ async function acknowledgeFeedback(page, kind) {
   await expect(modal).toBeHidden({ timeout: 5000 });
 }
 
-/** The key this run provisioned, for the revoke in afterAll. `approved` is true once the approval created the key. */
-const provisioned = { keyName: '', approved: false };
+/**
+ * What this run created, for afterAll. `requested` is true once the request exists (pending); `approved` is true once the
+ * approval created the key (the request is then no longer pending).
+ */
+const provisioned = { keyName: '', requested: false, approved: false };
 
 /**
  * Provisions this run's own API key the way P0-08 supports it (stored only as a hash, shown once to its owner):
@@ -54,11 +69,14 @@ async function provisionApiKey(page) {
   await requestForm.locator('input[name=scopes][value="shift:read"]').check();
   await requestForm.locator('button[type=submit]').click();
   await acknowledgeFeedback(page, 'success');
+  provisioned.requested = true;
 
-  // Approve: the approver never sees the key, only the requester can reveal it.
+  // Approve: the approver never sees the key, only the requester can reveal it. The key expires after one day, so a worker
+  // that dies before afterAll can revoke it leaves at most a one-day key (and, until revealed, a key that cannot authenticate).
   await page.locator(`button[data-request-scopes][data-request-name="${keyName}"]`).click();
   const approveForm = page.locator('form[action*="handler=Approve"]');
   await approveForm.locator('[name=approvedScopes]').fill(REQUIRED_SCOPES);
+  await approveForm.locator('[name=expiresInDays]').fill('1');
   await approveForm.locator('button[type=submit]').first().click();
   await acknowledgeFeedback(page, 'success');
   provisioned.approved = true;
@@ -70,10 +88,35 @@ async function provisionApiKey(page) {
     throw new Error(`The reveal was refused: ${(await page.locator('#js-feedback-modal').innerText()).trim()}`);
   }
   const key = await page.locator('#copyApiKeyBtn').getAttribute('data-api-key');
+
+  // The key is in memory now: leave the page that shows it at once, so that no context, whatever closes it and whatever it
+  // records, can close on the key page. The page the owner lands on must show no key.
+  await navigateTo(page, '/My/ApiKeys');
+  await expect(page.locator('#copyApiKeyBtn')).toHaveCount(0);
+
   if (!key || !key.startsWith('sk_')) {
     throw new Error('The reveal did not show an sk_ API key.');
   }
   return key;
+}
+
+/**
+ * Rejects the request this run created when the setup stopped before the approval created a key, through the admin Reject
+ * dialog of /My/ApiKeys (the signed-in owner is an administrator), so no pending request is left behind. Checks that the
+ * request is no longer pending.
+ * @param {import('@playwright/test').Page} page - signed in as the owner, loaded on /My/ApiKeys
+ */
+async function rejectPendingRequest(page) {
+  await page.locator(`button[data-request-name="${provisioned.keyName}"][onclick^="showRejectModal"]`).click();
+  const rejectForm = page.locator('form[action*="handler=Reject"]');
+  await expect(rejectForm).toBeVisible();
+  await rejectForm.locator('[name=reviewNotes]').fill('Module S REST spec: the setup stopped before the approval, the teardown withdraws the request');
+  await rejectForm.locator('button[type=submit]').click();
+  await acknowledgeFeedback(page, 'success');
+  await expect(
+    page.locator(`button[data-request-name="${provisioned.keyName}"]`),
+    'the rejected request must no longer be pending'
+  ).toHaveCount(0);
 }
 
 /**
@@ -144,11 +187,8 @@ test.describe('Module S: REST API Coverage', () => {
       }
       apiKeyAvailable = true;
 
-      // Load the page again: the one-time key is gone, so the evidence screenshot shows the key row masked and
-      // never the key itself.
-      await navigateTo(page, '/My/ApiKeys');
-      await expect(page.locator('#copyApiKeyBtn')).toHaveCount(0);
-
+      // provisionApiKey already left the key page (the one-time key is gone), so the evidence screenshot shows the key
+      // row masked and never the key itself.
       await saveEvidence(page, EVIDENCE, 'S-00-apikeys-page.png');
     } finally {
       await ctx.close();
@@ -158,11 +198,13 @@ test.describe('Module S: REST API Coverage', () => {
   // -------------------------------------------------------------------------
   // Teardown: revoke the key this run provisioned through the app's own revoke
   // control (the admin revoke dialog of /My/ApiKeys; the signed-in owner is an
-  // administrator), so no key is left active. Nothing to revoke when the setup
-  // stopped before the approval created the key.
+  // administrator), so no key is left active. When the setup stopped after the
+  // request but before the approval created a key, the pending request is
+  // rejected through the admin Reject dialog instead, so none is left behind.
+  // Nothing to do when the setup stopped before the request existed.
   // -------------------------------------------------------------------------
   test.afterAll(async ({ browser }) => {
-    if (!provisioned.approved) return;
+    if (!provisioned.requested) return;
     test.setTimeout(120000);
 
     const ctx = await browser.newContext({ baseURL: BASE_URL });
@@ -172,6 +214,11 @@ test.describe('Module S: REST API Coverage', () => {
       await navigateTo(page, '/My/ApiKeys');
       await expect(page, '/My/ApiKeys redirected away: cannot revoke the key this run provisioned')
         .toHaveURL(/\/My\/ApiKeys/);
+
+      if (!provisioned.approved) {
+        await rejectPendingRequest(page);
+        return;
+      }
 
       const revokeButton = page.locator(`button[data-key-name="${provisioned.keyName}"]`);
       await revokeButton.click();
