@@ -1,0 +1,10 @@
+@model string
+@* The color swatch + hex code shared by Admin/Organization/DutyTypes and /JobTypes (moved out of those pages so a render test can reach it).
+   P0-01b: the stored color reaches the style only as a strict #RRGGBB (and keeps the exact pre-change markup, trailing ";"
+   included); anything else renders the swatch with no inline style. The hex text below is HTML-encoded, so an admin can still
+   see what is stored. *@
+@{
+    var swatchStyle = ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", Model);
+}
+<span class="color-swatch" style="@(swatchStyle == null ? null : swatchStyle + ";")"></span>
+<code>@Model</code>

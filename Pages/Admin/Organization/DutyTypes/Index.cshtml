@@ -162,8 +162,7 @@
                         <td><strong>@dt.NameEn</strong></td>
                         <td>@dt.NameHe</td>
                         <td>
-                            <span class="color-swatch" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", dt.Color))"></span>
-                            <code>@dt.Color</code>
+                            @await Html.PartialAsync("_ColorSwatch", dt.Color)
                         </td>
                         <td>
                             @if (dt.RequiresOfficerRank)

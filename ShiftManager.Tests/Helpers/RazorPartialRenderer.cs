@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Razor;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
@@ -114,6 +115,31 @@ public sealed class RazorPartialRenderer : IDisposable
             CultureInfo.CurrentCulture = previousCulture;
             CultureInfo.CurrentUICulture = previousUiCulture;
         }
+    }
+
+    /// <summary>
+    /// Whether the app's real view engine finds the partial <paramref name="partialName"/> (a bare name such as
+    /// <c>_ColorSwatch</c>, as <c>Html.PartialAsync("_ColorSwatch", ...)</c> passes it) when it is requested from a view that
+    /// runs inside the Razor Page <paramref name="page"/> (its route path, e.g. <c>/Admin/Organization/DutyTypes/Index</c>).
+    /// Razor Pages look in the page's own folder, then up the folder tree, then in the shared folders; this is how a test
+    /// proves a page-local partial is reachable from the pages that call it (the pages themselves cannot be rendered
+    /// without <c>_Layout</c>).
+    /// </summary>
+    public bool CanFindPartialFrom(string page, string partialName)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var httpContext = new DefaultHttpContext { RequestServices = services };
+        var routeData = new RouteData();
+        routeData.Values["page"] = page;
+        var descriptor = new PageActionDescriptor
+        {
+            RelativePath = "/Pages" + page + ".cshtml",
+            ViewEnginePath = page,
+            RouteValues = new Dictionary<string, string?> { ["page"] = page },
+        };
+        var actionContext = new ActionContext(httpContext, routeData, descriptor);
+        return services.GetRequiredService<IRazorViewEngine>().FindView(actionContext, partialName, isMainPage: false).Success;
     }
 
     public void Dispose() => _factory.Dispose();

@@ -173,8 +173,7 @@
                         <td>
                             @if (!string.IsNullOrEmpty(jt.Color))
                             {
-                                <span class="color-swatch" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", jt.Color))"></span>
-                                <code>@jt.Color</code>
+                                @await Html.PartialAsync("_ColorSwatch", jt.Color)
                             }
                             else
                             {
