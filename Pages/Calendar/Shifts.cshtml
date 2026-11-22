@@ -479,14 +479,14 @@ else
         @foreach (var ct in Model.ChoreTypes)
         {
             var ctName = isHebrew && !string.IsNullOrWhiteSpace(ct.NameHe) ? ct.NameHe : ct.NameEn ?? ct.DisplayName;
-            <option value="@ct.Id" data-color="@ct.Color">@ctName</option>
+            <option value="@ct.Id" data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(ct.Color))">@ctName</option>
         }
     </select>
     <select id="dutyTypeSelect-quickentry" style="display:none" data-role="quickentry-dutytype">
         @foreach (var dt in Model.DutyTypes)
         {
             var dtName = isHebrew ? dt.NameHe : dt.NameEn;
-            <option value="@dt.TypeValue" data-icon="@dt.Icon" data-color="@dt.Color">@dtName</option>
+            <option value="@dt.TypeValue" data-icon="@dt.Icon" data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(dt.Color))">@dtName</option>
         }
     </select>
 }

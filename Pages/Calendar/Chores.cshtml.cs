@@ -495,6 +495,9 @@ public class ChoresModel : PageModel
             .ToListAsync();
     }
 
+    /// <summary>One entry of the Chores toolbar legend: the model of <c>_ChoreLegendItem.cshtml</c>.</summary>
+    public record LegendItem(string? Color, string PatternClass, string Label);
+
     /// <summary>
     /// Per-user-per-date HOME shift item used to render the read-only HOME overlay
     /// chip on Chores/OnCall calendars (Task 24). Carries source-icon + time fields.

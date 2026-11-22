@@ -1,0 +1,17 @@
+@model ShiftManager.Pages.Calendar.OnCallModel.DutyTypeInfo
+@* One entry of the On-Call toolbar legend (moved out of OnCall.cshtml so a render test can reach it).
+   P0-01b: the dot's color reaches the style only as a strict #RRGGBB; otherwise the dot has no inline style. *@
+<div class="cal-toolbar__legend-item">
+    <span class="cal-toolbar__legend-color" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", Model.Color))"></span>
+    <span class="cal-toolbar__legend-label">
+        @if (!string.IsNullOrEmpty(Model.Icon) && System.Text.RegularExpressions.Regex.IsMatch(Model.Icon, "^[a-z][a-z0-9-]*$"))
+        {
+            <icon name="@Model.Icon" />
+        }
+        else
+        {
+            @Model.Icon
+        }
+        @Model.Name
+    </span>
+</div>

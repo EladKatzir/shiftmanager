@@ -14,7 +14,8 @@
     // HasWeeklyHours/WeeklyHours (summed hours) — WeeklyHours is retained on the model but unused here.
     bool hasShiftCount = Model.HasShiftCount;
 
-    var style = row.Color != null ? $"--row-color: {row.Color}" : "";
+    // P0-01b: a row color reaches the style only as a strict #RRGGBB (a legacy or injected value renders no declaration).
+    var style = ShiftManager.ViewComponents.StoredColorStyle.Declaration("--row-color", row.Color) ?? "";
     var hiddenStyle = isCollapsed ? "display: none;" : "";
 }
 

@@ -1,0 +1,7 @@
+@model ShiftManager.Pages.Calendar.ChoresModel.LegendItem
+@* One entry of the Chores toolbar legend (moved out of Chores.cshtml so a render test can reach it).
+   P0-01b: the dot's color reaches the style only as a strict #RRGGBB; otherwise the default grey. *@
+<div class="cal-toolbar__legend-item">
+    <span class="cal-toolbar__legend-color @Model.PatternClass" style="background-color: @(ShiftManager.Services.ColorUtilities.SanitizeHexColor(Model.Color) ?? "#6B7280")"></span>
+    <span class="cal-toolbar__legend-label">@Model.Label</span>
+</div>

@@ -208,9 +208,9 @@
                             <td><small>@(c.NameEn ?? "-")</small></td>
                             <td><small>@(c.NameHe ?? "-")</small></td>
                             <td>
-                                @if (!string.IsNullOrEmpty(c.Color))
+                                @if (ShiftManager.Services.ColorUtilities.SanitizeHexColor(c.Color) is { } categoryDotColor)
                                 {
-                                    <span class="color-dot" style="background-color: @c.Color;"></span>
+                                    <span class="color-dot" style="background-color: @categoryDotColor;"></span>
                                 }
                                 else { <span style="color: var(--text-muted);">-</span> }
                             </td>
@@ -351,9 +351,9 @@
                             <td><small>@(ct.NameEn ?? "-")</small></td>
                             <td><small>@(ct.NameHe ?? "-")</small></td>
                             <td>
-                                @if (!string.IsNullOrEmpty(ct.Color))
+                                @if (ShiftManager.Services.ColorUtilities.SanitizeHexColor(ct.Color) is { } typeDotColor)
                                 {
-                                    <span class="color-dot" style="background-color: @ct.Color;"></span>
+                                    <span class="color-dot" style="background-color: @typeDotColor;"></span>
                                 }
                                 else
                                 {

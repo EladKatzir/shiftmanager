@@ -45,7 +45,7 @@ public class ChoreTypeService : IChoreTypeService
             DisplayName = displayName,
             NameEn = nameEn,
             NameHe = nameHe,
-            Color = color,
+            Color = ColorUtilities.SanitizeHexColor(color),   // P0-01b: strict #RRGGBB or no color
             SortOrder = maxSortOrder + 1,
             CreatedByUserId = userId
         };
@@ -67,7 +67,7 @@ public class ChoreTypeService : IChoreTypeService
         choreType.DisplayName = displayName;
         choreType.NameEn = nameEn;
         choreType.NameHe = nameHe;
-        choreType.Color = color;
+        choreType.Color = ColorUtilities.SanitizeHexColor(color);   // P0-01b: strict #RRGGBB or no color
         choreType.SortOrder = sortOrder;
 
         await _db.SaveChangesAsync();

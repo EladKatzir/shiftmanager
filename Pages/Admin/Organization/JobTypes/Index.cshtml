@@ -173,7 +173,7 @@
                         <td>
                             @if (!string.IsNullOrEmpty(jt.Color))
                             {
-                                <span class="color-swatch" style="background-color: @jt.Color;"></span>
+                                <span class="color-swatch" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", jt.Color))"></span>
                                 <code>@jt.Color</code>
                             }
                             else
@@ -199,7 +199,7 @@
                                         data-id="@jt.Id"
                                         data-name="@System.Web.HttpUtility.HtmlAttributeEncode(jt.Name)"
                                         data-display-name="@System.Web.HttpUtility.HtmlAttributeEncode(jt.DisplayName)"
-                                        data-color="@(jt.Color ?? "")"
+                                        data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(jt.Color) ?? "")"
                                         data-sort-order="@jt.SortOrder"
                                         onclick="openEditModal(this)">
                                     @Localizer["Edit"]

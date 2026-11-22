@@ -391,23 +391,7 @@
                     <tbody>
                         @foreach (var cat in Model.Categories)
                         {
-                            <tr data-category-id="@cat.Id">
-                                <td>
-                                    <span class="cat-color-dot" aria-hidden="true"
-                                          style="display:inline-block; width:12px; height:12px; border-radius:50%; margin-inline-end:6px; vertical-align:middle; background:@(string.IsNullOrWhiteSpace(cat.Color) ? "#888" : cat.Color);"></span>
-                                    <span class="js-cat-name">@cat.DisplayName</span>
-                                </td>
-                                <td>
-                                    <button type="button" class="btn btn-sm btn-secondary js-rename-cat"
-                                            data-id="@cat.Id" data-name="@cat.DisplayName" data-color="@cat.Color">
-                                        <icon name="pencil" /> <loc key="Rename">Rename</loc>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-danger js-delete-cat"
-                                            data-id="@cat.Id" data-name="@cat.DisplayName">
-                                        <icon name="trash-2" /> <loc key="Delete" />
-                                    </button>
-                                </td>
-                            </tr>
+                            @await Html.PartialAsync("_ShiftCategoryRow", cat)
                         }
                     </tbody>
                 </table>

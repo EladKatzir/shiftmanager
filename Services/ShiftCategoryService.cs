@@ -44,7 +44,7 @@ public class ShiftCategoryService : IShiftCategoryService
             MoleculeId = moleculeId,
             Name = name,
             DisplayName = displayName,
-            Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim(),
+            Color = ColorUtilities.SanitizeHexColor(color),   // P0-01b: strict #RRGGBB or no color
             SortOrder = nextSort + 1,
             IsActive = true
         };
@@ -73,7 +73,7 @@ public class ShiftCategoryService : IShiftCategoryService
 
         category.Name = name;
         category.DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim();
-        category.Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        category.Color = ColorUtilities.SanitizeHexColor(color);   // P0-01b: strict #RRGGBB or no color
         await _db.SaveChangesAsync();
         return true;
     }

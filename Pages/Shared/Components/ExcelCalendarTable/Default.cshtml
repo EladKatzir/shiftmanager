@@ -271,7 +271,7 @@
                     <tr class="excel-calendar__group-header@(group.IsCollapsed ? " is-collapsed" : "")"
                         data-group-id="@group.Id"
                         aria-rowindex="@ariaRowIndex">
-                        <td colspan="@totalColCount" style="@(group.Color != null ? $"--group-color: {group.Color}" : "")">
+                        <td colspan="@totalColCount" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("--group-color", group.Color) ?? "")">
                             <div class="excel-calendar__group-toggle">
                                 <span class="excel-calendar__group-chevron @(group.IsCollapsed ? "excel-calendar__group-chevron--collapsed" : "")">▼</span>
                                 <span class="excel-calendar__group-name" data-editable="true">@group.Name</span>

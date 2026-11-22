@@ -162,7 +162,7 @@
                         <td><strong>@dt.NameEn</strong></td>
                         <td>@dt.NameHe</td>
                         <td>
-                            <span class="color-swatch" style="background-color: @dt.Color;"></span>
+                            <span class="color-swatch" style="@(ShiftManager.ViewComponents.StoredColorStyle.Declaration("background-color", dt.Color))"></span>
                             <code>@dt.Color</code>
                         </td>
                         <td>

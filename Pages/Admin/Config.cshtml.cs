@@ -144,7 +144,8 @@ public class ConfigModel : LocalizedPageModel
             NameEn = NameEn.Trim(),
             NameHe = NameHe.Trim(),
             Icon = string.IsNullOrWhiteSpace(Icon) ? "📌" : Icon.Trim(),
-            Color = string.IsNullOrWhiteSpace(Color) ? "#6366f1" : Color.Trim(),
+            // P0-01b: strict #RRGGBB only; anything else (and empty) stores the default, as Admin/Organization/DutyTypes does.
+            Color = ColorUtilities.SanitizeHexColor(Color) ?? "#6366f1",
             IsActive = true,
             CreatedAt = DateTime.UtcNow,
             CreatedBy = GetCurrentUserId()
@@ -158,7 +159,7 @@ public class ConfigModel : LocalizedPageModel
             entityType: "OnDutyTypeConfig",
             entityId: newType.Id,
             description: $"Created custom OnDuty type: {NameEn} ({NameHe}) with value {autoTypeValue}",
-            details: System.Text.Json.JsonSerializer.Serialize(new { TypeValue = autoTypeValue, NameEn, NameHe, Icon, Color }));
+            details: System.Text.Json.JsonSerializer.Serialize(new { TypeValue = autoTypeValue, NameEn, NameHe, Icon, Color = newType.Color }));
 
         Success = string.Format(CultureInfo.CurrentCulture, _localizer["Success_OnDutyTypeCreated"], NameEn);
         return RedirectToPage();

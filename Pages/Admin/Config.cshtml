@@ -558,43 +558,7 @@
             <div class="type-list">
                 @foreach (var type in Model.OnDutyTypes)
                 {
-                    <div class="type-item">
-                        <div class="type-info">
-                            <span class="type-icon" style="color: @type.Color;">
-                                @if (!string.IsNullOrEmpty(type.Icon) && System.Text.RegularExpressions.Regex.IsMatch(type.Icon, "^[a-z][a-z0-9-]*$"))
-                                {
-                                    <icon name="@type.Icon" size="lg" />
-                                }
-                                else
-                                {
-                                    @* Legacy emoji value from before Lucide migration — render as-is *@
-                                    @type.Icon
-                                }
-                            </span>
-                            <div class="type-details">
-                                <div class="type-name">@type.NameEn / @type.NameHe</div>
-                                <div class="type-value"><loc key="ValueLabel" />: @type.TypeValue</div>
-                            </div>
-                        </div>
-                        <div class="type-actions">
-                            <span class="type-badge type-badge-custom" style="background: @type.Color; color: var(--primary-contrast);">
-                                @Localizer["Custom"]
-                            </span>
-                            <form method="post" asp-page-handler="DeleteOnDutyType" style="display: inline;"
-                                  data-confirm-modal
-                                  data-confirm-title="@Localizer["ConfirmDeleteOnDutyType_Title"]"
-                                  data-confirm-message="@string.Format(Localizer["ConfirmDeleteOnDutyType"].Value, type.NameEn)"
-                                  data-confirm-action="@Localizer["Delete"]"
-                                  data-confirm-level="danger">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="typeId" value="@type.Id" />
-                                <button type="submit" class="btn btn-danger">
-                                    <span><icon name="trash" /></span>
-                                    <span><loc key="Delete" /></span>
-                                </button>
-                            </form>
-                        </div>
-                    </div>
+                    @await Html.PartialAsync("_OnDutyTypeConfigItem", type)
                 }
             </div>
         }

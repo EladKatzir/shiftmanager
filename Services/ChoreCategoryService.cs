@@ -45,7 +45,7 @@ public class ChoreCategoryService : IChoreCategoryService
             DisplayName = displayName,
             NameEn = string.IsNullOrWhiteSpace(nameEn) ? null : nameEn.Trim(),
             NameHe = string.IsNullOrWhiteSpace(nameHe) ? null : nameHe.Trim(),
-            Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim(),
+            Color = ColorUtilities.SanitizeHexColor(color),   // P0-01b: strict #RRGGBB or no color
             SortOrder = nextSort + 1,
             IsActive = true
         };
@@ -74,7 +74,7 @@ public class ChoreCategoryService : IChoreCategoryService
 
         category.Name = name;
         category.DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim();
-        category.Color = string.IsNullOrWhiteSpace(color) ? null : color.Trim();
+        category.Color = ColorUtilities.SanitizeHexColor(color);   // P0-01b: strict #RRGGBB or no color
         category.NameEn = string.IsNullOrWhiteSpace(nameEn) ? null : nameEn.Trim();
         category.NameHe = string.IsNullOrWhiteSpace(nameHe) ? null : nameHe.Trim();
         await _db.SaveChangesAsync();

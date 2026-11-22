@@ -174,7 +174,7 @@
                                 <button type="button" class="btn btn-sm btn-secondary js-edit-tab"
                                         data-id="@t.Id" data-name-en="@t.NameEn" data-name-he="@t.NameHe"
                                         data-name-current="@(isHe ? t.NameHe : t.NameEn)"
-                                        data-color="@t.Color" data-priority="@t.PrioritizeCompanyUsers.ToString().ToLowerInvariant()"
+                                        data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color))" data-priority="@t.PrioritizeCompanyUsers.ToString().ToLowerInvariant()"
                                         data-company-ids="@string.Join(",", t.CompanyIds)"
                                         data-shift-type-ids="@string.Join(",", t.ShiftTypeIds)">
                                     <loc key="Tabs_Edit" />

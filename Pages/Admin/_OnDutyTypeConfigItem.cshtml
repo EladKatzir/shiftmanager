@@ -1,0 +1,49 @@
+@model ShiftManager.Models.OnDutyTypeConfig
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@* One custom on-duty type row of Admin/Config (moved out of Config.cshtml so a render test can reach it).
+   P0-01b: the stored color reaches a style only as a strict #RRGGBB. The badge pairs it with white text
+   (var(--primary-contrast)), so when the color is not valid the badge gets no inline style at all and
+   .type-badge-custom supplies its own background/text pair. *@
+@{
+    var iconStyle = ShiftManager.ViewComponents.StoredColorStyle.Declaration("color", Model.Color);
+    var badgeBackground = ShiftManager.ViewComponents.StoredColorStyle.Declaration("background", Model.Color);
+}
+<div class="type-item">
+    <div class="type-info">
+        <span class="type-icon" style="@(iconStyle == null ? null : iconStyle + ";")">
+            @if (!string.IsNullOrEmpty(Model.Icon) && System.Text.RegularExpressions.Regex.IsMatch(Model.Icon, "^[a-z][a-z0-9-]*$"))
+            {
+                <icon name="@Model.Icon" size="lg" />
+            }
+            else
+            {
+                @* Legacy emoji value from before Lucide migration — render as-is *@
+                @Model.Icon
+            }
+        </span>
+        <div class="type-details">
+            <div class="type-name">@Model.NameEn / @Model.NameHe</div>
+            <div class="type-value"><loc key="ValueLabel" />: @Model.TypeValue</div>
+        </div>
+    </div>
+    <div class="type-actions">
+        <span class="type-badge type-badge-custom" style="@(badgeBackground == null ? null : badgeBackground + "; color: var(--primary-contrast);")">
+            @Localizer["Custom"]
+        </span>
+        <form method="post" asp-page-handler="DeleteOnDutyType" style="display: inline;"
+              data-confirm-modal
+              data-confirm-title="@Localizer["ConfirmDeleteOnDutyType_Title"]"
+              data-confirm-message="@string.Format(Localizer["ConfirmDeleteOnDutyType"].Value, Model.NameEn)"
+              data-confirm-action="@Localizer["Delete"]"
+              data-confirm-level="danger">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="typeId" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">
+                <span><icon name="trash" /></span>
+                <span><loc key="Delete" /></span>
+            </button>
+        </form>
+    </div>
+</div>
