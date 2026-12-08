@@ -171,7 +171,10 @@
                             </td>
                             <td>@(t.PrioritizeCompanyUsers ? "✓" : "—")</td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-secondary js-edit-tab"
+                                @* P0-01b R56/M3: data-color is sanitized although its only consumer (the tab edit modal: btn.dataset.color ||
+                                   '#3B82F6') just pre-fills a color input and never writes a style. Reasons: a stored value is a value path
+                                   into a later style, and StoredColorRazorGuardTests treats every data-color= as a CSS context. A legacy
+                                   invalid value pre-fills the default blue on purpose. *@<button type="button" class="btn btn-sm btn-secondary js-edit-tab"
                                         data-id="@t.Id" data-name-en="@t.NameEn" data-name-he="@t.NameHe"
                                         data-name-current="@(isHe ? t.NameHe : t.NameEn)"
                                         data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color))" data-priority="@t.PrioritizeCompanyUsers.ToString().ToLowerInvariant()"

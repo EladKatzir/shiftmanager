@@ -13,6 +13,12 @@ namespace ShiftManager.ViewComponents;
 /// (<see cref="ColorUtilities.SanitizeHexColor"/>, no new regex), so the only value that can ever reach a declaration
 /// is a strict <c>#RRGGBB</c>; anything else, including a legacy row, yields <c>null</c>, and the sink renders its
 /// existing fallback (its default color where it had one, otherwise no inline color).
+///
+/// <para><b>Which idiom to use.</b> Use <see cref="Declaration"/> when the sink has NO fallback color: an invalid value
+/// simply produces no declaration (the row's <c>--row-color</c>, the admin swatch). When the sink
+/// HAS a fallback color, write <c>SanitizeHexColor(x) ?? "&lt;literal&gt;"</c> (or <c>SanitizeHexColor(x) is { } c</c>)
+/// yourself: the fallback is a literal of the page (<c>#888</c>, <c>#6B7280</c>) that must not pass through the sanitizer,
+/// which would reject a 3-digit hex, and <see cref="Declaration"/> has no place to put it.</para>
 /// </summary>
 public static class StoredColorStyle
 {

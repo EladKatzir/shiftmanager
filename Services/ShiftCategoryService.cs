@@ -73,7 +73,9 @@ public class ShiftCategoryService : IShiftCategoryService
 
         category.Name = name;
         category.DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim();
-        category.Color = ColorUtilities.SanitizeHexColor(color);   // P0-01b: strict #RRGGBB or no color
+        // P0-01b R56/M2: only a strict #RRGGBB changes the color; an invalid, blank or null one keeps the existing color
+        // (like Admin/Organization/DutyTypes: SanitizeColor(EditColor) ?? config.Color). No caller clears a color through update.
+        category.Color = ColorUtilities.SanitizeHexColor(color) ?? category.Color;
         await _db.SaveChangesAsync();
         return true;
     }

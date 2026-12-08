@@ -9,7 +9,10 @@
         <span class="js-cat-name">@Model.DisplayName</span>
     </td>
     <td>
-        <button type="button" class="btn btn-sm btn-secondary js-rename-cat"
+        @* P0-01b R56/M3: data-color is sanitized although its only consumer (the rename modal: this.dataset.color || '#3B82F6')
+           just pre-fills a color input and never writes a style. Reasons: a stored value is a value path into a later style, and
+           StoredColorRazorGuardTests treats every data-color= as a CSS context. A legacy invalid value pre-fills the default
+           blue on purpose. *@<button type="button" class="btn btn-sm btn-secondary js-rename-cat"
                 data-id="@Model.Id" data-name="@Model.DisplayName" data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(Model.Color))">
             <icon name="pencil" /> <loc key="Rename">Rename</loc>
         </button>

@@ -47,6 +47,14 @@ public sealed class CalendarRowColorRenderTests
         return Regex.Match(m.Value, "<td[^>]*>").Value;
     }
 
+    /// <summary>The group header's opening tag, <c>&lt;tr class="excel-calendar__group-header ..."&gt;</c>.</summary>
+    private static string GroupHeaderTag(string html)
+    {
+        var m = Regex.Match(html, "<tr class=\"excel-calendar__group-header[^>]*>");
+        m.Success.Should().BeTrue("the table renders one group header");
+        return m.Value;
+    }
+
     /// <summary>The decoded value of the tag's <c>style</c> attribute, or null when the attribute is absent.</summary>
     private static string? StyleValue(string tag)
     {
@@ -56,11 +64,12 @@ public sealed class CalendarRowColorRenderTests
 
     // ---- builders ---------------------------------------------------------------------------------------------
 
-    private static ExcelCalendarRowViewModel RowWithColor(string? color) => new()
+    private static ExcelCalendarRowViewModel RowWithColor(string? color, bool isCollapsed = false) => new()
     {
         Row = new ExcelCalendarRow { Id = "dutytype-3", Label = "Hakam", Color = color },
         Days = new List<DateOnly> { Today },
         Today = Today,
+        IsCollapsed = isCollapsed,
     };
 
     private static ExcelCalendarTableViewModel TableWithGroupColor(string? color) => new()
@@ -121,6 +130,93 @@ public sealed class CalendarRowColorRenderTests
         var withBad = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(payload));
 
         withBad.Should().Be(withNull, "an invalid stored color falls back to exactly what a row without a color renders");
+    }
+
+    // ---- _CalendarRow: collapsed rows (R56) -------------------------------------------------------------------
+    //
+    // At 50b849b the template wrote `style="@style @hiddenStyle"`, so a colored COLLAPSED row rendered
+    // `--row-color: #hex display: none;`: no `;` after the color, the whole text is one custom-property value, and the row
+    // was never hidden. R56/R57: that one combination now renders `--row-color: #hex; display: none;`; every other
+    // combination keeps its 50b849b markup byte for byte (pinned below with exact strings, not "contains").
+
+    /// <summary>The value of the row's own <c>style</c> attribute exactly as rendered (HTML-decoded, whitespace NOT collapsed).</summary>
+    private static string RawRowStyle(string html, string rowId = "dutytype-3")
+    {
+        var m = Regex.Match(html, $"<tr data-row-id=\"{rowId}\"[^>]*>");
+        m.Success.Should().BeTrue("the view renders the row {0}", rowId);
+        var style = StyleValue(m.Value);
+        style.Should().NotBeNull("a row always carries a style attribute");
+        return style!;
+    }
+
+    /// <summary>The declarations of a style value the way a CSS parser separates them: split at ';', trimmed, empties dropped.</summary>
+    private static List<string> Declarations(string style) =>
+        style.Split(';').Select(d => d.Trim()).Where(d => d.Length > 0).ToList();
+
+    [Theory]
+    [InlineData("#3b82f6")]
+    [InlineData("#A1B2C3")]
+    public async Task Row_WithValidHex_WhenCollapsed_KeepsDisplayNoneAsItsOwnDeclaration(string hex)
+    {
+        var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(hex, isCollapsed: true));
+
+        var style = RawRowStyle(html);
+        Declarations(style).Should().Equal(new[] { $"--row-color: {hex}", "display: none" },
+            "the color and display:none are two separate declarations, so the browser hides the row");
+        style.Should().Be($"--row-color: {hex}; display: none;", "R57: the exact markup of a colored collapsed row");
+    }
+
+    [Fact]
+    public async Task Row_WithNullColor_WhenCollapsed_KeepsItsPreChangeOpeningTag()
+    {
+        var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(null, isCollapsed: true));
+
+        RowOpeningTag(html).Should().Be("<tr data-row-id=\"dutytype-3\" data-group-id=\"\" style=\" display: none;\">",
+            "an uncolored collapsed row renders an empty color, a space, then the hidden style, as before");
+        Declarations(RawRowStyle(html)).Should().Equal(new[] { "display: none" });
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidColors))]
+    public async Task Row_WithInvalidColor_WhenCollapsed_RendersTheSameMarkupAsNullColor(string payload)
+    {
+        var withNull = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(null, isCollapsed: true));
+        var withBad = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(payload, isCollapsed: true));
+
+        withBad.Should().Be(withNull, "an invalid color on a collapsed row falls back to exactly what an uncolored collapsed row renders");
+        RawRowStyle(withBad).Should().Be(" display: none;");
+        withBad.Should().NotContain(StoredColorPayloads.Marker, "no part of the stored value may reach the markup");
+    }
+
+    [Theory]
+    [InlineData("#3b82f6", false, "--row-color: #3b82f6 ")]
+    [InlineData("#3b82f6", true, "--row-color: #3b82f6; display: none;")]
+    [InlineData(null, false, " ")]
+    [InlineData(null, true, " display: none;")]
+    [InlineData("not-a-color", false, " ")]
+    [InlineData("not-a-color", true, " display: none;")]
+    public async Task Row_StyleAttribute_IsExactlyThePinnedStringForEveryColorAndCollapseCombination(string? color, bool isCollapsed, string expected)
+    {
+        var html = await _renderer.RenderAsync(CalendarRowPartial, RowWithColor(color, isCollapsed));
+
+        RawRowStyle(html).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("#3b82f6", true, "--row-color: #3b82f6; display: none;")]
+    [InlineData("#3b82f6", false, "--row-color: #3b82f6 ")]
+    [InlineData(null, true, " display: none;")]
+    public async Task Table_RowOfAGroup_FollowsTheGroupsCollapsedState_ThroughTheRealView(string? rowColor, bool groupCollapsed, string expectedRowStyle)
+    {
+        // Default.cshtml:310 copies group.IsCollapsed into the row view model; the group header gets .is-collapsed.
+        var model = TableWithGroupColor(null);
+        model.Rows[0].Color = rowColor;
+        model.Groups![0].IsCollapsed = groupCollapsed;
+
+        var html = await _renderer.RenderAsync(CalendarTableView, model);
+
+        RawRowStyle(html, "user-7").Should().Be(expectedRowStyle);
+        GroupHeaderTag(html).Contains("is-collapsed").Should().Be(groupCollapsed, "the header band follows the same flag");
     }
 
     // ---- Default.cshtml: --group-color ------------------------------------------------------------------------

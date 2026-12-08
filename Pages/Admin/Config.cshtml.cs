@@ -154,12 +154,19 @@ public class ConfigModel : LocalizedPageModel
         _db.OnDutyTypeConfigs.Add(newType);
         await _db.SaveChangesAsync();
 
+        // P0-01b R56/M1: the audit row records what was stored. When the typed color is not what was stored (a rejected
+        // color is security-relevant; an empty one is defaulted), it also keeps the typed value as bound, under
+        // "ColorInput". Both go through the JSON serializer, so the text stays inert. Equal -> the details are unchanged.
+        var auditDetails = string.Equals(Color, newType.Color, StringComparison.Ordinal)
+            ? System.Text.Json.JsonSerializer.Serialize(new { TypeValue = autoTypeValue, NameEn, NameHe, Icon, Color = newType.Color })
+            : System.Text.Json.JsonSerializer.Serialize(new { TypeValue = autoTypeValue, NameEn, NameHe, Icon, Color = newType.Color, ColorInput = Color });
+
         await _auditLogService.LogAsync(
             action: "OnDutyTypeCreated",
             entityType: "OnDutyTypeConfig",
             entityId: newType.Id,
             description: $"Created custom OnDuty type: {NameEn} ({NameHe}) with value {autoTypeValue}",
-            details: System.Text.Json.JsonSerializer.Serialize(new { TypeValue = autoTypeValue, NameEn, NameHe, Icon, Color = newType.Color }));
+            details: auditDetails);
 
         Success = string.Format(CultureInfo.CurrentCulture, _localizer["Success_OnDutyTypeCreated"], NameEn);
         return RedirectToPage();

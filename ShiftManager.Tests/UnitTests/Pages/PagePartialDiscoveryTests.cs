@@ -9,7 +9,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <c>JobTypes</c> live in page-local partials that those pages call with a bare name
 /// (<c>Html.PartialAsync("_X", ...)</c>). The pages cannot be rendered in a unit test (<c>_Layout</c>), and the render
 /// tests address each partial by its full path, so nothing else proves the pages can actually FIND them at run time.
-/// This asks the app's real view engine, from inside each calling page, and includes two negative controls so the probe
+/// This asks the app's real view engine, from inside each calling page, and includes three negative controls so the probe
 /// cannot pass vacuously (a partial in a sibling folder is not reachable).
 /// </summary>
 [Collection(RazorPartialRenderer.CollectionName)]

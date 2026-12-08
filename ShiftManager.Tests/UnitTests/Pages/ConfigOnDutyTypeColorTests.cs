@@ -23,6 +23,10 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// (<c>Admin/Organization/DutyTypes</c> create): an invalid color is stored as the default <c>#6366f1</c> (silently,
 /// that page shows no message either), a valid <c>#RRGGBB</c> is stored unchanged, and an empty one still defaults.
 /// Real SQLite, so what is asserted is what the database holds.
+///
+/// R56 / M1: the create audit row keeps the typed color next to the stored one (<c>ColorInput</c>) whenever the two differ
+/// (a rejected color is security-relevant; the details are JSON-serialized, so the text is inert). When the typed value
+/// is exactly what was stored, the details are exactly what <c>50b849b</c> wrote.
 /// </summary>
 public sealed class ConfigOnDutyTypeColorTests : IDisposable
 {
@@ -33,6 +37,7 @@ public sealed class ConfigOnDutyTypeColorTests : IDisposable
     private readonly AppDbContext _db;
     private readonly Mock<IGrantService> _grants = new();
     private readonly Mock<IAuditLogService> _audit = new();
+    private string? _auditDetails;   // the `details` of the OnDutyTypeCreated audit row
 
     public ConfigOnDutyTypeColorTests()
     {
@@ -41,6 +46,9 @@ public sealed class ConfigOnDutyTypeColorTests : IDisposable
         _db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
         _db.Database.EnsureCreated();
         _grants.Setup(g => g.HasGrantAsync(CallerId, "ManageOnDutyTypes")).ReturnsAsync(true);
+        _audit.Setup(a => a.LogAsync("OnDutyTypeCreated", "OnDutyTypeConfig", It.IsAny<int?>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .Callback<string, string, int?, string, string?>((_, _, _, _, d) => _auditDetails = d)
+            .Returns(Task.CompletedTask);
     }
 
     public void Dispose()
@@ -105,18 +113,44 @@ public sealed class ConfigOnDutyTypeColorTests : IDisposable
         (await StoredColorAsync()).Should().Be(expected);
     }
 
-    [Fact]
-    public async Task Create_InvalidColor_AuditRowRecordsTheStoredColor_NotTheRejectedInput()
+    [Theory]
+    [MemberData(nameof(InvalidColors))]
+    public async Task Create_InvalidColor_AuditRowRecordsTheStoredColorAndTheTypedInput(string badColor)
     {
-        string? details = null;
-        _audit.Setup(a => a.LogAsync("OnDutyTypeCreated", "OnDutyTypeConfig", It.IsAny<int?>(), It.IsAny<string>(), It.IsAny<string?>()))
-            .Callback<string, string, int?, string, string?>((_, _, _, _, d) => details = d)
-            .Returns(Task.CompletedTask);
+        await BuildModel(badColor).OnPostAddOnDutyTypeAsync();
 
-        await BuildModel("red; outline: 4px dashed " + StoredColorPayloads.Marker).OnPostAddOnDutyTypeAsync();
+        _auditDetails.Should().NotBeNull("the create path audits the new type");
+        using var json = System.Text.Json.JsonDocument.Parse(_auditDetails!);
+        json.RootElement.GetProperty("Color").GetString().Should().Be(DefaultColor, "the audit row records what was stored");
+        json.RootElement.TryGetProperty("ColorInput", out var input).Should().BeTrue("the typed value differs from the stored one, so the details keep it");
+        input.GetString().Should().Be(badColor, "the rejected input is kept exactly as bound (JSON-serialized, so it stays inert text)");
+    }
 
-        details.Should().NotBeNull("the create path audits the new type");
-        details.Should().Contain(DefaultColor, "the audit row records what was stored");
-        details.Should().NotContain(StoredColorPayloads.Marker, "the rejected input is not echoed into the audit details");
+    [Theory]
+    [InlineData("#A1B2C3")]
+    [InlineData("#a1b2c3")]
+    public async Task Create_ValidColor_AuditDetailsAreExactlyWhatThePreviousRoundWrote(string color)
+    {
+        await BuildModel(color).OnPostAddOnDutyTypeAsync();
+
+        _db.ChangeTracker.Clear();
+        var stored = await _db.OnDutyTypeConfigs.IgnoreQueryFilters().SingleAsync(t => t.NameEn == "Guard");
+        _auditDetails.Should().Be(
+            System.Text.Json.JsonSerializer.Serialize(new { TypeValue = stored.TypeValue, NameEn = "Guard", NameHe = "שומר", Icon = "shield", Color = color }),
+            "when the typed color is what was stored, the details keep the exact 50b849b shape (no ColorInput)");
+        _auditDetails.Should().NotContain("ColorInput");
+    }
+
+    [Fact]
+    public async Task Create_NullColor_AuditRowRecordsTheDefaultAndANullInput()
+    {
+        // The model binder turns a posted empty string into null even though the property is a non-nullable string.
+        await BuildModel(null!).OnPostAddOnDutyTypeAsync();
+
+        (await StoredColorAsync()).Should().Be(DefaultColor);
+        using var json = System.Text.Json.JsonDocument.Parse(_auditDetails!);
+        json.RootElement.GetProperty("Color").GetString().Should().Be(DefaultColor);
+        json.RootElement.TryGetProperty("ColorInput", out var input).Should().BeTrue();
+        input.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
     }
 }

@@ -13,9 +13,15 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// stored any trimmed string (and the Blueprints shift-category handlers pass the raw request value straight through),
 /// so a future caller, or the Blueprints page, could store CSS. <see cref="ShiftCategoryService"/>,
 /// <see cref="ChoreCategoryService"/> and <see cref="ChoreTypeService"/> now apply the strict <c>#RRGGBB</c> sanitizer
-/// (<see cref="ColorUtilities.SanitizeHexColor"/>) on create and on rename/update: an invalid color becomes "no color"
-/// (null), exactly what the already-sanitizing ChoreTypes page and <see cref="ShiftTabService"/> do. Real SQLite, so
-/// what is asserted is what a re-read from the database returns.
+/// (<see cref="ColorUtilities.SanitizeHexColor"/>) on create and on rename/update. On CREATE an invalid color becomes
+/// "no color" (null), exactly what the already-sanitizing ChoreTypes page and <see cref="ShiftTabService"/> do.
+///
+/// R56 / M2: on RENAME / UPDATE an invalid, blank or null color keeps the color the row already has (the sibling
+/// <c>DutyTypes</c> page does the same: <c>SanitizeColor(EditColor) ?? config.Color</c>). Blank keeps too, because no
+/// caller clears a color through update: the UI always posts an <c>&lt;input type="color"&gt;</c> value (never empty), and
+/// the ChoreTypes page sanitizes before it calls the service, so the service sees null for blank AND for invalid input
+/// and could not tell them apart. Only a valid <c>#RRGGBB</c> changes the color. Real SQLite, so what is asserted is
+/// what a re-read from the database returns.
 /// </summary>
 public sealed class StoredColorWriterSanitizeTests
 {
@@ -70,17 +76,50 @@ public sealed class StoredColorWriterSanitizeTests
 
     [Theory]
     [MemberData(nameof(InvalidColors))]
-    public async Task ShiftCategory_Rename_InvalidColor_ClearsTheColor(string badColor)
+    public async Task ShiftCategory_Rename_InvalidColor_KeepsTheExistingColor(string badColor)
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         await SeedHierarchyAsync(f);
         var svc = new ShiftCategoryService(f.Db);
         var created = await svc.CreateAsync(1, "Yekev", "Yekev", "#112233");
 
-        (await svc.RenameAsync(created!.Id, "Yekev", "Yekev", badColor)).Should().BeTrue("an invalid color must not reject the rename");
+        (await svc.RenameAsync(created!.Id, "Yekev 2", "Yekev 2", badColor)).Should().BeTrue("an invalid color must not reject the rename");
 
         f.Db.ChangeTracker.Clear();
-        (await svc.GetCategoryAsync(created.Id))!.Color.Should().BeNull("an invalid color is stored as no color, as the ChoreTypes page does");
+        var reread = (await svc.GetCategoryAsync(created.Id))!;
+        reread.Color.Should().Be("#112233", "an invalid color keeps the existing one, as the DutyTypes page does");
+        reread.Name.Should().Be("Yekev 2", "the rest of the rename still applies");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ShiftCategory_Rename_BlankOrNullColor_KeepsTheExistingColor(string? blank)
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ShiftCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Yekev", "Yekev", "#112233");
+
+        (await svc.RenameAsync(created!.Id, "Yekev 2", "Yekev 2", blank)).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#112233");
+    }
+
+    [Fact]
+    public async Task ShiftCategory_Rename_InvalidColor_WhenThereIsNoColor_StaysNull()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ShiftCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Yekev", "Yekev");
+
+        (await svc.RenameAsync(created!.Id, "Yekev", "Yekev", "red; outline: 4px dashed " + StoredColorPayloads.Marker)).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetCategoryAsync(created.Id))!.Color.Should().BeNull("nothing but a strict #RRGGBB may reach the database");
     }
 
     [Fact]
@@ -133,14 +172,47 @@ public sealed class StoredColorWriterSanitizeTests
 
     [Theory]
     [MemberData(nameof(InvalidColors))]
-    public async Task ChoreCategory_Rename_InvalidColor_ClearsTheColor(string badColor)
+    public async Task ChoreCategory_Rename_InvalidColor_KeepsTheExistingColor(string badColor)
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         await SeedHierarchyAsync(f);
         var svc = new ChoreCategoryService(f.Db);
         var created = await svc.CreateAsync(1, "Physical", "Physical", "#112233");
 
-        (await svc.RenameAsync(created!.Id, "Physical", "Physical", badColor)).Should().BeTrue();
+        (await svc.RenameAsync(created!.Id, "Physical 2", "Physical 2", badColor)).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        var reread = (await svc.GetCategoryAsync(created.Id))!;
+        reread.Color.Should().Be("#112233", "an invalid color keeps the existing one, as the DutyTypes page does");
+        reread.Name.Should().Be("Physical 2", "the rest of the rename still applies");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ChoreCategory_Rename_BlankOrNullColor_KeepsTheExistingColor(string? blank)
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Physical", "Physical", "#112233");
+
+        (await svc.RenameAsync(created!.Id, "Physical 2", "Physical 2", blank)).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#112233");
+    }
+
+    [Fact]
+    public async Task ChoreCategory_Rename_InvalidColor_WhenThereIsNoColor_StaysNull()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Physical", "Physical");
+
+        (await svc.RenameAsync(created!.Id, "Physical", "Physical", "red; outline: 4px dashed " + StoredColorPayloads.Marker)).Should().BeTrue();
 
         f.Db.ChangeTracker.Clear();
         (await svc.GetCategoryAsync(created.Id))!.Color.Should().BeNull();
@@ -194,17 +266,51 @@ public sealed class StoredColorWriterSanitizeTests
 
     [Theory]
     [MemberData(nameof(InvalidColors))]
-    public async Task ChoreType_Update_InvalidColor_ClearsTheColor(string badColor)
+    public async Task ChoreType_Update_InvalidColor_KeepsTheExistingColor(string badColor)
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         await SeedHierarchyAsync(f);
         var svc = new ChoreTypeService(f.Db);
         var created = await svc.CreateAsync(1, "Cleaning", "Cleaning", "#112233", userId: 1);
 
-        await svc.UpdateAsync(created.Id, "Cleaning", badColor, sortOrder: 1);
+        await svc.UpdateAsync(created.Id, "Cleaning 2", badColor, sortOrder: 7);
 
         f.Db.ChangeTracker.Clear();
-        (await svc.GetByIdAsync(created.Id))!.Color.Should().BeNull("an invalid color is stored as no color, as the ChoreTypes page does");
+        var reread = (await svc.GetByIdAsync(created.Id))!;
+        reread.Color.Should().Be("#112233", "an invalid color keeps the existing one, as the DutyTypes page does");
+        reread.DisplayName.Should().Be("Cleaning 2", "the rest of the update still applies");
+        reread.SortOrder.Should().Be(7);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ChoreType_Update_BlankOrNullColor_KeepsTheExistingColor(string? blank)
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreTypeService(f.Db);
+        var created = await svc.CreateAsync(1, "Cleaning", "Cleaning", "#112233", userId: 1);
+
+        await svc.UpdateAsync(created.Id, "Cleaning", blank, sortOrder: 1);
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetByIdAsync(created.Id))!.Color.Should().Be("#112233");
+    }
+
+    [Fact]
+    public async Task ChoreType_Update_InvalidColor_WhenThereIsNoColor_StaysNull()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreTypeService(f.Db);
+        var created = await svc.CreateAsync(1, "Cleaning", "Cleaning", null, userId: 1);
+
+        await svc.UpdateAsync(created.Id, "Cleaning", "red; outline: 4px dashed " + StoredColorPayloads.Marker, sortOrder: 1);
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetByIdAsync(created.Id))!.Color.Should().BeNull();
     }
 
     [Fact]

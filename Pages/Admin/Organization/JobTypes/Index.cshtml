@@ -194,7 +194,10 @@
                         </td>
                         <td>
                             <div class="table-actions">
-                                <button type="button" class="btn btn-ghost"
+                                @* P0-01b R56/M3: data-color is sanitized although its only consumer (openEditModal: the editColor input,
+                                   falling back to '#3b82f6') just pre-fills a color input and never writes a style. Reasons: a stored value
+                                   is a value path into a later style, and StoredColorRazorGuardTests treats every data-color= as a CSS context.
+                                   A legacy invalid value pre-fills the default blue on purpose. *@<button type="button" class="btn btn-ghost"
                                         data-id="@jt.Id"
                                         data-name="@System.Web.HttpUtility.HtmlAttributeEncode(jt.Name)"
                                         data-display-name="@System.Web.HttpUtility.HtmlAttributeEncode(jt.DisplayName)"

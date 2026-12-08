@@ -17,12 +17,17 @@
     // P0-01b: a row color reaches the style only as a strict #RRGGBB (a legacy or injected value renders no declaration).
     var style = ShiftManager.ViewComponents.StoredColorStyle.Declaration("--row-color", row.Color) ?? "";
     var hiddenStyle = isCollapsed ? "display: none;" : "";
+    // P0-01b R56/R57: a colored COLLAPSED row needs a ';' between its two declarations. Without it the text
+    // "--row-color: #hex display: none;" is one custom-property value and the row is never hidden. Only that
+    // combination changes: colored+expanded ("--row-color: #hex "), uncolored+collapsed (" display: none;") and
+    // uncolored+expanded (" ") keep their previous markup byte for byte.
+    var rowStyle = isCollapsed && style.Length > 0 ? $"{style}; {hiddenStyle}" : $"{style} {hiddenStyle}";
 }
 
 <tr data-row-id="@row.Id"
     data-group-id="@(row.GroupId ?? "")"
     aria-rowindex="@(Model.RowIndex >= 1 ? Model.RowIndex.ToString() : null)"
-    style="@style @hiddenStyle">
+    style="@rowStyle">
     <td class="excel-calendar__row-label">
         <div class="excel-calendar__row-label-content">
             <span class="excel-calendar__row-label-name">

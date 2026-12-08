@@ -33,6 +33,10 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <item>A color under another name (<c>ThemeColor</c>, <c>Hex</c>, <c>Fill</c>), one returned by a method, one passed as
 /// a partial's model (the partial's <c>@Model</c> is not a <c>.Color</c> read: <c>_ColorSwatch</c> is covered by its own
 /// render test), and anything outside <c>.cshtml</c> (JavaScript, C# that builds a style string, resx).</item>
+/// <item>Text OUTSIDE start tags (Razor code that builds a style string) is checked per PHYSICAL line, so a C# statement
+/// wrapped between the CSS marker and the read (<c>string.Format("--row-color: {0}",</c> on one line and
+/// <c>row.Color)</c> on the next) is not flagged. Inside a start tag the whole element is one piece and wrapping is
+/// handled.</item>
 /// <item>The start-tag reader is a small lexer for Razor attributes (quotes, <c>@( ... )</c>, C# string literals). An
 /// unusual construct (a <c>'"'</c> character literal, a raw-string attribute) can mislead it.</item>
 /// </list>

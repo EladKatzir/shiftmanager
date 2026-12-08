@@ -22,8 +22,10 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <c>ShiftCategory.Color</c>, which the shift calendar pastes into inline styles (group colors) and the Blueprints
 /// page into the category dot. Both handed the raw string to the service, which stored it trimmed. The service now
 /// applies the strict <c>#RRGGBB</c> sanitizer, and these page-level tests prove it end to end through the real
-/// handlers: an invalid color is stored as no color (what the sibling ChoreTypes page does: no message, the category is
-/// still created/renamed), a valid color is stored unchanged. Real SQLite and the real <see cref="ShiftCategoryService"/>.
+/// handlers: an invalid color on CREATE is stored as no color (what the sibling ChoreTypes page does: no message, the
+/// category is still created), a valid color is stored unchanged. R56 / M2: on RENAME an invalid, blank or null color
+/// keeps the color the category already has (like the DutyTypes page); only a valid <c>#RRGGBB</c> changes it. Real
+/// SQLite and the real <see cref="ShiftCategoryService"/>.
 /// </summary>
 public sealed class BlueprintsCategoryColorHandlerTests : IDisposable
 {
@@ -127,7 +129,7 @@ public sealed class BlueprintsCategoryColorHandlerTests : IDisposable
 
     [Theory]
     [MemberData(nameof(InvalidColors))]
-    public async Task RenameCategory_InvalidColor_ClearsTheColor(string badColor)
+    public async Task RenameCategory_InvalidColor_KeepsTheExistingColor(string badColor)
     {
         var existing = await _categories.CreateAsync(MoleculeId, "Yekev", "Yekev", "#112233");
 
@@ -135,7 +137,21 @@ public sealed class BlueprintsCategoryColorHandlerTests : IDisposable
             new BlueprintsModel.RenameCategoryRequest { CategoryId = existing!.Id, Name = "Yekev", Color = badColor });
 
         result.Should().BeOfType<JsonResult>().Which.StatusCode.Should().BeNull("the rename itself succeeds (no 4xx)");
-        (await StoredColorAsync("Yekev")).Should().BeNull("an invalid color is stored as no color");
+        (await StoredColorAsync("Yekev")).Should().Be("#112233", "an invalid color keeps the existing one, as the DutyTypes page does");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RenameCategory_BlankOrNullColor_KeepsTheExistingColor(string? blank)
+    {
+        var existing = await _categories.CreateAsync(MoleculeId, "Yekev", "Yekev", "#112233");
+
+        await BuildModel().OnPostRenameCategoryAsync(
+            new BlueprintsModel.RenameCategoryRequest { CategoryId = existing!.Id, Name = "Yekev", Color = blank });
+
+        (await StoredColorAsync("Yekev")).Should().Be("#112233");
     }
 
     [Fact]
