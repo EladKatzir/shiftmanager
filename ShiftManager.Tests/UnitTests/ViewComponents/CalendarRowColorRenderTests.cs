@@ -173,7 +173,7 @@ public sealed class CalendarRowColorRenderTests
 
         RowOpeningTag(html).Should().Be("<tr data-row-id=\"dutytype-3\" data-group-id=\"\" style=\" display: none;\">",
             "an uncolored collapsed row renders an empty color, a space, then the hidden style, as before");
-        Declarations(RawRowStyle(html)).Should().Equal(new[] { "display: none" });
+        Declarations(RawRowStyle(html)).Should().Equal("display: none");
     }
 
     [Theory]
