@@ -126,6 +126,26 @@ public sealed class ConfigOnDutyTypeColorTests : IDisposable
         input.GetString().Should().Be(badColor, "the rejected input is kept exactly as bound (JSON-serialized, so it stays inert text)");
     }
 
+    // R56 review minor 3a: the padded valid hex and the empty / whitespace inputs differ from what is stored too, so they keep the typed value.
+    [Theory]
+    [InlineData("  #A1B2C3  ", "#A1B2C3")]
+    [InlineData("", DefaultColor)]
+    [InlineData("   ", DefaultColor)]
+    public async Task Create_PaddedOrEmptyColor_AuditRowKeepsTheTypedInput(string typed, string stored)
+    {
+        await BuildModel(typed).OnPostAddOnDutyTypeAsync();
+
+        (await StoredColorAsync()).Should().Be(stored);
+        _auditDetails.Should().NotBeNull("the create path audits the new type");
+        using var json = System.Text.Json.JsonDocument.Parse(_auditDetails!);
+        json.RootElement.GetProperty("Color").GetString().Should().Be(stored, "the audit row records what was stored");
+        json.RootElement.TryGetProperty("ColorInput", out var input).Should().BeTrue("the typed value differs from the stored one, so the details keep it");
+        input.GetString().Should().Be(typed, "the typed input is kept exactly as bound");
+    }
+
+    // R56 review minor 4: the expected details are a LITERAL string (the exact 50b849b shape: TypeValue, NameEn, NameHe, Icon, Color, in that order;
+    // Hebrew escaped by the serializer), not one built from the same anonymous object the page uses, so a change of property order or names in
+    // both page branches together would fail here. TypeValue is 2: the first custom type of an empty table (0 = Hakam, 1 = Lead).
     [Theory]
     [InlineData("#A1B2C3")]
     [InlineData("#a1b2c3")]
@@ -135,8 +155,9 @@ public sealed class ConfigOnDutyTypeColorTests : IDisposable
 
         _db.ChangeTracker.Clear();
         var stored = await _db.OnDutyTypeConfigs.IgnoreQueryFilters().SingleAsync(t => t.NameEn == "Guard");
+        stored.TypeValue.Should().Be(2, "the literal below pins TypeValue 2");
         _auditDetails.Should().Be(
-            System.Text.Json.JsonSerializer.Serialize(new { TypeValue = stored.TypeValue, NameEn = "Guard", NameHe = "שומר", Icon = "shield", Color = color }),
+            "{\"TypeValue\":2,\"NameEn\":\"Guard\",\"NameHe\":\"\\u05E9\\u05D5\\u05DE\\u05E8\",\"Icon\":\"shield\",\"Color\":\"" + color + "\"}",
             "when the typed color is what was stored, the details keep the exact 50b849b shape (no ColorInput)");
         _auditDetails.Should().NotContain("ColorInput");
     }

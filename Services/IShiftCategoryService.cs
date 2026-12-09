@@ -18,7 +18,7 @@ public interface IShiftCategoryService
     // ---- Category CRUD ----
     /// <summary>Creates a category. Returns null if the (molecule, name) pair already exists.</summary>
     Task<ShiftCategory?> CreateAsync(int moleculeId, string name, string displayName, string? color = null);
-    /// <summary>Renames/recolors a category. Returns false on not-found or a (molecule, name) collision.</summary>
+    /// <summary>Renames/recolors a category: an invalid, blank or null <paramref name="color"/> keeps the existing one (only a strict #RRGGBB changes it). Returns false on not-found or a (molecule, name) collision.</summary>
     Task<bool> RenameAsync(int categoryId, string name, string displayName, string? color);
     /// <summary>Hard-deletes a category: cascades its memberships and nulls its shift types' CategoryId (FK SetNull).</summary>
     Task<bool> DeleteAsync(int categoryId);

@@ -164,4 +164,15 @@ public sealed class BlueprintsCategoryColorHandlerTests : IDisposable
 
         (await StoredColorAsync("Yekev")).Should().Be("#A1B2C3");
     }
+
+    [Fact]
+    public async Task RenameCategory_ValidColor_ReplacesAnExistingDifferentColor()
+    {
+        var existing = await _categories.CreateAsync(MoleculeId, "Yekev", "Yekev", "#112233");
+
+        await BuildModel().OnPostRenameCategoryAsync(
+            new BlueprintsModel.RenameCategoryRequest { CategoryId = existing!.Id, Name = "Yekev", Color = " #A1B2C3 " });
+
+        (await StoredColorAsync("Yekev")).Should().Be("#A1B2C3", "a valid color replaces the one the category already has, trimmed");
+    }
 }

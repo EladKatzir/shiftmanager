@@ -136,6 +136,20 @@ public sealed class StoredColorWriterSanitizeTests
         (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#A1B2C3");
     }
 
+    [Fact]
+    public async Task ShiftCategory_Rename_ValidColor_ReplacesAnExistingDifferentColor()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ShiftCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Yekev", "Yekev", "#112233");
+
+        (await svc.RenameAsync(created!.Id, "Yekev 2", "Yekev 2", " #A1B2C3 ")).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#A1B2C3", "a valid color replaces the one the row already has (a color, once set, can still be changed)");
+    }
+
     // ---- ChoreCategoryService ------------------------------------------------------------------------------
 
     [Theory]
@@ -232,6 +246,20 @@ public sealed class StoredColorWriterSanitizeTests
         (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#A1B2C3");
     }
 
+    [Fact]
+    public async Task ChoreCategory_Rename_ValidColor_ReplacesAnExistingDifferentColor()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreCategoryService(f.Db);
+        var created = await svc.CreateAsync(1, "Physical", "Physical", "#112233");
+
+        (await svc.RenameAsync(created!.Id, "Manual", "Manual", " #A1B2C3 ")).Should().BeTrue();
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetCategoryAsync(created.Id))!.Color.Should().Be("#A1B2C3", "a valid color replaces the one the row already has (a color, once set, can still be changed)");
+    }
+
     // ---- ChoreTypeService ----------------------------------------------------------------------------------
 
     [Theory]
@@ -325,5 +353,19 @@ public sealed class StoredColorWriterSanitizeTests
 
         f.Db.ChangeTracker.Clear();
         (await svc.GetByIdAsync(created.Id))!.Color.Should().Be("#A1B2C3");
+    }
+
+    [Fact]
+    public async Task ChoreType_Update_ValidColor_ReplacesAnExistingDifferentColor()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        var svc = new ChoreTypeService(f.Db);
+        var created = await svc.CreateAsync(1, "Cleaning", "Cleaning", "#112233", userId: 1);
+
+        await svc.UpdateAsync(created.Id, "Cleaning", " #A1B2C3 ", sortOrder: 1);
+
+        f.Db.ChangeTracker.Clear();
+        (await svc.GetByIdAsync(created.Id))!.Color.Should().Be("#A1B2C3", "a valid color replaces the one the row already has (a color, once set, can still be changed)");
     }
 }
