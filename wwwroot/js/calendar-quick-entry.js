@@ -7,6 +7,10 @@
     var activeInput = null;
     var dropdown = null;
     var selectedIndex = -1;
+    // P0-03: the index of the item the USER chose - moved the highlight to it with the arrow keys, or moved the pointer over it - or -1.
+    // Whatever updateDropdown() pre-selects so that Enter can commit it (the top match, the "Add day note" / "Create chore" / time-off
+    // fallback) is not a choice: Tab commits only this index and otherwise just advances to the next cell. Reset wherever selectedIndex is.
+    var explicitIndex = -1;
     var allItems = [];
     var filteredItems = [];
     var isComposing = false;
@@ -633,6 +637,14 @@
             e.preventDefault(); // prevent blur on input
         });
 
+        // P0-03: a pointer that MOVES over an option is the user choosing it (Tab then commits it). 'mousemove', not 'mouseenter' /
+        // 'mouseover': Chromium also fires those when a re-render puts a row under a pointer that is merely resting there.
+        dropdown.addEventListener('mousemove', function (e) {
+            var option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
+            var idx = option ? parseInt(option.dataset.index, 10) : NaN;
+            if (!isNaN(idx) && filteredItems[idx]) explicitIndex = idx;
+        });
+
         return dropdown;
     }
 
@@ -642,6 +654,7 @@
             dropdown = null;
         }
         selectedIndex = -1;
+        explicitIndex = -1;
         filteredItems = [];
     }
 
@@ -678,6 +691,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
+        explicitIndex = -1;
 
         var result = filterAndGroup(query);
         var groups = result.groups;
@@ -946,6 +960,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
+        explicitIndex = -1;
 
         var mode = getCurrentMode();
         var matchText = partial.substring(1).toLowerCase(); // strip leading /
@@ -1035,6 +1050,7 @@
 
         var selectedItem = items[selectedIndex];
         if (!selectedItem) return;
+        explicitIndex = selectedIndex;
         selectedItem.classList.add('quick-entry-item--active');
         selectedItem.scrollIntoView({ block: 'nearest' });
 
@@ -1253,6 +1269,7 @@
         }
 
         selectedIndex = -1;
+        explicitIndex = -1;
         slashCommand = null;
         choreTypeForTitle = null;
     }
@@ -1374,8 +1391,10 @@
                 e.preventDefault();
                 if (choreTypeForTitle) {
                     commitChoreTitle();
-                } else if (selectedIndex >= 0 && filteredItems[selectedIndex]) {
-                    var tabItem = filteredItems[selectedIndex];
+                } else if (explicitIndex >= 0 && filteredItems[explicitIndex]) {
+                    // Only an item the user chose (arrow keys / pointer) is committed. An auto-selected default is not: Tab means "next
+                    // cell", and committing the fallback silently wrote a calendar-wide day note (DEF-B5b). Enter still commits it.
+                    var tabItem = filteredItems[explicitIndex];
                     if (tabItem.type === '_command') {
                         selectSlashCommand(tabItem);
                     } else {
