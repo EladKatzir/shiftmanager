@@ -406,14 +406,18 @@ def bv07_misc(g):
 # ======================================================================================================================
 # BV-08  grid shape at 2 weeks and a month (sizes and counts only - timings belong to test_bv08_perf)
 # ======================================================================================================================
-def month30_start(window_start):
-    """First day of the first month that begins on or after ``window_start`` and has exactly 30 days (April, June, September, November).
+def month30_start(day):
+    """First day of the first month that begins on or after ``day`` and has exactly 30 days (April, June, September, November).
 
-    The Shifts month view shows the WHOLE month that contains ``Start``, so a month probe opened at the window start counts 28 / 29 / 30 / 31
-    day columns depending on the run date (the committed golden holds 30 because it was captured in November): R65 / HX-01. A month of a fixed
-    length in the clean future gives the same counts on every run date."""
-    year, month = window_start.year, window_start.month
-    if window_start.day != 1:
+    The Shifts month view spans ``Start .. Start + (days of Start's month) - 1`` (``Pages/Calendar/Shifts.cshtml.cs``), so a month probe opened at
+    the window start counts 28 / 29 / 30 / 31 day columns depending on the run date (the committed golden held 30 because it was captured in
+    November): R65 / HX-01. Opened on the 1st of a month of a fixed length it counts the same on every run date.
+
+    ``bv08_shape`` passes the first day AFTER the 3-week window (``w.day(21)``), never the window start: the scenarios bv01-bv07 leave fixture
+    rows at window offsets +1 .. +12 (day notes, text entries, on-duty, time off, chores, shift instances) and a month that starts within 12 days
+    after the window start would contain some or all of them (their DOM nodes change ``domNodes``; the old probe's 9003 held them)."""
+    year, month = day.year, day.month
+    if day.day != 1:
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
     while calendar.monthrange(year, month)[1] != 30:
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
@@ -421,11 +425,21 @@ def month30_start(window_start):
 
 
 def bv08_shape(g):
+    """Grid shape (counts only) of the four 2-week views at the window start and of the by-person MONTH view on a fixed 30-day month after the window.
+
+    Known and measured (HX-01): the clean 30-day month counts 8953 DOM nodes on a fresh copy and 8952 after the scenarios bv01-bv07 have run (the
+    golden build and the head app agree on both); the committed baseline holds the post-scenario 8952. Its origin is not known; it is state, not date."""
     ids, w = g.ids, g.w
     start = w.d(0)
-    month_start = month30_start(w.day(0))
+    month_start = month30_start(w.day(21))                       # the day after week c: clean from there on (see ``month30_start``)
+    month_end = month_start + datetime.timedelta(days=calendar.monthrange(month_start.year, month_start.month)[1] - 1)
+    if not db.week_is_clean(month_start, days=(month_end - month_start).days + 1):
+        raise RuntimeError(
+            f"bv08: the month-view probe month {month_start} .. {month_end} is not clean: the isolated DB holds calendar data in it (shift instances, "
+            f"chores, on-duty, time off, day notes or text entries). The probe would count that data's DOM nodes and the golden compare would depend on "
+            f"it. The month is chosen after the 3-week window ({w.d(0)} .. {w.d(20)}) where the scenarios leave no rows; find the rows (db.week_is_clean) "
+            f"before capturing - the probe is not run on a month that holds data.")
     g.meta["bv08MonthStart"] = month_start.isoformat()       # run-derived, so recorded in the baseline ``meta``, never in ``data``
-    g.meta["bv08MonthDays"] = calendar.monthrange(month_start.year, month_start.month)[1]
     out = {}
     _, page = g.login("moladmin_oren")
     views = [
@@ -444,5 +458,7 @@ def bv08_shape(g):
         refresh = page.evaluate("""async () => { if (typeof triggerCalendarRefresh !== 'function') return { available: false };
             try { await triggerCalendarRefresh(); return { available: true, ok: true }; } catch (e) { return { available: true, ok: false, error: String(e).slice(0, 120) }; } }""")
         m["inPlaceRefresh"] = refresh
+        if name == "shifts_byperson_month":
+            g.meta["bv08MonthDays"] = m["headers"]               # the day columns the month view actually showed (also in ``data``)
         out[name] = m
     return out
