@@ -193,12 +193,32 @@
       "reason": "AC-09 / DEF-AUDTXT (P0-11): the Overview note save audit description holds the note id, user, date, change type and the text LENGTH, never the note text (was \"<changeType> overview note for user <uid> on <date>: '<text>'\")"
     },
     {
-      "id": "P0-02-golden-bv04-b1-dropdown",
+      "id": "P0-02-golden-bv04-b1-dropdown-first-cls",
       "task": "P0-02",
       "kind": "golden",
-      "path": "/scenarios/bv04/B1_pick_duty_item/dropdown/*",
-      "change": "any",
-      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; typing \"Lead\" in a Hakam cell no longer lists the Lead duty TYPE (with its \"Shifts\" / \"Day Shifts\" group headers); only the matching person (DeptLead Pie) is offered, so the first leaf changes and the other three are gone"
+      "path": "/scenarios/bv04/B1_pick_duty_item/dropdown/0/cls",
+      "change": "changed",
+      "old": "quick-entry-group-header",
+      "new": "quick-entry-item",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; typing \"Lead\" in a Hakam cell no longer opens with the \"Shifts\" group header; the first row is now the matching person (DeptLead Pie), a quick-entry-item"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-dropdown-first-text",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/dropdown/0/text",
+      "change": "changed",
+      "old": "📅Shifts",
+      "new": "DeptLead Pie — פאי",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; typing \"Lead\" in a Hakam cell lists only the matching person: the first row text was the \"Shifts\" header, it is now \"DeptLead Pie\" (with the company name)"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-dropdown-rest-removed",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/dropdown/[123]/*",
+      "change": "removed",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; typing \"Lead\" in a Hakam cell no longer lists the Lead duty TYPE: rows 1-3 (the person row, the \"Day Shifts\" header and the \"Lead\" duty item) are gone because the list is now one row long. Removed only: an added or changed row (a partial regression such as the person plus a \"Lead\" row) is NOT covered"
     },
     {
       "id": "P0-02-golden-bv04-b1-no-duty-item",
