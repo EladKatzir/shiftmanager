@@ -17116,4 +17116,7 @@
   <data name="ApiKey_Error_RevealExpired" xml:space="preserve">
     <value>פג תוקפו של מפתח ה-API ולא ניתן להציג אותו.</value>
   </data>
+  <data name="QuickEntry_DutyRowPeopleOnly" xml:space="preserve">
+    <value>בשורות כוננות ניתן לשבץ אנשים בלבד. הקלידו שם של אדם.</value>
+  </data>
 </root>

@@ -17156,4 +17156,7 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="ApiKey_Error_RevealExpired" xml:space="preserve">
     <value>This API key has expired and cannot be revealed.</value>
   </data>
+  <data name="QuickEntry_DutyRowPeopleOnly" xml:space="preserve">
+    <value>On-call duty rows accept people only. Type a person's name.</value>
+  </data>
 </root>

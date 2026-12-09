@@ -104,6 +104,9 @@
                 : 'Disable Just Mine to use Quick Entry',
             'QuickEntry_CreateChore': isHe ? '\u05E6\u05D5\u05E8 \u05EA\u05D5\u05E8\u05E0\u05D5\u05EA' : 'Create chore',
             'QuickEntry_TitlePlaceholder': isHe ? '\u05DB\u05D5\u05EA\u05E8\u05EA...' : 'Title...',
+            'QuickEntry_DutyRowPeopleOnly': isHe
+                ? '\u05D1\u05E9\u05D5\u05E8\u05D5\u05EA \u05DB\u05D5\u05E0\u05E0\u05D5\u05EA \u05E0\u05D9\u05EA\u05DF \u05DC\u05E9\u05D1\u05E5 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3. \u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD \u05E9\u05DC \u05D0\u05D3\u05DD.'
+                : 'On-call duty rows accept people only. Type a person\'s name.',
             'QuickEntry_EnterYesEscNo': isHe ? 'Enter=\u05DB\u05DF, Esc=\u05DC\u05D0' : 'Enter=yes, Esc=no',
             'QuickEntry_AddDayNote': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05EA \u05D9\u05D5\u05DD' : 'Add day note',
             'QuickEntry_NotePlaceholder': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05D4\u2026' : 'Add a note\u2026'
@@ -131,6 +134,11 @@
 
     function isChoresCalendar() {
         return !!document.querySelector('.excel-calendar[data-calendar-type="chores"]');
+    }
+
+    // On-Call By-Duty calendar: the ROW is a duty type (`dutytype-{TypeValue}`), so only a person can be picked on it (P0-02, DEF-B1).
+    function isDutyRowCell(cellData) {
+        return !!(cellData && typeof cellData.rowId === 'string' && cellData.rowId.indexOf('dutytype-') === 0);
     }
 
     function isShiftsCalendar() {
@@ -1267,7 +1275,8 @@
 
         // Slash palette is only available to users with assign grants (data-can-assign="true").
         // Note-only tier (grant 110) types `/` as literal text — the dropdown never opens.
-        if (value.startsWith('/') && !slashCommand && canUserAssign()) {
+        // A duty row (On-Call) takes people only, so no command palette there (P0-02).
+        if (value.startsWith('/') && !slashCommand && canUserAssign() && !isDutyRowCell(activeInput._cellData)) {
             showSlashPalette(value);
             return;
         }
@@ -1424,6 +1433,15 @@
         var rowId = cellData.rowId;
         var date = cellData.date;
 
+        // On-Call duty rows (P0-02, DEF-B1): the row is a duty TYPE, so the only thing that can be picked is a person. Any other item
+        // (a duty type, a chore, a typed note...) must never reach quickAddOnDuty - its id would be sent as the assignee (BV-04b assigned
+        // user 1 as the Hakam). Refuse with a hint; no request is sent.
+        if (isDutyRowCell(cellData) && (!item || item.type !== 'user')) {
+            closeInput();
+            if (window.showToast) window.showToast(getLocalizedLabel('QuickEntry_DutyRowPeopleOnly'), 'info');
+            return;
+        }
+
         var qeConfirm = function (warningsOrMessage) {
             if (window.FeedbackModal && typeof window.FeedbackModal.confirm === 'function') {
                 var opts = Array.isArray(warningsOrMessage)
@@ -1534,11 +1552,10 @@
         var doAdvance = !!advance;
 
         var promise;
-        // On-Call By-Duty calendar: the ROW is a duty type and the picked item is the assignee.
-        // Route by row identity, NOT item.type: the on-call assignee <select> carries no
-        // data-item-type, so its user items load as type 'shift' (not 'user'). Keying off the
-        // row's `dutytype-` prefix is the reliable signal — otherwise the pick fell through to
-        // quickAddShift (NaN/duty-id args → failed assign, and previously an NRE at Table:818).
+        // On-Call By-Duty calendar: the ROW is a duty type and the picked item is the assignee. Route by row
+        // identity (the `dutytype-` prefix): otherwise the pick would fall through to quickAddShift
+        // (NaN/duty-id args → failed assign, and previously an NRE at Table:818). The guard at the top of
+        // selectItem guarantees the item is a user here (the on-call assignee <select> is data-item-type="user").
         if (rowId.indexOf('dutytype-') === 0) {
             var qeDutyTypeValue = rowId.substring('dutytype-'.length);
             promise = window.quickAddOnDuty(date, parseInt(item.id, 10), parseInt(qeDutyTypeValue, 10), undefined, qeConfirm);
@@ -2125,7 +2142,7 @@
             '<div class="quick-entry-help-avail">' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Shifts</strong><span>\u2014 all commands + text notes</span></div>' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Chores</strong><span>\u2014 <code>/chore</code> + text notes</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 <code>/duty</code> only</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 people only: type a name</span></div>' +
             '</div>';
     }
 
@@ -2165,7 +2182,7 @@
             '<div class="quick-entry-help-avail">' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA</strong><span>\u2014 \u05DB\u05DC \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA + \u05D4\u05E2\u05E8\u05D5\u05EA \u05D8\u05E7\u05E1\u05D8</span></div>' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA</strong><span>\u2014 <code dir="ltr">/chore</code> + \u05D4\u05E2\u05E8\u05D5\u05EA \u05D8\u05E7\u05E1\u05D8</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DB\u05D5\u05E0\u05E0\u05D9\u05D5\u05EA</strong><span>\u2014 <code dir="ltr">/duty</code> \u05D1\u05DC\u05D1\u05D3</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DB\u05D5\u05E0\u05E0\u05D9\u05D5\u05EA</strong><span>\u2014 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3: \u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD</span></div>' +
             '</div>';
     }
 

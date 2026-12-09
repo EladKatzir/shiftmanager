@@ -230,20 +230,16 @@
     }
 
     @* Hidden select for bottom-sheet user dropdown (Strategy 1 in getAvailableUsers) *@
-    <select id="assigneeSelect-oncall" data-role="assignee-select" style="display:none">
+    <select id="assigneeSelect-oncall" data-role="assignee-select" data-item-type="user" style="display:none">
         @foreach (var user in Model.Users)
         {
             <option value="@user.Id" data-company="@Model.CompanyNamesById.GetValueOrDefault(user.CompanyId, "")">@user.DisplayName</option>
         }
     </select>
 
-    @* Hidden select for Quick Entry duty type autocomplete *@
-    <select id="dutyTypeSelect-quickentry" style="display:none" data-role="quickentry-dutytype">
-        @foreach (var dt in Model.DutyTypes)
-        {
-            <option value="@dt.TypeValue" data-icon="@dt.Icon" data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(dt.Color))">@dt.Name</option>
-        }
-    </select>
+    @* P0-02 (DEF-B1): no hidden duty-type select for Quick Entry on this page. The rows of this calendar ARE the duty types, so the
+       dropdown offers people only (data-item-type="user" on the assignee select above makes calendar-quick-entry.js treat a duty row
+       like a By-Shift slot). That select only fed /duty, which means nothing on a duty row, and its ids were sent as assigneeId. *@
 
     @* Mobile Tools overflow sheet — clones of the hidden toolbar controls
        are injected at open() time so the originals remain the source of
