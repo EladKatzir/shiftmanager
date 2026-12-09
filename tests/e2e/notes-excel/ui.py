@@ -222,6 +222,60 @@ def wait_idle(page, timeout=15000):
     page.wait_for_load_state("networkidle", timeout=timeout)
 
 
+# --- the calendar's in-place grid refresh -----------------------------------------------------------------------
+# A save made on a calendar page ends with ``triggerCalendarRefresh()`` (wwwroot/js/calendar-inline-edit.js): ``fetch(location.href)`` (a GET
+# of the page's own URL, resource type ``fetch``) and a swap of the whole ``.excel-calendar``. ``_refreshInFlight`` / ``_refreshPending``
+# (global ``let``s of that classic script) are true while a refresh runs / a trailing one is queued. The save itself draws nothing, so a
+# probe that reads a cell right after a save races that swap (HX-02: bv06 part 3).
+GRID_REFRESH_IDLE_EXPR = ("(typeof _refreshInFlight === 'boolean' && typeof _refreshPending === 'boolean' "
+                          "&& !_refreshInFlight && !_refreshPending)")
+
+
+class GridRefreshHold:
+    """Holds the grid refresh of a calendar page back until ``release()``: a probe reads the grid exactly as it was BEFORE the
+    refresh of its own save is drawn (one deterministic state) instead of racing the swap.
+
+    Inside ``with GridRefreshHold(page) as hold:`` every ``fetch`` GET of the page's own URL stays pending in a Playwright route; the
+    page's navigations are ``document`` requests and are never held. Nothing is drawn while it is held, however slow the reads are.
+    ``hold.release()`` lets the held requests (and every later one) through; wait for the DRAWN state with a condition, e.g. the cell's
+    new chip together with ``GRID_REFRESH_IDLE_EXPR`` (no refresh in flight, none queued). Leaving the block releases what is still held
+    and removes the route. The handler never blocks (``continue_()`` is its only Playwright call), see the ``NetLog`` note on the
+    sync dispatcher."""
+
+    def __init__(self, page):
+        self.page = page
+        self.url = page.url.split("#")[0]
+        self.held = []
+        self.released = False
+        self._matcher = lambda url: url.split("#")[0] == self.url      # one object each: ``unroute`` must be given the very ones ``route`` got
+        self._handler = self._handle
+
+    def _handle(self, route):
+        req = route.request
+        if self.released or req.method != "GET" or req.resource_type not in ("fetch", "xhr"):
+            route.continue_()
+            return
+        self.held.append(route)
+
+    def __enter__(self):
+        self.page.route(self._matcher, self._handler)
+        return self
+
+    def release(self):
+        """Let the held refresh requests (and all later ones) through; returns how many were held."""
+        self.released = True
+        held, self.held = self.held, []
+        for route in held:
+            route.continue_()
+        return len(held)
+
+    def __exit__(self, *exc):
+        try:
+            self.release()
+        finally:
+            self.page.unroute(self._matcher, self._handler)
+
+
 # --- screenshots / evidence ------------------------------------------------------------------------------------
 def shot(page, name, full=False):
     path = os.path.join(common.evid_dir(), name + ".png")
@@ -345,11 +399,23 @@ _ROW_REVEALED_JS = """([rowId, seen]) => {
   return now > seen;
 }"""
 
+# calendar-lazy-rows.js reveals a batch of rows from an IntersectionObserver callback, and an observer only calls back when the
+# sentinel's intersection CHANGES. When a scroll reaches the sentinel in the frame in which the previous batch moved it, the sentinel
+# is "still intersecting": no callback, the reveal stalls with the rest of the rows hidden, and scrolling DOWN again changes nothing
+# (HX-02: the Chores page, 110 rows, 2 of 40 page loads stalled at 70 or 90 rows; the old loop then ran all its 40 steps, 2 minutes,
+# and returned 'hidden'). Scrolling AWAY (the sentinel leaves the observer's range) and waiting a few animation frames for the
+# observer to record that makes the next scroll toward the sentinel a real change again.
+_REVEAL_AWAY_JS = """() => { const grid = document.querySelector('.excel-calendar'); if (grid) grid.scrollTop = 0; window.scrollTo(0, 0); window.__smRevealFrames = 0; }"""
+
+_REVEAL_FRAMES_JS = """() => { window.__smRevealFrames = (window.__smRevealFrames || 0) + 1; return window.__smRevealFrames >= 3; }"""
+
 
 def reveal_row(page, row_id, max_steps=40):
     """Scroll until the lazily-rendered row ``row_id`` is visible. Returns ``'visible'``, ``'missing'`` or ``'hidden'``.
 
-    After each scroll it waits (condition) for either the row to appear or more rows to be revealed.
+    After each scroll it waits (condition) for either the row to appear or more rows to be revealed. When a scroll reveals
+    nothing (the observer stalled, see ``_REVEAL_AWAY_JS``) it scrolls away from the sentinel and waits (condition: 3 animation
+    frames, not a sleep) so that the next step re-enters it and the next batch is revealed.
     """
     for _ in range(max_steps):
         seen = page.evaluate(_VISIBLE_ROWS_JS)
@@ -359,7 +425,9 @@ def reveal_row(page, row_id, max_steps=40):
         try:
             page.wait_for_function(_ROW_REVEALED_JS, arg=[row_id, seen], timeout=3000)
         except PlaywrightTimeout:
-            pass  # no new rows this scroll - scroll again until max_steps
+            # no new rows after this scroll: take the sentinel out of the observer's range, the next step brings it back in
+            page.evaluate(_REVEAL_AWAY_JS)
+            page.wait_for_function(_REVEAL_FRAMES_JS, timeout=3000)
     return "hidden"
 
 

@@ -242,7 +242,8 @@ def bv04_defects(g):
              "maxTouchPoints": tp.evaluate("() => navigator.maxTouchPoints")}
 
     def tap(row, date):
-        ui.reveal_row(tp, row)
+        if ui.reveal_row(tp, row) == "hidden":      # HX-02: a stalled lazy reveal must fail loudly, never be recorded as "tapped: false"
+            raise RuntimeError(f"row {row} is still lazily hidden after reveal_row (bv04 touch tap)")
         pt = tp.evaluate(ui.FIND_BODY_POINT_JS, [row, date])
         if pt.get("x") is None:
             tp.evaluate("""([row, date]) => { const c = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]');

@@ -115,7 +115,7 @@ venv launchers) the listener is a different executable and the script aborts wit
 |---|---|
 | `common.py` | Reads `sm-notes-env.json`; **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
 | `db.py` | Read helpers (`q`, `scalar`, `count`, ... always `mode=ro`); `clean_window()` / `first_clean_week()` (the first future weeks without calendar data); `table_digests` / `diff_digests` (DB diff); `fixture_write(sql, params, label="QA-...")` and `fixture_insert_many` - the only write paths, refuse any file outside `%TEMP%\sm-notes-db`, require the `QA-` label and audit every write; `backup_db`. |
-| `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `confirm_remove` (two-click chip removal), `served_literal`, `poll_until`, `observe` (bounded wait for something that may NOT happen), `wait_realtime`, `doc_origin` / `wait_new_document` (page reload detection), `NetLog`, `ReloadWatch`, `api_post`, axe helpers. |
+| `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `confirm_remove` (two-click chip removal), `served_literal`, `poll_until`, `observe` (bounded wait for something that may NOT happen), `wait_realtime`, `doc_origin` / `wait_new_document` (page reload detection), `NetLog`, `ReloadWatch`, `GridRefreshHold` (keeps the in-place grid refresh pending while a probe reads the grid before it), `api_post`, axe helpers. |
 | `run_e2e.py` | Preflight, discovery (`test_*.py` exposing `run(ctx)`), `--only/--tag/--arg/--list/--headed`, `summary.json`. Exit 0 green, 1 failure/error/nothing passed, 2 preflight failed (any login / Playwright timeout / API / DB error during the proof is reported as a preflight failure), 3 configuration problem. |
 | `set_switch.py` | Flips a flag through Owner -> Feature Flags without a restart and measures the time until `<html data-calendar-modes>` shows it. See *Status*. |
 | `mail_sink.py` | Local mail API sink (`read_mail()` to assert). |
@@ -310,7 +310,22 @@ be proven on `e02fd55`; the default (`fixed`) asserts the behaviour after P0-07 
   `page.expect_response(...)` miss its response, and later `Response.text()` can block for minutes on a page that has moved on.
   `api_post` returns its bodies; use `expect_response` when a test needs one.
 * **Lazy rows** hide rows past ~50 until scrolled: `ui.reveal_row` before touching a row by id (`click_cell_body` raises if the row
-  is still hidden).
+  is still hidden). The reveal is an IntersectionObserver chain, and an observer only calls back when the sentinel's intersection
+  CHANGES: a scroll that reaches the sentinel in the frame in which the previous batch moved it changes nothing and the reveal stalls
+  (HX-02: 2 of 40 loads of the Chores page stopped at 70 or 90 of 110 rows; the old loop then ran its 40 steps, two minutes, and gave
+  `'hidden'`, which made bv02 abort and bv04's touch tap record `tapped: false`). `reveal_row` therefore scrolls away from the sentinel
+  and waits for 3 animation frames (a condition, not a sleep) whenever a scroll reveals nothing, so the next scroll is a real change.
+  A caller must not record a `'hidden'` result as data (bv04's touch `tap` raises on it).
+* **A save's grid refresh is a race for any read right after it.** After a save on a calendar page `triggerCalendarRefresh()`
+  (`calendar-inline-edit.js`) fetches the page's own URL and swaps the whole `.excel-calendar` some 15-45 ms after the response; the
+  save itself draws nothing. A probe that reads cells straight away sees the grid before or after the swap depending on the speed of
+  the machine. Choose the state on purpose: `with ui.GridRefreshHold(page) as hold:` keeps the refresh pending (a Playwright route on
+  the `fetch` GET of the page's own URL) while the probe reads the BEFORE grid, `hold.release()` lets it through, and the DRAWN grid is
+  awaited by a condition: the expected chip plus `ui.GRID_REFRESH_IDLE_EXPR` (no refresh in flight, none queued - a late swap would
+  replace an element under a click). bv06 part 3 (HX-02): the committed `vacation_create.d3` / `d4` are the BEFORE grid (d3 = the
+  leftover After chip of part 2's day-at, d4 empty; the vacation's own chips exist only after the swap), and
+  `B2_repro_A_calendar_cancel` starts from the DRAWN grid and clicks the vacation's own chip (`data-source-request-id`), whose dialog
+  says "(Vacation)".
 * **SearchableSelect** needs real interaction: `ui.search_select` (click, type, click the option), never `select_option`.
 * **CSP.** The app blocks CDN scripts and `eval`; axe is injected from `lib/` only in a `bypass_csp` context.
 * **Fixed dates go stale.** Use `db.clean_window()` / `common.future_week_start()`; never `2026-11-01`.

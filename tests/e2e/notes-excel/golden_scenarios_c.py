@@ -186,18 +186,29 @@ def bv06_timeoff(g):
     ui.click_cell_body(page, ids.row_user(), bd(3))
     wait_input(page)
     ui.qe_type(page, "vacation")
-    with page.expect_response(lambda r: "QuickAddTimeOff" in r.url) as ri:
-        page.keyboard.press("Enter")
     vac_cell = ui.cell_selector(ids.row_user(), bd(3))
-    page.wait_for_function("(sel) => { const c = document.querySelector(sel); return !!c && !!c.querySelector('.excel-calendar__assignment[data-is-home=\"1\"]'); }",
-                           arg=vac_cell, timeout=LIVE_WAIT_MS)
-    out["vacation_create"] = {
-        "status": ri.value.status,
-        "db": db.q("SELECT Id, StartDate, EndDate, Type, Status, Reason FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(3))),
-        "materialised": db.q("SELECT a.Id, i.WorkDate, st.Key, a.SourceTimeOffRequestId FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId JOIN ShiftTypes st ON st.Id = i.ShiftTypeId WHERE a.UserId = ? AND i.WorkDate BETWEEN ? AND ?", (subj, bd(3), bd(4))),
-        "d3": scn.cell_info(page, ids.row_user(), bd(3)), "d4": scn.cell_info(page, ids.row_user(), bd(4))}
+    # HX-02: the quick-add draws nothing itself - every chip comes from the page's in-place grid refresh, which lands ~15-45 ms after the
+    # response, so reading d3 / d4 right away raced it (the old wait for "a home chip in d3" was already true on part 2's leftover After chip).
+    # The committed d3 / d4 are the grid as it is BEFORE that refresh is drawn (d3 = the leftover After chip of part 2's day-at, d4 empty),
+    # so the refresh is held (ui.GridRefreshHold) until the reads are done. B2 repro A then starts from the DRAWN state and clicks the
+    # vacation's OWN chip (data-source-request-id), the one whose dialog says "(Vacation)".
+    with ui.GridRefreshHold(page) as hold:
+        with page.expect_response(lambda r: "QuickAddTimeOff" in r.url) as ri:
+            page.keyboard.press("Enter")
+        out["vacation_create"] = {
+            "status": ri.value.status,
+            "db": db.q("SELECT Id, StartDate, EndDate, Type, Status, Reason FROM TimeOffRequests WHERE UserId = ? AND StartDate = ?", (subj, bd(3))),
+            "materialised": db.q("SELECT a.Id, i.WorkDate, st.Key, a.SourceTimeOffRequestId FROM ShiftAssignments a JOIN ShiftInstances i ON i.Id = a.ShiftInstanceId JOIN ShiftTypes st ON st.Id = i.ShiftTypeId WHERE a.UserId = ? AND i.WorkDate BETWEEN ? AND ?", (subj, bd(3), bd(4))),
+            "d3": scn.cell_info(page, ids.row_user(), bd(3)), "d4": scn.cell_info(page, ids.row_user(), bd(4))}
+        hold.release()
+    vac_row = _first(out["vacation_create"]["db"])
+    vac_id = vac_row["Id"] if vac_row else None
+    if vac_id is not None:
+        # drawn state: the vacation's own HOME chip is in d3 and no refresh is in flight or queued (a late swap would replace the chip under the click)
+        page.wait_for_function("([sel, id]) => { const c = document.querySelector(sel); return !!c && !!c.querySelector('.excel-calendar__assignment[data-is-home=\"1\"][data-source-request-id=\"' + id + '\"]') && " + ui.GRID_REFRESH_IDLE_EXPR + "; }",
+                               arg=[vac_cell, vac_id], timeout=LIVE_WAIT_MS)
     ui.shot(page, "golden_bv06_vacation_byperson")
-    home_btn = page.locator(f'{vac_cell} .excel-calendar__assignment[data-is-home="1"] .excel-calendar__remove-btn').first
+    home_btn = page.locator(f'{vac_cell} .excel-calendar__assignment[data-is-home="1"][data-source-request-id="{vac_id}"] .excel-calendar__remove-btn').first
     net.clear()
     if home_btn.count():
         ui.confirm_remove(home_btn)
