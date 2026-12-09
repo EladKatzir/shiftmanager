@@ -18,8 +18,10 @@ Sinks checked (page / selector / fallback), every one against every payload; the
   S4  /Admin/Config on-duty type icon (``color:``) and badge (only its ``background:`` declaration is pinned)              -> no inline style
   S5  Chores legend dot (default ``#6B7280``) and the distinct ``chore-pattern-0..5`` classes
   S6  /Owner/Blueprints category dot (only its ``background:`` declaration is pinned; default ``#888``) and the rename button's ``data-color``
-  S7  the quick-entry ``<option data-color>`` of Chores (default ``#6B7280``), On-Call and Shifts, AND the real JS sink: Quick Entry is driven on
-      Chores and On-Call and the color dot of the dropdown item (``calendar-quick-entry.js`` writes the item color into ``style.cssText``) is read
+  S7  the quick-entry ``<option data-color>`` of Chores (default ``#6B7280``) and Shifts (by-person view), AND the real JS sink: Quick Entry is
+      driven on Chores and the color dot of the dropdown item (``calendar-quick-entry.js`` writes the item color into ``style.cssText``) is read.
+      On-Call is no longer part of S7 (P0-02 / R70): its duty rows offer people only and it renders no ``#dutyTypeSelect-quickentry``; that
+      absence is asserted instead
   S8  admin swatches: /Admin/Organization/ChoreTypes (category dot, type dot; a bad color shows no dot and the cell shows the existing ``-``),
       DutyTypes (``_ColorSwatch``), JobTypes (``_ColorSwatch`` and ``data-color``), Tabs (``data-color``)
 
@@ -392,10 +394,13 @@ def check_oncall(rn, fx, window):
     rn.check_attr("S1-oncall-row", recs, want_decl("--row-color"), norm=only_decl("--row-color"))
     recs = rn.specs(page, "S3-oncall-legend", [spec(k, ".cal-toolbar__legend-item", label_re("duty", k), ".cal-toolbar__legend-color") for k in KEYS])
     rn.check_attr("S3-oncall-legend", recs, want_decl("background-color"))
-    recs = rn.specs(page, "S7-oncall-option", [spec(k, "#dutyTypeSelect-quickentry option", label_re("duty", k), attrs=("data-color",)) for k in KEYS])
-    rn.check_attr("S7-oncall-option", recs, want_attr(), attr="data-color", norm=norm_attr)
-    # the real JS sink: Quick Entry on a duty row
-    drive_quick_entry(rn, page, "oncall", "dutytype-0", window.d(1), "duty", expect_default=None)
+    # S7 on On-Call is REMOVED, not changed (P0-02 / R70): On-Call no longer renders ``#dutyTypeSelect-quickentry`` and no duty type reaches the
+    # Quick Entry dropdown on a duty row (people only), so the ``<option data-color>`` sink and the JS color-dot sink no longer exist there.
+    # Keep the removal pinned: the select must stay absent (the Shifts by-person ``[data-role=quickentry-dutytype]`` list below is unaffected).
+    present = page.locator("#dutyTypeSelect-quickentry").count()
+    rn.evidence["sinks"]["S7-oncall-option-removed"] = {"dutyTypeSelectQuickEntry": present}
+    if present:
+        rn.problem("S7-oncall-option", f"On-Call renders {present} #dutyTypeSelect-quickentry element(s); P0-02 removed it (People-only duty rows, R70)")
 
 
 def check_chores(rn, fx, window, ids):

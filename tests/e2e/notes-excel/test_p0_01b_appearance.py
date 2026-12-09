@@ -16,7 +16,7 @@ render a valid color:
   ``--group-color``    Chores and Shifts category group headers (``td``; the 4px inline-start border draws the color)
   On-Call legend dots, ``/Admin/Config`` type icon and badge, Chores legend dots, ``/Owner/Blueprints`` category dots (+ ``data-color``),
   admin swatches / dots: ChoreTypes (category and type), DutyTypes, JobTypes (+ ``data-color``), Tabs (preview pill dot, table dot, ``data-color``),
-  and the ``data-color`` of the quick-entry ``<option>`` lists of Chores, On-Call and Shifts (by person).
+  and the ``data-color`` of the quick-entry ``<option>`` lists of Chores and Shifts (by person) (On-Call's was removed with P0-02, R70).
 
 Colors: the frozen snapshot's own where it holds one (the custom duty type ``Backup-hakam`` ``#10b981``, the HOME / OFFLINE row colors, the
 four job types, the built-in duty types' compile-time colors), and ``QA-P001B-ap-*`` fixtures with a valid ``#RRGGBB`` (mixed case) only where the
@@ -84,7 +84,8 @@ PAGES = {
     "oncall": [
         ("oncall-row", 'tr[data-row-id^="dutytype-"]', None, None, True),
         ("oncall-legend", ".cal-toolbar__legend-item", ".cal-toolbar__legend-color", None, True),
-        ("oncall-option", "#dutyTypeSelect-quickentry option", None, None, False),
+        # P0-02 / R70: On-Call no longer renders ``#dutyTypeSelect-quickentry`` (its duty rows offer people only), so the ``oncall-option`` group
+        # (the ``data-color`` of that option list) was retired with the sink; a run against a build before P0-02 simply has one group more.
     ],
     "chores": [
         ("chores-group", 'tr.excel-calendar__group-header[data-group-id^="chorecategory-"]', "td", None, True),
@@ -137,6 +138,9 @@ READY_JS = {
     "tabs": "() => !!document.querySelector('.js-edit-tab')",
 }
 CALENDAR_PAGES = ("oncall", "chores", "shifts", "shifts-user")
+# Groups that existed in captures of builds before P0-02 and are gone on purpose (On-Call's ``#dutyTypeSelect-quickentry``, R70): the compare
+# skips their keys (``<group>[<n>]``) instead of listing them as "present on one build only".
+RETIRED_GROUPS = ("oncall-option[",)
 
 PROBE_JS = r"""(a) => Array.from(document.querySelectorAll(a.sel)).map((item, idx) => {
   const t = a.inner ? item.querySelector(a.inner) : item;
@@ -223,6 +227,8 @@ def diff_captures(base, head):
         diffs.append(f"actors differ (the pages were opened by different personas): {base.get('actors')!r} -> {head.get('actors')!r}")
     be, he = base["elements"], head["elements"]
     for key in sorted(set(be) | set(he)):
+        if key.startswith(RETIRED_GROUPS):       # a sink P0-02 removed: a capture of a build from before P0-02 still holds it
+            continue
         b, h = be.get(key), he.get(key)
         if b is None or h is None:
             diffs.append(f"{key}: element present on one build only (base {'yes' if b else 'no'}, head {'yes' if h else 'no'})")
@@ -444,13 +450,10 @@ def check_expectations(st, fx, snap):
     for tv, color in BUILTIN_DUTY.items():
         expect(st, "oncall-row", "var:--row-color", color, ident=f"dutytype-{tv}")
         expect(st, "oncall-legend", "bg", color)
-        expect(st, "oncall-option", "data", color)
     expect(st, "oncall-row", "var:--row-color", duty["color"], ident=f"dutytype-{duty['typeValue']}")
-    expect(st, "oncall-option", "data", duty["color"])
     fdt = f"dutytype-{fx['dutyTypeValue']}"
     expect(st, "oncall-row", "var:--row-color", FIXTURE_COLORS["duty"], ident=fdt)
     expect(st, "oncall-legend", "bg", FIXTURE_COLORS["duty"], label=f"{PREFIX}ap-duty")
-    expect(st, "oncall-option", "data", FIXTURE_COLORS["duty"], label=f"{PREFIX}ap-duty")
     expect(st, "shifts-duty-option", "data", FIXTURE_COLORS["duty"], label=f"{PREFIX}ap-duty")
     expect(st, "config-icon", "color", FIXTURE_COLORS["duty"], label=f"{PREFIX}ap-duty")
     expect(st, "config-badge", "bg", FIXTURE_COLORS["duty"], label=f"{PREFIX}ap-duty")
