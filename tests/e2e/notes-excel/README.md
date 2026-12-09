@@ -183,7 +183,7 @@ the first golden build replaced plain `e02fd55`, only `outputs_e02fd55/` changed
 showed 0 differences in two captures of that build and stayed as captured on plain `e02fd55`. When the download fix was added, only the download
 status in `outputs_e02fd55/` changed (404 -> 200); the other three files again showed 0 differences and stay as they were (their `meta.build`
 is still `e02fd55`); a new capture of them from the golden build changes no `data`, but it does change `meta` (`build`, `goldenBase`,
-`goldenPatches`, `note`, `capturedAt`).
+`goldenPatches`, `note`, `capturedAt`). Exception, HX-01 (R65 / R67): `golden_e02fd55.json` was re-captured from the golden build (`2ae1cd8`) with the fixed 30-day month probe; its only `data` change is `bv08/shifts_byperson_month/domNodes` 9003 -> 8952 (the old probe's span held the fixture rows the scenarios leave in the window), and its `meta.build` is now the golden tip (`goldenBase` / `goldenPatches` / `probeChoices` recorded).
 
 **Known on the golden build** (recorded as it is, a fix would change this baseline): `validationOfUnmodifiedExport` is "Validation Failed"
 because the exporter writes a camelCase `manifest.json` and `ImportService` reads PascalCase names. Not part of P0-ARC. (On the golden build the
