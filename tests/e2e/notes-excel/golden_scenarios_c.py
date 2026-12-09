@@ -1,5 +1,8 @@
 """Golden scenarios, part 3: BV-05 (roles / boundaries / RTL), BV-06 (time off + assignment side effects), BV-07 (hidden C, badges,
 Draft Mode, capacity, keyboard), BV-08 (grid shape). See ``golden_scenarios``."""
+import calendar
+import datetime
+
 import db
 import scn
 import ui
@@ -403,9 +406,26 @@ def bv07_misc(g):
 # ======================================================================================================================
 # BV-08  grid shape at 2 weeks and a month (sizes and counts only - timings belong to test_bv08_perf)
 # ======================================================================================================================
+def month30_start(window_start):
+    """First day of the first month that begins on or after ``window_start`` and has exactly 30 days (April, June, September, November).
+
+    The Shifts month view shows the WHOLE month that contains ``Start``, so a month probe opened at the window start counts 28 / 29 / 30 / 31
+    day columns depending on the run date (the committed golden holds 30 because it was captured in November): R65 / HX-01. A month of a fixed
+    length in the clean future gives the same counts on every run date."""
+    year, month = window_start.year, window_start.month
+    if window_start.day != 1:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    while calendar.monthrange(year, month)[1] != 30:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return datetime.date(year, month, 1)
+
+
 def bv08_shape(g):
     ids, w = g.ids, g.w
     start = w.d(0)
+    month_start = month30_start(w.day(0))
+    g.meta["bv08MonthStart"] = month_start.isoformat()       # run-derived, so recorded in the baseline ``meta``, never in ``data``
+    g.meta["bv08MonthDays"] = calendar.monthrange(month_start.year, month_start.month)[1]
     out = {}
     _, page = g.login("moladmin_oren")
     views = [
@@ -413,7 +433,7 @@ def bv08_shape(g):
         ("shifts_byshift_2w", ids.shifts(start, "shift", extra="&ViewMode=2weeks")),
         ("chores_2w", f"/Calendar/Chores?Start={start}&ViewMode=2weeks"),
         ("overview_2w", f"/Calendar/Overview?Start={start}&ViewMode=2weeks"),
-        ("shifts_byperson_month", ids.shifts(start, "user", extra="&ViewMode=month")),
+        ("shifts_byperson_month", ids.shifts(month_start.isoformat(), "user", extra="&ViewMode=month")),
     ]
     for name, path in views:
         page.goto(ui.base() + path, wait_until="load")

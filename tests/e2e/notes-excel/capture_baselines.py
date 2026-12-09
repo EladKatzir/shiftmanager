@@ -103,7 +103,10 @@ def capture_kind(kind, ctx, anchor, fresh):
         window = db.clean_window(weeks=3)
         nctx = baselines.NormCtx.for_run(window.start, anchor, ctx.cfg)
         data = golden_scenarios.capture(ctx, window)
+        probe_meta = data.pop("_meta", None)       # what a probe chose from the run date (the bv08 month): evidence in meta, never compared
         baselines.assert_no_harness_errors(data, kind)
+        if probe_meta:
+            meta_extra["probeChoices"] = probe_meta
         return baselines.make_baseline(kind, baselines.normalize(data, nctx), window, nctx, meta_extra), window
     if kind == "axe":
         import axe_views

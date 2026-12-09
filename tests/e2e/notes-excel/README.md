@@ -252,6 +252,7 @@ cutoff, which led to treating the snapshot horizon as a frozen value) and was no
 The shifted capture also exposed a probe that depended on the run date - the golden read the default
 `/My` page, which lists `[today, today + 1 month)`, so a chore three weeks further out vanished; the probe now passes an explicit range
 (`/My?range=custom&customStart=..&customEnd=..`). A probe that reads a page with a today-relative horizon must do the same.
+A second run-date dependence was the BV-08 month probe (`shifts_byperson_month`): the month view shows the whole month that contains `Start`, so opened at the window start it counted 30 day columns in November and 31 in December (`cells`, `headers`, `domNodes`). The probe now opens the month view at the first day of the first **30-day** month (April, June, September, November) that starts on or after the window start, so the compare against the committed golden no longer depends on the length of the run date's month (R65, HX-01); the chosen month is recorded in the capture's `meta.probeChoices` (`bv08MonthStart`, `bv08MonthDays`), never in `data`. A probe that shows a calendar month must pick a month of a fixed length the same way.
 
 **`always_on_delta.json` format.** Each always-on task adds entries for the differences it causes on purpose:
 
