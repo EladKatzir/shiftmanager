@@ -413,6 +413,29 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence):
         check(problems, not posts, f"{name}/b5: Tab on unmatched text sent request(s) {posts!r}")
         page.keyboard.press("Escape")
 
+    # ------------------------------------------------------------------------------------------ 7b. no command palette on a duty row
+    with Section(problems, f"{name}/slash"):
+        # control: on the Shifts page the very same "/" opens the command palette, so the detector (an item of class
+        # quick-entry-item--command) can see one; the duty row must show none.
+        ui.goto_actor_page(page, f"?Start={start}&Mode=shift&Tab=0")
+        page.wait_for_function("() => !!document.querySelector('.excel-calendar__table')")
+        ui.qe_on(page)
+        ui.click_cell_body(page, ids.row_shift(ids.st_morning), day(4))
+        page.locator(QE_INPUT).wait_for(state="visible")
+        control = type_query(page, "/")
+        n_control = sum(1 for i in control["items"] if "quick-entry-item--command" in i["cls"])
+        ev["slashControlShifts"] = {"commandItems": n_control}
+        check(problems, n_control > 0, f"{name}/slash: control failed - '/' on the Shifts page shows no command item ({control!r}), the probe would prove nothing")
+        page.keyboard.press("Escape")
+        open_cell(page, start, HAKAM, day(5))
+        ev["slash"] = {}
+        for q in ("/", "/d", "/duty"):
+            sdd = type_query(page, q)
+            n_cmd = sum(1 for i in sdd["items"] if "quick-entry-item--command" in i["cls"])
+            ev["slash"][q] = {"commandItems": n_cmd, "items": len(sdd["items"]), "noMatches": sdd["noMatches"]}
+            check(problems, n_cmd == 0, f"{name}/slash: typing {q!r} on a duty row opened the command palette ({n_cmd} command item(s))")
+        page.keyboard.press("Escape")
+
     # ------------------------------------------------------------------------------------------ 8. guard: a non-user item reaching selectItem on a duty row
     with Section(problems, f"{name}/guard"):
         open_cell(page, start, HAKAM, day(1))
@@ -484,10 +507,15 @@ def run(ctx):
         flow(ctx, ltr, "ltr", False, ids, window, problems, evidence)
         flow(ctx, rtl, "rtl", True, ids, window, problems, evidence)
         with Section(problems, "restore-language"):
-            ui.goto(ltr, "/My")                                  # an en-US request: the learning middleware stores en-US again
+            # The RTL page is still open and keeps making requests with the he-IL cookie (the live refresh): while it lives it re-learns he-IL
+            # AFTER any restore.  Close its context first, then make ONE request in the culture the persona started with.
+            rtl_ctx.close()
+            target = lang_before or "en-US"
+            ltr_ctx.add_cookies([{"name": ".AspNetCore.Culture", "value": f"c={target}|uic={target}", "url": ui.base()}])
+            ui.goto(ltr, "/My")                                  # the learning middleware stores the cookie's culture again
             lang_after = db.scalar("SELECT PreferredLanguage FROM Users WHERE Id = ?", (ids.persona_user,))
             evidence["preferredLanguageAfter"] = lang_after
-            check(problems, lang_after == (lang_before or "en-US"), f"restore-language: the persona's PreferredLanguage is {lang_after!r}, it was {lang_before!r}")
+            check(problems, lang_after == target, f"restore-language: the persona's PreferredLanguage is {lang_after!r}, it was {lang_before!r}")
 
         with Section(problems, "served"):
             served = ui.served_literal("/js/calendar-quick-entry.js", HINT_KEY)
@@ -503,6 +531,10 @@ def run(ctx):
         after_live = [r for r in created_duties(before_ids) if r["CanceledAt"] is None]
         evidence["onDutiesCreatedByRun"] = [{"Id": r["Id"], "UserId": r["UserId"], "Type": r["Type"], "CanceledAt": r["CanceledAt"]} for r in leftover]
         evidence["liveLeftovers"] = len(after_live)
+        lang_end = db.scalar("SELECT PreferredLanguage FROM Users WHERE Id = ?", (ids.persona_user,))     # the last word: nothing re-learned a culture
+        evidence["preferredLanguageEnd"] = lang_end
+        if lang_end != (lang_before or "en-US"):
+            problems.append(f"the persona's PreferredLanguage ends the run as {lang_end!r}, it started as {lang_before!r}")
         if after_live:
             problems.append(f"cleanup left {len(after_live)} live on-duty row(s) behind: {after_live!r}")
         if page_errors:
