@@ -281,6 +281,206 @@
       "old": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — /duty only",
       "new": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — people only: type a name",
       "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; the On-Call line of the Quick Entry help modal now says \"people only: type a name\" instead of \"/duty only\" (the /duty command and the duty-type select are gone from the On-Call page)"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-input-gone",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/inputGone",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: the Quick Entry input is still there after Tab (it moved), it did not close"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-state-input-present",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/state/inputPresent",
+      "change": "changed",
+      "old": false,
+      "new": true,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: an input is now present after Tab (in the next cell)"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-state-cell",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/state/cell",
+      "change": "changed",
+      "old": null,
+      "new": "shift-1 W+5",
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: the input is now in the next cell (same row, W+4 -> W+5); it used to be gone, so the state held no cell"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-state-value",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/state/value",
+      "change": "changed",
+      "old": null,
+      "new": "",
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: the input that moved to the next cell is empty (it used to be gone, so the state held no value)"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-posts-empty",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/posts",
+      "change": "added",
+      "old": null,
+      "new": [],
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: no request is sent at all, so the posts list is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-post-body",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/posts/0/body",
+      "change": "removed",
+      "old": "{\"date\":\"W+4\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: the QuickAddDayNote request body is gone"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-post-dir",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/posts/0/dir",
+      "change": "removed",
+      "old": "req",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: no request, so no request record"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-post-method",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/posts/0/method",
+      "change": "removed",
+      "old": "POST",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: no request, so no request record"
+    },
+    {
+      "id": "P0-03-golden-bv04-b5-post-url",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B5_shifts_tab/posts/0/url",
+      "change": "removed",
+      "old": "/Api/Calendar/QuickAddDayNote",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Quick Entry's Tab commits only an item the user explicitly chose (arrow keys / pointer); the BV-04 B5 scenario types the unmatched text \"zzqq unmatched\" in a Shifts By Shift cell and presses Tab with no choice, so the auto-selected \"Add day note\" fallback is no longer written and Tab just advances to the next cell: no QuickAddDayNote request"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-empty",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network",
+      "change": "added",
+      "old": null,
+      "new": [],
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-0-body",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/0/body",
+      "change": "removed",
+      "old": "{\"date\":\"W+4\",\"text\":\"zzqq unmatched\",\"moleculeId\":1,\"jobTypeId\":1,\"tabId\":null}",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-0-dir",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/0/dir",
+      "change": "removed",
+      "old": "req",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-0-method",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/0/method",
+      "change": "removed",
+      "old": "POST",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-0-url",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/0/url",
+      "change": "removed",
+      "old": "/Api/Calendar/QuickAddDayNote",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-1-dir",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/1/dir",
+      "change": "removed",
+      "old": "resp",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-1-method",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/1/method",
+      "change": "removed",
+      "old": "POST",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-1-status",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/1/status",
+      "change": "removed",
+      "old": 200,
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv04-network-1-url",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv04/network/1/url",
+      "change": "removed",
+      "old": "/Api/Calendar/QuickAddDayNote",
+      "new": null,
+      "reason": "DEF-B5b (P0-03): Tab on unmatched text no longer sends QuickAddDayNote, so the bv04 network log (it held only that request/response pair) is empty"
+    },
+    {
+      "id": "P0-03-golden-bv08-byperson-2w-dom-nodes",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv08/shifts_byperson_2w/domNodes",
+      "change": "changed",
+      "old": 5095,
+      "new": 5086,
+      "reason": "DEF-B5b (P0-03): bv04 B5 no longer writes the 'zzqq unmatched' day note at W+4 (no scenario deletes it, so it used to stay in the window and be rendered by this view); one day note on another day of the 2-week window is 9 DOM nodes in this view (measured on the isolated instance: 5081 -> 5098 with a note at W+1, -> 5107 with a second one at W+4), and the 9 nodes are what is missing (Shifts By Person, 2 weeks)"
+    },
+    {
+      "id": "P0-03-golden-bv08-byshift-2w-dom-nodes",
+      "task": "P0-03",
+      "kind": "golden",
+      "path": "/scenarios/bv08/shifts_byshift_2w/domNodes",
+      "change": "changed",
+      "old": 1493,
+      "new": 1484,
+      "reason": "DEF-B5b (P0-03): bv04 B5 no longer writes the 'zzqq unmatched' day note at W+4 (no scenario deletes it, so it used to stay in the window and be rendered by this view); one day note on another day of the 2-week window is 9 DOM nodes in this view (measured on the isolated instance: 5081 -> 5098 with a note at W+1, -> 5107 with a second one at W+4), and the 9 nodes are what is missing (Shifts By Shift, 2 weeks)"
     }
   ]
 }
