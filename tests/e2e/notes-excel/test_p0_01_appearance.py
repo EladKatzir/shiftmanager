@@ -19,6 +19,22 @@ A run on ONE build also checks the shape R15 requires: a role-token chip carries
 ``--_role-color: <hex>``, a chip with no role carries neither.  With ``--arg compare=<json>`` the computed styles of the two builds
 must be identical; differing screenshot hashes are reported (``screenshotsDiffer``) but are evidence, not a failure.
 
+Coverage (P0-01 phase B review minor M2): the run FAILS unless a chip of every one of the five role tokens (``chore``, ``duty``,
+``text-entry``, ``overview-note``, ``shift``) was captured, and with ``--arg compare=`` unless a chip of every token exists on BOTH
+builds under the same key (that is what "compared" means: one chip per token whose computed styles were set against the other build's).
+``--arg compare=`` REFUSES, before anything is written, a file that cannot be read, is not an evidence JSON of this test, records no
+build, or comes from the SAME build as this run (``build`` = the instance's ``buildSha``): a compare of a build with itself proves nothing.
+
+Fixture naming and the run label (minor M3): the two QA tabs are named ``QA-appearance-valid`` / ``QA-appearance-nocolor`` on EVERY
+build (the strip is compared, so the names must not carry a run id).  The run's label (``QA-appearance-<run id>``, from
+``db.qa_label``) is therefore NOT stored in the rows: it rides only in the SQL comment of the INSERT (``/* <label> */``), which is
+what satisfies ``db.fixture_write``'s rule that an INSERT carries its label, and in ``fixture_writes.jsonl``.  Leftovers are found by
+the fixed name pattern ``QA-appearance-%`` (a SQLite comment is not stored), never by the label.
+
+Cleanup (minor M1): every fixture is removed through the app's own endpoints, each answer is checked (HTTP 200 and no
+``success: false``), the QA tabs are hard-deleted, and the rows still there afterwards are COUNTED; any failed step or non-zero count
+fails the run (a note when the run had already failed on something else).
+
 Opt-in (``DEFAULT = False``): it writes fixtures into the isolated DB (cancelled rows remain), so use a fresh copy for anything else.
 For a pixel-identical comparison run it FIRST on a fresh copy of each build, on the same day: the run works in the first clean
 window, and a copy that already holds earlier runs' cancelled rows moves that window later (chip keys are window-relative, so the
@@ -174,18 +190,117 @@ def _screens_differ(base, head):
     return out
 
 
+def _describe(ex):
+    return f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
+
+
+def _load_compare(ctx, path):
+    """Read the other build's evidence JSON for ``--arg compare=``.  Refuses (AssertionError) BEFORE anything is written: unreadable, not an
+    evidence file of this test, no build recorded, or captured from the build this run is testing (a compare of a build with itself
+    proves nothing)."""
+    here = ctx.cfg.build_sha
+    assert here, "compare refused: this instance records no buildSha, so it cannot be told apart from the other build"
+    try:
+        with open(path, encoding="utf-8") as f:
+            base = json.load(f)
+    except (OSError, ValueError) as ex:
+        raise AssertionError(f"compare refused: cannot read {path!r}: {_describe(ex)}") from ex
+    assert isinstance(base, dict) and isinstance(base.get("pages"), dict), \
+        f"compare refused: {path!r} is not a test_p0_01_appearance evidence file (no 'pages')"
+    other = base.get("buildSha") or base.get("build")
+    assert other, f"compare refused: {path!r} records no build"
+    assert other != here, f"compare refused: {path!r} was captured from this very build ({here[:7]}); compare a DIFFERENT build"
+    return base
+
+
+def _roles_compared(base, head):
+    """{role: chips present on BOTH builds under the same key} - the head chip's ``data-role-color`` ('' = no role)."""
+    out = {}
+    for key in set(base["pages"]) & set(head["pages"]):
+        bm = {c["key"] for c in base["pages"][key]["chips"]}
+        for c in head["pages"][key]["chips"]:
+            if c["key"] in bm:
+                out[c["roleColor"] or ""] = out.get(c["roleColor"] or "", 0) + 1
+    return out
+
+
+def _post_ok(res):
+    """An app endpoint answered 200 and did not report ``success: false`` (several handlers answer 200 with that body)."""
+    body = res.get("json")
+    return res["status"] == 200 and not (isinstance(body, dict) and body.get("success") is False)
+
+
+def _leftover_counts(ids, window):
+    """Rows of this test that are still live after the cleanup (cancelled rows do not count: the app's delete endpoints cancel)."""
+    d0, d6 = window.d(0), window.d(6)
+    return {
+        "onDuties": db.count("OnDuties", "UserId = ? AND Date >= ? AND Date <= ? AND CanceledAt IS NULL", (ids.subject, d0, d6)),
+        "chores": db.count("Chores", "Title LIKE 'QA-APPEARANCE-%' AND CanceledAt IS NULL"),
+        "textEntries": db.count("CalendarTextEntries", "Text LIKE 'QA-APPEARANCE-%'"),     # quick-entry text B AND the Overview note C (EntryType 1) live here
+        "shiftAssignments": db.scalar(
+            "SELECT COUNT(*) FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId "
+            "WHERE sa.UserId = ? AND substr(si.WorkDate, 1, 10) >= ? AND substr(si.WorkDate, 1, 10) <= ?", (ids.subject, d0, d6)),
+        "tabs": db.count("ShiftTabs", "NameEn LIKE 'QA-appearance-%'"),
+    }
+
+
+def _cleanup(page, ids, window, start, label):
+    """Remove every fixture of the run (the app's own endpoints, then the QA tabs by a labelled DELETE) -> ``(problems, leftovers)``.
+    Each endpoint answer is checked; the live rows left afterwards are counted.  Nothing here raises: a failed step is a problem."""
+    problems = []
+
+    def post(what, url, body):
+        try:
+            res = ui.api_post(page, url, body)
+        except Exception as ex:  # noqa: BLE001 - recorded as a problem; the remaining steps still run
+            problems.append(f"{what}: {_describe(ex)}")
+            return
+        if not _post_ok(res):
+            problems.append(f"{what}: HTTP {res['status']}, {res.get('json') or res.get('body')!r}")
+
+    try:
+        ui.goto_actor_page(page, f"?Start={start}&Mode=shift&Tab=0")       # the reload-free page the API calls run from
+        for r in db.q("SELECT Id FROM OnDuties WHERE UserId = ? AND Date >= ? AND Date <= ? AND CanceledAt IS NULL", (ids.subject, window.d(0), window.d(6))):
+            post(f"DeleteOnDuty {r['Id']}", "/Api/Calendar/DeleteOnDuty", {"id": r["Id"]})
+        for r in db.q("SELECT Id FROM Chores WHERE UserId = ? AND Date >= ? AND Date <= ? AND CanceledAt IS NULL AND Title LIKE 'QA-APPEARANCE-%'", (ids.subject, window.d(0), window.d(6))):
+            post(f"DeleteChore {r['Id']}", "/Api/Calendar/DeleteChore", {"id": r["Id"]})
+        # EntryType 0 = the quick-entry text B; DeleteTextEntry answers 403 for an Overview note (EntryType 1), which SaveNote "" removes.  The
+        # old cleanup sent this call for the note too and never looked at the 403.
+        for r in db.q("SELECT Id FROM CalendarTextEntries WHERE Text LIKE 'QA-APPEARANCE-%' AND EntryType = 0"):
+            post(f"DeleteTextEntry {r['Id']}", "/Api/Calendar/DeleteTextEntry", {"id": r["Id"]})
+        post("SaveNote (empty = delete)", "/Calendar/Overview?handler=SaveNote", {"userId": ids.subject, "date": window.d(4), "note": ""})
+        for r in db.q("SELECT sa.Id FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId WHERE sa.UserId = ? AND substr(si.WorkDate, 1, 10) >= ? AND substr(si.WorkDate, 1, 10) <= ?",
+                      (ids.subject, window.d(0), window.d(6))):
+            post(f"ClearAssignment {r['Id']}", "/Calendar/Table?handler=ClearAssignment", {"assignmentId": r["Id"]})
+    except Exception as ex:  # noqa: BLE001 - the fixtures stay labelled QA-; reported below
+        problems.append(f"cleanup through the app aborted: {_describe(ex)}")
+    try:
+        db.fixture_write("DELETE FROM ShiftTabs WHERE NameEn LIKE ?", ("QA-appearance-%",), label=label)
+    except Exception as ex:  # noqa: BLE001
+        problems.append(f"deleting the QA tabs failed: {_describe(ex)}")
+    leftovers = {}
+    try:
+        leftovers = _leftover_counts(ids, window)
+    except Exception as ex:  # noqa: BLE001
+        problems.append(f"could not count the leftover fixtures: {_describe(ex)}")
+    problems += [f"{n} live {what} fixture row(s) left after the cleanup" for what, n in leftovers.items() if n]
+    return problems, leftovers
+
+
 def run(ctx):
+    cmp_path = ctx.args.get("compare")
+    base = _load_compare(ctx, cmp_path) if cmp_path else None            # refusals happen here, before any write
     ids = scn.Ids()
     window = db.clean_window(weeks=2)
     start = window.d(0)
     label = db.qa_label("appearance")
     sha = (ctx.cfg.build_sha or "unknown")[:7]
     notes = []
+    completed = False
     context, page = ctx.login(PERSONA)
     ui.goto_actor_page(page, f"?Start={start}&Mode=shift&Tab=0")
     made = {}
     colored = {}      # {"home": id, "offline": id} - shift types with a hex RowColor
-    tabs = []
     try:
         subj = ids.subject
         made["assign"] = scn.post_override(page, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": ids.st_morning, "date": window.d(1), "userId": subj})
@@ -217,11 +332,10 @@ def run(ctx):
         for n, (key, color) in enumerate((VALID_TAB, NO_COLOR_TAB), start=1):
             # The names are the same on every build (the tab strip is compared); the run's label rides in a SQL comment, which
             # satisfies fixture_write's "an INSERT carries its label" rule without changing what the page shows.
-            _, rid = db.fixture_write(
+            db.fixture_write(
                 "INSERT INTO ShiftTabs (MoleculeId, JobTypeId, NameEn, NameHe, PrioritizeCompanyUsers, Color, SortOrder, IsActive, CreatedAt) "
                 f"VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?) /* {label} */",
                 (ids.mol, ids.jt, f"QA-appearance-{key}", f"QA-appearance-{key}-he", color, top_sort + n, created_at), label=label)
-            tabs.append(rid)
 
         pages = _capture_pages(page, ids, start, sha, [ids.row_shift(s) for s in colored.values()])
         capture = {"build": ctx.cfg.build_sha, "window": window.record(), "fixtures": {k: v["status"] for k, v in made.items()}, "pages": pages}
@@ -232,7 +346,7 @@ def run(ctx):
         for p in pages.values():
             for c in p["chips"]:
                 roles[c["roleColor"] or ""] = roles.get(c["roleColor"] or "", 0) + 1
-        for needed in ("text-entry", "overview-note"):
+        for needed in TOKENS:               # M2: every role token, not only "some chip"
             if not roles.get(needed):
                 problems.append(f"coverage: no chip with data-role-color={needed!r} was captured (roles seen: {roles})")
         for want in ("#F8E7B1", "#E0E0E0"):
@@ -247,31 +361,24 @@ def run(ctx):
             problems.append(f"coverage: the valid-colour QA tab dot is missing or wrong in the strip: {valid!r}")
 
         result = {"build": sha, "evidenceJson": path, "rolesSeen": roles, "chips": sum(len(p["chips"]) for p in pages.values())}
-        cmp_path = ctx.args.get("compare")
-        if cmp_path:
-            with open(cmp_path, encoding="utf-8") as f:
-                base = json.load(f)
+        if base is not None:
             diffs = _diff(base, capture)
-            result["comparedWith"] = {"build": base.get("build"), "file": cmp_path, "differences": len(diffs),
+            compared = _roles_compared(base, capture)
+            result["comparedWith"] = {"build": base.get("build"), "file": cmp_path, "differences": len(diffs), "rolesCompared": compared,
                                       "screenshotsDiffer": _screens_differ(base, capture)}
+            for needed in TOKENS:           # M2: a token chip present on one build only was not compared (it is a difference, too)
+                if not compared.get(needed):
+                    problems.append(f"coverage: no {needed!r} chip exists on both builds, so none was compared (chips compared per role: {compared})")
             problems += [f"differs from {str(base.get('build'))[:7]}: {d}" for d in diffs[:60]]
         assert not problems, f"{len(problems)} problem(s) on build {sha}:\n  - " + "\n  - ".join(problems[:80])
+        completed = True
         return result
     finally:
-        # cleanup through the app's own endpoints (the page is on a calendar view: go back to the reload-free actor page first)
-        try:
-            ui.goto_actor_page(page, f"?Start={start}&Mode=shift&Tab=0")
-            for r in db.q("SELECT Id FROM OnDuties WHERE UserId = ? AND Date >= ? AND Date <= ? AND CanceledAt IS NULL", (ids.subject, window.d(0), window.d(6))):
-                ui.api_post(page, "/Api/Calendar/DeleteOnDuty", {"id": r["Id"]})
-            for r in db.q("SELECT Id FROM Chores WHERE UserId = ? AND Date >= ? AND Date <= ? AND CanceledAt IS NULL AND Title LIKE 'QA-APPEARANCE-%'", (ids.subject, window.d(0), window.d(6))):
-                ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": r["Id"]})
-            for r in db.q("SELECT Id FROM CalendarTextEntries WHERE Text LIKE 'QA-APPEARANCE-%'"):
-                ui.api_post(page, "/Api/Calendar/DeleteTextEntry", {"id": r["Id"]})
-            ui.api_post(page, "/Calendar/Overview?handler=SaveNote", {"userId": ids.subject, "date": window.d(4), "note": ""})
-            for r in db.q("SELECT sa.Id FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId WHERE sa.UserId = ? AND substr(si.WorkDate, 1, 10) >= ? AND substr(si.WorkDate, 1, 10) <= ?",
-                          (ids.subject, window.d(0), window.d(6))):
-                ui.api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": r["Id"]})
-        except Exception as ex:  # noqa: BLE001 - recorded in the run notes (the fixtures stay labelled QA-)
-            notes.append(f"appearance cleanup through the app failed: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}")
-        db.fixture_write("DELETE FROM ShiftTabs WHERE NameEn LIKE ?", ("QA-appearance-%",), label=label)
+        # cleanup (M1): through the app's own endpoints with every answer checked, the QA tabs hard-deleted, the live leftovers counted
+        cleanup_problems, leftovers = _cleanup(page, ids, window, start, label)
+        ctx.save("appearance_cleanup", {"build": ctx.cfg.build_sha, "label": label, "leftovers": leftovers, "problems": cleanup_problems})
+        notes.extend(f"CLEANUP PROBLEM: {p}" for p in cleanup_problems)
+        if cleanup_problems and completed:       # a run that already failed on something else keeps that failure and carries these as notes
+            ctx.notes.extend(notes)
+            raise AssertionError(f"{len(cleanup_problems)} cleanup problem(s) on build {sha}:\n  - " + "\n  - ".join(cleanup_problems[:40]))
         ctx.notes.extend(notes)

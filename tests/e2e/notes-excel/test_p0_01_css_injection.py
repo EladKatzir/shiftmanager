@@ -17,6 +17,11 @@ B. Tab colours.  Direct DB fixture writes (``db.fixture_write``, test DB only) i
 C. Cleanup.  Every on-duty row and every QA tab is deleted again (the app's own endpoint, then a labelled hard delete), and the
    test fails if anything remains.
 
+No silent no-ops (P0-01 phase B review minor M5): a check that has nothing to check is a PROBLEM, never a pass.  The ``--row-color``
+check records how many duty-type rows it compared (``dutyTypeRows.checked`` / ``skipped`` in the evidence) and fails when it compared
+none (no active duty type with a strict ``#RRGGBB`` color shows a row on the page); and the Shifts tab strip checks the inline style of
+the tab LINK itself as well as of every descendant, for every QA tab.
+
 Opt-in (``DEFAULT = False``): it writes fixtures into the isolated DB.  Run it with ``run_e2e.py --only test_p0_01_css_injection``
 (or ``--tag p0-01``), never before a baseline capture on the same copy.
 """
@@ -83,7 +88,7 @@ STRIP_JS = r"""(pairs) => {
     const a = links.find(x => text(x) === n || text(x) === he);   // the strip shows the name of the current UI language
     if (!a) return { name: n, found: false };
     const dots = Array.from(a.querySelectorAll('.cal-tab__dot'));
-    return { name: n, found: true, dotCount: dots.length,
+    return { name: n, found: true, dotCount: dots.length, linkStyle: a.getAttribute('style'),
              dotStyles: dots.map(d => d.getAttribute('style')),
              dotBg: dots.map(d => getComputedStyle(d).backgroundColor),
              dotOutline: dots.map(d => getComputedStyle(d).outlineStyle),
@@ -231,12 +236,20 @@ def run(ctx):
 
         # The duty-type ROW colour is a different sink (--row-color) that this task leaves alone: a valid hex must stay a valid hex.
         configs = {f"dutytype-{r['TypeValue']}": r["Color"] for r in db.q("SELECT TypeValue, Color FROM OnDutyTypeConfigs WHERE IsActive = 1")}
-        evidence["dutyTypeRows"] = {"rows": rows, "configured": configs}
+        checked, skipped = [], []
         for r in rows:
             m = re.search(r"--row-color:\s*([^;]+)", r["styleAttr"] or "")
             want = configs.get(r["id"])
-            if want and re.fullmatch(r"#[0-9A-Fa-f]{6}", want) and (not m or m.group(1).strip().lower() != want.lower()):
+            if not (want and re.fullmatch(r"#[0-9A-Fa-f]{6}", want)):
+                skipped.append(r["id"])         # nothing configured to compare this row with: recorded, and it must not be ALL of them
+                continue
+            checked.append(r["id"])
+            if not m or m.group(1).strip().lower() != want.lower():
                 problems.append(f"A/rows: {r['id']} should render --row-color: {want}, style is {r['styleAttr']!r}")
+        evidence["dutyTypeRows"] = {"rows": rows, "configured": configs, "checked": checked, "skipped": skipped}
+        if not checked:
+            problems.append(f"A/rows: the --row-color check compared no duty-type row (page rows {[r['id'] for r in rows]!r}, "
+                            f"configured colors {configs!r}): it needs an active duty type with a strict #RRGGBB color that shows a row - the check would prove nothing")
 
         # ------------------------------------------------------------------------------------------ B. tab colours
         tabs = _insert_tabs(ids, label, problems)
@@ -252,6 +265,8 @@ def run(ctx):
             if not s["found"]:
                 problems.append(f"B/shifts/{key}: the tab is not in the strip (looked for {pairs!r}) - the probe would prove nothing")
                 continue
+            if (s["linkStyle"] or "").strip():
+                problems.append(f"B/shifts/{key}: the tab link itself carries an inline style {s['linkStyle']!r} (stored colour {color!r})")
             if key == "valid":
                 if s["dotCount"] != 1 or _norm_style(s["dotStyles"][0]) != f"background:{VALID_TAB_COLOR}" or s["dotBg"][0] != VALID_TAB_RGB:
                     problems.append(f"B/shifts/valid: the valid colour {VALID_TAB_COLOR} must render unchanged, got {s!r}")
