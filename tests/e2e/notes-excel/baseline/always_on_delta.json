@@ -191,6 +191,76 @@
       "old": "updated overview note for user 74 on W+5: 'QA-C overwritten by employee'",
       "new": "updated overview note 10 for user 74 on W+5 (28 characters)",
       "reason": "AC-09 / DEF-AUDTXT (P0-11): the Overview note save audit description holds the note id, user, date, change type and the text LENGTH, never the note text (was \"<changeType> overview note for user <uid> on <date>: '<text>'\")"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-dropdown",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/dropdown/*",
+      "change": "any",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; typing \"Lead\" in a Hakam cell no longer lists the Lead duty TYPE (with its \"Shifts\" / \"Day Shifts\" group headers); only the matching person (DeptLead Pie) is offered, so the first leaf changes and the other three are gone"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-duty-item",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/dutyItemIndex",
+      "change": "changed",
+      "old": "1",
+      "new": null,
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; there is no duty item to pick any more (was index 1 under the \"Day Shifts\" header)"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-status",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/status",
+      "change": "removed",
+      "old": 200,
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; picking the duty item sent QuickAddOnDuty (HTTP 200); nothing is picked and no request exists now"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-request-body",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/requestBody",
+      "change": "removed",
+      "old": "{\"date\":\"W+1\",\"assigneeId\":1,\"onDutyType\":0,\"notes\":null}",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; the wrong request {assigneeId:1 (admin@local), onDutyType:0} is no longer sent"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-response",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/responseJson/*",
+      "change": "removed",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; no QuickAddOnDuty response without a request"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-created-rows",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/createdRows/*",
+      "change": "removed",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; no on-duty row for user 1 (admin@local) is created any more"
+    },
+    {
+      "id": "P0-02-golden-bv04-b1-no-cleanup",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B1_pick_duty_item/cleanup/*",
+      "change": "removed",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; nothing was created, so there is nothing to delete"
+    },
+    {
+      "id": "P0-02-golden-bv04-b6-help-oncall-line",
+      "task": "P0-02",
+      "kind": "golden",
+      "path": "/scenarios/bv04/B6_help/text",
+      "change": "changed",
+      "old": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — /duty only",
+      "new": "Quick Entry Guide × English עברית GETTING STARTED Click any empty cell to start typing. Your input searches for employees to assign. Press Enter to confirm, Esc to cancel. COMMANDS 📅 /shift Assign shift 🧹 /chore Assign chore → select type → enter title 🛡️ /duty Assign on-call duty 🏠 /home HOME shift TEXT NOTES Type any text without / to save it as a calendar note on that cell. Notes appear as 📝 badges on other calendar views. Available in user-mode (Shifts and Chores pages). KEYBOARD Enter On a cell: open Quick Entry (when it is on) Shift+Enter On a Chores cell with Quick Entry off: add a note Tab Next cell Shift+Tab Previous cell Enter Confirm selection Esc Cancel & close / Open command palette AVAILABILITY BY PAGE ✓ Shifts — all commands + text notes ✓ Chores — /chore + text notes ✓ On-Call — people only: type a name",
+      "reason": "DEF-B1 / BV-04b (P0-02): an On-Call duty row now offers and accepts only people; the On-Call line of the Quick Entry help modal now says \"people only: type a name\" instead of \"/duty only\" (the /duty command and the duty-type select are gone from the On-Call page)"
     }
   ]
 }
