@@ -45,7 +45,9 @@ public sealed class DraftModeTraineeTests
     private static (DraftModeService reconciler, DraftLifecycle lifecycle) Build(
         SqliteDbContextFixture f, Mock<IShiftAssignmentService>? validator = null, IGrantService? grant = null)
     {
-        var reconciler = new DraftModeService(f.Db, (validator ?? CleanValidator()).Object, grant ?? AdminGrant());
+        // P0-09: the reconciler authorizes and stamps through IShiftAssignScope (real service over the mocked grants).
+        var reconciler = new DraftModeService(f.Db, (validator ?? CleanValidator()).Object,
+            new ShiftAssignScope(f.Db, grant ?? AdminGrant(), Mock.Of<ITenantResolver>(), new Microsoft.AspNetCore.Http.HttpContextAccessor()));
         var lifecycle = new DraftLifecycle(f.Db, new IDraftReconciler[] { reconciler });
         return (reconciler, lifecycle);
     }

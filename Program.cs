@@ -323,6 +323,8 @@ builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();
 builder.Services.AddScoped<IHierarchyService, HierarchyService>();
 builder.Services.AddScoped<IJobTypeService, JobTypeService>();
 builder.Services.AddScoped<IGrantService, GrantService>();
+// P0-09 (DEF-AES): who may assign a shift type, and which desk a new instance of it is stamped on — every path.
+builder.Services.AddScoped<IShiftAssignScope, ShiftAssignScope>();
 builder.Services.AddScoped<IGrantBackfillService, GrantBackfillService>();
 builder.Services.AddScoped<IAreaPaletteService, AreaPaletteService>();
 builder.Services.AddScoped<IPermissionSimulatorService, PermissionSimulatorService>();

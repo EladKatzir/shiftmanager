@@ -117,7 +117,8 @@ public sealed class CalendarTableMoleculeGateTests
             null!,              // draftService
             null!,              // draftLifecycle
             null!,              // shiftTabService
-            null!);             // remediation
+            null!,              // remediation
+            null!);             // assignScope (P0-09)
     }
 
     private sealed class HttpContextAccessorStub : IHttpContextAccessor

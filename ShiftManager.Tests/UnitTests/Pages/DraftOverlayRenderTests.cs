@@ -130,7 +130,8 @@ public sealed class DraftOverlayRenderTests : IAsyncLifetime
         // --- Arrange: enter a draft and stage into an empty cell (shift 2) and a live cell (shift 1) ---
         // Post-Foundation: the shift service is the reconciler (staging + overlay); entering goes through the
         // shared lifecycle.
-        var draftService = new DraftModeService(_db, CleanValidator().Object, Mock.Of<IGrantService>());
+        var draftService = new DraftModeService(_db, CleanValidator().Object,
+            new ShiftAssignScope(_db, Mock.Of<IGrantService>(), Mock.Of<ITenantResolver>(), new HttpContextAccessor()));
         var lifecycle = new DraftLifecycle(_db, new IDraftReconciler[] { draftService });
         var session = await lifecycle.EnterAsync(OwnerUserId,
             new DraftScope(DraftSurface.Shifts, MoleculeId, JobTypeId: null, AreaId: null, WeekStart: D, WeekEnd: D));
@@ -175,7 +176,8 @@ public sealed class DraftOverlayRenderTests : IAsyncLifetime
     {
         // Sub-project A: staging a trainee onto a primary must render a 2nd cube — the synthetic assignment
         // carries TraineeUserId + Trainee nav so BuildCellsForShiftType emits TraineeUserId/TraineeName.
-        var draftService = new DraftModeService(_db, CleanValidator().Object, Mock.Of<IGrantService>());
+        var draftService = new DraftModeService(_db, CleanValidator().Object,
+            new ShiftAssignScope(_db, Mock.Of<IGrantService>(), Mock.Of<ITenantResolver>(), new HttpContextAccessor()));
         var lifecycle = new DraftLifecycle(_db, new IDraftReconciler[] { draftService });
         var session = await lifecycle.EnterAsync(OwnerUserId,
             new DraftScope(DraftSurface.Shifts, MoleculeId, JobTypeId: null, AreaId: null, WeekStart: D, WeekEnd: D));

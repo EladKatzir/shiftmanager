@@ -8,25 +8,25 @@ namespace ShiftManager.Services;
 
 // SECURITY-AUDITED: IgnoreQueryFilters() here is SAFE — draft sandboxes are molecule-scoped and keyed by
 // explicit OwnerUserId; callers gate ENTRY by shift-assignment grant, and COMMIT re-authorizes every cell
-// (AuthorizeCellAsync — AssignShifts scoped to the cell's company+jobType) before any live write, inside the
-// lifecycle's transaction. This class is BOTH the shifts staging/overlay surface (IDraftModeService) and the
+// (AuthorizeCellAsync — IShiftAssignScope: the cell's shift type's own scope + job type, P0-09) before any live
+// write, inside the lifecycle's transaction. This class is BOTH the shifts staging/overlay surface (IDraftModeService) and the
 // shifts commit reconciler (IDraftReconciler) plugged into the shared IDraftLifecycle.
 public class DraftModeService : IDraftModeService, IDraftReconciler
 {
     private readonly AppDbContext _db;
     private readonly IShiftAssignmentService _assignmentService;
-    private readonly IGrantService _grantService;
+    private readonly IShiftAssignScope _assignScope;
     private readonly IHubContext<CalendarHub>? _hub;
 
     public DraftModeService(
         AppDbContext db,
         IShiftAssignmentService assignmentService,
-        IGrantService grantService,
+        IShiftAssignScope assignScope,
         IHubContext<CalendarHub>? hub = null)
     {
         _db = db;
         _assignmentService = assignmentService;
-        _grantService = grantService;
+        _assignScope = assignScope;
         _hub = hub;
     }
 
@@ -170,24 +170,14 @@ public class DraftModeService : IDraftModeService, IDraftReconciler
 
     public async Task<bool> AuthorizeCellAsync(int actingUserId, DraftScope scope, CellKey cell)
     {
-        // SECURITY-AUDITED: SAFE — shift types are not tenant-filtered; loaded by explicit id to derive the
-        // cell's company+jobType for the scope check. Mirrors the live assign gate (Table.cshtml.cs:815-824).
-        var st = await _db.ShiftTypes.IgnoreQueryFilters()
-            .Where(s => s.Id == cell.RowId)
-            .Select(s => new { s.JobTypeId, s.CompanyId })
-            .FirstOrDefaultAsync();
+        // SECURITY-AUDITED: SAFE — shift types are not tenant-filtered; loaded by explicit id so the cell is
+        // authorized by the shift type's OWN scope + job type (P0-09 — never the committer's desk, which let an
+        // assigner of one molecule commit cells of every molecule). The same rule as the live assign gate.
+        var st = await _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == cell.RowId);
         if (st == null) return false;
 
-        if (await _grantService.HasGrantAsync(actingUserId, "AdminAccess")) return true;
-
-        // Cell company: the shift type's own company, or the acting user's company for a molecule-scoped type
-        // (the same effective company the reconcile stamps onto a newly created instance).
-        var actingCompanyId = await _db.Users.IgnoreQueryFilters()
-            .Where(u => u.Id == actingUserId).Select(u => u.CompanyId).FirstOrDefaultAsync();
-        var cellCompanyId = st.CompanyId ?? actingCompanyId;
-
-        return await _grantService.HasGrantWithScopeAsync(
-            actingUserId, "AssignShifts", companyId: cellCompanyId, jobTypeId: st.JobTypeId);
+        return await _assignScope.CanAssignAsync(actingUserId, st);
     }
 
     public async Task<IReadOnlyList<DraftValidationIssue>> ReconcileCellAsync(int actingUserId, DraftScope scope, DraftCellState cell)
@@ -200,19 +190,29 @@ public class DraftModeService : IDraftModeService, IDraftReconciler
         var stagedTrainees = DraftCell.DecodePairs(parts.Length > 1 ? parts[1] : string.Empty);
         var issues = new List<DraftValidationIssue>();
 
-        // Fallback company for a molecule-scoped shift type that needs a fresh ShiftInstance.
-        var actingCompanyId = await _db.Users.IgnoreQueryFilters()
-            .Where(u => u.Id == actingUserId).Select(u => u.CompanyId).FirstOrDefaultAsync();
-
         var instance = await _db.ShiftInstances.IgnoreQueryFilters()
             .FirstOrDefaultAsync(si => si.ShiftTypeId == shiftTypeId && si.WorkDate == date);
         if (instance == null)
         {
             var st = await _db.ShiftTypes.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.Id == shiftTypeId);
             if (st == null) return issues;
+
+            // P0-09: stamp inside the shift type's scope — the committer's active desk, else the first (lowest-id)
+            // staged assignee's desk, else the scope's fallback desk. Never the committer's desk when it lies outside
+            // the scope; no desk inside the scope → nothing is created and every staged user is reported.
+            int? firstStaged = staged.Count > 0 ? staged.Min() : null;
+            if (await _assignScope.ResolveInstanceCompanyIdAsync(st, actingUserId, firstStaged) is not int stampCompanyId)
+            {
+                foreach (var userId in staged.Order())
+                    issues.Add(new DraftValidationIssue(shiftTypeId, date, userId, "skipped — no desk inside the shift type's scope"));
+                foreach (var kv in stagedTrainees)
+                    issues.Add(new DraftValidationIssue(shiftTypeId, date, kv.Value, "trainee skipped — its primary was not assigned"));
+                return issues;
+            }
+
             instance = new ShiftInstance
             {
-                CompanyId = st.GetEffectiveCompanyId(actingCompanyId),
+                CompanyId = stampCompanyId,
                 ShiftTypeId = shiftTypeId,
                 WorkDate = date,
                 StaffingRequired = Math.Max(1, staged.Count)

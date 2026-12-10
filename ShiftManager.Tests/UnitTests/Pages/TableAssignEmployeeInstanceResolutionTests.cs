@@ -143,7 +143,9 @@ public sealed class TableAssignEmployeeInstanceResolutionTests : IAsyncLifetime
             draftService: Mock.Of<IDraftModeService>(),
             draftLifecycle: Mock.Of<IDraftLifecycle>(),
             shiftTabService: Mock.Of<IShiftTabService>(),
-            remediation: Mock.Of<IFailureRemediationService>());
+            remediation: Mock.Of<IFailureRemediationService>(),
+            // P0-09: the real scope service over the AdminAccess grant mock (AdminAccess is accepted unscoped, RD-04).
+            assignScope: new ShiftAssignScope(_db, grant.Object, Mock.Of<ITenantResolver>(), new HttpContextAccessor()));
 
         var httpContext = new DefaultHttpContext
         {

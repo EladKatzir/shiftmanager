@@ -54,9 +54,11 @@ public partial class TableModel : PageModel
         IDraftModeService draftService,
         IDraftLifecycle draftLifecycle,
         IShiftTabService shiftTabService,
-        IFailureRemediationService remediation)
+        IFailureRemediationService remediation,
+        IShiftAssignScope assignScope)
     {
         _db = db;
+        _assignScope = assignScope;
         _remediation = remediation;
         _companyContext = companyContext;
         _logger = logger;
@@ -81,6 +83,7 @@ public partial class TableModel : PageModel
     private readonly IDraftLifecycle _draftLifecycle;
     private readonly IShiftTabService _shiftTabService;
     private readonly IFailureRemediationService _remediation;
+    private readonly IShiftAssignScope _assignScope;
 
     /// <summary>Builds the "go fix it" remediation payload for a failure key, or null if none.</summary>
     private object? MakeFix(string? key, int? userId)
@@ -443,7 +446,6 @@ public partial class TableModel : PageModel
     {
         try
         {
-            var companyId = _companyContext.GetCompanyIdOrThrow();
             if (request.StaffingRequired < 1 || request.StaffingRequired > 30)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_StaffingRange"].Value });
 
@@ -473,7 +475,9 @@ public partial class TableModel : PageModel
 
             if (instance == null)
             {
-                var shiftType = ensureShiftType;
+                // P0-09: stamp inside the shift type's scope (never the caller's login desk).
+                if (await StampCompanyIdAsync(ensureShiftType, ensureUserId, assigneeUserId: null) is not int stampCompanyId)
+                    return new JsonResult(new { success = false, error = _localizer["Calendar_Error_EnsureShiftInstanceFailed"].Value });
 
                 // Transaction: create instance + assignment slots atomically
                 using var transaction = await _db.Database.BeginTransactionAsync();
@@ -482,7 +486,7 @@ public partial class TableModel : PageModel
                     // Create new instance
                     instance = new ShiftInstance
                     {
-                        CompanyId = shiftType.GetEffectiveCompanyId(companyId),  // Use ShiftType's company, not caller's tenant
+                        CompanyId = stampCompanyId,
                         ShiftTypeId = request.ShiftTypeId,
                         WorkDate = request.Date,
                         StaffingRequired = request.StaffingRequired,
@@ -499,7 +503,7 @@ public partial class TableModel : PageModel
                     {
                         var assignment = new ShiftAssignment
                         {
-                            CompanyId = shiftType.GetEffectiveCompanyId(companyId),  // Use ShiftType's company, not caller's tenant
+                            CompanyId = instance.CompanyId,  // The new instance's desk
                             ShiftInstanceId = instance.Id,
                             UserId = null // Unassigned slot
                         };
@@ -572,7 +576,6 @@ public partial class TableModel : PageModel
     {
         try
         {
-            var companyId = _companyContext.GetCompanyIdOrThrow();
             if (request.StaffingRequired < 1 || request.StaffingRequired > 30)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_StaffingRange"].Value });
 
@@ -601,6 +604,10 @@ public partial class TableModel : PageModel
             if (!await CanAssignForShiftTypeAsync(createInstUserId, shiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
+            // P0-09: stamp inside the shift type's scope (never the caller's login desk).
+            if (await StampCompanyIdAsync(shiftType, createInstUserId, assigneeUserId: null) is not int stampCompanyId)
+                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_CreateShiftInstanceFailed"].Value });
+
             // Transaction: create instance + assignment slots atomically
             using var transaction = await _db.Database.BeginTransactionAsync();
             try
@@ -608,7 +615,7 @@ public partial class TableModel : PageModel
                 // Create shift instance with staffing requirement
                 var instance = new ShiftInstance
                 {
-                    CompanyId = shiftType.GetEffectiveCompanyId(companyId),  // Use ShiftType's company, not caller's tenant
+                    CompanyId = stampCompanyId,
                     ShiftTypeId = request.ShiftTypeId,
                     WorkDate = request.Date,
                     StaffingRequired = request.StaffingRequired,
@@ -625,7 +632,7 @@ public partial class TableModel : PageModel
                 {
                     var assignment = new ShiftAssignment
                     {
-                        CompanyId = shiftType.GetEffectiveCompanyId(companyId),  // Use ShiftType's company, not caller's tenant
+                        CompanyId = instance.CompanyId,  // The new instance's desk
                         ShiftInstanceId = instance.Id,
                         UserId = null // Unassigned slot
                     };
@@ -679,11 +686,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int slotUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(slotUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(slotUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Validate via service (job type, grouping, weekly cap, rest hours)
@@ -808,33 +815,17 @@ public partial class TableModel : PageModel
 
         try
         {
-            var companyId = _companyContext.GetCompanyIdOrThrow();
-
             // FINDING-002 FIX: Authorization check — verify user has shift assignment grant
             if (!int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var currentUserId))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
 
-            var isAdmin = await _grantService.HasGrantAsync(currentUserId, "AdminAccess");
-            if (!isAdmin)
-            {
-                // SECURITY-AUDITED 2026-05-07 (Finding #3 fix): pass the shift's JobTypeId
-                // to the scope check. Without it, a Lead with JobType=Alhut whose seed gives
-                // them BOTH AssignAlhutShifts AND AssignTextShifts (each persisted with
-                // JobTypeId=Alhut via useOwnJobType:true) could assign Text-jobtype shifts
-                // because the molecule branch of HasGrantWithScopeAsync ignored JobType.
-                // Now: lookup the shift's JobTypeId once, pass it, and rely on the new
-                // jobTypeMismatch filter to suppress wrong-JobType grants.
-                var probeShiftJobTypeId = await _db.ShiftTypes
-                    .IgnoreQueryFilters()
-                    .Where(st => st.Id == request.ShiftTypeId)
-                    .Select(st => (int?)st.JobTypeId)
-                    .FirstOrDefaultAsync();
-
-                var hasAnyShiftGrant = await _grantService.HasGrantWithScopeAsync(currentUserId, "AssignShifts", companyId: companyId, jobTypeId: probeShiftJobTypeId);
-
-                if (!hasAnyShiftGrant)
-                    return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
-            }
+            // P0-09 (DEF-AES): authorize by the shift type's OWN scope and job type (IShiftAssignScope) — never the
+            // caller's login desk, which made any assigner of one molecule an assigner of every molecule's types.
+            var targetShiftType = await LoadShiftTypeAsync(request.ShiftTypeId);
+            if (targetShiftType == null)
+                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftTypeNotFound"].Value });
+            if (!await CanAssignForShiftTypeAsync(currentUserId, targetShiftType))
+                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Draft Mode: stage the assignment into the caller's own sandbox instead of writing live (no SignalR).
             if (request.DraftSessionId.HasValue)
@@ -843,6 +834,9 @@ public partial class TableModel : PageModel
                     d.Id == request.DraftSessionId.Value && d.OwnerUserId == currentUserId && d.Status == DraftSessionStatus.Active);
                 if (!ownsDraft)
                     return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+                // P0-09: only a shift type the draft's own (molecule, job type) board renders may be staged into it.
+                if (!await IsRenderedInDraftAsync(request.DraftSessionId.Value, targetShiftType.Id))
+                    return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftTypeNotFound"].Value }) { StatusCode = 404 };
                 await _draftService.StageAssignAsync(request.DraftSessionId.Value, request.ShiftTypeId, request.Date, request.UserId);
                 return new JsonResult(new { success = true, draft = true });
             }
@@ -873,16 +867,14 @@ public partial class TableModel : PageModel
 
                 if (instance == null)
                 {
-                    // SECURITY-AUDITED: SAFE — entity lookup by unique ID
-                    var shiftType = await _db.ShiftTypes.IgnoreQueryFilters().FirstOrDefaultAsync(st => st.Id == request.ShiftTypeId);
-                    if (shiftType == null)
-                    {
-                        return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftTypeNotFound"].Value });
-                    }
+                    // P0-09: stamp inside the shift type's scope — the caller's active desk, else the assignee's desk,
+                    // else the scope's fallback desk; never the caller's login desk, never a desk outside the scope.
+                    if (await StampCompanyIdAsync(targetShiftType, currentUserId, request.UserId) is not int stampCompanyId)
+                        return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignEmployeeFailed"].Value });
 
                     instance = new ShiftInstance
                     {
-                        CompanyId = shiftType.GetEffectiveCompanyId(companyId),  // Use ShiftType's company, not caller's tenant
+                        CompanyId = stampCompanyId,
                         ShiftTypeId = request.ShiftTypeId,
                         WorkDate = request.Date,
                         StaffingRequired = 1,
@@ -1009,11 +1001,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int unassignUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(unassignUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(unassignUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Capture data before removal for notification
@@ -1080,11 +1072,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int clearUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(clearUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(clearUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Clear user and trainee without deleting the assignment slot
@@ -1146,16 +1138,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the instance's own company
-            // + its ShiftType job type (NOT the caller's tenant). Minimal lookup for the job type.
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the instance's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int staffingUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            var staffingJobTypeId = await _db.ShiftTypes
-                .IgnoreQueryFilters()
-                .Where(st => st.Id == instance.ShiftTypeId)
-                .Select(st => st.JobTypeId)
-                .FirstOrDefaultAsync();
-            if (!await CanAssignForShiftScopeAsync(staffingUserId, instance.CompanyId, staffingJobTypeId))
+            if (!await CanAssignForShiftTypeAsync(staffingUserId, await LoadShiftTypeAsync(instance.ShiftTypeId)))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // If this instance is from a Program and not yet detached, detach it now
@@ -1313,17 +1300,11 @@ public partial class TableModel : PageModel
             }
 
             // F7 FIX: per-handler shift-assign authorization (defense in depth with the molecule
-            // membership check above). Target scope = the instance's own company + its ShiftType job
-            // type (NOT the caller's tenant). Minimal lookup for the job type (company branch above
-            // does not Include the ShiftType).
+            // membership check above). P0-09: target scope = the instance's shift type (its own scope +
+            // job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int deleteUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            var deleteJobTypeId = await _db.ShiftTypes
-                .IgnoreQueryFilters()
-                .Where(st => st.Id == instance.ShiftTypeId)
-                .Select(st => st.JobTypeId)
-                .FirstOrDefaultAsync();
-            if (!await CanAssignForShiftScopeAsync(deleteUserId, instance.CompanyId, deleteJobTypeId))
+            if (!await CanAssignForShiftTypeAsync(deleteUserId, await LoadShiftTypeAsync(instance.ShiftTypeId)))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Delete all assignments first
@@ -1399,11 +1380,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int addTraineeUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(addTraineeUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(addTraineeUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Validate trainee assignment (self-training, same company, trainee role)
@@ -1508,11 +1489,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int removeTraineeUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(removeTraineeUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(removeTraineeUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Capture trainee info before clearing
@@ -1577,11 +1558,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_AssignmentNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the assignment's own
-            // ShiftInstance company + its ShiftType job type (NOT the caller's tenant).
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the assignment's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int changeUserUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(changeUserUserId, assignment.ShiftInstance.CompanyId, assignment.ShiftInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(changeUserUserId, assignment.ShiftInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Validate new user assignment via service
@@ -1766,18 +1747,12 @@ public partial class TableModel : PageModel
             // Validate molecule scope: the type is created in the active company (above), so the
             // requested molecule must be that company's molecule. IsCallerInMoleculeAsync is now
             // switcher-aware (keys off the active company), so it is the correct shared gate here;
-            // the grant-based CanAssignForShiftScopeAsync below is the real authorization.
+            // the grant-based CanAssignForShiftTypeAsync below is the real authorization.
             if (request.MoleculeId.HasValue && !await IsCallerInMoleculeAsync(request.MoleculeId.Value))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_UnauthorizedMolecule"].Value }) { StatusCode = 403 };
 
-            // F7 FIX: per-handler shift-assign authorization (defense in depth with the molecule
-            // access check above). Target scope = the new ShiftType's company (the caller's tenant,
-            // which is where the row is created below) + the requested job type. Shift-TYPE config
-            // uses the same assign-grant family.
             if (CurrentUserIdOrNull() is not int createTypeUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(createTypeUserId, companyId, request.JobTypeId))
-                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Create custom shift type with a unique internal key but user-visible name
             var customKey = $"CUSTOM_{Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()}";
@@ -1792,6 +1767,13 @@ public partial class TableModel : PageModel
                 MoleculeId = request.MoleculeId,
                 JobTypeId = request.JobTypeId
             };
+
+            // F7 FIX: per-handler shift-assign authorization (defense in depth with the molecule
+            // access check above). Target scope = the NEW shift type itself — its company is the caller's
+            // active desk (where the row is created) + the requested job type — through the same scope
+            // service as every assignment path (P0-09). Shift-TYPE config uses the same assign-grant family.
+            if (!await CanAssignForShiftTypeAsync(createTypeUserId, shiftType))
+                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             _db.ShiftTypes.Add(shiftType);
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
@@ -1887,6 +1869,21 @@ public partial class TableModel : PageModel
     {
         if (CurrentUserIdOrNull() is not int userId)
             return new JsonResult(new { success = false }) { StatusCode = 401 };
+
+        // P0-09: a draft is entered only on a board the caller can SEE (the Shifts page's own rule: ViewShifts reach +
+        // the active desk's molecule) AND may assign on for that job type. Staging and the commit re-check per cell.
+        // SECURITY-AUDITED: SAFE — reads only the caller's own active desk's MoleculeId.
+        var activeDeskId = _tenantResolver.GetCurrentTenantId();
+        var ownMoleculeId = await _db.Companies.IgnoreQueryFilters()
+            .Where(c => c.Id == activeDeskId)
+            .Select(c => c.MoleculeId)
+            .FirstOrDefaultAsync();
+        var viewable = await ShiftCalendarAccess.GetViewableMoleculeIdsAsync(_db, _grantService, userId, ownMoleculeId);
+        if (!viewable.Contains(request.MoleculeId))
+            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_UnauthorizedMolecule"].Value }) { StatusCode = 403 };
+        if (!await _assignScope.CanAssignForCalendarAsync(userId, request.MoleculeId, request.JobTypeId))
+            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
+
         var scope = new DraftScope(DraftSurface.Shifts, request.MoleculeId, request.JobTypeId,
             AreaId: null, request.WeekStart, request.WeekEnd);
         var draft = await _draftLifecycle.EnterAsync(userId, scope);
@@ -1897,8 +1894,8 @@ public partial class TableModel : PageModel
     {
         if (CurrentUserIdOrNull() is not int userId)
             return new JsonResult(new { success = false }) { StatusCode = 401 };
-        if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
-            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        if (await RefuseDraftStagingAsync(request.DraftSessionId, request.ShiftTypeId, userId) is { } refused)
+            return refused;
         await _draftService.StageClearAsync(request.DraftSessionId, request.ShiftTypeId, request.Date, request.UserId);
         return new JsonResult(new { success = true, draft = true });
     }
@@ -1907,8 +1904,8 @@ public partial class TableModel : PageModel
     {
         if (CurrentUserIdOrNull() is not int userId)
             return new JsonResult(new { success = false }) { StatusCode = 401 };
-        if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
-            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        if (await RefuseDraftStagingAsync(request.DraftSessionId, request.ShiftTypeId, userId) is { } refused)
+            return refused;
         // Coordinate-keyed (never assignmentId): a staged primary has no persisted row.
         await _draftService.StageTraineeAsync(request.DraftSessionId, request.ShiftTypeId, request.Date, request.PrimaryUserId, request.TraineeUserId);
         return new JsonResult(new { success = true, draft = true });
@@ -1918,8 +1915,8 @@ public partial class TableModel : PageModel
     {
         if (CurrentUserIdOrNull() is not int userId)
             return new JsonResult(new { success = false }) { StatusCode = 401 };
-        if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
-            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        if (await RefuseDraftStagingAsync(request.DraftSessionId, request.ShiftTypeId, userId) is { } refused)
+            return refused;
         await _draftService.StageTraineeClearAsync(request.DraftSessionId, request.ShiftTypeId, request.Date, request.PrimaryUserId);
         return new JsonResult(new { success = true, draft = true });
     }
@@ -2113,16 +2110,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the instance's own company
-            // + its ShiftType job type (NOT the caller's tenant). Minimal lookup for the job type.
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the instance's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int detachUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            var detachJobTypeId = await _db.ShiftTypes
-                .IgnoreQueryFilters()
-                .Where(st => st.Id == instance.ShiftTypeId)
-                .Select(st => st.JobTypeId)
-                .FirstOrDefaultAsync();
-            if (!await CanAssignForShiftScopeAsync(detachUserId, instance.CompanyId, detachJobTypeId))
+            if (!await CanAssignForShiftTypeAsync(detachUserId, await LoadShiftTypeAsync(instance.ShiftTypeId)))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Call service to detach instance
@@ -2164,16 +2156,11 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftNotDetached"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the instance's own company
-            // + its ShiftType job type (NOT the caller's tenant). Minimal lookup for the job type.
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the instance's shift type
+            // (its own scope + job type) — not the caller's tenant and not the instance's stamped desk.
             if (CurrentUserIdOrNull() is not int resetUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            var resetJobTypeId = await _db.ShiftTypes
-                .IgnoreQueryFilters()
-                .Where(st => st.Id == instance.ShiftTypeId)
-                .Select(st => st.JobTypeId)
-                .FirstOrDefaultAsync();
-            if (!await CanAssignForShiftScopeAsync(resetUserId, instance.CompanyId, resetJobTypeId))
+            if (!await CanAssignForShiftTypeAsync(resetUserId, await LoadShiftTypeAsync(instance.ShiftTypeId)))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Call service to reset instance to Program defaults
@@ -2476,12 +2463,13 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_SourceShiftNotFound"].Value });
             }
 
-            // F7 FIX: per-handler shift-assign authorization. Target scope = the source instance's own
-            // company + its ShiftType job type (NOT the caller's tenant). Fill copies into the source's
-            // company, so the source scope governs the whole operation.
+            // F7 FIX: per-handler shift-assign authorization. P0-09: target scope = the source instance's
+            // shift type (its own scope + job type) — every target is an instance of that same type — not the
+            // caller's tenant and not the source's stamped desk (a legacy mis-stamp must neither lock the owning
+            // molecule out nor let a foreign one spread it).
             if (CurrentUserIdOrNull() is not int fillUserId)
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidUserSession"].Value }) { StatusCode = 401 };
-            if (!await CanAssignForShiftScopeAsync(fillUserId, sourceInstance.CompanyId, sourceInstance.ShiftType?.JobTypeId))
+            if (!await CanAssignForShiftTypeAsync(fillUserId, sourceInstance.ShiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Load source assignments separately
@@ -2495,6 +2483,16 @@ public partial class TableModel : PageModel
 
             var createdCount = 0;
             var updatedCount = 0;
+
+            // P0-09: a NEW instance is stamped inside the shift type's scope by the scope service (resolved once, on
+            // the first new instance) — never copied from the source. In exact mode the first copied assignee is the
+            // assignee the stamp may fall back to.
+            var fillAssigneeId = request.Mode == "exact"
+                ? sourceAssignments.Where(a => a.UserId.HasValue).Select(a => a.UserId).FirstOrDefault()
+                : null;
+            int? fillStampCompanyId = null;
+            async Task<int?> FillStampAsync()
+                => fillStampCompanyId ??= await StampCompanyIdAsync(sourceInstance.ShiftType, fillUserId, fillAssigneeId);
 
             foreach (var targetDate in request.TargetDates)
             {
@@ -2546,7 +2544,7 @@ public partial class TableModel : PageModel
                                     ShiftInstanceId = existingInstance.Id,
                                     UserId = sourceAssignment.UserId,
                                     TraineeUserId = sourceAssignment.TraineeUserId,
-                                    CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                    CompanyId = existingInstance.CompanyId  // The target instance's own desk
                                 });
                             }
 
@@ -2555,9 +2553,11 @@ public partial class TableModel : PageModel
                         else
                         {
                             // Create new instance
+                            if (await FillStampAsync() is not int exactCompanyId)
+                                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_FillRangeFailed"].Value });
                             var newInstance = new ShiftInstance
                             {
-                                CompanyId = sourceInstance.CompanyId,  // Use source instance's company
+                                CompanyId = exactCompanyId,
                                 ShiftTypeId = sourceInstance.ShiftTypeId,
                                 WorkDate = parsedDate,
                                 StaffingRequired = sourceInstance.StaffingRequired,
@@ -2581,7 +2581,7 @@ public partial class TableModel : PageModel
                                     ShiftInstanceId = newInstance.Id,
                                     UserId = sourceAssignment.UserId,
                                     TraineeUserId = sourceAssignment.TraineeUserId,
-                                    CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                    CompanyId = newInstance.CompanyId  // The new instance's desk
                                 });
                             }
 
@@ -2606,7 +2606,7 @@ public partial class TableModel : PageModel
                                 {
                                     ShiftInstanceId = existingInstance.Id,
                                     UserId = null,
-                                    CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                    CompanyId = existingInstance.CompanyId  // The target instance's own desk
                                 });
                             }
 
@@ -2614,9 +2614,11 @@ public partial class TableModel : PageModel
                         }
                         else
                         {
+                            if (await FillStampAsync() is not int staffingCompanyId)
+                                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_FillRangeFailed"].Value });
                             var newInstance = new ShiftInstance
                             {
-                                CompanyId = sourceInstance.CompanyId,  // Use source instance's company
+                                CompanyId = staffingCompanyId,
                                 ShiftTypeId = sourceInstance.ShiftTypeId,
                                 WorkDate = parsedDate,
                                 StaffingRequired = sourceInstance.StaffingRequired,
@@ -2638,7 +2640,7 @@ public partial class TableModel : PageModel
                                 {
                                     ShiftInstanceId = newInstance.Id,
                                     UserId = null,
-                                    CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                    CompanyId = newInstance.CompanyId  // The new instance's desk
                                 });
                             }
 
@@ -2679,7 +2681,7 @@ public partial class TableModel : PageModel
                                             {
                                                 ShiftInstanceId = existingInstance.Id,
                                                 UserId = null,
-                                                CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                                CompanyId = existingInstance.CompanyId  // The target instance's own desk
                                             });
                                         }
 
@@ -2687,9 +2689,11 @@ public partial class TableModel : PageModel
                                     }
                                     else
                                     {
+                                        if (await FillStampAsync() is not int programCompanyId)
+                                            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_FillRangeFailed"].Value });
                                         var newInstance = new ShiftInstance
                                         {
-                                            CompanyId = sourceInstance.CompanyId,  // Use source instance's company
+                                            CompanyId = programCompanyId,
                                             ShiftTypeId = sourceInstance.ShiftTypeId,
                                             WorkDate = parsedDate,
                                             StaffingRequired = staffingRequired,
@@ -2712,7 +2716,7 @@ public partial class TableModel : PageModel
                                             {
                                                 ShiftInstanceId = newInstance.Id,
                                                 UserId = null,
-                                                CompanyId = sourceInstance.CompanyId  // Use source instance's company
+                                                CompanyId = newInstance.CompanyId  // The new instance's desk
                                             });
                                         }
 
@@ -2971,38 +2975,65 @@ public partial class TableModel : PageModel
     }
 
     /// <summary>
-    /// Per-handler authorization for shift-assignment mutations. Checks the unified, job-type-agnostic
-    /// AssignShifts grant (2026-06-16 collapse of the 8 Assign*Shifts grants) plus the AdminAccess
-    /// short-circuit. The class-level [Authorize(Policy="Grant:ManagerHomeAccess")] gate is NOT
-    /// sufficient: ~59% of users hold it but must not be able to mutate shifts.
-    ///
-    /// CRITICAL — pass the TARGET shift/instance/assignment's actual scope (NOT the caller's own
-    /// company). Manager AssignShifts grants are stored MOLECULE-scoped (MoleculeId set, CompanyId
-    /// null); HasGrantWithScopeAsync cascades a molecule-scoped grant to ANY company within that
-    /// molecule, so passing the target's company/molecule preserves molecule-wide access while still
-    /// rejecting cross-molecule / cross-tenant targets.
+    /// Per-handler authorization for shift-assignment mutations. The class-level
+    /// [Authorize(Policy="Grant:ManagerHomeAccess")] gate is NOT sufficient: ~59% of users hold it but must not be able
+    /// to mutate shifts. P0-09 (DEF-AES): the rule lives in <see cref="IShiftAssignScope"/> — the TARGET shift type's
+    /// own scope and job type, never the caller's desk and never an instance's stamped desk (legacy instances can carry
+    /// a desk outside their type's scope). A missing shift type is never assignable.
     /// </summary>
-    private async Task<bool> CanAssignForShiftScopeAsync(int userId, int? companyId, int? moleculeId, int? jobTypeId)
-    {
-        if (await _grantService.HasGrantAsync(userId, "AdminAccess"))
-            return true;
+    private async Task<bool> CanAssignForShiftTypeAsync(int userId, ShiftType? shiftType)
+        => shiftType != null && await _assignScope.CanAssignAsync(userId, shiftType);
 
-        return await _grantService.HasGrantWithScopeAsync(userId, "AssignShifts",
-            companyId: companyId, moleculeId: moleculeId, jobTypeId: jobTypeId);
+    /// <summary>
+    /// P0-09: the desk a NEW instance of <paramref name="shiftType"/> (and its slots) is stamped on — always inside the
+    /// type's scope, resolved by <see cref="IShiftAssignScope"/>. Null (logged) when no desk lies inside the scope;
+    /// callers then refuse to create the instance instead of defaulting a desk.
+    /// </summary>
+    private async Task<int?> StampCompanyIdAsync(ShiftType shiftType, int actorUserId, int? assigneeUserId)
+    {
+        var stamp = await _assignScope.ResolveInstanceCompanyIdAsync(shiftType, actorUserId, assigneeUserId);
+        if (stamp == null)
+            LogNoDeskInShiftScope(_logger, shiftType.Id);
+        return stamp;
     }
 
-    // Convenience overload for call sites that already resolved the TARGET's real company (e.g. the
-    // owning ShiftInstance.CompanyId). No molecule needed — the company cascades correctly.
-    private Task<bool> CanAssignForShiftScopeAsync(int userId, int? companyId, int? jobTypeId)
-        => CanAssignForShiftScopeAsync(userId, companyId, moleculeId: null, jobTypeId);
+    /// <summary>The shift type of <paramref name="shiftTypeId"/> (no tenant filter on ShiftType), or null.</summary>
+    private Task<ShiftType?> LoadShiftTypeAsync(int shiftTypeId)
+        // SECURITY-AUDITED: SAFE — entity lookup by unique ID; ShiftType has no tenant filter and the row only feeds the
+        // scope check / stamp of the shift type the request names.
+        => _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(st => st.Id == shiftTypeId);
 
-    // Fix #5: resolve a ShiftType's TRUE scope. A molecule/area-scoped type has CompanyId == null;
-    // GetEffectiveCompanyId would wrongly resolve that to the CALLER's company, so use the type's own
-    // MoleculeId instead — rejecting a foreign-molecule shift type the caller has no scope over.
-    private Task<bool> CanAssignForShiftTypeAsync(int userId, ShiftType shiftType)
-        => shiftType.CompanyId.HasValue
-            ? CanAssignForShiftScopeAsync(userId, companyId: shiftType.CompanyId.Value, moleculeId: null, jobTypeId: shiftType.JobTypeId)
-            : CanAssignForShiftScopeAsync(userId, companyId: null, moleculeId: shiftType.MoleculeId, jobTypeId: shiftType.JobTypeId);
+    /// <summary>
+    /// P0-09: a draft accepts only the shift types its own (molecule, job type) board renders — the same merged set
+    /// the molecule-mode board loads (molecule types + the area overlay).
+    /// </summary>
+    private async Task<bool> IsRenderedInDraftAsync(int draftSessionId, int shiftTypeId)
+    {
+        var draft = await _db.DraftSessions.AsNoTracking()
+            .Where(d => d.Id == draftSessionId)
+            .Select(d => new { d.MoleculeId, d.JobTypeId })
+            .FirstOrDefaultAsync();
+        if (draft?.MoleculeId is not int moleculeId)
+            return false;
+        var rendered = await _shiftTypeCache.GetMergedShiftTypesAsync(moleculeId, draft.JobTypeId);
+        return rendered.Exists(st => st.Id == shiftTypeId);
+    }
+
+    /// <summary>
+    /// P0-09: the gate shared by the draft staging handlers — the caller's own active draft (409), a shift type the
+    /// draft's board renders (404), and the right to assign that shift type (403; the commit re-authorizes again).
+    /// Null when the cell may be staged.
+    /// </summary>
+    private async Task<JsonResult?> RefuseDraftStagingAsync(int draftSessionId, int shiftTypeId, int userId)
+    {
+        if (!await OwnsActiveDraftAsync(draftSessionId, userId))
+            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        if (!await IsRenderedInDraftAsync(draftSessionId, shiftTypeId))
+            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftTypeNotFound"].Value }) { StatusCode = 404 };
+        if (!await CanAssignForShiftTypeAsync(userId, await LoadShiftTypeAsync(shiftTypeId)))
+            return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
+        return null;
+    }
 
     /// <summary>
     /// Validates that the caller's ACTIVE (switcher-aware) company belongs to the specified molecule.

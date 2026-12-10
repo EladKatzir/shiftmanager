@@ -10,7 +10,7 @@ namespace ShiftManager.Pages.Calendar;
 //   4010-4019: Action error catches — 2 methods, 18 sites (15 simple + 3 with InstanceId)
 //   4020-4029: Calendar notification dispatch failures — 1 method, 10 sites
 //   4030-4039: Information logs — 6 methods, 6 sites (each unique)
-//   4040-4049: Misc validation — 1 method, 1 site
+//   4040-4049: Misc validation — 2 methods, 2 sites (4041: P0-09 no desk inside a shift type's scope)
 public partial class TableModel
 {
     // ── Page lifecycle ─────────────────────────────────────────────────────
@@ -78,4 +78,8 @@ public partial class TableModel
     [LoggerMessage(EventId = 4040, Level = LogLevel.Warning,
         Message = "Invalid target date: {Date}")]
     private static partial void LogInvalidTargetDate(ILogger logger, string? date);
+
+    [LoggerMessage(EventId = 4041, Level = LogLevel.Warning,
+        Message = "Shift type {ShiftTypeId} has no desk inside its scope; no instance was created")]
+    private static partial void LogNoDeskInShiftScope(ILogger logger, int shiftTypeId);
 }
