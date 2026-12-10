@@ -10,6 +10,29 @@
     var BATCH_SIZE = 20;
     var THRESHOLD_PX = 300; // reveal next batch when sentinel is within 300px of viewport
 
+    // Ids of the groups that are collapsed right now. The group collapse (excel-calendar-groups.js, toggleGroup) marks a
+    // collapsed group's header row .is-collapsed and hides the group's rows; that header row is read here, so there is no
+    // second copy of the persisted state. A table without group headers gives an empty map.
+    function collapsedGroupIds(table) {
+        var ids = Object.create(null);
+        var headers = table.querySelectorAll('tr.excel-calendar__group-header.is-collapsed');
+        for (var i = 0; i < headers.length; i++) {
+            var id = headers[i].getAttribute('data-group-id');
+            if (id) ids[id] = true;
+        }
+        return ids;
+    }
+
+    // Take a row out of the lazy set. It is shown unless its group is collapsed: then it keeps display:none (a later expand of
+    // the group shows it). Returns whether the row was shown.
+    function revealRow(row, collapsed) {
+        row.classList.remove('calendar-lazy-hidden');
+        var groupId = row.getAttribute('data-group-id');
+        if (groupId && collapsed[groupId]) return false;
+        row.style.display = '';
+        return true;
+    }
+
     function init() {
         var tables = document.querySelectorAll('.excel-calendar__table');
         tables.forEach(function (table) {
@@ -55,11 +78,12 @@
                     entries.forEach(function (entry) {
                         if (!entry.isIntersecting) return;
 
-                        // Reveal next batch
+                        // Reveal next batch (rows of a collapsed group stay hidden)
+                        var collapsed = collapsedGroupIds(table);
+                        var keptHidden = 0;
                         var end = Math.min(revealedCount + BATCH_SIZE, hiddenRows.length);
                         for (var j = revealedCount; j < end; j++) {
-                            hiddenRows[j].classList.remove('calendar-lazy-hidden');
-                            hiddenRows[j].style.display = '';
+                            if (!revealRow(hiddenRows[j], collapsed)) keptHidden++;
                         }
                         revealedCount = end;
 
@@ -79,6 +103,13 @@
                                 tbody.insertBefore(sentinel, lastRevealed.nextSibling);
                             }
                             tbody.insertBefore(loadingRow, sentinel.nextSibling);
+                            if (keptHidden > 0) {
+                                // Hidden rows add no height, so the sentinel can still be inside the observer's range, and an
+                                // observer only calls back when the sentinel's intersection changes: without this the loading
+                                // would stop here with rows left. Observing again reports the sentinel's current state.
+                                observer.unobserve(sentinel);
+                                observer.observe(sentinel);
+                            }
                         } else {
                             // All rows revealed — clean up
                             observer.disconnect();
@@ -95,10 +126,10 @@
 
                 observer.observe(sentinel);
             } else {
-                // Fallback: show all rows immediately if no IntersectionObserver
+                // Fallback: show all rows immediately if no IntersectionObserver (rows of a collapsed group stay hidden)
+                var collapsedNow = collapsedGroupIds(table);
                 hiddenRows.forEach(function (row) {
-                    row.classList.remove('calendar-lazy-hidden');
-                    row.style.display = '';
+                    revealRow(row, collapsedNow);
                 });
                 sentinel.remove();
                 loadingRow.remove();
@@ -114,5 +145,15 @@
 
     // Re-run after an in-place grid refresh: the swapped-in grid is server-rendered with every row
     // visible and no sentinel, so lazy-loading must be re-applied.
-    document.addEventListener('calendar:grid-refreshed', init);
+    document.addEventListener('calendar:grid-refreshed', function () {
+        init();
+        // Another listener of this event runs after this one and rewrites the rows' display (the Shifts page re-applies its
+        // filter, which shows every row). Once all listeners have run (microtask), hide the rows still waiting for the loader again.
+        var again = function () {
+            document.querySelectorAll('tr.calendar-lazy-hidden').forEach(function (row) {
+                row.style.display = 'none';
+            });
+        };
+        if (window.Promise) { Promise.resolve().then(again); } else { setTimeout(again, 0); }
+    });
 })();

@@ -48,6 +48,9 @@
         const rows = document.querySelectorAll(`tr[data-group-id="${groupId}"]`);
         rows.forEach(row => {
             if (!row.classList.contains('excel-calendar__group-header')) {
+                // Expanding must not show a row the lazy loader (calendar-lazy-rows.js) has not reached yet: the loader shows it
+                // when it gets there, unless the group is collapsed again by then.
+                if (!isCollapsed && row.classList.contains('calendar-lazy-hidden')) return;
                 row.style.display = isCollapsed ? 'none' : '';
             }
         });
@@ -111,7 +114,12 @@
 
     // After an in-place grid refresh the click handler is still bound (delegated on document), but the
     // freshly server-rendered groups come back expanded — re-apply the user's collapse state.
-    document.addEventListener('calendar:grid-refreshed', applyPersistedCollapse);
+    document.addEventListener('calendar:grid-refreshed', function () {
+        applyPersistedCollapse();
+        // A listener that runs after this one can show the rows again (the Shifts page re-applies its filter, which sets every
+        // row's display): apply the collapse once more when all listeners have run (microtask).
+        Promise.resolve().then(applyPersistedCollapse);
+    });
 })();
 
 /**
