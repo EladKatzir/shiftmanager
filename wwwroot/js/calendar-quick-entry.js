@@ -7,10 +7,17 @@
     var activeInput = null;
     var dropdown = null;
     var selectedIndex = -1;
-    // P0-03: the index of the item the USER chose - moved the highlight to it with the arrow keys, or moved the pointer over it - or -1.
-    // Whatever updateDropdown() pre-selects so that Enter can commit it (the top match, the "Add day note" / "Create chore" / time-off
-    // fallback) is not a choice: Tab commits only this index and otherwise just advances to the next cell. Reset wherever selectedIndex is.
+    // P0-03: the index of the item the USER chose, or -1. Whatever updateDropdown() pre-selects so that Enter can commit it (the top
+    // match, the "Add day note" / "Create chore" / time-off fallback) is not a choice: Tab commits only explicitIndex and otherwise just
+    // advances to the next cell. Two gestures choose, the last one wins:
+    //   - the arrow keys (keyIndex, set by moveSelection; the visible mark is the --active row);
+    //   - the pointer ENTERING an option other than the one it was last over (pointerIndex); its only visible mark is the :hover background,
+    //     so the choice ends when the pointer leaves the dropdown and the arrow choice, if there is one, is what is left.
+    // Hover never touches selectedIndex, the --active row or aria-activedescendant, so Enter commits what it always did. Everything is
+    // reset by clearExplicitChoice() wherever selectedIndex is reset.
     var explicitIndex = -1;
+    var keyIndex = -1;
+    var pointerIndex = -1;
     var allItems = [];
     var filteredItems = [];
     var isComposing = false;
@@ -637,15 +644,29 @@
             e.preventDefault(); // prevent blur on input
         });
 
-        // P0-03: a pointer that MOVES over an option is the user choosing it (Tab then commits it). 'mousemove', not 'mouseenter' /
+        // P0-03: a pointer that MOVES into an option other than the one it was last over is the user choosing it (Tab then commits it); a
+        // jitter inside the same row is not a new choice, so it never overrides a later arrow choice. 'mousemove', not 'mouseenter' /
         // 'mouseover': Chromium also fires those when a re-render puts a row under a pointer that is merely resting there.
         dropdown.addEventListener('mousemove', function (e) {
             var option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
             var idx = option ? parseInt(option.dataset.index, 10) : NaN;
-            if (!isNaN(idx) && filteredItems[idx]) explicitIndex = idx;
+            if (isNaN(idx) || !filteredItems[idx] || idx === pointerIndex) return;
+            pointerIndex = idx;
+            explicitIndex = idx;
+        });
+        // The pointer's mark (the :hover background) is gone once it leaves, so its choice is too; an arrow choice is not the pointer's to clear.
+        dropdown.addEventListener('mouseleave', function () {
+            pointerIndex = -1;
+            explicitIndex = keyIndex;
         });
 
         return dropdown;
+    }
+
+    function clearExplicitChoice() {
+        explicitIndex = -1;
+        keyIndex = -1;
+        pointerIndex = -1;
     }
 
     function removeDropdown() {
@@ -654,7 +675,7 @@
             dropdown = null;
         }
         selectedIndex = -1;
-        explicitIndex = -1;
+        clearExplicitChoice();
         filteredItems = [];
     }
 
@@ -691,7 +712,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
-        explicitIndex = -1;
+        clearExplicitChoice();
 
         var result = filterAndGroup(query);
         var groups = result.groups;
@@ -960,7 +981,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
-        explicitIndex = -1;
+        clearExplicitChoice();
 
         var mode = getCurrentMode();
         var matchText = partial.substring(1).toLowerCase(); // strip leading /
@@ -1050,6 +1071,7 @@
 
         var selectedItem = items[selectedIndex];
         if (!selectedItem) return;
+        keyIndex = selectedIndex;
         explicitIndex = selectedIndex;
         selectedItem.classList.add('quick-entry-item--active');
         selectedItem.scrollIntoView({ block: 'nearest' });
@@ -1269,7 +1291,7 @@
         }
 
         selectedIndex = -1;
-        explicitIndex = -1;
+        clearExplicitChoice();
         slashCommand = null;
         choreTypeForTitle = null;
     }
