@@ -204,4 +204,156 @@ public sealed class AssignmentsManageScopeTests
         req.Trainee.Verify(t => t.AssignTraineeToShiftAsync(slots[0], EmpB1, M2Admin), Times.Once);
         req.Trainee.Verify(t => t.RemoveTraineeFromShiftAsync(slots[0], It.IsAny<string>(), M2Admin), Times.Once);
     }
+
+    // ---------------------------------------------------------------- R79: the assignee desk
+    // Manage opens THE shared (type, date) instance wherever it is stamped, so the people it offers and accepts are
+    // the caller's ACTIVE desk's (BASE's effective rule) — provided that desk lies inside the shift type's scope —
+    // not the instance's desk (which locked every assigner on another desk of the scope out). A new slot carries the
+    // assignee's desk, as the calendar's AssignShiftAsync stamps it.
+
+    private const string DeskOutsideScope = "AssignmentManage_DeskOutsideScope";
+
+    private static void ShouldHaveAssigned(IActionResult result)
+        => result.Should().BeOfType<RedirectToPageResult>().Which.PageName.Should().BeNull("success redirects back to the page");
+
+    [Fact]
+    public async Task Get_ByTheOtherDesksMoleculeAdmin_OnADeskB1StampedInstance_ListsTheirOwnDesksPeople()
+    {
+        using var w = Create();
+        w.AddInstance(StM2, D, DeskB1);
+        using var req = w.As(M2AdminB2);
+        var page = req.Manage(StM2, D);
+
+        var result = await page.OnGetAsync();
+
+        result.Should().BeOfType<PageResult>();
+        page.ActiveUsers.Select(u => u.Id).Should().Contain(EmpB2, "the caller's active desk (DeskB2) lies inside Molecule 2")
+            .And.NotContain(EmpB1, "the instance's desk is not the caller's desk");
+        page.Error.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Post_ByTheOtherDesksMoleculeAdmin_OnADeskB1StampedInstance_AssignsTheirDesksPerson()
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(StM2, D, DeskB1);
+        using var req = w.As(M2AdminB2);
+        var page = req.Manage(StM2, D);
+        page.SelectedUserId = EmpB2;
+
+        var result = await page.OnPostAsync();
+
+        ShouldHaveAssigned(result);
+        var slot = (await w.SlotsOfAsync(instance)).Should().ContainSingle().Subject;
+        slot.UserId.Should().Be(EmpB2);
+        slot.CompanyId.Should().Be(DeskB2, "the slot carries the assignee's desk");
+    }
+
+    [Fact]
+    public async Task Post_ByTheOtherDesksMoleculeAdmin_OfThePersonOfTheInstancesDesk_IsRefused()
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(StM2, D, DeskB1);
+        using var req = w.As(M2AdminB2);
+        var page = req.Manage(StM2, D);
+        page.SelectedUserId = EmpB1;
+
+        var result = await page.OnPostAsync();
+
+        result.Should().BeOfType<PageResult>();
+        page.Error.Should().NotBeNullOrEmpty();
+        (await w.SlotsOfAsync(instance)).Should().BeEmpty("only the caller's active desk's people are offered and accepted");
+    }
+
+    [Fact]
+    public async Task Post_ByAnAreaAdminWhoseActiveDeskIsInsideTheMolecule_OnAnotherDesksInstance_Assigns()
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(StM1, D, DeskA2);
+        using var req = w.As(AreaAdmin); // active desk DeskA1, inside Molecule 1
+        var page = req.Manage(StM1, D);
+        page.SelectedUserId = EmpA1;
+
+        var result = await page.OnPostAsync();
+
+        ShouldHaveAssigned(result);
+        var slot = (await w.SlotsOfAsync(instance)).Should().ContainSingle().Subject;
+        slot.UserId.Should().Be(EmpA1);
+        slot.CompanyId.Should().Be(DeskA1);
+    }
+
+    [Fact]
+    public async Task Post_ByASiblingMoleculeAreaTypeAssignerWhoseActiveDeskIsInsideTheArea_Assigns()
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(StAreaWithMol, D, DeskA1); // creator molecule = Molecule 1
+        using var req = w.As(M2Admin); // active desk DeskB1, Molecule 2, inside Area 1
+        var page = req.Manage(StAreaWithMol, D);
+        page.SelectedUserId = EmpB1;
+
+        var result = await page.OnPostAsync();
+
+        ShouldHaveAssigned(result);
+        var slot = (await w.SlotsOfAsync(instance)).Should().ContainSingle().Subject;
+        slot.UserId.Should().Be(EmpB1);
+        slot.CompanyId.Should().Be(DeskB1);
+    }
+
+    [Fact]
+    public async Task Post_ByADepartmentLead_OnAnotherDesksInstanceOfTheirMolecule_AssignsTheirDesksPerson()
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(StM1, D, DeskA2);
+        using var req = w.As(DeptLead); // desk-scoped grant on DeskA1 (RD-11)
+        var page = req.Manage(StM1, D);
+        page.SelectedUserId = EmpA1;
+
+        var result = await page.OnPostAsync();
+
+        ShouldHaveAssigned(result);
+        var slot = (await w.SlotsOfAsync(instance)).Should().ContainSingle().Subject;
+        slot.UserId.Should().Be(EmpA1);
+        slot.CompanyId.Should().Be(DeskA1);
+    }
+
+    [Theory]
+    [InlineData(AreaAdmin, StM2, DeskB1)]           // DeskA1 is outside Molecule 2
+    [InlineData(Project1Holder, StAreaNoMol, DeskA1)] // DeskC is outside Area 1
+    [InlineData(Admin, StM2, DeskB1)]               // AdminAccess: authorized, but DeskA1 is outside Molecule 2
+    public async Task Get_ByAnAssignerWhoseActiveDeskIsOutsideTheScope_ShowsTheMessage_AndNoCandidates(
+        int actor, int shiftTypeId, int instanceDesk)
+    {
+        using var w = Create();
+        w.AddInstance(shiftTypeId, D, instanceDesk);
+        using var req = w.As(actor);
+        var page = req.Manage(shiftTypeId, D);
+
+        var result = await page.OnGetAsync();
+
+        result.Should().BeOfType<PageResult>("the caller may assign this type — only their desk cannot supply people");
+        page.ActiveUsers.Should().BeEmpty();
+        page.Error.Should().Be(DeskOutsideScope, "a clear message instead of an empty list");
+    }
+
+    [Theory]
+    [InlineData(AreaAdmin, StM2, DeskB1, EmpA1)]
+    [InlineData(AreaAdmin, StM2, DeskB1, EmpB1)]
+    [InlineData(Project1Holder, StAreaNoMol, DeskA1, EmpC)]
+    [InlineData(Admin, StM2, DeskB1, EmpA1)]
+    public async Task Post_ByAnAssignerWhoseActiveDeskIsOutsideTheScope_IsRefused_AndNothingIsAssigned(
+        int actor, int shiftTypeId, int instanceDesk, int selected)
+    {
+        using var w = Create();
+        var (instance, _) = w.AddInstance(shiftTypeId, D, instanceDesk);
+        using var req = w.As(actor);
+        var page = req.Manage(shiftTypeId, D);
+        page.SelectedUserId = selected;
+
+        var result = await page.OnPostAsync();
+
+        result.Should().BeOfType<PageResult>();
+        page.Error.Should().Be(DeskOutsideScope);
+        (await w.SlotsOfAsync(instance)).Should().BeEmpty();
+        (await w.Db.ShiftAssignments.CountAsync()).Should().Be(0);
+    }
 }

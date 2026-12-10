@@ -50,6 +50,11 @@ public sealed class ShiftAssignScopeTests
     [InlineData(AlhutLead, StM1, true)]
     [InlineData(AlhutLead, StM1Text, false)]
     [InlineData(AlhutLead, StM1Shared, true)]
+    // Pins current GrantService behaviour; owner decision C14; a GrantService fix turns this row red. The latent
+    // job-type clause of HasGrantWithScopeAsync (GrantService.cs:276-280) returns true for a row whose job type equals
+    // the requested one and that has no CompanyId, without consulting its MoleculeId / AreaId / ProjectId — so a
+    // Molecule-1 Alhut grant authorizes a Molecule-2 Alhut type through the delegated molecule branch (R80).
+    [InlineData(AlhutLead, StM2, true)]
     // RD-03 area types: any AssignShifts grant whose scope covers the area or a molecule/desk inside it.
     [InlineData(M2Admin, StAreaWithMol, true)]   // sibling molecule of the creator molecule
     [InlineData(M2Admin, StAreaNoMol, true)]

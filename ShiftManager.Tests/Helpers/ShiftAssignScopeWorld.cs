@@ -84,6 +84,8 @@ public sealed class ShiftAssignScopeWorld : IDisposable
     public const int AlhutDeskLead = 13;
     /// <summary>ViewShifts at Area 1 but AssignShifts only at Molecule 1 [DeskA1].</summary>
     public const int AreaViewerM1Assigner = 14;
+    /// <summary>AssignShifts at Molecule 2 [DeskB2 — the molecule's OTHER desk]; ViewShifts Molecule 2.</summary>
+    public const int M2AdminB2 = 15;
 
     // ---- assignees ------------------------------------------------------------------------------------------------
     public const int EmpA1 = 20, EmpA2 = 21, EmpB2 = 22, EmpC = 23, EmpHqM2 = 24, EmpP2 = 25, EmpB1 = 26;
@@ -137,7 +139,7 @@ public sealed class ShiftAssignScopeWorld : IDisposable
     public static int HomeDeskOf(int userId) => userId switch
     {
         M2Admin or EmpB1 => DeskB1,
-        EmpB2 => DeskB2,
+        EmpB2 or M2AdminB2 => DeskB2,
         OtherAreaAdmin or Project1Holder or EmpC => DeskC,
         EmpA2 => DeskA2,
         EmpHqM2 => HqM2,
@@ -180,7 +182,7 @@ public sealed class ShiftAssignScopeWorld : IDisposable
         foreach (var id in new[]
                  {
                      Admin, M1Admin, M2Admin, AreaAdmin, DeptLead, AlhutLead, OtherAreaAdmin, ForeignProjectHolder,
-                     SelfHolder, NoGrant, MultiDesk, Project1Holder, AlhutDeskLead, AreaViewerM1Assigner,
+                     SelfHolder, NoGrant, MultiDesk, Project1Holder, AlhutDeskLead, AreaViewerM1Assigner, M2AdminB2,
                      EmpA1, EmpA2, EmpB2, EmpC, EmpHqM2, EmpP2, EmpB1
                  })
         {
@@ -223,6 +225,8 @@ public sealed class ShiftAssignScopeWorld : IDisposable
         AddGrant(AlhutDeskLead, "AssignShifts", companyId: DeskA1, jobTypeId: Alhut);
         AddGrant(AreaViewerM1Assigner, "AssignShifts", moleculeId: Molecule1);
         AddGrant(AreaViewerM1Assigner, "ViewShifts", areaId: Area1);
+        AddGrant(M2AdminB2, "AssignShifts", moleculeId: Molecule2);
+        AddGrant(M2AdminB2, "ViewShifts", moleculeId: Molecule2);
         Db.SaveChanges();
         Db.ChangeTracker.Clear();
     }
