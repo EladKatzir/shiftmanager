@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Processing;
+using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
 
 namespace ShiftManager.Services;
 
@@ -31,6 +33,17 @@ public class AvatarService : IAvatarService
     private const int FullSize = 400;
     private const int ThumbnailSize = 100;
     private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png" };
+
+    // UD-01: the upload decodes JPEG and PNG only. Image.LoadAsync(stream) uses Configuration.Default, which registers
+    // every decoder ImageSharp ships (TIFF, BMP, GIF, WebP, TGA, PBM, QOI), and the file extension and the client-sent
+    // Content-Type are the only other format gates (both are chosen by the uploader). A configuration that registers only
+    // these two formats makes any other content fail format detection before a decoder runs. Built once and shared by
+    // all requests, the way Configuration.Default is.
+    private static readonly DecoderOptions JpegPngDecoderOptions = new()
+    {
+        // Fully qualified: ShiftManager.Configuration is a namespace of this app.
+        Configuration = new SixLabors.ImageSharp.Configuration(new JpegConfigurationModule(), new PngConfigurationModule())
+    };
 
     public AvatarService(
         AppDbContext db,
@@ -89,18 +102,7 @@ public class AvatarService : IAvatarService
             // for cross-tenant uploads.
             var companyId = user.CompanyId;
 
-            // Ensure avatars directory exists
             var avatarsDir = Path.Combine(_env.WebRootPath, "avatars", companyId.ToString());
-            if (!Directory.Exists(avatarsDir))
-            {
-                Directory.CreateDirectory(avatarsDir);
-            }
-
-            // Delete old avatar if exists
-            if (!string.IsNullOrWhiteSpace(user.AvatarFileName))
-            {
-                await DeleteAvatarFilesAsync(companyId, user.AvatarFileName);
-            }
 
             // Generate new filename
             var fileName = $"{userId}.jpg";
@@ -108,13 +110,14 @@ public class AvatarService : IAvatarService
             var thumbPath = Path.Combine(avatarsDir, $"{userId}_thumb.jpg");
 
             // Process and save image
-            // SECURITY FIX: ImageSharp.LoadAsync validates file format and detects malicious files
+            // SECURITY FIX: the decode only knows JPEG and PNG (JpegPngDecoderOptions); any other format, and any file that
+            // does not decode, is refused here, before anything on disk or in the database is touched (UD-01 / R84).
             using (var stream = file.OpenReadStream())
             {
                 Image image;
                 try
                 {
-                    image = await Image.LoadAsync(stream);
+                    image = await Image.LoadAsync(JpegPngDecoderOptions, stream);
                 }
                 catch (Exception ex)
                 {
@@ -124,6 +127,18 @@ public class AvatarService : IAvatarService
 
                 using (image)
                 {
+                    // The decode succeeded: only now touch the disk. Ensure the avatars directory exists and delete the
+                    // old avatar (R84: a refused upload used to delete it, leaving AvatarFileName pointing at nothing).
+                    if (!Directory.Exists(avatarsDir))
+                    {
+                        Directory.CreateDirectory(avatarsDir);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(user.AvatarFileName))
+                    {
+                        await DeleteAvatarFilesAsync(companyId, user.AvatarFileName);
+                    }
+
                     // Strip EXIF metadata (may contain GPS coordinates — OPSEC concern)
                     image.Metadata.ExifProfile = null;
                     image.Metadata.IccProfile = null;
