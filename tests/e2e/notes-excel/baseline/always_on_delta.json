@@ -731,6 +731,106 @@
       "old": true,
       "new": false,
       "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (success false)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-empty-object",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts",
+      "change": "removed",
+      "old": {},
+      "new": null,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-shift-instances",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/ShiftInstances",
+      "change": "added",
+      "old": null,
+      "new": 14,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-shift-assignments",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/ShiftAssignments",
+      "change": "added",
+      "old": null,
+      "new": 12,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-swap-requests",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/SwapRequests",
+      "change": "added",
+      "old": null,
+      "new": 0,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-time-off-requests",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/TimeOffRequests",
+      "change": "added",
+      "old": null,
+      "new": 1,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-offline-shifts",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/OfflineShifts",
+      "change": "added",
+      "old": null,
+      "new": 0,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-chores",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/Chores",
+      "change": "added",
+      "old": null,
+      "new": 2,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk1-rowcounts-on-duty",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/manifest/rowCounts/OnDuty",
+      "change": "added",
+      "old": null,
+      "new": 4,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk15-rowcounts-empty-object",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_desk15/ndjson/manifest/rowCounts",
+      "change": "removed",
+      "old": {},
+      "new": null,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "UD-03-outputs-desk15-rowcounts-on-duty",
+      "task": "UD-03",
+      "kind": "outputs",
+      "path": "/archive_desk15/ndjson/manifest/rowCounts/OnDuty",
+      "change": "added",
+      "old": null,
+      "new": 1,
+      "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
     }
   ]
 }
