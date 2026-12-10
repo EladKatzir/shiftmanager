@@ -157,11 +157,10 @@ public class OnDutyApiService
             return (null, "User not found");
         }
 
-        // P0-07 (DEF-ODX): the actor must be allowed to manage THIS target user.
+        // P0-07 (DEF-ODX): the actor must be allowed to manage THIS target user. (The controller logs the
+        // refusal: OnDutyController LogOnDutyWriteForbidden, EventId 14020.)
         if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, dto.UserId))
         {
-            _logger.LogWarning("SECURITY: REST on-duty create refused: actor {ActorUserId} may not manage user {UserId}",
-                actorUserId, dto.UserId);
             return (null, ScopeForbiddenError);
         }
 
@@ -232,11 +231,9 @@ public class OnDutyApiService
             return (null, "On-duty assignment not found");
         }
 
-        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403).
+        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403; logged by the controller).
         if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, onDuty.UserId))
         {
-            _logger.LogWarning("SECURITY: REST on-duty update refused: actor {ActorUserId} may not manage user {UserId} (OnDuty {Id})",
-                actorUserId, onDuty.UserId, onDutyId);
             return (null, ScopeForbiddenError);
         }
 
@@ -276,11 +273,9 @@ public class OnDutyApiService
             return OnDutyDeleteResult.NotFound;
         }
 
-        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403).
+        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403; logged by the controller).
         if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, onDuty.UserId))
         {
-            _logger.LogWarning("SECURITY: REST on-duty delete refused: actor {ActorUserId} may not manage user {UserId} (OnDuty {Id})",
-                actorUserId, onDuty.UserId, onDutyId);
             return OnDutyDeleteResult.Forbidden;
         }
 

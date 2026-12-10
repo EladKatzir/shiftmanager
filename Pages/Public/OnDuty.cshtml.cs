@@ -196,8 +196,6 @@ public class OnDutyModel : LocalizedPageModel
             var currentUserId = GetCurrentUserId();
             if (!await _onDutyService.CanManageDutyForUserAsync(currentUserId, AssigneeId))
             {
-                _logger.LogWarning("SECURITY: User {UserId} attempted to create on-duty for user {AssigneeId} outside their scope",
-                    currentUserId, AssigneeId);
                 Response.StatusCode = StatusCodes.Status403Forbidden;
                 ErrorMessage = _localizer["OnDuty_Error_NoPermissionCreate"];
                 return await OnGetAsync();
