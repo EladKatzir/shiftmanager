@@ -10,6 +10,7 @@ Capture the baseline:  ``python capture_baselines.py axe``.     Run:  ``python r
 import axe_views
 import baselines
 import db
+import host_alerts
 
 NAME = "bv21_a11y"
 TAGS = ("a11y", "full")
@@ -18,9 +19,10 @@ DEFAULT = False
 
 def run(ctx):
     window = db.clean_window(weeks=2)
-    data = axe_views.capture(ctx, window)
+    with host_alerts.exclude_disk_alerts() as host:      # the same capture as ``capture_baselines.py axe``: no dependence on the host's free disk (HX-03)
+        data = axe_views.capture(ctx, window)
     info = data.pop("_informational")
-    current, result = baselines.check("axe", data, window, extra_meta={"informational": info})
+    current, result = baselines.check("axe", data, window, extra_meta={"informational": info, **host.meta_fields()})
     ctx.save("axe_current", current)
     assert len(data["views"]) == len(axe_views.PERSONAS) * 6, f"axe ran on {len(data['views'])} views, expected {len(axe_views.PERSONAS) * 6}"
     verdict = "no baseline file"

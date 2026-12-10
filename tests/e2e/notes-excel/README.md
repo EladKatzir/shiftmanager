@@ -125,6 +125,7 @@ venv launchers) the listener is a different executable and the script aborts wit
 | `baselines.py` | Normalization, baseline file format, comparison, the always-on delta. |
 | `capture_baselines.py` | Captures the baselines (`golden`, `personas`, `axe`, `outputs`, or `all`). |
 | `compare_baseline.py` | Prints only the differences that `baseline/always_on_delta.json` does not list. |
+| `host_alerts.py` | HX-03 / R74: drops the host's two disk-space system alerts from every page of a baseline capture (see "The host's disk-space alert"); `--selftest`. |
 | `golden_scenarios*.py` | The BV-01..BV-08-equivalent scenarios behind `golden_e02fd55.json`. |
 | `persona_matrix.py` | The BV-11 persona matrix behind `personas_e02fd55.json`. |
 | `axe_views.py` | BV-21 axe + accessible names behind `axe_e02fd55.json`. |
@@ -229,6 +230,29 @@ python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\
 prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a delta entry matched
 nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
 login, a missing element ...; the marker cannot collide with an application `error` field) is refused.
+
+**The host's disk-space alert is not part of a capture (HX-03, R74).** For a user with the `ViewSystemAlerts` grant the layout shows a
+system-alert banner, and two of its alerts describe the HOST: "WARNING: Disk space is low ({0}% free)." (under 10 % free) and "CRITICAL: Disk
+space is critically low ({0}% free). Database may fail." (under 5 %), Hebrew `אזהרה: מקום בדיסק נמוך ({0}% פנוי).` and `קריטי: מקום בדיסק נמוך
+באופן קריטי ({0}% פנוי). מסד הנתונים עלול להיכשל.`. The committed golden and axe baselines come from a host with more than 10 % free, so on a fuller disk
+every page carried 2 more DOM nodes (bv08 `domNodes`) and 1 more axe `region` node and a compare failed for a reason that has nothing to do with
+the build. `host_alerts.py` removes exactly those two alerts, in the browser, before any probe reads the page:
+
+* **Matched by rendered text**, never "any `.system-alert-item`": four anchored patterns built from the `.resx` values of `SystemAlert_DiskCritical` /
+  `SystemAlert_DiskLow` (both languages; `{0}` = `\d{1,3}([.,]\d+)?`) against the item's own text (whitespace collapsed, the dismiss button's x not
+  included). A backup, notification, security or WAL alert stays in the DOM and in the axe scan. A `.system-alerts` container this emptied is
+  removed with its last item (what the page's own x button does), after `DOMContentLoaded` only.
+* **Mechanism:** a context init script (`BrowserContext.add_init_script`) with a `MutationObserver` - the item goes the moment its text is parsed, before the
+  app's own scripts run - plus a sweep at `DOMContentLoaded` / `load` and the same observer for banners inserted later. An item is reported through
+  `BrowserContext.expose_function` (no console output).
+* **Scope:** only inside `host_alerts.exclude_disk_alerts()`, which `ui.new_context` consults: the baseline producers - `capture_baselines.py` (all four
+  kinds), `golden_scenarios.py` run as a script, `test_bv21_a11y` and `test_bv11_persona` (same payloads, compared with the same baselines). The `test_p0_*`
+  probes get the page exactly as the app serves it.
+* **Evidence:** every capture's `meta` has `hostAlerts` (de-duplicated `{key, text, count}`; `[]` when the host showed no disk alert) and
+  `hostAlertsContexts` (how many contexts carried the filter, so "no alert" is told from "filter not installed"). `capture_baselines.py` prints it.
+* **Proof, offline:** `python tests\e2e\notes-excel\host_alerts.py --selftest` - the matchers match all four strings with several numbers and none of the other
+  `SystemAlert_*` strings nor arbitrary text, the JS and Python patterns agree, and the page-side logic runs in a headless browser against local pages
+  (static, dynamic, split text, a parser still inside the banner, a non-disk alert left in place and counted, outside the scope nothing is touched).
 
 **What is normalized - and what is not.** The rule: mask only values that legitimately differ between two correct runs - values
 derived from the run date, ids created during the run, secrets. **Stable values of the frozen snapshot are never masked.**

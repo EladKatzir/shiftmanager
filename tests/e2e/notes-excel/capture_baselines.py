@@ -24,6 +24,11 @@ Every capture works in the first CLEAN future window computed at run time (``db.
 week, computed once before the first capture) bounds the dates that count as run-derived; ``SM_WINDOW_SHIFT_WEEKS=n`` moves every window
 n weeks later - the proof that the baselines do not depend on the run date. A capture that contains a ``_harnessError`` marker (a step of
 the harness itself failed) is refused.
+
+Every capture is also independent of the host's free disk space (HX-03, controller ruling R74): while a kind is captured, every browser
+context drops the app's two disk-space system alerts ("WARNING: Disk space is low" / "CRITICAL: Disk space is critically low", English and
+Hebrew) before any probe reads the page - see ``host_alerts.py``. Every other system alert stays. What was removed is recorded in the capture's
+``meta.hostAlerts`` (``[]`` when the host showed none) and ``meta.hostAlertsContexts``.
 """
 import argparse
 import os
@@ -33,6 +38,7 @@ import time
 import baselines
 import common
 import db
+import host_alerts
 import run_e2e
 from common import ConfigError
 
@@ -86,7 +92,15 @@ def assert_fresh_copy(cfg):
 
 
 def capture_kind(kind, ctx, anchor, fresh):
-    """-> ``(baseline dict, window)`` for one kind (outputs: the baseline whose ``data`` holds every section)."""
+    """-> ``(baseline dict, window)`` for one kind (outputs: the baseline whose ``data`` holds every section). The browser contexts of the
+    capture drop the host's disk-space alerts (``host_alerts``); ``meta.hostAlerts`` says what was dropped."""
+    with host_alerts.exclude_disk_alerts() as host:
+        baseline, window = _capture_kind(kind, ctx, anchor, fresh)
+    baseline["meta"].update(host.meta_fields())
+    return baseline, window
+
+
+def _capture_kind(kind, ctx, anchor, fresh):
     meta_extra = {"freshCopy": fresh}
     if kind == "personas":
         import persona_matrix
@@ -146,6 +160,7 @@ def main(argv):
             assert_fresh_copy(cfg)
         common.get_password()
         baselines.snapshot_sha256(cfg)
+        host_alerts.patterns()               # the disk-alert matchers come from the checkout's .resx files: an unreadable file fails HERE
         common.window_shift_weeks()          # validates SM_WINDOW_SHIFT_WEEKS before anything runs
     except ConfigError as ex:
         print(f"CONFIG ERROR: {ex}")
@@ -187,6 +202,10 @@ def main(argv):
                 else:
                     baselines.save_json(dest, fresh)
                     print(f"[{kind}] -> {dest}  window {window.start}  ({time.monotonic() - t0:.0f} s)")
+                excluded = fresh["meta"].get("hostAlerts") or []
+                print(f"  host disk-space alerts excluded (HX-03): {sum(e['count'] for e in excluded)} in {fresh['meta'].get('hostAlertsContexts')} context(s)")
+                for e in excluded:
+                    print(f"    {e['count']} x {e['key']}: {e['text']}")
                 if args.compare:
                     committed = baselines.default_path(kind)
                     if kind == "outputs":

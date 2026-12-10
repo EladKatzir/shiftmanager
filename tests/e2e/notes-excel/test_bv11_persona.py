@@ -10,6 +10,7 @@ Not in the default selection (it writes fixtures and probes into the isolated DB
 """
 import baselines
 import db
+import host_alerts
 import persona_matrix
 from fixtures import bv11_fixtures
 
@@ -20,9 +21,10 @@ DEFAULT = False
 
 def run(ctx):
     window = db.clean_window(weeks=2)
-    fixtures = bv11_fixtures.ensure_all(ctx.browser, window)
-    matrix = persona_matrix.run_matrix(ctx.browser, window)
-    current, result = baselines.check("personas", matrix, window, extra_meta={"fixtures": "bv11_fixtures"})
+    with host_alerts.exclude_disk_alerts() as host:      # the same capture as ``capture_baselines.py personas``: no dependence on the host's free disk (HX-03)
+        fixtures = bv11_fixtures.ensure_all(ctx.browser, window)
+        matrix = persona_matrix.run_matrix(ctx.browser, window)
+    current, result = baselines.check("personas", matrix, window, extra_meta={"fixtures": "bv11_fixtures", **host.meta_fields()})
     ctx.save("personas_current", current)
     ctx.save("fixtures", fixtures)
 

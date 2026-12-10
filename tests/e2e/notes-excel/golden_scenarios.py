@@ -19,6 +19,7 @@ import time
 
 import common
 import db
+import host_alerts
 import scn
 import ui
 
@@ -308,7 +309,8 @@ def main(argv):
         browser = pw.chromium.launch(headless=True)
         ctx = run_e2e.Ctx(cfg, pw, browser)
         try:
-            data = capture(ctx, window, only)
+            with host_alerts.exclude_disk_alerts() as host:      # like capture_baselines: the dump does not depend on the host's free disk (HX-03)
+                data = capture(ctx, window, only)
             probe_meta = data.pop("_meta", None)        # not part of the dump (the baseline keeps it in meta)
         finally:
             ctx.close_contexts()
@@ -318,6 +320,7 @@ def main(argv):
         print(f"NOTE: {note}", file=sys.stderr)
     if probe_meta:
         print(f"NOTE: probe choices (baseline meta): {json.dumps(probe_meta)}", file=sys.stderr)
+    print(f"NOTE: host disk-space alerts excluded (baseline meta): {json.dumps(host.meta_fields(), ensure_ascii=False)}", file=sys.stderr)
     errors = baselines.find_harness_errors(data)
     for e in errors:
         print(f"HARNESS ERROR: {e}", file=sys.stderr)

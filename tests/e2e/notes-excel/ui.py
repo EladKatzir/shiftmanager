@@ -23,6 +23,7 @@ import urllib.request
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
+import host_alerts
 from common import persona_email
 
 AXE_PATH = os.path.join(common.HARNESS_DIR, "lib", "axe.min.js")
@@ -73,10 +74,13 @@ class ReloadWatch:
 
 # --- contexts, login, personas -----------------------------------------------------------------------------------
 def new_context(browser, **kw):
-    """A fresh isolated browser context: 1600x1000 desktop viewport, 15 s default timeout."""
+    """A fresh isolated browser context: 1600x1000 desktop viewport, 15 s default timeout. Inside a ``host_alerts.exclude_disk_alerts()`` scope
+    (the baseline producers: ``capture_baselines.py``, the axe and persona baseline tests) it also drops the host's disk-space alerts
+    from every page (HX-03, R74); every other test gets the page exactly as the app serves it."""
     kw.setdefault("viewport", {"width": 1600, "height": 1000})
     ctx = browser.new_context(**kw)
     ctx.set_default_timeout(15000)
+    host_alerts.install(ctx)       # HX-03: only inside a baseline producer's exclude_disk_alerts() scope; otherwise a no-op
     return ctx
 
 
