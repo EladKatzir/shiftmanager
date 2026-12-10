@@ -105,6 +105,12 @@ FORGE_POST_JS = r"""async ([url, fields]) => {
   const p = new URLSearchParams(fields); if (tok) p.set('__RequestVerificationToken', tok.value);
   const r = await fetch(url, { method: 'POST', body: p, credentials: 'same-origin' });
   return { status: r.status, url: r.url.replace(location.origin, ''), redirected: r.redirected, token: !!tok }; }"""
+COMMIT_STASH_JS = r"""() => { if (window.__p009Stash) return; window.__p009Stash = true; const orig = window.fetch;
+  window.fetch = async function (input, init) {
+    const r = await orig.apply(this, arguments);
+    const u = typeof input === 'string' ? input : (input && input.url) || '';
+    if (u.indexOf('handler=CommitDraft') >= 0) { try { sessionStorage.setItem('p009-commit', await r.clone().text()); } catch (e) { /* recorded as empty */ } }
+    return r; }; }"""
 FOCUS_JS = r"""() => Array.from(document.querySelectorAll('.justice-focus-list__item')).map((b, i) => ({
   i: i, kind: b.dataset.justiceHoleKind, date: b.dataset.justiceHoleDate, instance: b.dataset.justiceHoleShiftInstance }))"""
 
@@ -180,6 +186,7 @@ class Sessions:
     def __init__(self, ctx, page_errors, dialogs):
         self.ctx, self.page_errors, self.dialogs = ctx, page_errors, dialogs
         self.pages, self.nets, self.lang_before, self.lang_login = {}, {}, {}, {}
+        self.section = ""      # the running section, for the page-error record
 
     def page(self, persona, flow="ltr"):
         key = (persona, flow)
@@ -191,7 +198,8 @@ class Sessions:
             self.lang_login.setdefault(persona, preferred_language(uid))
             set_culture(context, CULTURES[flow])      # AFTER the login: the login rewrites the cookie from the stored preference
             tag = f"{persona}/{flow}"
-            page.on("pageerror", lambda e, tag=tag: self.page_errors.append(f"{tag}: {e}"))
+            page.on("pageerror", lambda e, tag=tag, page=page: self.page_errors.append(
+                f"{tag}: {e} @ {ui.path_of(page.url)} [{self.section}] " + " | ".join((getattr(e, 'stack', '') or '').splitlines()[1:4])))
             page.on("dialog", lambda d, tag=tag: (self.dialogs.append(f"{tag}: {d.type}: {d.message}"), d.dismiss()))
             self.nets[key] = ui.NetLog(page, tag)
             self.pages[key] = (context, page)
@@ -207,6 +215,12 @@ class Sessions:
         return {f"{p}/{f}": n.dump() for (p, f), n in self.nets.items() if f == flow}
 
 
+def sec(sess, problems, name):
+    """``probe_kit.Section`` that also tells the page-error listener which section is running."""
+    sess.section = name
+    return Section(problems, name)
+
+
 # ------------------------------------------------------------------------------------------------------------------ UI building blocks
 def wait_grid_idle(page):
     ui.wait_fn(page, "() => " + ui.GRID_REFRESH_IDLE_EXPR, timeout=20000)
@@ -219,7 +233,7 @@ def open_sheet(page, row, date):
     btn = page.locator(ui.cell_selector(row, date) + " .excel-calendar__add-btn").first
     btn.scroll_into_view_if_needed()
     btn.click()
-    page.wait_for_selector(SHEET, state="visible")
+    page.wait_for_selector(SHEET + " .bottom-sheet__content", state="visible")   # the root has no box of its own (fixed children)
 
 
 def close_sheet(page):
@@ -292,7 +306,7 @@ def api_cases(sess, t, problems, ev):
     oren, ella, area, dept = (sess.page(p) for p in (OREN, ELLA, AREA, DEPT))
     out = ev.setdefault("api", {})
 
-    with Section(problems, "api/preconditions"):
+    with sec(sess, problems, "api/preconditions"):
         pre = {"assignShifts": db.q("SELECT u.Email, g.ProjectId, g.AreaId, g.MoleculeId, g.CompanyId, g.JobTypeId FROM Grants g "
                                     "JOIN GrantTypes gt ON gt.Id = g.GrantTypeId JOIN Users u ON u.Id = g.UserId "
                                     "WHERE gt.Key IN ('AssignShifts', 'AdminAccess') AND u.Id IN (?, ?, ?, ?, ?) ORDER BY u.Email, g.Id",
@@ -304,7 +318,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, (t["deptleadFacts"] or {}).get("roleTemplateKey") == "DepartmentLead",
               f"api/preconditions: the DepartmentLead persona is not set up ({t['deptleadFacts']})")
 
-    with Section(problems, "api/bv12"):
+    with sec(sess, problems, "api/bv12"):
         st, date, user = t["st_m2_morning"], d(1), t["emp_hit"]
         before_i, before_f = instances(st, date), filled(st, date)
         res = api(oren, ASSIGN, {"shiftTypeId": st, "date": date, "userId": user})
@@ -315,7 +329,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, len(after_i) == len(before_i), f"api/bv12: shift instances of ({st}, {date}): {len(before_i)} -> {after_i}")
         check(problems, len(after_f) == len(before_f), f"api/bv12: assignments of ({st}, {date}): {len(before_f)} -> {after_f}")
 
-    with Section(problems, "api/draft-enter-foreign"):
+    with sec(sess, problems, "api/draft-enter-foreign"):
         res = api(oren, TABLE + "EnterDraft", {"moleculeId": t["mol2"], "jobTypeId": t["jt"], "weekStart": d(0), "weekEnd": d(6)})
         made = [r for r in db.q("SELECT Id, MoleculeId, Status FROM DraftSessions WHERE OwnerUserId = ?", (t["oren"],)) if r["Id"] not in t["drafts_before"]
                 and r["MoleculeId"] == t["mol2"]]
@@ -323,7 +337,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, res["status"] == 403, f"api/draft-enter-foreign: the Oren admin entering a draft on Ella's molecule answered {res['status']}, expected 403")
         check(problems, not made, f"api/draft-enter-foreign: draft session(s) created on molecule {t['mol2']}: {made}")
 
-    with Section(problems, "api/draft-commit-cross"):
+    with sec(sess, problems, "api/draft-commit-cross"):
         st, date, user = t["st_m2_afternoon"], d(2), t["emp_hit"]
         o = out.setdefault("draftCommitCross", {"shiftTypeId": st, "date": date})
         enter = api(oren, TABLE + "EnterDraft", {"moleculeId": t["mol"], "jobTypeId": t["jt"], "weekStart": d(0), "weekEnd": d(6)})
@@ -355,7 +369,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, len(after_i) == len(before_i), f"api/draft-commit-cross: the commit created an instance of ({st}, {date}): {after_i}")
         check(problems, not after_f, f"api/draft-commit-cross: the commit assigned {user} into the Ella shift: {after_f}")
 
-    with Section(problems, "api/manage-cross"):
+    with sec(sess, problems, "api/manage-cross"):
         st, date = t["st_m2_night"], d(3)
         o = out.setdefault("manageCross", {"shiftTypeId": st, "date": date})
         before_i = instances(st, date)
@@ -370,7 +384,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, len(o["forgedPost"]["instancesAfter"]) == len(before_i) and not o["forgedPost"]["filledAfter"],
               f"api/manage-cross: the forged POST wrote: instances {o['forgedPost']['instancesAfter']}, assignments {o['forgedPost']['filledAfter']}")
 
-    with Section(problems, "api/justice-cross"):
+    with sec(sess, problems, "api/justice-cross"):
         st, date = t["st_m2_morning"], d(4)
         o = out.setdefault("justiceCross", {"shiftTypeId": st, "date": date})
         setup = api(ella, TABLE + "EnsureShiftInstance", {"shiftTypeId": st, "date": date, "staffingRequired": 1})
@@ -383,7 +397,7 @@ def api_cases(sess, t, problems, ev):
         check(problems, res["status"] == 403, f"api/justice-cross: the Oren admin filling Ella's instance {inst} answered {res['status']}, expected 403")
         check(problems, not o["filledAfter"], f"api/justice-cross: the hole was filled: {o['filledAfter']}")
 
-    with Section(problems, "api/areaadmin"):
+    with sec(sess, problems, "api/areaadmin"):
         st, date, user = t["st_m2_afternoon"], d(5), t["emp_hit"]
         o = out.setdefault("areaAdmin", {"shiftTypeId": st, "date": date, "assignee": user})
         res = assign(area, st, date, user)
@@ -399,7 +413,7 @@ def api_cases(sess, t, problems, ev):
                 o["ellaClear"] = api(ella, CLEAR, {"assignmentId": rows[-1]["Id"]})
                 check(problems, ok(o["ellaClear"]) and not filled(st, date, user), f"api/areaadmin: the owning Ella admin could not clear it ({o['ellaClear']})")
 
-    with Section(problems, "api/legacy-foreign-clear"):
+    with sec(sess, problems, "api/legacy-foreign-clear"):
         st, date, user = t["st_m2_night"], d(6), t["hit3"]
         fx = fixture_instance(t["label"], st, date, t["desk1"], user)
         o = out.setdefault("legacyForeignClear", {"fixture": fx})
@@ -410,7 +424,7 @@ def api_cases(sess, t, problems, ev):
             o["ellaClear"] = api(ella, CLEAR, {"assignmentId": fx["slot"]})
             check(problems, ok(o["ellaClear"]) and not filled(st, date, user), f"api/legacy-foreign-clear: the owning Ella admin could not clear it ({o['ellaClear']})")
 
-    with Section(problems, "api/deptlead"):
+    with sec(sess, problems, "api/deptlead"):
         o = out.setdefault("deptLead", {})
         for name, st, date in (("moleculeWideAlhut", t["st_afternoon"], d(1)), ("moleculeNullJobType", t["st_shared"], d(3))):
             res = assign(dept, st, date, t["hir_user"])
@@ -443,7 +457,7 @@ def ui_flow(sess, t, flow, problems, ev):
                      f"{flow}/{where}: page lang/dir is {st.get('lang')!r}/{st.get('dir')!r}, the flow is {culture}")
 
     # -------------------------------------------------------------------------------- RT-01: Ella assigns and clears through the + sheet
-    with Section(problems, f"{flow}/ella-sheet"):
+    with sec(sess, problems, f"{flow}/ella-sheet"):
         page = sess.page(ELLA, flow)
         ui.goto(page, shifts_url(t["mol2"], t["jt"], start))
         st_page = page.evaluate(PAGE_JS)
@@ -472,7 +486,7 @@ def ui_flow(sess, t, flow, problems, ev):
     # -------------------------------------------------------------------------------- clears through the sheet on other desks' / mis-stamped instances
     for case, st, n, desk, user, name_key in (("ella-sheet-other-desk", t["st_m2_night"], 2, t["gap_desk"], t["gap_user"], "gap_user_name"),
                                               ("ella-sheet-legacy", t["st_m2_morning"], 3, t["desk1"], t["hit2"], "hit2_name")):
-        with Section(problems, f"{flow}/{case}"):
+        with sec(sess, problems, f"{flow}/{case}"):
             page = sess.page(ELLA, flow)
             date, row = day(n), f"shift-{st}"
             fx = fixture_instance(t["label"], st, date, desk, user)
@@ -490,7 +504,7 @@ def ui_flow(sess, t, flow, problems, ev):
             ui.shot(page, f"p0_09_{flow}_{case.replace('-', '_')}")
 
     # -------------------------------------------------------------------------------- RT-06: a same-molecule draft commit works as today
-    with Section(problems, f"{flow}/ella-draft"):
+    with sec(sess, problems, f"{flow}/ella-draft"):
         page = sess.page(ELLA, flow)
         st, date, user, row = t["st_m2_afternoon"], day(4), t["emp_hit"], f"shift-{t['st_m2_afternoon']}"
         ui.goto(page, shifts_url(t["mol2"], t["jt"], start))
@@ -511,22 +525,29 @@ def ui_flow(sess, t, flow, problems, ev):
         check(problems, not filled(st, date, user), f"{flow}/ella-draft: staging wrote live: {filled(st, date, user)}")
         ui.wait_fn(page, CHIP_JS, [row, date, str(user)], timeout=20000)
         wait_grid_idle(page)
+        # the page navigates away as soon as a clean commit answers, which discards the response body: the page's own fetch keeps a
+        # copy in sessionStorage (same origin, survives the navigation) BEFORE the page's code reads the answer
+        page.evaluate(COMMIT_STASH_JS)
         with page.expect_response(lambda r: "handler=CommitDraft" in r.url, timeout=30000) as rc:
             page.locator("#commitDraftBtn").click()
-        cj = resp_json(rc.value) or {}
+        page.wait_for_url(lambda u: "DraftMode=true" not in u, timeout=20000)
+        page.wait_for_load_state("networkidle")
+        stash = page.evaluate("() => { const t = sessionStorage.getItem('p009-commit'); sessionStorage.removeItem('p009-commit'); return t; }")
+        try:
+            cj = json.loads(stash) if stash else {}
+        except ValueError:
+            cj = {"unparsed": stash[:200]}
         o["commit"] = {"status": rc.value.status, "json": cj}
         check(problems, rc.value.status == 200 and cj.get("success") is True and cj.get("appliedCount", 0) >= 1
               and not cj.get("skipped") and not cj.get("unauthorized") and not cj.get("issues"),
               f"{flow}/ella-draft: the commit answered {rc.value.status} {cj}")
-        page.wait_for_url(lambda u: "DraftMode=true" not in u, timeout=20000)
-        page.wait_for_load_state("networkidle")
         rows = filled(st, date, user)
         o["rows"] = rows
         check(problems, rows and rows[-1]["instDesk"] == t["ella_desk"], f"{flow}/ella-draft: after the commit the rows are {rows}, expected one on Ella's desk {t['ella_desk']}")
         ui.shot(page, f"p0_09_{flow}_ella_draft_committed")
 
     # -------------------------------------------------------------------------------- Manage: the desk-Hir admin on a Tzafona-stamped instance
-    with Section(problems, f"{flow}/manage-other-desk"):
+    with sec(sess, problems, f"{flow}/manage-other-desk"):
         st, date = t["st_night"], day(5)
         o = out.setdefault("manageOtherDesk", {"shiftTypeId": st, "date": date})
         setup = assign(sess.page(OREN), st, date, t["subject"])
@@ -568,7 +589,7 @@ def ui_flow(sess, t, flow, problems, ev):
         ui.shot(page, f"p0_09_{flow}_manage_other_desk")
 
     # -------------------------------------------------------------------------------- Manage: an assigner whose active desk is outside the type's scope
-    with Section(problems, f"{flow}/manage-outside-scope"):
+    with sec(sess, problems, f"{flow}/manage-outside-scope"):
         st, date = t["st_m2_afternoon"], day(5)
         o = out.setdefault("manageOutsideScope", {"shiftTypeId": st, "date": date, "expectedText": t["outside_msg"][culture]})
         page = sess.page(AREA, flow)
@@ -594,7 +615,7 @@ def ui_flow(sess, t, flow, problems, ev):
         ui.shot(page, f"p0_09_{flow}_manage_outside_scope")
 
     # -------------------------------------------------------------------------------- Justice "Make it real" on an own-molecule hole (explicit instance)
-    with Section(problems, f"{flow}/justice"):
+    with sec(sess, problems, f"{flow}/justice"):
         st, date = t["st_afternoon"], day(6)
         o = out.setdefault("justice", {"shiftTypeId": st, "date": date})
         page = sess.page(OREN, flow)
@@ -723,7 +744,7 @@ def run(ctx):
         for flow in ("ltr", "rtl"):
             ui_flow(sess, t, flow, problems, evidence)
             ctx.save(f"netlog_{flow}", sess.netlogs(flow))
-        with Section(problems, "restore-language"):
+        with sec(sess, problems, "restore-language"):
             # A page that lives on keeps re-learning its cookie's culture: close the RTL pages first, then make ONE request per persona in
             # the culture it started with (NULL cannot be stored through the app: it goes back to what a plain login stores).
             sess.close_flow("rtl")
@@ -735,7 +756,7 @@ def run(ctx):
                 check(problems, after == target, f"restore-language: {persona} PreferredLanguage is {after!r}, expected {target!r}")
             evidence["preferredLanguage"] = restored
     finally:
-        with Section(problems, "cleanup"):
+        with sec(sess, problems, "cleanup"):
             cleanup(sess, t, evidence, problems)
         if page_errors:
             problems.append(f"{len(page_errors)} uncaught JavaScript error(s): {page_errors[:3]!r}")
