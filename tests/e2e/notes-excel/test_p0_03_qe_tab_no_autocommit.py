@@ -10,8 +10,11 @@ next cell") silently wrote a CALENDAR-WIDE day note ("zzqq unmatched" was create
 "day at" keyword needs a space, so it falls through to the day-note fallback) did the same.
 
 The rule after the fix: Tab commits an item only when the user chose it - moved the highlight with ArrowUp / ArrowDown, or moved the pointer
-over it; whatever a render auto-selected is not a choice, and a fresh render (typing) forgets the choice.  Without a choice Tab advances to the
-next cell (the existing advance, which discards the typed text - DEF-B5a, a separate ticket).  Enter is unchanged (it commits the top match).
+INTO a different option than the one it was last over (a jitter inside the same row is not a new choice, so it never overrides a later arrow
+choice); whatever a render auto-selected is not a choice, and a fresh render (typing) forgets the choice.  A pointer choice ends when the pointer
+leaves the dropdown (its hover background is its only visible mark); an arrow choice survives that.  Hover never moves the keyboard highlight
+(the ``--active`` row, ``aria-activedescendant``) and so never changes what Enter commits.  Without a choice Tab advances to the next cell (the
+existing advance, which discards the typed text - DEF-B5a, a separate ticket).  Enter is unchanged (it commits the top match).
 
 What it proves, per flow (LTR en-US and RTL he-IL; a failing or crashing case is recorded as a problem and the run continues, so a RED run on
 the base build lists everything that is wrong; a harness safety refusal, ``common.ConfigError``, aborts the run).  Every case is on a fresh
@@ -31,7 +34,15 @@ page load of the Shifts By Shift view (the Chores page for case 4), on its own c
 11. reset-on-typing    ArrowDown, then one more character typed (a fresh render), Tab: the earlier choice is forgotten - nothing is assigned.
 12. ime-tab            unmatched text, an IME composition in progress, Tab: nothing is sent and the input stays (the existing guard).
 13. slash-tab          "/" opens the command palette; Tab alone advances (sends nothing); ArrowDown + Tab still inserts the chosen command chip.
-14. served             the minified ``/js/calendar-quick-entry.js`` the instance serves holds the new pointer listener.
+14. hover-arrow-jitter   (fix round 1, ruling R73) pointer over the 3rd person, ArrowDown (the 1st person), a 2 px pointer jitter still inside the
+                       3rd row, Tab: commits the HIGHLIGHTED (1st) person, not the one the pointer rests on.
+15. arrow-then-pointer-row  ArrowDown (the 1st person), the pointer moves onto the 4th row, Tab: commits the 4th (a pointer choice made after the
+                       arrow choice wins); the keyboard highlight stays on the 1st row (hover never moves it).
+16. hover-leave-daynote unmatched text, the pointer over the day-note fallback, the pointer leaves the dropdown, Tab: nothing is sent, no
+                       ``CalendarDayNotes`` row, the input advances (a pointer choice ends when the pointer leaves).
+17. arrow-pointer-leave ArrowDown (1st person), the pointer enters the 4th row and leaves the dropdown, Tab: commits the 1st (the arrow choice is not
+                       cleared by the pointer leaving; only the pointer's choice is).
+18. served             the minified ``/js/calendar-quick-entry.js`` the instance serves holds the pointer listeners (``mousemove`` and ``mouseleave``).
 
 The app learns the user's preferred language from the culture cookie, so the LTR flow sets en-US explicitly and the run ends by putting the
 persona's stored ``PreferredLanguage`` back (asserted; see test_p0_02).  A "write" is any non-GET request except the background noise listed in
@@ -60,7 +71,7 @@ QE_INPUT = "input.quick-entry-input"
 HEBREW_DAY_AT = "יום בים"                           # DEF-HEQE: no space after "יום ב", so it is NOT the "day at" keyword
 LATIN_FALLBACK = "zzqq unmatched"                   # the BV-04 / golden B5_shifts_tab text
 NOISE = ("Telemetry", "/hubs/", "GetBusyStates", "SessionStatus")   # non-GET requests that are not a Quick Entry write
-SERVED_LITERAL = "mousemove"                        # the pointer listener of the fix; the file held none before it
+SERVED_LITERALS = ("mousemove", "mouseleave")       # the pointer listeners of the fix (mousemove: P0-03, mouseleave: fix round 1); the file held neither before
 
 DROPDOWN_JS = r"""() => {
   const dd = document.querySelector('.quick-entry-dropdown');
@@ -268,8 +279,42 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence, wlog):
     def snap(case, **extra):
         ev.setdefault(case, {}).update(extra)
 
-    def no_commit_tab(case, url, row, d, text, expect_item, shot=False):
-        """Type ``text`` (None = nothing), Tab with no arrow / hover: no write request, no new row, the input is on the next cell and empty."""
+    def drive(steps):
+        """Pointer / key gestures on the open dropdown, one entry of ``steps`` each: ``("arrow",)`` ArrowDown, ``("hover", index)`` the pointer
+        moves onto that option, ``("jitter", index)`` two 2 px pointer moves that stay inside the option it is already over, ``("leave",)`` the
+        pointer moves out of the dropdown.  -> a trace: after every step the highlighted (``--active``) options and ``aria-activedescendant``."""
+        trace = []
+        for st in steps:
+            if st[0] == "arrow":
+                page.keyboard.press("ArrowDown")
+            elif st[0] == "hover":
+                item_loc(page, st[1]).hover()
+            elif st[0] == "jitter":
+                box = item_loc(page, st[1]).bounding_box()
+                cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                page.mouse.move(cx + 2, cy + 1)
+                page.mouse.move(cx - 2, cy)
+            elif st[0] == "leave":
+                box = page.locator(".quick-entry-dropdown").bounding_box()
+                width = page.evaluate("() => window.innerWidth")
+                x = box["x"] - 40 if box["x"] > 60 else min(width - 2, box["x"] + box["width"] + 40)
+                page.mouse.move(x, box["y"] + box["height"] / 2)
+            else:
+                raise RuntimeError(f"unknown gesture {st!r}")
+            trace.append({"step": list(st), "active": [i["index"] for i in dropdown(page)["items"] if i["active"]],
+                          "aria": page.evaluate(f"() => document.querySelector('{QE_INPUT}').getAttribute('aria-activedescendant')")})
+        return trace
+
+    def check_highlight_untouched(case, steps, trace):
+        """The pointer never moves the keyboard highlight: after the last step the ``--active`` row and ``aria-activedescendant`` are what the last arrow left."""
+        arrows = [i for i, st in enumerate(steps) if st[0] == "arrow"]
+        if arrows:
+            check(problems, trace[-1]["active"] == trace[arrows[-1]]["active"] and trace[-1]["aria"] == trace[arrows[-1]]["aria"],
+                  f"{name}/{case}: a pointer gesture moved the keyboard highlight: after the arrow {trace[arrows[-1]]!r}, at the end {trace[-1]!r}")
+
+    def no_commit_tab(case, url, row, d, text, expect_item, shot=False, gestures=None):
+        """Type ``text`` (None = nothing), Tab with no choice (``gestures(dropdown, offered items)`` -> steps for ``drive``, ending without one): no
+        write request, no new row, the input is on the next cell and empty."""
         nonlocal users
         open_cell(page, url, row, d)
         if not users:
@@ -279,13 +324,17 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence, wlog):
         check(problems, offered, f"{name}/{case}: the fallback item the case is about is not offered ({dd['items']!r}) - the probe would prove nothing")
         if shot:
             ui.shot(page, f"p0_03_{sha}_{name}_{case}_dropdown")
+        trace = None
+        if gestures is not None:
+            steps = gestures(dd, offered)
+            trace = drive(steps)
         before_counts, before_state = counts(), input_state(page)
         wlog.clear()
         page.keyboard.press("Tab")
         moved = ui.observe(page, MOVED_JS, arg=cell_key(row, d), ms=3000)
         writes, after_state, after_counts = wlog.writes(), input_state(page), counts()
-        snap(case, query=text, dropdown=dd, before=before_counts, after=after_counts, writes=writes, moved=moved, state=after_state)
-        check(problems, not writes, f"{name}/{case}: Tab sent write request(s) {writes!r} (an auto-selected fallback was committed)")
+        snap(case, query=text, dropdown=dd, trace=trace, before=before_counts, after=after_counts, writes=writes, moved=moved, state=after_state)
+        check(problems, not writes, f"{name}/{case}: Tab sent write request(s) {writes!r} (an auto-selected fallback or a withdrawn pointer choice was committed)")
         check(problems, after_counts == before_counts, f"{name}/{case}: the DB counts changed on Tab: {before_counts!r} -> {after_counts!r}")
         next_day = plus_day(d, 1)
         check(problems, moved and after_state["inputPresent"] and after_state["value"] == "" and after_state["cell"] == cell_key(row, next_day),
@@ -293,15 +342,16 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence, wlog):
         remove_created(page, base)          # whatever a (wrongly) committed Tab wrote: the next case counts from a clean state
         return dd
 
-    def committed_assign(case, row, d, how, query, pick_item):
-        """``how``: 'arrow' | 'hover' | 'enter'.  Exactly one AssignEmployee request, for the person ``pick_item(dropdown)`` names."""
+    def committed_assign(case, row, d, how, query, pick_item, steps=None):
+        """``how``: 'arrow' | 'hover' | 'enter' | 'gestures' (``steps(dropdown)`` -> the steps for ``drive``, then Tab).  Exactly one AssignEmployee
+        request, for the person ``pick_item(dropdown)`` names."""
         nonlocal users
         open_cell(page, shifts_url, row, d)
         if not users:
             users = page.evaluate(USERS_JS)
         dd = type_query(page, query) if query else dropdown(page)
         listed = [i for i in dd["items"] if not i["dayNote"]]
-        need = 4 if how == "hover" else 1
+        need = 4 if how in ("hover", "gestures") else 1
         check(problems, len(listed) >= need, f"{name}/{case}: fewer than {need} people listed ({len(listed)}) - the probe would prove nothing")
         target = pick_item(dd)
         if target is None:
@@ -316,6 +366,12 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence, wlog):
             key = "Tab"
         elif how == "hover":
             item_loc(page, target["index"]).hover()
+            key = "Tab"
+        elif how == "gestures":
+            gestures = steps(dd)
+            trace = drive(gestures)
+            snap(case, steps=[list(g) for g in gestures], trace=trace)
+            check_highlight_untouched(case, gestures, trace)
             key = "Tab"
         wlog.clear()
         body, status = press_expect(page, key, "handler=AssignEmployee")
@@ -424,6 +480,23 @@ def flow(ctx, page, name, rtl, ids, window, problems, evidence, wlog):
         check(problems, moved and state["cell"] == cell_key(M, day(6)), f"{name}/reset-on-typing: Tab should advance to {cell_key(M, day(6))!r}, got {state!r}")
         remove_created(page, base)
 
+    # ---------------------------------------------------------------------------------------------- 14-17: pointer vs keyboard choices (ruling R73)
+    def idx(dd, n):
+        return dd["items"][n]["index"]
+
+    with Section(problems, f"{name}/hover-arrow-jitter"):
+        committed_assign("hover-arrow-jitter", A, day(5), "gestures", None, lambda dd: dd["items"][0],
+                         steps=lambda dd: [("hover", idx(dd, 2)), ("arrow",), ("jitter", idx(dd, 2))])
+    with Section(problems, f"{name}/arrow-then-pointer-row"):
+        committed_assign("arrow-then-pointer-row", N, day(5), "gestures", None, lambda dd: dd["items"][3],
+                         steps=lambda dd: [("arrow",), ("hover", idx(dd, 3))])
+    with Section(problems, f"{name}/hover-leave-daynote"):
+        no_commit_tab("hover-leave-daynote", shifts_url, M, day(2), LATIN_FALLBACK, lambda i: i["dayNote"],
+                      gestures=lambda dd, offered: [("hover", offered[0]["index"]), ("leave",)])
+    with Section(problems, f"{name}/arrow-pointer-leave"):
+        committed_assign("arrow-pointer-leave", A, day(2), "gestures", None, lambda dd: dd["items"][0],
+                         steps=lambda dd: [("arrow",), ("hover", idx(dd, 3)), ("leave",)])
+
     # ---------------------------------------------------------------------------------------------- 12: IME composition (existing guard)
     with Section(problems, f"{name}/ime-tab"):
         open_cell(page, shifts_url, A, day(5))
@@ -512,9 +585,10 @@ def run(ctx):
             evidence["preferredLanguageAfter"] = lang_after
             check(problems, lang_after == target, f"restore-language: the persona's PreferredLanguage is {lang_after!r}, it was {lang_before!r}")
         with Section(problems, "served"):
-            served = ui.served_literal("/js/calendar-quick-entry.js", SERVED_LITERAL)
-            evidence["servedLiteral"] = {"literal": SERVED_LITERAL, "present": served}
-            check(problems, served, f"served: /js/calendar-quick-entry.js does not contain {SERVED_LITERAL!r} (stale or pre-P0-03 build)")
+            served = {lit: ui.served_literal("/js/calendar-quick-entry.js", lit) for lit in SERVED_LITERALS}
+            evidence["servedLiterals"] = served
+            for lit, present in served.items():
+                check(problems, present, f"served: /js/calendar-quick-entry.js does not contain {lit!r} (stale or pre-fix build)")
     finally:
         with Section(problems, "cleanup"):
             evidence["cleanupAnswers"] = remove_created(ltr, initial)
