@@ -99,7 +99,8 @@ FORGE_MANAGE_JS = r"""async ([uid]) => {
   const html = await r.text();
   const doc = new DOMParser().parseFromString(html, 'text/html');
   return { status: r.status, url: r.url.replace(location.origin, ''), redirected: r.redirected,
-           text: (doc.body ? doc.body.textContent : '').replace(/\s+/g, ' ').trim().slice(0, 4000) }; }"""
+           errors: Array.from(doc.querySelectorAll('.card div.small[style*="--danger"]')).map(e => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(t => t),
+           picker: !!doc.querySelector('select[name="SelectedUserId"]') }; }"""
 FORGE_POST_JS = r"""async ([url, fields]) => {
   const tok = document.querySelector('input[name="__RequestVerificationToken"]');
   const p = new URLSearchParams(fields); if (tok) p.set('__RequestVerificationToken', tok.value);
@@ -606,11 +607,12 @@ def ui_flow(sess, t, flow, problems, ev):
         check(problems, o["instancesAfterGet"] and all(i["CompanyId"] in t["mol2_desks"] for i in o["instancesAfterGet"]),
               f"{flow}/manage-outside-scope: the instance(s) of ({st}, {date}) are stamped outside the Ella molecule: {o['instancesAfterGet']}")
         forged = page.evaluate(FORGE_MANAGE_JS, [t["subject2"]])
-        o["forgedPost"] = {k: v for k, v in forged.items() if k != "text"}
-        o["forgedPost"]["showsMessage"] = t["outside_msg"][culture] in (forged.get("text") or "")
+        o["forgedPost"] = dict(forged)
+        o["forgedPost"]["showsMessage"] = t["outside_msg"][culture] in (forged.get("errors") or [])
         o["forgedPost"]["filledAfter"] = filled(st, date)
-        check(problems, forged.get("status") == 200 and o["forgedPost"]["showsMessage"],
-              f"{flow}/manage-outside-scope: the forged POST answered {forged.get('status')} {forged.get('url')} without the refusal text ({forged.get('error')})")
+        check(problems, forged.get("status") == 200 and o["forgedPost"]["showsMessage"] and not forged.get("picker"),
+              f"{flow}/manage-outside-scope: the forged POST answered {forged.get('status')} {forged.get('url')} without the refusal text or with a picker"
+              f" (errors {forged.get('errors')}, picker {forged.get('picker')}{', ' + forged['error'] if forged.get('error') else ''})")
         check(problems, not o["forgedPost"]["filledAfter"], f"{flow}/manage-outside-scope: the forged POST assigned: {o['forgedPost']['filledAfter']}")
         ui.shot(page, f"p0_09_{flow}_manage_outside_scope")
 
