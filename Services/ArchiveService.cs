@@ -180,6 +180,10 @@ public class ArchiveService : IArchiveService
                 Types = request.Types,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = GetCurrentUserIdFromContext(),
+                // UD-03 (C9): the counts go into metadata BEFORE either zip is generated, because the re-importable
+                // zip serializes this object into manifest.json while it is written. They used to be assigned after
+                // both zips, so the manifest always said {} while the audit row (serialized later) had the counts.
+                RowCounts = data.Counts,
                 SchemaVersion = 1
             };
 
@@ -200,8 +204,6 @@ public class ArchiveService : IArchiveService
             result.NdjsonZipSizeBytes = new FileInfo(ndjsonZipPath).Length;
             result.Sha256Hash = hash;
 
-            // Set metadata counts
-            metadata.RowCounts = data.Counts;
             result.Metadata = metadata;
 
             // Log to audit (for fresh archive validation)
