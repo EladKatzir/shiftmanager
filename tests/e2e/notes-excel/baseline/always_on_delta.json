@@ -481,6 +481,256 @@
       "old": 1493,
       "new": 1484,
       "reason": "DEF-B5b (P0-03): bv04 B5 no longer writes the 'zzqq unmatched' day note at W+4 (no scenario deletes it, so it used to stay in the window and be rendered by this view); one day note on another day of the 2-week window is 9 DOM nodes in this view (measured on the isolated instance: 5081 -> 5098 with a note at W+1, -> 5107 with a second one at W+4), and the 9 nodes are what is missing (Shifts By Shift, 2 weeks)"
+    },
+    {
+      "id": "P0-09-personas-areaadmin-other-molecule-cleanup-mol2-admin",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/areaadmin/probes/shift_assign_other_molecule/cleanupMethods/1",
+      "change": "added",
+      "old": null,
+      "new": "molecule-2 admin",
+      "reason": "R81 class 1 (P0-09, DEF-AES): the AreaAdmin still assigns the molecule-2 employee into the molecule-2 MORNING shift (status 200, createdRows 1 unchanged: assigning across the molecules of its area keeps working; the instance is now stamped inside molecule 2, R81 class 3). The probe's cleanup first tries the molecule-1 admin, whose cross-molecule ClearAssignment on that molecule-2 slot moved allow -> deny (403), so the molecule-2 admin clears it: cleanupMethods gains 'molecule-2 admin'"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-cleanup-none",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/cleanupMethods",
+      "change": "added",
+      "old": null,
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so no cleanup method is recorded"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-cleanup-was-mol1-admin",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/cleanupMethods/0",
+      "change": "removed",
+      "old": "molecule-1 admin",
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so the cleanup that used to remove the cross-molecule row through the molecule-1 admin does not run"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-created-rows",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/createdRows",
+      "change": "changed",
+      "old": 1,
+      "new": 0,
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; no assignment row is created"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-error",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/error",
+      "change": "changed",
+      "old": null,
+      "new": "Insufficient permissions to assign shifts",
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused with Calendar_Error_InsufficientPermissions in the persona's UI culture"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-status",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/status",
+      "change": "changed",
+      "old": 200,
+      "new": 403,
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (HTTP 403)"
+    },
+    {
+      "id": "P0-09-personas-deptlead-tz-other-molecule-success",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/deptlead_tz/probes/shift_assign_other_molecule/success",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "R81 class 1 (P0-09, DEF-AES): deptlead_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (success false)"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-cleanup-none",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/cleanupMethods",
+      "change": "added",
+      "old": null,
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so no cleanup method is recorded"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-cleanup-was-mol1-admin",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/cleanupMethods/0",
+      "change": "removed",
+      "old": "molecule-1 admin",
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so the cleanup that used to remove the cross-molecule row through the molecule-1 admin does not run"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-created-rows",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/createdRows",
+      "change": "changed",
+      "old": 1,
+      "new": 0,
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; no assignment row is created"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-error",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/error",
+      "change": "changed",
+      "old": null,
+      "new": "Insufficient permissions to assign shifts",
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused with Calendar_Error_InsufficientPermissions in the persona's UI culture"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-status",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/status",
+      "change": "changed",
+      "old": 200,
+      "new": 403,
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (HTTP 403)"
+    },
+    {
+      "id": "P0-09-personas-dir-alhut-other-molecule-success",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/dir_alhut/probes/shift_assign_other_molecule/success",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "R81 class 1 (P0-09, DEF-AES): dir_alhut (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (success false)"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-cleanup-none",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/cleanupMethods",
+      "change": "added",
+      "old": null,
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so no cleanup method is recorded"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-cleanup-was-mol1-admin",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/cleanupMethods/0",
+      "change": "removed",
+      "old": "molecule-1 admin",
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so the cleanup that used to remove the cross-molecule row through the molecule-1 admin does not run"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-created-rows",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/createdRows",
+      "change": "changed",
+      "old": 1,
+      "new": 0,
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; no assignment row is created"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-error",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/error",
+      "change": "changed",
+      "old": null,
+      "new": "אין הרשאות מספיקות לשיבוץ משמרות",
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused with Calendar_Error_InsufficientPermissions in the persona's UI culture"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-status",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/status",
+      "change": "changed",
+      "old": 200,
+      "new": 403,
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (HTTP 403)"
+    },
+    {
+      "id": "P0-09-personas-mgr-alhut-tz-other-molecule-success",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/mgr_alhut_tz/probes/shift_assign_other_molecule/success",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "R81 class 1 (P0-09, DEF-AES): mgr_alhut_tz (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (success false)"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-cleanup-none",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/cleanupMethods",
+      "change": "added",
+      "old": null,
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so no cleanup method is recorded"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-cleanup-was-mol1-admin",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/cleanupMethods/0",
+      "change": "removed",
+      "old": "molecule-1 admin",
+      "new": null,
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; nothing is created any more, so the cleanup that used to remove the cross-molecule row through the molecule-1 admin does not run"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-created-rows",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/createdRows",
+      "change": "changed",
+      "old": 1,
+      "new": 0,
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; no assignment row is created"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-error",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/error",
+      "change": "changed",
+      "old": null,
+      "new": "Insufficient permissions to assign shifts",
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused with Calendar_Error_InsufficientPermissions in the persona's UI culture"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-status",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/status",
+      "change": "changed",
+      "old": 200,
+      "new": 403,
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (HTTP 403)"
+    },
+    {
+      "id": "P0-09-personas-moladmin-oren-other-molecule-success",
+      "task": "P0-09",
+      "kind": "personas",
+      "path": "/personas/moladmin_oren/probes/shift_assign_other_molecule/success",
+      "change": "changed",
+      "old": true,
+      "new": false,
+      "reason": "R81 class 1 (P0-09, DEF-AES): moladmin_oren (AssignShifts only inside molecule 1) assigning the molecule-2 employee into the molecule-2 MORNING shift (AssignEmployee, live) moved allow -> deny: AssignShifts is now checked against the shift type's own scope, not the caller's desk; the write is refused (success false)"
     }
   ]
 }
