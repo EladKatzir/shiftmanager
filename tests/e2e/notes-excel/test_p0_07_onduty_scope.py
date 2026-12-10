@@ -40,9 +40,7 @@ run fails when one is left.  Evidence: ``<test>_evidence.json`` (status codes, D
 Opt-in (``DEFAULT = False``): ``run_e2e.py --only "p0_07*"``.
 """
 import json
-import re
 
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
@@ -50,6 +48,7 @@ import db
 import scn
 import ui
 from fixtures import make_second_tenant
+from probe_kit import Section, check, has_hebrew, preferred_language, restore_preferred_language, set_culture
 
 TAGS = ("p0-07", "security", "on-call")
 DEFAULT = False
@@ -101,35 +100,6 @@ FOCUS_JS = r"""() => Array.from(document.querySelectorAll('.justice-focus-list__
 
 TOAST_HAS_JS = r"""(text) => Array.from(document.querySelectorAll('.toast')).some(t => (t.innerText || t.textContent || '').includes(text))"""
 TOASTS_JS = r"""() => Array.from(document.querySelectorAll('.toast')).map(t => (t.innerText || t.textContent || '').trim().replace(/\s+/g, ' '))"""
-
-
-class Section:
-    """Run a block of checks; a failed wait or assertion inside it is RECORDED as a problem and the run continues."""
-
-    def __init__(self, problems, name):
-        self.problems, self.name = problems, name
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, et, ev, tb):
-        if et is None or issubclass(et, common.ConfigError):
-            return False          # success, or a harness safety refusal (aborts the run; it is not a finding)
-        if issubclass(et, (PlaywrightTimeout, PlaywrightError, AssertionError, RuntimeError, KeyError, TypeError, ValueError)):
-            first = " | ".join(l.strip() for l in str(ev).splitlines()[:20] if l.strip())[:1800]
-            self.problems.append(f"{self.name}: section stopped by {et.__name__}: {first}")
-            return True
-        return False
-
-
-def check(problems, cond, message):
-    if not cond:
-        problems.append(message)
-    return bool(cond)
-
-
-def has_hebrew(text):
-    return bool(re.search(r"[֐-׿]", text or ""))
 
 
 def oncall(area_id, start, extra=""):
@@ -186,12 +156,11 @@ class Sessions:
         key = (persona, flow)
         if key not in self.pages:
             uid = db.user_id(persona)
-            self.lang_before.setdefault(persona, db.scalar("SELECT PreferredLanguage FROM Users WHERE Id = ?", (uid,)))
+            self.lang_before.setdefault(persona, preferred_language(uid))
             context = self.ctx.new_context()
             page = ui.login(context, persona)
-            self.lang_login.setdefault(persona, db.scalar("SELECT PreferredLanguage FROM Users WHERE Id = ?", (uid,)))
-            # the login rewrites the culture cookie from the user's preference: set the flow's culture AFTER it (the README's cookie recipe)
-            context.add_cookies([{"name": ".AspNetCore.Culture", "value": f"c={CULTURES[flow]}|uic={CULTURES[flow]}", "url": ui.base()}])
+            self.lang_login.setdefault(persona, preferred_language(uid))
+            set_culture(context, CULTURES[flow])      # AFTER the login: the login rewrites the cookie from the stored preference
             tag = f"{persona}/{flow}"
             page.on("pageerror", lambda e, tag=tag: self.page_errors.append(f"{tag}: {e}"))
             page.on("dialog", lambda d, tag=tag: (self.dialogs.append(f"{tag}: {d.type}: {d.message}"), d.dismiss()))
@@ -555,12 +524,9 @@ def run(ctx):
             restored = {}
             for persona, before in sess.lang_before.items():
                 target = before or sess.lang_login.get(persona)
-                page = sess.page(persona, "ltr")
-                page.context.add_cookies([{"name": ".AspNetCore.Culture", "value": f"c={target}|uic={target}", "url": ui.base()}])
-                ui.goto(page, "/My")
-                restored[persona] = {"before": before, "afterLogin": sess.lang_login.get(persona), "target": target,
-                                     "after": db.scalar("SELECT PreferredLanguage FROM Users WHERE Id = ?", (db.user_id(persona),))}
-                check(problems, restored[persona]["after"] == target, f"restore-language: {persona} PreferredLanguage is {restored[persona]['after']!r}, expected {target!r}")
+                after = restore_preferred_language(sess.page(persona, "ltr"), db.user_id(persona), target)
+                restored[persona] = {"before": before, "afterLogin": sess.lang_login.get(persona), "target": target, "after": after}
+                check(problems, after == target, f"restore-language: {persona} PreferredLanguage is {after!r}, expected {target!r}")
             evidence["preferredLanguage"] = restored
     finally:
         # whatever a failed section left behind: cancel every on-duty row and discard every draft this run created, then count what is left
