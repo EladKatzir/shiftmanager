@@ -26,10 +26,13 @@ sentinel and loading row (a condition, never a sleep):
                       ``collapseAllGroups()`` / ``expandAllGroups()`` (the toolbar buttons' functions).
  persisted-reload     both collapses are persisted, the page is reloaded: collapsed right after the load, and still after loading everything.
  grid-refresh         the in-place grid refresh (``triggerCalendarRefresh()``, the function every save calls; both scripts re-run on its
-                      ``calendar:grid-refreshed``): the persisted collapse is back at once, the lazy loader is armed again, and loading
-                      everything keeps both groups hidden.  On the Shifts page another listener of the same event (``applyFilter()`` in
-                      ``Pages/Calendar/Shifts.cshtml``) runs after the two scripts and sets ``display`` of EVERY row, so the check also
-                      proves that the scripts' state is the one that is left once all listeners have run.
+                      ``calendar:grid-refreshed``): the persisted collapse is back at once (header ``is-collapsed``, chevron, every row of
+                      both groups hidden), the lazy loader is armed again, and loading everything keeps both groups hidden.  On the Shifts
+                      page another listener of the same event (``applyFilter()`` in ``Pages/Calendar/Shifts.cshtml``) runs after the two
+                      scripts and sets ``display`` of EVERY row, so the check also proves that the collapse is what is left once all
+                      listeners have run (the groups script re-applies it in a microtask).  What the refresh does to the lazy-pending rows
+                      of the groups that are NOT collapsed is deliberately not asserted right after the refresh: ``applyFilter`` shows
+                      them as it did before UD-02 (the lazy loader versus ``applyFilter`` is a separate item, C15).
  keyboard             MID persisted as collapsed, everything loaded: ArrowDown from the last visible row before MID crosses it and lands on
                       the first rows after it (TAIL's); ArrowUp comes back the same way; no row of MID (and no hidden row) is ever focused.
  other-pages          the other calendar pages that load ``calendar-lazy-rows.js`` (Chores, On-Call, Overview, Team) keep working: the loader
@@ -164,6 +167,29 @@ def verify(problems, where, st, collapsed, loaded):
     if loaded:
         ok &= check(problems, st["lazyHidden"] == 0 and not st["sentinel"] and not st["loading"],
                     f"{where}: the loader is not finished: {st['lazyHidden']} rows still lazy-hidden, sentinel={st['sentinel']}, loading row={st['loading']}")
+    return bool(ok)
+
+
+def verify_collapse(problems, where, st, collapsed):
+    """Only the collapse state, for a moment when the lazy-pending rows of the other groups may legitimately be shown or hidden (right after an
+    in-place refresh on a page whose own listener rewrites every row's display).  ``collapsed``: the group ids that must be collapsed - header
+    ``is-collapsed``, chevron, and not one of their rows (lazy-pending ones included) displayed; every other group must be expanded (header and
+    chevron) and must show at least the rows that are not lazy-pending."""
+    if not check(problems, st is not None, f"{where}: the calendar table is not on the page"):
+        return False
+    ok = True
+    for g in st["groups"]:
+        label = f"group {g['id']} ({g['rows']} rows, {g['lazy']} still lazy-hidden)"
+        if g["id"] in collapsed:
+            ok &= check(problems, g["headerCollapsed"] and g["chevronCollapsed"],
+                        f"{where}: {label} must be collapsed, header is-collapsed={g['headerCollapsed']}, chevron collapsed={g['chevronCollapsed']}")
+            ok &= check(problems, g["shown"] == 0 and g["inlineShown"] == 0,
+                        f"{where}: {label} is collapsed but {g['shown']} of its rows are displayed ({g['inlineShown']} not hidden inline)")
+        else:
+            ok &= check(problems, not g["headerCollapsed"] and not g["chevronCollapsed"],
+                        f"{where}: {label} must be expanded, header is-collapsed={g['headerCollapsed']}, chevron collapsed={g['chevronCollapsed']}")
+            ok &= check(problems, g["shown"] >= g["rows"] - g["lazy"],
+                        f"{where}: {label} is expanded and must show at least its {g['rows'] - g['lazy']} rows that are not lazy-pending, shows {g['shown']}")
     return bool(ok)
 
 
@@ -325,7 +351,7 @@ def case_grid_refresh(page, url, flow, mid, tail, problems, rec):
     st = read_state(page)
     rec["afterRefresh"] = slim(st)
     check(problems, st["lazyHidden"] > 0 and st["sentinel"], f"{w}: the lazy loader must be armed again on the swapped-in grid: {slim(st)}")
-    verify(problems, f"{w}: right after the in-place refresh", st, both, False)
+    verify_collapse(problems, f"{w}: right after the in-place refresh", st, both)
     check(problems, load_all(page, rec), f"{w}: the lazy loader did not finish after the refresh ({rec['load']})")
     st = read_state(page)
     rec["afterLoad"] = slim(st)
