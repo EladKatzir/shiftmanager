@@ -27,7 +27,7 @@ This module removes exactly those two alerts, in the browser, before any probe r
   ``meta.hostAlertsContexts`` (how many contexts carried the filter: tells "no alert" from "filter not installed").
 
 ``python host_alerts.py --selftest`` proves the matchers (all four strings with several numbers; none of the other ``SystemAlert_*`` strings
-nor arbitrary text) and the page-side logic in a headless browser against local, route-served pages (no ShiftManager instance needed).
+nor arbitrary text) and the page-side logic in a headless browser against local pages served by a throw-away 127.0.0.1 HTTP server (no ShiftManager instance needed).
 """
 import contextlib
 import json
