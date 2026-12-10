@@ -145,15 +145,5 @@
 
     // Re-run after an in-place grid refresh: the swapped-in grid is server-rendered with every row
     // visible and no sentinel, so lazy-loading must be re-applied.
-    document.addEventListener('calendar:grid-refreshed', function () {
-        init();
-        // Another listener of this event runs after this one and rewrites the rows' display (the Shifts page re-applies its
-        // filter, which shows every row). Once all listeners have run (microtask), hide the rows still waiting for the loader again.
-        var again = function () {
-            document.querySelectorAll('tr.calendar-lazy-hidden').forEach(function (row) {
-                row.style.display = 'none';
-            });
-        };
-        if (window.Promise) { Promise.resolve().then(again); } else { setTimeout(again, 0); }
-    });
+    document.addEventListener('calendar:grid-refreshed', init);
 })();
