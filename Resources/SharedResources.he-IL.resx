@@ -17119,4 +17119,7 @@
   <data name="QuickEntry_DutyRowPeopleOnly" xml:space="preserve">
     <value>בשורות כוננות ניתן לשבץ אנשים בלבד. הקלידו שם של אדם.</value>
   </data>
+  <data name="AssignmentManage_DeskOutsideScope" xml:space="preserve">
+    <value>הדסק הנוכחי שלך מחוץ לתחום של משמרת זו, ולכן אי אפשר להוסיף ממנו אנשים. עבור לדסק של המולקולה או האזור של המשמרת כדי להוסיף אנשים.</value>
+  </data>
 </root>

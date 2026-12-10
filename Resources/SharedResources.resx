@@ -17159,4 +17159,7 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="QuickEntry_DutyRowPeopleOnly" xml:space="preserve">
     <value>On-call duty rows accept people only. Type a person's name.</value>
   </data>
+  <data name="AssignmentManage_DeskOutsideScope" xml:space="preserve">
+    <value>Your current company is outside this shift's scope, so no one can be added from it. Switch to a company of this shift's molecule or area to add people.</value>
+  </data>
 </root>

@@ -30,8 +30,10 @@ public class ManageModel : LocalizedPageModel
     private readonly IAuditLogService _auditLogService;
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IShiftAssignScope _assignScope;
+    private readonly ITenantResolver _tenantResolver;
+    private int _activeDeskId;
 
-    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope)
+    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope, ITenantResolver tenantResolver)
         : base(localizer)
     {
         _db = db;
@@ -45,6 +47,7 @@ public class ManageModel : LocalizedPageModel
         _auditLogService = auditLogService;
         _localizationService = localizationService;
         _assignScope = assignScope;
+        _tenantResolver = tenantResolver;
     }
 
 
@@ -62,6 +65,10 @@ public class ManageModel : LocalizedPageModel
     public List<AppUser> Trainees { get; set; } = new();
     public HashSet<int> UsersOnTimeOff { get; set; } = new();
     public Dictionary<int, BusyStatus> BusyUsers { get; set; } = new();
+
+    /// <summary>P0-09 fix round 1 (R79): true when the caller's active desk lies inside the shift type's scope, so
+    /// its people can be offered and added; false → the page shows a message instead of an empty list.</summary>
+    public bool CanAddFromActiveDesk { get; private set; }
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -118,7 +125,14 @@ public class ManageModel : LocalizedPageModel
             }
         }
 
-        var companyId = Instance.CompanyId;
+        // P0-09 fix round 1 (R79): the people offered (and accepted by the POST) are the caller's ACTIVE desk's —
+        // BASE's effective rule — but only when that desk lies inside the shift type's scope. Not the shared
+        // instance's desk: it can be any desk of the scope, which locked out every assigner on another one.
+        _activeDeskId = _tenantResolver.GetCurrentTenantId();
+        CanAddFromActiveDesk = await _assignScope.IsDeskInScopeAsync(Type, _activeDeskId);
+        if (!CanAddFromActiveDesk)
+            Error = _localizer["AssignmentManage_DeskOutsideScope"].Value;
+        var companyId = CanAddFromActiveDesk ? _activeDeskId : Instance.CompanyId;
 
         var assignments = await _db.ShiftAssignments
             .IgnoreQueryFilters()
@@ -147,13 +161,16 @@ public class ManageModel : LocalizedPageModel
         // Load current shift name for display
         ShiftName = Instance.Name ?? string.Empty;
 
-        // Only show users from the shift's company (exclude trainees from regular user list)
-        ActiveUsers = await _db.Users
-            .Where(u => u.IsActive && u.CompanyId == companyId && u.Role != UserRole.Trainee)
-            .OrderBy(u => u.DisplayName)
-            .ToListAsync();
+        // Only show users of the caller's active desk, when it lies inside the type's scope (exclude trainees from
+        // the regular user list)
+        ActiveUsers = CanAddFromActiveDesk
+            ? await _db.Users
+                .Where(u => u.IsActive && u.CompanyId == companyId && u.Role != UserRole.Trainee)
+                .OrderBy(u => u.DisplayName)
+                .ToListAsync()
+            : new List<AppUser>();
 
-        // Trainee list is molecule + jobtype wide (PF12). Molecule resolved from the shift's company; page
+        // Trainee list is molecule + jobtype wide (PF12). Molecule resolved from the people's desk; page
         // access is already gated above (IShiftAssignScope). IgnoreQueryFilters: the company may be cross-tenant.
         var moleculeId = await _db.Companies.IgnoreQueryFilters()
             .Where(c => c.Id == companyId)
@@ -191,6 +208,9 @@ public class ManageModel : LocalizedPageModel
         var context = await OnGetAsync();
         if (context is not PageResult)
             return context;
+        // R79: nobody can be added from a desk outside the shift type's scope (the GET already set the message).
+        if (!CanAddFromActiveDesk)
+            return Page();
         _logger.LogInformation("Attempt add user {UserId} to shiftInstance {InstanceId}", SelectedUserId, Instance.Id);
 
         if (SelectedUserId is null) { Error = _localizer["Error_SelectUser"].Value; return Page(); }
@@ -203,10 +223,12 @@ public class ManageModel : LocalizedPageModel
             return Page();
         }
 
-        if (selectedUser.CompanyId != Instance.CompanyId)
+        // R79: the selected user must belong to the caller's active desk (checked above to lie inside the type's scope),
+        // not to the shared instance's desk.
+        if (selectedUser.CompanyId != _activeDeskId)
         {
-            _logger.LogWarning("Attempted cross-company assignment: User {UserId} (Company {UserCompanyId}) to Shift (Company {ShiftCompanyId})",
-                SelectedUserId.Value, selectedUser.CompanyId, Instance.CompanyId);
+            _logger.LogWarning("Attempted cross-company assignment: User {UserId} (Company {UserCompanyId}) from active desk {ActiveDeskId}",
+                SelectedUserId.Value, selectedUser.CompanyId, _activeDeskId);
             Error = _localizer["Error_CannotAssignCrossCompany"].Value;
             return Page();
         }
@@ -239,7 +261,7 @@ public class ManageModel : LocalizedPageModel
         {
             ShiftInstanceId = Instance.Id,
             UserId = SelectedUserId.Value,
-            CompanyId = Instance.CompanyId
+            CompanyId = selectedUser.CompanyId  // The assignee's desk (inside the scope), as AssignShiftAsync stamps a slot
         });
 
         // Set shift name if provided and this is the first assignment
@@ -264,7 +286,7 @@ public class ManageModel : LocalizedPageModel
         }
 
         // Send notification to the assigned user
-        var assignedShiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(Type!, Instance.CompanyId, CultureInfo.CurrentUICulture.Name);
+        var assignedShiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(Type!, selectedUser.CompanyId, CultureInfo.CurrentUICulture.Name);
         await _notificationService.CreateShiftAddedNotificationAsync(
             SelectedUserId.Value,
             assignedShiftTypeName,

@@ -36,6 +36,14 @@ public interface IShiftAssignScope
     /// the scope — callers must then refuse to create the instance (never default a desk).
     /// </summary>
     Task<int?> ResolveInstanceCompanyIdAsync(ShiftType shiftType, int actorUserId, int? assigneeUserId);
+
+    /// <summary>
+    /// True when desk <paramref name="companyId"/> lies inside <paramref name="shiftType"/>'s scope — the type's own
+    /// CompanyId; else a desk of its molecule; for an Area type, a desk of any molecule of its area. The same bound the
+    /// stamp uses (P0-09 fix round 1, R79: /Assignments/Manage offers the caller's active desk's people only when that
+    /// desk is inside the scope).
+    /// </summary>
+    Task<bool> IsDeskInScopeAsync(ShiftType shiftType, int companyId);
 }
 
 /// <inheritdoc cref="IShiftAssignScope"/>
@@ -105,32 +113,7 @@ public sealed class ShiftAssignScope : IShiftAssignScope
         if (shiftType.CompanyId.HasValue)
             return shiftType.CompanyId.Value;
 
-        List<int> moleculeIds;
-        if (shiftType.Scope == ShiftScope.Area && shiftType.AreaId.HasValue)
-        {
-            var areaId = shiftType.AreaId.Value;
-            // SECURITY-AUDITED: SAFE — Molecule has no tenant filter; reads the molecule ids of the shift type's own
-            // area to bound the stamp. Nothing is returned to the caller but one desk id inside that bound.
-            moleculeIds = await _db.Molecules.IgnoreQueryFilters()
-                .Where(m => m.AreaId == areaId)
-                .Select(m => m.Id)
-                .ToListAsync();
-        }
-        else if (shiftType.MoleculeId.HasValue)
-        {
-            moleculeIds = new List<int> { shiftType.MoleculeId.Value };
-        }
-        else
-        {
-            return null;
-        }
-
-        // SECURITY-AUDITED: SAFE — Company has no tenant filter; the desks inside the shift type's own scope (id + HQ
-        // flag only), used to pick one of them deterministically.
-        var desks = await _db.Companies.IgnoreQueryFilters()
-            .Where(c => c.MoleculeId.HasValue && moleculeIds.Contains(c.MoleculeId.Value))
-            .Select(c => new { c.Id, c.IsHeadquarters })
-            .ToListAsync();
+        var desks = await ScopeDesksAsync(shiftType);
         if (desks.Count == 0)
             return null;
 
@@ -150,6 +133,56 @@ public sealed class ShiftAssignScope : IShiftAssignScope
         // Headquarters desks are excluded from Justice, so a non-HQ desk is preferred; HQ only when nothing else exists.
         var nonHq = desks.Where(d => !d.IsHeadquarters).Select(d => d.Id).ToList();
         return nonHq.Count > 0 ? nonHq.Min() : desks.Min(d => d.Id);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> IsDeskInScopeAsync(ShiftType shiftType, int companyId)
+    {
+        ArgumentNullException.ThrowIfNull(shiftType);
+        if (companyId <= 0)
+            return false;
+
+        if (shiftType.CompanyId.HasValue)
+            return shiftType.CompanyId.Value == companyId;
+
+        return (await ScopeDesksAsync(shiftType)).Exists(d => d.Id == companyId);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private readonly record struct ScopeDesk(int Id, bool IsHeadquarters);
+
+    /// <summary>The desks inside a type WITHOUT a CompanyId: its area's molecules' desks (Area scope with an AreaId),
+    /// else its molecule's desks; empty when the type has neither bound.</summary>
+    private async Task<List<ScopeDesk>> ScopeDesksAsync(ShiftType shiftType)
+    {
+        List<int> moleculeIds;
+        if (shiftType.Scope == ShiftScope.Area && shiftType.AreaId.HasValue)
+        {
+            var areaId = shiftType.AreaId.Value;
+            // SECURITY-AUDITED: SAFE — Molecule has no tenant filter; reads the molecule ids of the shift type's own
+            // area to bound the scope. Nothing is returned to the caller but desk ids inside that bound.
+            moleculeIds = await _db.Molecules.IgnoreQueryFilters()
+                .Where(m => m.AreaId == areaId)
+                .Select(m => m.Id)
+                .ToListAsync();
+        }
+        else if (shiftType.MoleculeId.HasValue)
+        {
+            moleculeIds = new List<int> { shiftType.MoleculeId.Value };
+        }
+        else
+        {
+            return new List<ScopeDesk>();
+        }
+
+        // SECURITY-AUDITED: SAFE — Company has no tenant filter; the desks inside the shift type's own scope (id + HQ
+        // flag only), used to pick or test one of them.
+        var desks = await _db.Companies.IgnoreQueryFilters()
+            .Where(c => c.MoleculeId.HasValue && moleculeIds.Contains(c.MoleculeId.Value))
+            .Select(c => new { c.Id, c.IsHeadquarters })
+            .ToListAsync();
+        return desks.Select(d => new ScopeDesk(d.Id, d.IsHeadquarters)).ToList();
     }
 
     // ---------------------------------------------------------------------------------------------------------------
