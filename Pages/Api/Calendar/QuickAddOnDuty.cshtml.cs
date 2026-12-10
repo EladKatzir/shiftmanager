@@ -18,8 +18,9 @@ namespace ShiftManager.Pages.Api.Calendar;
 /// </summary>
 // 2026-04-15: widened from [Authorize(Policy = "Grant:ManageOnDuty")] to plain [Authorize]
 // so EditOnCallCalendar-grant holders (any hakam-eligible user) can reach the handler.
-// The in-handler CanUserManageOnDutyAsync check is the real auth gate (OR chain of
-// AssignHakamDuties | AssignKatzinDuties | ManageOnDuty | EditOnCallCalendar).
+// The in-handler per-target rule IOnDutyService.CanManageDutyForUserAsync is the real auth gate
+// (P0-07: AdminAccess, or AssignHakamDuties | AssignKatzinDuties | ManageOnDuty | EditOnCallCalendar
+// whose scope covers the ASSIGNEE's home desk).
 [Authorize]
 [IgnoreAntiforgeryToken]
 public class QuickAddOnDutyModel : PageModel
@@ -146,10 +147,12 @@ public class QuickAddOnDutyModel : PageModel
                 };
             }
 
-            // Check if user has permission
-            if (!await _onDutyService.CanUserManageOnDutyAsync(currentUserId))
+            // P0-07 (DEF-ODX): the actor must be allowed to manage THIS assignee (BV-13d: a Project-2 manager
+            // created duties for a Project-1 user).
+            if (!await _onDutyService.CanManageDutyForUserAsync(currentUserId, data.AssigneeId))
             {
-                _logger.LogWarning("SECURITY: User {UserId} attempted to create on-duty without permission", currentUserId);
+                _logger.LogWarning("SECURITY: User {UserId} attempted to create on-duty for user {AssigneeId} outside their scope",
+                    currentUserId, data.AssigneeId);
                 return new JsonResult(new { success = false, message = _localizer["QuickAddOnDuty_NoPermissionCreate"].Value })
                 {
                     StatusCode = 403

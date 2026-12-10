@@ -14,17 +14,20 @@ public class DutyRotationService : IDutyRotationService
     private readonly ITenantResolver _tenantResolver;
     private readonly ILogger<DutyRotationService> _logger;
     private readonly IFeatureFlagService _featureFlagService;
+    private readonly IOnDutyService _onDutyService;
 
     public DutyRotationService(
         AppDbContext db,
         ITenantResolver tenantResolver,
         ILogger<DutyRotationService> logger,
-        IFeatureFlagService featureFlagService)
+        IFeatureFlagService featureFlagService,
+        IOnDutyService onDutyService)
     {
         _db = db;
         _tenantResolver = tenantResolver;
         _logger = logger;
         _featureFlagService = featureFlagService;
+        _onDutyService = onDutyService;
     }
 
     public async Task<DutyRotation> CreateRotationAsync(
@@ -270,6 +273,16 @@ public class DutyRotationService : IDutyRotationService
                 continue;
             }
 
+            // P0-07 (DEF-ODX): the rotation writes duties AS assignedBy, so assignedBy must be allowed to manage
+            // this queued user (the same per-target rule as every other duty writer). An out-of-scope user is
+            // skipped and reported like the other skips; the queue moves on. Authorization only — the vacation,
+            // conflict and rank checks below are unchanged.
+            if (!await _onDutyService.CanManageDutyForUserAsync(assignedBy, entry.UserId))
+            {
+                await LogSkipAsync(rotationId, null, entry.UserId, "SCOPE", date);
+                continue;
+            }
+
             // Check 2: Vacation conflict
             // SECURITY-AUDITED: SAFE — scoped by specific userId + date; returns boolean only
             var hasVacation = await _db.TimeOffRequests.IgnoreQueryFilters()
@@ -370,7 +383,7 @@ public class DutyRotationService : IDutyRotationService
             rotationId, rotation.Name, date, totalEntries);
 
         return (false, $"No eligible user found in rotation queue for {date:yyyy-MM-dd}. " +
-            $"All {totalEntries} queue members were skipped (vacation, inactive, or conflict). " +
+            $"All {totalEntries} queue members were skipped (vacation, inactive, conflict, rank, or outside your scope). " +
             "Manual assignment required.", null);
     }
 

@@ -78,6 +78,14 @@ public class OnDutyServiceTests : IDisposable
         _sqliteConnection.Dispose();
     }
 
+    // P0-07: the per-target rule (CanManageDutyForUserAsync) asks HasGrantWithScopeAsync(actor, key,
+    // companyId: target's home desk, targetUserId: target). A "covering" grant is mocked on that call.
+    private void SetupScopedGrant(string grantKey, bool coversTarget)
+        => _grantServiceMock.Setup(g => g.HasGrantWithScopeAsync(CurrentUserId, grantKey,
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ReturnsAsync(coversTarget);
+
     private void SetupHakamGrantPermissions(bool canManage = true)
     {
         _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignHakamDuties"))
@@ -86,6 +94,7 @@ public class OnDutyServiceTests : IDisposable
             .ReturnsAsync(false);
         _grantServiceMock.Setup(g => g.HasGrantForCompanyAsync(CurrentUserId, "AssignHakamDuties", It.IsAny<int>()))
             .ReturnsAsync(canManage);
+        SetupScopedGrant("AssignHakamDuties", canManage);
     }
 
     private void SetupLeadGrantPermissions(bool canManage = true)
@@ -96,6 +105,7 @@ public class OnDutyServiceTests : IDisposable
             .ReturnsAsync(false);
         _grantServiceMock.Setup(g => g.HasGrantForCompanyAsync(CurrentUserId, "AssignKatzinDuties", It.IsAny<int>()))
             .ReturnsAsync(canManage);
+        SetupScopedGrant("AssignKatzinDuties", canManage);
     }
 
     private void SetupAllDutyGrantPermissions()
@@ -108,6 +118,8 @@ public class OnDutyServiceTests : IDisposable
             .ReturnsAsync(true);
         _grantServiceMock.Setup(g => g.HasGrantForCompanyAsync(CurrentUserId, "AssignKatzinDuties", It.IsAny<int>()))
             .ReturnsAsync(true);
+        SetupScopedGrant("AssignHakamDuties", true);
+        SetupScopedGrant("AssignKatzinDuties", true);
     }
 
     private async Task<AppUser> SeedAssigneeAsync(int id = 1, bool isActive = true, MilitaryRank rank = MilitaryRank.Samal)
@@ -237,7 +249,10 @@ public class OnDutyServiceTests : IDisposable
     [Fact]
     public async Task CreateOnDutyAsync_AssigneeNotFound_ReturnsHardError()
     {
+        // P0-07: a target that does not exist is AdminAccess only under the per-target rule, so the actor holds
+        // AdminAccess here to reach the BusyService USER_NOT_FOUND hard error this test is about.
         SetupHakamGrantPermissions();
+        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AdminAccess")).ReturnsAsync(true);
 
         var (success, message, _, validation, _) = await _service.CreateOnDutyAsync(
             assigneeId: 999, date: new DateOnly(2026, 3, 15), type: OnDutyType.Hakam);
@@ -554,38 +569,58 @@ public class OnDutyServiceTests : IDisposable
         result.Should().BeFalse();
     }
 
-    // --- CanUserManageOnDutyAsync ---
+    // --- CanManageDutyForUserAsync (P0-07; replaces the removed unscoped CanUserManageOnDutyAsync tests) ---
 
     [Fact]
-    public async Task CanUserManageOnDutyAsync_ReturnsTrue_WhenHasHakamGrant()
+    public async Task CanManageDutyForUserAsync_ReturnsTrue_WhenAHakamGrantCoversTheTargetsDesk()
     {
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignHakamDuties")).ReturnsAsync(true);
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignKatzinDuties")).ReturnsAsync(false);
+        SetupHakamGrantPermissions();
+        await SeedAssigneeAsync(id: 1);
 
-        var result = await _service.CanUserManageOnDutyAsync(CurrentUserId);
-
-        result.Should().BeTrue();
+        (await _service.CanManageDutyForUserAsync(CurrentUserId, 1)).Should().BeTrue();
     }
 
     [Fact]
-    public async Task CanUserManageOnDutyAsync_ReturnsTrue_WhenHasKatzinGrant()
+    public async Task CanManageDutyForUserAsync_ReturnsTrue_WhenAKatzinGrantCoversTheTargetsDesk()
     {
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignHakamDuties")).ReturnsAsync(false);
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignKatzinDuties")).ReturnsAsync(true);
+        SetupLeadGrantPermissions();
+        await SeedAssigneeAsync(id: 1);
 
-        var result = await _service.CanUserManageOnDutyAsync(CurrentUserId);
-
-        result.Should().BeTrue();
+        (await _service.CanManageDutyForUserAsync(CurrentUserId, 1)).Should().BeTrue();
     }
 
     [Fact]
-    public async Task CanUserManageOnDutyAsync_ReturnsFalse_WhenNoGrants()
+    public async Task CanManageDutyForUserAsync_ReturnsFalse_WhenNoGrants()
     {
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignHakamDuties")).ReturnsAsync(false);
-        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "AssignKatzinDuties")).ReturnsAsync(false);
+        SetupHakamGrantPermissions(canManage: false);
+        await SeedAssigneeAsync(id: 1);
 
-        var result = await _service.CanUserManageOnDutyAsync(CurrentUserId);
+        (await _service.CanManageDutyForUserAsync(CurrentUserId, 1)).Should().BeFalse();
+    }
 
-        result.Should().BeFalse();
+    [Fact]
+    public async Task CanManageDutyForUserAsync_ReturnsFalse_WhenTheGrantIsHeldButDoesNotCoverTheTargetsDesk()
+    {
+        // The pre-P0-07 rule answered true here (it asked only "holds the grant somewhere").
+        _grantServiceMock.Setup(g => g.HasGrantAsync(CurrentUserId, "EditOnCallCalendar")).ReturnsAsync(true);
+        SetupScopedGrant("EditOnCallCalendar", coversTarget: false);
+        await SeedAssigneeAsync(id: 1);
+
+        (await _service.CanManageDutyForUserAsync(CurrentUserId, 1)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CanManageDutyForUserAsync_AsksTheScopedCheckWithTheTargetsHomeDeskAndId_NeverAnAllNullScope()
+    {
+        SetupHakamGrantPermissions();
+        await SeedAssigneeAsync(id: 1);
+
+        await _service.CanManageDutyForUserAsync(CurrentUserId, 1);
+
+        _grantServiceMock.Verify(g => g.HasGrantWithScopeAsync(CurrentUserId, "AssignHakamDuties",
+            null, null, null, null, CurrentUserCompanyId, null, 1), Times.Once);
+        _grantServiceMock.Verify(g => g.HasGrantWithScopeAsync(It.IsAny<int>(), It.IsAny<string>(),
+            It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(),
+            null, It.IsAny<int?>(), It.IsAny<int?>()), Times.Never, "the target desk is always passed");
     }
 }

@@ -191,10 +191,14 @@ public class OnDutyModel : LocalizedPageModel
                 return await OnGetAsync();
             }
 
-            // Check if user has permission
+            // P0-07 (DEF-ODX): the actor must be allowed to manage THIS assignee (same per-target rule as every
+            // other duty writer). Refusal answers 403 and re-renders the page with the existing message.
             var currentUserId = GetCurrentUserId();
-            if (!await _onDutyService.CanUserManageOnDutyAsync(currentUserId))
+            if (!await _onDutyService.CanManageDutyForUserAsync(currentUserId, AssigneeId))
             {
+                _logger.LogWarning("SECURITY: User {UserId} attempted to create on-duty for user {AssigneeId} outside their scope",
+                    currentUserId, AssigneeId);
+                Response.StatusCode = StatusCodes.Status403Forbidden;
                 ErrorMessage = _localizer["OnDuty_Error_NoPermissionCreate"];
                 return await OnGetAsync();
             }
@@ -263,20 +267,22 @@ public class OnDutyModel : LocalizedPageModel
 
             OnDutyId = onDutyId;
 
-            // Check permissions
+            // Get the on-duty before canceling (row-id invariant: load the row, THEN authorize)
             var currentUserId = GetCurrentUserId();
-            if (!await _onDutyService.CanUserManageOnDutyAsync(currentUserId))
-            {
-                _logger.LogWarning("SECURITY: User {UserId} attempted to cancel on-duty {OnDutyId} without permission", currentUserId, OnDutyId);
-                ErrorMessage = _localizer["OnDuty_Error_NoPermissionCancel"];
-                return await OnGetAsync();
-            }
-
-            // Get the on-duty before canceling
             var onDuty = await _onDutyService.GetOnDutyByIdAsync(OnDutyId);
             if (onDuty == null)
             {
                 ErrorMessage = _localizer["OnDuty_Error_NotFound"];
+                return await OnGetAsync();
+            }
+
+            // P0-07 (DEF-ODX): the actor must be allowed to manage THIS duty's person.
+            if (!await _onDutyService.CanManageDutyForUserAsync(currentUserId, onDuty.UserId))
+            {
+                _logger.LogWarning("SECURITY: User {UserId} attempted to cancel on-duty {OnDutyId} of user {TargetUserId} outside their scope",
+                    currentUserId, OnDutyId, onDuty.UserId);
+                Response.StatusCode = StatusCodes.Status403Forbidden;
+                ErrorMessage = _localizer["OnDuty_Error_NoPermissionCancel"];
                 return await OnGetAsync();
             }
 

@@ -205,9 +205,9 @@ public partial class OnDutyController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
-            // Get UserId from claims (the creator)
+            // Get UserId from claims (the acting user = the API key's owner, P0-08)
             var userIdClaim = User.FindFirst("UserId")?.Value;
-            if (userIdClaim == null || !int.TryParse(userIdClaim, out var creatorId))
+            if (userIdClaim == null || !int.TryParse(userIdClaim, out var actorUserId))
             {
                 LogUserIdClaimMissing(_logger, nameof(CreateOnDuty));
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
@@ -232,7 +232,14 @@ public partial class OnDutyController : ControllerBase
                 return BadRequest(ApiErrorResponse.BadRequest("Type is required"));
             }
 
-            var (onDuty, error) = await _onDutyService.CreateOnDutyAsync(creatorId, request);
+            var (onDuty, error) = await _onDutyService.CreateOnDutyAsync(actorUserId, request);
+
+            // P0-07 (DEF-ODX): a target outside the key owner's scope → 403.
+            if (error == OnDutyApiService.ScopeForbiddenError)
+            {
+                LogOnDutyWriteForbidden(_logger, nameof(CreateOnDuty), null, actorUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, ApiErrorResponse.Forbidden(error));
+            }
 
             if (error != null)
             {
@@ -286,7 +293,22 @@ public partial class OnDutyController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
-            var (onDuty, error) = await _onDutyService.UpdateOnDutyAsync(id, request);
+            // P0-07 (DEF-ODX): PATCH writes too, so it needs the acting user (the API key's owner, P0-08).
+            // A missing or unparsable claim is a refusal, never an unscoped write.
+            var userIdClaim = User.FindFirst("UserId")?.Value;
+            if (userIdClaim == null || !int.TryParse(userIdClaim, out var actorUserId))
+            {
+                LogUserIdClaimMissing(_logger, nameof(UpdateOnDuty));
+                return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
+            }
+
+            var (onDuty, error) = await _onDutyService.UpdateOnDutyAsync(actorUserId, id, request);
+
+            if (error == OnDutyApiService.ScopeForbiddenError)
+            {
+                LogOnDutyWriteForbidden(_logger, nameof(UpdateOnDuty), id, actorUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, ApiErrorResponse.Forbidden(error));
+            }
 
             if (error != null)
             {
@@ -345,23 +367,30 @@ public partial class OnDutyController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
-            // Get UserId from claims
+            // Get UserId from claims (the acting user = the API key's owner, P0-08)
             var userIdClaim = User.FindFirst("UserId")?.Value;
-            if (userIdClaim == null || !int.TryParse(userIdClaim, out var canceledBy))
+            if (userIdClaim == null || !int.TryParse(userIdClaim, out var actorUserId))
             {
                 LogUserIdClaimMissing(_logger, nameof(DeleteOnDuty));
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
-            var success = await _onDutyService.DeleteOnDutyAsync(id, canceledBy);
+            var result = await _onDutyService.DeleteOnDutyAsync(id, actorUserId);
 
-            if (!success)
+            // P0-07 (DEF-ODX): a duty of a person outside the key owner's scope → 403.
+            if (result == OnDutyDeleteResult.Forbidden)
+            {
+                LogOnDutyWriteForbidden(_logger, nameof(DeleteOnDuty), id, actorUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, ApiErrorResponse.Forbidden(OnDutyApiService.ScopeForbiddenError));
+            }
+
+            if (result != OnDutyDeleteResult.Deleted)
             {
                 LogOnDutyDeletionFailed(_logger, nameof(DeleteOnDuty), id);
                 return NotFound(ApiErrorResponse.Create("ONDUTY_NOT_FOUND", "On-duty assignment not found or already canceled"));
             }
 
-            LogOnDutyDeleted(_logger, nameof(DeleteOnDuty), id, canceledBy);
+            LogOnDutyDeleted(_logger, nameof(DeleteOnDuty), id, actorUserId);
 
             return NoContent();
         }

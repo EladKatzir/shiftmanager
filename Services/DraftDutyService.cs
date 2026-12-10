@@ -8,8 +8,9 @@ namespace ShiftManager.Services;
 
 // SECURITY-AUDITED: IgnoreQueryFilters() here is SAFE and, for OnDuty, a no-op — OnDuty is a GLOBAL table
 // with no query filter (cross-company by design). Draft sandboxes are keyed by explicit OwnerUserId; callers
-// gate ENTRY by the on-call OR-chain grant, and COMMIT re-authorizes every cell (AuthorizeCellAsync →
-// CanUserManageOnDutyAsync) before any live write, inside the shared lifecycle's transaction. This class is
+// gate ENTRY by the On-Call page rule (IOnDutyService.CanEditOnCallAreaAsync), STAGING refuses a person the owner
+// may not manage, and COMMIT re-authorizes every cell against the people it changes (AuthorizeCellAsync →
+// IOnDutyService per-target rule, P0-07) before any live write, inside the shared lifecycle's transaction. This class is
 // BOTH the on-call staging/overlay surface (IDraftDutyService) and the on-call commit reconciler
 // (IDraftReconciler) plugged into the shared IDraftLifecycle.
 //
@@ -70,7 +71,7 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
 
     public async Task<bool> StageDutyAssignAsync(int draftSessionId, int dutyTypeValue, DateOnly date, int userId)
     {
-        if (!await IsActiveAsync(draftSessionId)) return false;
+        if (!await CanOwnerStageAsync(draftSessionId, userId)) return false;
         var cell = await GetOrCreateCellAsync(draftSessionId, dutyTypeValue, date);
         var staged = DraftCell.Decode(cell.StagedUserIds);
         if (!staged.Contains(userId)) staged.Add(userId);
@@ -81,7 +82,7 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
 
     public async Task<bool> StageDutyClearAsync(int draftSessionId, int dutyTypeValue, DateOnly date, int userId)
     {
-        if (!await IsActiveAsync(draftSessionId)) return false;
+        if (!await CanOwnerStageAsync(draftSessionId, userId)) return false;
         var cell = await GetOrCreateCellAsync(draftSessionId, dutyTypeValue, date);
         var staged = DraftCell.Decode(cell.StagedUserIds);
         staged.Remove(userId);
@@ -95,8 +96,18 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
             .Select(c => new DraftDutyOverlayCell(c.DutyTypeValue, c.WorkDate, DraftCell.Decode(c.StagedUserIds)))
             .ToList();
 
-    private Task<bool> IsActiveAsync(int draftSessionId)
-        => _db.DraftSessions.AnyAsync(d => d.Id == draftSessionId && d.Status == DraftSessionStatus.Active);
+    /// <summary>
+    /// P0-07 (DEF-ODX): the session must be Active AND its owner must be allowed to manage <paramref name="userId"/>
+    /// (the per-target rule). A refused stage writes nothing (no draft cell is created).
+    /// </summary>
+    private async Task<bool> CanOwnerStageAsync(int draftSessionId, int userId)
+    {
+        var ownerUserId = await _db.DraftSessions
+            .Where(d => d.Id == draftSessionId && d.Status == DraftSessionStatus.Active)
+            .Select(d => (int?)d.OwnerUserId)
+            .FirstOrDefaultAsync();
+        return ownerUserId is int owner && await _onDutyService.CanManageDutyForUserAsync(owner, userId);
+    }
 
     // ===================== IDraftReconciler — on-call commit reconciler =====================
 
@@ -114,13 +125,31 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
         => CaptureBaselineAsync(scope, cell);
 
     /// <summary>
-    /// Commit-time re-authorization (Spec D §5, F §5b/§7). Each on-call cell IS a duty type (RowId =
-    /// DutyTypeValue), so re-checking per cell IS re-checking per duty type. Parity with the live edit gate:
-    /// the OR-chain <c>ManageOnDuty || AssignHakamDuties || AssignKatzinDuties || EditOnCallCalendar</c> is
-    /// undifferentiated by duty type there too, so we call the same authority.
+    /// Commit-time re-authorization (Spec D §5, F §5b/§7), at commit time, never trusting the stage-time check.
+    /// P0-07 (DEF-ODX): the cell is authorized iff the acting user may manage EVERY person the cell changes —
+    /// staged − live (to be created) and live − staged (to be canceled) — under the same per-target rule as the
+    /// live writers. The untouched rest of the GLOBAL baseline (e.g. an out-of-area person already on the same
+    /// (type, date), Spec D §3) is not a change and never makes a cell unauthorized. The staged set is read from the
+    /// acting user's own active draft for this scope; no such draft (a non-owner) or no such cell → unauthorized
+    /// (fail closed). An unauthorized cell applies nothing (the lifecycle skips it whole).
     /// </summary>
-    public Task<bool> AuthorizeCellAsync(int actingUserId, DraftScope scope, CellKey cell)
-        => _onDutyService.CanUserManageOnDutyAsync(actingUserId);
+    public async Task<bool> AuthorizeCellAsync(int actingUserId, DraftScope scope, CellKey cell)
+    {
+        var session = await GetActiveDraftAsync(actingUserId, scope.AreaId, scope.WeekStart);
+        if (session == null) return false;
+
+        var draftCell = await _db.DraftDutyCells.AsNoTracking().FirstOrDefaultAsync(c =>
+            c.DraftSessionId == session.Id && c.DutyTypeValue == cell.RowId && c.WorkDate == cell.Date);
+        if (draftCell == null) return false;
+
+        var staged = DraftCell.Decode(draftCell.StagedUserIds).ToHashSet();
+        var live = (await GetLiveCellUsersAsync(cell.RowId, cell.Date)).ToHashSet();
+        var changed = staged.Except(live).Concat(live.Except(staged)).Distinct().ToList();
+        if (changed.Count == 0) return true; // nothing to write
+
+        var manageable = await _onDutyService.GetManageableUserIdsAsync(actingUserId, changed);
+        return changed.All(manageable.Contains);
+    }
 
     public async Task<IReadOnlyList<DraftValidationIssue>> ReconcileCellAsync(int actingUserId, DraftScope scope, DraftCellState cell)
     {

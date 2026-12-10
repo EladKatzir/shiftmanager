@@ -61,6 +61,15 @@ public sealed class OnCallDraftOverlayRenderTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
+    // P0-07: staging applies the per-target duty rule for the draft's owner. This class is about the render
+    // overlay, so the owner may manage everyone here (scope cases: DraftDutyScopeTests).
+    private static IOnDutyService OwnerManagesEveryone()
+    {
+        var onDuty = new Mock<IOnDutyService>();
+        onDuty.Setup(o => o.CanManageDutyForUserAsync(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(true);
+        return onDuty.Object;
+    }
+
     private OnCallModel BuildModel(IDraftDutyService draftDutyService)
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
@@ -96,7 +105,7 @@ public sealed class OnCallDraftOverlayRenderTests : IAsyncLifetime
     public async Task StagedDuties_Render_With_Name_And_Preserve_The_Global_LiveUser()
     {
         // Arrange: enter a draft; stage Bob into the (globally live) Hakam cell and Carol into the empty Lead cell.
-        var draftDuty = new DraftDutyService(_db, Mock.Of<IOnDutyService>());
+        var draftDuty = new DraftDutyService(_db, OwnerManagesEveryone());
         var lifecycle = new DraftLifecycle(_db, new IDraftReconciler[] { draftDuty });
         var session = await lifecycle.EnterAsync(OwnerUserId,
             new DraftScope(DraftSurface.OnCall, MoleculeId: null, JobTypeId: null, AreaId: 1, WeekStart: D, WeekEnd: D));
@@ -134,7 +143,7 @@ public sealed class OnCallDraftOverlayRenderTests : IAsyncLifetime
     [Fact]
     public async Task StagedClear_Removes_A_LiveUser_From_The_Rendered_Cell()
     {
-        var draftDuty = new DraftDutyService(_db, Mock.Of<IOnDutyService>());
+        var draftDuty = new DraftDutyService(_db, OwnerManagesEveryone());
         var lifecycle = new DraftLifecycle(_db, new IDraftReconciler[] { draftDuty });
         var session = await lifecycle.EnterAsync(OwnerUserId,
             new DraftScope(DraftSurface.OnCall, MoleculeId: null, JobTypeId: null, AreaId: 1, WeekStart: D, WeekEnd: D));

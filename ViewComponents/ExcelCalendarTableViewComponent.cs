@@ -206,7 +206,8 @@ public class ExcelCalendarAssignment
     /// <summary>For note (text-entry) chips on calendars that compute it: whether THIS viewer may delete the
     /// note — kept equal to DeleteTextEntry's rules, including its note-permission gate (the viewer needs note
     /// permission, then must own the row, have authored the note, or be an assigner for the row user's
-    /// company). Null = use the grid's legacy "!IsReadOnly" rule.</summary>
+    /// company). On-call duty chips (P0-07): whether THIS viewer may remove that person's duty under the
+    /// per-target rule (IOnDutyService.CanManageDutyForUserAsync). Null = use the grid's legacy "!IsReadOnly" rule.</summary>
     public bool? IsRemovableByViewer { get; set; }
 
     // Source-of-truth for HOME chip's source icon (Task 22):

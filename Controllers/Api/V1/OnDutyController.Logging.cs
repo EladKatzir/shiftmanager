@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace ShiftManager.Controllers.Api.V1;
 
 // Source-generated LoggerMessage delegates for OnDutyController (closes 35 sites of CA1848 — Batch K Phase 11).
-// EventId range 14000-14099 reserved; 14000-14019 used. 20 unique methods cover 35 call sites —
+// EventId range 14000-14099 reserved; 14000-14020 used. 20 unique methods cover 35 call sites —
 // boilerplate (endpoint disabled / unauthorized / userId-missing / DB error / unexpected) recurs
 // across the 5 endpoints (List, Get, Create, Update, Delete), distinguished by Endpoint parameter.
 // Range allocations:
@@ -15,6 +15,7 @@ namespace ShiftManager.Controllers.Api.V1;
 //   14010-14014: Create endpoint validations + success (5 methods)
 //   14015-14017: Update endpoint not-found / validation / success (3 methods)
 //   14018-14019: Delete endpoint not-found / success (2 methods)
+//   14020     : P0-07 write refused — target outside the API key owner's on-call scope (Create/Update/Delete)
 public partial class OnDutyController
 {
     // ── Common API boilerplate (reused across endpoints) ───────────────────
@@ -110,4 +111,10 @@ public partial class OnDutyController
     [LoggerMessage(EventId = 14019, Level = LogLevel.Information,
         Message = "On-duty assignment deleted. Endpoint={Endpoint}, OnDutyId={OnDutyId}, CanceledBy={CanceledBy}")]
     private static partial void LogOnDutyDeleted(ILogger logger, string endpoint, int onDutyId, int canceledBy);
+
+    // ── P0-07 scope refusal (Create / Update / Delete) ─────────────────────
+
+    [LoggerMessage(EventId = 14020, Level = LogLevel.Warning,
+        Message = "SECURITY: on-duty write refused, target outside the actor's scope. Endpoint={Endpoint}, OnDutyId={OnDutyId}, ActorUserId={ActorUserId}")]
+    private static partial void LogOnDutyWriteForbidden(ILogger logger, string endpoint, int? onDutyId, int actorUserId);
 }

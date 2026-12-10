@@ -39,6 +39,11 @@ public sealed class DraftDutyServiceTests
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "AssignKatzinDuties")).ReturnsAsync(authorized);
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "ManageOnDuty")).ReturnsAsync(authorized);
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "EditOnCallCalendar")).ReturnsAsync(authorized);
+        // P0-07: the per-target duty rule asks the scoped check for the target's desk. These tests are about the
+        // draft lifecycle, so an authorized actor's grant covers every target (scope cases: DraftDutyScopeTests).
+        g.Setup(x => x.HasGrantWithScopeAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ReturnsAsync(authorized);
         return g.Object;
     }
 
@@ -235,11 +240,13 @@ public sealed class DraftDutyServiceTests
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         await SeedAsync(f);
-        var (svc, life) = Build(f, grant: OnCallGrant(authorized: false)); // no on-call grant at commit
+        // P0-07: staging now applies the per-target rule too, so the cell is staged while the grant is held and
+        // the grant is revoked before commit (the case this test is about).
+        var (stageSvc, stageLife) = Build(f); // on-call grant held at stage time
+        var draft = await stageLife.EnterAsync(10, OnCallScope());
+        (await stageSvc.StageDutyAssignAsync(draft.Id, Hakam, D, userId: 11)).Should().BeTrue();
 
-        var draft = await life.EnterAsync(10, OnCallScope());
-        await svc.StageDutyAssignAsync(draft.Id, Hakam, D, userId: 11);
-
+        var (_, life) = Build(f, grant: OnCallGrant(authorized: false)); // no on-call grant at commit
         var result = await life.CommitAsync(draft.Id, actingUserId: 10);
         result.Committed.Should().BeTrue();
         result.Applied.Should().BeEmpty();

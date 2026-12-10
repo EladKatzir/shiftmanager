@@ -8,7 +8,7 @@ public class DutyRotationLog
     public int DutyRotationId { get; set; }
     public int? AssignedUserId { get; set; }
     public int? SkippedUserId { get; set; }
-    public string? SkipReason { get; set; }  // VACATION, CONFLICT, INACTIVE, RANK
+    public string? SkipReason { get; set; }  // VACATION, CONFLICT, INACTIVE, RANK, SCOPE (P0-07: outside the runner's on-call scope)
     public DateOnly AssignmentDate { get; set; }
     public int? OnDutyId { get; set; }  // Links to created OnDuty record
     public bool WasAutoAssigned { get; set; } = true;

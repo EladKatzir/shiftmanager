@@ -27,7 +27,7 @@ public class OnDutyCrudTests : MasterTestBase
     private OnDutyService CreateOnDutyServiceWithGrants(
         int currentUserId, int tenantCompanyId,
         bool canManageHakam = true, bool canManageKatzin = true,
-        bool enforceRankEligibility = false)
+        bool enforceRankEligibility = false, bool adminAccess = false)
     {
         var httpContextMock = CreateHttpContextAccessor(currentUserId, tenantCompanyId);
         var directorService = Mock.Of<IDirectorService>();
@@ -41,6 +41,15 @@ public class OnDutyCrudTests : MasterTestBase
             .ReturnsAsync(canManageHakam);
         grantMock.Setup(g => g.HasGrantForCompanyAsync(currentUserId, "AssignKatzinDuties", It.IsAny<int>()))
             .ReturnsAsync(canManageKatzin);
+        // P0-07: the per-target duty rule asks HasGrantWithScopeAsync(actor, key, companyId: target's desk,
+        // targetUserId: target); these CRUD tests model grants that cover every target.
+        grantMock.Setup(g => g.HasGrantWithScopeAsync(currentUserId, "AssignHakamDuties", It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ReturnsAsync(canManageHakam);
+        grantMock.Setup(g => g.HasGrantWithScopeAsync(currentUserId, "AssignKatzinDuties", It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ReturnsAsync(canManageKatzin);
+        grantMock.Setup(g => g.HasGrantAsync(currentUserId, "AdminAccess")).ReturnsAsync(adminAccess);
 
         var logger = Mock.Of<ILogger<OnDutyService>>();
 
@@ -251,7 +260,9 @@ public class OnDutyCrudTests : MasterTestBase
     public async Task CreateOnDuty_NonExistentAssignee_Fails()
     {
         var lead = GetTestUser("Tzafona", "Lead");
-        var service = CreateOnDutyServiceWithGrants(lead.Id, lead.CompanyId);
+        // P0-07: a target that does not exist is AdminAccess only under the per-target rule; AdminAccess lets the
+        // call reach the BusyService USER_NOT_FOUND hard error this test is about.
+        var service = CreateOnDutyServiceWithGrants(lead.Id, lead.CompanyId, adminAccess: true);
         var date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(59));
 
         var (success, message, _, validation, _) = await service.CreateOnDutyAsync(

@@ -49,11 +49,18 @@ public class DutyRotationServiceTests : IDisposable
 
         var loggerMock = new Mock<ILogger<DutyRotationService>>();
 
+        // P0-07: the rotation applies the per-target duty rule to each queued user. These tests are about the
+        // scheduling skips (vacation, inactive, ...), so the runner may manage everyone here; the scope skip is
+        // covered by DutyRotationScopeTests (real GrantService).
+        var onDutyServiceMock = new Mock<IOnDutyService>();
+        onDutyServiceMock.Setup(x => x.CanManageDutyForUserAsync(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(true);
+
         _service = new DutyRotationService(
             _db,
             _tenantResolverMock.Object,
             loggerMock.Object,
-            _featureFlagMock.Object);
+            _featureFlagMock.Object,
+            onDutyServiceMock.Object);
     }
 
     public void Dispose()

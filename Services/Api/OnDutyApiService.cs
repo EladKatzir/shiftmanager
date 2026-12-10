@@ -6,6 +6,16 @@ using ShiftManager.Models.Support;
 
 namespace ShiftManager.Services.Api;
 
+/// <summary>Outcome of <see cref="OnDutyApiService.DeleteOnDutyAsync"/> (P0-07: a scope refusal is distinct from not-found).</summary>
+public enum OnDutyDeleteResult
+{
+    Deleted,
+    /// <summary>No such row, or it is already canceled.</summary>
+    NotFound,
+    /// <summary>The actor may not manage the duty's person (per-target rule) → 403.</summary>
+    Forbidden
+}
+
 /// <summary>
 /// API service for OnDuty operations.
 /// Handles all on-duty CRUD operations for the API layer.
@@ -17,11 +27,19 @@ public class OnDutyApiService
 {
     private readonly AppDbContext _context;
     private readonly ILogger<OnDutyApiService> _logger;
+    private readonly IOnDutyService _onDutyService;
 
-    public OnDutyApiService(AppDbContext context, ILogger<OnDutyApiService> logger)
+    /// <summary>
+    /// P0-07 (DEF-ODX): the error string a write method returns when the target is outside the actor's scope.
+    /// The controller maps it to 403.
+    /// </summary>
+    public const string ScopeForbiddenError = "You do not have permission to manage on-duty assignments for this user";
+
+    public OnDutyApiService(AppDbContext context, ILogger<OnDutyApiService> logger, IOnDutyService onDutyService)
     {
         _context = context;
         _logger = logger;
+        _onDutyService = onDutyService;
     }
 
     /// <summary>
@@ -119,10 +137,12 @@ public class OnDutyApiService
     }
 
     /// <summary>
-    /// Creates a new on-duty assignment.
+    /// Creates a new on-duty assignment. <paramref name="actorUserId"/> is the acting user (the API key's owner,
+    /// from the <c>UserId</c> claim); P0-07: refused with <see cref="ScopeForbiddenError"/> when the actor may not
+    /// manage the target user (same per-target rule as every other duty writer).
     /// </summary>
     public async Task<(OnDutyDto? OnDuty, string? Error)> CreateOnDutyAsync(
-        int creatorId,
+        int actorUserId,
         CreateOnDutyDto dto)
     {
         // Validate user exists (use IgnoreQueryFilters since on-duty is cross-company)
@@ -135,6 +155,14 @@ public class OnDutyApiService
         if (user == null)
         {
             return (null, "User not found");
+        }
+
+        // P0-07 (DEF-ODX): the actor must be allowed to manage THIS target user.
+        if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, dto.UserId))
+        {
+            _logger.LogWarning("SECURITY: REST on-duty create refused: actor {ActorUserId} may not manage user {UserId}",
+                actorUserId, dto.UserId);
+            return (null, ScopeForbiddenError);
         }
 
         // Parse date
@@ -170,7 +198,7 @@ public class OnDutyApiService
             Date = date,
             Type = type,
             Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
-            CreatedBy = creatorId,
+            CreatedBy = actorUserId,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -185,9 +213,11 @@ public class OnDutyApiService
     }
 
     /// <summary>
-    /// Updates an existing on-duty assignment.
+    /// Updates an existing on-duty assignment. P0-07: takes the acting user and refuses with
+    /// <see cref="ScopeForbiddenError"/> when the actor may not manage the duty's person.
     /// </summary>
     public async Task<(OnDutyDto? OnDuty, string? Error)> UpdateOnDutyAsync(
+        int actorUserId,
         int onDutyId,
         UpdateOnDutyDto dto)
     {
@@ -200,6 +230,14 @@ public class OnDutyApiService
         if (onDuty == null)
         {
             return (null, "On-duty assignment not found");
+        }
+
+        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403).
+        if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, onDuty.UserId))
+        {
+            _logger.LogWarning("SECURITY: REST on-duty update refused: actor {ActorUserId} may not manage user {UserId} (OnDuty {Id})",
+                actorUserId, onDuty.UserId, onDutyId);
+            return (null, ScopeForbiddenError);
         }
 
         if (onDuty.CanceledAt != null)
@@ -222,9 +260,10 @@ public class OnDutyApiService
     }
 
     /// <summary>
-    /// Deletes (cancels) an on-duty assignment.
+    /// Deletes (cancels) an on-duty assignment as <paramref name="actorUserId"/>. P0-07: returns
+    /// <see cref="OnDutyDeleteResult.Forbidden"/> when the actor may not manage the duty's person.
     /// </summary>
-    public async Task<bool> DeleteOnDutyAsync(int onDutyId, int canceledBy)
+    public async Task<OnDutyDeleteResult> DeleteOnDutyAsync(int onDutyId, int actorUserId)
     {
         // SECURITY-AUDITED: SAFE — OnDuty is global by design; scoped by specific onDutyId
         var onDuty = await _context.OnDuties
@@ -234,23 +273,31 @@ public class OnDutyApiService
 
         if (onDuty == null)
         {
-            return false;
+            return OnDutyDeleteResult.NotFound;
+        }
+
+        // P0-07 (DEF-ODX): row loaded first (404), then the per-target rule (403).
+        if (!await _onDutyService.CanManageDutyForUserAsync(actorUserId, onDuty.UserId))
+        {
+            _logger.LogWarning("SECURITY: REST on-duty delete refused: actor {ActorUserId} may not manage user {UserId} (OnDuty {Id})",
+                actorUserId, onDuty.UserId, onDutyId);
+            return OnDutyDeleteResult.Forbidden;
         }
 
         if (onDuty.CanceledAt != null)
         {
-            return false; // Already canceled
+            return OnDutyDeleteResult.NotFound; // Already canceled
         }
 
         // Soft delete
         onDuty.CanceledAt = DateTime.UtcNow;
-        onDuty.CanceledBy = canceledBy;
+        onDuty.CanceledBy = actorUserId;
 
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("On-duty assignment canceled: Id={Id}, CanceledBy={CanceledBy}", onDutyId, canceledBy);
+        _logger.LogInformation("On-duty assignment canceled: Id={Id}, CanceledBy={CanceledBy}", onDutyId, actorUserId);
 
-        return true;
+        return OnDutyDeleteResult.Deleted;
     }
 
     /// <summary>

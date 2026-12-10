@@ -84,6 +84,13 @@ public class OnCallModel : PageModel
     // Page properties
     public ExcelCalendarTableViewModel CalendarData { get; set; } = new();
     public bool CanEdit { get; set; }
+
+    /// <summary>
+    /// P0-07: the people on this page whose duties the viewer may remove (the per-target rule,
+    /// <see cref="IOnDutyService.GetManageableUserIdsAsync"/>). Drives each duty chip's
+    /// <see cref="ExcelCalendarAssignment.IsRemovableByViewer"/>; null until computed.
+    /// </summary>
+    internal IReadOnlySet<int>? RemovableDutyUserIds { get; set; }
     // Grant NameKeys that would unlock editing when read-only; empty when CanEdit. Drives the "?" help.
     public List<string> RequiredGrantNameKeys { get; set; } = new();
     // See Shifts.cshtml.cs for rationale: quick-entry toggle visible to any user with WriteOverviewNotes.
@@ -170,14 +177,10 @@ public class OnCallModel : PageModel
         // Calculate date range
         CalculateDateRange();
 
-        // Check edit permission — any of these grants authorizes OnCall edits
-        // (assign/unassign users + quick-entry text notes). Matches the OR chain
-        // in OnDutyService.CanUserManageOnDutyAsync. Widened 2026-04-15 to include
-        // EditOnCallCalendar (collaborative editing for hakam-eligible users).
-        CanEdit = await _grantService.HasGrantAsync(currentUserId, "ManageOnDuty")
-            || await _grantService.HasGrantAsync(currentUserId, "AssignHakamDuties")
-            || await _grantService.HasGrantAsync(currentUserId, "AssignKatzinDuties")
-            || await _grantService.HasGrantAsync(currentUserId, "EditOnCallCalendar");
+        // P0-07 (DEF-ODX): edit mode (assign/unassign + quick-entry text notes) needs an on-call grant whose scope
+        // covers the SELECTED area (or a molecule/desk inside it), or AdminAccess. "All areas" is read-only unless
+        // AdminAccess. Which people may be assigned or removed is then decided per person (picker + chip ×).
+        CanEdit = await _onDutyService.CanEditOnCallAreaAsync(currentUserId, AreaId);
         CanWriteNote = CanEdit || await _grantService.HasGrantAsync(currentUserId, "WriteOverviewNotes");
 
         // When read-only, surface which on-call grant(s) the user is missing in the "?" help button.
@@ -403,14 +406,6 @@ public class OnCallModel : PageModel
                 .ToListAsync();
         }
 
-        // Company display names for the assignee picker (disambiguates duplicate names across the area).
-        var pickerCompanyIds = Users.Select(u => u.CompanyId).Distinct().ToList();
-        CompanyNamesById = await _db.Companies
-            .IgnoreQueryFilters()
-            .Where(c => pickerCompanyIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.DisplayName })
-            .ToDictionaryAsync(c => c.Id, c => c.DisplayName);
-
         // If "Just Mine" filter is set, filter by current user
         if (JustMine)
         {
@@ -427,6 +422,22 @@ public class OnCallModel : PageModel
         // AFTER the area filter so staged users the assigner picked (globally) are never hidden by the area
         // view. Sets ActiveDraftId.
         onDuties = await ApplyDraftOverlayAsync(onDuties);
+
+        // P0-07 (DEF-ODX): one evaluation of the per-target rule over every person on this page (picker candidates
+        // and every rendered duty chip). The picker lists only people the viewer may manage, and each chip's × shows
+        // only when removing it would not answer 403 (desk-scoped holders such as Assigners).
+        var manageable = await _onDutyService.GetManageableUserIdsAsync(
+            CurrentUserId, Users.Select(u => u.Id).Concat(onDuties.Select(o => o.UserId)));
+        Users = Users.Where(u => manageable.Contains(u.Id)).ToList();
+        RemovableDutyUserIds = manageable;
+
+        // Company display names for the assignee picker (disambiguates duplicate names across the area).
+        var pickerCompanyIds = Users.Select(u => u.CompanyId).Distinct().ToList();
+        CompanyNamesById = await _db.Companies
+            .IgnoreQueryFilters()
+            .Where(c => pickerCompanyIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.DisplayName })
+            .ToDictionaryAsync(c => c.Id, c => c.DisplayName);
 
         // Load text entries for overlay badges (cross-company via IgnoreQueryFilters)
         var assignedOnDutyUserIds = onDuties.Select(o => o.UserId).Distinct();
@@ -573,6 +584,11 @@ public class OnCallModel : PageModel
                 // OnDuty.Notes is user-written free text (internal endpoint, REST v1, archive import) — it must
                 // never reach CSS (P0-01 / DEF-E). Notes are not shown on the grid.
                 UserId = o.UserId,
+                // P0-07: the × follows the per-target rule (null = not computed → the row template's legacy rule).
+                // A real row (Id > 0) or, in Draft Mode, a staged one (routed to draft-clear by coordinate).
+                IsRemovableByViewer = RemovableDutyUserIds == null
+                    ? null
+                    : CanEdit && (o.Id > 0 || ActiveDraftId != null) && RemovableDutyUserIds.Contains(o.UserId),
                 AssignmentTooltip = o.Creator != null
                     ? string.Format(CultureInfo.CurrentCulture, _localizer["OnDuty_AssignedByTooltip"].Value, o.Creator.DisplayName, o.CreatedAt.ToString("d", CultureInfo.CurrentCulture))
                     : null
@@ -880,9 +896,9 @@ public class OnCallModel : PageModel
     {
         if (CurrentUserIdOrNull() is not int userId)
             return new JsonResult(new { success = false }) { StatusCode = 401 };
-        // Draft-entry auth gate = the on-call OR-chain (ManageOnDuty || AssignHakamDuties ||
-        // AssignKatzinDuties || EditOnCallCalendar). Commit RE-authorizes per cell (Spec D §4-5).
-        if (!await _onDutyService.CanUserManageOnDutyAsync(userId))
+        // P0-07 (DEF-ODX): draft entry needs an area the actor can edit (the page rule); AdminAccess may enter
+        // without one, as before. Staging checks each person; commit RE-authorizes per cell (Spec D §4-5).
+        if (!await _onDutyService.CanEditOnCallAreaAsync(userId, request.AreaId))
             return new JsonResult(new { success = false }) { StatusCode = 403 };
 
         var scope = new DraftScope(DraftSurface.OnCall, MoleculeId: null, JobTypeId: null,
@@ -897,6 +913,10 @@ public class OnCallModel : PageModel
             return new JsonResult(new { success = false }) { StatusCode = 401 };
         if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
             return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        // P0-07 (DEF-ODX): staging is a duty write in waiting — refuse a person the actor may not manage (fail fast;
+        // the commit re-checks every changed person anyway).
+        if (!await _onDutyService.CanManageDutyForUserAsync(userId, request.UserId))
+            return new JsonResult(new { success = false, error = _localizer["QuickAddOnDuty_NoPermissionCreate"].Value }) { StatusCode = 403 };
         await _draftDutyService.StageDutyAssignAsync(request.DraftSessionId, request.DutyTypeValue, request.Date, request.UserId);
         return new JsonResult(new { success = true, draft = true });
     }
@@ -907,6 +927,9 @@ public class OnCallModel : PageModel
             return new JsonResult(new { success = false }) { StatusCode = 401 };
         if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
             return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
+        // P0-07 (DEF-ODX): un-staging someone's duty is a removal in waiting — same per-target rule.
+        if (!await _onDutyService.CanManageDutyForUserAsync(userId, request.UserId))
+            return new JsonResult(new { success = false, error = _localizer["OnDuty_Error_NoPermissionCancel"].Value }) { StatusCode = 403 };
         await _draftDutyService.StageDutyClearAsync(request.DraftSessionId, request.DutyTypeValue, request.Date, request.UserId);
         return new JsonResult(new { success = true, draft = true });
     }

@@ -13,8 +13,8 @@ namespace ShiftManager.Pages.Api.Calendar;
 /// ✅ PHASE 20: API endpoint to delete on-duty assignments from calendar views
 /// </summary>
 // 2026-04-15: widened from [Authorize(Policy = "Grant:ManageOnDuty")] to plain [Authorize]
-// so EditOnCallCalendar-grant holders can reach the handler. In-handler
-// CanUserManageOnDutyAsync is the auth gate.
+// so EditOnCallCalendar-grant holders can reach the handler. The in-handler per-target rule
+// IOnDutyService.CanManageDutyForUserAsync (P0-07: scoped to the duty's person) is the auth gate.
 [Authorize]
 [IgnoreAntiforgeryToken]
 public class DeleteOnDutyModel : PageModel
@@ -78,24 +78,25 @@ public class DeleteOnDutyModel : PageModel
                 };
             }
 
-            // Check permissions
-            if (!await _onDutyService.CanUserManageOnDutyAsync(currentUserId))
-            {
-                _logger.LogWarning("SECURITY: User {UserId} attempted to delete on-duty {OnDutyId} without permission",
-                    currentUserId, data.Id);
-                return new JsonResult(new { success = false, message = "You do not have permission to delete on-duty assignments" })
-                {
-                    StatusCode = 403
-                };
-            }
-
-            // Get the on-duty before deleting
+            // Get the on-duty before deleting (row-id invariant: load the row → 404, THEN authorize → 403)
             var onDuty = await _onDutyService.GetOnDutyByIdAsync(data.Id);
             if (onDuty == null)
             {
                 return new JsonResult(new { success = false, message = "On-duty assignment not found" })
                 {
                     StatusCode = 404
+                };
+            }
+
+            // P0-07 (DEF-ODX): the actor must be allowed to manage THIS duty's person, not merely hold an on-call
+            // grant somewhere (BV-13e: a Project-1 admin deleted a Project-2 user's duty).
+            if (!await _onDutyService.CanManageDutyForUserAsync(currentUserId, onDuty.UserId))
+            {
+                _logger.LogWarning("SECURITY: User {UserId} attempted to delete on-duty {OnDutyId} of user {TargetUserId} outside their scope",
+                    currentUserId, data.Id, onDuty.UserId);
+                return new JsonResult(new { success = false, message = "You do not have permission to delete on-duty assignments" })
+                {
+                    StatusCode = 403
                 };
             }
 

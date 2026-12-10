@@ -35,7 +35,30 @@ public interface IOnDutyService
     Task<bool> HasActiveOnDutyOnDateAsync(int userId, DateOnly date, OnDutyType type);
     Task<bool> HasVacationConflictAsync(int userId, DateOnly date);
     Task<(bool HasConflict, DateOnly? StartDate, DateOnly? EndDate, TimeOffType? Type)> GetVacationConflictDetailsAsync(int userId, DateOnly date);
-    Task<bool> CanUserManageOnDutyAsync(int userId);
+
+    /// <summary>
+    /// P0-07 (DEF-ODX): THE per-target rule every duty writer calls. True iff the actor may create, change or delete
+    /// <paramref name="targetUserId"/>'s duties: the actor holds AdminAccess, or one of AssignHakamDuties /
+    /// AssignKatzinDuties / ManageOnDuty / EditOnCallCalendar through
+    /// <c>IGrantService.HasGrantWithScopeAsync(actor, grant, companyId: targetHomeDesk, targetUserId: target)</c>.
+    /// The target's home desk is <see cref="AppUser.CompanyId"/> (never a CompanyMembership row). A target without a
+    /// desk is refused (never an all-null scope); a target that no longer exists is AdminAccess only.
+    /// </summary>
+    Task<bool> CanManageDutyForUserAsync(int actorUserId, int targetUserId);
+
+    /// <summary>
+    /// The set form of <see cref="CanManageDutyForUserAsync"/> (same rule, one target-desk lookup): the subset of
+    /// <paramref name="targetUserIds"/> the actor may manage. Used by the On-Call assignee picker and the per-chip ×.
+    /// </summary>
+    Task<IReadOnlySet<int>> GetManageableUserIdsAsync(int actorUserId, IEnumerable<int> targetUserIds);
+
+    /// <summary>
+    /// P0-07: the On-Call page rule (edit mode, draft entry). True iff the actor holds AdminAccess, or one of the four
+    /// on-call grants whose scope covers <paramref name="areaId"/> or a molecule/desk inside it, computed over the
+    /// actor's grant rows EXCLUDING self-scoped (all-null) grants. No area ("all areas") → false unless AdminAccess.
+    /// </summary>
+    Task<bool> CanEditOnCallAreaAsync(int actorUserId, int? areaId);
+
     Task<List<AppUser>> GetEligibleAssigneesAsync();
 
     /// <summary>
@@ -137,20 +160,149 @@ public class OnDutyService : IOnDutyService
         return await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
     }
 
+    // P0-07 (DEF-ODX): the grants that authorize on-call writes. The scope of each grant row decides WHOSE duties
+    // it covers (see CanManageDutyForUserAsync); holding one somewhere no longer authorizes writing anyone's duty.
+    private static readonly string[] OnCallEditGrantKeys =
+        { "AssignHakamDuties", "AssignKatzinDuties", "ManageOnDuty", "EditOnCallCalendar" };
+
+    /// <inheritdoc/>
+    public async Task<bool> CanManageDutyForUserAsync(int actorUserId, int targetUserId)
+        => (await EvaluateDutyScopeAsync(actorUserId, new[] { targetUserId })).Contains(targetUserId);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlySet<int>> GetManageableUserIdsAsync(int actorUserId, IEnumerable<int> targetUserIds)
+        => EvaluateDutyScopeAsync(actorUserId, targetUserIds);
+
     /// <summary>
-    /// Check if current user can manage on-duty assignments.
-    /// ✅ Grant-based: Uses AssignHakamDuties or AssignKatzinDuties grants instead of role checks.
-    /// Note: Assigner role does not receive these grants by default.
+    /// The single implementation of the per-target rule (P0-07). The grant evaluation depends only on the target's
+    /// home desk and on whether the target is the actor (a self-scoped grant matches only the holder's own duties),
+    /// so it runs once per (desk, isSelf) pair, always with an explicit desk and the target's id.
     /// </summary>
-    public async Task<bool> CanUserManageOnDutyAsync(int userId)
+    private async Task<IReadOnlySet<int>> EvaluateDutyScopeAsync(int actorUserId, IEnumerable<int> targetUserIds)
     {
-        // Any of these grants authorizes on-call editing. ManageOnDuty was previously
-        // omitted (bug fix 2026-04-15). EditOnCallCalendar (2026-04-15) opens the on-call
-        // calendar to all hakam-eligible users for collaborative edits.
-        return await _grantService.HasGrantAsync(userId, "AssignHakamDuties")
-            || await _grantService.HasGrantAsync(userId, "AssignKatzinDuties")
-            || await _grantService.HasGrantAsync(userId, "ManageOnDuty")
-            || await _grantService.HasGrantAsync(userId, "EditOnCallCalendar");
+        var allowed = new HashSet<int>();
+        var targets = targetUserIds.Where(id => id > 0).Distinct().ToList();
+        if (actorUserId <= 0 || targets.Count == 0)
+            return allowed;
+
+        // AdminAccess (unscoped, as everywhere else: accepted limitation DEF-PRJ / RD-04) covers every target,
+        // including the duty rows of a user who no longer exists.
+        if (await _grantService.HasGrantAsync(actorUserId, "AdminAccess"))
+        {
+            allowed.UnionWith(targets);
+            return allowed;
+        }
+
+        var heldKeys = new List<string>();
+        foreach (var key in OnCallEditGrantKeys)
+        {
+            if (await _grantService.HasGrantAsync(actorUserId, key))
+                heldKeys.Add(key);
+        }
+        if (heldKeys.Count == 0)
+            return allowed;
+
+        // SECURITY-AUDITED: SAFE — reads only (Id, CompanyId) of the explicit target ids, to resolve each target's
+        // HOME desk across companies (on-call is cross-company by design). It authorizes nothing by itself: the
+        // desk only feeds the scoped grant check below. A target that is not found (deleted) stays refused.
+        var homeDesks = await _db.Users.IgnoreQueryFilters()
+            .Where(u => targets.Contains(u.Id))
+            .Select(u => new { u.Id, u.CompanyId })
+            .ToDictionaryAsync(u => u.Id, u => u.CompanyId);
+
+        var verdicts = new Dictionary<(int Desk, bool IsSelf), bool>();
+        foreach (var targetId in targets)
+        {
+            // No desk → no scope to check. Never fall back to an all-null scope.
+            if (!homeDesks.TryGetValue(targetId, out var desk) || desk <= 0)
+                continue;
+
+            var group = (desk, targetId == actorUserId);
+            if (!verdicts.TryGetValue(group, out var verdict))
+            {
+                verdict = false;
+                foreach (var key in heldKeys)
+                {
+                    if (await _grantService.HasGrantWithScopeAsync(actorUserId, key, companyId: desk, targetUserId: targetId))
+                    {
+                        verdict = true;
+                        break;
+                    }
+                }
+                verdicts[group] = verdict;
+            }
+
+            if (verdict)
+                allowed.Add(targetId);
+        }
+
+        return allowed;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> CanEditOnCallAreaAsync(int actorUserId, int? areaId)
+    {
+        if (actorUserId <= 0)
+            return false;
+
+        if (await _grantService.HasGrantAsync(actorUserId, "AdminAccess"))
+            return true;
+
+        // "All areas" is read-only for everyone but AdminAccess holders.
+        if (!areaId.HasValue || areaId.Value <= 0)
+            return false;
+
+        // SECURITY-AUDITED: SAFE — reads one Area row by an explicit id to learn its Project; the area is only
+        // compared against the actor's own grant rows below and is never returned.
+        var area = await _db.Areas.IgnoreQueryFilters()
+            .Where(a => a.Id == areaId.Value)
+            .Select(a => new { a.Id, a.ProjectId })
+            .FirstOrDefaultAsync();
+        if (area == null)
+            return false;
+
+        // SECURITY-AUDITED: SAFE — the molecule and desk ids inside this one area, used only to test whether one of
+        // the actor's grant rows points inside it.
+        var moleculeIdsInArea = await _db.Molecules.IgnoreQueryFilters()
+            .Where(m => m.AreaId == area.Id)
+            .Select(m => m.Id)
+            .ToListAsync();
+        // SECURITY-AUDITED: SAFE — see above.
+        var deskIdsInArea = await _db.Companies.IgnoreQueryFilters()
+            .Where(c => c.MoleculeId.HasValue && moleculeIdsInArea.Contains(c.MoleculeId.Value))
+            .Select(c => c.Id)
+            .ToListAsync();
+
+        foreach (var key in OnCallEditGrantKeys)
+        {
+            var grantType = await _grantService.GetGrantTypeByKeyAsync(key);
+            if (grantType == null)
+                continue;
+
+            var rows = await _grantService.GetUserGrantsByTypeAsync(actorUserId, grantType.Id);
+            foreach (var g in rows.Where(r => r.CanOwn))
+            {
+                // A self-scoped (all-null) grant covers only the holder's own duties (per-target rule); it never
+                // opens an area's edit mode.
+                var selfScoped = !g.ProjectId.HasValue && !g.AreaId.HasValue && !g.MoleculeId.HasValue
+                    && !g.DepartmentId.HasValue && !g.CompanyId.HasValue && !g.JobTypeId.HasValue;
+                if (selfScoped)
+                    continue;
+
+                if (g.ProjectId.HasValue && g.ProjectId.Value == area.ProjectId)
+                    return true;
+                if (g.AreaId.HasValue && g.AreaId.Value == area.Id)
+                    return true;
+                if (g.MoleculeId.HasValue && moleculeIdsInArea.Contains(g.MoleculeId.Value))
+                    return true;
+                // A desk grant counts only without a JobType restriction, matching the per-target rule
+                // (HasGrantWithScopeAsync honours a Company grant only when it has no JobTypeId).
+                if (g.CompanyId.HasValue && !g.JobTypeId.HasValue && deskIdsInArea.Contains(g.CompanyId.Value))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -293,7 +445,9 @@ public class OnDutyService : IOnDutyService
             if (currentUser == null)
                 return (false, "User not authenticated.", null, null, null);
 
-            if (!await CanUserManageOnDutyAsync(currentUserId))
+            // P0-07 (DEF-ODX): authorized for THIS assignee, not "holds an on-call grant somewhere". Authorization
+            // only — the officer-rank and BusyService rules below are unchanged.
+            if (!await CanManageDutyForUserAsync(currentUserId, assigneeId))
                 return (false, "You do not have permission to create on-duty assignments.", null, null, null);
 
             // Officer-rank enforcement (kept here — molecule/feature-flag gate is OnDutyService-specific)
@@ -391,7 +545,6 @@ public class OnDutyService : IOnDutyService
             // OnDuty is global - must use IgnoreQueryFilters
             // SECURITY-AUDITED: SAFE — OnDuty is global by design; scoped by specific onDutyId; grant check follows
             var onDuty = await _db.OnDuties.IgnoreQueryFilters()
-                .Include(o => o.User)
                 .FirstOrDefaultAsync(o => o.Id == onDutyId);
 
             if (onDuty == null)
@@ -405,29 +558,13 @@ public class OnDutyService : IOnDutyService
                 return (false, "On-duty assignment is already canceled.");
             }
 
-            // ✅ Grant-based: Check if user has AssignHakamDuties or AssignKatzinDuties grant for the assignee's company
-            if (onDuty.User != null)
+            // P0-07 (DEF-ODX): authorized for the duty's person (home desk). This replaces the old mix of a
+            // company-scoped Hakam/Katzin check and UNSCOPED ManageOnDuty/EditOnCallCalendar checks, which let any
+            // holder cancel anyone's duty across areas and Projects (BV-13e). A row whose user no longer exists is
+            // AdminAccess only.
+            if (!await CanManageDutyForUserAsync(currentUserId, onDuty.UserId))
             {
-                // 2026-04-16: include ManageOnDuty + EditOnCallCalendar in the cancel-auth check.
-                // Without these, holders of those grants pass the broad CanUserManageOnDutyAsync gate
-                // in DeleteOnDuty.cshtml.cs but get rejected here — contradicting the collaborative
-                // editing design.
-                var hasHakamGrant   = await _grantService.HasGrantForCompanyAsync(currentUserId, "AssignHakamDuties", onDuty.User.CompanyId);
-                var hasKatzinGrant  = await _grantService.HasGrantForCompanyAsync(currentUserId, "AssignKatzinDuties", onDuty.User.CompanyId);
-                var hasManageGrant  = await _grantService.HasGrantAsync(currentUserId, "ManageOnDuty");
-                var hasEditOnCallGrant = await _grantService.HasGrantAsync(currentUserId, "EditOnCallCalendar");
-                if (!hasHakamGrant && !hasKatzinGrant && !hasManageGrant && !hasEditOnCallGrant)
-                {
-                    return (false, "You do not have permission to cancel this on-duty assignment.");
-                }
-            }
-            else
-            {
-                // If no user is assigned, just check if they have the general grant
-                if (!await CanUserManageOnDutyAsync(currentUserId))
-                {
-                    return (false, "You do not have permission to cancel on-duty assignments.");
-                }
+                return (false, "You do not have permission to cancel this on-duty assignment.");
             }
 
             // Cancel the on-duty assignment
