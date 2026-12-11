@@ -142,7 +142,7 @@ public sealed class DraftLifecycleAnnotationTests : IAsyncLifetime
         await _k.LiveEditFreeTextAsync(Header(), "theirs", W.PLead);
 
         var result = await CommitAsync(session, W.PMoleculeAdmin,
-            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft) });
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft, LiveVersion: 1) });
 
         result.Annotations!.Applied.Should().Be(1);
         var live = await _k.LiveFreeTextAsync(Header());
@@ -162,7 +162,8 @@ public sealed class DraftLifecycleAnnotationTests : IAsyncLifetime
         var changeId = await _k.StageNoteEditAsync(session, note, "draft", W.PEmployee);
         await _k.H.EditNoteAsync(note, "live v2", 1, W.PEmployee); // the author's own other tab
 
-        await CommitAsync(session, W.PEmployee, new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft) });
+        await CommitAsync(session, W.PEmployee,
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft, LiveVersion: 2) });
 
         (await _k.NoteAsync(note)).Text.Should().Be("draft");
         (await _k.NoteRevisionsAsync(note)).Select(r => r.Text).Should().Equal("v1", "live v2", "draft");
@@ -207,8 +208,9 @@ public sealed class DraftLifecycleAnnotationTests : IAsyncLifetime
         var changeId = await _k.StageNoteEditAsync(session, note, "draft", W.PEmployee);
         await _k.H.DeleteNoteAsync(note, W.PEmployee, asModerator: false);
 
+        var deletedVersion = (await _k.NoteAsync(note)).Version;
         var act = () => CommitAsync(session, W.PEmployee,
-            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft) });
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft, deletedVersion) });
 
         (await act.Should().ThrowAsync<AnnotationClashException>()).Which.Clashes.Single().KeepLiveOnly.Should().BeTrue();
         await ShouldBeUntouchedAsync(session, stagedRows: 1);
@@ -320,7 +322,7 @@ public sealed class DraftLifecycleAnnotationTests : IAsyncLifetime
         _k.SwitchOn = false;
 
         var result = await CommitAsync(session, W.PMoleculeAdmin,
-            new[] { new AnnotationResolution(424242, AnnotationResolutionChoice.UseDraft) });
+            new[] { new AnnotationResolution(424242, AnnotationResolutionChoice.UseDraft, LiveVersion: 1) });
 
         result.Annotations.Should().BeNull("a switch-off commit without staged annotations is the pre-FND-07 result");
         result.Committed.Should().BeTrue();
@@ -448,5 +450,115 @@ public sealed class DraftLifecycleAnnotationTests : IAsyncLifetime
             _k.BulkEvents.Should().BeEmpty();
             _k.H.Events.Should().HaveCount(7, "one event per applied anchor (seven header cells)");
         }
+    }
+
+    // =================================================================================================================
+    // Fix round 1 (R113): useDraft carries the live version it overrides
+    // =================================================================================================================
+
+    [Fact]
+    public async Task UseDraft_AfterTheClashMovedAgain_Is409WithTheFreshLiveVersion_AndNothingIsOverwritten()
+    {
+        var session = await _k.AddSessionAsync(W.PMoleculeAdmin);
+        var changeId = await _k.StageFreeTextAsync(session, Header(), "mine", W.PMoleculeAdmin);
+        await _k.LiveEditFreeTextAsync(Header(), "theirs v1", W.PLead);
+        var seen = (await _k.AsAsync(W.PMoleculeAdmin, s => s.PreviewClashesAsync(session))).Single();
+        seen.Live!.Version.Should().Be(1);
+        await _k.LiveEditFreeTextAsync(Header(), "theirs v2, after the preview", W.PLead);
+
+        var act = () => CommitAsync(session, W.PMoleculeAdmin,
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft, seen.Live.Version) });
+
+        var fresh = (await act.Should().ThrowAsync<AnnotationClashException>()).Which.Clashes.Should().ContainSingle().Subject;
+        fresh.ChangeId.Should().Be(changeId);
+        fresh.Live!.Version.Should().Be(2, "the 409 carries the live version read inside the commit transaction");
+        fresh.Live.Text.Should().Be("theirs v2, after the preview");
+        await ShouldBeUntouchedAsync(session, stagedRows: 1);
+        var live = await _k.LiveFreeTextAsync(Header());
+        live!.Text.Should().Be("theirs v2, after the preview", "the newer live edit is never overwritten without asking");
+        live.Version.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task UseDraft_WithTheMatchingLiveVersion_OnANote_Applies()
+    {
+        var note = await _k.H.CreateNoteAsync(Header(), "v1", W.PEmployee);
+        var session = await _k.AddSessionAsync(W.PEmployee);
+        var changeId = await _k.StageNoteEditAsync(session, note, "draft", W.PEmployee);
+        await _k.H.EditNoteAsync(note, "live v2", 1, W.PEmployee);
+        await _k.H.EditNoteAsync(note, "live v3", 2, W.PEmployee);
+
+        var result = await CommitAsync(session, W.PEmployee,
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft, LiveVersion: 3) });
+
+        result.Annotations!.Applied.Should().Be(1);
+        (await _k.NoteAsync(note)).Text.Should().Be("draft");
+        (await _k.NoteRevisionsAsync(note)).Select(r => r.Text).Should().Equal("v1", "live v2", "live v3", "draft");
+    }
+
+    [Fact]
+    public async Task UseDraft_WithoutALiveVersion_IsAnInvalidResolution_AndNothingIsApplied()
+    {
+        var session = await _k.AddSessionAsync(W.PMoleculeAdmin);
+        var changeId = await _k.StageFreeTextAsync(session, Header(), "mine", W.PMoleculeAdmin);
+        await _k.LiveEditFreeTextAsync(Header(), "theirs", W.PLead);
+
+        var act = () => CommitAsync(session, W.PMoleculeAdmin,
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.UseDraft) });
+
+        (await act.Should().ThrowAsync<AnnotationResolutionException>()).Which.ChangeIds.Should().Equal(changeId);
+        await ShouldBeUntouchedAsync(session, stagedRows: 1);
+        (await _k.LiveFreeTextAsync(Header()))!.Text.Should().Be("theirs");
+    }
+
+    [Fact]
+    public async Task KeepLive_NeedsNoVersion_EvenAfterTheClashMovedAgain()
+    {
+        var session = await _k.AddSessionAsync(W.PMoleculeAdmin);
+        var changeId = await _k.StageFreeTextAsync(session, Header(), "mine", W.PMoleculeAdmin);
+        await _k.LiveEditFreeTextAsync(Header(), "theirs v1", W.PLead);
+        await _k.LiveEditFreeTextAsync(Header(), "theirs v2", W.PLead);
+
+        var result = await CommitAsync(session, W.PMoleculeAdmin,
+            new[] { new AnnotationResolution(changeId, AnnotationResolutionChoice.KeepLive) });
+
+        result.Annotations!.KeptLive.Should().Equal(changeId);
+        (await _k.LiveFreeTextAsync(Header()))!.Text.Should().Be("theirs v2");
+        (await _k.ChangesAsync(session)).Should().BeEmpty();
+    }
+
+    // =================================================================================================================
+    // Review M-4: R102 at commit
+    // =================================================================================================================
+
+    [Fact]
+    public async Task ATraineesStagedFreeTextOutsideTheirOwnPersonDay_IsRefusedAtCommit_TheirOwnIsApplied_R102()
+    {
+        // Even with the assign grant R102 narrows a Trainee's Free Text to their own person-day.
+        _k.World.Grant(W.PTrainee, "AssignShifts", moleculeId: W.Molecule1);
+        var session = await _k.AddSessionAsync(W.PTrainee);
+        var own = H.Person(K.ShiftsM1, W.PTrainee);
+        var alices = H.Person(K.ShiftsM1, W.Alice);
+        (await _k.AsAsync(W.PTrainee, s => s.StageFreeTextAsync(session, alices, "not mine", W.PTrainee)))
+            .Should().BeOfType<StageResult.Forbidden>("staging already applies R102");
+        await _k.StageFreeTextAsync(session, own, "my own day", W.PTrainee);
+        // A staged row for another person's day (as if staged when the rule allowed it): the commit re-authorizes it.
+        await _k.World.Db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO DraftAnnotationChanges (DraftSessionId, Op, ScopeKey, CalendarKey, TabId, TabNameEn, TabNameHe, " +
+            "CalendarKind, MoleculeId, JobTypeId, AreaId, DeskCompanyId, AnchorKind, Date, TargetId, SubjectUserId, " +
+            "ShiftTypeId, CellNoteId, StagedNoteKey, Text, BaseVersion, UpdatedAt) " +
+            "SELECT DraftSessionId, Op, ScopeKey, CalendarKey, TabId, TabNameEn, TabNameHe, CalendarKind, MoleculeId, " +
+            "JobTypeId, AreaId, DeskCompanyId, AnchorKind, Date, {0}, {0}, ShiftTypeId, CellNoteId, StagedNoteKey, " +
+            "'not mine', BaseVersion, UpdatedAt FROM DraftAnnotationChanges WHERE DraftSessionId = {1}",
+            W.Alice, session);
+        var foreignChange = (await _k.ChangesAsync(session)).Single(c => c.TargetId == W.Alice).Id;
+
+        var result = await CommitAsync(session, W.PTrainee);
+
+        result.Annotations!.Applied.Should().Be(1);
+        result.Annotations.Unauthorized.Select(r => r.ChangeId).Should().Equal(foreignChange);
+        (await _k.LiveFreeTextAsync(own))!.Text.Should().Be("my own day");
+        (await _k.LiveFreeTextAsync(alices)).Should().BeNull("R102 is re-checked at commit");
+        (await _k.ChangesAsync(session)).Should().BeEmpty();
     }
 }

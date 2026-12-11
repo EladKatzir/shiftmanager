@@ -175,10 +175,10 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
             .ReturnsAsync(Plain with { Annotations = new DraftAnnotationCommitSummary(1, 0, KeptFive, Array.Empty<RefusedAnnotation>(), Array.Empty<RefusedAnnotation>()) });
 
         var (status, body) = Read(await CommitAsync(page,
-            """[{"changeId":4,"choice":"useDraft"},{"changeId":5,"choice":"keepLive"}]"""));
+            """[{"changeId":4,"choice":"useDraft","liveVersion":3},{"changeId":5,"choice":"keepLive"}]"""));
 
         status.Should().Be(200);
-        seen.Should().Equal(new AnnotationResolution(4, AnnotationResolutionChoice.UseDraft),
+        seen.Should().Equal(new AnnotationResolution(4, AnnotationResolutionChoice.UseDraft, 3),
             new AnnotationResolution(5, AnnotationResolutionChoice.KeepLive));
         body.GetProperty("success").GetBoolean().Should().BeTrue();
         body.GetProperty("annotationsApplied").GetInt32().Should().Be(1);
@@ -210,6 +210,10 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
     [InlineData("chores", """[{"changeId":0,"choice":"keepLive"}]""")]
     [InlineData("oncall", """{"changeId":1}""")]
     [InlineData("table", """[{"changeId":1,"choice":1}]""")]
+    [InlineData("table", """[{"changeId":1,"choice":"useDraft"}]""")]
+    [InlineData("chores", """[{"changeId":1,"choice":"useDraft","liveVersion":null}]""")]
+    [InlineData("oncall", """[{"changeId":1,"choice":"useDraft"}]""")]
+    [InlineData("oncall", """[{"changeId":1,"choice":"useDraft","liveVersion":-1}]""")]
     public async Task AMalformedResolutionList_Is400_AndNothingIsCommitted(string page, string json)
     {
         var (status, body) = Read(await CommitAsync(page, json));
