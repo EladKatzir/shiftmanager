@@ -1,6 +1,7 @@
 @using Microsoft.Extensions.Localization
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.Annotations.IAnnotationFeature AnnotationFeature
 
 <script>
     window.AppLocalizer = {
@@ -399,9 +400,12 @@
         "QuickEntry_CreateChore": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_CreateChore"].Value)),
         "QuickEntry_TitlePlaceholder": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_TitlePlaceholder"].Value)),
         "QuickEntry_EnterYesEscNo": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_EnterYesEscNo"].Value)),
-        "QuickEntry_DutyRowPeopleOnly": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DutyRowPeopleOnly"].Value)),
-
-        // Read-only assignment details (calendar-assignment-details.js, EVT-04)
+@* EVT-04: the keys of the assignment-details popover (calendar-assignment-details.js) exist only while the annotation
+   switch is on: this partial is rendered by the layout on EVERY page, and with the switch off a page must be byte-identical
+   to what it was before the feature. The block sits BEFORE the last entry so no comma has to be added after it. *@
+@if (await AnnotationFeature.IsEnabledAsync())
+{
+<text>        // Read-only assignment details (calendar-assignment-details.js, EVT-04)
         "Assignee": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Assignee"].Value)),
         "Trainee": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Trainee"].Value)),
         "Note": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Note"].Value)),
@@ -411,6 +415,9 @@
         "Loading": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Loading"].Value)),
         "AssignmentDetails_Dialog": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["AssignmentDetails_Dialog"].Value)),
         "AssignmentDetails_NoNote": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["AssignmentDetails_NoNote"].Value)),
-        "AssignmentDetails_LoadFailed": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["AssignmentDetails_LoadFailed"].Value))
+        "AssignmentDetails_LoadFailed": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["AssignmentDetails_LoadFailed"].Value)),
+</text>
+}
+        "QuickEntry_DutyRowPeopleOnly": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DutyRowPeopleOnly"].Value))
     };
 </script>
