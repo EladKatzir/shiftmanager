@@ -11,6 +11,7 @@ using ShiftManager.Models.Support;
 using ShiftManager.Pages.Calendar;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
 using ShiftManager.ViewComponents;
 using W =ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
@@ -25,6 +26,10 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// fixture (By Shift rows, the By Person shift-type list and the By Person roster incl. tab cross-over rows). They
 /// were written against the page's own predicates BEFORE those moved into <c>ShiftCalendarQueries</c>, so they prove
 /// the move behavior-preserving.</para>
+///
+/// <para>The <c>TheValidator…</c> theories compare the page with <see cref="ICalendarAnchorValidator"/>: the shift
+/// types it accepts as ShiftSlot anchors are exactly the By Shift rows, and the people it accepts as PersonDay anchors
+/// are exactly the By Person roster, for "All" and for every active tab of every calendar of the fixture.</para>
 ///
 /// <para>Real SQLite; the page model runs with the real <see cref="ShiftCalendarService"/> and
 /// <see cref="ShiftTabService"/> over a context carrying the tenant query filters of Desk1.</para>
@@ -113,6 +118,92 @@ public sealed class ShiftsShiftTypeParityTests : IDisposable
         await model.BuildUserBasedCalendarAsync(moleculeId, jobTypeId);
 
         UserIdsOf(model.CalendarData.Rows).Should().BeEquivalentTo(expected);
+    }
+
+    // ---- page ↔ annotation anchor validator ------------------------------------------------------------------------
+
+    /// <summary>Every Shifts calendar of the fixture and how many levels it has (All + its ACTIVE tabs), so a lost
+    /// tab cannot make the comparison pass vacuously.</summary>
+    public static TheoryData<int, int?, int> Calendars => new()
+    {
+        { W.Molecule1, W.Alhut, 3 },        // All, Geo, Tacti (Old is inactive)
+        { W.Molecule1, W.Text, 2 },         // All, TextTab
+        { W.Molecule6Tech, null, 2 },       // All, TechTab
+        { W.Molecule2, W.Alhut, 1 },        // All
+    };
+
+    [Theory]
+    [MemberData(nameof(Calendars))]
+    public async Task TheValidatorAcceptsExactlyThePageRows_OnTheCalendarLevelAndEveryActiveTab(int moleculeId,
+        int? jobTypeId, int levels)
+    {
+        var tabs = await ActiveTabLevelsAsync(moleculeId, jobTypeId);
+        tabs.Should().HaveCount(levels);
+        var everyShiftType = _world.Db.ShiftTypes.Select(st => st.Id).ToList();
+        using var validatorDb = _world.ContextFor(W.Desk7);
+        var validator = W.Validator(validatorDb);
+
+        foreach (var tab in tabs)
+        {
+            var model = Model(moleculeId, jobTypeId, tab);
+            await model.BuildShiftBasedCalendarAsync(moleculeId, jobTypeId);
+            var pageRows = ShiftTypeIdsOf(model.CalendarData.Rows);
+
+            var accepted = new List<int>();
+            foreach (var shiftTypeId in everyShiftType)
+            {
+                var anchor = new CellAnchor(CalendarRef.Shifts(moleculeId, jobTypeId, tab),
+                    AnnotationAnchorKind.ShiftSlot, W.D, shiftTypeId);
+                if ((await validator.ValidateAsync(anchor)).Ok)
+                    accepted.Add(shiftTypeId);
+            }
+
+            pageRows.Should().NotBeEmpty();
+            accepted.Should().BeEquivalentTo(pageRows, "calendar ({0}, {1}) level {2}", moleculeId, jobTypeId,
+                tab?.ToString(CultureInfo.InvariantCulture) ?? "All");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Calendars))]
+    public async Task TheValidatorAcceptsExactlyThePageRoster_OnTheCalendarLevelAndEveryActiveTab(int moleculeId,
+        int? jobTypeId, int levels)
+    {
+        // The page's cross-over rows come from the viewed week (D..D+6); the validator's from D-30..D+30 (R90: every
+        // view that can show the cell). The fixture holds no assignment that one window has and the other has not,
+        // so on D the two rosters must be identical; the wider window itself is pinned by CalendarAnchorValidatorTests.
+        var tabs = await ActiveTabLevelsAsync(moleculeId, jobTypeId);
+        tabs.Should().HaveCount(levels);
+        using var validatorDb = _world.ContextFor(W.Desk7);
+        var validator = W.Validator(validatorDb);
+
+        foreach (var tab in tabs)
+        {
+            var model = Model(moleculeId, jobTypeId, tab);
+            await model.BuildUserBasedCalendarAsync(moleculeId, jobTypeId);
+            var pageRoster = UserIdsOf(model.CalendarData.Rows);
+
+            var accepted = new List<int>();
+            foreach (var userId in W.AllUserIds)
+            {
+                var anchor = new CellAnchor(CalendarRef.Shifts(moleculeId, jobTypeId, tab),
+                    AnnotationAnchorKind.PersonDay, W.D, userId);
+                if ((await validator.ValidateAsync(anchor)).Ok)
+                    accepted.Add(userId);
+            }
+
+            pageRoster.Should().NotBeEmpty();
+            accepted.Should().BeEquivalentTo(pageRoster, "calendar ({0}, {1}) level {2}", moleculeId, jobTypeId,
+                tab?.ToString(CultureInfo.InvariantCulture) ?? "All");
+        }
+    }
+
+    private async Task<List<int?>> ActiveTabLevelsAsync(int moleculeId, int? jobTypeId)
+    {
+        var levels = new List<int?> { null };
+        levels.AddRange((await new ShiftTabService(_world.Db).GetTabsForMoleculeAsync(moleculeId, jobTypeId))
+            .Select(t => (int?)t.Id));
+        return levels;
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

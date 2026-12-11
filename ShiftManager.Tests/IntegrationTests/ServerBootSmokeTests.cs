@@ -101,6 +101,18 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
     }
 
     [Fact]
+    public void CalendarScopeResolverAndAnchorValidator_AreRegistered()
+    {
+        // FND-01: unit tests construct both by hand; only the real container proves Program.cs registers them with
+        // resolvable dependencies (incl. the TimeProvider the validator's date window reads).
+        using var scope = _factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<ICalendarScopeResolver>().Should().BeOfType<CalendarScopeResolver>();
+        scope.ServiceProvider.GetRequiredService<ICalendarAnchorValidator>().Should().BeOfType<CalendarAnchorValidator>();
+        scope.ServiceProvider.GetRequiredService<TimeProvider>().Should().BeSameAs(TimeProvider.System);
+    }
+
+    [Fact]
     public async Task AnonymousLoginPage_RendersWithoutAuthRedirect()
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions

@@ -4,12 +4,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ShiftManager.Data;
 using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
+using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Tests.Helpers;
 
@@ -105,6 +109,7 @@ public sealed class CalendarAnnotationWorld : IDisposable
     public const int Pat = 32;    // Desk4 (Project 2), P2Job
     public const int Hana = 33;   // Desk2, Alhut — live HomePmAlhut on D (a HOME row: on every tab)
     public const int Tali = 34;   // Desk2, Text
+    public const int Rina = 35;   // Desk1, no job type, DoesChores = false but member of a chore category
 
     /// <summary>The anchor date of the tests (a Sunday): the Shifts week view starts on it. Also "today".</summary>
     public static readonly DateOnly D = new(2026, 12, 13);
@@ -115,7 +120,7 @@ public sealed class CalendarAnnotationWorld : IDisposable
     public static readonly int[] AllUserIds =
     {
         Owner, Employee, Lead, MultiDesk, AreaViewer, OnCallEditor, AreaChoreViewer, ChoreAssigner, P2User,
-        M2ShiftViewer, Alice, Bob, Carol, Dan, Mila, Gus, Ina, Tom, Noa, Eve, Frank, Gil, Pat, Hana, Tali
+        M2ShiftViewer, Alice, Bob, Carol, Dan, Mila, Gus, Ina, Tom, Noa, Eve, Frank, Gil, Pat, Hana, Tali, Rina
     };
 
     private static readonly string[] SeededGrantKeys =
@@ -239,7 +244,9 @@ public sealed class CalendarAnnotationWorld : IDisposable
             User(Mila, Alhut, account: AccountType.Mil), User(Gus, Alhut, account: AccountType.GroupUser),
             User(Ina, Alhut, active: false), User(Tom, jobTypeId: null), User(Noa, Alhut, doesChores: false),
             User(Eve, Alhut), User(Frank, Alhut), User(Gil, Alhut), User(Pat, P2Job), User(Hana, Alhut),
-            User(Tali, Text));
+            User(Tali, Text), User(Rina, jobTypeId: null, doesChores: false));
+        Db.ChoreCategories.Add(new ChoreCategory { Id = 1, MoleculeId = Molecule1, Name = "FND01", DisplayName = "FND01" });
+        Db.UserChoreCategories.Add(new UserChoreCategory { UserId = Rina, ChoreCategoryId = 1 });
         Db.CompanyMemberships.Add(new CompanyMembership { UserId = MultiDesk, CompanyId = Desk7, IsPrimary = false, GrantedBy = Owner });
         Db.CompanyMemberships.Add(new CompanyMembership { UserId = Owner, CompanyId = Desk4, IsPrimary = false, GrantedBy = Owner });
 
@@ -425,6 +432,40 @@ public sealed class CalendarAnnotationWorld : IDisposable
             Db.Dispose();
             _requestServices.Dispose();
         }
+    }
+
+    // ---- services under test --------------------------------------------------------------------------------------
+
+    /// <summary>The anchor validator over <paramref name="db"/> with the real job-type, tab and on-duty services;
+    /// "today" is <see cref="D"/> unless <paramref name="time"/> says otherwise.</summary>
+    public static CalendarAnchorValidator Validator(AppDbContext db, TimeProvider? time = null) =>
+        new(db, JobTypes(db), new ShiftTabService(db), OnDuty(db), time ?? new FixedTime(D));
+
+    /// <summary>The scope resolver for one request (its context, tenant resolver and grant service).</summary>
+    public static CalendarScopeResolver Resolver(Caller caller)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return new CalendarScopeResolver(caller.Db, caller.Tenant, caller.Grants, JobTypes(caller.Db));
+    }
+
+    public static JobTypeService JobTypes(AppDbContext db) =>
+        new(db, new HierarchyService(db), NullLogger<JobTypeService>.Instance, Mock.Of<IStringLocalizer<SharedResources>>());
+
+    private static OnDutyService OnDuty(AppDbContext db) =>
+        new(db, Mock.Of<IHttpContextAccessor>(), Mock.Of<IDirectorService>(), Mock.Of<IGrantService>(),
+            NullLogger<OnDutyService>.Instance, Mock.Of<IFeatureFlagService>(), Mock.Of<IBusyService>());
+
+    /// <summary>A clock that always reads noon UTC of one day (the local zone is UTC).</summary>
+    public sealed class FixedTime : TimeProvider
+    {
+        private readonly DateTimeOffset _now;
+
+        public FixedTime(DateOnly today) =>
+            _now = new DateTimeOffset(today.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     /// <summary>A tenant resolver pinned to one desk (for contexts that belong to no particular caller).</summary>
