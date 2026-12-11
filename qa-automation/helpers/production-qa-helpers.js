@@ -4,6 +4,9 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE_URL = process.env.APP_URL || 'http://localhost:5000';
+// The Owner-only page that proves (or refuses) the Owner role: Grant:SystemConfiguration, held by the Owner role template only.
+const OWNER_ONLY_PAGE = '/Owner/FeatureFlags';
+const OWNER_ONLY_PAGE_HEADING = '.feature-flags-container h1';
 const EVIDENCE_ROOT = path.resolve(__dirname, '..', '..', 'ProductionReady');
 const BUGS_DIR = path.join(EVIDENCE_ROOT, 'bugs');
 
@@ -94,22 +97,67 @@ async function login(page, email, password, options = {}) {
 }
 
 /**
- * Login as the seeded Owner (admin@local). STRICT: proves the account is the Owner by loading an
- * Owner-only page, not by looking for a sidebar link. The sidebar groups are collapsed by default, so a
- * link inside one is hidden after every successful login, and /Owner/Programs (ManagerHomeAccess) is
- * rendered for managers too. /Owner/FeatureFlags needs Grant:SystemConfiguration, which only the Owner
- * role template holds (Data/SeedData/RoleTemplateSeed.cs). The server enforces it, and a caller without
- * it is redirected to /AccessDenied?ReturnUrl=... (which still contains the path), so the check reads
- * the final pathname, not the whole URL.
+ * Role proof (positive): the signed-in account IS the Owner. STRICT: loads an Owner-only page, it does not
+ * look for a sidebar link. The sidebar groups are collapsed by default, so a link inside one is hidden after
+ * every successful login, and /Owner/Programs (ManagerHomeAccess) is rendered for managers too, so neither
+ * "an Owner link is visible" nor "an Owner link is attached" proves the role. /Owner/FeatureFlags needs
+ * Grant:SystemConfiguration, which only the Owner role template holds (Data/SeedData/RoleTemplateSeed.cs).
+ * The server enforces it, and a caller without it is redirected to /AccessDenied?ReturnUrl=... (which still
+ * contains the path), so the check reads the final pathname, not the whole URL.
+ * Used by loginAsOwner and by every spec that logs in some other way and still claims the Owner role.
+ * @param {import('@playwright/test').Page} page - signed in
+ */
+async function assertOwnerRole(page) {
+  // STRICT: Verify the Owner-only page itself loads: final status 200, final path unchanged, its own heading shown
+  const response = await page.goto(`${BASE_URL}${OWNER_ONLY_PAGE}`);
+  expect(response, `no response for ${OWNER_ONLY_PAGE}`).not.toBeNull();
+  expect(response.status(), `status of ${OWNER_ONLY_PAGE} for the account that must be the Owner`).toBe(200);
+  await expect(page).toHaveURL(url => url.pathname === OWNER_ONLY_PAGE);
+  await expect(page.locator(OWNER_ONLY_PAGE_HEADING)).toBeVisible({ timeout: 10000 });
+}
+
+/**
+ * Role proof (negative): the signed-in account is NOT the Owner. STRICT: the same Owner-only page as
+ * assertOwnerRole refuses it, server-side: the final answer is 403 on /AccessDenied and the page's own
+ * heading is absent. It does not depend on the sidebar, so a collapsed (or missing) nav group cannot make
+ * it pass. It navigates away from the current page.
+ * @param {import('@playwright/test').Page} page - signed in as a non-owner
+ */
+async function assertNotOwnerRole(page) {
+  const response = await page.goto(`${BASE_URL}${OWNER_ONLY_PAGE}`);
+  expect(response, `no response for ${OWNER_ONLY_PAGE}`).not.toBeNull();
+  expect(response.status(), `status of ${OWNER_ONLY_PAGE} for an account that is not the Owner`).toBe(403);
+  await expect(page).toHaveURL(url => url.pathname === '/AccessDenied');
+  await expect(page.locator(OWNER_ONLY_PAGE_HEADING)).toHaveCount(0);
+}
+
+/**
+ * Nav check (not a role proof): a sidebar link is shown to the user. The sidebar's hubs are native
+ * <details> elements that start closed unless one of their pages is the current page, so the link is
+ * hidden until its hub is opened: this opens the hub that holds the link (only when it is closed, like
+ * one click on its header), then asserts the hub is open and the link visible.
+ * @param {import('@playwright/test').Page} page - signed in, on a page that renders the sidebar
+ * @param {string} href - exact href of the sidebar link, e.g. '/Owner/FeatureFlags'
+ */
+async function expectSidebarLinkVisible(page, href) {
+  const linkSelector = `a.app-sidebar-nav-item[href="${href}"]`;
+  const link = page.locator('.app-sidebar-nav').locator(linkSelector);
+  await expect(link, `the sidebar must render exactly one ${href} link`).toHaveCount(1);
+  const hub = page.locator('.app-sidebar-nav details.nav-hub').filter({ has: page.locator(linkSelector) });
+  await expect(hub, `the ${href} link must sit in exactly one sidebar hub`).toHaveCount(1);
+  if (!(await hub.evaluate(el => el.open))) {
+    await hub.locator('summary.nav-hub__header').click();
+  }
+  await expect(hub, `the sidebar hub that holds ${href} must be open`).toHaveJSProperty('open', true);
+  await expect(link).toBeVisible({ timeout: 5000 });
+}
+
+/**
+ * Login as the seeded Owner (admin@local). STRICT: proves the account is the Owner with assertOwnerRole.
  */
 async function loginAsOwner(page) {
   await login(page, 'admin@local', 'admin123');
-  // STRICT: Verify the Owner-only page itself loads: final status 200, final path unchanged, its own heading shown
-  const response = await page.goto(`${BASE_URL}/Owner/FeatureFlags`);
-  expect(response, 'no response for /Owner/FeatureFlags').not.toBeNull();
-  expect(response.status(), 'status of /Owner/FeatureFlags after the owner login').toBe(200);
-  await expect(page).toHaveURL(url => url.pathname === '/Owner/FeatureFlags');
-  await expect(page.locator('.feature-flags-container h1')).toBeVisible({ timeout: 10000 });
+  await assertOwnerRole(page);
 }
 
 /**
@@ -624,6 +672,9 @@ module.exports = {
   saveApiEvidence,
   login,
   loginAsOwner,
+  assertOwnerRole,
+  assertNotOwnerRole,
+  expectSidebarLinkVisible,
   logout,
   navigateTo,
   navigateExpecting,
