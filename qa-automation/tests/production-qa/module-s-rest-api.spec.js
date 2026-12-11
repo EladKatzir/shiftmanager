@@ -141,7 +141,9 @@ async function rejectPendingRequest(page) {
  *     404 ("not enabled") even with a valid API key. Tests account for this
  *     by expecting EITHER the feature-enabled response OR the 404 "not enabled"
  *     response. This is documented per test.
- *   - The unauthenticated test (S-20) expects 401 with a problem+json body.
+ *   - The invalid-key test (S-20) expects 401 with the REST error envelope
+ *     {"error": {"code": "UNAUTHORIZED", "message": "Invalid API key", ...}} as
+ *     application/json, not problem+json.
  *
  * STRICT: Every test asserts status codes and response body structure.
  * STRICT: No .catch(() => ...) silent swallowing.
@@ -561,28 +563,29 @@ test.describe('Module S: REST API Coverage', () => {
       headers: { 'X-API-Key': 'sk_INVALID_KEY_DOES_NOT_EXIST_12345' },
     });
 
-    // Server rejects invalid API key. Due to middleware ordering, [Authorize] on v1
-    // controllers triggers cookie auth challenge (302→login page redirect) before the
-    // ApiAuthenticationMiddleware can return its 401 JSON response.
-    // Accept 401 (direct), 302 (redirect), or 200 (followed redirect to login page).
+    // The real contract: ApiAuthenticationMiddleware answers a key it cannot find itself, in WriteUnauthorizedResponse:
+    // status 401, ContentType application/json, body = the REST error envelope ApiErrorResponse.Unauthorized(detail):
+    //   {"error":{"code":"UNAUTHORIZED","message":"Invalid API key","details":null,"correlationId":null}}
+    // It is NOT problem+json (no status/detail/title members, not application/problem+json), and the request is not
+    // redirected to the cookie login page (302): Program.cs registers the middleware before UseAuthorization().
     const status = response.status();
-    const isRejected = status === 401 || status === 302 || status === 200;
-    expect(isRejected, `Invalid API key must be rejected, got ${status}`).toBe(true);
-
     const body = await response.text();
-    expect(body.length, 'Response body must not be empty').toBeGreaterThan(0);
-
-    // If we got a proper 401 with problem+json, verify structure
-    if (status === 401 && body.startsWith('{')) {
-      const json = JSON.parse(body);
-      expect(json).toHaveProperty('status', 401);
-      expect(json).toHaveProperty('detail');
-    }
 
     saveApiEvidence(EVIDENCE, 'S-20-invalid-key.json', {
       status,
+      contentType: response.headers()['content-type'],
       body: body.substring(0, 1000),
     });
+
+    expect(status, 'An invalid API key must be answered 401 by ApiAuthenticationMiddleware').toBe(401);
+    expect(response.headers()['content-type'] || '', 'the 401 body is JSON, not problem+json').toMatch(/^application\/json(;|$)/);
+    expect(body.length, 'Response body must not be empty').toBeGreaterThan(0);
+
+    const json = JSON.parse(body);
+    expect(Object.keys(json), 'the body is the REST error envelope {"error": ...} and nothing else').toEqual(['error']);
+    expect(json.error).toMatchObject({ code: 'UNAUTHORIZED', message: 'Invalid API key' });
+    expect(json, 'not problem+json').not.toHaveProperty('status');
+    expect(json, 'not problem+json').not.toHaveProperty('detail');
   });
 
   test('S-21: Request with no API key header is rejected', async ({ request }) => {
