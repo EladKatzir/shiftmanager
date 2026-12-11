@@ -3,12 +3,19 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace ShiftManager.Hubs;
 
 /// <summary>
 /// SignalR hub for real-time calendar updates.
 /// Clients join groups based on calendar scope (molecule+jobtype, area, company).
+/// <para>Join rules (FND-05, DEF-HUB): with the annotation switch OFF the legacy claim-desk rules below apply unchanged.
+/// With the switch ON a join follows the VIEW rules of the calendar the group belongs to — the same rules the page and
+/// the annotation endpoints use — so switched members, Assigners on area-wide Chores and AreaAdmins on sibling
+/// molecules receive the events of what they can see, and nobody else does (<see cref="ValidateViewAccessAsync"/>).</para>
 /// </summary>
 [Authorize]
 public class CalendarHub : Hub
@@ -17,16 +24,32 @@ public class CalendarHub : Hub
     private readonly AppDbContext _db;
     private readonly IRateLimitingService _rateLimiter;
     private readonly IGrantService _grantService;
+    private readonly IAnnotationFeature _annotationFeature;
+    private readonly ICalendarScopeResolver _scopeResolver;
+    private readonly ITenantResolver _tenantResolver;
+    private readonly IHttpContextAccessor _httpContextAccessor;
 
     private const int HubRateLimitMaxAttempts = 30;
     private const int HubRateLimitWindowMinutes = 1;
 
-    public CalendarHub(ILogger<CalendarHub> logger, AppDbContext db, IRateLimitingService rateLimiter, IGrantService grantService)
+    // The canonical spelling of each group name (CalendarGroups below): ASCII digits, no leading zero, whole string.
+    // Only the job type of a Shifts group may be 0 (CalendarGroups.Shifts writes "no job type" as 0).
+    private static readonly Regex CanonicalGroup = new(
+        @"\A(?:(?<kind>overview|chores|oncall)-(?<id>[1-9][0-9]{0,9})|shifts-(?<m>[1-9][0-9]{0,9})-(?<jt>0|[1-9][0-9]{0,9}))\z",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(100));
+
+    public CalendarHub(ILogger<CalendarHub> logger, AppDbContext db, IRateLimitingService rateLimiter, IGrantService grantService,
+        IAnnotationFeature annotationFeature, ICalendarScopeResolver scopeResolver, ITenantResolver tenantResolver,
+        IHttpContextAccessor httpContextAccessor)
     {
         _logger = logger;
         _db = db;
         _rateLimiter = rateLimiter;
         _grantService = grantService;
+        _annotationFeature = annotationFeature;
+        _scopeResolver = scopeResolver;
+        _tenantResolver = tenantResolver;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     /// <summary>
@@ -128,6 +151,10 @@ public class CalendarHub : Hub
         if (string.IsNullOrWhiteSpace(groupName))
             return false;
 
+        // FND-05: the switch decides which rule set applies; the legacy branch below is untouched.
+        if (await _annotationFeature.IsEnabledAsync())
+            return await ValidateViewAccessAsync(groupName);
+
         var companyIdClaim = Context.User?.FindFirst("CompanyId")?.Value;
         if (string.IsNullOrEmpty(companyIdClaim) || !int.TryParse(companyIdClaim, out var userCompanyId))
             return false;
@@ -180,6 +207,97 @@ public class CalendarHub : Hub
                 _logger.LogWarning("Unknown group type '{GroupType}' in group name '{GroupName}'", groupType, groupName);
                 return false;
         }
+    }
+
+    /// <summary>
+    /// FND-05 (switch ON): a join follows the view rules of the group's calendar (05 §10), evaluated server-side for the
+    /// caller of THIS connection — the group name is only parsed, never trusted:
+    /// <list type="bullet">
+    /// <item><c>overview-{c}</c>: <c>c</c> is the caller's ACTIVE desk (switcher-aware — Owner selector, or the member
+    /// cookie validated against the MemberCompanyIds claim), through <see cref="ICalendarScopeResolver"/>. A desk the
+    /// caller only sees as a Team projection is refused: the Overview page renders the active desk only, and Team has no
+    /// realtime.</item>
+    /// <item><c>shifts-{m}-{jt}</c>: molecule <c>m</c> is active, in the active desk's Project, and viewable by
+    /// <see cref="ShiftCalendarAccess"/> (ViewShifts reach plus the active desk's molecule) — the Shifts page's rule.
+    /// Decided per molecule (the job type part may be 0 for shared rows and Tech), as every event of the group concerns
+    /// molecule <c>m</c>.</item>
+    /// <item><c>chores-{m}</c>: the resolver's Chores rule (ViewChores ∪ AssignChores ∪ the active desk's molecule,
+    /// Project-bounded).</item>
+    /// <item><c>oncall-{a}</c>: the resolver's On-Duty rule (Project-bounded areas).</item>
+    /// </list>
+    /// Anything else — another spelling, an unknown prefix, no caller — is refused.
+    /// </summary>
+    private async Task<bool> ValidateViewAccessAsync(string groupName)
+    {
+        if (!int.TryParse(GetUserId(), NumberStyles.None, CultureInfo.InvariantCulture, out var userId) || userId <= 0)
+            return false;
+
+        Match match;
+        try
+        {
+            match = CanonicalGroup.Match(groupName);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+        if (!match.Success)
+        {
+            _logger.LogWarning("Non-canonical group name '{GroupName}' refused", groupName);
+            return false;
+        }
+
+        // The tenant resolver reads the switcher state from the HttpContext. A WebSocket or SSE connection still runs in
+        // its request's flow; a long-polling one may not, so the connection's own HttpContext is supplied here — inside
+        // this invocation only (an async method's AsyncLocal writes do not flow back to its caller). Without either the
+        // active desk is 0 and the join is refused (fail closed).
+        if (_httpContextAccessor.HttpContext is null && Context.GetHttpContext() is { } connectionHttp)
+            _httpContextAccessor.HttpContext = connectionHttp;
+
+        if (match.Groups["m"].Success)
+        {
+            var moleculeId = int.Parse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+            return await CanViewShiftsMoleculeAsync(userId, moleculeId);
+        }
+
+        var id = match.Groups["id"].Value;
+        var scopeKey = match.Groups["kind"].Value switch
+        {
+            "overview" => "overview:" + id,
+            "chores" => "chores:" + id,
+            _ => "onduty:" + id
+        };
+        var context = await _scopeResolver.ResolveAsync(scopeKey, userId);
+        if (!context.CanView)
+            return false;
+        // Overview: the active desk only (a Team projection is read-only and has no live page).
+        return context.Ref.Kind != AnnotationCalendarKind.Overview || context.ReadOnlyReason is null;
+    }
+
+    /// <summary>The Shifts page's molecule rule, Project-bounded like every annotation read (PDR-09).</summary>
+    private async Task<bool> CanViewShiftsMoleculeAsync(int userId, int moleculeId)
+    {
+        var activeDeskId = _tenantResolver.GetCurrentTenantId();
+        if (activeDeskId <= 0)
+            return false;
+
+        // Company, Molecule and Area have no tenant query filter.
+        var activeDesk = await _db.Companies
+            .Where(c => c.Id == activeDeskId && c.Molecule != null)
+            .Select(c => new { MoleculeId = c.MoleculeId!.Value, c.Molecule!.Area.ProjectId })
+            .FirstOrDefaultAsync();
+        if (activeDesk is null)
+            return false;
+
+        var moleculeProjectId = await _db.Molecules
+            .Where(m => m.Id == moleculeId && m.IsActive)
+            .Select(m => (int?)m.Area.ProjectId)
+            .FirstOrDefaultAsync();
+        if (moleculeProjectId != activeDesk.ProjectId)
+            return false;
+
+        var viewable = await ShiftCalendarAccess.GetViewableMoleculeIdsAsync(_db, _grantService, userId, activeDesk.MoleculeId);
+        return viewable.Contains(moleculeId);
     }
 
     /// <summary>
@@ -307,6 +425,35 @@ public record CalendarChoreChangedEvent(
     string ChangeType // "assigned" | "unassigned" | "updated"
 );
 
+/// <summary>
+/// FND-05 (05 §10): a Free Text or Cell Note of one calendar level changed. CONTENT-FREE by design — no text, no
+/// author, no editor (NT-27): a client that cares refetches the cell through the authorized endpoints. Sent to the
+/// calendar's existing group and never filtered by tab on the server (the client filters by <see cref="TabId"/>).
+/// <see cref="AnchorKind"/> is the wire name ("header" | "person" | "slot" | "duty"), <see cref="Kind"/> is
+/// "freeText" | "note", <see cref="Version"/> the version the change produced (own-echo filter), and
+/// <see cref="ChangeType"/> "saved" | "cleared" | "restored" (Free Text) or "created" | "edited" | "deleted" |
+/// "restored" (note).
+/// </summary>
+public record CalendarAnnotationChangedEvent(
+    string ScopeKey,
+    string CalendarKey,
+    int? TabId,
+    string AnchorKind,
+    DateOnly Date,
+    int TargetId,
+    string Kind,
+    int Version,
+    string ChangeType
+);
+
+/// <summary>FND-05 (05 §10): many annotations of one calendar changed at once (a large draft commit) — the client does
+/// one guarded grid refresh for [<see cref="From"/>, <see cref="To"/>]. Content-free.</summary>
+public record AnnotationsBulkChangedEvent(
+    string CalendarKey,
+    DateOnly From,
+    DateOnly To
+);
+
 public record CalendarOnCallChangedEvent(
     int OnDutyId,
     int? PrimaryUserId,
@@ -330,6 +477,10 @@ public interface ICalendarNotificationService
     Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt);
     Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt);
     Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt);
+    /// <summary>FND-05: sends the content-free <c>AnnotationChanged</c> event to <paramref name="groupName"/>.</summary>
+    Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt);
+    /// <summary>FND-05: sends the content-free <c>AnnotationsBulkChanged</c> event to <paramref name="groupName"/>.</summary>
+    Task NotifyAnnotationsBulkChangedAsync(string groupName, AnnotationsBulkChangedEvent evt);
 }
 
 public class CalendarNotificationService : ICalendarNotificationService
@@ -386,6 +537,18 @@ public class CalendarNotificationService : ICalendarNotificationService
         _logger.LogDebug("Notifying group {GroupName} of on-call change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("OnCallChanged", evt);
     }
+
+    public async Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt)
+    {
+        _logger.LogDebug("Notifying group {GroupName} of annotation change: {Event}", groupName, evt);
+        await _hubContext.Clients.Group(groupName).SendAsync("AnnotationChanged", evt);
+    }
+
+    public async Task NotifyAnnotationsBulkChangedAsync(string groupName, AnnotationsBulkChangedEvent evt)
+    {
+        _logger.LogDebug("Notifying group {GroupName} of bulk annotation change: {Event}", groupName, evt);
+        await _hubContext.Clients.Group(groupName).SendAsync("AnnotationsBulkChanged", evt);
+    }
 }
 
 /// <summary>
@@ -397,6 +560,20 @@ public static class CalendarGroups
     public static string Chores(int moleculeId) => $"chores-{moleculeId}";
     public static string OnCall(int areaId) => $"oncall-{areaId}";
     public static string Overview(int companyId) => $"overview-{companyId}";
+
+    /// <summary>FND-05: the existing group of an annotation calendar — a tab level shares its calendar's group.</summary>
+    public static string For(CalendarRef calendar)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+        return calendar.Kind switch
+        {
+            AnnotationCalendarKind.Shifts => Shifts(calendar.MoleculeId!.Value, calendar.JobTypeId),
+            AnnotationCalendarKind.Chores => Chores(calendar.MoleculeId!.Value),
+            AnnotationCalendarKind.OnDuty => OnCall(calendar.AreaId!.Value),
+            AnnotationCalendarKind.Overview => Overview(calendar.DeskCompanyId!.Value),
+            _ => throw new ArgumentOutOfRangeException(nameof(calendar), calendar.Kind, "Unknown calendar kind.")
+        };
+    }
 
     /// <summary>
     /// Get all shift group names for molecules in an area (for area-scoped shift notifications).

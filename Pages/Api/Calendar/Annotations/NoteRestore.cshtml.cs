@@ -1,0 +1,55 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using ShiftManager.Services.Annotations;
+
+namespace ShiftManager.Pages.Api.Calendar.Annotations;
+
+/// <summary>
+/// <c>POST /Api/Calendar/Annotations/NoteRestore</c> with <c>{ noteId, version }</c> (05 §6, §7): restores a revision as
+/// a new one and, for a deleted note, undeletes it → 200 <c>{ note }</c>. Who may (<see cref="CalendarAnnotationPermissions.CanRestoreNote"/>):
+/// the author for a live note or their own deletion; only a moderator undoes a moderator deletion (R107) — and then only
+/// with the current version (R110, the service's rule → 400). Row-id invariant as in <see cref="NoteEditModel"/>.
+/// </summary>
+[Authorize]
+[IgnoreAntiforgeryToken]
+[RequestSizeLimit(SmallBodyBytes)]
+public class NoteRestoreModel : AnnotationEndpointModel
+{
+    public NoteRestoreModel(AnnotationEndpointServices services) : base(services) { }
+
+    /// <summary>POST only.</summary>
+    public IActionResult OnGet() => NotFound();
+
+    public async Task<IActionResult> OnPostAsync()
+    {
+        var (error, userId) = await BeginAsync();
+        if (error != null)
+            return error;
+
+        var (body, bodyError) = await ReadBodyAsync<NoteRestoreRequest>();
+        if (body is null)
+            return bodyError!;
+        if (body.NoteId is not int noteId || body.Version is not int version || version <= 0)
+            return BadRequestError("INVALID_REQUEST", "noteId and a positive version are required.");
+
+        var note = await LoadNoteAsync(noteId);
+        if (note is null)
+            return NotFound();
+        var access = await Services.Authorizer.AuthorizeWriteAsync(note.Anchor, userId);
+        if (MapGate(access) is { } refused)
+            return refused;
+        if (!access.Permissions.CanRestoreNote(note))
+            return Forbidden();
+
+        var result = await Services.Annotations.RestoreNoteAsync(noteId, version, userId);
+        return await NoteResultAsync(note.Anchor, result, userId, "CalendarCellNoteRestored", "restored",
+            auditExtra: string.Create(CultureInfo.InvariantCulture, $"restoredFrom={version}"));
+    }
+
+    private sealed class NoteRestoreRequest
+    {
+        public int? NoteId { get; set; }
+        public int? Version { get; set; }
+    }
+}

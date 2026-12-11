@@ -234,6 +234,35 @@
                 triggerShadowRefresh();
             }
         });
+
+        // FND-05 (05 §10): the content-free annotation events go to window.CalendarAnnotations, looked up at EVENT
+        // time (calendar-annotations.js and UI-02/UI-03 define it; no per-page registration to forget). Never
+        // filtered by tab here — the level filter belongs to the annotation module. The server sends these only
+        // while the annotation switch is on; without the module they are ignored.
+        connection.on('AnnotationChanged', (evt) => {
+            Logger.log('CalendarRT', 'AnnotationChanged:', evt);
+            dispatchAnnotationEvent('onAnnotationChanged', evt);
+        });
+
+        connection.on('AnnotationsBulkChanged', (evt) => {
+            Logger.log('CalendarRT', 'AnnotationsBulkChanged:', evt);
+            dispatchAnnotationEvent('onBulkChanged', evt);
+        });
+    }
+
+    /**
+     * Hand an annotation event to window.CalendarAnnotations[method], resolved now (not at load time).
+     */
+    function dispatchAnnotationEvent(method, evt) {
+        const target = window.CalendarAnnotations;
+        if (!target || typeof target[method] !== 'function') {
+            return;
+        }
+        try {
+            target[method](evt);
+        } catch (e) {
+            Logger.warn('CalendarRT', method + ' failed:', e);
+        }
     }
 
     /**
