@@ -705,24 +705,14 @@ else
             });
         }
 
-        // Combined filter: a row shows when it matches the search text AND its group is enabled.
+        // Combined filter: the search text and the enabled groups go to the ONE row-visibility rule
+        // (CalendarRowVisibility, calendar-lazy-rows.js), which also keeps collapsed groups collapsed and the lazy window intact
+        // (a search lifts the window). It sets every data row's display, hides the header of a disabled group and keeps the
+        // loader's sentinel / "N more rows" row in step.
         function applyFilter() {
-            var query = (document.getElementById('filterSearchInput')?.value || '').trim().toLowerCase();
-            document.querySelectorAll('tr[data-row-id]').forEach(function (row) {
-                if (row.classList.contains('excel-calendar__group-header')) return;
-                var groupId = row.getAttribute('data-group-id') || '';
-                var label = (row.querySelector('.excel-calendar__row-label')?.textContent || '').toLowerCase();
-                var names = Array.from(row.querySelectorAll('.excel-calendar__assignment-name'))
-                    .map(function (el) { return el.textContent.toLowerCase(); }).join(' ');
-                var matchesSearch = !query || label.indexOf(query) !== -1 || names.indexOf(query) !== -1;
-                var groupEnabled = !disabledGroups.has(groupId);
-                row.style.display = (matchesSearch && groupEnabled) ? '' : 'none';
-            });
-            // Hide the header of any disabled group entirely.
-            document.querySelectorAll('tr.excel-calendar__group-header').forEach(function (h) {
-                var gid = h.getAttribute('data-group-id') || '';
-                h.style.display = disabledGroups.has(gid) ? 'none' : '';
-            });
+            var query = document.getElementById('filterSearchInput')?.value || '';
+            window.CalendarRowVisibility.setFilter(query, Array.from(disabledGroups));
+            window.CalendarRowVisibility.applyAll();
             window.updateGroupCounts && window.updateGroupCounts();
         }
         window.applyFilter = applyFilter;

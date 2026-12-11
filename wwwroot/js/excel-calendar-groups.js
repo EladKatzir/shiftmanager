@@ -44,16 +44,10 @@
             header.classList.toggle('is-collapsed', isCollapsed);
         }
 
-        // Toggle rows
-        const rows = document.querySelectorAll(`tr[data-group-id="${groupId}"]`);
-        rows.forEach(row => {
-            if (!row.classList.contains('excel-calendar__group-header')) {
-                // Expanding must not show a row the lazy loader (calendar-lazy-rows.js) has not reached yet: the loader shows it
-                // when it gets there, unless the group is collapsed again by then.
-                if (!isCollapsed && row.classList.contains('calendar-lazy-hidden')) return;
-                row.style.display = isCollapsed ? 'none' : '';
-            }
-        });
+        // Toggle rows: the one row-visibility rule (calendar-lazy-rows.js, loaded before this script) decides, now that the header
+        // carries the new state. Collapsing hides every row of the group; expanding shows only the rows the rule shows - not one the
+        // lazy loader has not reached yet, not one the search text or the group filter hides.
+        window.CalendarRowVisibility.applyGroup(groupId);
     }
 
     // applyPersistedCollapse is idempotent: toggleGroup() calls classList.toggle()
@@ -113,22 +107,21 @@
     }
 
     // After an in-place grid refresh the click handler is still bound (delegated on document), but the
-    // freshly server-rendered groups come back expanded — re-apply the user's collapse state.
-    document.addEventListener('calendar:grid-refreshed', function () {
-        applyPersistedCollapse();
-        // A listener that runs after this one can show the rows again (the Shifts page re-applies its filter, which sets every
-        // row's display): apply the collapse once more when all listeners have run (microtask).
-        Promise.resolve().then(applyPersistedCollapse);
-    });
+    // freshly server-rendered groups come back expanded — re-apply the user's collapse state. The Shifts page's own
+    // listener (applyFilter) runs after this one and goes through the same row-visibility rule, so it keeps the collapse.
+    document.addEventListener('calendar:grid-refreshed', applyPersistedCollapse);
 })();
 
 /**
- * Recompute (visible/total) for each group band based on which child rows
- * are currently visible. Called from applyFilter / clearFilter in
- * Pages/Calendar/Shifts.cshtml (and siblings).
+ * Recompute (matching/total) for each group band: how many of the group's rows match the
+ * current filter (the search text AND the group enabled in the group filter, see
+ * CalendarRowVisibility.matchesFilter in calendar-lazy-rows.js), whatever the rows' collapse and
+ * lazy-loading state (R96). The number is a function of the filter alone, so a collapse, an expand
+ * or a lazy reveal never changes it. Called from applyFilter / clearFilter in
+ * Pages/Calendar/Shifts.cshtml (and siblings - Chores and OnCall do not load this script).
  *
- * - If all rows of a group are visible, show "(total)"
- * - If some rows are hidden, show "(visible/total)"
+ * - If every row of a group matches, show "(total)"
+ * - Otherwise show "(matching/total)"
  */
 window.updateGroupCounts = function () {
     const counts = document.querySelectorAll('.excel-calendar__group-count[data-group-total]');
@@ -140,9 +133,9 @@ window.updateGroupCounts = function () {
         const rows = document.querySelectorAll(
             'tr[data-group-id="' + groupId + '"]:not(.excel-calendar__group-header)'
         );
-        const visible = Array.prototype.filter.call(rows, function (r) {
-            return r.style.display !== 'none' && !r.hasAttribute('hidden');
+        const matching = Array.prototype.filter.call(rows, function (r) {
+            return window.CalendarRowVisibility.matchesFilter(r);
         }).length;
-        countEl.textContent = visible === total ? '(' + total + ')' : '(' + visible + '/' + total + ')';
+        countEl.textContent = matching === total ? '(' + total + ')' : '(' + matching + '/' + total + ')';
     });
 };
