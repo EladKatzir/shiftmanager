@@ -20,6 +20,16 @@ public class ImportService : IImportService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ICompanyCacheService _companyCacheService;
 
+    /// <summary>
+    /// UD-06 (open-items C16, owner decision R95): how <c>manifest.json</c> is read. The exporter writes it camelCase
+    /// (<c>companyId</c>) and a hand-made archive may carry PascalCase names (<c>CompanyId</c>); a case-sensitive read
+    /// left <c>CompanyId</c> at 0 and <c>CompanyName</c> empty for every archive the app itself creates, so validation
+    /// failed with "Archive is for '' (ID: 0)". Matching property names without regard to case reads both, and the
+    /// archives already on site. Only the manifest is read with this instance: the records of <c>data.ndjson</c> are
+    /// read by exact name below, as before.
+    /// </summary>
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     public ImportService(
         AppDbContext db,
         ITenantResolver tenantResolver,
@@ -70,7 +80,7 @@ public class ImportService : IImportService
             ArchiveMetadata? metadata;
             try
             {
-                metadata = JsonSerializer.Deserialize<ArchiveMetadata>(manifestJson);
+                metadata = JsonSerializer.Deserialize<ArchiveMetadata>(manifestJson, ManifestJsonOptions);
                 if (metadata == null)
                 {
                     result.Errors.Add("Invalid archive: manifest.json is empty or malformed.");

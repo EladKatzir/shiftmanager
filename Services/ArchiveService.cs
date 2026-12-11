@@ -364,6 +364,20 @@ public class ArchiveService : IArchiveService
                 .Take(maxRecords) // C-03: Memory guard
                 .ToListAsync();
 
+            // UD-06 (C16, R95): the re-importable zip writes each time-off request's owner as userEmail, because the
+            // importer resolves the owner by e-mail. TimeOffRequest has no User navigation (the Chore and OnDuty
+            // queries below Include() theirs), so the owners' e-mails are read once for the distinct user ids of the
+            // loaded requests: one query, not one per record. The tenant filter on AppUser applies, as it does to the
+            // users Include()d for ShiftAssignment; an owner that cannot be read gets a null e-mail.
+            var timeOffUserIds = data.TimeOffRequests.Select(tor => tor.UserId).Distinct().ToList();
+            if (timeOffUserIds.Count > 0)
+            {
+                data.TimeOffUserEmails = await _db.Users
+                    .AsNoTracking()
+                    .Where(u => timeOffUserIds.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, u => u.Email);
+            }
+
             // Include OFFLINE shifts for auto-cleanup tracking
             data.OfflineShifts = await _db.ShiftInstances
                 .AsNoTracking()
@@ -673,6 +687,7 @@ public class ArchiveService : IArchiveService
                     tor.Id,
                     tor.CompanyId,
                     tor.UserId,
+                    userEmail = data.TimeOffUserEmails.GetValueOrDefault(tor.UserId), // UD-06: the importer resolves the owner by e-mail
                     StartDate = tor.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     EndDate = tor.EndDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     Type = tor.Type.ToString(),
@@ -694,6 +709,7 @@ public class ArchiveService : IArchiveService
                     c.Id,
                     c.CompanyId,
                     c.UserId,
+                    userEmail = c.User?.Email, // UD-06: the importer resolves the owner by e-mail (User is Include()d by CollectArchiveDataAsync)
                     Date = c.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     c.Title,
                     c.Notes,
@@ -715,6 +731,7 @@ public class ArchiveService : IArchiveService
                 {
                     od.Id,
                     od.UserId,
+                    userEmail = od.User?.Email, // UD-06: the importer resolves the owner by e-mail (User is Include()d by CollectArchiveDataAsync)
                     Date = od.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     Type = od.Type.ToString(),
                     od.Notes,
@@ -768,6 +785,8 @@ public class ArchiveService : IArchiveService
         public List<ShiftAssignment> ShiftAssignments { get; set; } = new();
         public List<SwapRequest> SwapRequests { get; set; } = new();
         public List<TimeOffRequest> TimeOffRequests { get; set; } = new();
+        /// <summary>UD-06: user id -> e-mail of the owners of <see cref="TimeOffRequests"/> (TimeOffRequest has no User navigation).</summary>
+        public Dictionary<int, string> TimeOffUserEmails { get; set; } = new();
         public List<ShiftInstance> OfflineShifts { get; set; } = new();
         public List<Chore> Chores { get; set; } = new();
         public List<OnDuty> OnDuties { get; set; } = new();
