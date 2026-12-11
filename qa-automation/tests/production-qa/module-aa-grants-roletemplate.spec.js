@@ -3,6 +3,7 @@ const { test, expect } = require('@playwright/test');
 const {
   login,
   loginAsOwner,
+  assertNotOwnerRole,
   saveEvidence,
   navigateTo,
   assertPageContains,
@@ -252,12 +253,13 @@ test.describe('Module AA: Grants & Role Templates (P0)', () => {
     // STRICT: Must have left the login page
     await expect(page).not.toHaveURL(/\/Auth\/Login/);
 
-    // STRICT: Owner navigation links must NOT be visible to an employee
-    const ownerLinks = page.locator('a[href*="/Owner"]');
-    const ownerLinkCount = await ownerLinks.count();
-    for (let i = 0; i < ownerLinkCount; i++) {
-      await expect(ownerLinks.nth(i)).not.toBeVisible();
-    }
+    // STRICT: Owner navigation links must NOT be available to an employee. Nav check: none is rendered at all (the
+    // old loop checked "not visible" on each match, which a collapsed sidebar group satisfied for any role, and
+    // looped over zero links when there were none).
+    await expect(page.locator('a[href*="/Owner"]')).toHaveCount(0);
+
+    // STRICT: the employee is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied)
+    await assertNotOwnerRole(page);
 
     // STRICT: Direct navigation to Owner page should be denied
     const response = await page.goto(`${BASE_URL}/Owner/Hub/RoleTemplates`);
