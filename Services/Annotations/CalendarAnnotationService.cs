@@ -538,6 +538,12 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         var note = await FindNoteAsync(noteId);
         if (note is null)
             return new NoteResult.Invalid(AnnotationErrorKeys.NoteNotFound);
+        // R110: anyone but the author (a moderator undoing a moderator deletion, R107) only undeletes. The latest
+        // revision is the deletion revision, which holds the unchanged text, so the current version brings back exactly
+        // what was deleted; an older version would rewrite another person's note (05 §7, NT-44) and is refused without
+        // writing anything. A note without an author (AuthorUserId null) has no author, so the rule applies to all.
+        if (note.DeletedAt != null && note.AuthorUserId != userId && version != note.Version)
+            return new NoteResult.Invalid(AnnotationErrorKeys.VersionNotFound);
         // SECURITY-AUDITED: no filter on the revision table. Scope = the note just found by id.
         var revision = await _db.CalendarCellNoteRevisions.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.CellNoteId == noteId && r.Version == version)

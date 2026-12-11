@@ -44,7 +44,10 @@ public interface ICalendarAnnotationService
     /// (D11). An already-deleted note → NoChange.</summary>
     Task<NoteResult> DeleteNoteAsync(int noteId, int userId, bool asModerator);
 
-    /// <summary>Restores <paramref name="version"/>'s text as a new revision and, for a deleted note, undeletes it.</summary>
+    /// <summary>Restores <paramref name="version"/>'s text as a new revision and, for a deleted note, undeletes it.
+    /// For a deleted note, a caller other than its author may restore only the current version (R110): that undeletes
+    /// the note with exactly the deleted text; any other version → <see cref="AnnotationErrorKeys.VersionNotFound"/>,
+    /// nothing written.</summary>
     Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId);
 
     /// <summary>A note's revisions, newest first; null when the note does not exist. For a deleted note every
