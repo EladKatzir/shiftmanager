@@ -538,6 +538,8 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
         {
             (await CanWriteFreeTextAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
             (await CanModerateAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
+            (await GateAsync(W.PMoleculeAdmin, anchor)).Permissions.CanRestoreNote(ModeratorDeleted(W.Alice, anchor))
+                .Should().BeTrue("{0}: with N a moderator undoes a moderator deletion (R107, control)", anchor.AnchorKey);
         }
 
         _world.RevokeAll(W.PMoleculeAdmin, "WriteOverviewNotes");
@@ -551,6 +553,8 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
             var permissions = (await GateAsync(W.PMoleculeAdmin, anchor)).Permissions;
             permissions.CanSeeDeletedNoteText(NoteBy(W.Alice, anchor, deleted: true)).Should().BeTrue(
                 "{0}: reading a deleted note's text is a read rule (PDR-15), not a write", anchor.AnchorKey);
+            permissions.CanRestoreNote(ModeratorDeleted(W.Alice, anchor)).Should().BeFalse(
+                "{0}: R101 — undoing a moderator deletion (R107) needs N like the moderator delete", anchor.AnchorKey);
         }
     }
 

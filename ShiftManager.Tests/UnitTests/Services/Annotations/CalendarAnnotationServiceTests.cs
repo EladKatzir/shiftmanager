@@ -760,6 +760,52 @@ public sealed class CalendarAnnotationServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task R110_ANonAuthorUndelete_RefusesAnOlderVersion_AndWritesNothing()
+    {
+        // R110 (re-review N1): a moderator who may undo a moderator deletion (R107) must not bring back an older text of
+        // someone else's note (05 §7, NT-44).
+        var id = await NewNoteAsync(Header(All), "original");
+        await Svc().EditNoteAsync(id, "edited", 1, Author);                // v2
+        await Svc().DeleteNoteAsync(id, Moderator, asModerator: true);     // v3, the deletion revision keeps "edited"
+
+        foreach (var older in new[] { 1, 2 })
+            (await Svc().RestoreNoteAsync(id, older, Moderator)).Should().Be(new NoteResult.Invalid(AnnotationErrorKeys.VersionNotFound));
+        (await Svc().RestoreNoteAsync(id, 1, Other)).Should().Be(new NoteResult.Invalid(AnnotationErrorKeys.VersionNotFound));
+
+        await using var read = _fx.CreateContext();
+        var row = await read.CalendarCellNotes.SingleAsync(n => n.Id == id);
+        (row.Version, row.Text, row.DeletionKind).Should().Be((3, "edited", (NoteDeletionKind?)NoteDeletionKind.Moderator));
+        row.DeletedAt.Should().NotBeNull();
+        (await read.CalendarCellNoteRevisions.CountAsync(r => r.CellNoteId == id)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task R110_ANonAuthorUndelete_WithTheCurrentVersion_BringsBackExactlyTheDeletedText()
+    {
+        var id = await NewNoteAsync(Header(All), "original");
+        await Svc().EditNoteAsync(id, "edited", 1, Author);
+        await Svc().DeleteNoteAsync(id, Moderator, asModerator: true);     // v3
+
+        var result = await Svc().RestoreNoteAsync(id, 3, Moderator);
+
+        result.Should().BeOfType<NoteResult.Saved>().Which.Note.Should().Match<CellNoteView>(n =>
+            !n.Deleted && n.Text == "edited" && n.Version == 4 && n.AuthorUserId == Author);
+        var history = await Svc().GetNoteHistoryAsync(id, includeDeletedText: false);
+        history![0].Should().Match<NoteRevisionView>(r => r.ChangeKind == AnnotationChangeKind.Restored && r.Text == "edited" && r.EditorUserId == Moderator);
+    }
+
+    [Fact]
+    public async Task R110_TheAuthor_MayStillRestoreAnOlderVersionOfTheirDeletedNote()
+    {
+        var id = await NewNoteAsync(Header(All), "original");
+        await Svc().EditNoteAsync(id, "edited", 1, Author);
+        await Svc().DeleteNoteAsync(id, Author, asModerator: false);
+
+        (await Svc().RestoreNoteAsync(id, 1, Author)).Should().BeOfType<NoteResult.Saved>()
+            .Which.Note.Text.Should().Be("original");
+    }
+
+    [Fact]
     public async Task RestoreNote_OfADeletedNoteToItsCurrentText_Undeletes()
     {
         var id = await NewNoteAsync(Header(All), "same");

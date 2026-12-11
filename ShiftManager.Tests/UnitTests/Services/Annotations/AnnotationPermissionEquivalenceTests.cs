@@ -43,6 +43,8 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
         DeleteOwnNote,
         DeleteOthersNote,
         RestoreOwnNote,
+        /// <summary>R107: undo a moderator's deletion of another person's note (moderators only).</summary>
+        RestoreModeratorDeletedNote,
         SeeOthersDeletedNoteText
     }
 
@@ -87,6 +89,8 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
         AnnotationAction.DeleteOwnNote => p.CanDeleteNote(Note(persona, anchor, false)).Allowed,
         AnnotationAction.DeleteOthersNote => p.CanDeleteNote(Note(W.Alice, anchor, false)).Allowed,
         AnnotationAction.RestoreOwnNote => p.CanRestoreNote(Note(persona, anchor, true)),
+        AnnotationAction.RestoreModeratorDeletedNote => p.CanRestoreNote(
+            new NoteFacts(1, W.Alice, true, anchor, ShiftManager.Models.Annotations.NoteDeletionKind.Moderator)),
         AnnotationAction.SeeOthersDeletedNoteText => p.CanSeeDeletedNoteText(Note(W.Alice, anchor, true)),
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
