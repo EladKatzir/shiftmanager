@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
-using ShiftManager.Models.Support;
 
 namespace ShiftManager.Services.Annotations;
 
@@ -15,9 +14,10 @@ namespace ShiftManager.Services.Annotations;
 /// <item>PersonDay on Shifts: <see cref="ShiftCalendarQueries.UsersForCalendar"/> (the By Person roster); on a tab
 /// also <see cref="ShiftCalendarQueries.IsOnTabRoster"/> with a cross-over row from
 /// <see cref="ShiftCalendarQueries.AssignmentsForCalendar"/> within <see cref="CrossOverWindowDays"/> (R90).</item>
-/// <item>PersonDay on Chores: the Chores roster (mirrors Chores.cshtml.cs:472-496). On Overview: the subject's home
-/// desk is the calendar's desk (else Forbidden) and a Standard account (mirrors Overview.cshtml.cs:203-229; inactive
-/// people count, as the page lists them under its "inactive" filter).</item>
+/// <item>PersonDay on Chores: <see cref="CalendarRosterQueries.UsersForChores"/> (the Chores page's roster). On
+/// Overview: the subject's home desk is the calendar's desk (else Forbidden) and the subject is on
+/// <see cref="CalendarRosterQueries.UsersForOverview"/> (the Overview page's roster before its active/inactive filter:
+/// inactive people count, as the page lists them under its "inactive" filter).</item>
 /// <item>DutySlot: <see cref="IOnDutyService.IsValidDutyTypeAsync"/> (built-in or an active OnDutyTypeConfig).</item>
 /// </list>
 /// </summary>
@@ -126,13 +126,13 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
 
     private async Task<AnchorValidationResult> ValidatePersonDayAsync(CalendarRef calendar, CellAnchor anchor)
     {
-        // SECURITY-AUDITED: SAFE — reads (Id, CompanyId, AccountType) of the one user the anchor names. Every roster
-        // spans desks (the molecule's, or the Overview desk that may not be the request's), so the tenant filter of
-        // the request's desk must not hide the subject; each roster below re-scopes by molecule or desk.
+        // SECURITY-AUDITED: SAFE — reads (Id, CompanyId) of the one user the anchor names. Every roster spans desks
+        // (the molecule's, or the Overview desk that may not be the request's), so the tenant filter of the request's
+        // desk must not hide the subject; each roster below re-scopes by molecule or desk.
         var subject = await _db.Users
             .IgnoreQueryFilters()
             .Where(u => u.Id == anchor.TargetId)
-            .Select(u => new { u.Id, u.CompanyId, u.AccountType })
+            .Select(u => new { u.Id, u.CompanyId })
             .FirstOrDefaultAsync();
         if (subject is null)
             return Invalid(AnchorRejection.SubjectNotInRoster);
@@ -145,29 +145,28 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
                 break;
 
             case AnnotationCalendarKind.Chores:
-            {
-                var moleculeId = calendar.MoleculeId!.Value;
-                // Chores.cshtml.cs:472-496 (GetUsersForMoleculeAsync): active Standard accounts of a desk of the
-                // molecule who do chores (DoesChores or at least one chore category).
-                // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the calendar's molecule.
-                inRoster = await _db.Users
-                    .IgnoreQueryFilters()
-                    .AnyAsync(u => u.Id == subject.Id
-                        && u.IsActive
-                        && u.AccountType == AccountType.Standard
-                        && (u.DoesChores || u.ChoreCategories.Count > 0)
-                        && _db.Companies.Any(c => c.Id == u.CompanyId && c.MoleculeId == moleculeId));
+                // The Chores page's roster (ChoresModel.GetUsersForMoleculeAsync).
+                // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the calendar's molecule by the roster.
+                inRoster = await CalendarRosterQueries
+                    .UsersForChores(_db.Users.IgnoreQueryFilters(), _db.Companies, calendar.MoleculeId!.Value)
+                    .AnyAsync(u => u.Id == subject.Id);
                 break;
-            }
 
             default: // Overview
-                if (subject.CompanyId != calendar.DeskCompanyId)
+            {
+                var deskId = calendar.DeskCompanyId!.Value;
+                if (subject.CompanyId != deskId)
                 {
                     return AnchorValidationResult.Refused(AnchorValidationError.Forbidden,
                         AnchorRejection.SubjectOtherDesk, new SubjectFacts(subject.Id, subject.CompanyId, false));
                 }
-                inRoster = subject.AccountType == AccountType.Standard;
+                // The Overview page's roster (OverviewModel.LoadUsersAsync) before its active/inactive filter.
+                // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the calendar's desk by the roster.
+                inRoster = await CalendarRosterQueries
+                    .UsersForOverview(_db.Users.IgnoreQueryFilters(), deskId)
+                    .AnyAsync(u => u.Id == subject.Id);
                 break;
+            }
         }
 
         var subjectFacts = new SubjectFacts(subject.Id, subject.CompanyId, inRoster);

@@ -9,7 +9,6 @@ using ShiftManager.Resources;
 using ShiftManager.Hubs;
 using ShiftManager.Services;
 using ShiftManager.ViewComponents;
-using ShiftManager.Models.Support;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Calendar;
@@ -202,12 +201,9 @@ public class OverviewModel : PageModel
 
     internal async Task LoadUsersAsync()
     {
-        var query = _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.CompanyId == CompanyId);
-
-        // Exclude Mil + GroupUser — only Standard accounts are visible on Overview
-        query = query.Where(u => u.AccountType == AccountType.Standard);
+        // The desk's Standard accounts (Mil + GroupUser excluded) — shared with the annotation anchor validator
+        // (CalendarRosterQueries.UsersForOverview).
+        var query = CalendarRosterQueries.UsersForOverview(_db.Users.IgnoreQueryFilters(), CompanyId);
 
         // Apply user filter
         query = UsersFilter switch

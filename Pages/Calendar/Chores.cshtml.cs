@@ -471,20 +471,12 @@ public class ChoresModel : PageModel
 
     internal async Task<List<AppUser>> GetUsersForMoleculeAsync(int moleculeId)
     {
-        // Get all companies in this molecule
-        var companyIds = await _db.Companies
-            .Where(c => c.MoleculeId == moleculeId)
-            .Select(c => c.Id)
-            .ToListAsync();
-
-        // Get active Standard-account users who participate in chores (D9): Mil + GroupUser excluded;
-        // a Standard user appears only if they opted-in via DoesChores OR belong to ≥1 ChoreCategory.
+        // Active Standard-account users of a desk of this molecule who participate in chores (D9): Mil + GroupUser
+        // excluded; a Standard user appears only if they opted-in via DoesChores OR belong to ≥1 ChoreCategory.
         // Phase-1 backfill set DoesChores=true for existing active Standard users, so the live roster is preserved.
-        return await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => companyIds.Contains(u.CompanyId) && u.IsActive
-                     && u.AccountType == ShiftManager.Models.Support.AccountType.Standard
-                     && (u.DoesChores || u.ChoreCategories.Any()))
+        // The predicate is shared with the annotation anchor validator (CalendarRosterQueries.UsersForChores).
+        return await CalendarRosterQueries
+            .UsersForChores(_db.Users.IgnoreQueryFilters(), _db.Companies, moleculeId)
             .OrderBy(u => u.DisplayName)
             .Select(u => new AppUser
             {
