@@ -27,7 +27,8 @@ sentinel and loading row (a condition, never a sleep):
  persisted-reload     both collapses are persisted, the page is reloaded: collapsed right after the load, and still after loading everything.
  grid-refresh         the in-place grid refresh (``triggerCalendarRefresh()``, the function every save calls; both scripts re-run on its
                       ``calendar:grid-refreshed``): the persisted collapse is back at once (header ``is-collapsed``, chevron, every row of
-                      both groups hidden), the lazy loader is armed again, and loading everything keeps both groups hidden.  On the Shifts
+                      both groups hidden), the lazy loader is armed again unless its reach already covered every row (R97: the reach is carried
+                      over the refresh), and loading everything keeps both groups hidden.  On the Shifts
                       page another listener of the same event (``applyFilter()`` in ``Pages/Calendar/Shifts.cshtml``) runs after the two
                       scripts and sets ``display`` of EVERY row, so the check also proves that the collapse is what is left once all
                       listeners have run (UD-02: the groups script re-applied it in a microtask; since UD-05 ``applyFilter()`` goes through
@@ -346,6 +347,8 @@ def case_grid_refresh(page, url, flow, mid, tail, problems, rec):
     open_fresh(page, url, storage={g: True for g in both})
     check(problems, load_all(page, rec), f"{w}: the lazy loader did not finish before the refresh ({rec['load']})")
     verify(problems, f"{w}: before the refresh", read_state(page), both, True)
+    covered = bool(page.evaluate(LOADED_JS))                      # R97: did the loader's reach cover every row before the refresh?
+    rec["reachCovered"] = covered
     seen = page.evaluate(REFRESH_WATCH_JS)
     if not page.evaluate("() => typeof triggerCalendarRefresh === 'function'"):
         raise RuntimeError("triggerCalendarRefresh is not defined on the page (calendar-inline-edit.js)")
@@ -353,7 +356,11 @@ def case_grid_refresh(page, url, flow, mid, tail, problems, rec):
     page.wait_for_function(REFRESHED_JS, arg=seen)
     st = read_state(page)
     rec["afterRefresh"] = slim(st)
-    check(problems, st["lazyHidden"] > 0 and st["sentinel"], f"{w}: the lazy loader must be armed again on the swapped-in grid: {slim(st)}")
+    if covered:
+        check(problems, st["lazyHidden"] == 0 and not st["sentinel"] and not st["loading"],
+              f"{w}: the loader's reach already covered every row, so nothing may be lazy-pending after the refresh and no sentinel may be left: {slim(st)}")
+    else:
+        check(problems, st["lazyHidden"] > 0 and st["sentinel"], f"{w}: rows remain past the loader's reach, so it must be armed again on the swapped-in grid: {slim(st)}")
     verify_collapse(problems, f"{w}: right after the in-place refresh", st, both)
     check(problems, load_all(page, rec), f"{w}: the lazy loader did not finish after the refresh ({rec['load']})")
     st = read_state(page)
