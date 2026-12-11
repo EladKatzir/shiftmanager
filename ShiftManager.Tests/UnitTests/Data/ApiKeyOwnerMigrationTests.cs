@@ -306,7 +306,7 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task AStartKilledDuringVacuum_IsFollowedByAStartThatAppliesOnlyApiKeyVacuum_AndCompletes()
+    public async Task AStartKilledDuringVacuum_IsFollowedByAStartThatResumesAtApiKeyVacuum_AndCompletes()
     {
         await SeedLegacyAsync();
         var crashPath = Path.Combine(_dir, "crash.db");

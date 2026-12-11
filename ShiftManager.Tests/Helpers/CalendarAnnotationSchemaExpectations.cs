@@ -41,6 +41,29 @@ internal static class CalendarAnnotationSchemaExpectations
         FreeTexts, FreeTextRevisions, CellNotes, CellNoteRevisions, ModePreferences, StagedChanges
     };
 
+    /// <summary>
+    /// The anchor block of 05 section 4: the columns a Free Text carries, which a Cell Note carries too ("same anchor
+    /// columns as CalendarFreeText") and a staged change carries too ("same anchor columns as CalendarFreeText ...").
+    /// Same name, same type, same nullability and the same maximum length on every table in <see cref="AnchorTables"/>
+    /// (R103: the staged table had lost the typed scope ids and the tab-name snapshots). The typed scope ids and the
+    /// snapshots have a foreign key only where <see cref="ForeignKeys"/> lists one, which for the staged table is TabId,
+    /// SubjectUserId and ShiftTypeId.
+    /// </summary>
+    public static readonly string[] AnchorColumns =
+    {
+        "ScopeKey", "CalendarKey", "TabId", "TabNameEn", "TabNameHe", "CalendarKind", "MoleculeId", "JobTypeId", "AreaId",
+        "DeskCompanyId", "AnchorKind", "Date", "TargetId", "SubjectUserId", "ShiftTypeId"
+    };
+
+    /// <summary>The tables that carry <see cref="AnchorColumns"/>; the first one is the reference.</summary>
+    public static readonly string[] AnchorTables = { FreeTexts, CellNotes, StagedChanges };
+
+    /// <summary>The columns R103 added to <c>DraftAnnotationChanges</c>: nullable, plain (no foreign key).</summary>
+    public static readonly string[] StagedDetailColumns =
+    {
+        "MoleculeId", "JobTypeId", "AreaId", "DeskCompanyId", "TabNameEn", "TabNameHe"
+    };
+
     // Op values are the numbers of DraftAnnotationOp (FreeTextSet = 1, NoteAdd = 2, NoteEdit = 3, NoteDelete = 4).
     public const string FreeTextSetOnly = "\"Op\" = 1";
     public const string NoteEditOrDelete = "\"Op\" IN (3, 4)";

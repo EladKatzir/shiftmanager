@@ -127,6 +127,33 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task TheMigratedTables_CarryTheSameAnchorColumns_WithTheSameTypeAndNullability()
+    {
+        // 05 §4: "same anchor columns as CalendarFreeText" on the Cell Notes and the staged changes (review I1, R103).
+        await MigrateLikeStartupAsync();
+        await using var conn = new SqliteConnection(_cs);
+        await conn.OpenAsync();
+
+        var reference = await ColumnsAsync(conn, CalendarAnnotationSchemaExpectations.AnchorTables[0]);
+        var problems = new List<string>();
+        foreach (var table in CalendarAnnotationSchemaExpectations.AnchorTables.Skip(1))
+        {
+            var actual = await ColumnsAsync(conn, table);
+            foreach (var column in CalendarAnnotationSchemaExpectations.AnchorColumns)
+            {
+                if (!reference.TryGetValue(column, out var expected)) { problems.Add($"{CalendarAnnotationSchemaExpectations.AnchorTables[0]}.{column} does not exist"); continue; }
+                if (!actual.TryGetValue(column, out var found)) { problems.Add($"{table}.{column} is missing"); continue; }
+                if (found != expected) problems.Add($"{table}.{column} is {found}, expected {expected}");
+            }
+        }
+        string.Join("; ", problems).Should().BeEmpty("every annotation table carries the whole anchor block of 05 §4");
+
+        var staged = await ColumnsAsync(conn, CalendarAnnotationSchemaExpectations.StagedChanges);
+        foreach (var column in CalendarAnnotationSchemaExpectations.StagedDetailColumns)
+            staged.GetValueOrDefault(column).Should().NotContain("NOT NULL", $"DraftAnnotationChanges.{column} is nullable");
+    }
+
+    [Fact]
     public async Task OnTheMigratedDatabase_OneFreeTextAndTwoNotesOnOneAnchorInsert_AndADuplicateFreeTextFails()
     {
         await MigrateLikeStartupAsync();
@@ -182,6 +209,11 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         }
         return row;
     }
+
+    /// <summary>Column name → "TYPE" or "TYPE NOT NULL", from <c>PRAGMA table_info</c>.</summary>
+    private static async Task<Dictionary<string, string>> ColumnsAsync(SqliteConnection conn, string table) =>
+        (await QueryAsync(conn, $"PRAGMA table_info(\"{table}\")"))
+            .ToDictionary(c => c["name"], c => c["type"] + (c["notnull"] == "1" ? " NOT NULL" : ""));
 
     private async Task MigrateLikeStartupAsync()
     {

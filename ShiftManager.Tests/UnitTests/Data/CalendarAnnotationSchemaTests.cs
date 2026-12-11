@@ -701,6 +701,63 @@ public sealed class CalendarAnnotationSchemaTests : IAsyncLifetime
     }
 
     [Fact]
+    public void EveryAnnotationTableCarriesTheSameAnchorColumns_AsTheFreeText()
+    {
+        // 05 §4: a Cell Note has the "same anchor columns" as a Free Text and so has a staged change. The staged table had
+        // lost MoleculeId, JobTypeId, AreaId, DeskCompanyId, TabNameEn and TabNameHe (review I1, ruling R103).
+        var reference = EntityOf(_fx.Db, CalendarAnnotationSchemaExpectations.AnchorTables[0]);
+        var problems = new List<string>();
+        foreach (var table in CalendarAnnotationSchemaExpectations.AnchorTables.Skip(1))
+        {
+            var entity = EntityOf(_fx.Db, table);
+            foreach (var column in CalendarAnnotationSchemaExpectations.AnchorColumns)
+            {
+                var expected = reference.FindProperty(column);
+                var actual = entity.FindProperty(column);
+                if (expected == null) { problems.Add($"{reference.GetTableName()}.{column} is not modelled"); continue; }
+                if (actual == null) { problems.Add($"{table}.{column} is missing"); continue; }
+                if (actual.ClrType != expected.ClrType) problems.Add($"{table}.{column} is {actual.ClrType.Name}, not {expected.ClrType.Name}");
+                if (actual.IsNullable != expected.IsNullable) problems.Add($"{table}.{column} nullable={actual.IsNullable}, expected {expected.IsNullable}");
+                if (actual.GetMaxLength() != expected.GetMaxLength()) problems.Add($"{table}.{column} max length {actual.GetMaxLength()}, expected {expected.GetMaxLength()}");
+            }
+        }
+        string.Join("; ", problems).Should().BeEmpty("every annotation table carries the whole anchor block of 05 §4");
+
+        foreach (var column in CalendarAnnotationSchemaExpectations.StagedDetailColumns)
+        {
+            var property = EntityOf(_fx.Db, CalendarAnnotationSchemaExpectations.StagedChanges).FindProperty(column);
+            property.Should().NotBeNull(column);
+            property!.IsNullable.Should().BeTrue($"DraftAnnotationChanges.{column} is nullable");
+            property.IsForeignKey().Should().Be(false, $"DraftAnnotationChanges.{column} carries no foreign key (05 §4 lists none)");
+        }
+    }
+
+    [Fact]
+    public async Task TheStagedAnchorDetailColumns_AreNullByDefault_AndTakeIdsNothingReferences()
+    {
+        // Plain columns: with a foreign key on any of them the database would refuse ids no row has (787).
+        var session = await NewSessionAsync(DraftOwner, D);
+        await SaveAsync(Staged(session, DraftAnnotationOp.FreeTextSet, new CellAnchor(Shifts, AnnotationAnchorKind.DateHeader, D, 0)));
+        await using var ctx = _fx.CreateContext();
+
+        // Column names unquoted on purpose: SQLite reads an unknown double-quoted identifier as a string literal, which would
+        // hide a missing column instead of failing with "no such column".
+        const string allNull = "SELECT COUNT(*) AS Value FROM \"DraftAnnotationChanges\" WHERE MoleculeId IS NULL AND JobTypeId IS NULL " +
+                               "AND AreaId IS NULL AND DeskCompanyId IS NULL AND TabNameEn IS NULL AND TabNameHe IS NULL";
+        (await ctx.Database.SqlQueryRaw<int>(allNull).SingleAsync()).Should().Be(1);
+
+        var updated = await ctx.Database.ExecuteSqlRawAsync(
+            "UPDATE \"DraftAnnotationChanges\" SET MoleculeId = 9001, JobTypeId = 9002, AreaId = 9003, DeskCompanyId = 9004, " +
+            "TabNameEn = 'Geo', TabNameHe = 'גאו'");
+        updated.Should().Be(1);
+
+        var stored = await ctx.Database.SqlQueryRaw<string>(
+            "SELECT MoleculeId || ',' || JobTypeId || ',' || AreaId || ',' || DeskCompanyId || ',' || TabNameEn || ',' || TabNameHe AS Value " +
+            "FROM \"DraftAnnotationChanges\"").SingleAsync();
+        stored.Should().Be("9001,9002,9003,9004,Geo,גאו");
+    }
+
+    [Fact]
     public void TheStoredEnumNumbersAreFrozen()
     {
         // Persisted as integers (and the Op numbers appear in the partial-index filters): renumbering later would
