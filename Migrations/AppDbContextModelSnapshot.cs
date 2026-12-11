@@ -17,6 +17,417 @@ namespace ShiftManager.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "9.0.9");
 
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarCellNote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AnchorKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AreaId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AuthorUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CalendarKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DeletedByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DeletionKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DeskCompanyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("JobTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MoleculeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ShiftTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SubjectUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TabId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TabNameEn")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TabNameHe")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TargetId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
+
+                    b.HasIndex("AuthorUserId");
+
+                    b.HasIndex("DeletedByUserId");
+
+                    b.HasIndex("DeskCompanyId");
+
+                    b.HasIndex("JobTypeId");
+
+                    b.HasIndex("MoleculeId");
+
+                    b.HasIndex("ShiftTypeId");
+
+                    b.HasIndex("SubjectUserId");
+
+                    b.HasIndex("TabId");
+
+                    b.HasIndex("CalendarKey", "Date");
+
+                    b.HasIndex("ScopeKey", "AnchorKind", "Date", "TargetId");
+
+                    b.ToTable("CalendarCellNotes");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarCellNoteRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CellNoteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ChangeKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("EditedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("EditorUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ViaDraftSessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EditorUserId");
+
+                    b.HasIndex("ViaDraftSessionId");
+
+                    b.HasIndex("CellNoteId", "Version");
+
+                    b.ToTable("CalendarCellNoteRevisions");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarFreeText", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AnchorKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AreaId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CalendarKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DeskCompanyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("JobTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MoleculeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ShiftTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SubjectUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TabId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TabNameEn")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TabNameHe")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TargetId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DeskCompanyId");
+
+                    b.HasIndex("JobTypeId");
+
+                    b.HasIndex("MoleculeId");
+
+                    b.HasIndex("ShiftTypeId");
+
+                    b.HasIndex("SubjectUserId");
+
+                    b.HasIndex("TabId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("CalendarKey", "Date");
+
+                    b.HasIndex("ScopeKey", "AnchorKind", "Date", "TargetId")
+                        .IsUnique();
+
+                    b.ToTable("CalendarFreeTexts");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarFreeTextRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ChangeKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("EditedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("EditorUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FreeTextId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("RestoredFromVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ViaDraftSessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EditorUserId");
+
+                    b.HasIndex("ViaDraftSessionId");
+
+                    b.HasIndex("FreeTextId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("CalendarFreeTextRevisions");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.DraftAnnotationChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AnchorKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BaseVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CalendarKind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("CellNoteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DraftSessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Op")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ShiftTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("StagedNoteKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SubjectUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TabId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TargetId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CellNoteId");
+
+                    b.HasIndex("DraftSessionId");
+
+                    b.HasIndex("ShiftTypeId");
+
+                    b.HasIndex("SubjectUserId");
+
+                    b.HasIndex("TabId");
+
+                    b.HasIndex(new[] { "DraftSessionId", "ScopeKey", "AnchorKind", "Date", "TargetId" }, "UX_DraftAnnotationChanges_FreeText_Anchor")
+                        .IsUnique()
+                        .HasFilter("\"Op\" = 1");
+
+                    b.HasIndex(new[] { "DraftSessionId", "CellNoteId" }, "UX_DraftAnnotationChanges_Note_Target")
+                        .IsUnique()
+                        .HasFilter("\"Op\" IN (3, 4)");
+
+                    b.ToTable("DraftAnnotationChanges");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.UserCalendarModePreference", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CalendarKey")
+                        .IsUnique();
+
+                    b.ToTable("UserCalendarModePreferences");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.Announcement", b =>
                 {
                     b.Property<int>("Id")
@@ -4509,6 +4920,238 @@ namespace ShiftManager.Migrations
                     b.ToTable("VacationApprovalRules");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarCellNote", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Area", "Area")
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "AuthorUser")
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "DeletedByUser")
+                        .WithMany()
+                        .HasForeignKey("DeletedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.Company", "DeskCompany")
+                        .WithMany()
+                        .HasForeignKey("DeskCompanyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.JobType", "JobType")
+                        .WithMany()
+                        .HasForeignKey("JobTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.Molecule", "Molecule")
+                        .WithMany()
+                        .HasForeignKey("MoleculeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.ShiftType", "ShiftType")
+                        .WithMany()
+                        .HasForeignKey("ShiftTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "SubjectUser")
+                        .WithMany()
+                        .HasForeignKey("SubjectUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ShiftManager.Models.ShiftTab", "Tab")
+                        .WithMany()
+                        .HasForeignKey("TabId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Area");
+
+                    b.Navigation("AuthorUser");
+
+                    b.Navigation("DeletedByUser");
+
+                    b.Navigation("DeskCompany");
+
+                    b.Navigation("JobType");
+
+                    b.Navigation("Molecule");
+
+                    b.Navigation("ShiftType");
+
+                    b.Navigation("SubjectUser");
+
+                    b.Navigation("Tab");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarCellNoteRevision", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Annotations.CalendarCellNote", "CellNote")
+                        .WithMany("Revisions")
+                        .HasForeignKey("CellNoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.AppUser", "EditorUser")
+                        .WithMany()
+                        .HasForeignKey("EditorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.DraftSession", "ViaDraftSession")
+                        .WithMany()
+                        .HasForeignKey("ViaDraftSessionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CellNote");
+
+                    b.Navigation("EditorUser");
+
+                    b.Navigation("ViaDraftSession");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarFreeText", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Area", "Area")
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.Company", "DeskCompany")
+                        .WithMany()
+                        .HasForeignKey("DeskCompanyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.JobType", "JobType")
+                        .WithMany()
+                        .HasForeignKey("JobTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.Molecule", "Molecule")
+                        .WithMany()
+                        .HasForeignKey("MoleculeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.ShiftType", "ShiftType")
+                        .WithMany()
+                        .HasForeignKey("ShiftTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "SubjectUser")
+                        .WithMany()
+                        .HasForeignKey("SubjectUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ShiftManager.Models.ShiftTab", "Tab")
+                        .WithMany()
+                        .HasForeignKey("TabId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "UpdatedByUser")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Area");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("DeskCompany");
+
+                    b.Navigation("JobType");
+
+                    b.Navigation("Molecule");
+
+                    b.Navigation("ShiftType");
+
+                    b.Navigation("SubjectUser");
+
+                    b.Navigation("Tab");
+
+                    b.Navigation("UpdatedByUser");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarFreeTextRevision", b =>
+                {
+                    b.HasOne("ShiftManager.Models.AppUser", "EditorUser")
+                        .WithMany()
+                        .HasForeignKey("EditorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.Annotations.CalendarFreeText", "FreeText")
+                        .WithMany("Revisions")
+                        .HasForeignKey("FreeTextId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.DraftSession", "ViaDraftSession")
+                        .WithMany()
+                        .HasForeignKey("ViaDraftSessionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("EditorUser");
+
+                    b.Navigation("FreeText");
+
+                    b.Navigation("ViaDraftSession");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.DraftAnnotationChange", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Annotations.CalendarCellNote", "CellNote")
+                        .WithMany()
+                        .HasForeignKey("CellNoteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.DraftSession", "DraftSession")
+                        .WithMany()
+                        .HasForeignKey("DraftSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.ShiftType", "ShiftType")
+                        .WithMany()
+                        .HasForeignKey("ShiftTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ShiftManager.Models.AppUser", "SubjectUser")
+                        .WithMany()
+                        .HasForeignKey("SubjectUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ShiftManager.Models.ShiftTab", "Tab")
+                        .WithMany()
+                        .HasForeignKey("TabId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CellNote");
+
+                    b.Navigation("DraftSession");
+
+                    b.Navigation("ShiftType");
+
+                    b.Navigation("SubjectUser");
+
+                    b.Navigation("Tab");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.UserCalendarModePreference", b =>
+                {
+                    b.HasOne("ShiftManager.Models.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.Announcement", b =>
                 {
                     b.HasOne("ShiftManager.Models.AppUser", "Creator")
@@ -6381,6 +7024,16 @@ namespace ShiftManager.Migrations
                     b.Navigation("Company");
 
                     b.Navigation("JobType");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarCellNote", b =>
+                {
+                    b.Navigation("Revisions");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Annotations.CalendarFreeText", b =>
+                {
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("ShiftManager.Models.AppUser", b =>

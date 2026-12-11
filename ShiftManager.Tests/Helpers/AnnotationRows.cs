@@ -63,29 +63,40 @@ internal static class AnnotationRows
         UpdatedAt = At
     };
 
+    // A revision points at its parent by navigation while the parent is still new (both go into one save) and by key once the
+    // parent has been saved: handing an already-saved, detached parent to a fresh context through the navigation would make
+    // EF insert it a second time (a primary-key violation instead of the constraint the test is about).
     public static CalendarFreeTextRevision FreeTextRevision(CalendarFreeText row, int version, string text,
-        AnnotationChangeKind kind = AnnotationChangeKind.Created, int? editor = null, int? viaDraftSessionId = null) => new()
+        AnnotationChangeKind kind = AnnotationChangeKind.Created, int? editor = null, int? viaDraftSessionId = null)
     {
-        FreeText = row,
-        Version = version,
-        Text = text,
-        ChangeKind = kind,
-        EditorUserId = editor,
-        ViaDraftSessionId = viaDraftSessionId,
-        EditedAt = At
-    };
+        var revision = new CalendarFreeTextRevision
+        {
+            Version = version,
+            Text = text,
+            ChangeKind = kind,
+            EditorUserId = editor,
+            ViaDraftSessionId = viaDraftSessionId,
+            EditedAt = At
+        };
+        if (row.Id != 0) revision.FreeTextId = row.Id; else revision.FreeText = row;
+        return revision;
+    }
 
     public static CalendarCellNoteRevision NoteRevision(CalendarCellNote row, int version, string text,
-        AnnotationChangeKind kind = AnnotationChangeKind.Created, int? editor = null, int? viaDraftSessionId = null) => new()
+        AnnotationChangeKind kind = AnnotationChangeKind.Created, int? editor = null, int? viaDraftSessionId = null)
     {
-        CellNote = row,
-        Version = version,
-        Text = text,
-        ChangeKind = kind,
-        EditorUserId = editor,
-        ViaDraftSessionId = viaDraftSessionId,
-        EditedAt = At
-    };
+        var revision = new CalendarCellNoteRevision
+        {
+            Version = version,
+            Text = text,
+            ChangeKind = kind,
+            EditorUserId = editor,
+            ViaDraftSessionId = viaDraftSessionId,
+            EditedAt = At
+        };
+        if (row.Id != 0) revision.CellNoteId = row.Id; else revision.CellNote = row;
+        return revision;
+    }
 
     /// <summary>A staged change: only the anchor columns that carry an FK (subject, shift type, tab) plus the identity
     /// columns, as in 05 §4.</summary>
