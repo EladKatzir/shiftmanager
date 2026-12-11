@@ -14477,6 +14477,18 @@
   <data name="QuickEntry_Toggle" xml:space="preserve">
     <value>הקצאה מהירה</value>
   </data>
+  <data name="CalendarMode_Label" xml:space="preserve">
+    <value>מצב עבודה</value>
+  </data>
+  <data name="CalendarMode_Regular" xml:space="preserve">
+    <value>רגיל</value>
+  </data>
+  <data name="CalendarMode_FreeText" xml:space="preserve">
+    <value>טקסט חופשי</value>
+  </data>
+  <data name="CalendarMode_SaveFailed" xml:space="preserve">
+    <value>לא ניתן היה לשמור את בחירת המצב. הבחירה חלה בדף זה ותישמר בשינוי הבא.</value>
+  </data>
   <data name="QuickEntry_HelpTitle" xml:space="preserve">
     <value>עזרה להקצאה מהירה</value>
   </data>

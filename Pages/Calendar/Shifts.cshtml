@@ -1,5 +1,6 @@
 @page
 @model ShiftManager.Pages.Calendar.ShiftsModel
+@inject ShiftManager.Services.Annotations.ICalendarModeConfigBuilder ModeConfigBuilder
 @using ShiftManager.ViewComponents
 @using ShiftManager.Pages.Shared
 @using Microsoft.Extensions.Localization
@@ -10,6 +11,10 @@
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["ShiftsCalendar"];
+    // UI-01: the three-mode selector's page configuration; null while FF_CALENDAR_ANNOTATIONS is off, and then both
+    // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
+    var modeConfig = await ModeConfigBuilder.ForShiftsAsync(User, Model.MoleculeId, Model.JobTypeId, Model.Tab,
+        Model.CanWriteNote, Model.CanEdit, Model.ActiveDraftId);
     // Distribution-list filter param, appended to hand-built nav links so the selection persists across
     // week navigation / mode toggles (the JS navigators already preserve it via URLSearchParams).
     var dlParam = string.IsNullOrEmpty(Model.DistributionListIds)
@@ -267,7 +272,7 @@
                     }
                 </div>
             }
-
+<partial name="_CalendarModeSelector" model="modeConfig" />
             @if (Model.CanWriteNote)
             {
                 <button type="button" id="quickEntryToggle" class="btn btn-ghost quick-entry-toggle"
@@ -573,7 +578,7 @@ else
     <link rel="stylesheet" href="~/css/justice-panel.css" asp-append-version="true" />
     <script src="~/js/justice-panel.js" asp-append-version="true" defer></script>
     <link rel="stylesheet" href="~/css/calendar-quick-entry.css" asp-append-version="true" />
-    <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script>
+    <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script><partial name="_CalendarModeAssets" model="modeConfig" />
     <script src="~/js/calendar-row-reorder.js" asp-append-version="true"></script>
     <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>
     <script src="~/js/excel-calendar-groups.js" asp-append-version="true"></script>@(await Html.PartialAsync("_CalendarAssignmentDetailsAssets", await AnnotationFeature.IsEnabledAsync()))

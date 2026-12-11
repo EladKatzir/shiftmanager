@@ -149,6 +149,16 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
         hub.Should().NotBeNull();
     }
 
+    [Fact]
+    public void CalendarModeConfigBuilder_IsResolvable()
+    {
+        // UI-01: the five calendar pages @inject the builder in their view; only the real container proves Program.cs
+        // registers it with resolvable dependencies (a missing one would fail the first render of every calendar).
+        using var scope = _factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<ICalendarModeConfigBuilder>().Should().BeOfType<CalendarModeConfigBuilder>();
+    }
+
     [Theory]
     [InlineData("/Api/Calendar/Annotations/Range?scope=shifts:1:1&from=2026-12-13&to=2026-12-19")]
     [InlineData("/Api/Calendar/Annotations/Cell?scope=shifts:1:1&kind=header&date=2026-12-13&target=0")]

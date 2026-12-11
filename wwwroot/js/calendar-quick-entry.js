@@ -58,22 +58,44 @@
 
     // --- Helpers ---
 
+    // UI-01: with the annotation switch on, the server renders <html data-calendar-modes="on"> and Quick Entry is one
+    // of three modes driven by calendar-modes.js through setActive(). The page configuration then lives on the mode
+    // selector (#calendarModeSelector, server-rendered), never on the old toggle, and the localStorage flag is neither
+    // read nor written (a rollback restores each browser's previous state). The flag is read from the DOM at call
+    // time, not from the existence of window.CalendarModes, so script order does not matter.
+    function modesOn() {
+        return document.documentElement.getAttribute('data-calendar-modes') === 'on';
+    }
+
+    function modesConfigFlag(name) {
+        var cfg = document.getElementById('calendarModeSelector');
+        return cfg ? cfg.getAttribute(name) === 'true' : false;
+    }
+
     // Reads data-can-assign from the toggle button (set by the page based on Model.CanEdit).
     // Users without assign grants (only WriteOverviewNotes) get false — slash menu is suppressed
     // so they can only type plain free text. Plain-text submission goes through the regular
     // Enter-submit path and is authorized server-side by HasCalendarNotePermissionAsync.
+    // Modes on: the same value, from the page configuration (AnnotationConfig.CanAssign).
     function canUserAssign() {
+        if (modesOn()) return modesConfigFlag('data-can-assign');
         var btn = document.getElementById('quickEntryToggle');
         return btn ? btn.dataset.canAssign === 'true' : false;
     }
 
+    // The Chores note box on a plain cell click. Switch off: the toggle's presence (it only renders for users with note
+    // permission, Model.CanWriteNote in Chores.cshtml) — the server enforces. Modes on: AnnotationConfig.LegacyChoreNoteMode,
+    // false — Chores Regular click becomes Free Text / Add note (CH-01, UI-05).
+    function choreNoteModeAvailable() {
+        if (modesOn()) return modesConfigFlag('data-legacy-chore-note-mode');
+        return !!document.getElementById('quickEntryToggle');
+    }
+
     // Chores calendar: a cell click types a NOTE ("I'm unavailable") unless the user is in Quick Entry AND can
-    // assign chores, in which case it creates a chore (unchanged). The toggle button only renders for users
-    // with note permission (Model.CanWriteNote in Chores.cshtml), so its presence is the client-side "may
-    // write notes" signal; the server enforces.
+    // assign chores, in which case it creates a chore (unchanged).
     function isChoreNoteMode() {
         return isChoresCalendar()
-            && !!document.getElementById('quickEntryToggle')
+            && choreNoteModeAvailable()
             && !(isActive && canUserAssign());
     }
 
@@ -1944,13 +1966,13 @@
     // (Document-level delegation also survives the in-place grid swaps, as attachListeners notes.)
     // addEventListener ignores a duplicate (same type + listener), so attachListeners() re-adding it is a no-op.
     function attachNoteModeListener() {
-        if (isChoresCalendar() && document.getElementById('quickEntryToggle')) {
+        if (isChoresCalendar() && choreNoteModeAvailable()) {
             document.addEventListener('click', handleCellClick);
         }
     }
 
     function detachListeners() {
-        if (!(isChoresCalendar() && document.getElementById('quickEntryToggle'))) {
+        if (!(isChoresCalendar() && choreNoteModeAvailable())) {
             document.removeEventListener('click', handleCellClick);
         }
         document.removeEventListener('calendar:grid-refreshed', handleGridRefreshed);
@@ -1975,6 +1997,15 @@
     // --- Toggle ---
 
     function toggle() {
+        // UI-01: modes on — the selector owns the mode (the toggle is not shown); a legacy caller switches through it.
+        if (modesOn()) {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.set === 'function') {
+                modes.set(isActive ? 'regular' : 'quickEntry');
+            }
+            return;
+        }
+
         if (isJustMineActive()) {
             if (typeof showToast === 'function') {
                 showToast(getLocalizedLabel('QuickEntry_DisabledJustMine'), 'error');
@@ -2011,9 +2042,44 @@
         }
     }
 
+    // --- setActive (UI-01) ---
+
+    // Idempotent and silent (no toast, no tooltip, no localStorage): the mode router (calendar-modes.js) calls it with the
+    // effective mode as often as it likes. Keeps window.quickEntryActive in sync (read by calendar-realtime.js and
+    // keyboard-nav.js). Refuses to turn on under Just Mine, like toggle(), but quietly — the router already narrows the
+    // effective mode with canActivate(), so a stored Quick Entry under Just Mine never loops a toast.
+    // Returns the resulting state.
+    function setActive(on) {
+        if (!!on === isActive) {
+            window.quickEntryActive = isActive;
+            return isActive;
+        }
+        if (on) {
+            if (isJustMineActive()) return false;
+            isActive = true;
+            window.quickEntryActive = true;
+            allItems = []; // force reload on next open
+            attachListeners();
+        } else {
+            isActive = false;
+            window.quickEntryActive = false;
+            closeInput();
+            detachListeners();
+            dismissTooltip();
+        }
+        return isActive;
+    }
+
+    // Whether Quick Entry may be turned on on this page now (the "surface" half of the effective mode).
+    function canActivate() {
+        return !isJustMineActive();
+    }
+
     // --- Init from localStorage ---
 
     function initFromStorage() {
+        // UI-01: modes on — the server-stored mode decides; the browser's flag is left untouched for a rollback.
+        if (modesOn()) return;
         var saved = localStorage.getItem(LS_KEY_ACTIVE);
         // The #quickEntryToggle button is the only way to turn Quick Entry on (every calendar page renders it
         // only for users who may use it). A page without it must not inherit a stored "on" state, e.g. one left
@@ -2101,7 +2167,7 @@
         header.className = 'quick-entry-help-header';
         var closeLabel = (window.AppLocalizer && window.AppLocalizer['Aria_CloseDialog']) || (isHe ? '\u05E1\u05D2\u05D9\u05E8\u05D4' : 'Close');
         header.innerHTML =
-            '<h3 id="quickEntryHelpTitle">' + (isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4' : 'Quick Entry Guide') + '</h3>' +
+            '<h3 id="quickEntryHelpTitle">' + (modesOn() ? modesHelpTitle(isHe) : (isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4' : 'Quick Entry Guide')) + '</h3>' +
             '<button type="button" class="quick-entry-help-close" aria-label="' + closeLabel + '" onclick="window.CalendarQuickEntry.closeHelp()">&times;</button>';
         dialog.appendChild(header);
 
@@ -2130,7 +2196,7 @@
         enPanel.setAttribute('data-lang', 'en');
         enPanel.className = 'quick-entry-help-panel';
         enPanel.style.display = defaultLang === 'en' ? '' : 'none';
-        enPanel.innerHTML = buildHelpContentEn();
+        enPanel.innerHTML = modesOn() ? buildModesHelpEn() : buildHelpContentEn();
         dialog.appendChild(enPanel);
 
         // Hebrew panel
@@ -2142,7 +2208,7 @@
         hePanel.className = 'quick-entry-help-panel';
         hePanel.dir = 'rtl';
         hePanel.style.display = defaultLang === 'he' ? '' : 'none';
-        hePanel.innerHTML = buildHelpContentHe();
+        hePanel.innerHTML = modesOn() ? buildModesHelpHe() : buildHelpContentHe();
         dialog.appendChild(hePanel);
 
         modal.appendChild(dialog);
@@ -2227,10 +2293,102 @@
             '</div>';
     }
 
+    // --- Three-mode help (UI-01, DEF-B6a) - shown while the annotation switch is on ---
+
+    function modesHelpTitle(isHe) {
+        return isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05DE\u05E6\u05D1\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05DC\u05D5\u05D7' : 'Calendar Modes Guide';
+    }
+
+    function buildModesHelpEn() {
+        return '' +
+            '<div class="quick-entry-help-section-title">Three modes</div>' +
+            '<p>Pick a mode in the toolbar. Your choice is remembered for each calendar on your account, on any computer. ' +
+            'Quick Entry needs a mouse or trackpad: on a touch-only screen the calendar opens in Regular and your choice is kept.</p>' +
+            '<div class="quick-entry-help-avail">' +
+                '<div class="quick-entry-help-avail-row"><strong>Regular</strong><span>\u2014 click selects a cell; <kbd>Enter</kbd> or <code>+</code> opens the assignment sheet (a tap on touch screens).</span></div>' +
+                '<div class="quick-entry-help-avail-row"><strong>Quick Entry</strong><span>\u2014 click a cell and type a name to assign; <code>/</code> opens commands (assigners).</span></div>' +
+                '<div class="quick-entry-help-avail-row"><strong>Free Text</strong><span>\u2014 click a cell to write free text on it; it is saved when you leave the cell.</span></div>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">Quick Entry commands</div>' +
+            '<div class="quick-entry-help-commands">' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDCC5</span><code>/shift</code><span>Assign shift</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83E\uDDF9</span><code>/chore</code><span>Assign chore \u2192 select type \u2192 enter title</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDEE1\uFE0F</span><code>/duty</code><span>Assign on-call duty</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83C\uDFE0</span><code>/home</code><span>HOME shift</span></div>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">Keyboard</div>' +
+            '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd>F2</kbd><span>Edit the cell\'s free text (in any mode)</span>' +
+                '<kbd>Shift+F2</kbd><span>Add a note to the cell</span>' +
+                '<kbd>Enter</kbd><span>Free Text: save and go to the cell below. Quick Entry: confirm</span>' +
+                '<kbd>Tab</kbd><span>Save and go to the next cell in reading direction</span>' +
+                '<kbd>Shift+Tab</kbd><span>Save and go to the previous cell</span>' +
+                '<kbd>Alt+Enter</kbd><span>New line in free text</span>' +
+                '<kbd>Esc</kbd><span>Cancel &amp; close</span>' +
+                '<kbd>/</kbd><span>Quick Entry: open the command palette</span>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">Availability by Page</div>' +
+            '<div class="quick-entry-help-avail">' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Shifts</strong><span>\u2014 all three modes; every command</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Chores</strong><span>\u2014 all three modes; <code>/chore</code></span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 all three modes; Quick Entry takes people only</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Overview</strong><span>\u2014 all three modes; Quick Entry enters time off</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Team</strong><span>\u2014 Regular and Quick Entry (time off)</span></div>' +
+            '</div>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Free Text is offered where you can write on at least one cell.</p>';
+    }
+
+    function buildModesHelpHe() {
+        return '' +
+            '<div class="quick-entry-help-section-title">\u05E9\u05DC\u05D5\u05E9\u05D4 \u05DE\u05E6\u05D1\u05D9\u05DD</div>' +
+            '<p>\u05D1\u05D7\u05E8\u05D5 \u05DE\u05E6\u05D1 \u05D1\u05E1\u05E8\u05D2\u05DC \u05D4\u05DB\u05DC\u05D9\u05DD. \u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E0\u05E9\u05DE\u05E8\u05EA \u05DC\u05DB\u05DC \u05DC\u05D5\u05D7 \u05D1\u05D7\u05E9\u05D1\u05D5\u05DF \u05E9\u05DC\u05DB\u05DD, \u05D1\u05DB\u05DC \u05DE\u05D7\u05E9\u05D1. ' +
+            '\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05D3\u05D5\u05E8\u05E9\u05EA \u05E2\u05DB\u05D1\u05E8 \u05D0\u05D5 \u05DE\u05E9\u05D8\u05D7 \u05DE\u05D2\u05E2: \u05D1\u05DE\u05E1\u05DA \u05DE\u05D2\u05E2 \u05D1\u05DC\u05D1\u05D3 \u05D4\u05DC\u05D5\u05D7 \u05E0\u05E4\u05EA\u05D7 \u05D1\u05DE\u05E6\u05D1 \u05E8\u05D2\u05D9\u05DC \u05D5\u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E9\u05DC\u05DB\u05DD \u05E0\u05E9\u05DE\u05E8\u05EA.</p>' +
+            '<div class="quick-entry-help-avail">' +
+                '<div class="quick-entry-help-avail-row"><strong>\u05E8\u05D2\u05D9\u05DC</strong><span>\u2014 \u05DC\u05D7\u05D9\u05E6\u05D4 \u05D1\u05D5\u05D7\u05E8\u05EA \u05EA\u05D0; <kbd dir="ltr">Enter</kbd> \u05D0\u05D5 <code dir="ltr">+</code> \u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E9\u05D9\u05D1\u05D5\u05E5 (\u05D1\u05DE\u05E1\u05DA \u05DE\u05D2\u05E2: \u05D4\u05E7\u05E9\u05D4).</span></div>' +
+                '<div class="quick-entry-help-avail-row"><strong>\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</strong><span>\u2014 \u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05EA\u05D0 \u05D5\u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD \u05DB\u05D3\u05D9 \u05DC\u05E9\u05D1\u05E5; <code dir="ltr">/</code> \u05E4\u05D5\u05EA\u05D7 \u05E4\u05E7\u05D5\u05D3\u05D5\u05EA (\u05DC\u05DE\u05E9\u05D1\u05E6\u05D9\u05DD).</span></div>' +
+                '<div class="quick-entry-help-avail-row"><strong>\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9</strong><span>\u2014 \u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05EA\u05D0 \u05DB\u05D3\u05D9 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05D1\u05D5 \u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9; \u05D4\u05D8\u05E7\u05E1\u05D8 \u05E0\u05E9\u05DE\u05E8 \u05DB\u05E9\u05E2\u05D5\u05D6\u05D1\u05D9\u05DD \u05D0\u05EA \u05D4\u05EA\u05D0.</span></div>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</div>' +
+            '<div class="quick-entry-help-commands">' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDCC5</span><code dir="ltr">/shift</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05E9\u05DE\u05E8\u05EA</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83E\uDDF9</span><code dir="ltr">/chore</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05D8\u05DC\u05D4 \u2190 \u05D1\u05D7\u05D9\u05E8\u05EA \u05E1\u05D5\u05D2 \u2190 \u05D4\u05D6\u05E0\u05EA \u05DB\u05D5\u05EA\u05E8\u05EA</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDEE1\uFE0F</span><code dir="ltr">/duty</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05E9\u05DE\u05E8\u05EA \u05E8\u05D5\u05D7\u05D1</span></div>' +
+                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83C\uDFE0</span><code dir="ltr">/home</code><span>\u05DE\u05E9\u05DE\u05E8\u05EA \u05D1\u05D9\u05EA</span></div>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
+            '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd dir="ltr">F2</kbd><span>\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D8\u05E7\u05E1\u05D8 \u05D4\u05D7\u05D5\u05E4\u05E9\u05D9 \u05E9\u05DC \u05D4\u05EA\u05D0 (\u05D1\u05DB\u05DC \u05DE\u05E6\u05D1)</span>' +
+                '<kbd dir="ltr">Shift+F2</kbd><span>\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4 \u05DC\u05EA\u05D0</span>' +
+                '<kbd dir="ltr">Enter</kbd><span>\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9: \u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05E9\u05DE\u05EA\u05D7\u05EA. \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4: \u05D0\u05D9\u05E9\u05D5\u05E8</span>' +
+                '<kbd dir="ltr">Tab</kbd><span>\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05D4\u05D1\u05D0 \u05D1\u05DB\u05D9\u05D5\u05D5\u05DF \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4</span>' +
+                '<kbd dir="ltr">Shift+Tab</kbd><span>\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05D4\u05E7\u05D5\u05D3\u05DD</span>' +
+                '<kbd dir="ltr">Alt+Enter</kbd><span>\u05E9\u05D5\u05E8\u05D4 \u05D7\u05D3\u05E9\u05D4 \u05D1\u05D8\u05E7\u05E1\u05D8 \u05D4\u05D7\u05D5\u05E4\u05E9\u05D9</span>' +
+                '<kbd dir="ltr">Esc</kbd><span>\u05D1\u05D9\u05D8\u05D5\u05DC \u05D5\u05E1\u05D2\u05D9\u05E8\u05D4</span>' +
+                '<kbd dir="ltr">/</kbd><span>\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4: \u05E4\u05EA\u05D9\u05D7\u05EA \u05EA\u05E4\u05E8\u05D9\u05D8 \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA</span>' +
+            '</div>' +
+
+            '<div class="quick-entry-help-section-title">\u05D6\u05DE\u05D9\u05E0\u05D5\u05EA \u05DC\u05E4\u05D9 \u05D3\u05E3</div>' +
+            '<div class="quick-entry-help-avail">' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05DB\u05DC \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05D8\u05DC\u05D5\u05EA</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; <code dir="ltr">/chore</code></span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05E8\u05D5\u05D7\u05D1</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05D1\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05E1\u05E7\u05D9\u05E8\u05D4</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05D1\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05DE\u05D6\u05D9\u05E0\u05D9\u05DD \u05D4\u05D9\u05E2\u05D3\u05E8\u05D5\u05D9\u05D5\u05EA</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05E6\u05D5\u05D5\u05EA</strong><span>\u2014 \u05E8\u05D2\u05D9\u05DC \u05D5\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 (\u05D4\u05D9\u05E2\u05D3\u05E8\u05D5\u05D9\u05D5\u05EA)</span></div>' +
+            '</div>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9 \u05DE\u05D5\u05E6\u05E2 \u05DB\u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05DC\u05E4\u05D7\u05D5\u05EA \u05D1\u05EA\u05D0 \u05D0\u05D7\u05D3.</p>';
+    }
+
     // --- Public API ---
 
     window.CalendarQuickEntry = {
         toggle: toggle,
+        setActive: setActive,
+        canActivate: canActivate,
         isActive: function () { return isActive; },
         showHelp: showHelp,
         closeHelp: closeHelp,
