@@ -1,6 +1,7 @@
 /**
  * Excel Calendar Groups — collapse/expand with localStorage persistence.
  * Handles group header clicks to toggle row visibility within sections.
+ * Needs window.CalendarRowVisibility from calendar-lazy-rows.js (toggleGroup, updateGroupCounts): load that script first, as Shifts.cshtml does.
  */
 (function () {
     'use strict';

@@ -75,9 +75,12 @@ async function _doCalendarRefresh() {
         liveGrid.replaceWith(fresh);
 
         // Restore scroll position (.excel-calendar is the overflow:auto scroll container) + window.
-        fresh.scrollLeft = scrollLeft;
-        fresh.scrollTop = scrollTop;
-        window.scrollTo(0, windowY);
+        const restoreScroll = function () {
+            fresh.scrollLeft = scrollLeft;
+            fresh.scrollTop = scrollTop;
+            window.scrollTo(0, windowY);
+        };
+        restoreScroll();
 
         // Restore keyboard focus to the edited cell if it still exists after the refresh.
         if (focusRowId && focusDate && window.CSS && CSS.escape) {
@@ -89,6 +92,11 @@ async function _doCalendarRefresh() {
 
         // Let load-time modules (lazy rows, group toggles, keyboard nav) re-bind to the new grid.
         document.dispatchEvent(new CustomEvent('calendar:grid-refreshed', { detail: { grid: fresh } }));
+
+        // The swapped-in grid was laid out before those modules ran (its rows get their final height and some rows are hidden again
+        // by them), so the scroll position restored above may have been clamped to a grid that was shorter at that moment. Put it back
+        // now that the grid has its final shape; the edited cell is then still where the user left it.
+        restoreScroll();
     } catch (err) {
         // Network/parse failure → guarantee correctness by falling back to a full reload.
         if (window.console && console.warn) console.warn('[calendar] in-place refresh failed; reloading', err);

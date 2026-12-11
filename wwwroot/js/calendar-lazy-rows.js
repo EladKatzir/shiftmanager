@@ -117,21 +117,64 @@
         return applyRow(row, collapsed);
     }
 
+    // The loader's reach, per table (its position among the page's calendar tables): the data-row-id of every row the loader has
+    // let through so far - the first INITIAL_VISIBLE rows and each batch it revealed. An in-place refresh (calendar:grid-refreshed)
+    // swaps in a server-rendered grid in which every row is visible, and the code that triggered it has already restored the scroll
+    // position and the keyboard focus (the edited cell) on that grid. init() therefore lazifies only the rows past this reach: the
+    // rows the user has been shown are not hidden again, so the focus and the scroll position survive, and the loader is armed again
+    // only if rows remain past its reach (R97). The reach is keyed by row id and not by row index: rows added or removed anywhere in
+    // the refreshed grid move the indexes but not the identity of the rows the user has seen, so the window starts behind the last
+    // row that was seen and a refresh that changes the row count needs no special case. A first load has no reach: the window is
+    // INITIAL_VISIBLE rows. Unrelated to the search: a search shows rows past the window without moving it.
+    var reached = [];
+
+    function rowKey(row) {
+        return row.getAttribute('data-row-id') || '';
+    }
+
+    function markReached(seen, row) {
+        var key = rowKey(row);
+        if (key) seen[key] = true;
+    }
+
+    // Index of the first lazy row of a freshly rendered table: right behind the last row that the loader had let through before
+    // (never before INITIAL_VISIBLE); INITIAL_VISIBLE when there is no reach to carry.
+    function lazyStart(tableIndex, rows) {
+        var before = reached[tableIndex];
+        var start = INITIAL_VISIBLE;
+        if (before) {
+            for (var i = rows.length - 1; i >= INITIAL_VISIBLE; i--) {
+                if (before[rowKey(rows[i])]) { start = i + 1; break; }
+            }
+        }
+        return start;
+    }
+
     function init() {
         var tables = document.querySelectorAll('.excel-calendar__table');
-        tables.forEach(function (table) {
+        tables.forEach(function (table, tableIndex) {
             var tbody = table.querySelector('tbody');
             if (!tbody) return;
 
             var rows = tbody.querySelectorAll('tr:not(.excel-calendar__group-header)');
-            if (rows.length <= INITIAL_VISIBLE) return; // no need to lazy-load
+            if (rows.length <= INITIAL_VISIBLE) { // no need to lazy-load
+                reached[tableIndex] = null;
+                return;
+            }
 
-            Logger.log('LazyRows', rows.length + ' rows detected, lazy-loading after ' + INITIAL_VISIBLE);
+            // Where the lazy window starts: INITIAL_VISIBLE on a first load, behind the carried reach after an in-place refresh
+            var start = lazyStart(tableIndex, rows);
+            var reach = Object.create(null);
+            reached[tableIndex] = reach;
+            for (var r = 0; r < start && r < rows.length; r++) markReached(reach, rows[r]);
+            if (start >= rows.length) return; // the loader had reached every row: nothing to arm
 
-            // Hide rows beyond initial visible count (the rule shows one anyway while a search text is active)
+            Logger.log('LazyRows', rows.length + ' rows detected, lazy-loading after ' + start);
+
+            // Hide the rows past the window (the rule shows one anyway while a search text is active)
             var collapsedAtInit = collapsedGroupIds(table);
             var hiddenRows = [];
-            for (var i = INITIAL_VISIBLE; i < rows.length; i++) {
+            for (var i = start; i < rows.length; i++) {
                 rows[i].classList.add('calendar-lazy-hidden');
                 applyRow(rows[i], collapsedAtInit);
                 hiddenRows.push(rows[i]);
@@ -142,7 +185,7 @@
             sentinel.className = 'calendar-lazy-sentinel';
             sentinel.innerHTML = '<td colspan="100" style="height:1px;padding:0;border:none;"></td>';
             // Insert sentinel after the last visible row
-            var lastVisibleRow = rows[INITIAL_VISIBLE - 1];
+            var lastVisibleRow = rows[start - 1];
             if (lastVisibleRow.nextSibling) {
                 tbody.insertBefore(sentinel, lastVisibleRow.nextSibling);
             } else {
@@ -153,7 +196,7 @@
             var loadingRow = document.createElement('tr');
             loadingRow.className = 'calendar-lazy-loading';
             loadingRow.innerHTML = '<td colspan="100" style="text-align:center;padding:0.5rem;color:var(--muted);font-size:0.85rem;">' +
-                '<span class="calendar-lazy-loading__text">' + (rows.length - INITIAL_VISIBLE) + ' more rows...</span></td>';
+                '<span class="calendar-lazy-loading__text">' + (rows.length - start) + ' more rows...</span></td>';
             sentinel.parentNode.insertBefore(loadingRow, sentinel.nextSibling);
             if (filter.query) {
                 // A search is active (a grid swapped in while searching): the window is lifted, see applyAll()
@@ -174,6 +217,7 @@
                         var end = Math.min(revealedCount + BATCH_SIZE, hiddenRows.length);
                         for (var j = revealedCount; j < end; j++) {
                             if (!revealRow(hiddenRows[j], collapsed)) keptHidden++;
+                            markReached(reach, hiddenRows[j]);
                         }
                         revealedCount = end;
 
@@ -220,6 +264,7 @@
                 var collapsedNow = collapsedGroupIds(table);
                 hiddenRows.forEach(function (row) {
                     revealRow(row, collapsedNow);
+                    markReached(reach, row);
                 });
                 sentinel.remove();
                 loadingRow.remove();
@@ -234,6 +279,6 @@
     }
 
     // Re-run after an in-place grid refresh: the swapped-in grid is server-rendered with every row
-    // visible and no sentinel, so lazy-loading must be re-applied.
+    // visible and no sentinel, so lazy-loading must be re-applied - for the rows past the loader's reach only (see `reached`).
     document.addEventListener('calendar:grid-refreshed', init);
 })();
