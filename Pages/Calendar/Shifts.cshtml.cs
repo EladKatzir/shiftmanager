@@ -509,34 +509,21 @@ public class ShiftsModel : PageModel
             .Select(m => m.AreaId)
             .FirstOrDefaultAsync();
 
-        // Get shift types: molecule-scoped + area-scoped overlay
+        // Get shift types: molecule-scoped + area-scoped overlay, the calendar's job type or shared (null) —
+        // the one rule in ShiftCalendarQueries, shared with the annotation anchor validator (FND-01).
         // No query filter on ShiftType — scope-based visibility now
-        var shiftTypeQuery = _db.ShiftTypes
-            .Where(st =>
-                st.MoleculeId == moleculeId ||
-                (st.Scope == Models.Support.ShiftScope.Area && st.AreaId == areaId));
-
-        if (jobTypeId.HasValue)
-            // Include shifts matching this JobType OR null JobType (shared/area-generic shifts)
-            shiftTypeQuery = shiftTypeQuery.Where(st => st.JobTypeId == jobTypeId.Value || st.JobTypeId == null);
-        else
-            shiftTypeQuery = shiftTypeQuery.Where(st => st.JobTypeId == null);
+        var shiftTypeQuery = ShiftCalendarQueries.ShiftTypesForCalendar(_db.ShiftTypes, moleculeId, areaId, jobTypeId);
 
         // Tab (לשונית): a real tab shows its selected shift types; empty selection = all job-type shifts.
-        // "All" (Tab == null) applies no restriction. HOME/OFFLINE presence ALWAYS renders on every tab (PF7).
-        // A null-JobTypeId shift is "shared across job types" ONLY on a job-typed (workforce) calendar; on a
-        // Tech calendar (jobTypeId == null) EVERY shift is null-jobtype, so the always-show would swallow the
-        // whole selection — there the explicit tab set governs (gate the null-jobtype clause on jobTypeId).
-        // S1: IsHome/IsOffline are [NotMapped] — compare the mapped Key column against the const keys so the
-        // predicate translates to SQL (a NotMapped member or IsHomeKey() call would fail EF translation).
+        // "All" (Tab == null) applies no restriction. HOME/OFFLINE presence ALWAYS renders on every tab (PF7);
+        // so do the shared null-JobTypeId rows on a job-typed calendar (not on Tech, where the explicit set
+        // governs). That rule lives once, in IShiftTabService.GetShiftTypeTabMapAsync; Tab is an active tab of
+        // this (molecule, jobtype) here (resolved against AvailableTabs in OnGetAsync), so the map holds it.
         if (Tab.HasValue)
         {
-            var tabShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(Tab.Value);
-            if (tabShiftTypeIds.Count > 0)
-                shiftTypeQuery = shiftTypeQuery.Where(st =>
-                    tabShiftTypeIds.Contains(st.Id) || (jobTypeId.HasValue && st.JobTypeId == null)
-                    || st.Key == ShiftType.KEY_HOME || st.Key == ShiftType.KEY_HOME_PM
-                    || st.Key == ShiftType.KEY_HOME_AM || st.Key == ShiftType.KEY_OFFLINE);
+            var tabShiftTypeIds = ShiftCalendarQueries.ShiftTypeIdsOnTab(
+                await _tabService.GetShiftTypeTabMapAsync(moleculeId, jobTypeId), Tab.Value);
+            shiftTypeQuery = shiftTypeQuery.Where(st => tabShiftTypeIds.Contains(st.Id));
         }
 
         var shiftTypes = (await shiftTypeQuery
@@ -654,28 +641,21 @@ public class ShiftsModel : PageModel
             .Select(m => m.AreaId)
             .FirstOrDefaultAsync();
 
-        // Load shift types: molecule-scoped + area-scoped overlay
-        var shiftTypeQuery = _db.ShiftTypes
-            .Where(st =>
-                st.MoleculeId == moleculeId ||
-                (st.Scope == Models.Support.ShiftScope.Area && st.AreaId == userAreaId));
+        // Load shift types: molecule-scoped + area-scoped overlay (ShiftCalendarQueries, as by-shift).
+        var shiftTypeQuery = ShiftCalendarQueries.ShiftTypesForCalendar(_db.ShiftTypes, moleculeId, userAreaId, jobTypeId);
 
-        if (jobTypeId.HasValue)
-            shiftTypeQuery = shiftTypeQuery.Where(st => st.JobTypeId == jobTypeId.Value || st.JobTypeId == null);
-        else
-            shiftTypeQuery = shiftTypeQuery.Where(st => st.JobTypeId == null);
+        // The tab map (shift type → active tabs it renders on) drives the tab's shift-type list, the cross-over
+        // roster and per-cell ghosting below. It is always built so per-cell ghosting resolves; when Tab is
+        // null/All, ShiftIsOnActiveTab short-circuits to true.
+        _tabOfShiftType = await _tabService.GetShiftTypeTabMapAsync(moleculeId, jobTypeId);
 
         // Tab (לשונית): the assign bottom-sheet's shift-type dropdown offers the tab's + shared/HOME/OFFLINE
-        // shifts (empty selection = all). Same PF7 union as by-shift; the null-jobtype "shared" clause is gated
-        // on jobTypeId so a Tech calendar (all shifts null-jobtype) honors the explicit set. S1: mapped Key.
+        // shifts (empty selection = all) — the same tab view as by-shift, from the same map.
+        HashSet<int>? tabShiftTypeIds = null;
         if (Tab.HasValue)
         {
-            var tabShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(Tab.Value);
-            if (tabShiftTypeIds.Count > 0)
-                shiftTypeQuery = shiftTypeQuery.Where(st =>
-                    tabShiftTypeIds.Contains(st.Id) || (jobTypeId.HasValue && st.JobTypeId == null)
-                    || st.Key == ShiftType.KEY_HOME || st.Key == ShiftType.KEY_HOME_PM
-                    || st.Key == ShiftType.KEY_HOME_AM || st.Key == ShiftType.KEY_OFFLINE);
+            tabShiftTypeIds = ShiftCalendarQueries.ShiftTypeIdsOnTab(_tabOfShiftType, Tab.Value);
+            shiftTypeQuery = shiftTypeQuery.Where(st => tabShiftTypeIds.Contains(st.Id));
         }
 
         ShiftTypes = (await shiftTypeQuery
@@ -701,23 +681,21 @@ public class ShiftsModel : PageModel
         assignments = await ApplyDraftOverlayAsync(assignments, instances, moleculeId, jobTypeId);
 
         // Tab (לשונית) roster: base = the tab's companies (empty selection = whole molecule) ∪ cross-over
-        // (anyone assigned to a shift type whose tab set contains the active tab, INCLUDING staged draft
-        // assignments — computed AFTER the draft overlay). A person can appear on multiple tabs. The tab
-        // NEVER narrows conflict/rest/hours/fairness — those see the full shift set. The map is always built
-        // so per-cell ghosting resolves; when Tab is null/All, ShiftIsOnActiveTab short-circuits to true.
-        _tabOfShiftType = await _tabService.GetShiftTypeTabMapAsync(moleculeId, jobTypeId);
-        if (Tab.HasValue)
+        // (anyone assigned to a shift type the active tab shows, INCLUDING staged draft assignments — computed
+        // AFTER the draft overlay). A person can appear on multiple tabs. The tab NEVER narrows
+        // conflict/rest/hours/fairness — those see the full shift set. The membership rule is
+        // ShiftCalendarQueries.IsOnTabRoster, shared with the annotation anchor validator (FND-01).
+        if (Tab is int activeTab && tabShiftTypeIds != null)
         {
-            var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(Tab.Value);
+            var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(activeTab);
             var crossOver = assignments
                 .Where(a => a.UserId.HasValue && a.ShiftInstance != null
-                    && _tabOfShiftType.TryGetValue(a.ShiftInstance.ShiftTypeId, out var tset)
-                    && tset.Contains(Tab.Value))
+                    && tabShiftTypeIds.Contains(a.ShiftInstance.ShiftTypeId))
                 .Select(a => a.UserId!.Value)
                 .ToHashSet();
-            // Empty company selection = no restriction (whole molecule) — only filter when the tab names companies.
-            if (tabCompanies.Count > 0)
-                users = users.Where(u => tabCompanies.Contains(u.CompanyId) || crossOver.Contains(u.Id)).ToList();
+            users = users
+                .Where(u => ShiftCalendarQueries.IsOnTabRoster(tabCompanies, u.CompanyId, crossOver.Contains(u.Id)))
+                .ToList();
         }
 
         // Get overlays (vacation, chores, on-duty)

@@ -1,0 +1,117 @@
+using ShiftManager.Models;
+using ShiftManager.Models.Support;
+
+namespace ShiftManager.Services;
+
+/// <summary>
+/// The Shifts calendar's shared rules, each in exactly one place: which shift types a Shifts calendar (molecule, job
+/// type) renders, which of them a tab shows, which people its By Person view lists, which assignments it reads and who
+/// stays on a tab's roster. The Shifts page (both views), <see cref="ShiftTabService.GetShiftTypeTabMapAsync"/>,
+/// <see cref="ShiftCalendarService"/> and the annotation anchor validator all call these, so the grid and the
+/// validator cannot drift apart (FND-01).
+/// <para>The query methods only compose predicates: the caller picks the source (and whether tenant query filters
+/// apply to it), the ordering and the materialization.</para>
+/// </summary>
+public static class ShiftCalendarQueries
+{
+    /// <summary>
+    /// The shift types the Shifts calendar (<paramref name="moleculeId"/>, <paramref name="jobTypeId"/>) renders on its
+    /// calendar level ("All"): the molecule's own shift types plus the area-scoped overlay of the molecule's area; on a
+    /// job-typed calendar those of that job type or of no job type (shared), on a Tech calendar
+    /// (<paramref name="jobTypeId"/> null) only those of no job type.
+    /// </summary>
+    /// <param name="shiftTypes">The source (ShiftType has no tenant query filter).</param>
+    /// <param name="moleculeId">The calendar's molecule.</param>
+    /// <param name="areaId">The molecule's area; null adds no area overlay.</param>
+    /// <param name="jobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    public static IQueryable<ShiftType> ShiftTypesForCalendar(
+        IQueryable<ShiftType> shiftTypes, int moleculeId, int? areaId, int? jobTypeId)
+    {
+        ArgumentNullException.ThrowIfNull(shiftTypes);
+
+        var scoped = areaId.HasValue
+            ? shiftTypes.Where(st => st.MoleculeId == moleculeId
+                || (st.Scope == ShiftScope.Area && st.AreaId == areaId.Value))
+            : shiftTypes.Where(st => st.MoleculeId == moleculeId);
+
+        return jobTypeId.HasValue
+            ? scoped.Where(st => st.JobTypeId == jobTypeId.Value || st.JobTypeId == null)
+            : scoped.Where(st => st.JobTypeId == null);
+    }
+
+    /// <summary>
+    /// The shift-type ids a tab shows: those whose entry in <paramref name="tabMap"/> (the map of
+    /// <see cref="IShiftTabService.GetShiftTypeTabMapAsync"/> for the tab's own molecule and job type) contains
+    /// <paramref name="tabId"/> — the tab's selection (an empty selection = every shift type of the calendar), plus the
+    /// rows that render on every tab (HOME/HOME_PM/HOME_AM/OFFLINE and, on a job-typed calendar, the shared rows of no
+    /// job type). The map only holds active tabs, so an inactive or foreign tab shows nothing.
+    /// </summary>
+    public static HashSet<int> ShiftTypeIdsOnTab(IReadOnlyDictionary<int, HashSet<int>> tabMap, int tabId)
+    {
+        ArgumentNullException.ThrowIfNull(tabMap);
+
+        return tabMap.Where(entry => entry.Value.Contains(tabId)).Select(entry => entry.Key).ToHashSet();
+    }
+
+    /// <summary>
+    /// The By Person roster of the Shifts calendar (<paramref name="moleculeId"/>, <paramref name="jobTypeId"/>): active
+    /// people who are not group users, whose home desk belongs to the molecule, of the calendar's job type (any job
+    /// type on a Tech calendar).
+    /// </summary>
+    /// <param name="users">The source. The roster spans every desk of the molecule, so callers pass it with the
+    /// tenant query filters ignored.</param>
+    /// <param name="companies">The desks (Company has no tenant query filter).</param>
+    /// <param name="moleculeId">The calendar's molecule.</param>
+    /// <param name="jobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    public static IQueryable<AppUser> UsersForCalendar(
+        IQueryable<AppUser> users, IQueryable<Company> companies, int moleculeId, int? jobTypeId)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(companies);
+
+        var roster = users.Where(u => u.IsActive
+            && u.AccountType != AccountType.GroupUser
+            && companies.Any(c => c.Id == u.CompanyId && c.MoleculeId == moleculeId));
+
+        return jobTypeId.HasValue
+            ? roster.Where(u => u.JobTypeId == jobTypeId.Value)
+            : roster;
+    }
+
+    /// <summary>
+    /// The assignments the Shifts calendar (<paramref name="moleculeId"/>, <paramref name="jobTypeId"/>) reads: slots of
+    /// instances whose shift type belongs to the molecule, of the calendar's job type or of no job type (only of no job
+    /// type on a Tech calendar). Area-scoped shift types without a molecule are not read.
+    /// </summary>
+    /// <param name="assignments">The source. Assignments span every desk of the molecule, so callers pass it with the
+    /// tenant query filters ignored.</param>
+    /// <param name="moleculeId">The calendar's molecule.</param>
+    /// <param name="jobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    public static IQueryable<ShiftAssignment> AssignmentsForCalendar(
+        IQueryable<ShiftAssignment> assignments, int moleculeId, int? jobTypeId)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+
+        var scoped = assignments.Where(sa => sa.ShiftInstance.ShiftType.MoleculeId == moleculeId);
+
+        return jobTypeId.HasValue
+            ? scoped.Where(sa => sa.ShiftInstance.ShiftType.JobTypeId == jobTypeId.Value
+                || sa.ShiftInstance.ShiftType.JobTypeId == null)
+            : scoped.Where(sa => sa.ShiftInstance.ShiftType.JobTypeId == null);
+    }
+
+    /// <summary>
+    /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
+    /// whole molecule), or their home desk is one of the tab's desks, or they have a cross-over row (an assignment on a
+    /// shift type the tab shows — what counts as one is the caller's window).
+    /// </summary>
+    /// <param name="tabCompanyIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
+    /// <param name="homeDeskId">The person's home desk (<see cref="AppUser.CompanyId"/>).</param>
+    /// <param name="hasCrossOverRow">Whether the person has a cross-over row on the tab.</param>
+    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, bool hasCrossOverRow)
+    {
+        ArgumentNullException.ThrowIfNull(tabCompanyIds);
+
+        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
+    }
+}

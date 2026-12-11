@@ -194,13 +194,9 @@ public class ShiftTabService : IShiftTabService
         var areaId = await _db.Molecules.IgnoreQueryFilters()
             .Where(m => m.Id == moleculeId).Select(m => m.AreaId).FirstOrDefaultAsync();
 
-        // The shift-type universe the "All" grid shows for this (molecule, jobtype).
-        var universe = _db.ShiftTypes.IgnoreQueryFilters()
-            .Where(st => st.MoleculeId == moleculeId
-                      || (st.Scope == ShiftScope.Area && st.AreaId == areaId));
-        universe = jobTypeId.HasValue
-            ? universe.Where(st => st.JobTypeId == jobTypeId.Value || st.JobTypeId == null)
-            : universe.Where(st => st.JobTypeId == null);
+        // The shift-type universe the "All" grid shows for this (molecule, jobtype) — the Shifts page's own rule.
+        var universe = ShiftCalendarQueries.ShiftTypesForCalendar(
+            _db.ShiftTypes.IgnoreQueryFilters(), moleculeId, areaId, jobTypeId);
         // S1: IsHome/IsOffline are [NotMapped] — project the mapped Key column and evaluate the presence-
         // status predicate in memory (an IsHome/IsOffline IQueryable projection would fail to translate).
         var allTypes = await universe

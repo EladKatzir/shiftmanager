@@ -29,15 +29,10 @@ public class ShiftCalendarService : IShiftCalendarService
     public async Task<List<AppUser>> GetUsersForCalendarAsync(int moleculeId, int? jobTypeId)
     {
         // C-07 OPTIMIZED: Single query with join instead of two separate queries
-        // SECURITY-AUDITED: SAFE — re-scoped by molecule membership + jobTypeId
-        var query = _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.IsActive
-                && u.AccountType != AccountType.GroupUser
-                && _db.Companies.Any(c => c.Id == u.CompanyId && c.MoleculeId == moleculeId));
-
-        if (jobTypeId.HasValue)
-            query = query.Where(u => u.JobTypeId == jobTypeId.Value);
+        // SECURITY-AUDITED: SAFE — re-scoped by molecule membership + jobTypeId (ShiftCalendarQueries.UsersForCalendar,
+        // the one roster rule, shared with the annotation anchor validator)
+        var query = ShiftCalendarQueries.UsersForCalendar(
+            _db.Users.IgnoreQueryFilters(), _db.Companies, moleculeId, jobTypeId);
 
         return await query
             .Include(u => u.JobType)
@@ -66,8 +61,9 @@ public class ShiftCalendarService : IShiftCalendarService
 
     public async Task<List<ShiftAssignment>> GetAssignmentsAsync(int moleculeId, int? jobTypeId, DateOnly start, DateOnly end)
     {
-        // SECURITY-AUDITED: SAFE — scoped by moleculeId + jobTypeId + date range
-        var query = _db.ShiftAssignments
+        // SECURITY-AUDITED: SAFE — scoped by moleculeId + jobTypeId (ShiftCalendarQueries.AssignmentsForCalendar,
+        // shared with the annotation anchor validator's tab cross-over check) + date range
+        var included = _db.ShiftAssignments
             .IgnoreQueryFilters()
             .Include(sa => sa.User)
             .Include(sa => sa.Trainee)
@@ -77,16 +73,12 @@ public class ShiftCalendarService : IShiftCalendarService
             // vacation/after/rotation source icons on HOME chips. Nullable for non-HOME and
             // rotation-sourced HOME assignments.
             .Include(sa => sa.SourceTimeOffRequest)
-            .AsSplitQuery() // C-07: split multi-include query to avoid cartesian explosion
-            .Where(sa => sa.ShiftInstance.ShiftType.MoleculeId == moleculeId
-                && sa.ShiftInstance.WorkDate >= start
-                && sa.ShiftInstance.WorkDate <= end);
+            .AsSplitQuery(); // C-07: split multi-include query to avoid cartesian explosion
 
-        if (jobTypeId.HasValue)
-            // Include assignments for this JobType OR null JobType (shared shifts like Home/Offline)
-            query = query.Where(sa => sa.ShiftInstance.ShiftType.JobTypeId == jobTypeId.Value || sa.ShiftInstance.ShiftType.JobTypeId == null);
-        else
-            query = query.Where(sa => sa.ShiftInstance.ShiftType.JobTypeId == null);
+        // This JobType OR null JobType (shared shifts like Home/Offline); only null JobType on a Tech calendar
+        var query = ShiftCalendarQueries.AssignmentsForCalendar(included, moleculeId, jobTypeId)
+            .Where(sa => sa.ShiftInstance.WorkDate >= start
+                && sa.ShiftInstance.WorkDate <= end);
 
         return await query.ToListAsync();
     }
