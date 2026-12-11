@@ -26,7 +26,7 @@ public class DraftNoteModel : DraftAnnotationEndpointModel
         if (error != null)
             return error;
 
-        var (body, bodyError) = await ReadBodyAsync<Request>();
+        var (body, bodyError) = await ReadBodyAsync<StageRequest>();
         if (body is null)
             return bodyError!;
         if (body.DraftSessionId is not > 0 || body.Text is null)
@@ -37,7 +37,7 @@ public class DraftNoteModel : DraftAnnotationEndpointModel
         return StageResultOf(await Staging.StageNoteAddAsync(body.DraftSessionId.Value, anchor, body.Text, userId));
     }
 
-    private sealed class Request
+    private sealed class StageRequest
     {
         public int? DraftSessionId { get; set; }
         public string? Scope { get; set; }

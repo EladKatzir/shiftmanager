@@ -54,6 +54,8 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
     public async Task DisposeAsync() => await _fx.DisposeAsync();
 
     private static readonly DateOnly Day = new(2026, 12, 13);
+    private static readonly int[] KeptFive = { 5 };
+    private static readonly int[] ForeignIds = { 999 };
 
     private static readonly DraftCommitResult Plain = new(true,
         new[] { new CellRef(DraftSurface.Shifts, 3, Day, "Morning") },
@@ -84,7 +86,7 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
     {
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Owner.ToString()) }, "Test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Owner.ToString(System.Globalization.CultureInfo.InvariantCulture)) }, "Test"))
         };
         page.PageContext = new PageContext { HttpContext = http };
         return page;
@@ -170,7 +172,7 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
         IReadOnlyList<AnnotationResolution>? seen = null;
         _lifecycle.Setup(l => l.CommitAsync(It.IsAny<int>(), Owner, It.IsAny<IReadOnlyList<AnnotationResolution>?>()))
             .Callback<int, int, IReadOnlyList<AnnotationResolution>?>((_, _, r) => seen = r)
-            .ReturnsAsync(Plain with { Annotations = new DraftAnnotationCommitSummary(1, 0, new[] { 5 }, Array.Empty<RefusedAnnotation>(), Array.Empty<RefusedAnnotation>()) });
+            .ReturnsAsync(Plain with { Annotations = new DraftAnnotationCommitSummary(1, 0, KeptFive, Array.Empty<RefusedAnnotation>(), Array.Empty<RefusedAnnotation>()) });
 
         var (status, body) = Read(await CommitAsync(page,
             """[{"changeId":4,"choice":"useDraft"},{"changeId":5,"choice":"keepLive"}]"""));
@@ -193,7 +195,7 @@ public sealed class DraftCommitHandlerAnnotationTests : IAsyncLifetime
     public async Task AForeignChangeId_Is400_WithTheIds(string page)
     {
         _lifecycle.Setup(l => l.CommitAsync(It.IsAny<int>(), Owner, It.IsAny<IReadOnlyList<AnnotationResolution>?>()))
-            .ThrowsAsync(new AnnotationResolutionException(new[] { 999 }));
+            .ThrowsAsync(new AnnotationResolutionException(ForeignIds));
 
         var (status, body) = Read(await CommitAsync(page, """[{"changeId":999,"choice":"keepLive"}]"""));
 
