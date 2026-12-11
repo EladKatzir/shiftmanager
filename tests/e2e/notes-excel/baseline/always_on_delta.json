@@ -831,6 +831,74 @@
       "old": null,
       "new": 1,
       "reason": "C9: manifest rowCounts written before the zip (owner-approved 2026-12-10)"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-2",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/2",
+      "change": "changed",
+      "old": "name",
+      "new": "jobTypeKey",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-3",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/3",
+      "change": "changed",
+      "old": "shiftTypeKey",
+      "new": "name",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-4",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/4",
+      "change": "changed",
+      "old": "staffingRequired",
+      "new": "shiftTypeKey",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-5",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/5",
+      "change": "changed",
+      "old": "updatedAt",
+      "new": "staffingRequired",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-6",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/6",
+      "change": "changed",
+      "old": "workDate",
+      "new": "updatedAt",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-fields-7",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/fields/7",
+      "change": "added",
+      "old": null,
+      "new": "workDate",
+      "reason": "C21 (R108): every ShiftInstance record of the re-importable archive now also carries jobTypeKey; the sorted list of the record's field names gains \"jobTypeKey\" between \"id\" and \"name\", so the names after it move up one index"
+    },
+    {
+      "id": "C21-outputs-desk1-shiftinstance-rows-jobtypekey",
+      "task": "C21",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/ShiftInstance/rows/*/jobTypeKey",
+      "change": "added",
+      "reason": "C21 (R108): each ShiftInstance record of the desk-1 archive carries jobTypeKey (the Name of its shift type's job type, null when it has none) so the importer can tell the same shift-type key under two job types apart; the value is whatever the frozen snapshot's shift types have, so it is not pinned here"
     }
   ]
 }

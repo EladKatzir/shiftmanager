@@ -12,7 +12,9 @@ The real Owner -> Data lifecycle flow on desk 1 ("Tzafona": every kind of record
  create      Preview + Create archive (all five types, cutoff = the day after the frozen snapshot's last row) and DOWNLOAD the re-importable zip
              through ``?handler=DownloadNdjson``.  The downloaded bytes are the zip on disk (same SHA-256).  The manifest is the camelCase,
              indented manifest of before, ``rowCounts`` = the record counts = the rows the database holds for the desk; every record has exactly its
-             keys in order, plus ``userEmail`` (the owner's e-mail from the Users table) on TimeOffRequest, Chore and OnDuty.
+             keys in order, plus ``userEmail`` (the owner's e-mail from the Users table) on TimeOffRequest, Chore and OnDuty, and (C21, R108)
+             ``jobTypeKey`` (the Name of the shift type's job type) last on every ShiftInstance, so the importer can tell AFTERNOON under Alhut
+             from AFTERNOON under Tech: desk 1's molecule holds such keys twice and an import into it used to die before its first record.
  validate    the downloaded zip, UNMODIFIED, is uploaded on the Import tab: "Archive validated successfully", the company matches, no missing
              user, the Import form is offered.  (RED: "Archive validation failed: Company mismatch: Archive is for '' (ID: 0) ...".)
  duplicates  imported into the same desk while its rows still exist (default policy, skip duplicates): nothing is inserted and every record is
@@ -58,8 +60,8 @@ ALL_TYPES = {"Shifts", "SwapRequests", "TimeOff", "Chores", "OnDuty"}
 TYPE_FLAGS = 31                                   # ArchiveDataTypes.All
 
 MANIFEST_KEYS = ["archiveId", "companyName", "companyId", "cutoffDate", "types", "createdAt", "createdBy", "rowCounts", "schemaVersion"]
-RECORD_KEYS = {                                   # the keys of ``data``, in the order the exporter writes them (userEmail = UD-06)
-    "ShiftInstance": ["id", "companyId", "shiftTypeKey", "workDate", "name", "staffingRequired", "updatedAt"],
+RECORD_KEYS = {                                   # the keys of ``data``, in the order the exporter writes them (userEmail = UD-06, jobTypeKey = C21)
+    "ShiftInstance": ["id", "companyId", "shiftTypeKey", "workDate", "name", "staffingRequired", "updatedAt", "jobTypeKey"],
     "ShiftAssignment": ["id", "companyId", "shiftInstanceId", "userId", "userEmail", "traineeUserId", "traineeEmail", "createdAt"],
     "SwapRequest": ["id", "companyId", "fromAssignmentId", "toAssignmentId", "fromUserId", "toUserId", "status", "reason", "declineReason", "createdAt", "reviewedAt"],
     "TimeOffRequest": ["id", "companyId", "userId", "userEmail", "startDate", "endDate", "type", "reason", "status", "createdAt"],
@@ -86,15 +88,16 @@ VALIDATION_JS = r"""() => { const v = document.querySelector('.validation-result
 # the columns the importer sets from the archive: asserted equal after the restore (every other column that differs is only recorded)
 SNAPSHOTS = {
     "ShiftInstances": dict(
-        sql="SELECT si.*, st.Key AS _typeKey FROM ShiftInstances si JOIN ShiftTypes st ON st.Id = si.ShiftTypeId "
-            "WHERE si.CompanyId = ? AND si.WorkDate < ? AND st.Key <> 'OFFLINE'",
+        sql="SELECT si.*, st.Key AS _typeKey, jt.Name AS _jobType FROM ShiftInstances si JOIN ShiftTypes st ON st.Id = si.ShiftTypeId "
+            "LEFT JOIN JobTypes jt ON jt.Id = st.JobTypeId WHERE si.CompanyId = ? AND si.WorkDate < ? AND st.Key <> 'OFFLINE'",
         params=lambda cutoff: (DESK, cutoff),
-        key=lambda r: (r["_typeKey"], r["WorkDate"]), mapped=("Name", "StaffingRequired"), skip=("Id", "UpdatedAt", "ShiftTypeId")),
+        key=lambda r: (r["_jobType"], r["_typeKey"], r["WorkDate"]), mapped=("Name", "StaffingRequired"), skip=("Id", "UpdatedAt", "ShiftTypeId")),
     "ShiftAssignments": dict(
-        sql="SELECT sa.*, si.WorkDate AS _workDate, st.Key AS _typeKey FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId "
-            "JOIN ShiftTypes st ON st.Id = si.ShiftTypeId WHERE sa.CompanyId = ? AND si.CompanyId = ? AND si.WorkDate < ? AND st.Key <> 'OFFLINE'",
+        sql="SELECT sa.*, si.WorkDate AS _workDate, st.Key AS _typeKey, jt.Name AS _jobType FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId "
+            "JOIN ShiftTypes st ON st.Id = si.ShiftTypeId LEFT JOIN JobTypes jt ON jt.Id = st.JobTypeId "
+            "WHERE sa.CompanyId = ? AND si.CompanyId = ? AND si.WorkDate < ? AND st.Key <> 'OFFLINE'",
         params=lambda cutoff: (DESK, DESK, cutoff),
-        key=lambda r: (r["_typeKey"], r["_workDate"], r["UserId"], r["TraineeUserId"]), mapped=(), skip=("Id", "ShiftInstanceId")),
+        key=lambda r: (r["_jobType"], r["_typeKey"], r["_workDate"], r["UserId"], r["TraineeUserId"]), mapped=(), skip=("Id", "ShiftInstanceId")),
     "TimeOffRequests": dict(
         sql="SELECT * FROM TimeOffRequests WHERE CompanyId = ? AND EndDate < ?", params=lambda cutoff: (DESK, cutoff),
         key=lambda r: (r["UserId"], r["StartDate"], r["EndDate"]), mapped=("Reason", "Status"), skip=("Id",)),
@@ -132,6 +135,13 @@ def sha256(data):
 def email_of(user_id):
     rows = db.q("SELECT Email FROM Users WHERE Id = ?", (user_id,))
     return rows[0]["Email"] if rows else None
+
+
+def job_type_of_instance(instance_id):
+    """The Name of the job type of the shift type a ShiftInstance points at (None = the shift type has no job type): what ``jobTypeKey`` must say."""
+    rows = db.q("SELECT jt.Name AS Name FROM ShiftInstances si JOIN ShiftTypes st ON st.Id = si.ShiftTypeId "
+                "LEFT JOIN JobTypes jt ON jt.Id = st.JobTypeId WHERE si.Id = ?", (instance_id,))
+    return rows[0]["Name"] if rows else None
 
 
 def db_counts(cutoff):
@@ -197,7 +207,8 @@ def predict(records, existing):
         bucket = out[t]
         email = (d.get("userEmail") or "").lower() or None
         if t == "ShiftInstance":
-            key = (t, d["shiftTypeKey"].lower(), d["workDate"])
+            job_type = d.get("jobTypeKey")                  # C21: the shift type is (job type, key); a null job type is a shift type that has none
+            key = (t, job_type.lower() if isinstance(job_type, str) else None, d["shiftTypeKey"].lower(), d["workDate"])
             if existing or key in seen:
                 bucket["skipped"] += 1
             else:
@@ -358,6 +369,9 @@ def run(ctx):
                         if d["userEmail"] != email_of(d["userId"]):
                             wrong_email[t] += 1
             ev["create"]["userEmail"] = {"present": dict(with_email), "null": dict(null_email), "missing": dict(no_email), "wrong": dict(wrong_email)}
+            wrong_job_type = [d["id"] for t, d in records if t == "ShiftInstance" and d.get("jobTypeKey") != job_type_of_instance(d["id"])]
+            ev["create"]["jobTypeKey"] = {"shiftInstanceRecords": counts["ShiftInstance"], "wrong": wrong_job_type[:20]}
+            check(problems, not wrong_job_type, f"create: ShiftInstance records whose jobTypeKey is not the Name of their shift type's job type (ids): {wrong_job_type[:10]}")
             check(problems, not bad_keys, f"create: records whose keys are not exactly {RECORD_KEYS} in order: {dict(bad_keys)}")
             check(problems, not no_email, f"create: records without a userEmail key (TimeOffRequest, Chore, OnDuty must carry the owner's e-mail): {dict(no_email)}")
             check(problems, not wrong_email, f"create: userEmail is not the owner's e-mail from the Users table: {dict(wrong_email)}")
