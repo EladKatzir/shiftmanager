@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
@@ -281,6 +282,33 @@ public class UserDataExportService
             })
             .ToListAsync();
 
+        // Calendar annotations about the user (PDR-07, LEG-05). Null when there are none: then the export is exactly the one
+        // this service has always returned (same fields, same order) and the section does not exist at all.
+        var calendarAnnotationsAboutUser = await LoadOverviewAnnotationsAboutUserAsync(userId);
+        if (calendarAnnotationsAboutUser == null)
+        {
+            return new
+            {
+                ExportedAt = DateTime.UtcNow,
+                ExportVersion = "1.0",
+                Profile = profile,
+                ShiftAssignments = shiftAssignments,
+                Chores = chores,
+                OnDutyEntries = onDuties,
+                TimeOffRequests = timeOffRequests,
+                SwapRequests = swapRequests,
+                Notifications = notifications,
+                GameScores = gameScores,
+                AuditLogEntries = auditLogs,
+                Grants = grants,
+                RoleAssignments = roleAssignments,
+                DayNotes = dayNotes,
+                Friendships = friendships
+            };
+        }
+
+        // The same fields in the same order, plus the new section appended at the end. Keep the two lists identical:
+        // UserDataExportAnnotationTests compares an export with and without annotations field by field.
         return new
         {
             ExportedAt = DateTime.UtcNow,
@@ -297,7 +325,71 @@ public class UserDataExportService
             Grants = grants,
             RoleAssignments = roleAssignments,
             DayNotes = dayNotes,
-            Friendships = friendships
+            Friendships = friendships,
+            CalendarAnnotationsAboutUser = calendarAnnotationsAboutUser
+        };
+    }
+
+    /// <summary>
+    /// PDR-07: the Overview person-day annotations ABOUT <paramref name="userId"/> — the current Free Text (a cleared one
+    /// is empty and says nothing, so it is left out) and the live Cell Notes whose subject is the user, whoever wrote
+    /// them, from any desk's Overview. The fields mirror the legacy day-note section above (<c>DayNotes</c>): dates, text
+    /// and timestamps; no ids, no authors or editors, no revisions, no deletion data. Returns null when there is
+    /// nothing to list, so the caller emits no section.
+    ///
+    /// <para>Left out on purpose: Shifts and Chores person-day annotations, date-header, shift-slot and duty-slot
+    /// annotations (no subject), annotations on other people's days, notes the user wrote about others, deleted notes.</para>
+    ///
+    /// <para>Deliberately NOT behind <c>IAnnotationFeature</c>: a rollback of the annotations switch must never hide
+    /// stored personal data, so this reads whatever is stored, switch on or off.</para>
+    ///
+    /// <para>No <c>IgnoreQueryFilters()</c> here, because there is no filter to ignore: annotation rows are not
+    /// <c>IBelongsToCompany</c> (an annotation belongs to a calendar, not to the viewer's desk), and these two queries
+    /// read nothing else. They are scoped by the subject's user id, like every other query of this Owner-only service.</para>
+    /// </summary>
+    private async Task<object?> LoadOverviewAnnotationsAboutUserAsync(int userId)
+    {
+        var freeTexts = await _db.CalendarFreeTexts
+            .AsNoTracking()
+            .Where(f => f.CalendarKind == AnnotationCalendarKind.Overview
+                        && f.AnchorKind == AnnotationAnchorKind.PersonDay
+                        && f.SubjectUserId == userId
+                        && f.Text != string.Empty)
+            .OrderByDescending(f => f.Date)
+            .ThenBy(f => f.Id)
+            .Select(f => new
+            {
+                f.Date,
+                f.Text,
+                f.UpdatedAt
+            })
+            .ToListAsync();
+
+        var cellNotes = await _db.CalendarCellNotes
+            .AsNoTracking()
+            .Where(n => n.CalendarKind == AnnotationCalendarKind.Overview
+                        && n.AnchorKind == AnnotationAnchorKind.PersonDay
+                        && n.SubjectUserId == userId
+                        && n.DeletedAt == null)
+            .OrderByDescending(n => n.Date)
+            .ThenBy(n => n.CreatedAt)
+            .ThenBy(n => n.Id)
+            .Select(n => new
+            {
+                n.Date,
+                n.Text,
+                n.CreatedAt,
+                n.UpdatedAt
+            })
+            .ToListAsync();
+
+        if (freeTexts.Count == 0 && cellNotes.Count == 0)
+            return null;
+
+        return new
+        {
+            FreeTexts = freeTexts,
+            CellNotes = cellNotes
         };
     }
 }
