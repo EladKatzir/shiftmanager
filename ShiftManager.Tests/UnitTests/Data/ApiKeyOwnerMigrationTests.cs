@@ -149,6 +149,12 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
     // Helpers
     // ------------------------------------------------------------------------------------------------------------
 
+    private async Task<IReadOnlyList<string>> MigrationsFromVacuumOnwardsAsync()
+    {
+        await using var ctx = PreP008DatabaseTemplate.Context(_cs);
+        return ctx.Database.GetMigrations().SkipWhile(m => m != _template.VacuumMigrationId).ToList();
+    }
+
     private static async Task<IReadOnlyList<string>> PendingAsync(string cs)
     {
         await using var ctx = PreP008DatabaseTemplate.Context(cs);
@@ -300,7 +306,7 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task AStartKilledDuringVacuum_IsFollowedByAStartThatAppliesOnlyApiKeyVacuum_AndCompletes()
+    public async Task AStartKilledDuringVacuum_IsFollowedByAStartThatResumesAtApiKeyVacuum_AndCompletes()
     {
         await SeedLegacyAsync();
         var crashPath = Path.Combine(_dir, "crash.db");
@@ -317,8 +323,10 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
         killer.SnapshotTaken.Should().BeTrue();
 
         var crashCs = PreP008DatabaseTemplate.ConnectionStringFor(crashPath);
-        (await PendingAsync(crashCs)).Should().Equal(new[] { _template.VacuumMigrationId },
-            "the irreversible steps were committed and recorded before the VACUUM; only ApiKeyVacuum is left");
+        // ApiKeyVacuum is no longer the last migration (FND-02 added migration 3 after it): what is left is ApiKeyVacuum and
+        // every migration after it, in order — never ApiKeyOwnerHashOnly or anything before it.
+        (await PendingAsync(crashCs)).Should().Equal(await MigrationsFromVacuumOnwardsAsync(),
+            "the irreversible steps were committed and recorded before the VACUUM; only ApiKeyVacuum and the migrations after it are left");
         (await ScalarAsync(crashCs, $"SELECT COUNT(*) FROM \"{StartupMigrator.EfMigrationsLockTable}\";")).Should().Be(1,
             "EF Core commits its migration lock row before applying anything, and the killed process never deleted it");
         PlaintextsFoundIn(crashPath).Should().NotBeEmpty("control: before the VACUUM the plaintext is still on disk");
