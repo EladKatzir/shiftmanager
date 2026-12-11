@@ -36,7 +36,7 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class UserDataExportAnnotationTests : IDisposable
 {
-    // ---- people (user ids as in the brief's "export of user 74": any id; these are fixture ids) -----------------
+    // ---- people (fixture users; the subject of the export is Alice) ---------------------------------------------
     private const int Alice = 20;
     private const int Bob = 21;
     private const int Carol = 22;
@@ -343,6 +343,23 @@ public sealed class UserDataExportAnnotationTests : IDisposable
         PropertyNames(await ExportJsonAsync(Alice)).Should().NotContain(Section);
     }
 
+    [Fact]
+    public async Task Export_OnlyPersonDayAnchorsCount_EvenWhenASubjectIsRecordedOnAnotherAnchorKind()
+    {
+        // The export filters on the anchor kind itself, not only on the subject column: a stray subject on a date header
+        // (which the annotation service never writes) must not turn a calendar-wide text into "personal data".
+        var header = AddFreeText(OverviewHeader(Desk1, D), "HEADER-FREE", updatedAt: At(1));
+        header.SubjectUserId = Alice;
+        var headerNote = AddNote(OverviewHeader(Desk1, D), "HEADER-NOTE", author: Bob, createdAt: At(1));
+        headerNote.SubjectUserId = Alice;
+        Save();
+
+        var json = await ExportJsonAsync(Alice);
+
+        PropertyNames(json).Should().NotContain(Section);
+        json.Should().NotContain("HEADER-");
+    }
+
     // =====================================================================================================================
     // The switch, the batch
     // =====================================================================================================================
@@ -497,8 +514,10 @@ public sealed class UserDataExportAnnotationTests : IDisposable
         Save();
     }
 
-    /// <summary>Alice's legacy rows: an Overview day note (C, exported), a Quick Entry (never exported), an on-duty entry
-    /// with notes (exported). All timestamps explicit, so the golden is deterministic.</summary>
+    /// <summary>The legacy rows of <paramref name="person"/> that <see cref="LegacyGolden"/> was captured from: an Overview
+    /// day note (C, exported), a Quick Entry (never exported), an on-duty entry with notes (exported), and one row each in
+    /// the shift assignment, chore, time-off, notification, game score, audit log and friendship sections. Every timestamp
+    /// is explicit, so the golden is deterministic.</summary>
     private void SeedLegacyRowsAbout(int person)
     {
         _seed.CalendarTextEntries.AddRange(
