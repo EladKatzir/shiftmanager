@@ -18,8 +18,8 @@ public interface ICalendarAnnotationService
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="to"/> is before <paramref name="from"/>.</exception>
     Task<AnnotationRange> GetRangeAsync(CalendarRef cal, DateOnly from, DateOnly to);
 
-    /// <summary>One cell: the viewed level's Free Text (also when cleared) and live notes in creation order, and the
-    /// other level(s) read-only.</summary>
+    /// <summary>One cell: the viewed level's Free Text (also when cleared) and its notes in creation order — deleted
+    /// ones included, flagged with their text withheld (R106) — and the other level(s) read-only, live notes only.</summary>
     Task<CellAnnotationDetail> GetCellAsync(CellAnchor a);
 
     /// <summary>Saves the Free Text of <paramref name="a"/>'s level: no row ∧ base 0 → v1; base = stored version → +1;

@@ -136,10 +136,14 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             })
             .ToListAsync();
 
-        // SECURITY-AUDITED: as above; live notes only.
+        // SECURITY-AUDITED: as above. The own level's deleted notes are listed too (R106, 05 §6 notes[].deleted), so
+        // the panel can open their history and the author can restore them — with their text withheld ("", the same
+        // rule as ReadNoteViewAsync; the text stays reachable only through the history with includeDeletedText).
+        // Inherited levels stay live-only: they are read-only, 05 §6 gives them no deleted flag, and nothing can be
+        // restored from there. Counts (range, badges) stay live-only.
         var notes = await _db.CalendarCellNotes.IgnoreQueryFilters().AsNoTracking()
             .Where(n => n.CalendarKey == calendarKey && n.Date == date && n.AnchorKind == kind && n.TargetId == target
-                        && n.DeletedAt == null
+                        && (n.DeletedAt == null || n.ScopeKey == scopeKey)
                         && (!onTab || n.ScopeKey == scopeKey || n.ScopeKey == calendarKey))
             .OrderBy(n => n.CreatedAt).ThenBy(n => n.Id)
             .Select(n => new
@@ -148,7 +152,8 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                 Tab = new TabState(n.TabId, n.TabNameEn, n.TabNameHe, n.Tab != null,
                     n.Tab != null ? n.Tab.NameEn : null, n.Tab != null ? n.Tab.NameHe : null, n.Tab != null && n.Tab.IsActive),
                 Note = new CellNoteView(n.Id, n.AuthorUserId, n.AuthorUser != null ? n.AuthorUser.DisplayName : null,
-                    n.Text, n.Version, n.CreatedAt, n.UpdatedAt, false, null, null)
+                    n.DeletedAt != null ? "" : n.Text, n.Version, n.CreatedAt, n.UpdatedAt, n.DeletedAt != null,
+                    n.DeletionKind, n.DeletedByUserId)
             })
             .ToListAsync();
 

@@ -66,9 +66,10 @@ public sealed record ServerFreeText(
     string? UpdatedByName,
     DateTime UpdatedAt);
 
-/// <summary>A Cell Note as read. A deleted note appears only in results about that note itself (the result of a
-/// delete, restore or conflict); cell reads list live notes only. A deleted note's <paramref name="Text"/> is always ""
-/// here: who may see it is decided per request (PDR-15) and read through the note history.</summary>
+/// <summary>A Cell Note as read. A deleted note appears in results about that note itself (the result of a delete,
+/// restore or conflict) and in the cell read of its own level, flagged <paramref name="Deleted"/> (R106); inherited
+/// levels list live notes only. A deleted note's <paramref name="Text"/> is always "" here: who may see it is decided
+/// per request (PDR-15) and read through the note history.</summary>
 public sealed record CellNoteView(
     int Id,
     int? AuthorUserId,
@@ -91,8 +92,9 @@ public sealed record InheritedLevelDetail(
     ServerFreeText? FreeText,
     IReadOnlyList<CellNoteView> Notes);
 
-/// <summary>One cell in full: the viewed level's Free Text (also when cleared, for its version) and live notes, plus
-/// the other level(s) read-only.</summary>
+/// <summary>One cell in full: the viewed level's Free Text (also when cleared, for its version) and notes — live and
+/// deleted (flagged, text withheld; R106) in creation order — plus the other level(s) read-only with live notes only.
+/// Note counts elsewhere (range, badges) are live-only.</summary>
 public sealed record CellAnnotationDetail(
     CellAnchor Anchor,
     ServerFreeText? FreeText,
