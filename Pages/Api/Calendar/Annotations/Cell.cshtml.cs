@@ -11,7 +11,8 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// <para>Order: switch 404 → caller 401 → anchor 400 → resolver 404 (the read path's only context source, M-6). The
 /// write flags are then the pure members of the caller's permissions, fed with the anchor validator's facts — the
 /// validator runs only after the resolver, and only on a writable level; a cell it refuses is readable but takes no
-/// write (every write flag false, as the write endpoints would answer). <c>draftSessionId</c> is FND-07's.</para>
+/// write (every write flag false, as the write endpoints would answer) — except <c>canDelete</c>, which like
+/// <c>POST NoteDelete</c> does not depend on the validator (R111). <c>draftSessionId</c> is FND-07's.</para>
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
@@ -58,7 +59,8 @@ public class CellModel : AnnotationEndpointModel
                 updatedAt = n.UpdatedAt,
                 deleted = n.Deleted,
                 canEdit = writable && permissions.CanEditNote(facts),
-                canDelete = writable && permissions.CanDeleteNote(facts).Allowed,
+                // R111: delete needs no valid cell (as POST NoteDelete) — only a writable level and the delete rule.
+                canDelete = read.Context.ReadOnlyReason is null && permissions.CanDeleteNote(facts).Allowed,
                 canRestore = writable && permissions.CanRestoreNote(facts)
             };
         });

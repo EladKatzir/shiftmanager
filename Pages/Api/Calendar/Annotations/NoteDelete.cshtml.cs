@@ -8,7 +8,8 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// <c>POST /Api/Calendar/Annotations/NoteDelete</c> with <c>{ noteId }</c> (05 §6): soft delete → 200
 /// <c>{ deletedAs: "author" | "moderator", note }</c>. The author deletes as author, a moderator of the note's cell as
 /// moderator (<see cref="CalendarAnnotationPermissions.CanDeleteNote"/>; the deletion records which — R107); everyone
-/// else 403. Row-id invariant as in <see cref="NoteEditModel"/>: an unknown or foreign note is 404.
+/// else 403. Row-id invariant as in <see cref="NoteEditModel"/>: an unknown or foreign note is 404. Unlike edit and
+/// restore, the anchor validator is not re-run (R111): the row's scope, the resolver's 404 and the read-only 403 apply.
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
@@ -35,10 +36,15 @@ public class NoteDeleteModel : AnnotationEndpointModel
         var note = await LoadNoteAsync(noteId);
         if (note is null)
             return NotFound();
-        var access = await Services.Authorizer.AuthorizeWriteAsync(note.Anchor, userId);
-        if (MapGate(access) is { } refused)
-            return refused;
-        var (allowed, asModerator) = access.Permissions.CanDeleteNote(note);
+        // R111: a delete does NOT re-run the anchor validator, so a note whose cell no longer validates (date out of
+        // the window, subject moved, shift type gone) can still be cleaned up. The row's scope is still resolved (not
+        // viewable → 404, as for an unknown id) and a read-only level (Team projection, inactive tab) still refuses.
+        var resolved = await ResolveForReadAsync(note.Anchor.Calendar.ScopeKey, userId);
+        if (resolved is not { } read || !read.Permissions.CanRead(note.Anchor))
+            return NotFound();
+        if (read.Context.ReadOnlyReason is not null)
+            return Forbidden();
+        var (allowed, asModerator) = read.Permissions.CanDeleteNote(note);
         if (!allowed)
             return Forbidden();
 
