@@ -529,10 +529,12 @@ test.describe('Module S: REST API Coverage', () => {
     // The real contract: ShiftsController routes only GET /api/v1/shifts and GET /api/v1/shifts/{id}. It has no
     // DELETE (and no POST or PUT either), so "delete a shift that does not exist" is not something the API can answer
     // with 404; the method itself is not routed. What the caller sees:
-    //   1. routing completes the request as 405 Method Not Allowed;
-    //   2. UseStatusCodePagesWithReExecute("/StatusCode/{0}") re-executes it as DELETE /StatusCode/405 and then
-    //      DELETE /Error, and the global AutoValidateAntiforgeryToken filter refuses that DELETE (no antiforgery
-    //      token) with 400, answered with the HTML error page and no REST error body.
+    //   1. routing completes the request as 405 Method Not Allowed (the API key was accepted);
+    //   2. UseStatusCodePagesWithReExecute("/StatusCode/{0}") re-executes it as DELETE /StatusCode/405; that re-executed
+    //      request ends in PageExceptionMiddleware ("Unhandled exception in UI request"), which answers 302 -> /Error;
+    //   3. the HTTP client follows that redirect with the same method, DELETE /Error, and Razor Pages' built-in
+    //      AutoValidateAntiforgeryTokenAuthorizationFilter refuses it (no antiforgery token) with 400, answered with
+    //      the HTML error page and no REST error body.
     // So the observed answer is 400 text/html. 200/204 or a JSON 404 would mean a shift delete endpoint exists.
     const status = response.status();
     const body = await response.text();
@@ -543,7 +545,7 @@ test.describe('Module S: REST API Coverage', () => {
       headers: Object.fromEntries(Object.entries(response.headers())),
     });
 
-    expect(status, 'DELETE /api/v1/shifts/{id} is not routed: 405 re-executed to 400 by the antiforgery filter').toBe(400);
+    expect(status, 'DELETE /api/v1/shifts/{id} is not routed: 405, then the 302 to /Error that the antiforgery filter refuses with 400').toBe(400);
     expect(response.headers()['content-type'] || '', 'the re-executed answer is the HTML error page').toMatch(/^text\/html/);
     expect(body.startsWith('{'), 'no REST JSON body: no shift delete endpoint answered').toBe(false);
   });
