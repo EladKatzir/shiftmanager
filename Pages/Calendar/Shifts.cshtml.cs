@@ -499,7 +499,9 @@ public class ShiftsModel : PageModel
         AvailableJobTypes = await _jobTypeService.GetJobTypesForMoleculeAsync(moleculeId.Value);
     }
 
-    private async Task BuildShiftBasedCalendarAsync(int moleculeId, int? jobTypeId)
+    // internal (not private) so ShiftsShiftTypeParityTests can compare its rows with the annotation anchor
+    // validator's (FND-01) — same precedent as BuildUserRow / BuildCategoryGroupedRowsAsync below.
+    internal async Task BuildShiftBasedCalendarAsync(int moleculeId, int? jobTypeId)
     {
         // Resolve areaId for area-scoped shift inclusion
         var areaId = await _db.Molecules
@@ -643,7 +645,8 @@ public class ShiftsModel : PageModel
         CalendarData.ColumnWidthContextKey = $"shifts:{moleculeId}:{jobTypeId}";
     }
 
-    private async Task BuildUserBasedCalendarAsync(int moleculeId, int? jobTypeId)
+    // internal (not private) for ShiftsShiftTypeParityTests (FND-01), like BuildShiftBasedCalendarAsync above.
+    internal async Task BuildUserBasedCalendarAsync(int moleculeId, int? jobTypeId)
     {
         // Resolve areaId for area-scoped shift inclusion
         var userAreaId = await _db.Molecules
