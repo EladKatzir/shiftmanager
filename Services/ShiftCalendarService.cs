@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
@@ -15,15 +16,17 @@ public class ShiftCalendarService : IShiftCalendarService
     private readonly ILogger<ShiftCalendarService> _logger;
     private readonly ICompanyCacheService _companyCacheService;
     private readonly ICompanyLocalizationService _localizationService;
+    private readonly IAnnotationFeature _annotationFeature;
     private const int DEFAULT_REST_HOURS = 8;
     private const int DEFAULT_STAFFING_REQUIRED = 1;
 
-    public ShiftCalendarService(AppDbContext db, ILogger<ShiftCalendarService> logger, ICompanyCacheService companyCacheService, ICompanyLocalizationService localizationService)
+    public ShiftCalendarService(AppDbContext db, ILogger<ShiftCalendarService> logger, ICompanyCacheService companyCacheService, ICompanyLocalizationService localizationService, IAnnotationFeature annotationFeature)
     {
         _db = db;
         _logger = logger;
         _companyCacheService = companyCacheService;
         _localizationService = localizationService;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task<List<AppUser>> GetUsersForCalendarAsync(int moleculeId, int? jobTypeId)
@@ -434,6 +437,14 @@ public class ShiftCalendarService : IShiftCalendarService
         return (startDateTime - endDateTime).TotalHours;
     }
 
+    /// <summary>
+    /// The cross-calendar badges (vacation, chores, on-duty, other shifts) of the people of molecule
+    /// <paramref name="moleculeId"/> (home-desk roster, 02 §2.3) for the date range. With the annotations switch on the
+    /// chores and the other shifts stay within the molecule (EVT-01, D27, D29, AC 9): a chore only when it belongs to the
+    /// molecule (<see cref="ShiftCalendarQueries.ChoresOfMolecule"/>), a shift only when its shift type does
+    /// (<see cref="ShiftCalendarQueries.ShiftTypesOfMolecule"/>); on-duty and time off are unchanged. With the switch off
+    /// the badges are exactly what they were before the redesign: every chore, on-duty and shift of those people.
+    /// </summary>
     public async Task<Dictionary<(int UserId, DateOnly Date), FyiOverlayData>> GetOverlaysAsync(int moleculeId, DateOnly start, DateOnly end)
     {
         var result = new Dictionary<(int UserId, DateOnly Date), FyiOverlayData>();
@@ -450,6 +461,19 @@ public class ShiftCalendarService : IShiftCalendarService
         if (!userIds.Any())
             return result;
 
+        // EVT-01: switch on = chores and other shifts stay within the molecule. One read per call: the answer is the
+        // same for every person and day, and both awaits finish before the queries below start on this context.
+        var withinMolecule = await _annotationFeature.IsEnabledAsync();
+        int? areaId = null;
+        if (withinMolecule)
+        {
+            // The molecule's area, as the Shifts page resolves it for the area-scoped shift types (null = none).
+            areaId = await _db.Molecules
+                .Where(m => m.Id == moleculeId)
+                .Select(m => (int?)m.AreaId)
+                .FirstOrDefaultAsync();
+        }
+
         // Load all overlay data in parallel (4 independent queries)
         // SECURITY-AUDITED: SAFE — all scoped by molecule-derived userIds + date range
         var timeOffTask = _db.TimeOffRequests
@@ -460,14 +484,19 @@ public class ShiftCalendarService : IShiftCalendarService
                 && t.Status == RequestStatus.Approved)
             .ToListAsync();
 
-        var choresTask = _db.Chores
+        IQueryable<Chore> choreQuery = _db.Chores
             .IgnoreQueryFilters()
             .Include(c => c.ChoreType)
             .Where(c => userIds.Contains(c.UserId)
                 && c.Date >= start
                 && c.Date <= end
-                && c.CanceledAt == null)
-            .ToListAsync();
+                && c.CanceledAt == null);
+        if (withinMolecule)
+        {
+            // Narrows the (already audited) query above to the molecule's own chores; no filter is lifted here.
+            choreQuery = ShiftCalendarQueries.ChoresOfMolecule(choreQuery, _db.Companies, moleculeId);
+        }
+        var choresTask = choreQuery.ToListAsync();
 
         var onDutiesTask = _db.OnDuties
             .IgnoreQueryFilters()
@@ -484,12 +513,20 @@ public class ShiftCalendarService : IShiftCalendarService
 
         // C-07 OPTIMIZED: Slim projection (UserId, WorkDate, CompanyId, ShiftTypeId) — ShiftType entities
         // loaded separately by distinct ID to avoid repeating ShiftType columns per assignment row
-        var shiftsTask = _db.ShiftAssignments
+        IQueryable<ShiftAssignment> shiftQuery = _db.ShiftAssignments
             .IgnoreQueryFilters()
             .Where(sa => sa.UserId != null
                 && userIds.Contains(sa.UserId.Value)
                 && sa.ShiftInstance.WorkDate >= start
-                && sa.ShiftInstance.WorkDate <= end)
+                && sa.ShiftInstance.WorkDate <= end);
+        if (withinMolecule)
+        {
+            // Narrows the (already audited) query above to shift types of the molecule or of its area; no filter is
+            // lifted here (ShiftType has no tenant query filter).
+            var moleculeShiftTypes = ShiftCalendarQueries.ShiftTypesOfMolecule(_db.ShiftTypes, moleculeId, areaId);
+            shiftQuery = shiftQuery.Where(sa => moleculeShiftTypes.Any(st => st.Id == sa.ShiftInstance.ShiftTypeId));
+        }
+        var shiftsTask = shiftQuery
             .Select(sa => new
             {
                 UserId = sa.UserId!.Value,

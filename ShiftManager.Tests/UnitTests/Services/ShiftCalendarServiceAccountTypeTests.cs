@@ -7,6 +7,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 using Xunit;
 
 namespace ShiftManager.Tests.UnitTests.Services;
@@ -39,7 +40,8 @@ public sealed class ShiftCalendarServiceAccountTypeTests : IDisposable
             .Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync((ShiftType st, int _, string _) => st.Name);
 
-        _service = new ShiftCalendarService(_db, logger, companyCacheMock.Object, localizationMock.Object);
+        _service = new ShiftCalendarService(_db, logger, companyCacheMock.Object, localizationMock.Object,
+            Mock.Of<IAnnotationFeature>(f => f.IsEnabledAsync() == Task.FromResult(false)));
     }
 
     public void Dispose()

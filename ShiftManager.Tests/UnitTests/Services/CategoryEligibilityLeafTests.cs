@@ -11,6 +11,7 @@ using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 using Xunit;
 
 namespace ShiftManager.Tests.UnitTests.Services;
@@ -72,7 +73,8 @@ public sealed class CategoryEligibilityLeafTests : IDisposable
         var calLocalization = new Mock<ICompanyLocalizationService>();
         calLocalization.Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync((ShiftType st, int _, string _) => st.Name);
-        _tech = new ShiftCalendarService(_db, calLogger, companyCache.Object, calLocalization.Object);
+        _tech = new ShiftCalendarService(_db, calLogger, companyCache.Object, calLocalization.Object,
+            Mock.Of<IAnnotationFeature>(f => f.IsEnabledAsync() == Task.FromResult(false)));
     }
 
     public void Dispose()

@@ -8,7 +8,8 @@ namespace ShiftManager.Services;
 /// type) renders, which of them a tab shows, which people its By Person view lists, which assignments it reads and who
 /// stays on a tab's roster. The Shifts page (both views), <see cref="ShiftTabService.GetShiftTypeTabMapAsync"/>,
 /// <see cref="ShiftCalendarService"/> and the annotation anchor validator all call these, so the grid and the
-/// validator cannot drift apart (FND-01).
+/// validator cannot drift apart (FND-01). <see cref="ShiftTypesOfMolecule"/> and <see cref="ChoresOfMolecule"/> are the
+/// molecule-level rules of the cross-calendar badges (EVT-01).
 /// <para>The query methods only compose predicates: the caller picks the source (and whether tenant query filters
 /// apply to it), the ordering and the materialization.</para>
 /// </summary>
@@ -29,14 +30,53 @@ public static class ShiftCalendarQueries
     {
         ArgumentNullException.ThrowIfNull(shiftTypes);
 
-        var scoped = areaId.HasValue
-            ? shiftTypes.Where(st => st.MoleculeId == moleculeId
-                || (st.Scope == ShiftScope.Area && st.AreaId == areaId.Value))
-            : shiftTypes.Where(st => st.MoleculeId == moleculeId);
+        var scoped = ShiftTypesOfMolecule(shiftTypes, moleculeId, areaId);
 
         return jobTypeId.HasValue
             ? scoped.Where(st => st.JobTypeId == jobTypeId.Value || st.JobTypeId == null)
             : scoped.Where(st => st.JobTypeId == null);
+    }
+
+    /// <summary>
+    /// The shift types that belong to a molecule whatever the job type: its own shift types plus the area-scoped overlay
+    /// of its area. This is the molecule rule every Shifts calendar of the molecule starts from
+    /// (<see cref="ShiftTypesForCalendar"/> adds the job-type cut) and the whole rule of the cross-calendar "other shifts"
+    /// badges (<see cref="ShiftCalendarService.GetOverlaysAsync"/>, EVT-01): a person's assignment on a shift type of
+    /// another molecule, or of another area, is not a badge of this molecule.
+    /// </summary>
+    /// <param name="shiftTypes">The source (ShiftType has no tenant query filter).</param>
+    /// <param name="moleculeId">The molecule.</param>
+    /// <param name="areaId">The molecule's area; null adds no area overlay.</param>
+    public static IQueryable<ShiftType> ShiftTypesOfMolecule(
+        IQueryable<ShiftType> shiftTypes, int moleculeId, int? areaId)
+    {
+        ArgumentNullException.ThrowIfNull(shiftTypes);
+
+        return areaId.HasValue
+            ? shiftTypes.Where(st => st.MoleculeId == moleculeId
+                || (st.Scope == ShiftScope.Area && st.AreaId == areaId.Value))
+            : shiftTypes.Where(st => st.MoleculeId == moleculeId);
+    }
+
+    /// <summary>
+    /// The chores that belong to a molecule: those stamped for it (<see cref="Chore.MoleculeId"/>), and legacy chores
+    /// written before molecule scoping (no molecule) whose own desk (<see cref="Chore.CompanyId"/> - the assignee's desk
+    /// when the chore was written) belongs to it. A legacy chore of a desk that belongs to no molecule belongs to none.
+    /// The cross-calendar chore badges of <see cref="ShiftCalendarService.GetOverlaysAsync"/> use it (EVT-01).
+    /// </summary>
+    /// <param name="chores">The source. Chores span every desk of the molecule, so callers pass it with the tenant
+    /// query filters ignored.</param>
+    /// <param name="companies">The desks (Company has no tenant query filter).</param>
+    /// <param name="moleculeId">The molecule.</param>
+    public static IQueryable<Chore> ChoresOfMolecule(
+        IQueryable<Chore> chores, IQueryable<Company> companies, int moleculeId)
+    {
+        ArgumentNullException.ThrowIfNull(chores);
+        ArgumentNullException.ThrowIfNull(companies);
+
+        return chores.Where(c => c.MoleculeId == moleculeId
+            || (c.MoleculeId == null
+                && companies.Any(desk => desk.Id == c.CompanyId && desk.MoleculeId == moleculeId)));
     }
 
     /// <summary>
