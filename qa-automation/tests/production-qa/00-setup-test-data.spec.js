@@ -76,8 +76,11 @@ test.describe.serial('Phase 1: Setup Test Data', () => {
     expect(hubCardCount).toBeGreaterThanOrEqual(3);
 
     // STRICT: The Owner page must contain the project name "Shifty" (or
-    // at least "Shift Manager") as well as meaningful navigation links
-    const ownerNav = page.locator('a[href*="/Owner"]').first();
+    // at least "Shift Manager") as well as meaningful navigation links.
+    // Nav check (page content), not a role proof: loginAsOwner above already proved the Owner role. The links are
+    // looked up inside the page content (#main-content): an unscoped first a[href*="/Owner"] is the sidebar's
+    // /Owner/Programs link, which is hidden while its sidebar group is collapsed.
+    const ownerNav = page.locator('#main-content a[href*="/Owner"]').first();
     await expect(ownerNav).toBeVisible({ timeout: 10000 });
 
     await saveEvidence(page, EVIDENCE, '00-owner-login.png');
