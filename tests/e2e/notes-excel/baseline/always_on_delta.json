@@ -899,6 +899,196 @@
       "path": "/archive_export_desk1/ndjson/records/ShiftInstance/rows/*/jobTypeKey",
       "change": "added",
       "reason": "C21 (R108): each ShiftInstance record of the desk-1 archive carries jobTypeKey (the Name of its shift type's job type, null when it has none) so the importer can tell the same shift-type key under two job types apart; the value is whatever the frozen snapshot's shift types have, so it is not pinned here"
+    },
+    {
+      "id": "UD-06-outputs-desk15-on-duty-fields-8",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/ndjson/records/OnDuty/fields/8",
+      "change": "changed",
+      "old": "userId",
+      "new": "userEmail",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk15-on-duty-fields-9",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/ndjson/records/OnDuty/fields/9",
+      "change": "added",
+      "old": null,
+      "new": "userId",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk15-on-duty-row0-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/ndjson/records/OnDuty/rows/0/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "admin@local",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk15-validation-import-form-shown",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/validationOfUnmodifiedExport/importFormShown",
+      "change": "changed",
+      "old": 0,
+      "new": 1,
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk15-validation-messages-1",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/validationOfUnmodifiedExport/messages/1",
+      "change": "changed",
+      "old": "Validation Failed Company mismatch: Archive is for '' (ID: 0), but you are logged into 'SystemAdmins' (ID: 15).",
+      "new": "Validation Passed",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk15-validation-result",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_desk15/validationOfUnmodifiedExport/result",
+      "change": "changed",
+      "old": "Validation Failed",
+      "new": "Validation Passed",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-chore-fields-10",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/Chore/fields/10",
+      "change": "added",
+      "old": null,
+      "new": "userId",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-chore-fields-9",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/Chore/fields/9",
+      "change": "changed",
+      "old": "userId",
+      "new": "userEmail",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-chore-row0-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/Chore/rows/0/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "alhut9.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-chore-row1-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/Chore/rows/1/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "moladmin.oren@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-fields-8",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/fields/8",
+      "change": "changed",
+      "old": "userId",
+      "new": "userEmail",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-fields-9",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/fields/9",
+      "change": "added",
+      "old": null,
+      "new": "userId",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-row0-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/rows/0/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "alhut3.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-row1-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/rows/1/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "alhut3.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-row2-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/rows/2/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "hakam1.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-on-duty-row3-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/OnDuty/rows/3/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "alhut2.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-time-off-fields-8",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/TimeOffRequest/fields/8",
+      "change": "changed",
+      "old": "userId",
+      "new": "userEmail",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-time-off-fields-9",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/TimeOffRequest/fields/9",
+      "change": "added",
+      "old": null,
+      "new": "userId",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
+    },
+    {
+      "id": "UD-06-outputs-desk1-time-off-row0-user-email",
+      "task": "UD-06",
+      "kind": "outputs",
+      "path": "/archive_export_desk1/ndjson/records/TimeOffRequest/rows/0/userEmail",
+      "change": "added",
+      "old": null,
+      "new": "alhut1.tzafona@test",
+      "reason": "C16: archives re-importable (owner-approved 2026-12-11, R95)"
     }
   ]
 }
