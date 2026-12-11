@@ -328,18 +328,56 @@ public sealed class AnnotationConfigTests : IAsyncLifetime
     [InlineData("shifts", true, false)]
     [InlineData("shifts", false, false)]
     [InlineData("chores", true, true)]
-    [InlineData("chores", true, false)]
     [InlineData("chores", false, false)]
     [InlineData("onduty", true, true)]
     [InlineData("onduty", true, false)]
     [InlineData("onduty", false, false)]
     public async Task QuickEntry_AndCanAssign_AreExactlyTodaysToggleInputs(string calendar, bool toggleRenders, bool canEdit)
     {
-        // Shifts / Chores / On-Call render the toggle for CanWriteNote and set data-can-assign = CanEdit.
+        // Shifts / Chores / On-Call render the toggle for CanWriteNote and set data-can-assign = CanEdit. (Chores with
+        // CanWriteNote but not CanEdit is ruled by R112 - see ChoresQuickEntry_* below.)
         var config = await ForAsync(calendar, W.PLead, quickEntry: toggleRenders, canAssign: canEdit);
 
         config!.QuickEntryAvailable.Should().Be(toggleRenders);
         config.CanAssign.Should().Be(canEdit);
+    }
+
+    // R112: with modes on, Chores offers Quick Entry only to a CanEdit (assign) user. A note writer without CanEdit writes
+    // through Free Text - the legacy Chores note mode exists only with the switch off (where nothing changes).
+
+    [Fact]
+    public async Task ChoresQuickEntry_SwitchOn_NoteWriterWithoutCanEdit_IsNotOfferedQuickEntry()
+    {
+        await StoreAsync(W.PLead, "chores:1", CalendarInteractionMode.QuickEntry);
+
+        var config = await ChoresAsync(W.PLead, quickEntry: true, canAssign: false);
+
+        config!.QuickEntryAvailable.Should().BeFalse("R112: Chores Quick Entry is for assigners only while modes are on");
+        config.CanAssign.Should().BeFalse();
+        config.InitialMode.Should().NotBe(CalendarInteractionMode.QuickEntry);
+        config.Mode.Should().Be(CalendarInteractionMode.QuickEntry, "the stored mode is never rewritten");
+        (await _world.Db.UserCalendarModePreferences.AsNoTracking().SingleAsync(p => p.UserId == W.PLead))
+            .Mode.Should().Be(CalendarInteractionMode.QuickEntry);
+    }
+
+    [Fact]
+    public async Task ChoresQuickEntry_SwitchOn_CanEditUser_IsOfferedQuickEntry()
+    {
+        var config = await ChoresAsync(W.PAssigner, quickEntry: true, canAssign: true);
+
+        config!.QuickEntryAvailable.Should().BeTrue();
+        config.CanAssign.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ChoresQuickEntry_SwitchOff_ReturnsNoConfig_SoTodaysToggleAndNoteModeStand(bool toggleRenders, bool canEdit)
+    {
+        // Switch off: no configuration, so the selector and assets write nothing (pinned in CalendarModeSelectorRenderTests)
+        // and Chores keeps today's toggle (rendered for CanWriteNote) and its legacy note mode unchanged.
+        (await ChoresAsync(W.PLead, quickEntry: toggleRenders, canAssign: canEdit, switchOn: false)).Should().BeNull();
     }
 
     [Theory]
@@ -431,7 +469,7 @@ public sealed class AnnotationConfigTests : IAsyncLifetime
         hidden!.Mode.Should().Be(CalendarInteractionMode.QuickEntry);
         hidden.InitialMode.Should().Be(CalendarInteractionMode.Regular);
 
-        var shown = await ChoresAsync(W.PLead, quickEntry: true);
+        var shown = await ChoresAsync(W.PLead, quickEntry: true, canAssign: true);
         shown!.InitialMode.Should().Be(CalendarInteractionMode.QuickEntry);
     }
 
