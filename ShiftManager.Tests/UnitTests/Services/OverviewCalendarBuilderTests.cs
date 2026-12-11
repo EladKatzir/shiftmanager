@@ -8,6 +8,7 @@ using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 using Xunit;
 
 namespace ShiftManager.Tests.UnitTests.Services;
@@ -44,6 +45,14 @@ public sealed class OverviewCalendarBuilderTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
+    // EVT-03: these tests pin the pre-EVT-03 tenant-filtered pipeline, so the annotations switch is OFF.
+    private static IAnnotationFeature SwitchOff()
+    {
+        var feature = new Mock<IAnnotationFeature>();
+        feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(false);
+        return feature.Object;
+    }
+
     private OverviewCalendarBuilder NewBuilder()
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
@@ -69,7 +78,8 @@ public sealed class OverviewCalendarBuilderTests : IAsyncLifetime
             _db,
             textEntryService.Object,
             companyLocalization.Object,
-            localizer.Object);
+            localizer.Object,
+            SwitchOff());
     }
 
     private static AppUser MakeUser(int id, string name) => new()
@@ -303,7 +313,7 @@ public sealed class OverviewCalendarBuilderTests : IAsyncLifetime
             .Setup(s => s.GetForUsersAndDateRangeWithTypeAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>>());
 
-        var builder = new OverviewCalendarBuilder(db, textEntryService.Object, companyLocalization.Object, localizer.Object);
+        var builder = new OverviewCalendarBuilder(db, textEntryService.Object, companyLocalization.Object, localizer.Object, SwitchOff());
 
         var vm = await builder.BuildAsync(ViewedCompany, new[] { user }, start, end, "week", canEditNotes: false);
 

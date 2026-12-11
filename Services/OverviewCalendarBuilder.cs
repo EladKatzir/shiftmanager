@@ -4,6 +4,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
+using ShiftManager.Services.Annotations;
 using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services;
@@ -32,17 +33,20 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
     private readonly ICalendarTextEntryService _textEntryService;
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IAnnotationFeature _annotationFeature;
 
     public OverviewCalendarBuilder(
         AppDbContext db,
         ICalendarTextEntryService textEntryService,
         ICompanyLocalizationService companyLocalizationService,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IAnnotationFeature annotationFeature)
     {
         _db = db;
         _textEntryService = textEntryService;
         _companyLocalizationService = companyLocalizationService;
         _localizer = localizer;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task<ExcelCalendarTableViewModel> BuildAsync(
@@ -113,6 +117,9 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
 
         return calendarData;
     }
+
+    // EVT-03 RED scaffold: the seam the tests compile against; the behavior follows in the fix commit.
+    internal static List<TimeOffRequest> CollapseFanOutCopies(IEnumerable<TimeOffRequest> requests) => requests.ToList();
 
     private async Task<Dictionary<(int UserId, DateOnly Date), (bool HasVacation, string? DayAtLabel)>> LoadVacationsAsync(
         IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate)
