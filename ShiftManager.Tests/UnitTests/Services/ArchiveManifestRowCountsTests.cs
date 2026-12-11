@@ -35,9 +35,18 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// UD03-04: empty company: every selected type listed with 0, equal to the audit row
 /// UD03-05: the stored SHA-256 still matches the zip on disk; every other manifest field is unchanged
 /// UD03-06: the CSV zip README is unchanged (it never printed counts)
-/// UD03-07: a created archive validates and imports exactly as its pre-fix shape (empty rowCounts) does
-/// UD03-08: the import reads a manifest with real, empty or absent rowCounts and imports the same records
-/// UD03-09: a created archive (manifest as written, rowCounts included) round-trips through validate + import
+/// UD03-07: a RAW created archive gets exactly the validation and import outcome its pre-fix shape (empty rowCounts)
+///          gets (both fail company validation today, see C16; this pins only that the two are the same)
+/// UD03-08: the import reads a PascalCase-keyed copy of a created manifest with real, empty or absent rowCounts
+///          and imports the same records
+/// UD03-09: the import reads the rowCounts of a PascalCase-keyed copy of the created manifest and imports the same
+///          records as its pre-fix shape
+///
+/// IMPORTANT (open-items C16, pre-existing, not changed by UD-03): the app cannot re-import its own archives. The
+/// manifest is written camelCase and <c>ImportService</c> reads it case-sensitively, so a RAW created archive fails
+/// company validation ("Archive is for '' (ID: 0)") before and after UD-03 and is never imported. UD03-08 and UD03-09
+/// therefore read a PascalCase-keyed COPY of the manifest (<see cref="PascalCaseManifest"/>), which is NOT what the
+/// app writes. When C16 lands, remove that re-keying (search "C16-REKEY") and let UD03-08/09 read the created zip.
 /// </summary>
 public class ArchiveManifestRowCountsTests : IDisposable
 {
@@ -494,9 +503,11 @@ public class ArchiveManifestRowCountsTests : IDisposable
     }
 
     /// <summary>
-    /// The same manifest with PascalCase property names, the casing <c>ImportService</c> deserializes with its
-    /// default (case-sensitive) options, and the chosen shape of <c>RowCounts</c>: "created" (as the archive has it),
-    /// "real" (the seeded counts, whatever the archive holds), "empty" (the pre-fix shape) or "absent".
+    /// C16-REKEY: a copy of the manifest with PascalCase property names, the casing <c>ImportService</c> deserializes
+    /// with its default (case-sensitive) options, and the chosen shape of <c>RowCounts</c>: "created" (as the archive
+    /// has it), "real" (the seeded counts, whatever the archive holds), "empty" (the pre-fix shape) or "absent".
+    /// This is a WORKAROUND for open-items C16 (the app writes camelCase, so a raw created archive does not import):
+    /// the copy is not what the app writes. Remove it, and its callers' re-keying, when C16 is fixed.
     /// </summary>
     private static string PascalCaseManifest(string manifestJson, string rowCountsShape)
     {
@@ -527,7 +538,9 @@ public class ArchiveManifestRowCountsTests : IDisposable
     /// <summary>
     /// Validates and imports a zip into a fresh destination company that has the archive's users and shift type, and
     /// checks what must hold for every readable manifest: it is valid, the company matches and the shift, assignment
-    /// and swap records are imported (time-off, chores and on-duty records are not asserted: see UD03-07).
+    /// and swap records are imported (time-off, chores and on-duty records are not asserted: the exporter writes no
+    /// <c>userEmail</c> for them, so they fail to import today). Callers pass a re-keyed copy (C16-REKEY), never the raw
+    /// created zip: that one fails company validation (C16).
     /// </summary>
     private async Task<(ImportValidationResult Validation, ImportResult Import)> ValidateAndImportAsync(string zip, string label)
     {
@@ -551,15 +564,16 @@ public class ArchiveManifestRowCountsTests : IDisposable
     }
 
     /// <summary>
-    /// UD03-07: an archive created now is read by the import exactly as the same archive with an empty
-    /// <c>rowCounts</c> (the pre-fix shape): same validation result, same import result. This pins that UD-03
-    /// changes nothing about the import. Note (pre-existing, outside UD-03, recorded in P0-ARC): the manifest is
-    /// camelCase while the importer deserializes it case-sensitively, so a created archive fails the company check
-    /// both before and after; this test deliberately does not pin that outcome, only that it is the same. UD03-08 and
-    /// UD03-09 therefore re-key the manifest to the casing the importer reads.
+    /// UD03-07: a RAW created archive (manifest exactly as the app writes it) is read by the import exactly as the
+    /// same archive with an empty <c>rowCounts</c> (the pre-fix shape): same validation result, same import result.
+    /// This pins that UD-03 changes nothing about the import. It does NOT claim that the archive imports: it does not
+    /// (open-items C16, pre-existing, recorded in P0-ARC): the manifest is camelCase while the importer deserializes it
+    /// case-sensitively, so a raw created archive fails the company check both before and after. This test
+    /// deliberately does not pin that outcome, only that it is the same. UD03-08 and UD03-09 therefore read a
+    /// re-keyed copy (C16-REKEY).
     /// </summary>
     [Fact]
-    public async Task UD03_07_CreatedArchive_ValidatesAndImportsExactlyLikeItsPreFixShape()
+    public async Task UD03_07_RawCreatedArchive_GetsTheSameValidationAndImportOutcomeAsItsPreFixShape()
     {
         await SeedAsync();
         var result = await CreateAsync(ArchiveDataTypes.All);
@@ -582,8 +596,8 @@ public class ArchiveManifestRowCountsTests : IDisposable
     }
 
     /// <summary>
-    /// UD03-08 (backward compatibility): the import validates and imports a manifest in the casing it reads whatever
-    /// the shape of <c>RowCounts</c>: real counts, an empty object (the pre-fix shape, the owner's existing archives)
+    /// UD03-08 (backward compatibility): the import validates and imports a manifest in the casing it reads (a
+    /// PascalCase-keyed copy of the created manifest, C16-REKEY) whatever the shape of <c>RowCounts</c>: real counts, an empty object (the pre-fix shape, the owner's existing archives)
     /// or no property at all. The counts are read into <c>Metadata.RowCounts</c> as written, and the records imported
     /// are the same in every case: nothing in the import depends on them.
     /// </summary>
@@ -614,11 +628,13 @@ public class ArchiveManifestRowCountsTests : IDisposable
     }
 
     /// <summary>
-    /// UD03-09: the archive as created (its manifest's own <c>rowCounts</c>, only the key casing adapted to what the
-    /// importer reads) round-trips through validate + import and imports the same records as its pre-fix shape.
+    /// UD03-09: a PascalCase-keyed COPY of the created manifest (C16-REKEY: its own <c>rowCounts</c> kept, only the key
+    /// casing adapted to what the importer reads, so NOT what the app writes) validates, its <c>rowCounts</c> reach the
+    /// importer unchanged, and it imports the same records as its pre-fix shape. A raw created archive does not do
+    /// this today (C16).
     /// </summary>
     [Fact]
-    public async Task UD03_09_CreatedArchiveWithItsRowCounts_RoundTripsThroughValidateAndImport()
+    public async Task UD03_09_PascalCaseKeyedCopyOfCreatedManifest_ReadsItsRowCounts_AndImportsLikeItsPreFixShape()
     {
         await SeedAsync();
         var result = await CreateAsync(ArchiveDataTypes.All);
