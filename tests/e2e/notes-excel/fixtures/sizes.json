@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "description": "Synthetic data profiles for fixtures/make_dense_data.py (P0-06 defaults; the user may override the sizes with the counts of fixtures/site_counts.sql). 'pre' = data that exists BEFORE the release (written on the e02fd55 schema, on a STOPPED isolated copy); 'post' = annotations, revisions and staged draft changes (written on the migrated schema by --stage post: built in P0-06c, after the annotation schema exists - the numbers are recorded here so both stages share one document).",
+  "description": "Synthetic data profiles for fixtures/make_dense_data.py (P0-06 defaults; the user may override the sizes with the counts of fixtures/site_counts.sql). 'pre' = data that exists BEFORE the release (written on the e02fd55 schema, on a STOPPED isolated copy); 'post' = annotations, revisions and staged draft changes (written on the migrated schema of the same stopped copy by --stage post, P0-06c; both stages share this document). post keys: freeTextPctOfCells / cellNotesPctOfCells = share of ALL cells of the data window (header, person-day, slot, duty anchors of every calendar); cellNotesPerCell notes on each of those cells; legacyMigratedPctOfCells = at least this share of the Free Text cells is drawn from cells that also carry a legacy B / C text entry or A day note (pre stage); tabHeaderPct = share of the days that get a tab-level Free Text on the date header of every active tab of a Shifts calendar (what the All level shows as inherited lines); stagedPerDraft = staged annotation changes per open Shifts draft (FreeTextSet, NoteAdd, NoteEdit, NoteDelete in turn); freeTexts / cellNotes = absolute totals (rehearsal).",
   "profiles": {
     "dense": {
       "description": "performance profile: 1 molecule x 3 job types, 200 person rows PER job-type calendar, 2 weeks of data",
@@ -23,7 +23,9 @@
         "freeTextAvgChars": 120,
         "cellNotesPerCell": 3,
         "cellNotesPctOfCells": 30,
-        "legacyMigratedPctOfCells": 10
+        "legacyMigratedPctOfCells": 10,
+        "tabHeaderPct": 50,
+        "stagedPerDraft": 4
       }
     },
     "rehearsal": {
@@ -48,7 +50,9 @@
       },
       "post": {
         "freeTexts": 20000,
-        "cellNotes": 30000
+        "cellNotes": 30000,
+        "cellNotesPerCell": 3,
+        "stagedPerDraft": 4
       }
     }
   }

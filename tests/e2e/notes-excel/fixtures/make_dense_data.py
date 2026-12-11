@@ -17,11 +17,16 @@
   on-duty, approved one-day time off, legacy notes A (day notes) / B (person text) / C (overview notes), API keys (rehearsal; hashed
   with the run's HMAC secret so they authenticate; some without a request row) and open drafts.
 
-``--stage post`` (annotations, revisions, staged draft changes on the MIGRATED schema) is built in P0-06c, after the annotation
-schema exists, and exits with code 64 here.
+``--stage post`` (P0-06c) writes the annotation rows on the MIGRATED schema of the same stopped copy: Free Texts + their revisions, Cell
+Notes + their revisions and the staged draft changes of the open drafts, shaped exactly as ``CalendarAnnotationService`` /
+``DraftAnnotationStaging`` write them (05 section 4, ``Models/Annotations``, migration ``AddCalendarAnnotations``). The copy made by
+``-Build e02fd55`` has no annotation tables: start a build that carries the migration ONCE on the pre-stage copy (``run_isolated.ps1 -KeepDb``,
+the app migrates at start-up), stop it, then run ``--stage post``. See ``README.md`` ("Synthetic data", "Performance baseline").
 """
 import argparse
 import base64
+import bisect
+import collections
 import datetime
 import hashlib
 import hmac
@@ -31,6 +36,7 @@ import random
 import secrets
 import sys
 import time
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -47,7 +53,8 @@ JOB_TYPE_NAMES = ("Alhut", "BR", "Text")
 # "@shifty.test" - for thousands of synthetic users that turned a 2-minute start into 7+ minutes (dense, Development) and more than 10
 # minutes (rehearsal). Generated users must look like real users to the start-up code.
 GEN_DOMAIN = "@qa-gen.example"
-NOW = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+NOW_DT = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+NOW = NOW_DT.strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 def load_profile(name):
@@ -95,6 +102,14 @@ def check_stopped(cfg):
         raise common.ConfigError(f"something listens on 127.0.0.1:{common.ISOLATED_PORT} (PID {pids}); the generator writes SQLite directly and needs the instance stopped")
     if db.scalar("SELECT COUNT(*) FROM Users WHERE Email LIKE 'qa-gen-%'"):
         raise common.ConfigError("the copy already holds generated users (qa-gen-*): make a fresh copy first (run_isolated.ps1 -CopyOnly)")
+
+
+def eligible_users(job_type_id, desks):
+    """The By-Person roster of one calendar as the generator sees it: active employees of the job type who do shifts, on the molecule's
+    workforce desks (one definition for the pre stage, which tops the pool up, and the post stage, which annotates its cells)."""
+    return [dict(Id=r["Id"], CompanyId=r["CompanyId"], DoesChores=r["DoesChores"]) for r in db.q(
+        "SELECT Id, CompanyId, DoesChores FROM Users WHERE JobTypeId = ? AND DoesShifts = 1 AND IsActive = 1 AND Role = 2 AND CompanyId IN (%s)"
+        % ",".join(str(d) for d in desks or [0]), (job_type_id,))]
 
 
 def workforce_desks(molecule_id):
@@ -200,8 +215,7 @@ def make_users(g, area_jt):
         jt = area_jt[m["AreaId"]]
         desks = workforce_desks(m["Id"])
         for name in JOB_TYPE_NAMES:
-            pool[(m["Id"], name)] = [dict(Id=r["Id"], CompanyId=r["CompanyId"], DoesChores=r["DoesChores"]) for r in db.q(
-                "SELECT Id, CompanyId, DoesChores FROM Users WHERE JobTypeId = ? AND DoesShifts = 1 AND IsActive = 1 AND Role = 2 AND CompanyId IN (%s)" % ",".join(str(d) for d in desks or [0]), (jt[name],))]
+            pool[(m["Id"], name)] = eligible_users(jt[name], desks)
     existing_users = db.scalar("SELECT COUNT(*) FROM Users")
     if g.name == "dense":
         need = {k: max(0, p["rowsPerJobType"] - len(v)) for k, v in pool.items()}
@@ -423,16 +437,476 @@ def make_drafts(g, by_molecule, area_jt, start):
 
 
 # ----------------------------------------------------------------------------------------------------------------------
+# --stage post: annotations, revisions and staged draft changes (P0-06c) - on the MIGRATED schema of the pre-stage copy
+# ----------------------------------------------------------------------------------------------------------------------
+POST_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
+CAL_KIND = {"shifts": 1, "chores": 2, "onduty": 3, "overview": 4}          # AnnotationCalendarKind (Services/Annotations/CalendarIdentity.cs)
+ANCHOR = {"header": 1, "person": 2, "slot": 3, "duty": 4}                  # AnnotationAnchorKind
+CHANGE = {"created": 1, "edited": 2, "cleared": 3, "deleted": 4, "moderatorDeleted": 5}   # AnnotationChangeKind (Restored = 6 is not generated)
+OP = {"freeTextSet": 1, "noteAdd": 2, "noteEdit": 3, "noteDelete": 4}      # DraftAnnotationOp
+DELETION_AUTHOR, DELETION_MODERATOR = 1, 2                                  # NoteDeletionKind
+PREVIEW_MAX = 200                                                           # AnnotationTextNormalizer.PreviewMaxLength
+ANCHOR_COLS = ["ScopeKey", "CalendarKey", "TabId", "TabNameEn", "TabNameHe", "CalendarKind", "MoleculeId", "JobTypeId", "AreaId", "DeskCompanyId",
+               "AnchorKind", "Date", "TargetId", "SubjectUserId", "ShiftTypeId"]
+FT_COLS = ["Id"] + ANCHOR_COLS + ["Text", "Version", "CreatedAt", "CreatedByUserId", "UpdatedAt", "UpdatedByUserId"]
+FTR_COLS = ["Id", "FreeTextId", "Version", "Text", "ChangeKind", "RestoredFromVersion", "ViaDraftSessionId", "EditorUserId", "EditedAt"]
+NOTE_COLS = ["Id"] + ANCHOR_COLS + ["AuthorUserId", "Text", "Version", "CreatedAt", "UpdatedAt", "DeletedAt", "DeletedByUserId", "DeletionKind"]
+NOTER_COLS = ["Id", "CellNoteId", "Version", "Text", "ChangeKind", "EditorUserId", "EditedAt", "ViaDraftSessionId"]
+STAGED_COLS = ["Id", "DraftSessionId", "Op"] + ANCHOR_COLS + ["CellNoteId", "StagedNoteKey", "Text", "BaseVersion", "UpdatedAt"]
+
+# Words without HTML-special characters (& < > " ') and inside the Basic Multilingual Plane, so the UTF-16 length the service sees is the Python
+# length and an HTML-escaped preview has the same bytes as the stored text. Hebrew words keep the byte counts realistic for the site (2 bytes/char).
+WORDS = ("shift swap approved", "on call tonight", "bring the radio", "training day", "handover at noon", "leave early", "cover needed", "new officer",
+         "check the logbook", "meeting moved", "extra staffing", "night duty", "see the manager", "keys at the desk", "replaced by Dana", "half day",
+         "משמרת לילה", "להביא קשר", "יום הדרכה", "החלפה מאושרת", "תורנות סופ״ש", "לבדוק יומן", "נדרש כיסוי", "ישיבה נדחתה",
+         "מחליף את דנה", "חצי יום", "מפתחות במשרד", "קצין חדש")
+
+Scope = collections.namedtuple("Scope", "kind key calendar_key molecule job_type area desk tab tab_en tab_he")
+
+
+def shifts_scope(molecule, job_type, tab=None, tab_en=None, tab_he=None):
+    base = f"shifts:{molecule}:{job_type}"
+    return Scope("shifts", base + (f":tab{tab}" if tab else ""), base, molecule, job_type, None, None, tab, tab_en, tab_he)
+
+
+def build_preview(text):
+    """``AnnotationTextNormalizer.BuildPreview`` for text the generator writes (BMP only, so Python length == UTF-16 length): the whole text up
+    to 200 characters, otherwise cut at the last whitespace before the limit (or the one AT the limit), trailing whitespace removed."""
+    if len(text) <= PREVIEW_MAX:
+        return text
+    if text[PREVIEW_MAX].isspace():
+        cut = PREVIEW_MAX
+    else:
+        cut = next((i for i in range(PREVIEW_MAX - 1, 0, -1) if text[i].isspace()), -1)
+        if cut <= 0:
+            cut = PREVIEW_MAX
+    return text[:cut].rstrip()
+
+
+def make_text(rnd, label, length):
+    """Normalized annotation text carrying the QA label: no leading / trailing whitespace, no control characters except LF, BMP only."""
+    out = label
+    while len(out) < length:
+        out += " " + rnd.choice(WORDS)
+    if len(out) > 80 and rnd.random() < 0.08:                  # an occasional second line (the UI shows two)
+        i = out.find(" ", len(label) + 20)
+        if i > 0:
+            out = out[:i] + "\n" + out[i + 1:]
+    assert all(ord(c) < 0x10000 and (c >= " " or c == "\n") for c in out), "generated text left the normalized alphabet"
+    return out.strip()
+
+
+def ts(base, minutes):
+    return (base + datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def recover_area_jt():
+    """``{area: {job type name: id}}`` from the database (the pre stage names the job types of the areas it created ``QA-gen-...-<name>-a<area>``)."""
+    out = {}
+    for a in db.q("SELECT Id FROM Areas ORDER BY Id"):
+        out[a["Id"]] = {}
+        for name in JOB_TYPE_NAMES:
+            jid = db.scalar("SELECT Id FROM JobTypes WHERE AreaId = ? AND (Name = ? OR Name LIKE ?) ORDER BY Id LIMIT 1", (a["Id"], name, f"QA-gen-%-{name}-a{a['Id']}"))
+            if jid:
+                out[a["Id"]][name] = jid
+    return out
+
+
+def build_universe(profile_name, area_jt, days):
+    """The cells of the data window, per calendar: ``segments`` = ``{scope, anchor, targets, days}``; ``shift_roster`` = ``{(molecule, jt): [user ids]}``."""
+    molecules = db.q("SELECT Id, AreaId FROM Molecules WHERE Type = 0 AND IsActive = 1 ORDER BY Id")
+    if profile_name == "dense":
+        oren = db.scalar("SELECT Id FROM Molecules WHERE Name = 'Oren'")
+        molecules = [m for m in molecules if m["Id"] == oren]
+    segments, shift_roster, onduty_areas = [], {}, set()
+    for m in molecules:
+        jt, desks = area_jt[m["AreaId"]], workforce_desks(m["Id"])
+        by_desk, chore_users = {}, []
+        for name in JOB_TYPE_NAMES:
+            jid = jt.get(name)
+            if not jid:
+                continue
+            users = eligible_users(jid, desks)
+            if not users:
+                continue
+            scope = shifts_scope(m["Id"], jid)
+            shift_roster[(m["Id"], jid)] = [u["Id"] for u in users]
+            slots = [r["Id"] for r in db.q("SELECT Id FROM ShiftTypes WHERE MoleculeId = ? AND JobTypeId = ? AND Key IN ('MORNING', 'AFTERNOON', 'NIGHT') ORDER BY Id", (m["Id"], jid))]
+            segments += [{"scope": scope, "anchor": "header", "targets": [0], "days": days},
+                         {"scope": scope, "anchor": "person", "targets": [u["Id"] for u in users], "days": days}]
+            if slots:
+                segments.append({"scope": scope, "anchor": "slot", "targets": slots, "days": days})
+            for u in users:
+                by_desk.setdefault(u["CompanyId"], []).append(u["Id"])
+                if u["DoesChores"]:
+                    chore_users.append(u["Id"])
+        if chore_users:
+            chores = Scope("chores", f"chores:{m['Id']}", f"chores:{m['Id']}", m["Id"], None, None, None, None, None, None)
+            segments += [{"scope": chores, "anchor": "header", "targets": [0], "days": days}, {"scope": chores, "anchor": "person", "targets": chore_users, "days": days}]
+        if m["AreaId"] not in onduty_areas:
+            onduty_areas.add(m["AreaId"])
+            duty = Scope("onduty", f"onduty:{m['AreaId']}", f"onduty:{m['AreaId']}", None, None, m["AreaId"], None, None, None, None)
+            segments += [{"scope": duty, "anchor": "header", "targets": [0], "days": days}, {"scope": duty, "anchor": "duty", "targets": [0, 1], "days": days}]
+        for desk, uids in sorted(by_desk.items()):
+            ov = Scope("overview", f"overview:{desk}", f"overview:{desk}", None, None, None, desk, None, None, None)
+            segments += [{"scope": ov, "anchor": "header", "targets": [0], "days": days}, {"scope": ov, "anchor": "person", "targets": uids, "days": days}]
+    return segments, shift_roster
+
+
+class Universe:
+    """Index space over every cell of every segment (``cell_at``), so K distinct cells can be drawn without listing millions of them."""
+
+    def __init__(self, segments):
+        self.segments, self.cum, total = segments, [], 0
+        for s in segments:
+            total += len(s["targets"]) * len(s["days"])
+            self.cum.append(total)
+        self.total = total
+
+    def cell_at(self, i):
+        si = bisect.bisect_right(self.cum, i)
+        j = i - (self.cum[si - 1] if si else 0)
+        s = self.segments[si]
+        ti, di = divmod(j, len(s["days"]))
+        return s["scope"], s["anchor"], s["days"][di], s["targets"][ti]
+
+
+def draw(rnd, total, k, prefer=(), prefer_k=0):
+    """K distinct indexes out of ``range(total)``; at least ``prefer_k`` of them from ``prefer`` (when it holds that many). Sorted."""
+    k = min(k, total)
+    chosen = set(rnd.sample(list(prefer), min(prefer_k, len(prefer)))) if prefer and prefer_k else set()
+    while len(chosen) < k:
+        chosen.update(rnd.sample(range(total), min(total, k - len(chosen))))
+    return sorted(chosen)
+
+
+class PostGen:
+    """Builds the annotation rows in memory, in the shapes the service writes (versions, revisions, soft deletes), and the facts the
+    performance test needs (which anchors carry content, how many preview bytes they render)."""
+
+    def __init__(self, g, rnd):
+        self.g, self.rnd = g, rnd
+        self.rows = {t: [] for t in POST_TABLES}
+        self.live_ft = {}          # (scope key, anchor, date, target) -> (text, version) of non-empty Free Texts
+        self.live_notes = {}       # same key -> number of live notes
+        self.notes_by_scope = {}   # scope key -> [(note id, date, anchor, target, version, scope)] of live notes (for the staged edits / deletes)
+        self.all_ft = {}           # same key as live_ft -> version of every Free Text row (also cleared ones)
+        self.authors = [g.admin]
+        self.stats = {"freeTexts": 0, "freeTextsCleared": 0, "freeTextChars": 0, "freeTextsWithEditHistory": 0, "cellNotes": 0, "cellNotesLive": 0,
+                      "cellNotesAuthorDeleted": 0, "cellNotesModeratorDeleted": 0, "cellNoteChars": 0}
+
+    # -- shared pieces ---------------------------------------------------------------------------------------------------
+    def anchor_block(self, scope, anchor, date, target):
+        subject = target if anchor == "person" else None
+        shift_type = target if anchor == "slot" else None
+        return [scope.key, scope.calendar_key, scope.tab, scope.tab_en, scope.tab_he, CAL_KIND[scope.kind], scope.molecule, scope.job_type,
+                scope.area, scope.desk, ANCHOR[anchor], date.isoformat(), target, subject, shift_type]
+
+    def author(self):
+        return self.rnd.choice(self.authors)
+
+    def when(self):
+        """A creation time somewhere in the 30 days before the run."""
+        return NOW_DT - datetime.timedelta(minutes=self.rnd.randrange(60, 30 * 24 * 60))
+
+    def free_text_length(self):
+        r = self.rnd
+        return r.randint(40, 160) if r.random() < 0.88 else r.randint(200, 420)       # mean ~125 characters
+
+    # -- Free Text ---------------------------------------------------------------------------------------------------------
+    def add_free_text(self, scope, anchor, date, target):
+        rnd, label = self.rnd, self.g.label
+        fid = self.g.next("CalendarFreeTexts")
+        texts = [make_text(rnd, label, self.free_text_length())]
+        kinds = ["created"]
+        r = rnd.random()
+        if r < 0.17:                                          # one edit
+            texts.append(make_text(rnd, label, self.free_text_length()))
+            kinds.append("edited")
+        elif r < 0.22:                                        # two edits
+            for _ in range(2):
+                texts.append(make_text(rnd, label, self.free_text_length()))
+                kinds.append("edited")
+        elif r < 0.25:                                        # saved empty: the row and its history stay (Cleared)
+            texts.append("")
+            kinds.append("cleared")
+        t0, editors, minutes = self.when(), [self.author()], [0]
+        for _ in texts[1:]:
+            editors.append(self.author())
+            minutes.append(minutes[-1] + rnd.randrange(5, 3000))
+        for v, (text, kind) in enumerate(zip(texts, kinds), start=1):
+            self.rows["CalendarFreeTextRevisions"].append([self.g.next("CalendarFreeTextRevisions"), fid, v, text, CHANGE[kind], None, None, editors[v - 1], ts(t0, minutes[v - 1])])
+        final, version = texts[-1], len(texts)
+        self.rows["CalendarFreeTexts"].append([fid] + self.anchor_block(scope, anchor, date, target) + [final, version, ts(t0, 0), editors[0], ts(t0, minutes[-1]), editors[-1]])
+        key = (scope.key, anchor, date, target)
+        self.all_ft[key] = version
+        self.stats["freeTexts"] += 1
+        self.stats["freeTextsWithEditHistory"] += version > 1
+        if final:
+            self.live_ft[key] = (final, version)
+            self.stats["freeTextChars"] += len(final)
+        else:
+            self.stats["freeTextsCleared"] += 1
+
+    # -- Cell Notes --------------------------------------------------------------------------------------------------------
+    def add_cell_note(self, scope, anchor, date, target):
+        rnd, label = self.rnd, self.g.label
+        nid = self.g.next("CalendarCellNotes")
+        text = make_text(rnd, label, rnd.randint(20, 200))
+        t0, author = self.when(), self.author()
+        revisions = [(1, text, "created", author, 0)]
+        deleted_by = deletion = None
+        r = rnd.random()
+        if r < 0.10:                                          # edited once
+            text = make_text(rnd, label, rnd.randint(20, 200))
+            revisions.append((2, text, "edited", author, rnd.randrange(5, 3000)))
+        elif r < 0.15:                                        # deleted by its author (the text stays in the row and in every revision)
+            revisions.append((2, text, "deleted", author, rnd.randrange(5, 3000)))
+            deleted_by, deletion = author, DELETION_AUTHOR
+            self.stats["cellNotesAuthorDeleted"] += 1
+        elif r < 0.16:                                        # deleted by a moderator
+            revisions.append((2, text, "moderatorDeleted", self.g.admin, rnd.randrange(5, 3000)))
+            deleted_by, deletion = self.g.admin, DELETION_MODERATOR
+            self.stats["cellNotesModeratorDeleted"] += 1
+        for v, rtext, kind, editor, mins in revisions:
+            self.rows["CalendarCellNoteRevisions"].append([self.g.next("CalendarCellNoteRevisions"), nid, v, rtext, CHANGE[kind], editor, ts(t0, mins), None])
+        last_minutes = revisions[-1][4]
+        deleted_at = ts(t0, last_minutes) if deletion else None
+        version = revisions[-1][0]
+        self.rows["CalendarCellNotes"].append([nid] + self.anchor_block(scope, anchor, date, target)
+                                              + [author, text, version, ts(t0, 0), ts(t0, last_minutes), deleted_at, deleted_by, deletion])
+        key = (scope.key, anchor, date, target)
+        self.stats["cellNotes"] += 1
+        self.stats["cellNoteChars"] += len(text)
+        if not deletion:
+            self.stats["cellNotesLive"] += 1
+            self.live_notes[key] = self.live_notes.get(key, 0) + 1
+            self.notes_by_scope.setdefault(scope.key, []).append((nid, date, anchor, target, version, scope))
+
+    # -- staged draft changes ----------------------------------------------------------------------------------------------
+    def stage(self, drafts, shift_scopes, shift_roster, per_draft):
+        """Staged changes for the open Shifts drafts: FreeTextSet / NoteAdd / NoteEdit / NoteDelete in turn, inside the draft's week and calendar
+        (the partial unique indexes allow one FreeTextSet per anchor and draft and one NoteEdit / NoteDelete per live note and draft)."""
+        rnd, label, rows = self.rnd, self.g.label, self.rows["DraftAnnotationChanges"]
+        by_op = {k: 0 for k in OP}
+        staged_drafts = 0
+        for d in drafts:
+            scope = shift_scopes.get((d["MoleculeId"], d["JobTypeId"]))
+            roster = shift_roster.get((d["MoleculeId"], d["JobTypeId"]))
+            if scope is None or not roster:
+                continue
+            week = [datetime.date.fromisoformat(d["WeekStart"][:10]) + datetime.timedelta(days=i) for i in range(7)]
+            used_notes, used_headers, made = set(), set(), 0
+            for k in range(per_draft):
+                op = ("freeTextSet", "noteAdd", "noteEdit", "noteDelete")[k % 4]
+                row = [self.g.next("DraftAnnotationChanges"), d["Id"], OP[op]]
+                if op == "freeTextSet":
+                    date = rnd.choice(week)
+                    if date in used_headers:
+                        continue
+                    used_headers.add(date)
+                    rows.append(row + self.anchor_block(scope, "header", date, 0) + [None, None, make_text(rnd, label, 90), self.all_ft.get((scope.key, "header", date, 0), 0), NOW])
+                elif op == "noteAdd":
+                    date, target = rnd.choice(week), rnd.choice(roster)
+                    rows.append(row + self.anchor_block(scope, "person", date, target)
+                                + [None, str(uuid.UUID(int=rnd.getrandbits(128), version=4)).upper(), make_text(rnd, label, 80), 0, NOW])
+                else:
+                    live = [n for n in self.notes_by_scope.get(scope.key, []) if n[1] in week and n[0] not in used_notes]
+                    if not live:
+                        continue
+                    nid, date, anchor, target, version, _ = rnd.choice(live)
+                    used_notes.add(nid)
+                    text = make_text(rnd, label, 70) if op == "noteEdit" else None         # NoteDelete carries no text
+                    rows.append(row + self.anchor_block(scope, anchor, date, target) + [nid, None, text, version, NOW])
+                by_op[op] += 1
+                made += 1
+            staged_drafts += bool(made)
+        return {"draftsWithStagedChanges": staged_drafts, "changes": sum(by_op.values()), "byOp": by_op}
+
+    # -- facts for the performance test ------------------------------------------------------------------------------------
+    def window_facts(self, first, last):
+        """Per calendar and anchor kind, inside ``[first, last]``: the anchors a range read of the calendar level would return (own content or
+        content of a tab level) and the UTF-8 bytes of their rendered previews (own level, and the tab levels shown as inherited lines)."""
+        cells, own, inherited, with_ft, with_notes = {}, {}, {}, {}, {}
+
+        def add(key, bucket):
+            scope_key, anchor, date, target = key
+            if not first <= date <= last:
+                return None
+            cal = scope_key.split(":tab")[0]
+            cells.setdefault((cal, anchor), set()).add((date, target))
+            bucket.setdefault((cal, anchor), set()).add((date, target))
+            return cal, anchor
+
+        for key, (text, _version) in self.live_ft.items():
+            hit = add(key, with_ft)
+            if hit:
+                size = len(build_preview(text).encode("utf-8"))
+                sink = inherited if ":tab" in key[0] else own
+                sink[hit] = sink.get(hit, 0) + size
+        for key in self.live_notes:
+            add(key, with_notes)
+        out = {}
+        for (cal, anchor), anchors in sorted(cells.items()):
+            out.setdefault(cal, {})[anchor] = {"cells": len(anchors), "previewBytes": own.get((cal, anchor), 0), "inheritedPreviewBytes": inherited.get((cal, anchor), 0),
+                                                "withFreeText": len(with_ft.get((cal, anchor), ())), "withNotes": len(with_notes.get((cal, anchor), ()))}
+        return out
+
+
+def check_post_ready(cfg, profile_name):
+    """The post stage needs: a stopped copy, a migrated schema, the pre stage's manifest for THIS copy and no annotation rows yet."""
+    if cfg.running:
+        raise common.ConfigError("sm-notes-env.json says the instance is running: stop it (stop_isolated.ps1) - the generator writes SQLite directly")
+    pids = common.listening_pids()
+    if pids:
+        raise common.ConfigError(f"something listens on 127.0.0.1:{common.ISOLATED_PORT} (PID {pids}); the generator writes SQLite directly and needs the instance stopped")
+    missing = [t for t in POST_TABLES if not db.table_exists(t)]
+    if missing:
+        raise common.ConfigError(f"the copy has no annotation tables ({', '.join(missing)}): it still has the e02fd55 schema. Start a build that carries the "
+                                 "AddCalendarAnnotations migration once on this copy (run_isolated.ps1 -KeepDb; the app migrates at start-up), stop it, then run --stage post.")
+    if not os.path.exists(MANIFEST):
+        raise common.ConfigError(f"{MANIFEST} does not exist: run --stage pre first (on the same copy)")
+    with open(MANIFEST, encoding="utf-8") as f:
+        manifest = json.load(f)
+    if manifest.get("profile") != profile_name:
+        raise common.ConfigError(f"the manifest was written for profile {manifest.get('profile')!r}, not {profile_name!r}")
+    users, want = db.count("Users", "Email LIKE 'qa-gen-%'"), manifest.get("insertedRows", {}).get("Users")
+    if not users or users != want:
+        raise common.ConfigError(f"dense_manifest.json does not belong to this database copy: {users} generated users here, the manifest recorded {want}")
+    if "post" in manifest:
+        raise common.ConfigError("the manifest already has a post stage: make a fresh copy and run the pre stage again")
+    held = {t: db.count(t) for t in POST_TABLES if db.count(t)}
+    if held:
+        raise common.ConfigError(f"the copy already holds annotation rows {held}: make a fresh copy and run the pre stage again")
+    return manifest
+
+
+def run_post(args, cfg):
+    manifest = check_post_ready(cfg, args.profile)
+    post = load_profile(args.profile).get("post")
+    if not post:
+        raise common.ConfigError(f"profile {args.profile!r} has no 'post' sizes in sizes.json")
+    t0 = time.time()
+    g = Gen(args.profile, load_profile(args.profile), args.seed + 1, cfg)      # ids, label, QA-labelled inserts; the post stage draws from its own seed
+    rnd = g.rnd
+    counts_sql = open(os.path.join(HERE, "site_counts.sql"), encoding="utf-8").read().strip()
+    site_before = db.q(counts_sql)[0]
+    first, last = datetime.date.fromisoformat(manifest["dataFirstDay"]), datetime.date.fromisoformat(manifest["dataLastDay"])
+    perf_first = datetime.date.fromisoformat(manifest["perfWindowStart"])
+    perf_last = perf_first + datetime.timedelta(days=13)
+    days = days_of(first, ((last - first).days + 1) // 7)
+    segments, shift_roster = build_universe(args.profile, recover_area_jt(), days)
+    uni = Universe(segments)
+    if not uni.total:
+        raise common.ConfigError("the copy has no calendar cells to annotate (no generated roster found): was --stage pre run on it?")
+    gen = PostGen(g, rnd)
+    roster_users = sorted({u for ids in shift_roster.values() for u in ids})
+    gen.authors += rnd.sample(roster_users, min(20, len(roster_users)))
+
+    # legacy cells (written by the pre stage): person-days with a B/C text entry and shifts date headers with an A day note
+    legacy_idx, legacy_pct = [], post.get("legacyMigratedPctOfCells", 0)
+    if legacy_pct:
+        b_c = {(r["UserId"], r["Date"][:10]) for r in db.q("SELECT UserId, Date FROM CalendarTextEntries WHERE Text LIKE 'QA-gen-%'")}
+        a_notes = {(r["MoleculeId"], r["JobTypeId"], r["Date"][:10]) for r in db.q("SELECT MoleculeId, JobTypeId, Date FROM CalendarDayNotes WHERE Text LIKE 'QA-gen-%'")}
+        for i in range(uni.total):
+            scope, anchor, date, target = uni.cell_at(i)
+            if (anchor == "person" and (target, date.isoformat()) in b_c) or \
+               (anchor == "header" and scope.kind == "shifts" and (scope.molecule, scope.job_type, date.isoformat()) in a_notes):
+                legacy_idx.append(i)
+
+    # how many cells carry a Free Text / Cell Notes
+    if "freeTextPctOfCells" in post:
+        k_ft = round(uni.total * post["freeTextPctOfCells"] / 100)
+        per_cell = post["cellNotesPerCell"]
+        k_note_cells = round(uni.total * post["cellNotesPctOfCells"] / 100)
+        notes_total = k_note_cells * per_cell
+    else:
+        k_ft, per_cell, notes_total = post["freeTexts"], post.get("cellNotesPerCell", 3), post["cellNotes"]
+        k_note_cells = -(-notes_total // per_cell)
+    ft_cells = draw(rnd, uni.total, k_ft, prefer=legacy_idx, prefer_k=round(k_ft * legacy_pct / 100))
+    note_cells = draw(rnd, uni.total, k_note_cells)
+    for i in ft_cells:
+        gen.add_free_text(*uni.cell_at(i))
+    remaining = notes_total
+    for i in note_cells:
+        n = min(per_cell, remaining)
+        for _ in range(n):
+            gen.add_cell_note(*uni.cell_at(i))
+        remaining -= n
+
+    # tab levels (Shifts calendars that have active tabs): a Free Text on the date header of a share of the days - what the All level shows as inherited lines
+    tab_pct, tab_rows = post.get("tabHeaderPct", 0), 0
+    if tab_pct:
+        for (mid, jid) in sorted(shift_roster):
+            for tab in db.q("SELECT Id, NameEn, NameHe FROM ShiftTabs WHERE MoleculeId = ? AND JobTypeId = ? AND IsActive = 1 ORDER BY Id", (mid, jid)):
+                for d in days:
+                    if rnd.random() * 100 < tab_pct:
+                        gen.add_free_text(shifts_scope(mid, jid, tab["Id"], tab["NameEn"], tab["NameHe"]), "header", d, 0)
+                        tab_rows += 1
+
+    # staged changes of the open Shifts drafts
+    drafts = db.q("SELECT Id, OwnerUserId, MoleculeId, JobTypeId, WeekStart FROM DraftSessions WHERE Surface = 0 AND Status = 0 AND MoleculeId IS NOT NULL AND JobTypeId IS NOT NULL ORDER BY Id")
+    staged = gen.stage(drafts, {key: shifts_scope(*key) for key in shift_roster}, shift_roster, post.get("stagedPerDraft", 0))
+
+    # write: parents before children (revisions reference their rows, staged changes reference notes and drafts)
+    g.insert("CalendarFreeTexts", FT_COLS, gen.rows["CalendarFreeTexts"])
+    g.insert("CalendarFreeTextRevisions", FTR_COLS, gen.rows["CalendarFreeTextRevisions"])
+    g.insert("CalendarCellNotes", NOTE_COLS, gen.rows["CalendarCellNotes"], label_column="Text")
+    g.insert("CalendarCellNoteRevisions", NOTER_COLS, gen.rows["CalendarCellNoteRevisions"], label_column="Text")
+    g.insert("DraftAnnotationChanges", STAGED_COLS, gen.rows["DraftAnnotationChanges"])
+
+    # verify what was written
+    problems = []
+    fk = db.q("PRAGMA foreign_key_check")
+    if fk:
+        problems.append(f"foreign_key_check reports {len(fk)} violation(s), first: {dict(fk[0])}")
+    rows_now = {t: db.count(t) for t in POST_TABLES}
+    for t in POST_TABLES:
+        if rows_now[t] != len(gen.rows[t]):
+            problems.append(f"{t}: {rows_now[t]} rows in the database, {len(gen.rows[t])} generated")
+    integrity = db.scalar("PRAGMA integrity_check")
+    if integrity != "ok":
+        problems.append(f"integrity_check: {integrity}")
+    if problems:
+        raise common.ConfigError("the post stage wrote an inconsistent copy - make a fresh copy and run again. " + "; ".join(problems))
+
+    legacy_set = set(legacy_idx)
+    overlap = sum(1 for i in ft_cells if i in legacy_set)
+    stats = gen.stats
+    summary = {
+        "stage": "post", "profile": args.profile, "seed": args.seed + 1, "build": cfg.build_sha, "migration": db.latest_migration(),
+        "generatedAt": NOW, "elapsedSec": round(time.time() - t0, 1),
+        "universeCells": uni.total, "freeTextCells": len(ft_cells), "cellNoteCells": len(note_cells), "tabLevelFreeTexts": tab_rows,
+        "insertedRows": {t: len(gen.rows[t]) for t in POST_TABLES}, "annotationRows": rows_now,
+        "freeText": {"rows": stats["freeTexts"], "current": len(gen.live_ft), "cleared": stats["freeTextsCleared"], "withEditHistory": stats["freeTextsWithEditHistory"],
+                     "avgChars": round(stats["freeTextChars"] / max(1, len(gen.live_ft)), 1)},
+        "cellNotes": {"rows": stats["cellNotes"], "live": stats["cellNotesLive"], "authorDeleted": stats["cellNotesAuthorDeleted"],
+                      "moderatorDeleted": stats["cellNotesModeratorDeleted"], "avgChars": round(stats["cellNoteChars"] / max(1, stats["cellNotes"]), 1)},
+        "legacy": {"legacyCells": len(legacy_idx), "freeTextCellsOnALegacyCell": overlap, "sharePct": round(100 * overlap / max(1, len(ft_cells)), 1), "requestedMinPct": legacy_pct},
+        "staged": staged,
+        "window": {"first": first.isoformat(), "last": last.isoformat(), "perfFirst": perf_first.isoformat(), "perfLast": perf_last.isoformat()},
+        "annotated": gen.window_facts(perf_first, perf_last),
+        "siteCounts": db.q(counts_sql)[0], "siteCountsBeforePost": site_before,
+    }
+    manifest["post"] = summary
+    with open(MANIFEST, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=1)
+    shown = {k: v for k, v in summary.items() if k != "annotated"}
+    shown["annotatedCalendars"] = len(summary["annotated"])
+    common.report(shown)
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------------------------------
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stage", required=True, choices=["pre", "post"])
     ap.add_argument("--profile", default="dense")
     ap.add_argument("--seed", type=int, default=20261017)
     args = ap.parse_args(argv)
-    if args.stage == "post":
-        print("--stage post (annotations, revisions, staged draft changes) is built in P0-06c, after the annotation schema exists.")
-        return 64
     cfg = common.load_config(require_running=False)
+    if args.stage == "post":
+        return run_post(args, cfg)
     check_stopped(cfg)
     profile = load_profile(args.profile)
     window_start = db.first_clean_week(weeks=2)
@@ -450,7 +924,10 @@ def main(argv=None):
     make_api_keys(g, by_molecule)
     make_drafts(g, by_molecule, area_jt, window_start)
 
-    summary = {"profile": args.profile, "stage": "pre", "seed": args.seed, "build": cfg.build_sha, "perfWindowStart": window_start.isoformat(),
+    summary = {"profile": args.profile, "stage": "pre", "seed": args.seed, "build": cfg.build_sha,
+               # which file the copy came from (the perf baselines tie their data files back to the frozen snapshot through this) and its schema
+               "snapshotSha256": cfg.source_sha256, "sourceIsFrozenSnapshot": bool(cfg.raw.get("sourceIsFrozenSnapshot")), "migration": db.latest_migration(),
+               "perfWindowStart": window_start.isoformat(),
                "dataFirstDay": days[0].isoformat(), "dataLastDay": days[-1].isoformat(), "insertedRows": g.counts, "elapsedSec": round(time.time() - t0, 1),
                "siteCounts": db.q(open(os.path.join(HERE, "site_counts.sql"), encoding="utf-8").read().strip())[0]}
     with open(MANIFEST, "w", encoding="utf-8") as f:

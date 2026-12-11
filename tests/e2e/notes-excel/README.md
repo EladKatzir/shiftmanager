@@ -32,7 +32,7 @@ python tests\e2e\notes-excel\run_e2e.py --only "smoke*"        # glob on the tes
 python tests\e2e\notes-excel\run_e2e.py --tag smoke            # tests carrying a tag
 python tests\e2e\notes-excel\run_e2e.py --tag persona --tag security   # opt-in tests (see "Which tests run when")
 python tests\e2e\notes-excel\run_e2e.py --list
-python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_baseline=C:\path\perf_e02fd55.json   # --arg KEY=VALUE -> ctx.args
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_baseline=default   # --arg KEY=VALUE -> ctx.args ("Performance baseline")
 
 # 3. when done
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1
@@ -53,7 +53,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 | `harness` | `test_harness_ui` - self-check of the `ui.py` helpers. **The canary for the harness itself**: run it after changing `ui.py` / `common.py` / `db.py` or when the app markup the helpers rely on may have moved | no |
 | `persona`, `probe` | `test_bv11_persona` - persona capability matrix + probes vs `baseline/personas_e02fd55.json` (NT-73) | no |
 | `security`, `probe` | `test_bv12_aes_probe` (`--arg aes=fixed\|baseline`), `test_bv13d_isolation` (`--arg iso=fixed\|baseline`) | no |
-| `perf` | `test_bv08_perf` - 05 section 14 procedure; comparison baseline = `--arg perf_baseline=<file>` | no |
+| `perf` | `test_bv08_perf` - 05 section 14 procedure on the dense data of `make_dense_data.py`; `--arg perf_window=manifest --arg perf_baseline=default` compares with `baseline/perf_e02fd55.json`, `--arg perf_record=default` records it (plain e02fd55 only), `--arg perf_strict=1` fails on any sub-check that could not be evaluated. See "Performance baseline" | no |
 | `a11y` | `test_bv21_a11y` - local axe-core on the six views + accessible names; "no new violations" vs `baseline/axe_e02fd55.json` | no |
 | `p0-01`, `security`, `css` | `test_p0_01_css_injection` - an on-duty note and a stored tab colour never reach inline CSS (Shifts tab strip, On-Call chips, `/Admin/Organization/Tabs`); RED on a build without P0-01, GREEN with it. No silent no-op: the `--row-color` check fails when it compared no duty-type row, and the tab LINK's own inline style is checked as well as its descendants'. Writes QA- fixtures (on-duty rows, QA tabs) and removes them again | no |
 | `p0-01`, `appearance` | `test_p0_01_appearance` - computed styles + row screenshots of every chip kind and tab dot; run FIRST on a fresh copy of the base build, then on the P0-01 build with `--arg compare=<the first run's test_p0_01_appearance_appearance.json>` (must show no difference). `--arg compare=` REFUSES (before anything is written) a file that cannot be read, is not an evidence JSON of this test, records no build, or comes from the SAME build; a run fails unless a chip of each of the five role tokens (`chore`, `duty`, `text-entry`, `overview-note`, `shift`) exists on BOTH builds. The QA tabs are named `QA-appearance-valid` / `QA-appearance-nocolor` on every build (the strip is compared), so the run's label (`QA-appearance-<run id>`) is NOT in the rows: it rides only in the SQL comment of the INSERT (what `db.fixture_write` requires) and in `fixture_writes.jsonl`; leftovers are found by the name pattern `QA-appearance-%`. The cleanup checks every endpoint answer and counts the live rows left (any > 0 fails the run; `test_p0_01_appearance_appearance_cleanup.json`) | no |
@@ -155,8 +155,8 @@ All fixture scripts are idempotent, run against the isolated instance, create da
   **`dense`** = 1 molecule x 3 job types, 200 person rows per job-type calendar, 2 weeks; **`rehearsal`** = totals of 1 Project, 3 areas,
   12 molecules, 60 desks, 3,000 users, 26 weeks of shifts / chores / duties, time off for 10 % of the users per week, 2,000 A + 5,000 B +
   5,000 C legacy notes, 100 API keys (20 without a request row), 50 open drafts. The numbers are TOTALS counting what the snapshot
-  already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations; sizes recorded in `sizes.json`) is
-  built in P0-06c and exits 64. Things the app's start-up code taught the generator (all documented in `make_dense_data.py`):
+  already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations, revisions, staged draft changes) is described under
+  "Synthetic data, stage post" below. Things the app's start-up code taught the generator (all documented in `make_dense_data.py`):
   generated users use `@qa-gen.example` - **not** `@test` (start-up runs `RepairUserGrantsAsync` for every `@test` user: 7+ minutes for
   ~1,100 users); approved vacations are generated **with** their materialised HOME / HOME_AM rows (otherwise start-up back-fills them one
   at a time, ~0.4 s each); cloned job types get unique names (start-up crashes on two molecule-less job types named `BR`); a run that
@@ -227,9 +227,8 @@ python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\
 ```
 
 `compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes, of different kinds or with
-`freshCopy: false`; it
-prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a delta entry matched
-nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
+`freshCopy: false`; it prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a
+delta entry matched nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
 login, a missing element ...; the marker cannot collide with an application `error` field) is refused.
 
 **The host's disk-space alert is not part of a capture (HX-03, R74).** For a user with the `ViewSystemAlerts` grant the layout shows a
@@ -318,7 +317,7 @@ condition waits:
 | `bv11_fixtures.py`, `bv11a_grant_onduty.py`, `bv11_persona.py` | `fixtures/bv11_fixtures.py`, `persona_matrix.py`, `test_bv11_persona.py` -> `personas_e02fd55.json` |
 | `bv12_aes_probe.py` | `test_bv12_aes_probe.py` |
 | `bv13a_project2_create.py`, `bv13b_p2_login.py`, `bv13d_isolation.py` | `fixtures/make_second_tenant.py`, `test_bv13d_isolation.py` |
-| `bv08_perf.py` | `test_bv08_perf.py` (the baseline file is an input; the post-migration `perf_e02fd55.json` is P0-06c) |
+| `bv08_perf.py` | `test_bv08_perf.py` -> `perf_e02fd55.json` (recorded on plain e02fd55 on the two dense data files; see "Performance baseline") |
 | `bv14_rest.py`, `bv18*_archive*.py`, `bv25_rest_chore.py` | `output_probes.py` -> `outputs_e02fd55/` (`bv25`'s request -> approve -> REST chore flow also lives on as `test_p0_08_api_keys.py`, with the reveal) |
 | `bv21_a11y.py` | `axe_views.py`, `test_bv21_a11y.py` -> `axe_e02fd55.json` |
 
