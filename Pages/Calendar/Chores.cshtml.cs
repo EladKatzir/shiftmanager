@@ -649,7 +649,7 @@ public class ChoresModel : PageModel
                     Role = c.ChoreType?.Color, // Use color as role for styling
                     UserId = c.UserId,
                     // EVT-04: a live chore opens its read-only details. The staged draft chips above carry no
-                    // type (a staged chore has no row of its own); the overlays below say nothing about their identity.
+                    // type (a staged chore has no row of its own); the context badges below carry their kind but no id.
                     DetailsType = c.Id > 0 ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Chore : null
                 }).ToList();
             }
@@ -671,7 +671,10 @@ public class ChoresModel : PageModel
                         ShiftStart = home.ShiftStart,
                         ShiftEnd = home.ShiftEnd,
                         SourceTimeOffRequestId = home.SourceTimeOffRequestId,
-                        SourceTimeOffRequestType = home.SourceTimeOffRequestType
+                        SourceTimeOffRequestType = home.SourceTimeOffRequestType,
+                        // EVT-02: a context badge; its body opens the read-only shift details of this person and day
+                        // (EVT-04). The grid writes the attribute only with the annotation switch on.
+                        DetailsType = ShiftManager.Services.Annotations.AssignmentDetailsTypes.Shift
                     });
                 }
             }
@@ -687,7 +690,9 @@ public class ChoresModel : PageModel
                     {
                         Id = 0,
                         Name = duty.Name,
-                        Role = duty.Color ?? "duty"
+                        Role = duty.Color ?? "duty",
+                        // EVT-02: a context badge opening the read-only duty details of this person and day.
+                        DetailsType = ShiftManager.Services.Annotations.AssignmentDetailsTypes.Duty
                     });
                 }
 
@@ -705,7 +710,9 @@ public class ChoresModel : PageModel
                             SubLabel = range,
                             AssignmentTooltip = range == null ? shift.Name : $"{shift.Name} {range}",
                             UserId = userId,
-                            IsCommitment = true
+                            IsCommitment = true,
+                            // EVT-02: the commitment keeps its name and times; its body opens the read-only shift details.
+                            DetailsType = ShiftManager.Services.Annotations.AssignmentDetailsTypes.Shift
                         });
                     }
                 }

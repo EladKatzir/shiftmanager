@@ -23,9 +23,10 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <summary>
 /// EVT-04 (R109), page level: the Shifts, Chores and On-Call builders say what each chip they draw IS
 /// (<see cref="ExcelCalendarAssignment.DetailsType"/>) — only where they know it: a chip with a real id of its own
-/// (a live shift assignment, a live chore, a live duty) is "shift" / "chore" / "duty"; overlay chips (Id 0), note
-/// chips, "busy elsewhere" ghosts, staged draft chips and the HOME / commitment overlays of the Chores page carry
-/// none (overlay identity is EVT-02's) — and name the calendar level the grid shows
+/// (a live shift assignment, a live chore, a live duty) is "shift" / "chore" / "duty"; note chips, "busy elsewhere"
+/// ghosts and staged draft chips carry none. The overlay chips (Id 0: a chore or a duty on By Person, the HOME row, the
+/// commitment and the duty on Chores) carry their kind but no id (EVT-02 gave them their identity; their own tests are
+/// <c>ContextBadgeIdentityTests</c>) — and name the calendar level the grid shows
 /// (<see cref="ExcelCalendarTableViewModel.AnnotationConfig"/>, 05 §9). Whether any of it is RENDERED is the switch's:
 /// see <c>CalendarDetailsEmitterRenderTests</c>.
 /// </summary>
@@ -138,8 +139,11 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
     private static IEnumerable<ExcelCalendarAssignment> ChipsOf(ExcelCalendarTableViewModel grid) =>
         grid.Rows.SelectMany(r => r.Cells.Values).SelectMany(c => c.Assignments);
 
-    /// <summary>The rule, over every chip a page drew: a details type exactly on a live, un-ghosted shift chip.</summary>
-    private static void EveryShiftChipIsTypedOnlyWhenItIsALiveShiftAssignment(ExcelCalendarTableViewModel grid)
+    /// <summary>The rule, over every chip a page drew: "shift" exactly on a live, un-ghosted shift chip. A chore or duty
+    /// overlay (Id 0, no shift type; EVT-02) is typed "chore" / "duty" when the page has them
+    /// (<paramref name="overlaysAreTyped"/>); every other chip — notes, ghosts — carries none.</summary>
+    private static void EveryShiftChipIsTypedOnlyWhenItIsALiveShiftAssignment(ExcelCalendarTableViewModel grid,
+        bool overlaysAreTyped = false)
     {
         var chips = ChipsOf(grid).ToList();
         chips.Should().NotBeEmpty();
@@ -147,8 +151,19 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
         {
             var live = chip.Id > 0 && chip.ShiftTypeId.HasValue && !chip.IsBusyElsewhere
                 && chip.Role != "text-entry" && chip.Role != "overview-note";
-            chip.DetailsType.Should().Be(live ? "shift" : null,
-                "chip '{0}' (Id {1}, ShiftTypeId {2}, Role {3}, ghost {4})", chip.Name, chip.Id, chip.ShiftTypeId, chip.Role, chip.IsBusyElsewhere);
+            if (live)
+            {
+                chip.DetailsType.Should().Be("shift", "chip '{0}' is a live shift assignment", chip.Name);
+                continue;
+            }
+            var overlay = overlaysAreTyped && chip.Id == 0 && !chip.ShiftTypeId.HasValue && !chip.IsBusyElsewhere
+                && chip.Role != "text-entry" && chip.Role != "overview-note";
+            if (overlay)
+                chip.DetailsType.Should().BeOneOf("chore", "duty").And.NotBe("shift", "chip '{0}' is a context badge", chip.Name);
+            else
+                chip.DetailsType.Should().BeNull(
+                    "chip '{0}' (Id {1}, ShiftTypeId {2}, Role {3}, ghost {4}) is not a live shift or a context badge",
+                    chip.Name, chip.Id, chip.ShiftTypeId, chip.Role, chip.IsBusyElsewhere);
         }
     }
 
@@ -168,7 +183,7 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
     }
 
     [Fact]
-    public async Task Shifts_ByPerson_OnlyLiveUnGhostedShiftChipsAreTyped_OverlaysAndGhostsAreNot()
+    public async Task Shifts_ByPerson_LiveShiftChipsAreShifts_TheChoreAndDutyOverlaysAreTyped_GhostsAreNot()
     {
         // Alice (Desk1, a Geo desk) works AlhutEvening, which Geo does not show: a "busy elsewhere" ghost on Geo.
         _world.AddAssignment(W.AlhutEvening, W.D, W.Desk1, W.Alice);
@@ -183,10 +198,11 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
 
         await page.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
 
-        EveryShiftChipIsTypedOnlyWhenItIsALiveShiftAssignment(page.CalendarData);
+        EveryShiftChipIsTypedOnlyWhenItIsALiveShiftAssignment(page.CalendarData, overlaysAreTyped: true);
         var chips = ChipsOf(page.CalendarData).ToList();
         chips.Should().Contain(c => c.IsBusyElsewhere, "the fixture must hold a ghost for the rule to mean something");
-        chips.Should().Contain(c => c.Id == 0, "the fixture must hold an overlay chip for the rule to mean something");
+        chips.Should().Contain(c => c.Id == 0 && c.DetailsType == "chore", "the chore overlay says what it is (EVT-02)");
+        chips.Should().Contain(c => c.Id == 0 && c.DetailsType == "duty", "the duty overlay says what it is (EVT-02)");
         chips.Should().Contain(c => c.DetailsType == "shift");
         page.CalendarData.AnnotationConfig.Should().BeEquivalentTo(new AnnotationConfig
         {
@@ -207,7 +223,7 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
     // ---- Chores ----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Chores_ALiveChoreIsAChoreChip_TheHomeOverlayAndCommitmentsAreNot()
+    public async Task Chores_ALiveChoreIsAChoreChip_TheHomeOverlayAndTheCommitmentAreShiftChips()
     {
         await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
         await connection.OpenAsync();
@@ -265,9 +281,9 @@ public sealed class CalendarDetailsEmitterBuilderTests : IDisposable
 
         var cell = rows.Single(r => r.Id == "user-1").Cells[W.D].Assignments;
         cell.Should().Contain(c => c.Id == 7 && c.DetailsType == "chore");
-        cell.Where(c => c.Id == 0).Should().NotBeEmpty("the HOME overlay and the commitment are drawn").And
-            .OnlyContain(c => c.DetailsType == null, "overlay identity is EVT-02's: an overlay chip says nothing");
-        cell.Count(c => c.DetailsType != null).Should().Be(1);
+        cell.Where(c => c.Id == 0).Should().HaveCount(2, "the HOME overlay and the commitment are drawn").And
+            .OnlyContain(c => c.DetailsType == "shift", "EVT-02: a context badge says what it is, and has no id of its own");
+        cell.Count(c => c.DetailsType != null).Should().Be(3);
     }
 
     // ---- On-Call ---------------------------------------------------------------------------------------------------

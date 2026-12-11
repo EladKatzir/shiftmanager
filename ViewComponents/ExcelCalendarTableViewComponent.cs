@@ -198,10 +198,11 @@ public class ExcelCalendarAssignment
     /// <summary>
     /// EVT-04: what this chip IS, set by a page builder only where it knows — <c>"shift"</c> (a live shift assignment),
     /// <c>"chore"</c> (a live chore) or <c>"duty"</c> (a live on-duty assignment) — see
-    /// <see cref="ShiftManager.Services.Annotations.AssignmentDetailsTypes"/>. Null on every other chip: notes, "busy
-    /// elsewhere" ghosts, staged draft chips, and overlays whose identity is EVT-02's. Rendered as
-    /// <c>data-details-type</c> (and <c>data-details-id</c> when <see cref="Id"/> is positive) ONLY with the annotation
-    /// switch on; the chip body then opens its read-only details.
+    /// <see cref="ShiftManager.Services.Annotations.AssignmentDetailsTypes"/>. A read-only context badge (EVT-02: a chore
+    /// or duty on Shifts By Person; a shift commitment, a HOME row or a duty on Chores) carries its kind but has no
+    /// <see cref="Id"/>: the details are then resolved by (type, person, day). Null on every other chip: notes, "busy
+    /// elsewhere" ghosts and staged draft chips. Rendered as <c>data-details-type</c> (and <c>data-details-id</c> when
+    /// <see cref="Id"/> is positive) ONLY with the annotation switch on; the chip body then opens its read-only details.
     /// </summary>
     public string? DetailsType { get; set; }
     public string? AssignmentTooltip { get; set; }  // e.g. "Assigned by X on Y" — set by oncall calendar

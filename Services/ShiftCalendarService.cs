@@ -461,11 +461,12 @@ public class ShiftCalendarService : IShiftCalendarService
         if (!userIds.Any())
             return result;
 
-        // EVT-01: switch on = chores and other shifts stay within the molecule. One read per call: the answer is the
-        // same for every person and day, and both awaits finish before the queries below start on this context.
-        var withinMolecule = await _annotationFeature.IsEnabledAsync();
+        // The annotations switch, read once per call: the answer is the same for every person and day, and both awaits
+        // finish before the queries below start on this context. EVT-01: on = chores and other shifts stay within the
+        // molecule. EVT-02: on = a chore badge keeps its identity (type and title) and carries its full name as tooltip.
+        var annotationsOn = await _annotationFeature.IsEnabledAsync();
         int? areaId = null;
-        if (withinMolecule)
+        if (annotationsOn)
         {
             // The molecule's area, as the Shifts page resolves it for the area-scoped shift types (null = none).
             areaId = await _db.Molecules
@@ -491,7 +492,7 @@ public class ShiftCalendarService : IShiftCalendarService
                 && c.Date >= start
                 && c.Date <= end
                 && c.CanceledAt == null);
-        if (withinMolecule)
+        if (annotationsOn)
         {
             // Narrows the (already audited) query above to the molecule's own chores; no filter is lifted here.
             choreQuery = ShiftCalendarQueries.ChoresOfMolecule(choreQuery, _db.Companies, moleculeId);
@@ -519,7 +520,7 @@ public class ShiftCalendarService : IShiftCalendarService
                 && userIds.Contains(sa.UserId.Value)
                 && sa.ShiftInstance.WorkDate >= start
                 && sa.ShiftInstance.WorkDate <= end);
-        if (withinMolecule)
+        if (annotationsOn)
         {
             // Narrows the (already audited) query above to shift types of the molecule or of its area; no filter is
             // lifted here (ShiftType has no tenant query filter).
@@ -587,10 +588,12 @@ public class ShiftCalendarService : IShiftCalendarService
                 var choreItems = choreLookup[(userId, date)]
                     .Select(c =>
                     {
-                        var name = c.ChoreType?.DisplayName ?? c.Title;
+                        // EVT-02: with the switch on a typed chore reads "{Type} · {Title}" (the type alone does not say
+                        // WHICH chore it is) and its full name is the tooltip; off, the type name alone, as before.
+                        var name = annotationsOn ? ChoreBadgeName(c) : (c.ChoreType?.DisplayName ?? c.Title);
                         if (c.StartTime.HasValue && c.EndTime.HasValue)
                             name += $" {c.StartTime.Value:HH:mm}-{c.EndTime.Value:HH:mm}";
-                        return new FyiOverlayItem(name, c.ChoreType?.Color);
+                        return new FyiOverlayItem(name, c.ChoreType?.Color, annotationsOn ? name : null);
                     })
                     .ToList();
 
@@ -626,5 +629,23 @@ public class ShiftCalendarService : IShiftCalendarService
         }
 
         return result;
+    }
+
+    /// <summary>The separator between a chore badge's type and its title (EVT-02): a middle dot with a space either side.</summary>
+    private const string ChoreBadgeSeparator = " \u00B7 ";
+
+    /// <summary>
+    /// EVT-02: what a chore badge says about WHICH chore it is. A typed chore reads "{Type} · {Title}"; an untyped one is
+    /// its title; a part that is blank is left out, so there is never a dangling separator. The assignment's note is
+    /// not part of it (a badge never imports annotation text, R-SYNC-8). Times are appended by the caller.
+    /// </summary>
+    private static string ChoreBadgeName(Chore chore)
+    {
+        var type = chore.ChoreType?.DisplayName;
+        var hasType = !string.IsNullOrWhiteSpace(type);
+        var hasTitle = !string.IsNullOrWhiteSpace(chore.Title);
+        if (hasType && hasTitle)
+            return type + ChoreBadgeSeparator + chore.Title.Trim();
+        return hasType ? type! : chore.Title;
     }
 }

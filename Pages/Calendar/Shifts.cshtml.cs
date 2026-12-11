@@ -1365,7 +1365,8 @@ public class ShiftsModel : PageModel
                 // Ghost this chip when it's a shift on another tab (view-only; still counts for conflicts/hours).
                 IsBusyElsewhere = !ShiftIsOnActiveTab(a.ShiftInstance.ShiftTypeId),
                 // EVT-04: a live, assigned shift on the shown tab opens its read-only details. A ghost is view-only
-                // and not a row of this level; an overlay (chore / duty / note) says nothing about its identity here.
+                // and not a row of this level; the chore and duty badges below (EVT-02) are typed without an id, a note chip
+                // has no details.
                 DetailsType = a.Id > 0 && a.UserId != null && ShiftIsOnActiveTab(a.ShiftInstance.ShiftTypeId)
                     ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Shift
                     : null,
@@ -1392,7 +1393,12 @@ public class ShiftsModel : PageModel
                     {
                         Id = 0,
                         Name = chore.Name,
-                        Role = chore.Color ?? "chore"
+                        Role = chore.Color ?? "chore",
+                        // EVT-02: the full name as tooltip (the overlay sets it only with the annotation switch on), and
+                        // the kind of this context badge: its body opens the read-only chore details of this person and
+                        // day (EVT-04). The grid writes the attribute only with the switch on.
+                        AssignmentTooltip = chore.Tooltip,
+                        DetailsType = ShiftManager.Services.Annotations.AssignmentDetailsTypes.Chore
                     });
                 }
 
@@ -1403,7 +1409,9 @@ public class ShiftsModel : PageModel
                     {
                         Id = 0,
                         Name = duty.Name,
-                        Role = duty.Color ?? "duty"
+                        Role = duty.Color ?? "duty",
+                        // EVT-02: a context badge opening the read-only duty details of this person and day.
+                        DetailsType = ShiftManager.Services.Annotations.AssignmentDetailsTypes.Duty
                     });
                 }
 

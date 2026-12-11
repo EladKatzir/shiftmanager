@@ -3,9 +3,12 @@ using ShiftManager.Models;
 namespace ShiftManager.Services;
 
 /// <summary>
-/// A named+colored overlay item (chore or on-duty) for rich calendar display.
+/// A named+colored overlay item (chore or on-duty) for rich calendar display. <paramref name="Tooltip"/> (EVT-02) is
+/// the badge's full name for its <c>title</c> attribute, so a name the narrow column cuts with an ellipsis stays
+/// readable; it is set ONLY with the annotation switch on (null = no tooltip, exactly as before). It never carries
+/// anything but the name: the assignment's note is for the details view.
 /// </summary>
-public record FyiOverlayItem(string Name, string? Color);
+public record FyiOverlayItem(string Name, string? Color, string? Tooltip = null);
 
 /// <summary>A shift a person works on a date, with its clock times, for read-only display on other calendars.</summary>
 public record OverlayShiftItem(string Name, string StartTime, string EndTime, bool IsHome);
