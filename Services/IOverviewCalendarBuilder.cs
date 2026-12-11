@@ -24,7 +24,7 @@ public interface IOverviewCalendarBuilder
     /// <c>RowMode == "Shifts"</c>, and <c>RowOrderContextKey == $"overview:{companyId}"</c>.
     /// </summary>
     /// <param name="companyId">Tenant/company scope — used for shift-name localization overrides and the row-order context key.</param>
-    /// <param name="users">The already-resolved user set to render as rows (order is preserved into row order).</param>
+    /// <param name="users">The already-resolved, already-AUTHORIZED user set to render as rows (order is preserved into row order). The builder reads approved time off and chores of exactly these users, across desks when the calendar annotations switch is on — so the caller must have authorized the desk before passing its people in.</param>
     /// <param name="startDate">First date column (inclusive).</param>
     /// <param name="endDate">Last date column (inclusive).</param>
     /// <param name="viewMode">"week" | "next7" | "2weeks" | "month" — passed through to the ViewModel, not interpreted here (the caller already resolved start/end from it).</param>

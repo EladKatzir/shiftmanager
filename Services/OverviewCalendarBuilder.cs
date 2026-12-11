@@ -4,6 +4,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
+using ShiftManager.Services.Annotations;
 using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services;
@@ -17,6 +18,10 @@ namespace ShiftManager.Services;
 /// equivalent to the original: same queries, same HOME/vacation/chore/on-duty/notes aggregation,
 /// same output shape (CalendarType="overview", RowMode="Shifts", RowOrderContextKey
 /// "overview:{companyId}", IsReadOnly=!canEditNotes).
+///
+/// EVT-03: with the calendar annotations switch ON (<see cref="IAnnotationFeature"/>) the approved-time-off and chores
+/// loads read the ROW users the caller passed in across desks (<c>IgnoreQueryFilters</c>, strictly by those users),
+/// so an authorized cross-desk Team shows them; with it OFF both loads are the tenant-filtered reads they always were.
 ///
 /// One intentional simplification: the original <c>LoadShiftsAsync</c> re-resolved
 /// <c>_tenantResolver.GetCurrentTenantId()</c> internally even though the page had already
@@ -32,17 +37,20 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
     private readonly ICalendarTextEntryService _textEntryService;
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IAnnotationFeature _annotationFeature;
 
     public OverviewCalendarBuilder(
         AppDbContext db,
         ICalendarTextEntryService textEntryService,
         ICompanyLocalizationService companyLocalizationService,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IAnnotationFeature annotationFeature)
     {
         _db = db;
         _textEntryService = textEntryService;
         _companyLocalizationService = companyLocalizationService;
         _localizer = localizer;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task<ExcelCalendarTableViewModel> BuildAsync(
@@ -54,10 +62,15 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         bool canEditNotes,
         bool canEnterTimeOff = false)
     {
+        // EVT-03 (D5, D28, AC 11, DEF-TEAMX): with the calendar annotations switch ON the approved-time-off and
+        // chores loads follow the ROW users (the caller's already-authorized set) instead of the viewer's active
+        // desk, so Team for another desk shows that desk's people's leave and chores. Switch OFF: today's loads.
+        var crossDeskProjection = await _annotationFeature.IsEnabledAsync();
+
         // Load all aggregated data for the date range
-        var vacations = await LoadVacationsAsync(users, startDate, endDate);
+        var vacations = await LoadVacationsAsync(users, startDate, endDate, crossDeskProjection);
         var shifts = await LoadShiftsAsync(users, startDate, endDate, companyId);
-        var chores = await LoadChoresAsync(users, startDate, endDate);
+        var chores = await LoadChoresAsync(users, startDate, endDate, crossDeskProjection);
         var onDuties = await LoadOnDutiesAsync(users, startDate, endDate);
         var notes = await _textEntryService.GetOverviewNotesForCompanyAsync(companyId, startDate, endDate);
 
@@ -114,18 +127,55 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         return calendarData;
     }
 
+    /// <summary>
+    /// Keeps one request per LOGICAL leave: the fan-out copies of a multi-company person's leave (rows sharing a
+    /// <see cref="TimeOffRequest.LeaveGroupId"/>, one per desk) collapse to the copy with the lowest id, and a request
+    /// without a group is its own leave (<c>LeaveGroupId ?? Id</c>, the rule the request lists and analytics use). The
+    /// person is part of the key, so a group id can never merge two people's leave. Ordered by id, so which request
+    /// names a "Day at" label is deterministic.
+    /// </summary>
+    internal static List<TimeOffRequest> CollapseFanOutCopies(IEnumerable<TimeOffRequest> requests)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+
+        return requests
+            .GroupBy(r => (r.UserId, r.LeaveGroupId, SoloId: r.LeaveGroupId.HasValue ? 0 : r.Id))
+            .Select(g => g.OrderBy(r => r.Id).First())
+            .OrderBy(r => r.Id)
+            .ToList();
+    }
+
     private async Task<Dictionary<(int UserId, DateOnly Date), (bool HasVacation, string? DayAtLabel)>> LoadVacationsAsync(
-        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate)
+        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, bool crossDeskProjection)
     {
         // Get approved time-off requests for users in date range
         var userIds = users.Select(u => u.Id).ToList();
 
-        var timeOffRequests = await _db.TimeOffRequests
+        IQueryable<TimeOffRequest> source = _db.TimeOffRequests;
+        if (crossDeskProjection)
+        {
+            // SECURITY-AUDITED: IgnoreQueryFilters SAFE — re-scoped strictly to `userIds`, the row users the caller
+            // passed in: Overview = the viewed desk's own roster (CalendarRosterQueries.UsersForOverview); Team = the
+            // Standard accounts of SelectedCompanyId x JobType, where SelectedCompanyId was checked against the
+            // viewer's shift-view scope (Forbid otherwise) before any row was loaded. No request of any other person
+            // is read, whatever desk stamped it. The tenant filter is dropped because it follows the VIEWER's active
+            // desk, which hides the viewed desk's people's leave on a cross-desk Team (DEF-TEAMX, AC 11). The status
+            // filter below stays Approved only (never Pending / PendingSecondApproval); fan-out copies collapse after.
+            source = source.IgnoreQueryFilters();
+        }
+
+        var timeOffRequests = await source
             .Where(t => userIds.Contains(t.UserId) &&
                         t.StartDate <= endDate &&
                         t.EndDate >= startDate &&
                         t.Status == RequestStatus.Approved)
             .ToListAsync();
+
+        // A multi-company person holds one copy of a leave per desk; with the tenant filter gone they all arrive.
+        if (crossDeskProjection)
+        {
+            timeOffRequests = CollapseFanOutCopies(timeOffRequests);
+        }
 
         // Expand time-off requests to per-day records. Vacation/After → HasVacation (palm-tree badge);
         // "Day at [X]" (DayAt) → its own DayAtLabel so it renders as "יום {Label}", never the vacation
@@ -246,11 +296,21 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
     }
 
     private async Task<Dictionary<(int UserId, DateOnly Date), List<string>>> LoadChoresAsync(
-        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate)
+        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, bool crossDeskProjection)
     {
         var userIds = users.Select(u => u.Id).ToList();
 
-        var chores = await _db.Chores
+        IQueryable<Chore> source = _db.Chores;
+        if (crossDeskProjection)
+        {
+            // SECURITY-AUDITED: IgnoreQueryFilters SAFE — re-scoped strictly to `userIds`, the caller's
+            // already-authorized row users (see LoadVacationsAsync): no chore of any other person is read, whatever
+            // desk stamped it. The tenant filter follows the VIEWER's active desk, which hides the viewed desk's
+            // people's chores on a cross-desk Team (DEF-TEAMX, AC 11). Canceled chores stay excluded below.
+            source = source.IgnoreQueryFilters();
+        }
+
+        var chores = await source
             .Include(c => c.ChoreType)
             .Where(c => userIds.Contains(c.UserId) &&
                         c.Date >= startDate &&
