@@ -164,6 +164,27 @@ All fixture scripts are idempotent, run against the isolated instance, create da
   filled, counts); `test_bv08_perf --arg perf_window=manifest` measures that window. Start the generated copy with
   `run_isolated.ps1 -KeepDb` (`-Environment Production` skips the dev seeders). Measured on this machine: dense copy (1,124 users) starts in 88 s,
   rehearsal (3,000 users, 70k assignments) in 91 s in Production.
+* **`make_dense_data.py --stage post --profile dense|rehearsal`** (P0-06c) - the annotation rows, written on the **same stopped copy** after
+  `--stage pre`, in the shapes `CalendarAnnotationService` / the draft staging write them (`Models/Annotations`, migration
+  `AddCalendarAnnotations`; revisions with their versions, soft-deleted notes with the text kept, staged `DraftAnnotationChanges` under the partial
+  unique indexes). Order: `run_isolated.ps1 -CopyOnly` -> `--stage pre` -> **one start of a build that carries the migration on that copy**
+  (`run_isolated.ps1 -KeepDb`: the app migrates at start-up; the copy made for `-Build e02fd55` has no annotation tables, so the stage refuses it)
+  -> `stop_isolated.ps1` -> `python db.py backup <app.db> <file>` (file **M0**: zero annotation rows) -> `--stage post` -> `python db.py backup
+  <app.db> <file>` (file **M1**). It refuses unless the instance is stopped, the tables exist, `dense_manifest.json` belongs to this copy and the
+  copy holds no annotation rows yet; it ends with `PRAGMA foreign_key_check` / `integrity_check` and fails the run on any finding. What it writes
+  (`sizes.json` -> `post`): cells = every header, person-day, shift-slot (MORNING / AFTERNOON / NIGHT) and duty-slot cell of the data window
+  of every calendar (Shifts per job type, Chores, On-Call per area, Overview per desk). A Free Text on `freeTextPctOfCells` of the cells (dense
+  50 %, mean 131 characters, 12 % of them 200-440 characters so previews are cut; 3 % saved empty = `Cleared`; 25 % with edit history, 3 versions at
+  most), Cell Notes on `cellNotesPctOfCells` of the cells, `cellNotesPerCell` each (dense 30 % x 3; 5 % author-deleted, 1 % moderator-deleted, 10 %
+  edited), tab-level Free Texts on `tabHeaderPct` of the days for every active tab of a Shifts calendar (what the All level shows as inherited
+  lines), and `stagedPerDraft` staged changes (FreeTextSet, NoteAdd, NoteEdit, NoteDelete in turn) per open Shifts draft. Text is
+  `<QA label> <words>`: English and Hebrew words, Basic Multilingual Plane, no HTML-special characters, so the UTF-8 length of a preview is what the
+  page must contain. `legacyMigratedPctOfCells` is read as "at least this share of the Free Text cells lies on a cell that also carries a legacy
+  A / B / C text" (there is no legacy-to-annotation conversion: 05 section 12 leaves the legacy notes where they are; the realised share is in the manifest). The
+  manifest gets a `post` section: row counts, site counts, the window, and per calendar and anchor kind inside the 14-day perf window
+  `cells` (annotated anchors), `previewBytes` (UTF-8 bytes of the Free Text previews, `build_preview` = `AnnotationTextNormalizer.BuildPreview`) and
+  `inheritedPreviewBytes` (tab-level lines). Measured here: dense, 2.8 s, 11,868 Free Texts (+15,468 revisions), 21,345 Cell Notes (+24,708
+  revisions), 20 staged changes; M0 9.4 MB, M1 33.5 MB.
 * **`site_counts.sql`** - the one-SELECT, no-semicolon query for the Owner Database Console (QA-03).
 
 ## Baselines at `e02fd55` (`baseline/`)
@@ -305,6 +326,66 @@ DB diff is taken immediately before and after the import. The archive-creation m
 (`output_probes.neutralise`): they move by a byte or two between correct runs (two captures of the golden build: 847 / 846 B and 1458 / 1457 B);
 the content of both zips is recorded in full. The first login of some personas changes their data (`nogrants`: template
 NULL -> Employee), so `RoleTemplateId` is not part of the persona payload.
+
+## Performance baseline (`baseline/perf_e02fd55.json`, P0-06c)
+
+05 section 14 measures the new build against `e02fd55` **on the same data**. `e02fd55` predates the annotation schema, so the baseline is split
+on purpose, and the split is what the file records:
+
+* the baseline measures the **pre-release** build: plain `e02fd55` (not the P0-ARC golden tip: perf is unaffected by its archive-only picks) on a copy
+  of two **post-migration** data files made from the frozen snapshot - **M0** (the dense pre stage, zero annotation rows) and **M1** (M0 plus
+  `--stage post`). The old build ignores the annotation tables, which the recording proves: M0 and M1 give byte-identical HTML for all six views
+  (`data.sets.overhead` and `data.sets.annotated`);
+* a head build is then measured on a copy of the same file with `FF_CALENDAR_ANNOTATIONS` ON: **M0 = phase `overhead`** (05 section 14 (a): HTML
+  <= +10 %, median TTFB <= +15 %), **M1 = phase `annotated`** (b: median TTFB <= +25 %, markup <= 250 bytes per annotated anchor excluding the text);
+* the annotation sub-checks that need the UI or the endpoints (markup per anchor, `GET Range` / `GET CellFragment`, 2 queries per render) run only against a
+  head build and are reported **not evaluated** - never as a pass - until the page / endpoint exists (`--arg perf_strict=1` fails on any such
+  sub-check: use it from the first UI task on). The per-render query count is asserted in xUnit (below).
+
+```powershell
+# data files (once; the dense data stays valid while the snapshot and the generator are unchanged). Needs SM_TEST_PWD only for the E2E steps.
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -CopyOnly
+python tests\e2e\notes-excel\fixtures\make_dense_data.py --stage pre --profile dense
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -KeepDb       # head migrates the copy
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1
+python tests\e2e\notes-excel\db.py backup $env:TEMP\sm-notes-db\app.db $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\fixtures\make_dense_data.py --stage post --profile dense
+python tests\e2e\notes-excel\db.py backup $env:TEMP\sm-notes-db\app.db $env:TEMP\sm-notes-dense\dense_M1.db
+
+# record the baseline (only on plain e02fd55; once per data set; no -KeepDb)
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55 -SourceDb $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_record=default      # ... and the same with dense_M1.db
+
+# compare a head build (switch ON; per data set)
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -SourceDb $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\set_switch.py on --no-probe
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_baseline=default   # phase = the data set the copy is
+```
+
+The comparison refuses (through `baselines.require_comparable`, the check `compare_baseline.py` uses for every other kind) a baseline of another
+kind, of another frozen snapshot (`meta.snapshotSha256` is the hash of the FROZEN snapshot, taken from the manifest - the data files are not the
+snapshot), or marked `freshCopy: false`; it requires the isolated DB to still equal the data file it was copied from (`baselines.assert_fresh_copy`, before and after the
+measurement); it requires the data identity of the baseline set (profile, seeds, inserted rows, annotation rows, site counts) and the same
+procedure; and it requires the switch ON (a head build; the e02fd55 build itself can be compared with its own baseline to see the noise). A baseline can be re-recorded only by
+plain e02fd55 on a fresh copy of a data file (`assert_recordable`); `--arg perf_record=<path inside %TEMP% or the worktree, not baseline/>` writes a
+session baseline instead (use it when the machine state differs from the committed recording: timings are not comparable across machine states).
+
+**Method details that matter.** *Settle*: the first requests after an instance start are slower than the steady state (same build and file: 217
+vs 167 ms median for By-Person, 45 vs 28 ms for On-Call), so each view first runs untimed rounds of 5 requests until two consecutive rounds agree
+within 15 %. *Quiet machine*: another job's `dotnet test` run on this host raised the medians of the small pages by 25-45 %; the test waits (bounded,
+`--arg perf_quiet_wait=<s>`) for no other test host / build process and CPU <= 20 %, records the load (`host`), refuses to RECORD on a busy machine and
+lists a busy machine as a caveat of a comparison. *Anchors per view* come from the post stage's manifest (`VIEW_CALENDARS` in the test: By-Person =
+header + person-day of `shifts:<m>:<jt>`, By-Shift = header + slot, Chores = header + person-day, On-Call = header + duty slot, Overview = header +
+person-day of the persona's desk; Team is not an annotation calendar). *Markup per anchor* = (HTML growth - preview bytes) / annotated anchors, judged only
+when the HTML grew by at least the preview bytes the page must contain; otherwise the page does not render annotations yet and the sub-check is NOT
+EVALUATED.
+
+**Server-side query counter (decision).** "Annotation queries per grid render = 2" cannot be observed from a browser, and a counter in the app would
+be production code for a test. It is asserted in xUnit instead, with a test-only EF `DbCommandInterceptor` (`ShiftManager.Tests/Helpers/AnnotationQueryCounter.cs`,
+`ShiftManager.Tests/UnitTests/Services/Annotations/AnnotationQueryBudgetTests.cs`): exactly 2 commands (one on `CalendarFreeTexts`, one on
+`CalendarCellNotes`) for a range read of every calendar kind and tab level, unchanged for empty / one-row / 400+ anchors and at the longest allowed
+span (62 days), and the counter itself is checked against an N+1 read. A page-level count ("per render") can exist only once a page calls
+`GetRangeAsync` (SH-01 onward); the counter is ready for that test.
 
 ## Ported research probes
 

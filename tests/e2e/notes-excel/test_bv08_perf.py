@@ -5,6 +5,19 @@ the metrics are the **median** HTML size (bytes) and the **median** time to firs
 **p95 = nearest rank (the 29th of the 30 sorted values)**. A request is a plain HTTP GET with the persona's session cookie,
 so what is measured is the server's render and the page weight, not the browser.
 
+P0-06c adds ONE step in front of the 5 warm-ups of every view, because the first requests after an instance start are slower than the steady
+state (the same e02fd55 build on the same data file: 217 ms vs 167 ms median for the By-Person page and 45 ms vs 28 ms for On-Call in the first
+run after a start, against two later runs on that instance; a baseline recorded in such a run makes every later build look faster than it is):
+the **settle** - rounds of 5 untimed requests per view until two consecutive rounds agree within 15 % (a condition wait, at most 40 rounds). The
+rounds each view needed are recorded; a view that never settles fails a recording and is listed as a caveat in a comparison. The settle is part of
+``PROCEDURE``: a comparison refuses a baseline recorded without it.
+
+A timing is only worth recording on a quiet machine: the host shares its CPU with other jobs (a parallel ``dotnet test`` run of another worktree
+doubled the median of the 28 ms On-Call page and put 60 ms between two recordings of the same build). Before measuring, the test waits (a bounded condition
+wait, ``--arg perf_quiet_wait=<seconds>``, default 1200) until no test host / build process of another job is running and the system CPU load of a 5 s
+sample is at most 20 %; the load seen is recorded (``host``). A RECORDING on a machine that never became quiet is refused; a comparison goes
+ahead and lists the busy machine as a caveat (``--arg perf_strict=1`` fails it).
+
 Data: ``--arg perf_window=manifest`` measures the window ``fixtures/make_dense_data.py`` filled (``%TEMP%/sm-notes-db/dense_manifest.json``).
 The generator's two stages give two data files made from the same frozen snapshot (README, "Performance baseline"):
 
@@ -57,7 +70,9 @@ import http.client
 import json
 import math
 import os
+import re
 import statistics
+import subprocess
 import time
 
 import baselines
@@ -76,8 +91,14 @@ ABS = {"range_p95_ms": 200, "fragment_p95_ms": 100, "fragment_bytes": 5 * 1024}
 PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
-PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA}
+SETTLE = {"round": 5, "tolerance": 0.15, "agreements": 2, "maxRounds": 40}
+PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE}
 PERF_FILE = baselines.default_path("perf")         # baseline/perf_e02fd55.json
+QUIET_CPU_PCT = 20.0
+QUIET_POLL_SEC = 5
+BUSY_PS = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'testhost.exe','testhost.x86.exe','vstest.console.exe','MSBuild.exe' -or "
+           "($_.Name -eq 'dotnet.exe' -and $_.CommandLine -match '\\s(test|build|publish|msbuild|vstest)(\\s|$)') } | "
+           "ForEach-Object { '{0} {1}' -f $_.Name, $_.ProcessId }")
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
@@ -328,6 +349,18 @@ def _selftest():
         pass
     else:
         raise AssertionError("another build must be refused")
+    # the settle: a slow start settles when two consecutive rounds agree; a drifting series never does
+    assert settle_rounds([45, 30, 28, 28]) == 4 and settle_rounds([28, 28, 28]) == 3 and settle_rounds([50, 40, 32, 26, 21]) is None
+    calls = iter([120.0] * 5 + [100.0] * 5 + [99.0] * 5 + [98.0] * 5)
+    st = settle("c", "/p", getter=lambda c, p: (200, 1, next(calls)))
+    assert st == {"rounds": 4, "settled": True, "medianMs": 98.0}, st
+    flip = iter(([100.0] * 5 + [200.0] * 5) * SETTLE["maxRounds"])
+    st = settle("c", "/p", getter=lambda c, p: (200, 1, next(flip)))                  # every round differs by 100 % from the one before: never settles
+    assert st["settled"] is False and st["rounds"] == SETTLE["maxRounds"], st
+    assert parse_typeperf('"(PDH-CSV 4.0)","\\\\H\\Processor(_Total)\\% Processor Time"\n"12/12/2026 00:10:01.123","7.5"\n"12/12/2026 00:10:02.123","12.5"\nThe command completed successfully.\n') == 10.0
+    assert parse_typeperf("nothing") is None
+    assert is_quiet({"busyProcesses": [], "cpuMeanPct": 12.0}) and not is_quiet({"busyProcesses": ["testhost.exe 1"], "cpuMeanPct": 1.0})
+    assert not is_quiet({"busyProcesses": [], "cpuMeanPct": 35.0}) and not is_quiet({"busyProcesses": [], "cpuMeanPct": None})
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
 
@@ -349,7 +382,38 @@ def timed_get(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
         conn.close()
 
 
+def settle_rounds(round_medians, cfg=SETTLE):
+    """Pure: the index (1-based round count) at which ``cfg['agreements']`` consecutive rounds agree within ``cfg['tolerance']`` of the round before
+    them, or ``None`` when they never do."""
+    agree = 0
+    for i in range(1, len(round_medians)):
+        prev = round_medians[i - 1]
+        agree = agree + 1 if abs(round_medians[i] - prev) <= cfg["tolerance"] * prev else 0
+        if agree >= cfg["agreements"]:
+            return i + 1
+    return None
+
+
+def settle(cookie, path, getter=None):
+    """Untimed rounds of ``SETTLE['round']`` requests until the instance is in its steady state for this view (see the module doc). Bounded condition
+    wait, no sleeps -> ``{"rounds": n, "settled": bool, "medianMs": last round's median}``."""
+    getter = getter or timed_get
+    medians = []
+    while len(medians) < SETTLE["maxRounds"]:
+        times = []
+        for _ in range(SETTLE["round"]):
+            st, _n, t = getter(cookie, path)
+            assert st == 200, f"settle GET {path} -> HTTP {st}"
+            times.append(t)
+        medians.append(statistics.median(times))
+        done = settle_rounds(medians)
+        if done:
+            return {"rounds": done, "settled": True, "medianMs": round(medians[-1], 2)}
+    return {"rounds": len(medians), "settled": False, "medianMs": round(medians[-1], 2)}
+
+
 def measure(cookie, path):
+    state = settle(cookie, path)
     for _ in range(WARMUPS):
         st, _n, _t = timed_get(cookie, path)
         assert st == 200, f"warm-up GET {path} -> HTTP {st}"
@@ -359,7 +423,7 @@ def measure(cookie, path):
         assert st == 200, f"GET {path} -> HTTP {st}"
         sizes.append(n)
         times.append(t)
-    return summarize(sizes, times)
+    return dict(summarize(sizes, times), settle=state)
 
 
 def views(ids, start):
@@ -372,6 +436,39 @@ def views(ids, start):
         "overview": f"/Calendar/Overview?Start={start}{two}",
         "team": f"/Calendar/Team?Start={start}{two}",
     }
+
+
+def parse_typeperf(text):
+    """Mean of the numeric samples in ``typeperf`` CSV output (header line, then ``"time","value"`` lines), or ``None`` when there are none."""
+    values = []
+    for line in text.splitlines():
+        m = re.match(r'^"[^"]*","(-?\d+(?:\.\d+)?)"\s*$', line.strip())
+        if m:
+            values.append(float(m.group(1)))
+    return round(statistics.mean(values), 1) if values else None
+
+
+def host_load():
+    """What else runs on this machine right now: ``{"busyProcesses": [...], "cpuMeanPct": x}`` (a test host / build of another job; the system CPU
+    over a 5 s sample). Read-only: nothing is stopped."""
+    ps = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", BUSY_PS], capture_output=True, text=True, timeout=120)
+    busy = [ln.strip() for ln in ps.stdout.splitlines() if ln.strip()]
+    tp = subprocess.run(["typeperf", r"\Processor(_Total)\% Processor Time", "-sc", "5"], capture_output=True, text=True, timeout=120)
+    return {"busyProcesses": busy, "cpuMeanPct": parse_typeperf(tp.stdout)}
+
+
+def is_quiet(load):
+    return not load["busyProcesses"] and load["cpuMeanPct"] is not None and load["cpuMeanPct"] <= QUIET_CPU_PCT
+
+
+def wait_until_quiet(timeout_sec):
+    """Bounded condition wait (polls every few seconds, never a fixed sleep before the work) -> ``(quiet, load, waited_sec)``."""
+    t0 = time.monotonic()
+    load = host_load()
+    while not is_quiet(load) and time.monotonic() - t0 < timeout_sec:
+        time.sleep(QUIET_POLL_SEC)
+        load = host_load()
+    return is_quiet(load), load, round(time.monotonic() - t0, 1)
 
 
 def assert_recordable(cfg):
@@ -416,12 +513,19 @@ def run(ctx):
     if base_arg and switch == "off":
         raise common.ConfigError(f"the comparison needs the {FLAG} switch ON (05 section 14 (a)/(b)): set it with set_switch.py on --no-probe, then run again")
 
+    quiet, load_before, waited = wait_until_quiet(int(args.get("perf_quiet_wait", 1200)))
+    if record_arg and not quiet:
+        raise common.ConfigError(f"the machine did not become quiet within {waited} s (busy: {load_before['busyProcesses']}, CPU {load_before['cpuMeanPct']} %): "
+                                 "a baseline recorded now would carry another job's noise. Run again when the other jobs are done")
     context, page = ctx.login(PERSONA)
     cookie = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies())
     common.register_secret(cookie)
     out = {"window": window.record(), "phase": phase, "switch": switch, "views": {}}
     for name, path in views(ids, window.d(0)).items():
         out["views"][f"{PERSONA}/{name}"] = measure(cookie, path)
+    unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
+    load_after = host_load()
+    out["host"] = {"quietBefore": quiet, "waitedSec": waited, "before": load_before, "after": load_after}
 
     # annotation endpoints: absolute budgets when they exist
     scope = f"shifts:{ids.mol}:{ids.jt}"
@@ -467,6 +571,13 @@ def run(ctx):
         problems.append(f"GET CellFragment p95 {f['ttfbMsP95']} ms / {f['bytesMedian']} bytes over budget")
 
     verdict, result = "no comparison baseline given (measured only)", {}
+    caveats = [f"{k}: did not reach a steady state in {SETTLE['maxRounds']} settle rounds (a busy machine?); its numbers are less reliable" for k in unsettled]
+    if not quiet:
+        caveats.append(f"the machine was busy when the measurement started (processes {load_before['busyProcesses']}, CPU {load_before['cpuMeanPct']} %)")
+    if not is_quiet(load_after):
+        caveats.append(f"the machine was busy when the measurement ended (processes {load_after['busyProcesses']}, CPU {load_after['cpuMeanPct']} %)")
+    if record_arg and caveats:
+        problems += caveats
     if record_arg or base_arg:
         assert_unmodified_copy(ctx.cfg, "after the measurement")
     if record_arg:
@@ -475,7 +586,7 @@ def run(ctx):
         if common.is_inside(dest, baselines.BASELINE_DIR) and os.path.normcase(os.path.abspath(dest)) != os.path.normcase(os.path.abspath(PERF_FILE)):
             raise common.ConfigError(f"--arg perf_record={record_arg}: only baseline/perf_{baselines.GOLDEN_BUILD}.json may be written inside the baseline folder")
         full = baselines.make_baseline("perf", out, window, baselines.NormCtx.for_run(window.start, cfg=ctx.cfg), meta_extra)
-        section = {"capturedAt": full["meta"]["capturedAt"], "window": out["window"], "switch": switch, "dataFile": out["dataFile"], "views": out["views"], "absolute": abs_res}
+        section = {"capturedAt": full["meta"]["capturedAt"], "window": out["window"], "switch": switch, "dataFile": out["dataFile"], "host": out["host"], "views": out["views"], "absolute": abs_res}
         existing = baselines.load_json(dest) if os.path.exists(dest) else None
         baselines.save_json(dest, merge_set(existing, full["meta"], dataset, section))
         verdict = f"recorded the '{dataset}' data set of {os.path.relpath(dest, common.WORKTREE_DIR) if common.is_inside(dest, common.WORKTREE_DIR) else dest}"
@@ -498,9 +609,9 @@ def run(ctx):
         verdict = f"compared with {os.path.basename(path)} ({phase}; baseline build {str(base['meta'].get('build'))[:10]}, this build {str(ctx.cfg.build_sha)[:10]}, switch {switch}; {data_note})"
         out["comparison"] = {"inputs": inputs, **result}
         ctx.save("perf_comparison", out["comparison"])
-    if strict and not_evaluated:
-        problems.append("perf_strict=1 and sub-checks could not be evaluated: " + "; ".join(not_evaluated))
-    assert not problems, "performance budget: " + "; ".join(problems)
-    return {"phase": phase, "verdict": verdict, "switch": switch,
+    if strict and (not_evaluated or caveats):
+        problems.append("perf_strict=1 and sub-checks could not be evaluated / caveats exist: " + "; ".join(not_evaluated + caveats))
+    assert not problems, "performance budget: " + "; ".join(problems) + (f" [caveats: {'; '.join(caveats)}]" if caveats else "")
+    return {"phase": phase, "verdict": verdict, "switch": switch, "settleRounds": {k: v["settle"]["rounds"] for k, v in out["views"].items()}, "caveats": caveats, "host": out["host"],
             "views": {k: {"htmlBytesMedian": v["htmlBytesMedian"], "ttfbMsMedian": v["ttfbMsMedian"], "ttfbMsP95": v["ttfbMsP95"]} for k, v in out["views"].items()},
             "absolute": abs_res, "markupPerAnchor": result.get("markupPerAnchor"), "notEvaluated": not_evaluated}
