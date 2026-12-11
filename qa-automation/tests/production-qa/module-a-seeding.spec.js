@@ -2,6 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const {
   loginAsOwner,
+  assertOwnerRole,
   saveEvidence,
   navigateTo,
   assertPageContains,
@@ -269,8 +270,11 @@ test.describe('Module A: Seeding & Fresh Database', () => {
     const ownerNavLinks = page.locator('a[href*="/Owner"]');
     await assertMinCount(ownerNavLinks, 1);
 
-    // STRICT: the first Owner nav link must be visible (not just in DOM)
-    await expect(ownerNavLinks.first()).toBeVisible({ timeout: 10000 });
+    // STRICT: the seeded account is the Owner. Role proof = the Owner-only page loads (not "the first Owner nav link
+    // is visible": that link sits in a sidebar group that is collapsed after login, and managers get /Owner links
+    // too). beforeEach proved it once through loginAsOwner; this test is about the seeded Owner login, so it says so
+    // itself.
+    await assertOwnerRole(page);
 
     await saveEvidence(page, EVIDENCE, 'A-12-owner-login-nav.png');
   });
