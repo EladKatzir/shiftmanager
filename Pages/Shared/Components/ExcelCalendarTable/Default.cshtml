@@ -24,6 +24,23 @@
     var columnPlan = ShiftManager.ViewComponents.CalendarColumnPlanner.Build(
         days, hasShiftCount, isCompact, Model.ColumnWidths);
 
+    // EVT-04 / 05 §9: the calendar level this grid shows, for the annotation client. Rendered ONLY when the grid
+    // component decided the switch is on (AnnotationConfig.Enabled); otherwise the root is exactly what it was before
+    // the feature. Built as markup that is emitted or not (a Razor data-* attribute is always written, even for null),
+    // directly after data-max-col-width with no whitespace of its own; the builder encodes every value.
+    var annotationsEnabled = Model.AnnotationConfig is { Enabled: true } enabledConfig
+        && !string.IsNullOrEmpty(enabledConfig.ScopeKey)
+        && !string.IsNullOrEmpty(enabledConfig.CalendarKey);
+    Microsoft.AspNetCore.Html.IHtmlContent? annotationRootAttributes = null;
+    if (annotationsEnabled)
+    {
+        annotationRootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+            .AppendHtml(" data-annotation-scope=\"").Append(Model.AnnotationConfig!.ScopeKey)
+            .AppendHtml("\" data-annotation-calendar=\"").Append(Model.AnnotationConfig.CalendarKey)
+            .AppendHtml("\" data-annotation-tab=\"").Append(Model.AnnotationConfig.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")
+            .AppendHtml("\" data-annotations-enabled");
+    }
+
     // How many day notes fit INLINE in a date header, derived from the day column's resolved width.
     // This has to be decided server-side: CSS cannot read a <col> width, @container does not apply to
     // internal table elements, and `contain` is forbidden on the calendar's ancestor chain (it would
@@ -88,7 +105,7 @@
      data-reorder-context="@(Model.RowOrderContextKey ?? "")"
      data-width-context="@(Model.ColumnWidthContextKey ?? "")"
      data-min-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MinWidth"
-     data-max-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MaxWidth">
+     data-max-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MaxWidth"@annotationRootAttributes>
 
     <table class="excel-calendar__table" role="grid" aria-rowcount="@Model.TotalRows">
         <colgroup>
@@ -307,6 +324,7 @@
                         CanEnterTimeOff = Model.CanEnterTimeOff,
                         DraftSessionId = Model.DraftSessionId,
                             RenderNoteAttribute = Model.RenderNoteAttribute,
+                            AnnotationsEnabled = annotationsEnabled,
                             IsCollapsed = group.IsCollapsed,
                             HasWeeklyHours = hasWeeklyHours,
                             HasShiftCount = hasShiftCount,
@@ -328,6 +346,7 @@
                         CanEnterTimeOff = Model.CanEnterTimeOff,
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
+                            AnnotationsEnabled = annotationsEnabled,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -349,6 +368,7 @@
                         CanEnterTimeOff = Model.CanEnterTimeOff,
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
+                            AnnotationsEnabled = annotationsEnabled,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,

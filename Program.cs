@@ -325,6 +325,8 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarScopeResol
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnchorValidator, ShiftManager.Services.Annotations.CalendarAnchorValidator>();
 // FND-04: the annotation permission rules of 05 §7 (one rule set for endpoints and view models).
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationAuthorizer, ShiftManager.Services.Annotations.CalendarAnnotationAuthorizer>();
+// EVT-04: the read-only details (and assignment-specific note) of one calendar chip.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsService, ShiftManager.Services.Annotations.AssignmentDetailsService>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

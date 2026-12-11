@@ -6,6 +6,7 @@
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
 @inject ShiftManager.Services.ILocalizationService Localization
+@inject ShiftManager.Services.Annotations.IAnnotationFeature AnnotationFeature
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["ChoresCalendar"];
@@ -322,7 +323,7 @@
             moleculeId: @(Model.MoleculeId ?? 0)
         };
     </script>
-    <script src="~/js/calendar-lazy-rows.js" asp-append-version="true"></script>
+    <script src="~/js/calendar-lazy-rows.js" asp-append-version="true"></script>@(await Html.PartialAsync("_CalendarAssignmentDetailsAssets", await AnnotationFeature.IsEnabledAsync()))
     <script src="~/js/calendar-sticky-shadows.js" asp-append-version="true"></script>
     <script src="~/js/calendar-inline-edit.js" asp-append-version="true"></script>
     <script src="~/js/eligibility-chip.js" asp-append-version="true"></script>

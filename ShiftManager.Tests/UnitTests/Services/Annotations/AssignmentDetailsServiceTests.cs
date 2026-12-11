@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Localization;
 using Moq;
 using ShiftManager.Models;
+using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
 using ShiftManager.Services.Annotations;
@@ -42,7 +43,7 @@ public sealed class AssignmentDetailsServiceTests : IDisposable
 
     // ---- harness ---------------------------------------------------------------------------------------------------
 
-    private AssignmentDetailsService Service(W.Caller caller) => new(
+    private static AssignmentDetailsService Service(W.Caller caller) => new(
         caller.Db,
         W.Validator(caller.Db),
         caller.Tenant,

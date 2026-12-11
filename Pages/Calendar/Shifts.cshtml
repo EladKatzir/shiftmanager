@@ -6,6 +6,7 @@
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
 @inject ShiftManager.Services.ILocalizationService Localization
+@inject ShiftManager.Services.Annotations.IAnnotationFeature AnnotationFeature
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["ShiftsCalendar"];
@@ -575,7 +576,7 @@ else
     <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script>
     <script src="~/js/calendar-row-reorder.js" asp-append-version="true"></script>
     <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>
-    <script src="~/js/excel-calendar-groups.js" asp-append-version="true"></script>
+    <script src="~/js/excel-calendar-groups.js" asp-append-version="true"></script>@(await Html.PartialAsync("_CalendarAssignmentDetailsAssets", await AnnotationFeature.IsEnabledAsync()))
     @* Distribution lists: filter dropdown (all users) + manager/editor modals (managers) — by-user view only *@
     @if (Model.Mode == "user")
     {

@@ -117,13 +117,14 @@ public sealed class CalendarDetailsEmitterRenderTests
     // ---- _CalendarRow: switch on -------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task SwitchOn_ARealChip_CarriesItsTypeAndId_RightAfterItsLastAttribute()
+    public async Task SwitchOn_ARealChip_CarriesItsTypeAndId_AsTheLastAttributesOfItsTag()
     {
         var html = await _renderer.RenderAsync(Pins.RowView, Row(1, enabled: true, tag: true));
 
         var tags = ChipTags(html);
-        tags.Should().Contain(t => t.Contains(
-            " data-source-request-type=\"\" data-details-type=\"shift\" data-details-id=\"11\" style=", StringComparison.Ordinal));
+        // Last in the tag: Razor stops treating the attributes AFTER a dynamic piece as omitted-when-null, so anything
+        // before title="@AssignmentTooltip" would turn that omitted title into title="" and change the switch-off bytes.
+        tags.Should().Contain(t => t.EndsWith(" data-details-type=\"shift\" data-details-id=\"11\">", StringComparison.Ordinal));
         tags.Single(t => t.Contains("data-assignment-id=\"7\"", StringComparison.Ordinal))
             .Should().Contain(" data-details-type=\"chore\" data-details-id=\"7\"");
     }
@@ -303,8 +304,7 @@ public sealed class CalendarDetailsEmitterRenderTests
                 {
                     HttpContext = new DefaultHttpContext(),
                     ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), new ModelStateDictionary())
-                },
-                ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), new ModelStateDictionary())
+                }
             }
         };
 
@@ -340,5 +340,25 @@ public sealed class CalendarDetailsEmitterRenderTests
         var model = Pins.Grid("shifts");
 
         (await InvokeAsync(model, switchOn: true)).AnnotationConfig.Should().BeNull();
+    }
+
+    // ---- the page includes: the popover's stylesheet and script, only with the switch on ------------------------------
+
+    private const string AssetsPartial = "~/Pages/Shared/_CalendarAssignmentDetailsAssets.cshtml";
+
+    [Fact]
+    public async Task TheAssetsPartial_WritesNothingAtAll_WithTheSwitchOff()
+    {
+        // The three calendar pages call it inline, with no whitespace of their own: off must be exactly empty.
+        (await _renderer.RenderAsync(AssetsPartial, false)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheAssetsPartial_IncludesTheStylesheetAndTheScript_WithTheSwitchOn()
+    {
+        var html = await _renderer.RenderAsync(AssetsPartial, true);
+
+        html.Should().Contain("<link rel=\"stylesheet\" href=\"/css/calendar-assignment-details.css")
+            .And.Contain("<script src=\"/js/calendar-assignment-details.js");
     }
 }

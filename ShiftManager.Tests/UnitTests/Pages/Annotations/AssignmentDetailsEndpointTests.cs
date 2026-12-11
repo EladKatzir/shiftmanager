@@ -10,6 +10,7 @@ using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ShiftManager.Models;
+using ShiftManager.Models.Support;
 using ShiftManager.Pages.Api.Calendar.Annotations;
 using ShiftManager.Resources;
 using ShiftManager.Services;
@@ -48,7 +49,7 @@ public sealed class AssignmentDetailsEndpointTests : IDisposable
         return localizer.Object;
     }
 
-    private static IAssignmentDetailsService RealService(W.Caller caller)
+    private static AssignmentDetailsService RealService(W.Caller caller)
     {
         var names = new Mock<ICompanyLocalizationService>();
         names.Setup(n => n.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))
@@ -386,19 +387,27 @@ public sealed class AssignmentDetailsEndpointTests : IDisposable
     [Fact]
     public async Task ADateIsReadWithTheInvariantCulture_WhateverTheRequestsCulture()
     {
-        var chore = Chore(W.Alice, "Mop", "x");
+        // The parse is what is under test, so the service is a spy: AppDbContext's own DateOnly converter formats with
+        // the current culture (a pre-existing property of the data layer, harmless for the app's he-IL / en-US
+        // Gregorian cultures), which would turn a Hijri-calendar request into a different row and hide this.
+        var service = new Mock<IAssignmentDetailsService>();
+        service
+            .Setup(s => s.GetAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateOnly?>(), It.IsAny<CalendarContext>()))
+            .ReturnsAsync(AssignmentDetailsResult.NotFound);
         var saved = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ar-SA");
 
-            StatusOf(await GetAsync(W.Employee, "chore", "shifts:1:1", user: Id(W.Alice), date: "2026-12-13")).Should().Be(200);
-            StatusOf(await GetAsync(W.Employee, "chore", "chores:1", Id(chore))).Should().Be(200);
+            StatusOf(await GetAsync(W.Employee, "chore", "shifts:1:1", user: Id(W.Alice), date: "2026-12-13", service: service.Object))
+                .Should().Be(404, "the spy answers not found");
         }
         finally
         {
             (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = saved;
         }
+
+        service.Verify(s => s.GetAsync("chore", null, W.Alice, new DateOnly(2026, 12, 13), It.IsAny<CalendarContext>()), Times.Once);
     }
 
     // ---- the authorizer's read rule ----------------------------------------------------------------------------------

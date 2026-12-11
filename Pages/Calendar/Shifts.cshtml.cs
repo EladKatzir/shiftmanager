@@ -622,6 +622,7 @@ public class ShiftsModel : PageModel
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
         CalendarData.RowMode = "Shifts";
+        CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
         // +1 for the <thead> column-header row so aria-rowcount matches ARIA 1.2 §6.6.4
         // (rowcount includes ALL <tr> elements, not just <tbody> rows).
@@ -767,6 +768,7 @@ public class ShiftsModel : PageModel
         };
         // BuildUserBasedCalendarAsync only runs when Mode == "user" (see OnGet routing).
         CalendarData.RowMode = "Users";
+        CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
         // +1 for the <thead> column-header row (ARIA 1.2 §6.6.4).
         CalendarData.TotalRows = CalendarData.Rows.Count + (CalendarData.Groups?.Count ?? 0) + 1;
@@ -1257,6 +1259,8 @@ public class ShiftsModel : PageModel
                         IsTrainee = false, // Shift-mode rows are primary employees, never trainees
                         UserId = a.UserId,
                         ShiftTypeId = a.ShiftInstance.ShiftTypeId,
+                        // EVT-04: a live assignment opens its read-only details (a staged draft row has no real id).
+                        DetailsType = a.Id > 0 ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Shift : null,
                         TraineeUserId = a.TraineeUserId,
                         TraineeName = a.Trainee?.DisplayName,
                         // HOME unification (Task 22): expose source-of-truth so renderer can pick
@@ -1360,6 +1364,11 @@ public class ShiftsModel : PageModel
                 ShiftTypeId = a.ShiftInstance.ShiftTypeId,
                 // Ghost this chip when it's a shift on another tab (view-only; still counts for conflicts/hours).
                 IsBusyElsewhere = !ShiftIsOnActiveTab(a.ShiftInstance.ShiftTypeId),
+                // EVT-04: a live, assigned shift on the shown tab opens its read-only details. A ghost is view-only
+                // and not a row of this level; an overlay (chore / duty / note) says nothing about its identity here.
+                DetailsType = a.Id > 0 && a.UserId != null && ShiftIsOnActiveTab(a.ShiftInstance.ShiftTypeId)
+                    ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Shift
+                    : null,
                 TraineeUserId = a.TraineeUserId,
                 TraineeName = a.Trainee?.DisplayName,
                 // HOME unification (Task 22): user-mode chips render with source icons

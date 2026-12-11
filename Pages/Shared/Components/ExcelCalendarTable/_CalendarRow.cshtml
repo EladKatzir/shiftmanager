@@ -185,6 +185,27 @@
                         // Tab (לשונית): a shift on another tab renders greyed + non-interactive ("busy elsewhere").
                         if (assignment.IsBusyElsewhere) { chipClass += " is-busy-elsewhere"; }
                         if (assignment.IsCommitment) { chipClass += " chip-commitment"; }
+                        // EVT-04: what the chip IS, so its body can open a read-only details popover. Only with the
+                        // annotation switch on, only a whitelisted kind a page builder set, and the id only when the
+                        // chip has one of its own (an overlay's id is 0). Built as markup that is emitted or not
+                        // (Razor writes data-x="" for a null), inserted with no whitespace of its own as the LAST thing
+                        // in the tag: Razor stops treating the attributes AFTER a dynamic piece as conditional, so
+                        // anything placed before title="@assignment.AssignmentTooltip" would turn its omitted-when-null
+                        // form into title="" and change the switch-off markup. The builder encodes the values.
+                        Microsoft.AspNetCore.Html.IHtmlContent? detailsAttributes = null;
+                        if (Model.AnnotationsEnabled
+                            && assignment.DetailsType is "shift" or "chore" or "duty")
+                        {
+                            var detailsBuilder = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+                                .AppendHtml(" data-details-type=\"").Append(assignment.DetailsType).AppendHtml("\"");
+                            if (assignment.Id > 0)
+                            {
+                                detailsBuilder.AppendHtml(" data-details-id=\"")
+                                    .Append(assignment.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                    .AppendHtml("\"");
+                            }
+                            detailsAttributes = detailsBuilder;
+                        }
                         <div class="@chipClass"
                              data-assignment-id="@assignment.Id"
                              data-user-id="@assignment.UserId"
@@ -199,7 +220,7 @@
                              data-source-request-id="@(assignment.SourceTimeOffRequestId?.ToString() ?? "")"
                              data-source-request-type="@(assignment.SourceTimeOffRequestType?.ToString() ?? "")"
                              style="@assignStyle"
-                             title="@assignment.AssignmentTooltip">
+                             title="@assignment.AssignmentTooltip"@detailsAttributes>
                             @if (isHomeChip)
                             {
                                 <span class="chip-icon" aria-hidden="true"><icon name="@homeSourceIcon" size="xs" /></span>

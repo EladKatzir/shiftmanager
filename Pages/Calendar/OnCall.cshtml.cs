@@ -495,6 +495,8 @@ public class OnCallModel : PageModel
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
         CalendarData.RowMode = "Duty";
+        // EVT-04 / 05 §9: the On-Duty calendar of the shown area; "all areas" names no annotation calendar (null).
+        CalendarData.AnnotationConfig = AnnotationConfig.ForOnDuty(AreaId);
         // Draft Mode (sub-project D): when set, the shared row template routes every × on a duty chip
         // (real baseline OR synthetic staged) to the coordinate-keyed draft-clear handler.
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -579,6 +581,8 @@ public class OnCallModel : PageModel
             cell.Assignments = assignments.Select(o => new ExcelCalendarAssignment
             {
                 Id = o.Id,
+                // EVT-04: a live duty opens its read-only details; a staged draft row (Id 0) has no row of its own.
+                DetailsType = o.Id > 0 ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Duty : null,
                 Name = o.User?.DisplayName ?? _localizer["Unknown"],
                 // Role is deliberately left null. It feeds the chip's inline style and data-role-color, and
                 // OnDuty.Notes is user-written free text (internal endpoint, REST v1, archive import) — it must
