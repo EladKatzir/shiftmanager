@@ -329,6 +329,9 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotation
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationService, ShiftManager.Services.Annotations.CalendarAnnotationService>();
 // FND-05: the shared dependencies of the annotation endpoints under /Api/Calendar/Annotations (one scoped bundle).
 builder.Services.AddScoped<ShiftManager.Pages.Api.Calendar.Annotations.AnnotationEndpointServices>();
+// FND-07 (PDR-05): annotation edits staged in Draft Mode; DraftLifecycle receives it (and IAnnotationFeature) through its
+// optional constructor parameters and runs the annotation pass inside the commit transaction.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IDraftAnnotationStaging, ShiftManager.Services.Annotations.DraftAnnotationStaging>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

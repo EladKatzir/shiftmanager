@@ -17140,4 +17140,7 @@
   <data name="ANNOTATION_EMPTY" xml:space="preserve">
     <value>ההערה ריקה. הקלידו טקסט.</value>
   </data>
+  <data name="ANNOTATION_OUTSIDE_DRAFT" xml:space="preserve">
+    <value>התא נמצא מחוץ ללוח או לשבוע של הטיוטה.</value>
+  </data>
 </root>

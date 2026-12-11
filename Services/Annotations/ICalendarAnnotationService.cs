@@ -24,8 +24,10 @@ public interface ICalendarAnnotationService
 
     /// <summary>Saves the Free Text of <paramref name="a"/>'s level: no row ∧ base 0 → v1; base = stored version → +1;
     /// otherwise <see cref="SaveResult.Conflict"/> with the server state. Identical text → NoChange; empty text →
-    /// a Cleared revision, the row kept.</summary>
-    Task<SaveResult> SaveFreeTextAsync(CellAnchor a, string text, int baseVersion, int editorUserId);
+    /// a Cleared revision, the row kept. <paramref name="viaDraftSessionId"/> is set only by a draft commit (FND-07):
+    /// it is stored on the new revision.</summary>
+    Task<SaveResult> SaveFreeTextAsync(CellAnchor a, string text, int baseVersion, int editorUserId,
+        int? viaDraftSessionId = null);
 
     /// <summary>The Free Text history of <paramref name="a"/>'s level, newest first; empty when it never had one.</summary>
     Task<IReadOnlyList<FreeTextRevisionView>> GetFreeTextHistoryAsync(CellAnchor a);
@@ -34,15 +36,18 @@ public interface ICalendarAnnotationService
     /// Requires <paramref name="baseVersion"/> = the stored version.</summary>
     Task<SaveResult> RestoreFreeTextAsync(CellAnchor a, int version, int baseVersion, int userId);
 
-    /// <summary>Adds a Cell Note (v1). Creating never conflicts.</summary>
-    Task<NoteResult> CreateNoteAsync(CellAnchor a, string text, int authorId);
+    /// <summary>Adds a Cell Note (v1). Creating never conflicts. <paramref name="viaDraftSessionId"/>: as for
+    /// <see cref="SaveFreeTextAsync"/>.</summary>
+    Task<NoteResult> CreateNoteAsync(CellAnchor a, string text, int authorId, int? viaDraftSessionId = null);
 
-    /// <summary>Edits a live note's text; <paramref name="baseVersion"/> must be its stored version.</summary>
-    Task<NoteResult> EditNoteAsync(int noteId, string text, int baseVersion, int userId);
+    /// <summary>Edits a live note's text; <paramref name="baseVersion"/> must be its stored version.
+    /// <paramref name="viaDraftSessionId"/>: as for <see cref="SaveFreeTextAsync"/>.</summary>
+    Task<NoteResult> EditNoteAsync(int noteId, string text, int baseVersion, int userId, int? viaDraftSessionId = null);
 
     /// <summary>Soft-deletes a live note (DeletedAt, DeletionKind Author or Moderator); the text is never altered
-    /// (D11). An already-deleted note → NoChange.</summary>
-    Task<NoteResult> DeleteNoteAsync(int noteId, int userId, bool asModerator);
+    /// (D11). An already-deleted note → NoChange. <paramref name="viaDraftSessionId"/>: as for
+    /// <see cref="SaveFreeTextAsync"/>.</summary>
+    Task<NoteResult> DeleteNoteAsync(int noteId, int userId, bool asModerator, int? viaDraftSessionId = null);
 
     /// <summary>Restores <paramref name="version"/>'s text as a new revision and, for a deleted note, undeletes it.
     /// For a deleted note, a caller other than its author may restore only the current version (R110): that undeletes

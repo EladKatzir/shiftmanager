@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
@@ -8,16 +9,29 @@ namespace ShiftManager.Services;
 // are keyed by explicit OwnerUserId and scoped by molecule (shifts/chores) or global (on-call). Draft-entry
 // grants are checked by the surface's page handler; commit RE-authorizes every touched cell per-surface
 // (Spec F §5b, §7) through the reconciler before any live write, inside the transaction.
+// FND-07 (PDR-05, the approved exception to "never change draft commit"): an annotation pass runs inside the same
+// transaction, after the scheduling cells and before the session is marked committed — see CommitAsync.
 public class DraftLifecycle : IDraftLifecycle
 {
     private readonly AppDbContext _db;
     private readonly IReadOnlyDictionary<DraftSurface, IDraftReconciler> _reconcilers;
+    private readonly IDraftAnnotationStaging? _annotationStaging;
+    private readonly IAnnotationFeature? _annotationFeature;
 
-    public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers)
+    /// <param name="db">The request's context; the commit transaction is opened on it.</param>
+    /// <param name="reconcilers">One per surface.</param>
+    /// <param name="annotationStaging">FND-07: the staged-annotation pass. Optional so that existing constructions
+    /// compile unchanged; without it a commit never touches annotations.</param>
+    /// <param name="annotationFeature">FND-07: FF_CALENDAR_ANNOTATIONS. Without it (or with the switch off) staged
+    /// annotations are dropped and reported at commit, never applied.</param>
+    public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers,
+        IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         // One reconciler per surface. Duplicate registrations are a DI misconfiguration — fail loud.
         _reconcilers = reconcilers.ToDictionary(r => r.Surface);
+        _annotationStaging = annotationStaging;
+        _annotationFeature = annotationFeature;
     }
 
     private IDraftReconciler ReconcilerFor(DraftSurface surface) =>
@@ -68,7 +82,8 @@ public class DraftLifecycle : IDraftLifecycle
         await _db.SaveChangesAsync();
     }
 
-    public async Task<DraftCommitResult> CommitAsync(int draftSessionId, int actingUserId)
+    public async Task<DraftCommitResult> CommitAsync(int draftSessionId, int actingUserId,
+        IReadOnlyList<AnnotationResolution>? annotationResolutions = null)
     {
         var empty = new DraftCommitResult(false,
             Array.Empty<CellRef>(), Array.Empty<CellRef>(), Array.Empty<CellRef>(),
@@ -87,6 +102,10 @@ public class DraftLifecycle : IDraftLifecycle
         var unauthorized = new List<CellRef>();
         var issues = new List<DraftValidationIssue>();
         var notifyGroups = new HashSet<string>(StringComparer.Ordinal);
+
+        // FND-07: the switch is read once, before the transaction (it decides apply vs drop for this commit).
+        var annotationsOn = _annotationStaging != null && _annotationFeature != null
+            && await _annotationFeature.IsEnabledAsync();
 
         // Spec F §5: EVERYTHING below is inside the transaction (closes the drift TOCTOU — the live re-read and
         // the reconcile write are not separable by another writer). Per-cell skip replaces all-or-nothing abort.
@@ -111,6 +130,21 @@ public class DraftLifecycle : IDraftLifecycle
             foreach (var g in reconciler.NotifyGroupsFor(scope, cell.Cell)) notifyGroups.Add(g);
         }
 
+        // FND-07 (PDR-05): the annotation pass, inside the same transaction. Switch on: re-authorize, re-check versions
+        // and apply; an unresolved clash or a foreign resolution THROWS, so `tx` is disposed uncommitted and NOTHING of
+        // this commit is applied — scheduling cells included (the caller answers 409 / 400). Switch off: the session's
+        // staged annotations are dropped (counted for the report) and the commit is never blocked by them.
+        AnnotationApplyResult? annotationResult = null;
+        var annotationsNotPublished = 0;
+        if (_annotationStaging != null)
+        {
+            if (annotationsOn)
+                annotationResult = await _annotationStaging.ApplyAsync(session,
+                    annotationResolutions ?? Array.Empty<AnnotationResolution>(), actingUserId);
+            else
+                annotationsNotPublished = await _annotationStaging.DropStagedAsync(session);
+        }
+
         session.Status = DraftSessionStatus.Committed;
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -122,7 +156,25 @@ public class DraftLifecycle : IDraftLifecycle
             catch { /* real-time notify is best-effort — a failed broadcast must not fail an applied commit */ }
         }
 
-        return new DraftCommitResult(true, applied, skipped, unauthorized, issues, notifyGroups.ToList());
+        // FND-07: annotation audit rows and content-free events only after the transaction committed (best effort).
+        if (annotationResult != null && annotationResult.Applied.Count > 0)
+        {
+            try { await _annotationStaging!.PublishAsync(annotationResult); }
+            catch { /* best effort, as above — the annotations are committed */ }
+        }
+
+        return new DraftCommitResult(true, applied, skipped, unauthorized, issues, notifyGroups.ToList())
+        {
+            // Null unless annotations are involved: switch on, or staged rows dropped by a switch-off commit — so a
+            // switch-off commit of a draft that never staged one reports exactly what it reported before FND-07.
+            Annotations = annotationResult != null
+                ? new DraftAnnotationCommitSummary(annotationResult.Applied.Count, 0, annotationResult.KeptLive,
+                    annotationResult.Unauthorized, annotationResult.Rejected)
+                : annotationsNotPublished > 0
+                    ? new DraftAnnotationCommitSummary(0, annotationsNotPublished, Array.Empty<int>(),
+                        Array.Empty<RefusedAnnotation>(), Array.Empty<RefusedAnnotation>())
+                    : null
+        };
     }
 
     private static CellRef Describe(DraftSurface surface, CellKey cell) =>
