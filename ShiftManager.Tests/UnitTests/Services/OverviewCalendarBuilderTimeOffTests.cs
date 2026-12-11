@@ -163,12 +163,13 @@ public sealed class OverviewCalendarBuilderTimeOffTests : IDisposable
             Request(id: 11, W.Alice, W.Desk1, group),   // the primary on desk 1
             Request(id: 13, W.Alice, W.Desk1, null),    // an ordinary leave of the same person: its own logical leave
             Request(id: 14, W.Alice, W.Desk1, null),    // another ordinary leave: not merged with it
-            Request(id: 21, W.Bob, W.Desk2, Guid.NewGuid()) // a different group
+            Request(id: 21, W.Bob, W.Desk2, Guid.NewGuid()), // a different group
+            Request(id: 31, W.Bob, W.Desk2, group)           // the same group id on another person: never merged with Alice's
         };
 
         var kept = OverviewCalendarBuilder.CollapseFanOutCopies(requests);
 
-        kept.Select(r => r.Id).Should().Equal(11, 13, 14, 21);
+        kept.Select(r => r.Id).Should().Equal(11, 13, 14, 21, 31);
     }
 
     [Fact]
