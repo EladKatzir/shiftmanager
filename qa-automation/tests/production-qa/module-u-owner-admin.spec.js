@@ -28,11 +28,15 @@ test.describe('Module U: Owner Administration', () => {
     const quickLinks = page.locator('.quick-link');
     await assertMinCount(quickLinks, 5);
 
-    // ASSERT: Key navigation links exist (in hub cards or quick links)
-    await expect(page.locator('a[href="/Owner/FeatureFlags"]').first()).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('a[href="/Owner/Backup"]').first()).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('a[href="/Owner/DatabaseConsole"]').first()).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('a[href="/Owner/SystemHealth"]').first()).toBeVisible({ timeout: 5000 });
+    // ASSERT: Key navigation links exist (in hub cards or quick links).
+    // Nav check (page content), not a role proof (beforeEach proves the Owner role through loginAsOwner). The links
+    // are looked up inside the page content (#main-content): an unscoped first match is the sidebar's twin of the
+    // link, which is hidden while its sidebar group is collapsed.
+    const hubContent = page.locator('#main-content');
+    await expect(hubContent.locator('a[href="/Owner/FeatureFlags"]').first()).toBeVisible({ timeout: 5000 });
+    await expect(hubContent.locator('a[href="/Owner/Backup"]').first()).toBeVisible({ timeout: 5000 });
+    await expect(hubContent.locator('a[href="/Owner/DatabaseConsole"]').first()).toBeVisible({ timeout: 5000 });
+    await expect(hubContent.locator('a[href="/Owner/SystemHealth"]').first()).toBeVisible({ timeout: 5000 });
 
     // ASSERT: Quick links section exists
     const quickLinksSection = page.locator('.hub-quick-links');
