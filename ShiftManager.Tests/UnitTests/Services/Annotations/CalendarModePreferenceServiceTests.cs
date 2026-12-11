@@ -24,6 +24,8 @@ namespace ShiftManager.Tests.UnitTests.Services.Annotations;
 /// </summary>
 public sealed class CalendarModePreferenceServiceTests : IDisposable
 {
+    private static readonly JsonSerializerOptions CamelCaseEnums = new() { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
+
     private readonly W _world = W.Create();
     private readonly TickingTime _clock = new();
 
@@ -493,8 +495,7 @@ public sealed class CalendarModePreferenceServiceTests : IDisposable
 
         // The same strings a camelCase JsonStringEnumConverter writes, so server-rendered page config and this
         // endpoint agree whichever way a page serializes the enum.
-        var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
-        JsonSerializer.Serialize(mode, options).Should().Be($"\"{wire}\"");
+        JsonSerializer.Serialize(mode, CamelCaseEnums).Should().Be($"\"{wire}\"");
     }
 
     [Theory]

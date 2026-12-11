@@ -38,7 +38,7 @@ public sealed class ModeEndpointTests : IDisposable
 
     // ---- harness ---------------------------------------------------------------------------------------------------
 
-    private ModeModel Model(W.Caller caller, string body, bool switchOn)
+    private static ModeModel Model(W.Caller caller, string body, bool switchOn)
     {
         var feature = new Mock<IAnnotationFeature>();
         feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(switchOn);
