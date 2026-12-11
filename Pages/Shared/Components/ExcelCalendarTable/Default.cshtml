@@ -145,11 +145,28 @@
                     var isPast = day < today;
                     var dayName = isCompact ? shortDayNames[dayIndex] : dayNames[dayIndex];
 
+                    // UI-02: the date header's annotation layer (Free Text preview, note marker, inherited line, and — for a
+                    // writer, even when the header is empty — the pencil). Null with the switch off or without loaded
+                    // annotations, and then nothing is written: the <th> is exactly what it was.
+                    Microsoft.AspNetCore.Html.IHtmlContent? headerAnnotation = null;
+                    if (annotationsEnabled && Model.Annotations is { } annotationGrid)
+                    {
+                        var headerView = annotationGrid.Cell(ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0);
+                        if (headerView is not null || annotationGrid.HeaderWritable)
+                        {
+                            headerAnnotation = await Html.PartialAsync("~/Pages/Shared/Components/ExcelCalendarTable/_CellAnnotation.cshtml",
+                                new ShiftManager.ViewComponents.CellAnnotationPartialModel(
+                                    ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0,
+                                    ShiftManager.ViewComponents.CellAnnotationVariant.Header,
+                                    headerView ?? ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder.Blank(annotationGrid.HeaderWritable, false)));
+                        }
+                    }
+
                     <th class="excel-calendar__header-day @(isToday ? "excel-calendar__header-day--today" : "") @(isPast ? "excel-calendar__header-day--past" : "") @(showWeekend ? "excel-calendar__header-day--weekend" : "")"
                         scope="col"
                         data-date="@day.ToString("yyyy-MM-dd")">
                         <span class="excel-calendar__day-name">@dayName</span>
-                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>
+                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>@headerAnnotation
                         @if (Model.DayNotes.TryGetValue(day, out var dayNotes) && dayNotes.Count > 0)
                         {
                             var noteDateKey = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -325,6 +342,9 @@
                         DraftSessionId = Model.DraftSessionId,
                             RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                             IsCollapsed = group.IsCollapsed,
                             HasWeeklyHours = hasWeeklyHours,
                             HasShiftCount = hasShiftCount,
@@ -347,6 +367,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -369,6 +392,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,

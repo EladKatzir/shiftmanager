@@ -61,7 +61,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                         && (!onTab || f.ScopeKey == scopeKey || f.ScopeKey == calendarKey))
             .Select(f => new RangeRow(f.ScopeKey, f.TabId, f.TabNameEn, f.TabNameHe,
                 f.Tab != null, f.Tab != null ? f.Tab.NameEn : null, f.Tab != null ? f.Tab.NameHe : null,
-                f.Tab != null && f.Tab.IsActive, f.AnchorKind, f.Date, f.TargetId, f.Text, f.Version))
+                f.Tab != null && f.Tab.IsActive, f.Tab != null ? f.Tab.Color : null, f.AnchorKind, f.Date, f.TargetId, f.Text, f.Version))
             .ToListAsync();
 
         // SECURITY-AUDITED: as above (same CalendarKey scope; live notes only).
@@ -70,7 +70,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                         && (!onTab || n.ScopeKey == scopeKey || n.ScopeKey == calendarKey))
             .Select(n => new RangeRow(n.ScopeKey, n.TabId, n.TabNameEn, n.TabNameHe,
                 n.Tab != null, n.Tab != null ? n.Tab.NameEn : null, n.Tab != null ? n.Tab.NameHe : null,
-                n.Tab != null && n.Tab.IsActive, n.AnchorKind, n.Date, n.TargetId, null, 0))
+                n.Tab != null && n.Tab.IsActive, n.Tab != null ? n.Tab.Color : null, n.AnchorKind, n.Date, n.TargetId, null, 0))
             .ToListAsync();
 
         var cells = new Dictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), Dictionary<string, LevelAccumulator>>();
@@ -103,7 +103,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                 .OrderBy(l => l.Info.Level == CalendarLevelName ? 0 : 1)
                 .ThenBy(l => l.Info.TabId ?? 0)
                 .Select(l => new InheritedLevelSummary(l.Info.Level, l.Info.TabId, l.Info.TabNameEn, l.Info.TabNameHe,
-                    l.Info.Removed, l.Preview, l.HasMore, l.NoteCount))
+                    l.Info.Removed, l.Preview, l.HasMore, l.NoteCount, l.Info.TabColor))
                 .ToList();
             result[key] = new CellAnnotationSummary(own?.Preview, own?.HasMore ?? false, own?.Version ?? 0,
                 own?.NoteCount ?? 0, inherited);
@@ -130,7 +130,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             {
                 f.ScopeKey,
                 Tab = new TabState(f.TabId, f.TabNameEn, f.TabNameHe, f.Tab != null,
-                    f.Tab != null ? f.Tab.NameEn : null, f.Tab != null ? f.Tab.NameHe : null, f.Tab != null && f.Tab.IsActive),
+                    f.Tab != null ? f.Tab.NameEn : null, f.Tab != null ? f.Tab.NameHe : null, f.Tab != null && f.Tab.IsActive, null),
                 Server = new ServerFreeText(f.Text, f.Version, f.UpdatedByUserId,
                     f.UpdatedByUser != null ? f.UpdatedByUser.DisplayName : null, f.UpdatedAt)
             })
@@ -150,7 +150,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             {
                 n.ScopeKey,
                 Tab = new TabState(n.TabId, n.TabNameEn, n.TabNameHe, n.Tab != null,
-                    n.Tab != null ? n.Tab.NameEn : null, n.Tab != null ? n.Tab.NameHe : null, n.Tab != null && n.Tab.IsActive),
+                    n.Tab != null ? n.Tab.NameEn : null, n.Tab != null ? n.Tab.NameHe : null, n.Tab != null && n.Tab.IsActive, null),
                 Note = new CellNoteView(n.Id, n.AuthorUserId, n.AuthorUser != null ? n.AuthorUser.DisplayName : null,
                     n.DeletedAt != null ? "" : n.Text, n.Version, n.CreatedAt, n.UpdatedAt, n.DeletedAt != null,
                     n.DeletionKind, n.DeletedByUserId)
@@ -677,12 +677,12 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
     private static LevelInfo Describe(string rowScopeKey, string calendarKey, TabState tab)
     {
         if (string.Equals(rowScopeKey, calendarKey, StringComparison.Ordinal))
-            return new LevelInfo(CalendarLevelName, null, null, null, false);
+            return new LevelInfo(CalendarLevelName, null, null, null, false, null);
         // A deleted tab nulled TabId (SetNull); the ScopeKey still names it.
         var tabId = tab.TabId ?? (CalendarRef.TryParse(rowScopeKey, out var parsed) ? parsed.TabId : null);
         return tab.Exists
-            ? new LevelInfo(TabLevelName, tabId, tab.LiveNameEn, tab.LiveNameHe, !tab.Active)
-            : new LevelInfo(TabLevelName, tabId, tab.SnapshotNameEn, tab.SnapshotNameHe, true);
+            ? new LevelInfo(TabLevelName, tabId, tab.LiveNameEn, tab.LiveNameHe, !tab.Active, tab.LiveColor)
+            : new LevelInfo(TabLevelName, tabId, tab.SnapshotNameEn, tab.SnapshotNameHe, true, null);
     }
 
     private void Detach(params object[] entities)
@@ -697,21 +697,21 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 
     private sealed record TabState(int? TabId, string? SnapshotNameEn, string? SnapshotNameHe, bool Exists,
-        string? LiveNameEn, string? LiveNameHe, bool Active);
+        string? LiveNameEn, string? LiveNameHe, bool Active, string? LiveColor);
 
     private sealed record RangeRow(string ScopeKey, TabState Tab, AnnotationAnchorKind Kind, DateOnly Date, int TargetId,
         string? Text, int Version)
     {
         public RangeRow(string scopeKey, int? tabId, string? snapshotNameEn, string? snapshotNameHe, bool tabExists,
-            string? liveNameEn, string? liveNameHe, bool tabActive, AnnotationAnchorKind kind, DateOnly date, int targetId,
+            string? liveNameEn, string? liveNameHe, bool tabActive, string? liveColor, AnnotationAnchorKind kind, DateOnly date, int targetId,
             string? text, int version)
-            : this(scopeKey, new TabState(tabId, snapshotNameEn, snapshotNameHe, tabExists, liveNameEn, liveNameHe, tabActive),
+            : this(scopeKey, new TabState(tabId, snapshotNameEn, snapshotNameHe, tabExists, liveNameEn, liveNameHe, tabActive, liveColor),
                 kind, date, targetId, text, version)
         {
         }
     }
 
-    private sealed record LevelInfo(string Level, int? TabId, string? TabNameEn, string? TabNameHe, bool Removed);
+    private sealed record LevelInfo(string Level, int? TabId, string? TabNameEn, string? TabNameHe, bool Removed, string? TabColor);
 
     private sealed class LevelAccumulator
     {

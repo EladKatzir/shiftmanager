@@ -23,4 +23,14 @@ public class ExcelCalendarRowViewModel
     /// does a chip whose builder named its kind (<see cref="ExcelCalendarAssignment.DetailsType"/>) also carry
     /// <c>data-details-type</c> / <c>data-details-id</c>. False renders exactly the markup of before the feature.</summary>
     public bool AnnotationsEnabled { get; set; }
+
+    /// <summary>UI-02: the grid's annotations (null = none loaded: no previews, markers or row anchor attributes).</summary>
+    public CalendarAnnotationGrid? Annotations { get; set; }
+
+    /// <summary>UI-02: the month view (60 px columns): annotations render in their compact variant.</summary>
+    public bool IsCompact { get; set; }
+
+    /// <summary>UI-02: <see cref="ExcelCalendarTableViewModel.CalendarType"/> ("shifts", "chores", "oncall", "overview"):
+    /// which chips link to which anchor for the contextual indicators.</summary>
+    public string CalendarType { get; set; } = "shifts";
 }

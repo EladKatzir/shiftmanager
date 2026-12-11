@@ -15,6 +15,12 @@
     // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
     var modeConfig = await ModeConfigBuilder.ForChoresAsync(User, Model.MoleculeId, Model.CanWriteNote, Model.CanEdit,
         Model.ActiveDraftId);
+    // UI-02 / 05 §9: the grid carries the SAME configuration as the selector (identity plus the mode fields); a calendar the
+    // caller may not view comes back without a scope, which keeps the annotation surface off the grid. Null (switch off): untouched.
+    if (modeConfig is not null && Model.CalendarData is not null)
+    {
+        Model.CalendarData.AnnotationConfig = modeConfig;
+    }
     var _isHebrewLocale = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("he");
     string LocalizeCt(ShiftManager.Models.ChoreType ct) =>
         _isHebrewLocale && !string.IsNullOrWhiteSpace(ct.NameHe) ? ct.NameHe : ct.NameEn ?? ct.DisplayName;
@@ -558,7 +564,7 @@
     </script>
 }
 
-@section Styles {
+@section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />
     <style>
         /* Colorblind-accessible patterns for chore types — page-specific */
         .chore-pattern-0 { background-image: repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(255,255,255,0.5) 2px, rgba(255,255,255,0.5) 4px) !important; }

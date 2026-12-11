@@ -17164,4 +17164,31 @@
   <data name="ANNOTATION_OUTSIDE_DRAFT" xml:space="preserve">
     <value>התא נמצא מחוץ ללוח או לשבוע של הטיוטה.</value>
   </data>
+  <data name="Annotation_NotesCount" xml:space="preserve">
+    <value>הערות: {0}</value>
+  </data>
+  <data name="Annotation_ShowText" xml:space="preserve">
+    <value>הצגת הטקסט המלא</value>
+  </data>
+  <data name="Annotation_EditText" xml:space="preserve">
+    <value>עריכת טקסט חופשי</value>
+  </data>
+  <data name="Annotation_Draft" xml:space="preserve">
+    <value>טיוטה</value>
+  </data>
+  <data name="Annotation_RemovedTab" xml:space="preserve">
+    <value>(לשונית שהוסרה)</value>
+  </data>
+  <data name="Annotation_FromAll" xml:space="preserve">
+    <value>מהכל</value>
+  </data>
+  <data name="Annotation_FromTabs" xml:space="preserve">
+    <value>מלשוניות ({0})</value>
+  </data>
+  <data name="Annotation_ContextIndicator" xml:space="preserve">
+    <value>יש הערות או טקסט ליום או למשמרת</value>
+  </data>
+  <data name="Annotation_PopoverFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את הטקסט.</value>
+  </data>
 </root>

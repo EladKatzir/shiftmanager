@@ -55,7 +55,8 @@ public sealed record InheritedLevelSummary(
     bool Removed,
     string? Preview,
     bool HasMore,
-    int NoteCount);
+    int NoteCount,
+    string? TabColor = null);
 
 /// <summary>The stored Free Text of one level of a cell. <paramref name="Text"/> "" = cleared (the row and its version
 /// are kept, so an editor still has a base version).</summary>
