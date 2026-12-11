@@ -126,6 +126,18 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
     }
 
     [Fact]
+    public void AssignmentDetailsService_AndItsEndpoint_AreResolvable()
+    {
+        // EVT-04: unit tests construct the service and the AssignmentDetails page model by hand; only the real
+        // container proves Program.cs registers the service, and that every dependency of the page model resolves
+        // (MVC builds it per request, so a missing registration would otherwise first fail on a user's request).
+        using var scope = _factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IAssignmentDetailsService>().Should().BeOfType<AssignmentDetailsService>();
+        ActivatorUtilities.CreateInstance<AssignmentDetailsModel>(scope.ServiceProvider).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task AnonymousLoginPage_RendersWithoutAuthRedirect()
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
