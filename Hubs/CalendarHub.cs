@@ -152,7 +152,7 @@ public class CalendarHub : Hub
             return false;
 
         // FND-05: the switch decides which rule set applies; the legacy branch below is untouched.
-        if (await _annotationFeature.IsEnabledAsync() && DateTime.UtcNow.Year < 2000) // RED-TEMP
+        if (await _annotationFeature.IsEnabledAsync())
             return await ValidateViewAccessAsync(groupName);
 
         var companyIdClaim = Context.User?.FindFirst("CompanyId")?.Value;
