@@ -408,7 +408,7 @@ public sealed class ContextBadgeIdentityTests : IDisposable
         AddDuty(notes: "on rotation");
         var (_, row) = await ByPersonAsync(switchOn: true);
         var badges = ChipsOfAlice(row).Where(c => c.Id == 0 && c.DetailsType != null).ToList();
-        badges.Select(b => b.DetailsType).Should().BeEquivalentTo(new[] { "chore", "duty" });
+        badges.Select(b => b.DetailsType).Should().BeEquivalentTo("chore", "duty");
 
         using var caller = _world.As(W.Owner);
         var ctx = await W.Resolver(caller).ResolveAsync("shifts:1:1", caller.UserId);
@@ -433,7 +433,7 @@ public sealed class ContextBadgeIdentityTests : IDisposable
 
     // ---- Chores: the page builder ------------------------------------------------------------------------------------------
 
-    private async Task<List<ExcelCalendarAssignment>> ChoresCellAsync(FyiOverlayData overlay,
+    private static async Task<List<ExcelCalendarAssignment>> ChoresCellAsync(FyiOverlayData overlay,
         Dictionary<(int UserId, DateOnly Date), List<ChoresModel.HomeShiftItem>> homeShifts)
     {
         await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
