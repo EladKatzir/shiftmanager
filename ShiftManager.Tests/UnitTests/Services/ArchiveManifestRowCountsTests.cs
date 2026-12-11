@@ -35,18 +35,16 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// UD03-04: empty company: every selected type listed with 0, equal to the audit row
 /// UD03-05: the stored SHA-256 still matches the zip on disk; every other manifest field is unchanged
 /// UD03-06: the CSV zip README is unchanged (it never printed counts)
-/// UD03-07: a RAW created archive gets exactly the validation and import outcome its pre-fix shape (empty rowCounts)
-///          gets (both fail company validation today, see C16; this pins only that the two are the same)
-/// UD03-08: the import reads a PascalCase-keyed copy of a created manifest with real, empty or absent rowCounts
-///          and imports the same records
-/// UD03-09: the import reads the rowCounts of a PascalCase-keyed copy of the created manifest and imports the same
-///          records as its pre-fix shape
+/// UD03-07: the created archive is validated and imported exactly like its pre-fix shape (empty rowCounts): the same
+///          validation result apart from the counts themselves, the same import result, every record imported
+/// UD03-08: the import validates and imports the created zip, a copy with an empty rowCounts (archives made before
+///          UD-03) and a copy with no rowCounts property, and imports the same records each time
+/// UD03-09: the import reads the created zip's own rowCounts unchanged and imports the same records as its pre-fix shape
 ///
-/// IMPORTANT (open-items C16, pre-existing, not changed by UD-03): the app cannot re-import its own archives. The
-/// manifest is written camelCase and <c>ImportService</c> reads it case-sensitively, so a RAW created archive fails
-/// company validation ("Archive is for '' (ID: 0)") before and after UD-03 and is never imported. UD03-08 and UD03-09
-/// therefore read a PascalCase-keyed COPY of the manifest (<see cref="PascalCaseManifest"/>), which is NOT what the
-/// app writes. When C16 lands, remove that re-keying (search "C16-REKEY") and let UD03-08/09 read the created zip.
+/// Import (open-items C16, fixed by UD-06, owner-approved 2026-12-11): the app re-imports the archives it creates (the
+/// manifest is read case-insensitively and every record type carries the owner's e-mail), so UD03-07 to UD03-09 read
+/// the zip exactly as <see cref="ArchiveService.CreateArchiveAsync"/> wrote it. Their comparison zips differ from it
+/// only in <c>rowCounts</c>. The round trip itself is pinned in <see cref="ArchiveRoundTripTests"/>.
 /// </summary>
 public class ArchiveManifestRowCountsTests : IDisposable
 {
@@ -502,45 +500,20 @@ public class ArchiveManifestRowCountsTests : IDisposable
         return manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    /// <summary>
-    /// C16-REKEY: a copy of the manifest with PascalCase property names, the casing <c>ImportService</c> deserializes
-    /// with its default (case-sensitive) options, and the chosen shape of <c>RowCounts</c>: "created" (as the archive
-    /// has it), "real" (the seeded counts, whatever the archive holds), "empty" (the pre-fix shape) or "absent".
-    /// This is a WORKAROUND for open-items C16 (the app writes camelCase, so a raw created archive does not import):
-    /// the copy is not what the app writes. Remove it, and its callers' re-keying, when C16 is fixed.
-    /// </summary>
-    private static string PascalCaseManifest(string manifestJson, string rowCountsShape)
+    /// <summary>The manifest with no <c>rowCounts</c> property at all (a hand-made archive).</summary>
+    private static string WithoutRowCounts(string manifestJson)
     {
-        var source = JsonNode.Parse(manifestJson)!.AsObject();
-        var target = new JsonObject();
-        foreach (var property in source)
-        {
-            var pascal = char.ToUpperInvariant(property.Key[0]) + property.Key[1..];
-            if (property.Key == "rowCounts")
-            {
-                switch (rowCountsShape)
-                {
-                    case "created": target[pascal] = property.Value!.DeepClone(); break;
-                    case "real": target[pascal] = JsonSerializer.SerializeToNode(SeededCounts); break;
-                    case "empty": target[pascal] = new JsonObject(); break;
-                    case "absent": break;
-                    default: throw new ArgumentOutOfRangeException(nameof(rowCountsShape), rowCountsShape, null);
-                }
-            }
-            else
-            {
-                target[pascal] = property.Value?.DeepClone();
-            }
-        }
-        return target.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var manifest = JsonNode.Parse(manifestJson)!.AsObject();
+        manifest.Remove("rowCounts");
+        return manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     /// <summary>
     /// Validates and imports a zip into a fresh destination company that has the archive's users and shift type, and
-    /// checks what must hold for every readable manifest: it is valid, the company matches and the shift, assignment
-    /// and swap records are imported (time-off, chores and on-duty records are not asserted: the exporter writes no
-    /// <c>userEmail</c> for them, so they fail to import today). Callers pass a re-keyed copy (C16-REKEY), never the raw
-    /// created zip: that one fails company validation (C16).
+    /// checks what must hold for every archive whose manifest is readable: it is valid, the company matches and every
+    /// record type of the seeded archive is imported (2 shift instances, 3 assignments, 4 swap requests, 5 time-off
+    /// requests, 6 chores, 7 on-duty rows) with nothing skipped or failed. The zip is the created one or a copy that
+    /// differs from it only in <c>rowCounts</c>.
     /// </summary>
     private async Task<(ImportValidationResult Validation, ImportResult Import)> ValidateAndImportAsync(string zip, string label)
     {
@@ -554,26 +527,40 @@ public class ArchiveManifestRowCountsTests : IDisposable
 
         var import = await destination.Service.ImportArchiveAsync(new ImportRequest { ZipPath = zip });
         import.Success.Should().BeTrue($"{label}: {import.Error}");
-        import.Stats["ShiftInstance"].Inserted.Should().Be(2, label);
-        import.Stats["ShiftAssignment"].Inserted.Should().Be(3, label);
-        import.Stats["SwapRequest"].Inserted.Should().Be(4, label);
+        var inserted = new Dictionary<string, int>
+        {
+            ["ShiftInstance"] = 2,
+            ["ShiftAssignment"] = 3,
+            ["SwapRequest"] = 4,
+            ["TimeOffRequest"] = 5,
+            ["Chore"] = 6,
+            ["OnDuty"] = 7
+        };
+        import.Stats.Keys.Should().BeEquivalentTo(inserted.Keys, label);
+        foreach (var (type, count) in inserted)
+        {
+            var stats = import.Stats[type];
+            (stats.Total, stats.Inserted, stats.Skipped, stats.Failed).Should().Be((count, count, 0, 0), $"{label}: {type} (Total, Inserted, Skipped, Failed)");
+        }
         destination.Db.ShiftInstances.Count().Should().Be(2, label);
         destination.Db.ShiftAssignments.Count().Should().Be(3, label);
         destination.Db.SwapRequests.Count().Should().Be(4, label);
+        destination.Db.TimeOffRequests.Count().Should().Be(5, label);
+        destination.Db.Chores.Count().Should().Be(6, label);
+        destination.Db.OnDuties.Count().Should().Be(7, label);
         return (validation, import);
     }
 
     /// <summary>
-    /// UD03-07: a RAW created archive (manifest exactly as the app writes it) is read by the import exactly as the
-    /// same archive with an empty <c>rowCounts</c> (the pre-fix shape): same validation result, same import result.
-    /// This pins that UD-03 changes nothing about the import. It does NOT claim that the archive imports: it does not
-    /// (open-items C16, pre-existing, recorded in P0-ARC): the manifest is camelCase while the importer deserializes it
-    /// case-sensitively, so a raw created archive fails the company check both before and after. This test
-    /// deliberately does not pin that outcome, only that it is the same. UD03-08 and UD03-09 therefore read a
-    /// re-keyed copy (C16-REKEY).
+    /// UD03-07: the created archive (manifest exactly as the app writes it, with the real <c>rowCounts</c>) is read by
+    /// the import exactly as the same archive with an empty <c>rowCounts</c> (the pre-fix shape, the archives already on
+    /// site): both validate, the validation results are equal except for the counts themselves, both import every
+    /// record and the two imports report the same per-type outcome. This pins that UD-03 changes nothing about what the
+    /// import does. (Until UD-06 neither archive could be read, so this test could only compare two identical
+    /// validation failures.)
     /// </summary>
     [Fact]
-    public async Task UD03_07_RawCreatedArchive_GetsTheSameValidationAndImportOutcomeAsItsPreFixShape()
+    public async Task UD03_07_CreatedArchive_IsValidatedAndImportedExactlyLikeItsPreFixShape()
     {
         await SeedAsync();
         var result = await CreateAsync(ArchiveDataTypes.All);
@@ -584,38 +571,51 @@ public class ArchiveManifestRowCountsTests : IDisposable
         var old = NewDestination();
         var validationFresh = await fresh.Service.ValidateArchiveAsync(result.NdjsonZipPath);
         var validationOld = await old.Service.ValidateArchiveAsync(preFix);
-        validationFresh.Should().BeEquivalentTo(validationOld);
+        validationFresh.IsValid.Should().BeTrue(string.Join("; ", validationFresh.Errors));
+        validationOld.IsValid.Should().BeTrue(string.Join("; ", validationOld.Errors));
+        validationFresh.Should().BeEquivalentTo(validationOld, o => o.Excluding(v => v.Metadata!.RowCounts), "the validation differs only in the counts the manifest records");
+        validationFresh.Metadata!.RowCounts.Should().BeEquivalentTo(SeededCounts);
+        validationOld.Metadata!.RowCounts.Should().BeEmpty();
 
         var importFresh = await fresh.Service.ImportArchiveAsync(new ImportRequest { ZipPath = result.NdjsonZipPath });
         var importOld = await old.Service.ImportArchiveAsync(new ImportRequest { ZipPath = preFix });
-        importFresh.Success.Should().Be(importOld.Success);
+        importFresh.Success.Should().BeTrue(importFresh.Error);
+        importOld.Success.Should().BeTrue(importOld.Error);
         importFresh.Error.Should().Be(importOld.Error);
         importFresh.Stats.Should().BeEquivalentTo(importOld.Stats);
+        importFresh.Stats.Values.Sum(stats => stats.Inserted).Should().Be(2 + 3 + 4 + 5 + 6 + 7, "every record of the created archive is imported");
         fresh.Db.ShiftInstances.Count().Should().Be(old.Db.ShiftInstances.Count());
         fresh.Db.ShiftAssignments.Count().Should().Be(old.Db.ShiftAssignments.Count());
+        fresh.Db.SwapRequests.Count().Should().Be(old.Db.SwapRequests.Count());
+        fresh.Db.TimeOffRequests.Count().Should().Be(old.Db.TimeOffRequests.Count());
+        fresh.Db.Chores.Count().Should().Be(old.Db.Chores.Count());
+        fresh.Db.OnDuties.Count().Should().Be(old.Db.OnDuties.Count());
     }
 
     /// <summary>
-    /// UD03-08 (backward compatibility): the import validates and imports a manifest in the casing it reads (a
-    /// PascalCase-keyed copy of the created manifest, C16-REKEY) whatever the shape of <c>RowCounts</c>: real counts, an empty object (the pre-fix shape, the owner's existing archives)
-    /// or no property at all. The counts are read into <c>Metadata.RowCounts</c> as written, and the records imported
-    /// are the same in every case: nothing in the import depends on them.
+    /// UD03-08 (backward compatibility): the import validates and imports the created zip (real counts), a copy with an
+    /// empty <c>rowCounts</c> object (the pre-fix shape, the owner's existing archives) and a copy with no
+    /// <c>rowCounts</c> property at all. The counts are read into <c>Metadata.RowCounts</c> as written, and the records
+    /// imported are the same in every case: nothing in the import depends on them.
     /// </summary>
     [Fact]
-    public async Task UD03_08_ImportReadsRealEmptyAndAbsentRowCounts_AndImportsTheSameRecords()
+    public async Task UD03_08_ImportReadsCreatedEmptyAndAbsentRowCounts_AndImportsTheSameRecords()
     {
         await SeedAsync();
         var result = await CreateAsync(ArchiveDataTypes.All);
+        var shapes = new[]
+        {
+            (Shape: "created", Zip: result.NdjsonZipPath, Expected: SeededCounts),
+            (Shape: "empty", Zip: RewriteManifest(result.NdjsonZipPath, "ud03-08-empty", PreFixShape), Expected: new Dictionary<string, int>()),
+            (Shape: "absent", Zip: RewriteManifest(result.NdjsonZipPath, "ud03-08-absent", WithoutRowCounts), Expected: new Dictionary<string, int>())
+        };
 
         ImportResult? baseline = null;
-        foreach (var shape in new[] { "empty", "real", "absent" })
+        foreach (var (shape, zip, expected) in shapes)
         {
-            var zip = RewriteManifest(result.NdjsonZipPath, "ud03-08-" + shape, m => PascalCaseManifest(m, shape));
-
             var (validation, import) = await ValidateAndImportAsync(zip, shape);
 
-            validation.Metadata!.RowCounts.Should().BeEquivalentTo(
-                shape == "real" ? SeededCounts : new Dictionary<string, int>(), $"the importer reads rowCounts as written ({shape})");
+            validation.Metadata!.RowCounts.Should().BeEquivalentTo(expected, $"the importer reads rowCounts as written ({shape})");
             if (baseline == null)
             {
                 baseline = import;
@@ -628,20 +628,17 @@ public class ArchiveManifestRowCountsTests : IDisposable
     }
 
     /// <summary>
-    /// UD03-09: a PascalCase-keyed COPY of the created manifest (C16-REKEY: its own <c>rowCounts</c> kept, only the key
-    /// casing adapted to what the importer reads, so NOT what the app writes) validates, its <c>rowCounts</c> reach the
-    /// importer unchanged, and it imports the same records as its pre-fix shape. A raw created archive does not do
-    /// this today (C16).
+    /// UD03-09: the created zip, read as created, hands its own <c>rowCounts</c> to the importer unchanged and imports
+    /// the same records as its pre-fix shape (empty <c>rowCounts</c>).
     /// </summary>
     [Fact]
-    public async Task UD03_09_PascalCaseKeyedCopyOfCreatedManifest_ReadsItsRowCounts_AndImportsLikeItsPreFixShape()
+    public async Task UD03_09_CreatedArchive_ReadsItsOwnRowCounts_AndImportsLikeItsPreFixShape()
     {
         await SeedAsync();
         var result = await CreateAsync(ArchiveDataTypes.All);
-        var created = RewriteManifest(result.NdjsonZipPath, "ud03-09-created", m => PascalCaseManifest(m, "created"));
-        var preFix = RewriteManifest(result.NdjsonZipPath, "ud03-09-prefix", m => PascalCaseManifest(m, "empty"));
+        var preFix = RewriteManifest(result.NdjsonZipPath, "ud03-09-prefix", PreFixShape);
 
-        var (validation, import) = await ValidateAndImportAsync(created, "created");
+        var (validation, import) = await ValidateAndImportAsync(result.NdjsonZipPath, "created");
         var (_, importPreFix) = await ValidateAndImportAsync(preFix, "pre-fix");
 
         validation.Metadata!.RowCounts.Should().BeEquivalentTo(SeededCounts, "the created manifest's counts reach the importer unchanged");
