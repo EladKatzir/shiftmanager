@@ -505,7 +505,7 @@ def case_keyboard(page, url, flow, g, h, x, token, problems, rec):
     set_group_enabled(page, x, False)
     st = snap(page)
     exp = oracle(st, "", {g}, {x})
-    walk(page, st, [r["id"] for r in st["rows"] if exp[r["id"]]["shown"]], g, f"{w}: no search, MID collapsed, {x} disabled", problems, rec, "filterPath")
+    walk(page, st, [r["id"] for r in st["rows"] if exp[r["id"]]["shown"]], x, f"{w}: no search, MID collapsed, {x} disabled", problems, rec, "filterPath")
     check(problems, ud02.load_all(page, rec), f"{w}: the lazy loader did not finish ({rec.get('load')})")
     st = snap(page)
     exp = oracle(st, "", {g}, {x})
@@ -542,7 +542,8 @@ def run_flow(ctx, flow, url, problems, ev, page_errors, dialogs, langs, uid):
             if check(problems, mid is not None and tail is not None,
                      f"{flow}/start: the view needs a group straddling the 50th row and a second group with lazy-hidden rows: {ud02.slim(old)}"):
                 token, level = pick_token(st["rows"], mid["id"], tail["id"])
-                cands = [hd for hd in old["groups"] if hd["id"] not in (mid["id"], tail["id"]) and hd["lazy"] == 0 and hd["rows"] > 0]
+                # X: a group without lazy rows that is not the first group of the view (so shown rows come before it too), the biggest one
+                cands = [hd for i, hd in enumerate(old["groups"]) if i > 0 and hd["id"] not in (mid["id"], tail["id"]) and hd["lazy"] == 0 and hd["rows"] > 0]
                 other = max(cands, key=lambda hd: hd["rows"])["id"] if cands else None
                 if check(problems, token is not None and other is not None,
                          f"{flow}/start: the view needs a search text that matches a lazy row of {mid['id']} and of {tail['id']}, and a group without lazy rows: token={token is not None}, group={other}"):
