@@ -73,13 +73,4 @@ public sealed class CalendarAnnotationEventTests
 
         CalendarGroups.For(calendar!).Should().Be(group);
     }
-
-    [Fact]
-    public void TheEventNames_DoNotCollideWithExistingEvents()
-    {
-        var existing = new[] { "AssignmentChanged", "CapacityChanged", "NoteChanged", "TextEntryChanged", "DayNoteChanged",
-            "ChoreChanged", "OnCallChanged" };
-
-        existing.Should().NotContain(new[] { "AnnotationChanged", "AnnotationsBulkChanged" });
-    }
 }

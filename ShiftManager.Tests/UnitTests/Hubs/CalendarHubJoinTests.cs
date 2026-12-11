@@ -1,6 +1,8 @@
 using System.Globalization;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections.Features;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -93,6 +95,68 @@ public sealed class CalendarHubJoinTests : IAsyncLifetime
         await hub.JoinCalendarGroup(group);
         joined.Should().BeSubsetOf(new[] { group }, "the hub joins exactly the requested group or nothing");
         return joined.Count == 1;
+    }
+
+    /// <summary>A switch-on join over a long-polling-like invocation: the accessor carries NO HttpContext (the
+    /// invocation does not run in the request's flow); the connection's own HttpContext is offered (or not) through
+    /// <c>Context.GetHttpContext()</c>.</summary>
+    private async Task<bool> JoinWithoutAmbientHttpContextAsync(int userId, string group, int? switchedDesk,
+        bool connectionHasHttpContext)
+    {
+        using var caller = _world.As(userId, switchedDesk);
+        var accessor = new HttpContextAccessor();
+        var tenant = new TenantResolver(accessor);
+        var resolver = W.Resolver(caller);
+        accessor.HttpContext = null; // clears the ambient context the world's caller set for this flow
+        accessor.HttpContext.Should().BeNull();
+
+        var feature = new Mock<IAnnotationFeature>();
+        feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(true);
+        var rateLimiter = new Mock<IRateLimitingService>();
+        rateLimiter.Setup(r => r.IsAllowed(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>())).Returns(true);
+        var features = new FeatureCollection();
+        if (connectionHasHttpContext)
+            features.Set<IHttpContextFeature>(new ConnectionHttpContext { HttpContext = caller.Http });
+        var context = new Mock<HubCallerContext>();
+        context.SetupGet(c => c.User).Returns(caller.Http.User);
+        context.SetupGet(c => c.ConnectionId).Returns("lp-" + userId.ToString(CultureInfo.InvariantCulture));
+        context.SetupGet(c => c.Features).Returns(features);
+        var joined = new List<string>();
+        var groups = new Mock<IGroupManager>();
+        groups.Setup(g => g.AddToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, CancellationToken>((_, name, _) => joined.Add(name))
+            .Returns(Task.CompletedTask);
+
+        using var hub = new CalendarHub(NullLogger<CalendarHub>.Instance, caller.Db, rateLimiter.Object, caller.Grants,
+            feature.Object, resolver, tenant, accessor)
+        {
+            Context = context.Object,
+            Groups = groups.Object
+        };
+
+        await hub.JoinCalendarGroup(group);
+        return joined.Count == 1;
+    }
+
+    private sealed class ConnectionHttpContext : IHttpContextFeature
+    {
+        public HttpContext? HttpContext { get; set; }
+    }
+
+    [Fact]
+    public async Task On_ALongPollingInvocation_UsesTheConnectionsHttpContext_ForTheSwitchedDesk()
+    {
+        // Only the switched desk (Desk3, Molecule 2) makes shifts-2-1 viewable for PMil: a join that succeeds proves the
+        // connection's HttpContext (and its switcher cookie) reached the tenant resolver.
+        (await JoinWithoutAmbientHttpContextAsync(W.PMil, "shifts-2-1", W.Desk3, connectionHasHttpContext: true))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task On_NoHttpContextAnywhere_TheJoinIsRefused()
+    {
+        (await JoinWithoutAmbientHttpContextAsync(W.PEmployee, "shifts-1-1", null, connectionHasHttpContext: false))
+            .Should().BeFalse("no active desk can be established: fail closed");
     }
 
     // ---- switch ON: the view rules ----------------------------------------------------------------------------------
