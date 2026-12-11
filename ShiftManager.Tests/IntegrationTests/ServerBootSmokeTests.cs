@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShiftManager.Data;
+using ShiftManager.Pages.Api.Calendar.Annotations;
 using ShiftManager.Services.Annotations;
 using System.Net;
 
@@ -110,6 +111,18 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
         scope.ServiceProvider.GetRequiredService<ICalendarScopeResolver>().Should().BeOfType<CalendarScopeResolver>();
         scope.ServiceProvider.GetRequiredService<ICalendarAnchorValidator>().Should().BeOfType<CalendarAnchorValidator>();
         scope.ServiceProvider.GetRequiredService<TimeProvider>().Should().BeSameAs(TimeProvider.System);
+    }
+
+    [Fact]
+    public void CalendarModePreferenceService_AndItsEndpoint_AreResolvable()
+    {
+        // FND-06: unit tests construct the service and the Mode page model by hand; only the real container proves
+        // Program.cs registers the service, and that every dependency of the page model resolves (MVC builds it per
+        // request, so a missing registration would otherwise first fail on a user's request).
+        using var scope = _factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<ICalendarModePreferenceService>().Should().BeOfType<CalendarModePreferenceService>();
+        ActivatorUtilities.CreateInstance<ModeModel>(scope.ServiceProvider).Should().NotBeNull();
     }
 
     [Fact]
