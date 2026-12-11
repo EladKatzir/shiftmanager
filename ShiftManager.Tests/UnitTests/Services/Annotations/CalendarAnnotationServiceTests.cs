@@ -571,11 +571,62 @@ public sealed class CalendarAnnotationServiceTests : IAsyncLifetime
 
         cell.Anchor.Should().Be(Header(Geo));
         (cell.FreeText!.Text, cell.FreeText.Version, cell.FreeText.UpdatedByName).Should().Be(("Geo text", 1, "User 11"));
-        cell.Notes.Select(n => (n.Text, n.AuthorName, n.Deleted)).Should().Equal(("first", "User 11", false), ("second", "User 12", false));
+        // R106: the own level lists its deleted note too (flagged, text withheld), in creation order.
+        cell.Notes.Select(n => (n.Text, n.AuthorName, n.Deleted)).Should().Equal(
+            ("first", "User 11", false), ("second", "User 12", false), ("", "User 11", true));
         var inherited = cell.Inherited.Should().ContainSingle().Which;
         (inherited.Level, inherited.TabId, inherited.Removed).Should().Be(("calendar", (int?)null, false));
         inherited.FreeText!.Text.Should().Be("All text");
         inherited.Notes.Select(n => n.Text).Should().Equal("all note");
+    }
+
+    [Fact]
+    public async Task GetCell_ListsAModeratorDeletedNoteOfTheOwnLevel_WithEmptyText_UncountedUntilRestored()
+    {
+        // R106 (review I1): 05 §6 GET Cell carries a per-note "deleted" flag, so the panel can open the history of a
+        // deleted note and its author can restore it; the text stays reachable only through the history.
+        var kept = await NewNoteAsync(Header(All), "kept");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var gone = await NewNoteAsync(Header(All), "author's words");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var later = await NewNoteAsync(Header(All), "later");
+        await Svc().DeleteNoteAsync(gone, Moderator, asModerator: true);
+
+        var cell = await Svc().GetCellAsync(Header(All));
+
+        cell.Notes.Select(n => n.Id).Should().Equal(kept, gone, later); // the live-note order: creation time, then id
+        var deleted = cell.Notes.Single(n => n.Id == gone);
+        (deleted.Deleted, deleted.Text, deleted.DeletionKind, deleted.DeletedByUserId, deleted.AuthorUserId, deleted.Version)
+            .Should().Be((true, "", (NoteDeletionKind?)NoteDeletionKind.Moderator, (int?)Moderator, (int?)Author, 2));
+        cell.Notes.Where(n => n.Id != gone).Should().OnlyContain(n => !n.Deleted && n.DeletionKind == null && n.Text != "");
+        (await Svc().GetRangeAsync(All, D, D)).Cells[(AnnotationAnchorKind.DateHeader, D, 0)].NoteCount.Should().Be(2);
+
+        (await Svc().RestoreNoteAsync(gone, 1, Author)).Should().BeOfType<NoteResult.Saved>();
+
+        var restored = (await Svc().GetCellAsync(Header(All))).Notes.Single(n => n.Id == gone);
+        (restored.Deleted, restored.Text, restored.DeletionKind, restored.DeletedByUserId)
+            .Should().Be((false, "author's words", (NoteDeletionKind?)null, (int?)null));
+        (await Svc().GetRangeAsync(All, D, D)).Cells[(AnnotationAnchorKind.DateHeader, D, 0)].NoteCount.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task GetCell_InheritedLevels_ListLiveNotesOnly_AndACellWithOnlyADeletedNoteIsNotCounted()
+    {
+        // R106: inherited levels are read-only (no restore, no history from there) and 05 §6 does not give them a
+        // deleted flag, so they stay live-only.
+        await NewNoteAsync(Header(All), "all live");
+        var allGone = await NewNoteAsync(Header(All), "all gone");
+        await Svc().DeleteNoteAsync(allGone, Author, asModerator: false);
+        var geoGone = await NewNoteAsync(Header(Geo), "geo gone");
+        await Svc().DeleteNoteAsync(geoGone, Author, asModerator: false);
+
+        var onGeo = await Svc().GetCellAsync(Header(Geo));
+        onGeo.Notes.Should().ContainSingle().Which.Should().Match<CellNoteView>(n => n.Id == geoGone && n.Deleted && n.Text == "");
+        onGeo.Inherited.Should().ContainSingle().Which.Notes.Select(n => n.Text).Should().Equal("all live");
+
+        var onAll = await Svc().GetCellAsync(Header(All));
+        onAll.Inherited.Should().BeEmpty(); // Geo's only note is deleted: nothing to show on the inherited level
+        (await Svc().GetRangeAsync(Geo, D, D)).Cells[(AnnotationAnchorKind.DateHeader, D, 0)].NoteCount.Should().Be(0);
     }
 
     [Fact]
@@ -646,7 +697,7 @@ public sealed class CalendarAnnotationServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SoftDeletedNotes_AreExcludedFromCountsAndCells_TheirTextAndRevisionStay()
+    public async Task SoftDeletedNotes_AreExcludedFromCounts_ListedFlaggedInTheCell_TheirTextAndRevisionStay()
     {
         var kept = await NewNoteAsync(Header(All), "kept");
         var gone = await NewNoteAsync(Header(All), "gone");
@@ -656,7 +707,7 @@ public sealed class CalendarAnnotationServiceTests : IAsyncLifetime
         var view = result.Should().BeOfType<NoteResult.Saved>().Which.Note;
         (view.Deleted, view.DeletionKind, view.DeletedByUserId, view.Version).Should().Be((true, (NoteDeletionKind?)NoteDeletionKind.Author, (int?)Author, 2));
         (await Svc().GetRangeAsync(All, D, D)).Cells[(AnnotationAnchorKind.DateHeader, D, 0)].NoteCount.Should().Be(1);
-        (await Svc().GetCellAsync(Header(All))).Notes.Select(n => n.Id).Should().Equal(kept);
+        (await Svc().GetCellAsync(Header(All))).Notes.Select(n => (n.Id, n.Deleted)).Should().Equal((kept, false), (gone, true));
         await using (var read = _fx.CreateContext())
         {
             var row = await read.CalendarCellNotes.SingleAsync(n => n.Id == gone);
