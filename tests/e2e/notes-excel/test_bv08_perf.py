@@ -26,6 +26,12 @@ wait, ``--arg perf_quiet_wait=<seconds>``, default 1200) until no test host / bu
 sample is at most 20 %; the load seen is recorded (``host``). A RECORDING on a machine that never became quiet is refused; a comparison goes
 ahead and lists the busy machine as a caveat (``--arg perf_strict=1`` fails it).
 
+Neither check sees a machine that is uniformly slower for minutes (a 2.4x slower state, quiet processes, two agreeing sweeps, was recorded once): each run
+therefore also measures a fixed CPU workload (``cpu_calibration``: the best of 5 runs of a 1M-iteration loop, before and after the sweeps) and stores it in
+``host``. A comparison lists a caveat when the machine is more than 20 % slower or faster than at the recording (``CALIBRATION_TOLERANCE``), and a recording
+is refused when the two calibrations of the run differ by more than 20 %; ``--arg perf_calibration_max_ms=<ms>`` additionally refuses a recording slower
+than a calibration the operator knows to be this machine's fast state (see the README, "Performance baseline").
+
 Data: ``--arg perf_window=manifest`` measures the window ``fixtures/make_dense_data.py`` filled (``%TEMP%/sm-notes-db/dense_manifest.json``).
 The generator's two stages give two data files made from the same frozen snapshot (README, "Performance baseline"):
 
@@ -104,6 +110,8 @@ SWEEPS = {"discardFirst": True, "tolerance": 0.20, "maxSweeps": 4}
 PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE,
              "sweeps": SWEEPS}
 PERF_FILE = baselines.default_path("perf")         # baseline/perf_e02fd55.json
+CALIBRATION_TOLERANCE = 0.20
+CALIBRATION_ITERATIONS = 1_000_000
 QUIET_CPU_PCT = 20.0
 QUIET_POLL_SEC = 5
 BUSY_PS = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'testhost.exe','testhost.x86.exe','vstest.console.exe','MSBuild.exe' -or "
@@ -374,6 +382,8 @@ def _selftest():
     a = {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 30.0}}
     assert sweeps_agree(a, {"v": {"ttfbMsMedian": 115.0}, "w": {"ttfbMsMedian": 33.0}}) == (True, 0.15)
     assert sweeps_agree(a, {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 41.0}})[0] is False         # one view moved by 37 %
+    assert calibration_deviation(100.0, 119.0) < CALIBRATION_TOLERANCE < calibration_deviation(100.0, 125.0)
+    assert 20 < cpu_calibration(1) < 3000
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
 
@@ -476,6 +486,25 @@ def host_load():
     return {"busyProcesses": busy, "cpuMeanPct": parse_typeperf(tp.stdout)}
 
 
+def cpu_calibration(runs=5):
+    """The best of ``runs`` timings (ms) of a fixed pure-Python CPU loop: a measure of how fast this machine is RIGHT NOW (a throttled or shared CPU is
+    slower). Not a benchmark of anything in the app."""
+    best = None
+    for _ in range(runs):
+        t0 = time.perf_counter()
+        acc = 0
+        for i in range(CALIBRATION_ITERATIONS):
+            acc += i * i % 7
+        took = (time.perf_counter() - t0) * 1000
+        best = took if best is None else min(best, took)
+    return round(best, 1)
+
+
+def calibration_deviation(a, b):
+    """Relative difference of two calibrations (``b`` against ``a``)."""
+    return abs(b - a) / a
+
+
 def is_quiet(load):
     return not load["busyProcesses"] and load["cpuMeanPct"] is not None and load["cpuMeanPct"] <= QUIET_CPU_PCT
 
@@ -533,6 +562,7 @@ def run(ctx):
         raise common.ConfigError(f"the comparison needs the {FLAG} switch ON (05 section 14 (a)/(b)): set it with set_switch.py on --no-probe, then run again")
 
     quiet, load_before, waited = wait_until_quiet(int(args.get("perf_quiet_wait", 1200)))
+    cal_before = cpu_calibration()
     if record_arg and not quiet:
         raise common.ConfigError(f"the machine did not become quiet within {waited} s (busy: {load_before['busyProcesses']}, CPU {load_before['cpuMeanPct']} %): "
                                  "a baseline recorded now would carry another job's noise. Run again when the other jobs are done")
@@ -555,7 +585,8 @@ def run(ctx):
     out["sweeps"] = {"count": len(sweep_log) + 1, "agreed": sweeps_agreed, "log": sweep_log}
     unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
     load_after = host_load()
-    out["host"] = {"quietBefore": quiet, "waitedSec": waited, "before": load_before, "after": load_after}
+    cal_after = cpu_calibration()
+    out["host"] = {"quietBefore": quiet, "waitedSec": waited, "before": load_before, "after": load_after, "calibrationMs": {"before": cal_before, "after": cal_after}}
 
     # annotation endpoints: absolute budgets when they exist
     scope = f"shifts:{ids.mol}:{ids.jt}"
@@ -602,6 +633,11 @@ def run(ctx):
 
     verdict, result = "no comparison baseline given (measured only)", {}
     caveats = [f"{k}: did not reach a steady state in {SETTLE['maxRounds']} settle rounds (a busy machine?); its numbers are less reliable" for k in unsettled]
+    if calibration_deviation(cal_before, cal_after) > CALIBRATION_TOLERANCE:
+        caveats.append(f"the machine's speed changed during the run (CPU calibration {cal_before} ms before, {cal_after} ms after)")
+    cal_max = args.get("perf_calibration_max_ms")
+    if record_arg and cal_max and max(cal_before, cal_after) > float(cal_max):
+        caveats.append(f"the machine is slower than its fast state (CPU calibration {cal_before} / {cal_after} ms, perf_calibration_max_ms={cal_max})")
     if not sweeps_agreed:
         caveats.append(f"no two consecutive sweeps agreed within {SWEEPS['tolerance']:.0%} in {out['sweeps']['count']} sweeps (the timings moved during the run: another job on the machine?)")
     if not quiet:
@@ -631,6 +667,13 @@ def run(ctx):
         inputs = annotation_inputs(manifest, view_calendars(ids), window.d(0)) if phase == "annotated" and "post" in manifest else {}
         inputs = {f"{PERSONA}/{k}": v for k, v in inputs.items()}
         inputs[f"{PERSONA}/team"] = {"anchors": 0, "na": "the Team page is not an annotation calendar (no CalendarKind)"}
+        base_cal = (base_set.get("host") or {}).get("calibrationMs")
+        if base_cal:
+            for label, value in (("before", cal_before), ("after", cal_after)):
+                if calibration_deviation(base_cal["before"], value) > CALIBRATION_TOLERANCE:
+                    caveats.append(f"the machine's speed differs from the recording (CPU calibration {base_cal['before']} ms then, {value} ms {label} this run): the timings are not comparable")
+        else:
+            caveats.append("the baseline set carries no CPU calibration: the machine's speed at the recording is unknown")
         result = evaluate(phase, out["views"], base_set["views"], inputs)
         problems += result["problems"]
         not_evaluated += result["notEvaluated"]
