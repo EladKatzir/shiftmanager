@@ -315,6 +315,9 @@ builder.Services.AddScoped<IFeatureFlagService, FeatureFlagService>();
 // Calendar annotations redesign (P0-05): the single global emergency switch, FF_CALENDAR_ANNOTATIONS.
 // Scoped because it reads through the scoped IFeatureFlagService.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IAnnotationFeature, ShiftManager.Services.Annotations.AnnotationFeature>();
+// FND-06: the per-user, per-calendar interaction mode (Regular / Quick Entry / Free Text). Scoped like the DbContext
+// it writes through; "now" comes from the TimeProvider registered below.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarModePreferenceService, ShiftManager.Services.Annotations.CalendarModePreferenceService>();
 // FND-01: calendar identity — ScopeKey resolution (Project bound + per-kind viewability) and write-time anchor
 // validation. The validator's date window reads "today" from TimeProvider (the system clock unless one is registered).
 Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
