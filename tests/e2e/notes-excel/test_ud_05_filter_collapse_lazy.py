@@ -21,8 +21,9 @@ lazy-pending, none left when everything is loaded; the sentinel precedes every l
 Oren molecule (80 person rows, 8 groups, ``MID`` straddling the 50th row, ``TAIL`` wholly lazy).  The probe finds its groups from the DOM and
 derives a search text that matches a lazy row of MID, a lazy row of TAIL and a visible row of a third group (recorded in the evidence).
 
- search-plain       nothing collapsed: a search finds the matching rows past the lazy window (no sentinel / loading row shown), the empty search
-                    puts the window back.
+ search-plain       nothing collapsed: a search finds the matching rows past the lazy window (no sentinel / loading row shown), scrolling to the
+                    end during the search changes nothing (the loader stays quiet, no row it would have revealed shows), the empty search puts
+                    the window back.
  search-collapsed   MID collapsed (its header's chevron), a search typed key by key and Enter: MID stays collapsed with every row hidden and its
                     count shows the matches, TAIL's matching rows past the 50th are shown, the others hidden, no sentinel / loading row; expand MID
                     during the search -> only its matching rows show; collapse it again -> hidden (the toolbar's collapseAllGroups() /
@@ -99,6 +100,9 @@ MODAL_OPEN_JS = r"""() => { const m = document.getElementById('filterModal'); re
 MODAL_CLOSED_JS = r"""() => { const m = document.getElementById('filterModal'); return !!m && getComputedStyle(m).display === 'none'; }"""
 FRAMES5_JS = r"""() => { window.__ud05Frames = (window.__ud05Frames || 0) + 1; return window.__ud05Frames >= 3; }"""
 UNCHECKED_JS = r"""() => document.querySelectorAll('#filterCategoryList input[type=checkbox]:not(:checked)').length"""
+# the end of the page and of the grid's own scroll box - where the loader's sentinel would be brought into view if it were displayed
+SCROLL_END_JS = r"""() => { const g = document.querySelector('.excel-calendar'); if (g) g.scrollTop = g.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }"""
+TOP_JS = r"""() => { const g = document.querySelector('.excel-calendar'); if (g) g.scrollTop = 0; window.scrollTo(0, 0); }"""
 
 
 # ------------------------------------------------------------------------------------------------------------------ the rule, stated once
@@ -352,6 +356,13 @@ def case_search_plain(page, url, flow, g, h, token, problems, rec):
     past = [r["id"] for r in st["rows"] if r["id"] in set(lazy_ids(st0)) and exp[r["id"]]["match"]]
     check(problems, len(past) >= 2 and all(r["shown"] for r in st["rows"] if r["id"] in past),
           f"{w}: search {tok}: the matching rows past the lazy window ({len(past)}) must all be displayed")
+    page.evaluate(SCROLL_END_JS)                                  # scroll to the very end during the search: the loader must stay quiet
+    settle(page)
+    st2 = snap(page)
+    verify5(problems, f"{w}: search {tok}, scrolled to the end", st2, token, set(), set())
+    check(problems, lazy_ids(st2) == lazy_ids(st) and shown_ids(st2) == shown_ids(st),
+          f"{w}: scrolling to the end during the search changed the rows: lazy-pending {len(lazy_ids(st2))} / {len(lazy_ids(st))}, shown {len(shown_ids(st2))} / {len(shown_ids(st))}")
+    page.evaluate(TOP_JS)
     type_search(page, "")
     st = snap(page)
     rec["cleared"] = slim5(st)
