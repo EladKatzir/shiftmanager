@@ -411,11 +411,41 @@ test.describe('Module S: REST API Coverage', () => {
     const headers = apiKeyAvailable
       ? { 'X-API-Key': apiKey, 'Content-Type': 'application/json' }
       : { 'Content-Type': 'application/json' };
+
+    // The real contract (FeedbackController.CreateFeedback, CreateFeedbackDto, FeedbackApiService.CreateFeedbackAsync):
+    //   request  { type, content }: both required; type is "Error" or "Suggestion" (Enum.TryParse, case-insensitive)
+    //   201      CreatedAtAction: Location /api/v1/feedback/{id}, body = FeedbackDto (camelCase: id, submittedBy, type,
+    //            status "New", content, createdAt, ...)
+    //   400      {"error":{"code":"BAD_REQUEST","message":"Type is required"}} (then "Content is required")
+    // This test used to send { message, rating }: neither is a field of the DTO, so Type stayed empty and the controller
+    // answered 400. The spec was wrong, not the API. The old payload is sent again below to document that refusal.
+    const content = 'QA automated test feedback';
     const response = await request.post(`${BASE_URL}/api/v1/feedback`, {
+      headers,
+      data: { type: 'Suggestion', content },
+    });
+    const { status, json } = await assertApiResponse(response, 'S-11', [201]);
+
+    // Feature enabled: the real success status (201, not 200/204) and the FeedbackDto shape
+    if (status === 201 && json) {
+      expect(json).toMatchObject({ type: 'Suggestion', status: 'New', content });
+      expect(Number.isInteger(json.id), 'the created feedback has an integer id').toBe(true);
+      expect(Number.isInteger(json.submittedBy), 'the created feedback names its submitter').toBe(true);
+      expect(typeof json.createdAt, 'the created feedback has a createdAt').toBe('string');
+      expect(response.headers()['location'] || '', 'Location header of the created feedback').toMatch(
+        new RegExp(`/api/v1/feedback/${json.id}$`)
+      );
+    }
+
+    // The old payload (no Type) is refused with the real validation status and message
+    const oldPayload = await request.post(`${BASE_URL}/api/v1/feedback`, {
       headers,
       data: { message: 'QA automated test feedback', rating: 5 },
     });
-    await assertApiResponse(response, 'S-11', [200, 201, 204]);
+    const refused = await assertApiResponse(oldPayload, 'S-11-without-type', [400]);
+    if (refused.status === 400 && refused.json) {
+      expect(refused.json).toEqual({ error: { code: 'BAD_REQUEST', message: 'Type is required' } });
+    }
   });
 
   test('S-12: POST /api/v1/shifts — create shift (validation)', async ({ request }) => {
