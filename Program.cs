@@ -327,6 +327,8 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnchorVali
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationAuthorizer, ShiftManager.Services.Annotations.CalendarAnnotationAuthorizer>();
 // FND-03: Free Text, Cell Notes and history (data rules and optimistic concurrency; authorization is the caller's).
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationService, ShiftManager.Services.Annotations.CalendarAnnotationService>();
+// FND-05: the shared dependencies of the annotation endpoints under /Api/Calendar/Annotations (one scoped bundle).
+builder.Services.AddScoped<ShiftManager.Pages.Api.Calendar.Annotations.AnnotationEndpointServices>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();
