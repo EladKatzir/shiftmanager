@@ -56,7 +56,9 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         bool canAssign, int? activeDraftId)
     {
         var calendar = moleculeId is > 0 ? CalendarRef.Chores(moleculeId.Value) : null;
-        return BuildCalendarAsync(user, calendar, quickEntryToggleRendered, canAssign, activeDraftId);
+        // R112: with modes on, Chores offers Quick Entry only to a CanEdit (assign) user. A note writer without CanEdit
+        // writes through Free Text; the legacy note mode (their only use of today's toggle) exists only with the switch off.
+        return BuildCalendarAsync(user, calendar, quickEntryToggleRendered && canAssign, canAssign, activeDraftId);
     }
 
     /// <inheritdoc/>

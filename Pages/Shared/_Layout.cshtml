@@ -57,11 +57,15 @@
     var viewAsCompanyName = isViewingAsManager ? await ViewAsModeService.GetViewAsCompanyNameAsync() : null;
     var currentPath = HttpContextAccessor?.HttpContext?.Request.Path.Value ?? "";
     // UI-01 (05 §9 DOM contract): <html data-calendar-modes="on"> while FF_CALENDAR_ANNOTATIONS is on; Quick Entry reads it
-    // at init (no parse-order dependency on calendar-modes.js). Null removes the attribute entirely (byte-identical when off).
-    string? calendarModesAttr = await LayoutAnnotationFeature.IsEnabledAsync() ? "on" : null;
+    // at init (no parse-order dependency on calendar-modes.js). Written as a constant only when on: Razor always writes a
+    // data-* attribute, even for a null value, so a conditional attribute would leave data-calendar-modes="" when off
+    // (pinned by LayoutCalendarModesSwitchTests).
+    var calendarModesAttr = await LayoutAnnotationFeature.IsEnabledAsync()
+        ? new Microsoft.AspNetCore.Html.HtmlString(" data-calendar-modes=\"on\"")
+        : Microsoft.AspNetCore.Html.HtmlString.Empty;
 }
 <!DOCTYPE html>
-<html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")" data-calendar-modes="@calendarModesAttr">
+<html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")"@calendarModesAttr>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

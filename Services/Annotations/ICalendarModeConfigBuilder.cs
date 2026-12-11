@@ -22,7 +22,7 @@ public interface ICalendarModeConfigBuilder
     Task<CalendarModeConfig?> ForShiftsAsync(ClaimsPrincipal user, int? moleculeId, int? jobTypeId, int? tabId,
         bool quickEntryToggleRendered, bool canAssign, int? activeDraftId);
 
-    /// <summary>A Chores calendar: <c>chores:{m}</c>.</summary>
+    /// <summary>A Chores calendar: <c>chores:{m}</c>. Quick Entry only for a CanEdit caller (R112).</summary>
     Task<CalendarModeConfig?> ForChoresAsync(ClaimsPrincipal user, int? moleculeId, bool quickEntryToggleRendered,
         bool canAssign, int? activeDraftId);
 
