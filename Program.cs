@@ -320,6 +320,8 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.IAnnotationFeature,
 Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarScopeResolver, ShiftManager.Services.Annotations.CalendarScopeResolver>();
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnchorValidator, ShiftManager.Services.Annotations.CalendarAnchorValidator>();
+// FND-04: the annotation permission rules of 05 §7 (one rule set for endpoints and view models).
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationAuthorizer, ShiftManager.Services.Annotations.CalendarAnnotationAuthorizer>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

@@ -93,6 +93,53 @@ public sealed class CalendarAnnotationWorld : IDisposable
     /// <summary>ViewShifts at Molecule 2 [Desk1].</summary>
     public const int M2ShiftViewer = 10;
 
+    // ---- FND-04 personas (only after SeedPersonas): REAL role-template grants, applied by the real
+    // GrantService.ApplyAutoGrantsAsync from RoleTemplateSeed at the persona's own hierarchy (job type Alhut unless
+    // stated). Extra grants are named. ---------------------------------------------------------------------------
+    /// <summary>Employee template [Desk1].</summary>
+    public const int PEmployee = 50;
+    /// <summary>Lead template [Desk1].</summary>
+    public const int PLead = 51;
+    /// <summary>BRDirector template [Desk1].</summary>
+    public const int PBRDirector = 52;
+    /// <summary>MoleculeAdmin template [Desk1].</summary>
+    public const int PMoleculeAdmin = 53;
+    /// <summary>Assigner template [Desk1]: AssignChores area-wide, EditOnCallCalendar desk-scoped (SameAsRole).</summary>
+    public const int PAssigner = 54;
+    /// <summary>Trainee template, role Trainee [Desk1]: no on-call grant, no assign grant.</summary>
+    public const int PTrainee = 55;
+    /// <summary>Employee template, AccountType GroupUser [Desk1 + membership Desk2].</summary>
+    public const int PGroupUser = 56;
+    /// <summary>Employee template, AccountType Mil [Desk1 + membership Desk3 (Molecule 2) — switchable].</summary>
+    public const int PMil = 57;
+    /// <summary>No RoleTemplateId, but auto-granted the Employee baseline (BV-11 "nogrants") [Desk1].</summary>
+    public const int PTemplateless = 58;
+    /// <summary>Employee template + ManageOnDuty at Area 1 (BV-11 "emp + ManageOnDuty") [Desk1].</summary>
+    public const int POnDutyManager = 59;
+    /// <summary>Owner template (Project 1 grants, AdminAccess), role Owner [Desk1].</summary>
+    public const int POwner = 60;
+    /// <summary>MoleculeAdmin template of Molecule 2 [Desk3] — same area as Molecule 1, other molecule.</summary>
+    public const int POtherMoleculeAdmin = 61;
+    /// <summary>Director template, role Director [Desk2]: Desk1's Overview is a Team projection for them.</summary>
+    public const int POtherDeskDirector = 62;
+    /// <summary>MoleculeAdmin template of Molecule 4 [Desk4, Project 2], job type P2Job.</summary>
+    public const int PP2Manager = 63;
+    /// <summary>Employee template [Desk3, Molecule 2] + AssignShifts at Molecule 2 + ViewShifts at Molecule 1: a
+    /// sibling-molecule assigner who can open Molecule 1's Shifts calendar (RD-03).</summary>
+    public const int PSiblingAssigner = 64;
+    /// <summary>MoleculeAdmin template of the Tech Molecule 6 [Desk6], no job type.</summary>
+    public const int PTechAdmin = 65;
+    /// <summary>Employee template [Desk6, Tech], no job type.</summary>
+    public const int PTechEmployee = 66;
+
+    /// <summary>Every FND-04 persona.</summary>
+    public static readonly int[] PersonaIds =
+    {
+        PEmployee, PLead, PBRDirector, PMoleculeAdmin, PAssigner, PTrainee, PGroupUser, PMil, PTemplateless,
+        POnDutyManager, POwner, POtherMoleculeAdmin, POtherDeskDirector, PP2Manager, PSiblingAssigner, PTechAdmin,
+        PTechEmployee
+    };
+
     // ---- subjects ------------------------------------------------------------------------------------------------
     public const int Alice = 20;  // Desk1, Alhut
     public const int Bob = 21;    // Desk2, Alhut — live AlhutMorning on D (cross-over onto Geo)
@@ -163,8 +210,15 @@ public sealed class CalendarAnnotationWorld : IDisposable
         Bob or Eve or Frank or Gil or Hana or Tali => Desk2,
         Dan => Desk3,
         Tom => Desk6,
+        POtherMoleculeAdmin or PSiblingAssigner => Desk3,
+        POtherDeskDirector => Desk2,
+        PP2Manager => Desk4,
+        PTechAdmin or PTechEmployee => Desk6,
         _ => Desk1
     };
+
+    /// <summary>The callers whose role claim is Owner (the TenantResolver's Owner-selector rung).</summary>
+    public static bool IsOwnerRole(int userId) => userId is Owner or POwner;
 
     /// <summary>A context whose tenant query filters follow <paramref name="activeDesk"/>, as a request's
     /// context does in production.</summary>
@@ -300,6 +354,93 @@ public sealed class CalendarAnnotationWorld : IDisposable
         Db.ChangeTracker.Clear();
     }
 
+    /// <summary>
+    /// FND-04: adds the remaining grant types, the real role templates (<see cref="RoleTemplateSeed"/>) and the
+    /// <see cref="PersonaIds"/> users, then applies each persona's template through the real
+    /// <see cref="GrantService.ApplyAutoGrantsAsync"/> at the persona's hierarchy — the grants production gives them.
+    /// Opt-in, so the FND-01 world stays exactly as its tests expect.
+    /// </summary>
+    public async Task SeedPersonasAsync()
+    {
+        Db.GrantTypes.AddRange(GrantTypeSeed.GetGrantTypes().Where(g => !SeededGrantKeys.Contains(g.Key)));
+        Db.RoleTemplates.AddRange(RoleTemplateSeed.GetRoleTemplates());
+        Db.RoleTemplateGrants.AddRange(RoleTemplateSeed.GetRoleTemplateGrants());
+
+        Db.Users.AddRange(
+            User(PEmployee, Alhut), User(PLead, Alhut), User(PBRDirector, Alhut), User(PMoleculeAdmin, Alhut),
+            User(PAssigner, Alhut, role: UserRole.Assigner), User(PTrainee, Alhut, role: UserRole.Trainee),
+            User(PGroupUser, Alhut, account: AccountType.GroupUser), User(PMil, Alhut, account: AccountType.Mil),
+            User(PTemplateless, Alhut), User(POnDutyManager, Alhut), User(POwner, Alhut, role: UserRole.Owner),
+            User(POtherMoleculeAdmin, Alhut), User(POtherDeskDirector, Alhut, role: UserRole.Director),
+            User(PP2Manager, P2Job), User(PSiblingAssigner, Alhut), User(PTechAdmin, jobTypeId: null),
+            User(PTechEmployee, jobTypeId: null));
+        Db.CompanyMemberships.AddRange(
+            new CompanyMembership { UserId = PGroupUser, CompanyId = Desk2, IsPrimary = false, GrantedBy = Owner },
+            new CompanyMembership { UserId = PMil, CompanyId = Desk3, IsPrimary = false, GrantedBy = Owner });
+        Db.SaveChanges();
+
+        const int employee = 1, brDirector = 2, lead = 3, director = 5, moleculeAdmin = 7, assigner = 8, owner = 11,
+            trainee = 12;
+        var templates = new (int UserId, int TemplateId)[]
+        {
+            (PEmployee, employee), (PLead, lead), (PBRDirector, brDirector), (PMoleculeAdmin, moleculeAdmin),
+            (PAssigner, assigner), (PTrainee, trainee), (PGroupUser, employee), (PMil, employee),
+            (PTemplateless, employee), (POnDutyManager, employee), (POwner, owner),
+            (POtherMoleculeAdmin, moleculeAdmin), (POtherDeskDirector, director), (PP2Manager, moleculeAdmin),
+            (PSiblingAssigner, employee), (PTechAdmin, moleculeAdmin), (PTechEmployee, employee)
+        };
+        var grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
+        foreach (var (userId, templateId) in templates)
+        {
+            var desk = HomeDeskOf(userId);
+            var (project, area, molecule) = desk switch
+            {
+                Desk3 => (Project1, Area1, Molecule2),
+                Desk4 => (Project2, Area3, Molecule4),
+                Desk6 => (Project1, Area1, Molecule6Tech),
+                _ => (Project1, Area1, Molecule1)
+            };
+            int? jobType = desk switch { Desk4 => P2Job, Desk6 => null, _ => Alhut };
+            await grants.ApplyAutoGrantsAsync(userId, templateId, new GrantScope(
+                ProjectId: project, AreaId: area, MoleculeId: molecule, CompanyId: desk, JobTypeId: jobType));
+        }
+        // Only the template-less account keeps no RoleTemplateId (its grants are the Employee baseline).
+        foreach (var (userId, templateId) in templates.Where(t => t.UserId != PTemplateless))
+            Db.Users.Single(u => u.Id == userId).RoleTemplateId = templateId;
+
+        AddGrant(POnDutyManager, "ManageOnDuty", areaId: Area1);
+        AddGrant(PSiblingAssigner, "AssignShifts", moleculeId: Molecule2);
+        AddGrant(PSiblingAssigner, "ViewShifts", moleculeId: Molecule1);
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Removes every <paramref name="grantKey"/> row of <paramref name="userId"/>.</summary>
+    public void RevokeAll(int userId, string grantKey)
+    {
+        var typeId = GrantTypeSeed.GetGrantTypes().Single(g => g.Key == grantKey).Id;
+        Db.Grants.RemoveRange(Db.Grants.Where(g => g.UserId == userId && g.GrantTypeId == typeId));
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Adds a (non-primary) desk membership, so the user may switch to <paramref name="companyId"/>.</summary>
+    public void AddMembership(int userId, int companyId)
+    {
+        Db.CompanyMemberships.Add(new CompanyMembership { UserId = userId, CompanyId = companyId, IsPrimary = false, GrantedBy = Owner });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Adds one grant row (CanOwn) to <paramref name="userId"/>; all-null scope = a self-scoped grant.</summary>
+    public void Grant(int userId, string grantKey, int? projectId = null, int? areaId = null, int? moleculeId = null,
+        int? companyId = null)
+    {
+        AddGrant(userId, grantKey, projectId, areaId, moleculeId, companyId);
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
     private static Molecule Mol(int id, int areaId, MoleculeType type, bool active = true) => new()
     {
         Id = id,
@@ -399,7 +540,7 @@ public sealed class CalendarAnnotationWorld : IDisposable
         {
             UserId = userId;
             var home = HomeDeskOf(userId);
-            var isOwner = userId == Owner;
+            var isOwner = IsOwnerRole(userId);
             var claims = new List<Claim>
             {
                 new(ClaimTypes.NameIdentifier, userId.ToString(CultureInfo.InvariantCulture)),
@@ -446,6 +587,21 @@ public sealed class CalendarAnnotationWorld : IDisposable
     {
         ArgumentNullException.ThrowIfNull(caller);
         return new CalendarScopeResolver(caller.Db, caller.Tenant, caller.Grants, JobTypes(caller.Db));
+    }
+
+    /// <summary>FND-04: the annotation authorizer for one request, over the request's context, tenant resolver and
+    /// grant service, with the REAL P0-09 <see cref="ShiftAssignScope"/>, the REAL P0-07 <see cref="OnDutyService"/>
+    /// (its grant service is the request's), the real resolver and the real validator (unless one is given).</summary>
+    public static CalendarAnnotationAuthorizer Authorizer(Caller caller, ICalendarAnchorValidator? validator = null)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var accessor = new HttpContextAccessor { HttpContext = caller.Http };
+        var assignScope = new ShiftAssignScope(caller.Db, caller.Grants, caller.Tenant, accessor);
+        var onDuty = new OnDutyService(caller.Db, accessor, Mock.Of<IDirectorService>(), caller.Grants,
+            NullLogger<OnDutyService>.Instance, Mock.Of<IFeatureFlagService>(), Mock.Of<IBusyService>());
+        var jobTypes = JobTypes(caller.Db);
+        return new CalendarAnnotationAuthorizer(caller.Db, caller.Grants, jobTypes, Resolver(caller),
+            validator ?? Validator(caller.Db), assignScope, onDuty);
     }
 
     public static JobTypeService JobTypes(AppDbContext db) =>
