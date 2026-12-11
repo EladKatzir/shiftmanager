@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Moq;
+using ShiftManager.Models.Annotations;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
 using Xunit;
@@ -49,8 +50,14 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
     private static CellAnchor Slot(CalendarRef calendar, int shiftTypeId) => new(calendar, AnnotationAnchorKind.ShiftSlot, D, shiftTypeId);
     private static CellAnchor Duty(CalendarRef calendar, int typeValue) => new(calendar, AnnotationAnchorKind.DutySlot, D, typeValue);
 
-    private static NoteFacts NoteBy(int? authorId, CellAnchor anchor, bool deleted = false, int noteId = 1) =>
-        new(noteId, authorId, deleted, anchor);
+    /// <summary>A note by <paramref name="authorId"/>; a deleted one was deleted by its author unless
+    /// <paramref name="deletionKind"/> says otherwise (R107).</summary>
+    private static NoteFacts NoteBy(int? authorId, CellAnchor anchor, bool deleted = false, int noteId = 1,
+        NoteDeletionKind? deletionKind = null) =>
+        new(noteId, authorId, deleted, anchor, deleted ? deletionKind ?? NoteDeletionKind.Author : null);
+
+    private static NoteFacts ModeratorDeleted(int? authorId, CellAnchor anchor) =>
+        NoteBy(authorId, anchor, deleted: true, deletionKind: NoteDeletionKind.Moderator);
 
     private async Task<AnnotationWriteAccess> GateAsync(int userId, CellAnchor anchor, int? switchedDesk = null)
     {
@@ -239,6 +246,62 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
         var employee = (await GateAsync(W.PEmployee, anchor)).Permissions;
         employee.CanDeleteNote(others).Should().Be((false, false), "a reader without a moderator grant cannot delete another's note");
         employee.CanEditNote(others).Should().BeFalse();
+    }
+
+    // ---- R107 (owner decision C20): only moderators undo a moderator deletion -------------------------------------
+
+    [Theory]
+    [InlineData("shifts", W.PLead)]
+    [InlineData("chores", W.PAssigner)]
+    public async Task R107_TheAuthorCannotUndeleteAModeratorDeletedNote_AModeratorCan(string calendar, int moderator)
+    {
+        var anchor = calendar == "shifts" ? Header(ShiftsM1) : Header(ChoresM1);
+        var note = ModeratorDeleted(W.PEmployee, anchor);
+
+        (await GateAsync(W.PEmployee, anchor)).Permissions.CanRestoreNote(note)
+            .Should().BeFalse("only moderators undo a moderator deletion (R107)");
+        (await GateAsync(moderator, anchor)).Permissions.CanRestoreNote(note)
+            .Should().BeTrue("a moderator of the calendar undoes a moderator deletion (R107)");
+        (await GateAsync(W.PGroupUser, anchor)).Permissions.CanRestoreNote(note)
+            .Should().BeFalse("a reader who is neither moderator nor author cannot undo it");
+    }
+
+    [Fact]
+    public async Task R107_TheAuthorUndeletesTheirOwnDeletion_AModeratorCannotUndoIt()
+    {
+        var anchor = Header(ShiftsM1);
+        var authorDeleted = NoteBy(W.PEmployee, anchor, deleted: true, deletionKind: NoteDeletionKind.Author);
+
+        (await GateAsync(W.PEmployee, anchor)).Permissions.CanRestoreNote(authorDeleted).Should().BeTrue();
+        (await GateAsync(W.PLead, anchor)).Permissions.CanRestoreNote(authorDeleted)
+            .Should().BeFalse("an author's own deletion is theirs to undo; a moderator never restores other people's notes");
+    }
+
+    [Fact]
+    public async Task R107_AModeratorCannotRestoreAnOldVersionOfSomeoneElsesLiveNote_TheAuthorCan()
+    {
+        var anchor = Header(ShiftsM1);
+        var live = NoteBy(W.PEmployee, anchor);
+
+        (await GateAsync(W.PLead, anchor)).Permissions.CanRestoreNote(live).Should().BeFalse("AC 18 is unchanged");
+        (await GateAsync(W.PEmployee, anchor)).Permissions.CanRestoreNote(live).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task R107_ADeletedNoteOfUnknownDeletionKind_IsTreatedAsAModeratorDeletion()
+    {
+        var anchor = Header(ShiftsM1);
+        var unknown = new NoteFacts(1, W.PEmployee, true, anchor, DeletionKind: null);
+
+        (await GateAsync(W.PEmployee, anchor)).Permissions.CanRestoreNote(unknown).Should().BeFalse("fail closed");
+        (await GateAsync(W.PLead, anchor)).Permissions.CanRestoreNote(unknown).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task R107_AModeratorCannotUndoAModeratorDeletion_OnAReadOnlyLevel()
+    {
+        var old = Header(CalendarRef.Shifts(W.Molecule1, W.Alhut, W.TabOldInactive));
+        (await GateAsync(W.PLead, old)).Permissions.CanRestoreNote(ModeratorDeleted(W.PEmployee, old)).Should().BeFalse();
     }
 
     [Fact]
@@ -475,6 +538,8 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
         {
             (await CanWriteFreeTextAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
             (await CanModerateAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
+            (await GateAsync(W.PMoleculeAdmin, anchor)).Permissions.CanRestoreNote(ModeratorDeleted(W.Alice, anchor))
+                .Should().BeTrue("{0}: with N a moderator undoes a moderator deletion (R107, control)", anchor.AnchorKey);
         }
 
         _world.RevokeAll(W.PMoleculeAdmin, "WriteOverviewNotes");
@@ -488,6 +553,8 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
             var permissions = (await GateAsync(W.PMoleculeAdmin, anchor)).Permissions;
             permissions.CanSeeDeletedNoteText(NoteBy(W.Alice, anchor, deleted: true)).Should().BeTrue(
                 "{0}: reading a deleted note's text is a read rule (PDR-15), not a write", anchor.AnchorKey);
+            permissions.CanRestoreNote(ModeratorDeleted(W.Alice, anchor)).Should().BeFalse(
+                "{0}: R101 — undoing a moderator deletion (R107) needs N like the moderator delete", anchor.AnchorKey);
         }
     }
 

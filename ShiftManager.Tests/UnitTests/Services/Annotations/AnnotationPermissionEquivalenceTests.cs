@@ -43,6 +43,8 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
         DeleteOwnNote,
         DeleteOthersNote,
         RestoreOwnNote,
+        /// <summary>R107: undo a moderator's deletion of another person's note (moderators only).</summary>
+        RestoreModeratorDeletedNote,
         SeeOthersDeletedNoteText
     }
 
@@ -72,7 +74,9 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
 
     // ---- the Phase 1 sides ---------------------------------------------------------------------------------------
 
-    private static NoteFacts Note(int? author, CellAnchor anchor, bool deleted) => new(1, author, deleted, anchor);
+    // A deleted note here was deleted by its author (R107 makes the deletion kind part of the restore rule).
+    private static NoteFacts Note(int? author, CellAnchor anchor, bool deleted) =>
+        new(1, author, deleted, anchor, deleted ? ShiftManager.Models.Annotations.NoteDeletionKind.Author : null);
 
     private static bool Decide(CalendarAnnotationPermissions p, CellAnchor anchor, SubjectFacts facts, int persona,
         AnnotationAction action) => action switch
@@ -85,6 +89,8 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
         AnnotationAction.DeleteOwnNote => p.CanDeleteNote(Note(persona, anchor, false)).Allowed,
         AnnotationAction.DeleteOthersNote => p.CanDeleteNote(Note(W.Alice, anchor, false)).Allowed,
         AnnotationAction.RestoreOwnNote => p.CanRestoreNote(Note(persona, anchor, true)),
+        AnnotationAction.RestoreModeratorDeletedNote => p.CanRestoreNote(
+            new NoteFacts(1, W.Alice, true, anchor, ShiftManager.Models.Annotations.NoteDeletionKind.Moderator)),
         AnnotationAction.SeeOthersDeletedNoteText => p.CanSeeDeletedNoteText(Note(W.Alice, anchor, true)),
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };

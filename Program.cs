@@ -325,6 +325,8 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarScopeResol
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnchorValidator, ShiftManager.Services.Annotations.CalendarAnchorValidator>();
 // FND-04: the annotation permission rules of 05 §7 (one rule set for endpoints and view models).
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationAuthorizer, ShiftManager.Services.Annotations.CalendarAnnotationAuthorizer>();
+// FND-03: Free Text, Cell Notes and history (data rules and optimistic concurrency; authorization is the caller's).
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationService, ShiftManager.Services.Annotations.CalendarAnnotationService>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();
