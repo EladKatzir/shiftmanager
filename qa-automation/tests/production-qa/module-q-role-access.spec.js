@@ -1,7 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 const {
-  loginAsOwner, login, logout, saveEvidence, navigateTo, navigateExpecting,
+  loginAsOwner, assertNotOwnerRole, expectSidebarLinkVisible, login, logout, saveEvidence, navigateTo, navigateExpecting,
   assertPageContains, assertPageNotContains, assertMinCount,
   TEST_PASSWORD, TEST_USERS, ROLE_ENUM,
 } = require('../../helpers/production-qa-helpers');
@@ -47,13 +47,14 @@ test.describe('Module Q: Owner Role Access', () => {
   test('Q-owner-02: Owner sidebar has Owner Admin Panel link', async ({ page }) => {
     await loginAsOwner(page);
 
-    // ASSERT: Owner admin panel link is visible in sidebar
-    const ownerLink = page.locator('a[href*="/Owner"]');
-    await expect(ownerLink.first()).toBeVisible({ timeout: 5000 });
+    // ASSERT (nav check, not a role proof: loginAsOwner proved the role): the Owner-only sidebar link is visible.
+    // The sidebar groups are collapsed after login, so expectSidebarLinkVisible opens the group that holds it first
+    // (the old first a[href*="/Owner"] was /Owner/Programs, hidden in a collapsed group and also shown to managers).
+    await expectSidebarLinkVisible(page, '/Owner/FeatureFlags');
 
     // ASSERT: Admin-level nav items are visible (Users, Config, etc.)
-    const adminUsersLink = page.locator('a[href*="/Admin/Users"]');
-    await expect(adminUsersLink.first()).toBeVisible({ timeout: 5000 });
+    // Adjacent line, same collapsed-group defect (the People group is collapsed too): same helper.
+    await expectSidebarLinkVisible(page, '/Admin/Users');
 
     await saveEvidence(page, EVIDENCE, 'Q-owner-02-sidebar.png', 'owner');
   });
@@ -116,14 +117,15 @@ test.describe('Module Q: Director Role Access', () => {
     await login(page, 'dir.alhut@test', TEST_PASSWORD);
 
     // ASSERT: Admin-level nav is present (Director has AccessAdminNavigation)
-    const calendarLink = page.locator('nav a[href*="/Calendar"]');
-    await expect(calendarLink.first()).toBeVisible({ timeout: 5000 });
-
-    // ASSERT: Owner link is NOT visible (no AdminAccess grant)
-    const ownerLink = page.locator('a.app-sidebar-nav-item[href*="/Owner/Index"]');
-    await expect(ownerLink).not.toBeVisible({ timeout: 3000 });
+    // Nav check: the Calendar group is collapsed after login, so open it first (same helper as the Owner test)
+    await expectSidebarLinkVisible(page, '/Calendar/Shifts');
 
     await saveEvidence(page, EVIDENCE, 'Q-director-02-sidebar.png', 'director');
+
+    // ASSERT: the Director is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied).
+    // It replaces the check for a hidden a.app-sidebar-nav-item[href*="/Owner/Index"], which the sidebar never renders
+    // for anyone, so it passed for every role. Last on purpose: the proof navigates away from the sidebar page.
+    await assertNotOwnerRole(page);
   });
 
   test('Q-director-03: Director is denied access to /Owner/Index', async ({ page }) => {
@@ -184,14 +186,15 @@ test.describe('Module Q: Manager Role Access', () => {
     await login(page, 'mgr.alhut.tz@test', TEST_PASSWORD);
 
     // ASSERT: Calendar link is present (manager has admin nav)
-    const calendarLink = page.locator('nav a[href*="/Calendar"]');
-    await expect(calendarLink.first()).toBeVisible({ timeout: 5000 });
-
-    // ASSERT: Owner link is NOT visible
-    const ownerLink = page.locator('a.app-sidebar-nav-item[href*="/Owner/Index"]');
-    await expect(ownerLink).not.toBeVisible({ timeout: 3000 });
+    // Nav check: the Calendar group is collapsed after login, so open it first
+    await expectSidebarLinkVisible(page, '/Calendar/Shifts');
 
     await saveEvidence(page, EVIDENCE, 'Q-manager-02-sidebar.png', 'manager');
+
+    // ASSERT: the Manager is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied),
+    // instead of a hidden-link check on an /Owner/Index sidebar link that is never rendered. Last on purpose: it
+    // navigates away from the sidebar page.
+    await assertNotOwnerRole(page);
   });
 
   test('Q-manager-03: Manager is denied access to /Owner/Index', async ({ page }) => {
@@ -255,18 +258,20 @@ test.describe('Module Q: Employee Role Access', () => {
     const adminConfigLink = page.locator('a.app-sidebar-nav-item[href*="/Admin/Config"]');
     await expect(adminConfigLink).not.toBeVisible({ timeout: 3000 });
 
-    const ownerLink = page.locator('a.app-sidebar-nav-item[href*="/Owner/Index"]');
-    await expect(ownerLink).not.toBeVisible({ timeout: 3000 });
-
     // ASSERT: Employee sidebar DOES have My/Requests link
     const requestsLink = page.locator('a[href*="/My/Requests"]');
     await expect(requestsLink.first()).toBeVisible({ timeout: 5000 });
 
     // ASSERT: Employee sidebar DOES have calendar link
-    const calendarLink = page.locator('nav a[href*="/Calendar"]');
-    await expect(calendarLink.first()).toBeVisible({ timeout: 5000 });
+    // Nav check: the Calendar group is collapsed after login, so open it first
+    await expectSidebarLinkVisible(page, '/Calendar/Shifts');
 
     await saveEvidence(page, EVIDENCE, 'Q-employee-02-sidebar.png', 'employee');
+
+    // ASSERT: the Employee is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied),
+    // instead of a hidden-link check on an /Owner/Index sidebar link that is never rendered. Last on purpose: it
+    // navigates away from the sidebar page.
+    await assertNotOwnerRole(page);
   });
 
   test('Q-employee-03: Employee is denied access to /Owner/Index', async ({ page }) => {
@@ -358,14 +363,16 @@ test.describe('Module Q: Trainee Role Access', () => {
     const adminUsersLink = page.locator('a.app-sidebar-nav-item[href*="/Admin/Users"]');
     await expect(adminUsersLink).not.toBeVisible({ timeout: 3000 });
 
-    const ownerLink = page.locator('a.app-sidebar-nav-item[href*="/Owner/Index"]');
-    await expect(ownerLink).not.toBeVisible({ timeout: 3000 });
-
     // ASSERT: Calendar link exists
-    const calendarLink = page.locator('nav a[href*="/Calendar"]');
-    await expect(calendarLink.first()).toBeVisible({ timeout: 5000 });
+    // Nav check: the Calendar group is collapsed after login, so open it first
+    await expectSidebarLinkVisible(page, '/Calendar/Shifts');
 
     await saveEvidence(page, EVIDENCE, 'Q-trainee-02-sidebar.png', 'trainee');
+
+    // ASSERT: the Trainee is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied),
+    // instead of a hidden-link check on an /Owner/Index sidebar link that is never rendered. Last on purpose: it
+    // navigates away from the sidebar page.
+    await assertNotOwnerRole(page);
   });
 
   test('Q-trainee-03: Trainee is denied access to /Owner/Index', async ({ page }) => {
@@ -427,15 +434,16 @@ test.describe('Module Q: Assigner Role Access', () => {
   test('Q-assigner-02: Assigner sidebar has chore-related links', async ({ page }) => {
     await login(page, 'assigner.oren@test', TEST_PASSWORD);
 
-    // ASSERT: Owner link is NOT visible
-    const ownerLink = page.locator('a.app-sidebar-nav-item[href*="/Owner/Index"]');
-    await expect(ownerLink).not.toBeVisible({ timeout: 3000 });
-
     // ASSERT: Calendar link exists (Assigner can view calendars)
-    const calendarLink = page.locator('nav a[href*="/Calendar"]');
-    await expect(calendarLink.first()).toBeVisible({ timeout: 5000 });
+    // Nav check: the Calendar group is collapsed after login, so open it first
+    await expectSidebarLinkVisible(page, '/Calendar/Shifts');
 
     await saveEvidence(page, EVIDENCE, 'Q-assigner-02-sidebar.png', 'assigner');
+
+    // ASSERT: the Assigner is NOT the Owner. Role proof: the Owner-only page refuses this account (403 /AccessDenied),
+    // instead of a hidden-link check on an /Owner/Index sidebar link that is never rendered. Last on purpose: it
+    // navigates away from the sidebar page.
+    await assertNotOwnerRole(page);
   });
 
   test('Q-assigner-03: Assigner is denied access to /Owner/Index', async ({ page }) => {
