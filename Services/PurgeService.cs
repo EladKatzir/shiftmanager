@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
@@ -391,19 +392,32 @@ public class PurgeService : IPurgeService
     #region Helper Methods
 
     /// <summary>
-    /// Create pre-purge database backup
+    /// Create pre-purge database backup.
+    ///
+    /// C22 (R108): the backup is taken with SQLite itself (<c>VACUUM INTO</c>, the same online mechanism
+    /// <c>DatabaseBackupService</c>, the Owner Backup page and the deployment export use), never by copying the
+    /// database file. The application holds the database open read-write, so a file copy opened with
+    /// <c>FileShare.Read</c> throws a sharing violation, and even a copy that succeeded would miss committed pages that
+    /// still live only in the -wal file. <c>VACUUM INTO</c> reads one consistent snapshot through its own connection
+    /// (committed data only, writers are not blocked) and, like the <c>FileMode.CreateNew</c> it replaces, refuses to
+    /// write into an existing non-empty file, so an earlier backup is never overwritten.
+    ///
+    /// Any failure - missing database, unreadable source, backup file already there, SQLite error - is wrapped in an
+    /// <see cref="InvalidOperationException"/> and aborts the purge, exactly as before.
     /// </summary>
-    private async Task<string> CreatePrePurgeBackupAsync()
+    /// <param name="backupsDir">Test seam. Production passes nothing: the folder is <c>Backups</c> under the current directory.</param>
+    internal async Task<string> CreatePrePurgeBackupAsync(string? backupsDir = null)
     {
         try
         {
-            var dbPath = _configuration.GetConnectionString("Default")?.Replace("Data Source=", "").Trim();
+            var builder = new SqliteConnectionStringBuilder(_configuration.GetConnectionString("Default") ?? string.Empty);
+            var dbPath = builder.DataSource;
             if (string.IsNullOrEmpty(dbPath) || !File.Exists(dbPath))
             {
                 throw new FileNotFoundException("Database file not found", dbPath);
             }
 
-            var backupsDir = Path.Combine(Directory.GetCurrentDirectory(), "Backups");
+            backupsDir ??= Path.Combine(Directory.GetCurrentDirectory(), "Backups");
             Directory.CreateDirectory(backupsDir);
 
             var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
@@ -412,11 +426,16 @@ public class PurgeService : IPurgeService
 
             _logger.LogInformation("Creating pre-purge backup: {BackupPath}", backupFilePath);
 
-            // Pattern from Backup.cshtml.cs
-            using (var sourceStream = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
-            using (var destinationStream = new FileStream(backupFilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            // Same connection settings as the app (path, timeout, ...), but never pooled: a pooled connection would
+            // keep a second handle on the live database open after this method returns.
+            builder.Pooling = false;
+            using (var conn = new SqliteConnection(builder.ConnectionString))
             {
-                await sourceStream.CopyToAsync(destinationStream);
+                await conn.OpenAsync();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "VACUUM INTO @backupPath;";
+                cmd.Parameters.AddWithValue("@backupPath", Path.GetFullPath(backupFilePath));
+                await Task.Run(() => cmd.ExecuteNonQuery());
             }
 
             _logger.LogInformation("Pre-purge backup created successfully");
