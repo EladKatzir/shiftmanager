@@ -520,11 +520,30 @@ test.describe('Module S: REST API Coverage', () => {
     await assertApiResponse(response, 'S-17', [200, 400, 404]);
   });
 
-  test('S-18: DELETE /api/v1/shifts/99999 — delete non-existent shift', async ({ request }) => {
+  test('S-18: DELETE /api/v1/shifts/99999 — the API offers no shift delete (method not routed)', async ({ request }) => {
     const headers = apiKeyAvailable ? { 'X-API-Key': apiKey } : {};
     const response = await request.delete(`${BASE_URL}/api/v1/shifts/99999`, { headers });
-    // DELETE of non-existent: 404 (not found or not enabled) or 401 or 405
-    await assertApiResponse(response, 'S-18', [200, 204, 404, 405]);
+
+    // The real contract: ShiftsController routes only GET /api/v1/shifts and GET /api/v1/shifts/{id}. It has no
+    // DELETE (and no POST or PUT either), so "delete a shift that does not exist" is not something the API can answer
+    // with 404; the method itself is not routed. What the caller sees:
+    //   1. routing completes the request as 405 Method Not Allowed;
+    //   2. UseStatusCodePagesWithReExecute("/StatusCode/{0}") re-executes it as DELETE /StatusCode/405 and then
+    //      DELETE /Error, and the global AutoValidateAntiforgeryToken filter refuses that DELETE (no antiforgery
+    //      token) with 400, answered with the HTML error page and no REST error body.
+    // So the observed answer is 400 text/html. 200/204 or a JSON 404 would mean a shift delete endpoint exists.
+    const status = response.status();
+    const body = await response.text();
+
+    saveApiEvidence(EVIDENCE, 'S-18-response.json', {
+      status,
+      body: body.substring(0, 2000), // Truncate large bodies for evidence
+      headers: Object.fromEntries(Object.entries(response.headers())),
+    });
+
+    expect(status, 'DELETE /api/v1/shifts/{id} is not routed: 405 re-executed to 400 by the antiforgery filter').toBe(400);
+    expect(response.headers()['content-type'] || '', 'the re-executed answer is the HTML error page').toMatch(/^text\/html/);
+    expect(body.startsWith('{'), 'no REST JSON body: no shift delete endpoint answered').toBe(false);
   });
 
   test('S-19: PUT /api/v1/time-off-requests/1/approve — approve time-off', async ({ request }) => {
