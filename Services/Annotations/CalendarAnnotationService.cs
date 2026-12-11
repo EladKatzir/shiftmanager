@@ -235,7 +235,11 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         // resolves and authorizes the anchor derived here before anything else happens.
         var row = await _db.CalendarCellNotes.IgnoreQueryFilters().AsNoTracking()
             .Where(n => n.Id == noteId)
-            .Select(n => new { n.Id, n.ScopeKey, n.AnchorKind, n.Date, n.TargetId, n.AuthorUserId, Deleted = n.DeletedAt != null })
+            .Select(n => new
+            {
+                n.Id, n.ScopeKey, n.AnchorKind, n.Date, n.TargetId, n.AuthorUserId, Deleted = n.DeletedAt != null,
+                n.DeletionKind
+            })
             .FirstOrDefaultAsync();
         if (row is null)
             return null;
@@ -244,7 +248,9 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         // surfaced rather than guessed at.
         if (!CalendarRef.TryParse(row.ScopeKey, out var calendar))
             throw new InvalidOperationException($"Cell note {row.Id} has an unparseable scope key.");
-        return new NoteFacts(row.Id, row.AuthorUserId, row.Deleted, new CellAnchor(calendar, row.AnchorKind, row.Date, row.TargetId));
+        // DeletionKind feeds R107 (only a moderator undoes a moderator deletion); null for a live note.
+        return new NoteFacts(row.Id, row.AuthorUserId, row.Deleted,
+            new CellAnchor(calendar, row.AnchorKind, row.Date, row.TargetId), row.Deleted ? row.DeletionKind : null);
     }
 
     // =================================================================================================================

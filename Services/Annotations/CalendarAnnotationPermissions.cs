@@ -1,3 +1,4 @@
+using ShiftManager.Models.Annotations;
 namespace ShiftManager.Services.Annotations;
 
 /// <summary>
@@ -192,10 +193,19 @@ public sealed class CalendarAnnotationPermissions
         return IsModerator(note.Anchor) ? (true, true) : (false, false);
     }
 
-    /// <summary>Restore a note (a deleted note, or an earlier revision): its author only — never a moderator.</summary>
+    /// <summary>Restore a note — an earlier revision of a live note, or undelete a deleted one (R107, owner decision
+    /// C20: only moderators undo a moderator deletion):
+    /// <list type="bullet">
+    /// <item>a live note, or one its author deleted: its author only — never a moderator (AC 18, D11);</item>
+    /// <item>a note a moderator deleted (or a deleted note whose deletion kind is not known — fail closed): a moderator
+    /// of the note's anchor only, with N on its own writable level, the same conditions as the moderator delete
+    /// (R101).</item>
+    /// </list></summary>
     public bool CanRestoreNote(NoteFacts note)
     {
         ArgumentNullException.ThrowIfNull(note);
+        if (note.IsDeleted && note.DeletionKind != NoteDeletionKind.Author)
+            return IsWritable(note.Anchor) && HasNotePermission && IsModerator(note.Anchor);
         return IsAuthorActing(note);
     }
 
