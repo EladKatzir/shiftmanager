@@ -45,8 +45,12 @@ public interface ICalendarAnnotationAuthorizer
 
 /// <summary>The facts of an existing Cell Note the note rules need. <paramref name="AuthorUserId"/> null = the
 /// author no longer exists (only a moderator may still delete it). <paramref name="Anchor"/> is the note's own cell,
-/// derived from the stored row.</summary>
-public sealed record NoteFacts(int NoteId, int? AuthorUserId, bool IsDeleted, CellAnchor Anchor)
+/// derived from the stored row. <paramref name="DeletionKind"/> is who deleted a deleted note (R107: only a moderator
+/// undoes a moderator deletion); null for a live note. A deleted note whose kind is not known is treated as a moderator
+/// deletion (fail closed). <see cref="IsDeleted"/> stays the deletion state (the stored <c>DeletedAt</c> is not null),
+/// so no separate DeletedAt is carried.</summary>
+public sealed record NoteFacts(int NoteId, int? AuthorUserId, bool IsDeleted, CellAnchor Anchor,
+    ShiftManager.Models.Annotations.NoteDeletionKind? DeletionKind = null)
 {
     public CellAnchor Anchor { get; } = Anchor ?? throw new ArgumentNullException(nameof(Anchor));
 }

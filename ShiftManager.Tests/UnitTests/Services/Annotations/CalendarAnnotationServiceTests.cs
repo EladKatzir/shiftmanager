@@ -800,7 +800,12 @@ public sealed class CalendarAnnotationServiceTests : IAsyncLifetime
         facts.Should().Be(new NoteFacts(id, Author, false, anchor));
         facts!.Anchor.AnchorKey.Should().Be(anchor.AnchorKey);
         await Svc().DeleteNoteAsync(id, Author, asModerator: false);
-        (await Svc().GetNoteFactsAsync(id))!.IsDeleted.Should().BeTrue();
+        (await Svc().GetNoteFactsAsync(id)).Should().Be(new NoteFacts(id, Author, true, anchor, NoteDeletionKind.Author));
+        var moderated = await NewNoteAsync(anchor, "y");
+        await Svc().DeleteNoteAsync(moderated, Moderator, asModerator: true);
+        (await Svc().GetNoteFactsAsync(moderated))!.DeletionKind.Should().Be(NoteDeletionKind.Moderator, "R107 needs the deletion kind");
+        await Svc().RestoreNoteAsync(moderated, 1, Moderator);
+        (await Svc().GetNoteFactsAsync(moderated))!.Should().Match<NoteFacts>(f => !f.IsDeleted && f.DeletionKind == null);
         (await Svc().GetNoteFactsAsync(9999)).Should().BeNull();
     }
 

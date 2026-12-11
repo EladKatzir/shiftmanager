@@ -72,7 +72,9 @@ public sealed class AnnotationPermissionEquivalenceTests : IAsyncLifetime
 
     // ---- the Phase 1 sides ---------------------------------------------------------------------------------------
 
-    private static NoteFacts Note(int? author, CellAnchor anchor, bool deleted) => new(1, author, deleted, anchor);
+    // A deleted note here was deleted by its author (R107 makes the deletion kind part of the restore rule).
+    private static NoteFacts Note(int? author, CellAnchor anchor, bool deleted) =>
+        new(1, author, deleted, anchor, deleted ? ShiftManager.Models.Annotations.NoteDeletionKind.Author : null);
 
     private static bool Decide(CalendarAnnotationPermissions p, CellAnchor anchor, SubjectFacts facts, int persona,
         AnnotationAction action) => action switch
