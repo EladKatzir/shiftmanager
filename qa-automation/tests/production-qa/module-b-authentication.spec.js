@@ -3,6 +3,7 @@ const { test, expect } = require('@playwright/test');
 const {
   login,
   loginAsOwner,
+  assertOwnerRole,
   logout,
   saveEvidence,
   navigateTo,
@@ -37,9 +38,9 @@ test.describe('Module B: Authentication', () => {
     // STRICT: must have left the login page
     await expect(page).not.toHaveURL(/\/Auth\/Login/);
 
-    // STRICT: Owner nav link must be visible
-    const ownerNav = page.locator('a[href*="/Owner"]');
-    await expect(ownerNav.first()).toBeVisible({ timeout: 10000 });
+    // STRICT: the account is the Owner. Role proof = the Owner-only page loads (not a visible sidebar link: the
+    // sidebar groups are collapsed after login, and managers get /Owner links too).
+    await assertOwnerRole(page);
 
     await saveEvidence(page, EVIDENCE, 'B-01-owner-login.png');
   });
