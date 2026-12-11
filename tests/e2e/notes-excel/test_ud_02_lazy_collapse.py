@@ -30,9 +30,10 @@ sentinel and loading row (a condition, never a sleep):
                       both groups hidden), the lazy loader is armed again, and loading everything keeps both groups hidden.  On the Shifts
                       page another listener of the same event (``applyFilter()`` in ``Pages/Calendar/Shifts.cshtml``) runs after the two
                       scripts and sets ``display`` of EVERY row, so the check also proves that the collapse is what is left once all
-                      listeners have run (the groups script re-applies it in a microtask).  What the refresh does to the lazy-pending rows
-                      of the groups that are NOT collapsed is deliberately not asserted right after the refresh: ``applyFilter`` shows
-                      them as it did before UD-02 (the lazy loader versus ``applyFilter`` is a separate item, C15).
+                      listeners have run (UD-02: the groups script re-applied it in a microtask; since UD-05 ``applyFilter()`` goes through
+                      the same row-visibility rule and keeps it by itself).  What the refresh does to the lazy-pending rows of the groups
+                      that are NOT collapsed is deliberately not asserted here (before UD-05 ``applyFilter`` showed them; the UD-05 probe,
+                      ``test_ud_05_filter_collapse_lazy.py``, asserts the combined rule).
  keyboard             MID persisted as collapsed, everything loaded: ArrowDown from the last visible row before MID crosses it and lands on
                       the first rows after it (TAIL's); ArrowUp comes back the same way; no row of MID (and no hidden row) is ever focused.
  other-pages          the other calendar pages that load ``calendar-lazy-rows.js`` (Chores, On-Call, Overview, Team) keep working: the loader
@@ -65,9 +66,11 @@ CULTURES = {"ltr": "en-US", "rtl": "he-IL"}
 STORAGE = "excel-calendar-collapsed-groups"      # the key excel-calendar-groups.js persists the collapsed group ids under
 LAZY_BATCH_STEPS = 80                            # scroll steps before "load everything" gives up (the view has ~10 batches)
 
-# literals of the UD-02 code in the minified served scripts (string literals survive minification)
-SERVED_LITERALS = (("/js/calendar-lazy-rows.js", "tr.excel-calendar__group-header.is-collapsed"),
-                   ("/js/excel-calendar-groups.js", "calendar-lazy-hidden"))
+# literals of the UD-02 code in the minified served scripts (string literals survive minification); a file passes when ANY of its literals is
+# served: the groups script's expand guard looked for ``calendar-lazy-hidden`` until UD-05 moved it into the shared row-visibility rule
+# (``window.CalendarRowVisibility``, calendar-lazy-rows.js), which the groups script now calls
+SERVED_LITERALS = (("/js/calendar-lazy-rows.js", ("tr.excel-calendar__group-header.is-collapsed",)),
+                   ("/js/excel-calendar-groups.js", ("calendar-lazy-hidden", "CalendarRowVisibility")))
 
 TABLE_READY_JS = "() => !!document.querySelector('.excel-calendar__table tbody tr[data-row-id]')"
 
@@ -510,7 +513,8 @@ def run(ctx):
         with Section(problems, "served-code"):
             # JS is minified at BUILD time and the instance serves its own published copy: a literal of the new code proves the browser flows below
             # ran against a build that has it (and, on the base build, that the literals are absent).
-            ev["servedCode"] = {f"{path} {literal}": ui.served_literal(path, literal) for path, literal in SERVED_LITERALS}
+            ev["servedCode"] = {f"{path} {' | '.join(literals)}": any(ui.served_literal(path, literal) for literal in literals)
+                                for path, literals in SERVED_LITERALS}
             for key, found in ev["servedCode"].items():
                 check(problems, found, f"served-code: the instance does not serve the UD-02 code: {key} is missing")
         for flow in ("ltr", "rtl"):
