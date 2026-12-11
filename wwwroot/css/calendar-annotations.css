@@ -1,0 +1,108 @@
+/* ============================================================================
+   Calendar annotations redesign — new styles (05 §9).
+   Linked with asp-append-version by Pages/Shared/_CalendarModeAssets.cshtml, ONLY while FF_CALENDAR_ANNOTATIONS is
+   on. Never @import-ed through site.css (DEF-STALE). Logical properties only (RTL is the default).
+   ============================================================================ */
+
+/* ---- UI-01: three-mode selector (Regular / Quick Entry / Free Text) --------------------------------------------- */
+
+/* The selector replaces today's Quick Entry toggle while the switch is on. The toggle stays in the markup (byte-identical
+   page with the switch off) but is never shown, also not as a clone in the Tools overflow sheet. */
+html[data-calendar-modes="on"] .quick-entry-toggle {
+    display: none !important;
+}
+
+.cal-mode-selector {
+    display: inline-flex;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    overflow: hidden;
+}
+
+.cal-mode-selector[hidden] {
+    display: none !important;
+}
+
+.cal-mode-selector__option {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    min-height: 32px;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.cal-mode-selector__option + .cal-mode-selector__option {
+    border-inline-start: 1px solid var(--border);
+}
+
+.cal-mode-selector__option:hover {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+/* The chosen mode. --primary-strong (#2A5A8F in both themes) with white text is ~6.9:1 in light AND dark mode — the
+   dark theme's --primary (#5B9BD5) would be ~2.9:1 against white, so it is not used here. Contrast rule: a colored
+   background always sets its text color explicitly, with !important. */
+.cal-mode-selector__option[aria-checked="true"],
+.cal-mode-selector__option[aria-checked="true"]:hover {
+    background: var(--primary-strong);
+    color: var(--primary-contrast) !important;
+}
+
+.cal-mode-selector__option:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.cal-mode-selector__option[aria-checked="true"]:focus-visible {
+    outline-color: var(--primary-contrast);
+}
+
+/* Quick Entry needs a fine pointer (mouse, trackpad, pen with hover). Without one the option is not offered and the
+   effective mode is Regular (calendar-modes.js); the STORED mode is not changed. */
+@media not all and (any-pointer: fine) {
+    .cal-mode-selector__option--fine-pointer {
+        display: none !important;
+    }
+}
+
+/* Mobile: like the toggle, the selector moves into the Tools overflow sheet (calendar-tools-overflow.js clones
+   `.cal-toolbar .cal-mode-selector`). Mirrors the calendar.css mobile hide list, which is not edited (protected). */
+@media (max-width: 768px) {
+    .cal-toolbar .cal-mode-selector {
+        display: none;
+    }
+
+    #calendarToolsSheetBody .cal-mode-selector:not([hidden]) {
+        display: flex;
+        width: 100%;
+        margin-block: var(--space-2);
+    }
+
+    #calendarToolsSheetBody .cal-mode-selector__option {
+        flex: 1 1 0;
+        min-height: 44px;
+    }
+}
+
+@media print {
+    .cal-mode-selector {
+        display: none !important;
+    }
+}

@@ -1,0 +1,51 @@
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@using ShiftManager.Models.Annotations
+@using ShiftManager.Services.Annotations
+@inject IStringLocalizer<SharedResources> Localizer
+@model ShiftManager.Services.Annotations.CalendarModeConfig
+@* UI-01: the three-mode selector (Regular / Quick Entry / Free Text) and the page configuration that Quick Entry and
+   calendar-modes.js read instead of the old toggle's attributes (05 §9 DOM contract). The model is null while
+   FF_CALENDAR_ANNOTATIONS is off: this partial then writes NOTHING, so a calendar page stays byte-identical (pinned by
+   CalendarModeSelectorRenderTests). No ids on the options and no inline handlers: the Tools overflow sheet clones the
+   group without ids, and calendar-modes.js drives every copy through delegated listeners. *@
+@if (Model is not null)
+{
+    var initial = CalendarModePreferenceService.ToWireName(Model.InitialMode);
+    var options = new List<(string Wire, string Label, string CssClass)>
+    {
+        ("regular", Localizer["CalendarMode_Regular"].Value, "")
+    };
+    if (Model.QuickEntryAvailable)
+    {
+        options.Add(("quickEntry", Localizer["QuickEntry_Toggle"].Value, " cal-mode-selector__option--fine-pointer"));
+    }
+    if (Model.FreeTextModeAvailable && !Model.IsTeam)
+    {
+        options.Add(("freeText", Localizer["CalendarMode_FreeText"].Value, ""));
+    }
+    <div id="calendarModeSelector" class="cal-mode-selector" role="radiogroup"
+         aria-label="@Localizer["CalendarMode_Label"]"
+         hidden="@(options.Count < 2 ? "hidden" : null)"
+         data-scope="@Model.ScopeKey"
+         data-calendar-key="@Model.CalendarKey"
+         data-tab-id="@(Model.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")"
+         data-user-id="@Model.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+         data-mode="@CalendarModePreferenceService.ToWireName(Model.Mode)"
+         data-free-text-available="@(Model.FreeTextModeAvailable && !Model.IsTeam ? "true" : "false")"
+         data-quick-entry-available="@(Model.QuickEntryAvailable ? "true" : "false")"
+         data-can-assign="@(Model.CanAssign ? "true" : "false")"
+         data-legacy-chore-note-mode="@(Model.LegacyChoreNoteMode ? "true" : "false")"
+         data-draft-session-id="@(Model.DraftSessionId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")"
+         data-msg-save-failed="@Localizer["CalendarMode_SaveFailed"]"
+         data-msg-just-mine="@Localizer["QuickEntry_DisabledJustMine"]">
+        @foreach (var option in options)
+        {
+            var isChecked = option.Wire == initial;
+            <button type="button" role="radio" class="cal-mode-selector__option@(option.CssClass)"
+                    data-calendar-mode-option="@option.Wire"
+                    aria-checked="@(isChecked ? "true" : "false")"
+                    tabindex="@(isChecked ? "0" : "-1")">@option.Label</button>
+        }
+    </div>
+}

@@ -1,5 +1,6 @@
 ﻿@page
 @model ShiftManager.Pages.Calendar.TeamModel
+@inject ShiftManager.Services.Annotations.ICalendarModeConfigBuilder ModeConfigBuilder
 @using ShiftManager.ViewComponents
 @using ShiftManager.Pages.Shared
 @using Microsoft.Extensions.Localization
@@ -9,6 +10,9 @@
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["Team"];
+    // UI-01: the three-mode selector's page configuration; null while FF_CALENDAR_ANNOTATIONS is off, and then both
+    // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
+    var modeConfig = await ModeConfigBuilder.ForTeamAsync(User, Model.SelectedCompanyId, Model.CanEnterTimeOff);
 }
 
 @* Breadcrumb *@
@@ -75,7 +79,7 @@
                     <span class="nav-icon">&rarr;</span>
                 </button>
             </div>
-
+<partial name="_CalendarModeSelector" model="modeConfig" />
             @if (Model.CanEnterTimeOff)
             {
                 <button type="button" id="quickEntryToggle" class="btn btn-ghost quick-entry-toggle"
@@ -233,7 +237,7 @@
     </script>
     <script src="~/js/calendar-inline-edit.js" asp-append-version="true"></script>
     <link rel="stylesheet" href="~/css/calendar-quick-entry.css" asp-append-version="true" />
-    <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script>
+    <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script><partial name="_CalendarModeAssets" model="modeConfig" />
     <script src="~/js/calendar-tools-overflow.js" asp-append-version="true"></script>
     <script src="~/js/calendar-row-reorder.js" asp-append-version="true"></script>
     <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>

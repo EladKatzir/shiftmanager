@@ -12,6 +12,7 @@
 @inject IFeatureFlagService FeatureFlagService
 @inject IAreaPaletteService AreaPaletteService
 @inject AppDbContext LayoutDb
+@inject ShiftManager.Services.Annotations.IAnnotationFeature LayoutAnnotationFeature
 @{
     var user = HttpContextAccessor?.HttpContext?.User;
     var name = user?.FindFirst(ClaimTypes.Name)?.Value ?? "";
@@ -55,9 +56,12 @@
         ? "/Calendar/OnCall" : "/Public/OnDuty";
     var viewAsCompanyName = isViewingAsManager ? await ViewAsModeService.GetViewAsCompanyNameAsync() : null;
     var currentPath = HttpContextAccessor?.HttpContext?.Request.Path.Value ?? "";
+    // UI-01 (05 §9 DOM contract): <html data-calendar-modes="on"> while FF_CALENDAR_ANNOTATIONS is on; Quick Entry reads it
+    // at init (no parse-order dependency on calendar-modes.js). Null removes the attribute entirely (byte-identical when off).
+    string? calendarModesAttr = await LayoutAnnotationFeature.IsEnabledAsync() ? "on" : null;
 }
 <!DOCTYPE html>
-<html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")">
+<html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")" data-calendar-modes="@calendarModesAttr">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
