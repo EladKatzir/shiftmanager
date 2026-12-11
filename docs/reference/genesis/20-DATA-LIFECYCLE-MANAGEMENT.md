@@ -750,15 +750,16 @@ archive_import_1_20260106_143022.zip
 Each line is a JSON object with `type` and `data` fields:
 
 ```json
-{"type":"ShiftInstance","data":{"id":1,"companyId":1,"shiftTypeKey":"MORNING","workDate":"2025-06-15","name":"Morning Guard Duty","staffingRequired":2,"updatedAt":"2025-06-01T08:00:00Z"}}
+{"type":"ShiftInstance","data":{"id":1,"companyId":1,"shiftTypeKey":"MORNING","workDate":"2025-06-15","name":"Morning Guard Duty","staffingRequired":2,"updatedAt":"2025-06-01T08:00:00Z","jobTypeKey":"Alhut"}}
 {"type":"ShiftAssignment","data":{"id":1,"companyId":1,"shiftInstanceId":1,"userEmail":"john@acme.com","traineeEmail":"jane@acme.com","createdAt":"2025-06-05T10:00:00Z"}}
 {"type":"SwapRequest","data":{"id":1,"fromAssignmentId":1,"toAssignmentId":2,"status":"Approved","createdAt":"2025-06-10T14:00:00Z","reviewedAt":"2025-06-11T09:00:00Z"}}
 ```
 
 **Natural Key Usage**:
 - User references use `email` instead of `userId`
-- ShiftType references use `shiftTypeKey` instead of `shiftTypeId`
-- ShiftInstance composite key: `(companyId, workDate, shiftTypeKey)`
+- ShiftType references use `shiftTypeKey` (plus `jobTypeKey`, the job type's `Name`, last on the record) instead of `shiftTypeId`
+- A molecule can hold the same `shiftTypeKey` under two job types, so the shift type is `(jobTypeKey, shiftTypeKey)`; `jobTypeKey` is null when the shift type has no job type, and absent in archives made before C21 (the importer then uses the key alone if the molecule has it once, and fails that record if not)
+- ShiftInstance composite key: `(companyId, workDate, shift type)`
 
 **Import Process**:
 1. Read `manifest.json` to get metadata

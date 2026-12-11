@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Claims;
 using System.Text.Json;
@@ -11,7 +13,7 @@ namespace ShiftManager.Services;
 /// <summary>
 /// Service for importing archived data
 /// </summary>
-public class ImportService : IImportService
+public partial class ImportService : IImportService
 {
     private readonly AppDbContext _db;
     private readonly ITenantResolver _tenantResolver;
@@ -295,11 +297,11 @@ public class ImportService : IImportService
 
             // Resolve molecule from company for shift type lookup
             var importMoleculeId = await _db.Companies.Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
+            // C21 (R108): the shift types of the import target's molecule, as before (no other molecule's are read), kept per key with
+            // their job type; a key that exists under two job types no longer throws "An item with the same key has already been added".
             var shiftTypeLookup = importMoleculeId.HasValue
-                ? await _db.ShiftTypes
-                    .Where(st => st.MoleculeId == importMoleculeId)
-                    .ToDictionaryAsync(st => st.Key.ToLowerInvariant(), st => st)
-                : new Dictionary<string, ShiftType>();
+                ? await ShiftTypeLookup.LoadAsync(_db, importMoleculeId.Value)
+                : ShiftTypeLookup.Empty;
 
             // 4. Begin transaction
             using var transaction = await _db.Database.BeginTransactionAsync();
@@ -429,7 +431,7 @@ public class ImportService : IImportService
     private async Task ImportShiftInstanceAsync(
         JsonElement dataElement,
         int companyId,
-        Dictionary<string, ShiftType> shiftTypeLookup,
+        ShiftTypeLookup shiftTypeLookup,
         Dictionary<int, int> importedShiftInstanceIds,
         ImportRequest request,
         ImportResult result)
@@ -440,8 +442,16 @@ public class ImportService : IImportService
             var workDate = DateOnly.Parse(dataElement.GetProperty("workDate").GetString()!);
             var shiftTypeKey = dataElement.GetProperty("shiftTypeKey").GetString()!;
 
-            if (!shiftTypeLookup.TryGetValue(shiftTypeKey.ToLowerInvariant(), out var shiftType))
+            // C21 (R108): the job type of the shift type. A record written before C21 has no jobTypeKey property at all (the key alone is
+            // then used when the molecule has it once); a property that is present and null means the shift type has no job type. Read by
+            // exact name like every other field, so a reader sees only the fields it knows and ignores the rest.
+            var hasJobTypeKey = dataElement.TryGetProperty("jobTypeKey", out var jobTypeKeyProp);
+            var jobTypeKey = hasJobTypeKey && jobTypeKeyProp.ValueKind != JsonValueKind.Null ? jobTypeKeyProp.GetString() : null;
+
+            if (!shiftTypeLookup.TryResolve(shiftTypeKey, hasJobTypeKey, jobTypeKey, out var shiftType, out var reason))
             {
+                // This record alone is not imported (the import goes on): Failed in the statistics, the reason in the log. Nothing is guessed.
+                LogShiftInstanceNotImported(_logger, oldId, workDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), reason);
                 IncrementStat(result, "ShiftInstance", "Failed");
                 return;
             }
@@ -1056,6 +1066,105 @@ public class ImportService : IImportService
         }
 
         return 0;
+    }
+
+    #endregion
+
+    #region Shift type lookup (C21, R108)
+
+    // EventIds 19200-19299: Services/ImportService.cs (docs/reference/LOGGING-CONVENTIONS.md).
+
+    [LoggerMessage(EventId = 19200, Level = LogLevel.Warning,
+        Message = "ShiftInstance {OldId} ({WorkDate}) was not imported: {Reason}")]
+    private static partial void LogShiftInstanceNotImported(ILogger logger, int oldId, string workDate, string reason);
+
+    /// <summary>
+    /// The shift types of the import target's molecule, by key. A molecule can hold the same key under two job types (AFTERNOON under
+    /// Alhut and under Tech), so a dictionary keyed by key alone cannot be built (it threw "An item with the same key has already been
+    /// added" before the first record) and could not choose anyway. This keeps every shift type of a key together with its job type's
+    /// Name (the stable internal key the archive's <c>jobTypeKey</c> carries) and decides per record, in <see cref="TryResolve"/>.
+    /// Keys and job type keys are compared without regard to case, as the lookup always compared keys.
+    /// </summary>
+    private sealed class ShiftTypeLookup
+    {
+        private sealed record Candidate(ShiftType ShiftType, string? JobTypeKey);
+
+        private readonly Dictionary<string, List<Candidate>> _byKey = new(StringComparer.OrdinalIgnoreCase);
+
+        public static ShiftTypeLookup Empty { get; } = new();
+
+        /// <summary>
+        /// Reads the shift types of ONE molecule (the import target's) with their job types. No query filter is bypassed: nothing of
+        /// another molecule, company or tenant is read, and a job type is read only through the shift type that points at it.
+        /// </summary>
+        public static async Task<ShiftTypeLookup> LoadAsync(AppDbContext db, int moleculeId)
+        {
+            var shiftTypes = await db.ShiftTypes
+                .AsNoTracking()
+                .Include(st => st.JobType)
+                .Where(st => st.MoleculeId == moleculeId)
+                .ToListAsync();
+
+            var lookup = new ShiftTypeLookup();
+            foreach (var shiftType in shiftTypes)
+            {
+                if (!lookup._byKey.TryGetValue(shiftType.Key, out var candidates))
+                {
+                    candidates = new List<Candidate>();
+                    lookup._byKey[shiftType.Key] = candidates;
+                }
+                candidates.Add(new Candidate(shiftType, shiftType.JobType?.Name));
+            }
+            return lookup;
+        }
+
+        /// <summary>
+        /// Finds the shift type a record names. With a job type (<paramref name="hasJobTypeKey"/>; null = "no job type") it is the one
+        /// shift type of that key under that job type. Without one (an archive made before C21) it is the key's only shift type. When
+        /// there is none, or more than one, nothing is chosen: <paramref name="reason"/> says why, for the one record that fails.
+        /// </summary>
+        public bool TryResolve(string shiftTypeKey, bool hasJobTypeKey, string? jobTypeKey, [NotNullWhen(true)] out ShiftType? shiftType, out string reason)
+        {
+            shiftType = null;
+            if (!_byKey.TryGetValue(shiftTypeKey, out var candidates))
+            {
+                reason = $"this molecule has no shift type '{shiftTypeKey}'.";
+                return false;
+            }
+
+            if (!hasJobTypeKey)
+            {
+                if (candidates.Count == 1)
+                {
+                    shiftType = candidates[0].ShiftType;
+                    reason = string.Empty;
+                    return true;
+                }
+
+                reason = $"the archive names shift type '{shiftTypeKey}' without a job type, and this molecule has more than one shift type with that key " +
+                         $"(job types: {JobTypesOf(candidates)}), so it cannot be told which one is meant. Export the archive again from a current build " +
+                         "(it records the job type) or add jobTypeKey to the record.";
+                return false;
+            }
+
+            var matches = candidates.Where(c => string.Equals(c.JobTypeKey, jobTypeKey, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 1)
+            {
+                shiftType = matches[0].ShiftType;
+                reason = string.Empty;
+                return true;
+            }
+
+            var named = jobTypeKey == null ? "no job type" : $"job type '{jobTypeKey}'";
+            reason = matches.Count == 0
+                ? $"this molecule has no shift type '{shiftTypeKey}' under {named} (it has that key under job types: {JobTypesOf(candidates)})."
+                : $"this molecule has more than one shift type '{shiftTypeKey}' under {named}, so it cannot be told which one is meant.";
+            return false;
+        }
+
+        private static string JobTypesOf(IEnumerable<Candidate> candidates)
+            => string.Join(", ", candidates.Select(c => c.JobTypeKey ?? "(no job type)")
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
     }
 
     #endregion

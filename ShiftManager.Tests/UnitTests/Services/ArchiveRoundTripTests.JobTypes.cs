@@ -45,6 +45,7 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// C21-10: validation of an archive against a molecule with a duplicated key does not throw
 /// C21-11: the lookup is the target molecule's: another molecule's shift types are never used and never make a key ambiguous
 /// C21-12: unknown extra fields on a record are ignored
+/// C21-13: two shift types with the same key and no job type cannot be told apart either: that record fails alone, with a message
 /// </summary>
 public partial class ArchiveRoundTripTests
 {
@@ -198,7 +199,8 @@ public partial class ArchiveRoundTripTests
             added.Add((spec, entity));
         }
         db.SaveChanges();
-        return added.ToDictionary(a => (a.Spec.JobType, a.Spec.Key, a.Spec.MoleculeId), a => a.Entity.Id);
+        // Two specs may name the same (job type, key): the first one's id is kept.
+        return added.GroupBy(a => (a.Spec.JobType, a.Spec.Key, a.Spec.MoleculeId)).ToDictionary(g => g.Key, g => g.First().Entity.Id);
     }
 
     /// <summary>
@@ -488,7 +490,7 @@ public partial class ArchiveRoundTripTests
         {
             var message = target.Logger.Warnings.Should().ContainSingle(w => w.Contains("ShiftInstance " + ids[name].ToString(CultureInfo.InvariantCulture) + " ", StringComparison.Ordinal)).Subject;
             message.Should().Contain("2026-01-15").And.Contain("'AFTERNOON'").And.Contain("without a job type")
-                .And.Contain("more than one job type").And.Contain(AlhutName).And.Contain(TechName);
+                .And.Contain("more than one shift type").And.Contain(AlhutName).And.Contain(TechName);
         }
     }
 
@@ -570,7 +572,7 @@ public partial class ArchiveRoundTripTests
         target.Logger.Warnings.Should().ContainSingle(w => w.Contains("'CUSTOM_SOLO'", StringComparison.Ordinal)).Which.Should().Contain("'Alhut'");
     }
 
-    /// <summary>C21-08 (req 2): job type keys are matched without regard to case, as shift type keys already were.</summary>
+    /// <summary>C21-08 (req 2): job type keys are matched without regard to case, as the importer's shift-type lookup always compared keys.</summary>
     [Fact]
     public async Task C21_08_JobTypeKeys_AreMatchedWithoutRegardToCase()
     {
@@ -580,7 +582,6 @@ public partial class ArchiveRoundTripTests
             if (type == "ShiftInstance" && data["jobTypeKey"] is JsonValue jobType)
             {
                 data["jobTypeKey"] = jobType.GetValue<string>().ToUpperInvariant();
-                data["shiftTypeKey"] = data["shiftTypeKey"]!.GetValue<string>().ToLowerInvariant();
             }
         }));
         var target = NewDeskDestination(ReversedTypes);
@@ -693,6 +694,35 @@ public partial class ArchiveRoundTripTests
 
         AssertOutcomes(import, FreshDuplicateKeyImport, "extended archive");
         (await InstanceLabelsAsync(target.Db)).Should().Equal(SeededInstanceLabels);
+    }
+
+    /// <summary>
+    /// C21-13 (never guess): two shift types with the same key and NO job type (the database allows it: a unique index does not
+    /// compare NULLs) cannot be told apart either. A record that says "no job type" for that key fails alone, with a message.
+    /// </summary>
+    [Fact]
+    public async Task C21_13_TwoShiftTypesWithTheSameKeyAndNoJobType_FailThatRecordAlone()
+    {
+        var zip = await CreateDuplicateKeyArchiveAsync();
+        var target = NewDeskDestination(new TypeSpec[]
+        {
+            new(null, "CUSTOM_SOLO"), new(null, "CUSTOM_SOLO"),
+            new(AlhutName, "MORNING"), new(AlhutName, "AFTERNOON"), new(TechName, "AFTERNOON"), new(TechName, "HANAVA")
+        });
+
+        var import = await target.Service.ImportArchiveAsync(new ImportRequest { ZipPath = zip });
+
+        AssertOutcomes(import, new Dictionary<string, (int Inserted, int Skipped, int Failed)>
+        {
+            ["ShiftInstance"] = (4, 0, 1),
+            ["ShiftAssignment"] = (4, 0, 0),
+            ["SwapRequest"] = (1, 0, 0),
+            ["TimeOffRequest"] = (1, 0, 0),
+            ["Chore"] = (1, 0, 0),
+            ["OnDuty"] = (1, 0, 0)
+        }, "two shift types without a job type");
+        (await InstanceLabelsAsync(target.Db)).Should().Equal(SeededInstanceLabels.Where(l => !l.Contains("CUSTOM_SOLO", StringComparison.Ordinal)));
+        target.Logger.Warnings.Should().ContainSingle().Which.Should().Contain("more than one shift type 'CUSTOM_SOLO' under no job type");
     }
 
     private static string RecordsToText(string zipPath) => ReadEntryText(zipPath, "data.ndjson");

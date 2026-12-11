@@ -316,6 +316,7 @@ public class ArchiveService : IArchiveService
             data.ShiftInstances = await _db.ShiftInstances
                 .AsNoTracking()
                 .Include(si => si.ShiftType)
+                    .ThenInclude(st => st.JobType) // C21 (R108): the record names the shift type's job type (its Name); one more join, not a query per record
                 .Where(si => si.WorkDate < cutoffDate && si.ShiftType.Key != ShiftType.KEY_OFFLINE)
                 .OrderBy(si => si.WorkDate)
                 .Take(maxRecords) // C-03: Memory guard
@@ -630,7 +631,13 @@ public class ArchiveService : IArchiveService
                     WorkDate = si.WorkDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     si.Name,
                     si.StaffingRequired,
-                    UpdatedAt = si.UpdatedAt.ToString("o", CultureInfo.InvariantCulture)
+                    UpdatedAt = si.UpdatedAt.ToString("o", CultureInfo.InvariantCulture),
+                    // C21 (R108): a molecule can hold the same shift-type key under two job types (AFTERNOON under Alhut and under
+                    // Tech), so shiftTypeKey alone does not say which shift type the record is on. jobTypeKey is the job type's Name
+                    // (its stable internal key, the same text on every system; never a database id), null when the shift type has no
+                    // job type. Appended after the existing fields: their names and order are unchanged, and a reader that does not
+                    // know the field ignores it (an old ImportService reads each field by name).
+                    JobTypeKey = si.ShiftType.JobType?.Name
                 }
             };
             await dataWriter.WriteLineAsync(JsonSerializer.Serialize(record, _jsonOptions));
