@@ -55,9 +55,11 @@ public interface IDraftAnnotationStaging
     /// The annotation pass of a draft commit. MUST run inside the commit transaction (enlists in
     /// <c>Database.CurrentTransaction</c>, never opens one; throws <see cref="InvalidOperationException"/> without one)
     /// and never catches <see cref="Microsoft.EntityFrameworkCore.DbUpdateException"/>. Order: resolutions naming a
-    /// change outside the session → <see cref="AnnotationResolutionException"/>; re-authorize each change (refusals are
-    /// reported, not applied); clashes among the rest — any without an allowed resolution →
-    /// <see cref="AnnotationClashException"/> before anything is written; apply; delete the session's staged rows.
+    /// change outside the session, or a <c>useDraft</c> without its <see cref="AnnotationResolution.LiveVersion"/>
+    /// (R113) → <see cref="AnnotationResolutionException"/>; re-authorize each change (refusals are reported, not
+    /// applied); clashes among the rest — any without an allowed resolution (none, <c>useDraft</c> on a keep-live-only
+    /// clash, or <c>useDraft</c> whose live version is no longer the current one) → <see cref="AnnotationClashException"/>
+    /// before anything is written; apply; delete the session's staged rows.
     /// </summary>
     Task<AnnotationApplyResult> ApplyAsync(DraftSession session, IReadOnlyList<AnnotationResolution> resolutions,
         int actingUserId);
@@ -155,8 +157,16 @@ public enum AnnotationResolutionChoice
     UseDraft = 2
 }
 
-/// <summary>One entry of a commit request's <c>annotationResolutions</c>.</summary>
-public sealed record AnnotationResolution(int ChangeId, AnnotationResolutionChoice Choice);
+/// <summary>
+/// One entry of a commit request's <c>annotationResolutions</c>. Wire (05 §6, additive field per R113):
+/// <c>{ changeId: int, choice: "keepLive" | "useDraft", liveVersion?: int }</c>.
+/// <para><see cref="LiveVersion"/> is the live version the drafter saw in the clash dialog and chose to override. It
+/// is REQUIRED for <c>useDraft</c> (missing → 400 <c>INVALID_ANNOTATION_RESOLUTIONS</c>); when it differs from the
+/// live version read inside the commit transaction, the clash moved again after the preview, so the resolution counts
+/// as unresolved and the commit answers 409 <c>ANNOTATION_CLASHES</c> with the fresh clash (05 §8 step 3) — a newer
+/// live edit is never overwritten without asking. <c>keepLive</c> needs no version (ignored if sent).</para>
+/// </summary>
+public sealed record AnnotationResolution(int ChangeId, AnnotationResolutionChoice Choice, int? LiveVersion = null);
 
 /// <summary>A change the commit did not apply because the drafter may no longer write it (grant removed, tab
 /// deactivated or deleted, calendar no longer viewable) or because a data rule refused it.

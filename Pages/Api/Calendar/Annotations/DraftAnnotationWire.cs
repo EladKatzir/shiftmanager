@@ -24,8 +24,10 @@ public static class DraftAnnotationWire
     public const string InvalidResolutionsError = "INVALID_ANNOTATION_RESOLUTIONS";
 
     /// <summary>Reads a commit request's <c>annotationResolutions</c> with the annotation serializer options: absent or
-    /// null = none; otherwise an array of <c>{ changeId: int > 0, choice: "keepLive" | "useDraft" }</c>. False for
-    /// anything else (the handler answers 400, nothing applied).</summary>
+    /// null = none; otherwise an array of <c>{ changeId: int > 0, choice: "keepLive" | "useDraft", liveVersion?: int >= 0 }</c>.
+    /// <c>liveVersion</c> (R113, additive) is the live version the drafter chose to override: REQUIRED for
+    /// <c>useDraft</c>, ignored for <c>keepLive</c> (see <see cref="AnnotationResolution"/>). False for anything else
+    /// (the handler answers 400 <c>INVALID_ANNOTATION_RESOLUTIONS</c>, nothing applied).</summary>
     public static bool TryReadResolutions(JsonElement? raw, out IReadOnlyList<AnnotationResolution> resolutions)
     {
         resolutions = Array.Empty<AnnotationResolution>();
@@ -52,7 +54,14 @@ public static class DraftAnnotationWire
             if (item is not { ChangeId: int changeId, Choice: AnnotationResolutionChoice choice }
                 || changeId <= 0 || !Enum.IsDefined(choice))
                 return false;
-            list.Add(new AnnotationResolution(changeId, choice));
+            if (choice == AnnotationResolutionChoice.UseDraft)
+            {
+                if (item.LiveVersion is not int liveVersion || liveVersion < 0)
+                    return false;
+                list.Add(new AnnotationResolution(changeId, choice, liveVersion));
+            }
+            else
+                list.Add(new AnnotationResolution(changeId, choice));
         }
         resolutions = list;
         return true;
@@ -150,5 +159,6 @@ public static class DraftAnnotationWire
     {
         public int? ChangeId { get; set; }
         public AnnotationResolutionChoice? Choice { get; set; }
+        public int? LiveVersion { get; set; }
     }
 }

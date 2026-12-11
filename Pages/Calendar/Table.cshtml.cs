@@ -2046,7 +2046,7 @@ public partial class TableModel : PageModel
     public class DraftActionRequest
     {
         public int DraftSessionId { get; set; }
-        /// <summary>FND-07: <c>[{ changeId, choice: "keepLive" | "useDraft" }]</c> on a commit; read with the annotation
+        /// <summary>FND-07: <c>[{ changeId, choice: "keepLive" | "useDraft", liveVersion }]</c> on a commit (liveVersion required for useDraft, R113); read with the annotation
         /// serializer options, and only while the annotation switch is on.</summary>
         public JsonElement? AnnotationResolutions { get; set; }
     }

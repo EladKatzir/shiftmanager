@@ -413,13 +413,17 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             .ToListAsync();
 
         // (1) Every resolution must name a change of THIS session, once (05 §6: a foreign changeId → 400, nothing
-        // applied). Checked before anything else so that nothing is evaluated for a malformed request.
+        // applied), and a useDraft must carry the live version it overrides (R113). Checked before anything else so
+        // that nothing is evaluated for a malformed request.
         var ids = changes.Select(c => c.Id).ToHashSet();
         var foreign = resolutions.Select(r => r.ChangeId).Where(id => !ids.Contains(id))
             .Concat(resolutions.GroupBy(r => r.ChangeId).Where(g => g.Count() > 1).Select(g => g.Key))
+            .Concat(resolutions.Where(r => r.Choice == AnnotationResolutionChoice.UseDraft && r.LiveVersion is not >= 0)
+                .Select(r => r.ChangeId))
             .Distinct().ToList();
         if (foreign.Count > 0)
             throw new AnnotationResolutionException(foreign);
+        var resolutionOf = resolutions.ToDictionary(r => r.ChangeId);
         var choiceOf = resolutions.ToDictionary(r => r.ChangeId, r => r.Choice);
 
         // (2) Re-authorize and (3) re-check versions — nothing is written yet.
@@ -427,9 +431,12 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
 
         // (4) Every clash needs an allowed resolution, else nothing at all is applied (the caller rolls back).
         var clashes = evaluations.Where(e => e.Clash is not null).Select(e => e.Clash!).ToList();
-        var unresolved = clashes.Any(c => !choiceOf.TryGetValue(c.ChangeId, out var choice)
-            || (choice == AnnotationResolutionChoice.UseDraft && c.KeepLiveOnly)
-            || !Enum.IsDefined(choice));
+        // R113: a useDraft overrides exactly the live version the drafter saw; if live moved again since (the version
+        // read here, inside the transaction, differs), the resolution is stale → unresolved → 409 with this fresh clash.
+        var unresolved = clashes.Any(c => !resolutionOf.TryGetValue(c.ChangeId, out var resolution)
+            || !Enum.IsDefined(resolution.Choice)
+            || (resolution.Choice == AnnotationResolutionChoice.UseDraft
+                && (c.KeepLiveOnly || c.Live is null || resolution.LiveVersion != c.Live.Version)));
         if (unresolved)
             throw new AnnotationClashException(clashes);
 
