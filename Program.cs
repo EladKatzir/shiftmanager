@@ -329,6 +329,8 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotation
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationService, ShiftManager.Services.Annotations.CalendarAnnotationService>();
 // FND-05: the shared dependencies of the annotation endpoints under /Api/Calendar/Annotations (one scoped bundle).
 builder.Services.AddScoped<ShiftManager.Pages.Api.Calendar.Annotations.AnnotationEndpointServices>();
+// EVT-04: the read-only details (and assignment-specific note) of one calendar chip.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsService, ShiftManager.Services.Annotations.AssignmentDetailsService>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

@@ -18,4 +18,9 @@ public class ExcelCalendarRowViewModel
     /// <summary>Passed down from <see cref="ExcelCalendarTableViewModel.RenderNoteAttribute"/>: when true, a cell with
     /// a legacy overview note also renders it as <c>data-legacy-overview-note</c> on its <c>&lt;td&gt;</c>.</summary>
     public bool RenderNoteAttribute { get; set; }
+
+    /// <summary>EVT-04: passed down from <see cref="ExcelCalendarTableViewModel.AnnotationConfig"/> (enabled): only then
+    /// does a chip whose builder named its kind (<see cref="ExcelCalendarAssignment.DetailsType"/>) also carry
+    /// <c>data-details-type</c> / <c>data-details-id</c>. False renders exactly the markup of before the feature.</summary>
+    public bool AnnotationsEnabled { get; set; }
 }

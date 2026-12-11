@@ -52,6 +52,10 @@ public sealed class RazorPartialRenderer : IDisposable
 
     private readonly ServerBootSmokeTests.SmokeTestFactory _factory = new();
 
+    /// <summary>The booted app's root service provider, for a test that must arrange state the partial reads (create a
+    /// scope; undo what you changed, the host is shared by every test of the collection).</summary>
+    public IServiceProvider Services => _factory.Services;
+
     public RazorPartialRenderer()
     {
         // Touch Services now: the host (and its seeders) must be built once, here, not lazily inside a test body.

@@ -1,0 +1,148 @@
+/* EVT-04: the read-only assignment-details popover (calendar-assignment-details.js). Its own file on purpose:
+   calendar.css / components.css are protected. Tokens only, logical properties only (RTL-safe), and every colour pair
+   is surface/text from the theme, so the text contrast follows the light and the dark theme. */
+
+/* A chip that opens its details says so with a pointer; the ghost, the note chips and the overlays carry no
+   data-details-type and so never match. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment[data-details-type] {
+    cursor: pointer;
+}
+
+.assignment-details {
+    position: fixed;
+    z-index: 9000;
+    inline-size: max-content;
+    min-inline-size: 220px;
+    max-inline-size: min(360px, calc(100vw - 16px));
+    max-block-size: min(70vh, 480px);
+    overflow-y: auto;
+    padding: var(--space-3);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    line-height: 1.4;
+    text-align: start;
+}
+
+.assignment-details:focus {
+    outline: none;
+}
+
+.assignment-details:focus-visible {
+    box-shadow: var(--shadow-lg), var(--shadow-focus);
+}
+
+.assignment-details__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-block-end: var(--space-2);
+}
+
+.assignment-details__title {
+    margin: 0;
+    font-size: var(--text-base);
+    font-weight: 700;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__kind {
+    display: block;
+    margin-block-end: var(--space-1);
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-muted);
+}
+
+.assignment-details__close {
+    flex: none;
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    padding: 0 var(--space-1);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 1.125rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.assignment-details__close:hover,
+.assignment-details__close:focus-visible {
+    background: var(--surface-soft);
+    color: var(--text);
+    border-color: var(--border);
+}
+
+.assignment-details__facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+}
+
+.assignment-details__facts dt {
+    color: var(--text-muted);
+}
+
+.assignment-details__facts dd {
+    margin: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__note {
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.assignment-details__note-label {
+    display: block;
+    margin-block-end: var(--space-1);
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+/* The note is plain text the user typed: keep its line breaks, never its markup (the script uses textContent). */
+.assignment-details__note-text {
+    margin: 0;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__note-text--empty {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+/* Several chips of one cell (an overlay cell) are separated, not merged. */
+.assignment-details__item + .assignment-details__item {
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-3);
+    border-block-start: 2px solid var(--border);
+}
+
+.assignment-details__status {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.assignment-details__status--error {
+    color: var(--text);
+}
+
+@media print {
+    .assignment-details {
+        display: none !important;
+    }
+}

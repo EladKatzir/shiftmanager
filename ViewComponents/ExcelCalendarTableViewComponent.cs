@@ -25,6 +25,13 @@ public class ExcelCalendarTableViewModel
     /// </summary>
     public bool RenderNoteAttribute { get; set; }
 
+    /// <summary>
+    /// EVT-04 / 05 §9: the calendar level this grid shows, for the annotation client. The page names the level; the grid
+    /// component turns <see cref="AnnotationConfig.Enabled"/> on when the switch is on. Null (Overview, Team, On-Call
+    /// without an area) or not enabled: the grid renders exactly as before the feature.
+    /// </summary>
+    public AnnotationConfig? AnnotationConfig { get; set; }
+
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 
@@ -187,6 +194,16 @@ public class ExcelCalendarAssignment
     /// while a chores draft is active; the × then stages a draft-clear by (user, date, descriptorKey) since a
     /// staged chore has no <c>Chore.Id</c>. Null on live/non-draft chips.</summary>
     public string? DraftChoreKey { get; set; }
+
+    /// <summary>
+    /// EVT-04: what this chip IS, set by a page builder only where it knows — <c>"shift"</c> (a live shift assignment),
+    /// <c>"chore"</c> (a live chore) or <c>"duty"</c> (a live on-duty assignment) — see
+    /// <see cref="ShiftManager.Services.Annotations.AssignmentDetailsTypes"/>. Null on every other chip: notes, "busy
+    /// elsewhere" ghosts, staged draft chips, and overlays whose identity is EVT-02's. Rendered as
+    /// <c>data-details-type</c> (and <c>data-details-id</c> when <see cref="Id"/> is positive) ONLY with the annotation
+    /// switch on; the chip body then opens its read-only details.
+    /// </summary>
+    public string? DetailsType { get; set; }
     public string? AssignmentTooltip { get; set; }  // e.g. "Assigned by X on Y" — set by oncall calendar
 
     // HOME unification (Task 22) — let the renderer compose chips with source-icon prefix.
@@ -280,13 +297,16 @@ public class ExcelCalendarTableViewComponent : ViewComponent
 {
     private readonly ShiftManager.Services.ICalendarRowOrderService _rowOrder;
     private readonly ShiftManager.Services.ICalendarColumnWidthService _columnWidths;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature _annotationFeature;
 
     public ExcelCalendarTableViewComponent(
         ShiftManager.Services.ICalendarRowOrderService rowOrder,
-        ShiftManager.Services.ICalendarColumnWidthService columnWidths)
+        ShiftManager.Services.ICalendarColumnWidthService columnWidths,
+        ShiftManager.Services.Annotations.IAnnotationFeature annotationFeature)
     {
         _rowOrder = rowOrder;
         _columnWidths = columnWidths;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task<IViewComponentResult> InvokeAsync(ExcelCalendarTableViewModel model)
@@ -303,6 +323,15 @@ public class ExcelCalendarTableViewComponent : ViewComponent
         if (!string.IsNullOrEmpty(model.ColumnWidthContextKey) && hasUserId)
         {
             model.ColumnWidths = await _columnWidths.GetWidthMapAsync(userId, model.ColumnWidthContextKey);
+        }
+
+        // EVT-04: decided ONCE per render, here, for the grid root and every chip below it. The page only names the
+        // level; the switch (and a named scope) turns it on. Off: nothing about annotations reaches the markup.
+        if (model.AnnotationConfig is { } annotations)
+        {
+            annotations.Enabled = !string.IsNullOrEmpty(annotations.ScopeKey)
+                && !string.IsNullOrEmpty(annotations.CalendarKey)
+                && await _annotationFeature.IsEnabledAsync();
         }
 
         return View(model);

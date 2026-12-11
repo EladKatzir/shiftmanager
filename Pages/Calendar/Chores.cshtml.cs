@@ -354,6 +354,7 @@ public class ChoresModel : PageModel
             DraftSessionId = ActiveDraftId
         };
         CalendarData.RowMode = "Chores";
+        CalendarData.AnnotationConfig = AnnotationConfig.ForChores(moleculeId);
         // +1 for the <thead> column-header row (ARIA 1.2 §6.6.4).
         CalendarData.TotalRows = CalendarData.Rows.Count + (CalendarData.Groups?.Count ?? 0) + 1;
         CalendarData.RowOrderContextKey = $"chores:{moleculeId}";
@@ -642,7 +643,10 @@ public class ChoresModel : PageModel
                     Id = c.Id,
                     Name = c.ChoreType != null ? LocalizeChoreTypeName(c.ChoreType, isHebrew) : c.Title,
                     Role = c.ChoreType?.Color, // Use color as role for styling
-                    UserId = c.UserId
+                    UserId = c.UserId,
+                    // EVT-04: a live chore opens its read-only details. The staged draft chips above carry no
+                    // type (a staged chore has no row of its own); the overlays below say nothing about their identity.
+                    DetailsType = c.Id > 0 ? ShiftManager.Services.Annotations.AssignmentDetailsTypes.Chore : null
                 }).ToList();
             }
 

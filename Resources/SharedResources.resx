@@ -17180,4 +17180,13 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="ANNOTATION_EMPTY" xml:space="preserve">
     <value>The note is empty. Type some text.</value>
   </data>
+  <data name="AssignmentDetails_Dialog" xml:space="preserve">
+    <value>Assignment details</value>
+  </data>
+  <data name="AssignmentDetails_NoNote" xml:space="preserve">
+    <value>No note</value>
+  </data>
+  <data name="AssignmentDetails_LoadFailed" xml:space="preserve">
+    <value>The details could not be loaded.</value>
+  </data>
 </root>

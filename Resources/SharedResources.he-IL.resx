@@ -17140,4 +17140,13 @@
   <data name="ANNOTATION_EMPTY" xml:space="preserve">
     <value>ההערה ריקה. הקלידו טקסט.</value>
   </data>
+  <data name="AssignmentDetails_Dialog" xml:space="preserve">
+    <value>פרטי שיבוץ</value>
+  </data>
+  <data name="AssignmentDetails_NoNote" xml:space="preserve">
+    <value>אין הערה</value>
+  </data>
+  <data name="AssignmentDetails_LoadFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את הפרטים.</value>
+  </data>
 </root>
