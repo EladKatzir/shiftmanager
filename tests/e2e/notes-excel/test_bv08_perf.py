@@ -11,8 +11,12 @@ instance; a baseline recorded in such a run makes every later build look faster 
 
 * the **settle** in front of the 5 warm-ups of every view: rounds of 5 untimed requests until two consecutive rounds agree within 15 % (a condition
   wait, at most 40 rounds). The rounds each view needed are recorded; a view that never settles fails a recording and is listed as a caveat in a comparison;
-* **one complete discarded sweep** over all views before the measured one (the warm state the settle alone did not reach: four recordings that were
-  the first run on a fresh instance put On-Call at 41-46 ms, eight later readings of the same build at 27.4-28.8 ms).
+* **sweeps until two consecutive complete sweeps agree**: the first sweep over all views is always discarded (the warm state the settle alone did not
+  reach: four recordings that were the first run on a fresh instance put On-Call at 41-46 ms, eight later readings of the same build at 27.4-28.8 ms),
+  and sweeping goes on (at most 4) until two consecutive sweeps give the same median TTFB per view within 20 %; the last sweep is the measurement. A
+  machine that disturbs the timings *during* the run - another job's test host starting and stopping between the quiet checks put Chores at 416 ms
+  and On-Call at 91 ms in a recording whose before / after samples looked quiet - never produces two agreeing sweeps and is listed as a caveat
+  (a recording is refused).
 
 Both are part of ``PROCEDURE``: a comparison refuses a baseline recorded without them.
 
@@ -96,9 +100,9 @@ PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
 SETTLE = {"round": 5, "tolerance": 0.15, "agreements": 2, "maxRounds": 40}
-DISCARDED_SWEEPS = 1
+SWEEPS = {"discardFirst": True, "tolerance": 0.20, "maxSweeps": 4}
 PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE,
-             "discardedSweeps": DISCARDED_SWEEPS}
+             "sweeps": SWEEPS}
 PERF_FILE = baselines.default_path("perf")         # baseline/perf_e02fd55.json
 QUIET_CPU_PCT = 20.0
 QUIET_POLL_SEC = 5
@@ -367,6 +371,9 @@ def _selftest():
     assert parse_typeperf("nothing") is None
     assert is_quiet({"busyProcesses": [], "cpuMeanPct": 12.0}) and not is_quiet({"busyProcesses": ["testhost.exe 1"], "cpuMeanPct": 1.0})
     assert not is_quiet({"busyProcesses": [], "cpuMeanPct": 35.0}) and not is_quiet({"busyProcesses": [], "cpuMeanPct": None})
+    a = {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 30.0}}
+    assert sweeps_agree(a, {"v": {"ttfbMsMedian": 115.0}, "w": {"ttfbMsMedian": 33.0}}) == (True, 0.15)
+    assert sweeps_agree(a, {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 41.0}})[0] is False         # one view moved by 37 %
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
 
@@ -386,6 +393,12 @@ def timed_get(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
         return resp.status, len(body), ttfb
     finally:
         conn.close()
+
+
+def sweeps_agree(prev, cur, tolerance=SWEEPS["tolerance"]):
+    """Pure: ``prev`` / ``cur`` are ``{view: summary}`` of two consecutive sweeps -> ``(agree, worst relative deviation of a view's median TTFB)``."""
+    worst = max(abs(cur[k]["ttfbMsMedian"] - prev[k]["ttfbMsMedian"]) / prev[k]["ttfbMsMedian"] for k in cur)
+    return worst <= tolerance, round(worst, 3)
 
 
 def settle_rounds(round_medians, cfg=SETTLE):
@@ -527,10 +540,19 @@ def run(ctx):
     cookie = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies())
     common.register_secret(cookie)
     out = {"window": window.record(), "phase": phase, "switch": switch, "views": {}}
-    for _sweep in range(DISCARDED_SWEEPS + 1):          # the discarded sweeps warm the instance; only the last one is kept
+    previous, sweep_log = None, []
+    for _sweep in range(SWEEPS["maxSweeps"]):          # the first sweep warms the instance and is discarded; the last one is the measurement
         out["views"] = {}
         for name, path in views(ids, window.d(0)).items():
             out["views"][f"{PERSONA}/{name}"] = measure(cookie, path)
+        if previous is not None:
+            agreed, worst = sweeps_agree(previous, out["views"])
+            sweep_log.append({"sweep": len(sweep_log) + 2, "agreesWithPrevious": agreed, "worstViewDeviation": worst})
+            if agreed:
+                break
+        previous = out["views"]
+    sweeps_agreed = bool(sweep_log) and sweep_log[-1]["agreesWithPrevious"]
+    out["sweeps"] = {"count": len(sweep_log) + 1, "agreed": sweeps_agreed, "log": sweep_log}
     unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
     load_after = host_load()
     out["host"] = {"quietBefore": quiet, "waitedSec": waited, "before": load_before, "after": load_after}
@@ -580,6 +602,8 @@ def run(ctx):
 
     verdict, result = "no comparison baseline given (measured only)", {}
     caveats = [f"{k}: did not reach a steady state in {SETTLE['maxRounds']} settle rounds (a busy machine?); its numbers are less reliable" for k in unsettled]
+    if not sweeps_agreed:
+        caveats.append(f"no two consecutive sweeps agreed within {SWEEPS['tolerance']:.0%} in {out['sweeps']['count']} sweeps (the timings moved during the run: another job on the machine?)")
     if not quiet:
         caveats.append(f"the machine was busy when the measurement started (processes {load_before['busyProcesses']}, CPU {load_before['cpuMeanPct']} %)")
     if not is_quiet(load_after):
@@ -594,7 +618,7 @@ def run(ctx):
         if common.is_inside(dest, baselines.BASELINE_DIR) and os.path.normcase(os.path.abspath(dest)) != os.path.normcase(os.path.abspath(PERF_FILE)):
             raise common.ConfigError(f"--arg perf_record={record_arg}: only baseline/perf_{baselines.GOLDEN_BUILD}.json may be written inside the baseline folder")
         full = baselines.make_baseline("perf", out, window, baselines.NormCtx.for_run(window.start, cfg=ctx.cfg), meta_extra)
-        section = {"capturedAt": full["meta"]["capturedAt"], "window": out["window"], "switch": switch, "dataFile": out["dataFile"], "host": out["host"], "views": out["views"], "absolute": abs_res}
+        section = {"capturedAt": full["meta"]["capturedAt"], "window": out["window"], "switch": switch, "dataFile": out["dataFile"], "host": out["host"], "sweeps": out["sweeps"], "views": out["views"], "absolute": abs_res}
         existing = baselines.load_json(dest) if os.path.exists(dest) else None
         baselines.save_json(dest, merge_set(existing, full["meta"], dataset, section))
         verdict = f"recorded the '{dataset}' data set of {os.path.relpath(dest, common.WORKTREE_DIR) if common.is_inside(dest, common.WORKTREE_DIR) else dest}"
@@ -620,6 +644,6 @@ def run(ctx):
     if strict and (not_evaluated or caveats):
         problems.append("perf_strict=1 and sub-checks could not be evaluated / caveats exist: " + "; ".join(not_evaluated + caveats))
     assert not problems, "performance budget: " + "; ".join(problems) + (f" [caveats: {'; '.join(caveats)}]" if caveats else "")
-    return {"phase": phase, "verdict": verdict, "switch": switch, "settleRounds": {k: v["settle"]["rounds"] for k, v in out["views"].items()}, "caveats": caveats, "host": out["host"],
+    return {"phase": phase, "verdict": verdict, "switch": switch, "settleRounds": {k: v["settle"]["rounds"] for k, v in out["views"].items()}, "caveats": caveats, "host": out["host"], "sweeps": out["sweeps"],
             "views": {k: {"htmlBytesMedian": v["htmlBytesMedian"], "ttfbMsMedian": v["ttfbMsMedian"], "ttfbMsP95": v["ttfbMsP95"]} for k, v in out["views"].items()},
             "absolute": abs_res, "markupPerAnchor": result.get("markupPerAnchor"), "notEvaluated": not_evaluated}

@@ -372,7 +372,9 @@ session baseline instead (use it when the machine state differs from the committ
 
 **Method details that matter.** *Settle*: the first requests after an instance start are slower than the steady state (same build and file: 217
 vs 167 ms median for By-Person, 45 vs 28 ms for On-Call), so each view first runs untimed rounds of 5 requests until two consecutive rounds agree
-within 15 %. *Quiet machine*: another job's `dotnet test` run on this host raised the medians of the small pages by 25-45 %; the test waits (bounded,
+within 15 %. *Sweeps*: the first complete sweep over the six views is discarded and sweeping goes on (at most 4) until two consecutive sweeps agree within 20 % per view; the last is
+the measurement, and no agreement is a caveat (a recording is refused) - the quiet check below only looks at the start and the end of a run, the agreement
+catches a disturbance in between. *Quiet machine*: another job's `dotnet test` run on this host raised the medians of the small pages by 25-45 %; the test waits (bounded,
 `--arg perf_quiet_wait=<s>`) for no other test host / build process and CPU <= 20 %, records the load (`host`), refuses to RECORD on a busy machine and
 lists a busy machine as a caveat of a comparison. *Anchors per view* come from the post stage's manifest (`VIEW_CALENDARS` in the test: By-Person =
 header + person-day of `shifts:<m>:<jt>`, By-Shift = header + slot, Chores = header + person-day, On-Call = header + duty slot, Overview = header +
