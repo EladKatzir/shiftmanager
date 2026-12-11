@@ -257,7 +257,8 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
     // Free Text writes
     // =================================================================================================================
 
-    public async Task<SaveResult> SaveFreeTextAsync(CellAnchor a, string text, int baseVersion, int editorUserId)
+    public async Task<SaveResult> SaveFreeTextAsync(CellAnchor a, string text, int baseVersion, int editorUserId,
+        int? viaDraftSessionId = null)
     {
         ArgumentNullException.ThrowIfNull(a);
         var anchorError = CheckAnchor(a);
@@ -274,7 +275,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                 return new SaveResult.Conflict(NoServerFreeText);
             if (normalized.Length == 0)
                 return new SaveResult.NoChange(); // nothing to clear
-            return await InsertFreeTextAsync(a, normalized, editorUserId);
+            return await InsertFreeTextAsync(a, normalized, editorUserId, viaDraftSessionId);
         }
 
         if (row.Version != baseVersion)
@@ -283,7 +284,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             return new SaveResult.NoChange(); // blur must not spam history
 
         var kind = normalized.Length == 0 ? AnnotationChangeKind.Cleared : AnnotationChangeKind.Edited;
-        return await UpdateFreeTextAsync(a, row, normalized, kind, restoredFromVersion: null, editorUserId);
+        return await UpdateFreeTextAsync(a, row, normalized, kind, restoredFromVersion: null, editorUserId, viaDraftSessionId);
     }
 
     public async Task<SaveResult> RestoreFreeTextAsync(CellAnchor a, int version, int baseVersion, int userId)
@@ -312,7 +313,8 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         return await UpdateFreeTextAsync(a, row, revision.Text, AnnotationChangeKind.Restored, version, userId);
     }
 
-    private async Task<SaveResult> InsertFreeTextAsync(CellAnchor a, string normalized, int editorUserId)
+    private async Task<SaveResult> InsertFreeTextAsync(CellAnchor a, string normalized, int editorUserId,
+        int? viaDraftSessionId)
     {
         var now = UtcNow();
         var (tabNameEn, tabNameHe) = await TabNamesAsync(a.Calendar);
@@ -347,6 +349,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             Version = 1,
             Text = normalized,
             ChangeKind = AnnotationChangeKind.Created,
+            ViaDraftSessionId = viaDraftSessionId,
             EditorUserId = editorUserId,
             EditedAt = now
         };
@@ -370,7 +373,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
     }
 
     private async Task<SaveResult> UpdateFreeTextAsync(CellAnchor a, CalendarFreeText row, string text,
-        AnnotationChangeKind kind, int? restoredFromVersion, int editorUserId)
+        AnnotationChangeKind kind, int? restoredFromVersion, int editorUserId, int? viaDraftSessionId = null)
     {
         var now = UtcNow();
         if (row.TabId.HasValue)
@@ -393,6 +396,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             Text = text,
             ChangeKind = kind,
             RestoredFromVersion = restoredFromVersion,
+            ViaDraftSessionId = viaDraftSessionId,
             EditorUserId = editorUserId,
             EditedAt = now
         };
@@ -449,7 +453,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
     // Cell Note writes
     // =================================================================================================================
 
-    public async Task<NoteResult> CreateNoteAsync(CellAnchor a, string text, int authorId)
+    public async Task<NoteResult> CreateNoteAsync(CellAnchor a, string text, int authorId, int? viaDraftSessionId = null)
     {
         ArgumentNullException.ThrowIfNull(a);
         var anchorError = CheckAnchor(a);
@@ -492,6 +496,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             Version = 1,
             Text = normalized,
             ChangeKind = AnnotationChangeKind.Created,
+            ViaDraftSessionId = viaDraftSessionId,
             EditorUserId = authorId,
             EditedAt = now
         });
@@ -499,7 +504,8 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         return new NoteResult.Saved(await ReadNoteViewAsync(note.Id));
     }
 
-    public async Task<NoteResult> EditNoteAsync(int noteId, string text, int baseVersion, int userId)
+    public async Task<NoteResult> EditNoteAsync(int noteId, string text, int baseVersion, int userId,
+        int? viaDraftSessionId = null)
     {
         var textError = CheckNoteText(text, out var normalized);
         if (textError != null)
@@ -514,10 +520,11 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             return new NoteResult.NoChange(await ReadNoteViewAsync(noteId));
 
         note.Text = normalized;
-        return await SaveNoteChangeAsync(note, AnnotationChangeKind.Edited, userId);
+        return await SaveNoteChangeAsync(note, AnnotationChangeKind.Edited, userId, viaDraftSessionId);
     }
 
-    public async Task<NoteResult> DeleteNoteAsync(int noteId, int userId, bool asModerator)
+    public async Task<NoteResult> DeleteNoteAsync(int noteId, int userId, bool asModerator,
+        int? viaDraftSessionId = null)
     {
         var note = await FindNoteAsync(noteId);
         if (note is null)
@@ -530,7 +537,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         note.DeletedByUserId = userId;
         note.DeletionKind = asModerator ? NoteDeletionKind.Moderator : NoteDeletionKind.Author;
         return await SaveNoteChangeAsync(note,
-            asModerator ? AnnotationChangeKind.ModeratorDeleted : AnnotationChangeKind.Deleted, userId);
+            asModerator ? AnnotationChangeKind.ModeratorDeleted : AnnotationChangeKind.Deleted, userId, viaDraftSessionId);
     }
 
     public async Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId)
@@ -563,7 +570,8 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
 
     /// <summary>Bumps the version, records the revision (with the note's text as it now is) and saves; a concurrent
     /// change → Conflict with the stored note.</summary>
-    private async Task<NoteResult> SaveNoteChangeAsync(CalendarCellNote note, AnnotationChangeKind kind, int userId)
+    private async Task<NoteResult> SaveNoteChangeAsync(CalendarCellNote note, AnnotationChangeKind kind, int userId,
+        int? viaDraftSessionId = null)
     {
         var now = UtcNow();
         note.Version++;
@@ -574,6 +582,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             Version = note.Version,
             Text = note.Text,
             ChangeKind = kind,
+            ViaDraftSessionId = viaDraftSessionId,
             EditorUserId = userId,
             EditedAt = now
         };

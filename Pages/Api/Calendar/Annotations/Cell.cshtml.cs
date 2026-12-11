@@ -12,13 +12,26 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// write flags are then the pure members of the caller's permissions, fed with the anchor validator's facts — the
 /// validator runs only after the resolver, and only on a writable level; a cell it refuses is readable but takes no
 /// write (every write flag false, as the write endpoints would answer) — except <c>canDelete</c>, which like
-/// <c>POST NoteDelete</c> does not depend on the validator (R111). <c>draftSessionId</c> is FND-07's.</para>
+/// <c>POST NoteDelete</c> does not depend on the validator (R111).</para>
+/// <para>FND-07: an optional <c>draftSessionId</c> (owner only) adds <c>staged</c> — the drafter's staged values for this
+/// cell's level: <c>{ freeText:{ changeId, text, baseVersion } | null, notes:[{ changeId, op, noteId, stagedNoteKey,
+/// text }] }</c>. An unknown or another user's session is 404, the caller's own inactive session 409
+/// <c>DRAFT_INACTIVE</c>, a malformed id 400 — checked right after the anchor, before the resolver. Without
+/// <c>draftSessionId</c> the answer is exactly FND-05's.</para>
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
 public class CellModel : AnnotationEndpointModel
 {
-    public CellModel(AnnotationEndpointServices services) : base(services) { }
+    private readonly IDraftAnnotationStaging? _staging;
+
+    /// <param name="services">The shared endpoint bundle.</param>
+    /// <param name="staging">FND-07: the draft overlay (always injected in the app; optional so FND-05's constructions
+    /// stay valid — a <c>draftSessionId</c> without it is a configuration error).</param>
+    public CellModel(AnnotationEndpointServices services, IDraftAnnotationStaging? staging = null) : base(services)
+    {
+        _staging = staging;
+    }
 
     public async Task<IActionResult> OnGetAsync()
     {
@@ -28,6 +41,28 @@ public class CellModel : AnnotationEndpointModel
 
         if (!TryParseAnchor(Query("scope"), Query("kind"), Query("date"), QueryInt("target"), out var anchor, out var invalid))
             return invalid;
+
+        // FND-07: the draft overlay's session gate (owner only; 404 / 409), before anything about the calendar is read.
+        int? draftSessionId = null;
+        if (Request.Query.ContainsKey("draftSessionId"))
+        {
+            if (QueryInt("draftSessionId") is not int sessionId || sessionId <= 0)
+                return BadRequestError("INVALID_REQUEST", "draftSessionId must be a positive integer.");
+            var staging = _staging
+                ?? throw new InvalidOperationException("GET Cell with draftSessionId needs IDraftAnnotationStaging.");
+            switch (await staging.CheckSessionAsync(sessionId, userId))
+            {
+                case DraftSessionAccess.NotFound:
+                    return NotFound();
+                case DraftSessionAccess.Inactive:
+                    return Json(new
+                    {
+                        error = DraftAnnotationWire.DraftInactiveError,
+                        message = Services.Localizer["Calendar_Error_DraftInactive"].Value
+                    }, StatusCodes.Status409Conflict);
+            }
+            draftSessionId = sessionId;
+        }
 
         var resolved = await ResolveForReadAsync(anchor.Calendar.ScopeKey, userId);
         if (resolved is not { } read || !read.Permissions.CanRead(anchor))
@@ -84,7 +119,7 @@ public class CellModel : AnnotationEndpointModel
         });
 
         var canAddNote = writable && permissions.CanCreateNote(anchor);
-        return Json(new
+        var body = new
         {
             anchor = new
             {
@@ -104,6 +139,32 @@ public class CellModel : AnnotationEndpointModel
                 canNotify = writable && permissions.CanNotify(anchor),
                 // "Open in Overview" (UI-03): not for a Team projection — that desk is not the caller's active desk.
                 canOpenSource = read.Context.ReadOnlyReason != CalendarReadOnlyReason.TeamProjection
+            }
+        };
+        if (draftSessionId is not int draftId)
+            return Json(body);
+
+        // The drafter's staged values for exactly this level and cell (UI-02's CellFragment reuses this overlay).
+        var staged = (await _staging!.GetStagedAsync(draftId))
+            .Where(v => string.Equals(v.Anchor.Calendar.ScopeKey, anchor.Calendar.ScopeKey, StringComparison.Ordinal)
+                        && v.Anchor.Kind == anchor.Kind && v.Anchor.Date == anchor.Date && v.Anchor.TargetId == anchor.TargetId)
+            .ToList();
+        var stagedFreeText = staged.LastOrDefault(v => v.Op == ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet);
+        return Json(new
+        {
+            body.anchor,
+            body.level,
+            body.freeText,
+            body.notes,
+            body.inherited,
+            body.permissions,
+            staged = new
+            {
+                freeText = stagedFreeText is null
+                    ? null
+                    : new { changeId = stagedFreeText.ChangeId, text = stagedFreeText.Text, baseVersion = stagedFreeText.BaseVersion },
+                notes = staged.Where(v => v.Op != ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet)
+                    .Select(v => new { changeId = v.ChangeId, op = v.Op, noteId = v.CellNoteId, stagedNoteKey = v.StagedNoteKey, text = v.Text })
             }
         });
     }

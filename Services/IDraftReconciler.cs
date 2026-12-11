@@ -52,7 +52,12 @@ public record DraftCommitResult(
     IReadOnlyList<CellRef> Skipped,
     IReadOnlyList<CellRef> Unauthorized,
     IReadOnlyList<DraftValidationIssue> ValidationIssues,
-    IReadOnlyList<string> NotifiedGroups);
+    IReadOnlyList<string> NotifiedGroups)
+{
+    /// <summary>FND-07: the annotation part of the commit (applied / not published / kept live / refused). Null when
+    /// no annotation was involved (switch off and nothing staged, or no staging service).</summary>
+    public ShiftManager.Services.Annotations.DraftAnnotationCommitSummary? Annotations { get; init; }
+}
 
 /// <summary>
 /// A per-surface plug-in for the shared <see cref="IDraftLifecycle"/> commit engine (Spec F §4). The

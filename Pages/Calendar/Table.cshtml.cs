@@ -55,9 +55,11 @@ public partial class TableModel : PageModel
         IDraftLifecycle draftLifecycle,
         IShiftTabService shiftTabService,
         IFailureRemediationService remediation,
-        IShiftAssignScope assignScope)
+        IShiftAssignScope assignScope,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
+        _annotationFeature = annotationFeature;
         _assignScope = assignScope;
         _remediation = remediation;
         _companyContext = companyContext;
@@ -84,6 +86,8 @@ public partial class TableModel : PageModel
     private readonly IShiftTabService _shiftTabService;
     private readonly IFailureRemediationService _remediation;
     private readonly IShiftAssignScope _assignScope;
+    // FND-07: FF_CALENDAR_ANNOTATIONS — annotationResolutions on a draft commit are read only while it is on.
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     /// <summary>Builds the "go fix it" remediation payload for a failure key, or null if none.</summary>
     private object? MakeFix(string? key, int? userId)
@@ -1928,18 +1932,57 @@ public partial class TableModel : PageModel
         if (!await OwnsActiveDraftAsync(request.DraftSessionId, userId))
             return new JsonResult(new { success = false, error = _localizer["Calendar_Error_DraftInactive"].Value }) { StatusCode = 409 };
 
-        var result = await _draftLifecycle.CommitAsync(request.DraftSessionId, userId);
+        // FND-07 (PDR-05): annotationResolutions are read only while the annotation switch is on (switch off: ignored,
+        // as before). An unresolved clash or a foreign changeId rolls the WHOLE commit back (scheduling cells included).
+        var (resolutionError, annotationResolutions) = await ShiftManager.Pages.Api.Calendar.Annotations.DraftAnnotationWire
+            .ReadCommitResolutionsAsync(_annotationFeature, request.AnnotationResolutions);
+        if (resolutionError != null)
+            return resolutionError;
+        DraftCommitResult result;
+        try
+        {
+            result = await _draftLifecycle.CommitAsync(request.DraftSessionId, userId, annotationResolutions);
+        }
+        catch (ShiftManager.Services.Annotations.AnnotationClashException ex)
+        {
+            return ShiftManager.Pages.Api.Calendar.Annotations.DraftAnnotationWire.ClashesResult(ex.Clashes);
+        }
+        catch (ShiftManager.Services.Annotations.AnnotationResolutionException ex)
+        {
+            return ShiftManager.Pages.Api.Calendar.Annotations.DraftAnnotationWire.InvalidResolutionsResult(ex.ChangeIds);
+        }
         // Per-cell policy (Spec F §5): the session commits; some cells may be Skipped (drifted) or Unauthorized
         // (grant revoked). The UI shows this per-cell report instead of a single all-or-nothing "conflict".
+        var applied = result.Applied.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label });
+        var skipped = result.Skipped.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label });
+        var unauthorized = result.Unauthorized.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label });
+        var issues = result.ValidationIssues.Select(i => new { rowId = i.RowId, date = i.WorkDate.ToString("yyyy-MM-dd"), i.UserId, i.Message });
+        if (result.Annotations is not { } annotations)
+            return new JsonResult(new
+            {
+                success = result.Committed,
+                applied,
+                appliedCount = result.Applied.Count,
+                skipped,
+                unauthorized,
+                issues,
+                notifiedGroups = result.NotifiedGroups
+            });
+        // FND-07: + the annotation summary (switch on, or staged annotations dropped by a switch-off commit).
         return new JsonResult(new
         {
             success = result.Committed,
-            applied = result.Applied.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label }),
+            applied,
             appliedCount = result.Applied.Count,
-            skipped = result.Skipped.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label }),
-            unauthorized = result.Unauthorized.Select(c => new { rowId = c.RowId, date = c.WorkDate.ToString("yyyy-MM-dd"), label = c.Label }),
-            issues = result.ValidationIssues.Select(i => new { rowId = i.RowId, date = i.WorkDate.ToString("yyyy-MM-dd"), i.UserId, i.Message }),
-            notifiedGroups = result.NotifiedGroups
+            skipped,
+            unauthorized,
+            issues,
+            notifiedGroups = result.NotifiedGroups,
+            annotationsApplied = annotations.Applied,
+            annotationsNotPublished = annotations.NotPublished,
+            annotationsKeptLive = annotations.KeptLive,
+            annotationsUnauthorized = annotations.Unauthorized.Select(ShiftManager.Pages.Api.Calendar.Annotations.DraftAnnotationWire.Refused),
+            annotationsRejected = annotations.Rejected.Select(ShiftManager.Pages.Api.Calendar.Annotations.DraftAnnotationWire.Refused)
         });
     }
 
@@ -2000,7 +2043,13 @@ public partial class TableModel : PageModel
         public DateOnly WeekStart { get; set; }
         public DateOnly WeekEnd { get; set; }
     }
-    public class DraftActionRequest { public int DraftSessionId { get; set; } }
+    public class DraftActionRequest
+    {
+        public int DraftSessionId { get; set; }
+        /// <summary>FND-07: <c>[{ changeId, choice: "keepLive" | "useDraft", liveVersion }]</c> on a commit (liveVersion required for useDraft, R113); read with the annotation
+        /// serializer options, and only while the annotation switch is on.</summary>
+        public JsonElement? AnnotationResolutions { get; set; }
+    }
     public class DraftClearRequest
     {
         public int DraftSessionId { get; set; }

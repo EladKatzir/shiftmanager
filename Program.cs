@@ -331,6 +331,9 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotation
 builder.Services.AddScoped<ShiftManager.Pages.Api.Calendar.Annotations.AnnotationEndpointServices>();
 // EVT-04: the read-only details (and assignment-specific note) of one calendar chip.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsService, ShiftManager.Services.Annotations.AssignmentDetailsService>();
+// FND-07 (PDR-05): annotation edits staged in Draft Mode; DraftLifecycle receives it (and IAnnotationFeature) through its
+// optional constructor parameters and runs the annotation pass inside the commit transaction.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IDraftAnnotationStaging, ShiftManager.Services.Annotations.DraftAnnotationStaging>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

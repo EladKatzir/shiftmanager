@@ -17189,4 +17189,7 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AssignmentDetails_LoadFailed" xml:space="preserve">
     <value>The details could not be loaded.</value>
   </data>
+  <data name="ANNOTATION_OUTSIDE_DRAFT" xml:space="preserve">
+    <value>This cell is outside the draft's calendar or week.</value>
+  </data>
 </root>

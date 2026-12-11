@@ -17149,4 +17149,7 @@
   <data name="AssignmentDetails_LoadFailed" xml:space="preserve">
     <value>לא ניתן לטעון את הפרטים.</value>
   </data>
+  <data name="ANNOTATION_OUTSIDE_DRAFT" xml:space="preserve">
+    <value>התא נמצא מחוץ ללוח או לשבוע של הטיוטה.</value>
+  </data>
 </root>
