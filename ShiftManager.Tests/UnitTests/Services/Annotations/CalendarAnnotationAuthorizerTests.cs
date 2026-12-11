@@ -539,13 +539,13 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
     private static readonly CalendarRef OnDutyA3 = CalendarRef.OnDuty(W.Area3);
     private static readonly CalendarRef OverviewDesk4 = CalendarRef.Overview(W.Desk4);
 
-    private static IEnumerable<CellAnchor> Project2Anchors() => new[]
+    private static CellAnchor[] Project2Anchors() => new[]
     {
         Header(ShiftsM4), Slot(ShiftsM4, W.P2Shift), Person(ShiftsM4, W.Pat), Header(ChoresM4), Person(ChoresM4, W.Pat),
         Header(OnDutyA3), Duty(OnDutyA3, 0), Header(OverviewDesk4), Person(OverviewDesk4, W.Pat)
     };
 
-    private static IEnumerable<CellAnchor> Project1Anchors() => new[]
+    private static CellAnchor[] Project1Anchors() => new[]
     {
         Header(ShiftsM1), Slot(ShiftsM1, W.AlhutMorning), Slot(ShiftsM1, W.AreaAlhut), Person(ShiftsM1, W.Alice),
         Header(ChoresM1), Person(ChoresM1, W.Alice), Header(OnDutyA1), Duty(OnDutyA1, 0), Header(OverviewDesk1),
@@ -556,12 +556,16 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
     public async Task AnOwnerTemplateHolder_SwitchedToAProject2Desk_HasNoWriteOrModeratorRightThere_I1()
     {
         // POwner: Owner template = AdminAccess, AssignShifts, AssignChores, ManageOnDuty, EditOnCallCalendar,
-        // WriteOverviewNotes ... all at Project 1. N in Project 2 is given so only A_cal / Mod_cal are probed.
+        // WriteOverviewNotes ... all at Project 1. N in Project 2 is given so only A_cal / Mod_cal are probed; that
+        // Project-2 WriteOverviewNotes row is itself the Overview Free Text right (D21), the only right expected.
         _world.Grant(W.POwner, "WriteOverviewNotes", projectId: W.Project2);
 
         var rights = await RightsOnAsync(W.POwner, W.Desk4, Project2Anchors());
 
-        rights.Should().BeEmpty("Project 1 grants confer nothing on Project 2 calendars (PDR-09)");
+        rights.Should().BeEquivalentTo(new[]
+        {
+            $"FreeText {Header(OverviewDesk4).AnchorKey}", $"FreeText {Person(OverviewDesk4, W.Pat).AnchorKey}"
+        }, "Project 1 grants confer nothing on Project 2 calendars (PDR-09)");
         (await CanCreateNoteAsync(W.POwner, Header(ShiftsM4), W.Desk4)).Should().BeTrue("control: V ∧ N (N in Project 2)");
     }
 

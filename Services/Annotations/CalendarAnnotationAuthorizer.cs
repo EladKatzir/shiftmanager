@@ -7,30 +7,39 @@ namespace ShiftManager.Services.Annotations;
 
 /// <summary>
 /// <see cref="ICalendarAnnotationAuthorizer"/>: 05 §7 over the existing scoped checks — never a new grant, never a
-/// change to <see cref="IGrantService"/> semantics, never the unscoped <c>HasGrantAsync</c>:
+/// change to <see cref="IGrantService"/>, <see cref="IShiftAssignScope"/> or <see cref="IOnDutyService"/> semantics,
+/// never the unscoped <c>HasGrantAsync</c>.
+/// <para><b>Project-correct rights (FND-04 fix round 1, I-1; PDR-09 tenant = Project).</b> Some consumed checks accept a
+/// grant without asking whether it belongs to the calendar's Project: <see cref="IShiftAssignScope"/> and
+/// <see cref="IOnDutyService.CanEditOnCallAreaAsync"/> start with an unscoped AdminAccess test, and
+/// <see cref="IGrantService.HasGrantWithScopeAsync"/> lets a Project-scoped row cover any molecule or desk through the
+/// caller's HOME Project. Their semantics are protected, so every right conferred here is the consumed verdict (where
+/// the brief names one) AND a usable row of a conferring grant that COVERS the target (<see cref="Covers"/>): a row of
+/// the target's own Project, its area, a molecule or a desk of the target — compared with the row's own scope, never the
+/// caller's home path.</para>
 /// <list type="bullet">
-/// <item>N (every calendar): a usable <c>WriteOverviewNotes</c> row (CanOwn, not self-scoped) whose scope lies inside
-/// the calendar's Project (PDR-09: tenant = Project). The template grant is molecule-wide or broader, and V (the
-/// resolver) bounds where it is used.</item>
-/// <item>Shifts: A_cal header/person-day = <see cref="IShiftAssignScope.CanAssignForCalendarAsync"/>(m, jt); A_cal of a
-/// slot = <see cref="IShiftAssignScope.CanAssignAsync"/>(shift type) for every type the calendar renders
-/// (<see cref="ShiftCalendarQueries.ShiftTypesForCalendar"/>, incl. area-wide types — RD-03). Mod_cal = the anchor's
-/// A_cal (AdminAccess ∨ AssignShifts in the target scope, PDR-11).</item>
-/// <item>Chores: A_cal = AssignChores covering the molecule (<see cref="IGrantService.HasGrantWithScopeAsync"/> with
-/// the molecule, plus a desk-scoped row whose desk is in the molecule — the DepartmentLead template's SameAsRole
-/// grant); Mod_cal = AdminAccess (same coverage) ∨ A_cal.</item>
-/// <item>On-Duty: A_cal = <see cref="IOnDutyService.CanEditOnCallAreaAsync"/>(area) (P0-07, PDR-14); Mod_cal =
-/// AdminAccess ∨ ManageOnDuty whose scope covers the area or a molecule/desk inside it (the rule of
-/// CanEditOnCallAreaAsync, one grant).</item>
-/// <item>Overview (active desk): Free Text = WriteOverviewNotes for the desk
-/// (<see cref="IGrantService.HasGrantWithScopeAsync"/> with the desk — today's SaveNote rule made desk-scoped, D21);
-/// Mod_cal = <see cref="IGrantService.HasCalendarAssignPermissionForCompanyAsync"/>(desk). A Team-visible desk comes
-/// back from the resolver read-only (PDR-04).</item>
+/// <item>N (every calendar): a usable <c>WriteOverviewNotes</c> row whose scope lies inside the calendar's Project.
+/// R101: N gates EVERY write (Free Text of every kind, notes, the moderator delete).</item>
+/// <item>Shifts: A_cal header/person-day = <see cref="IShiftAssignScope.CanAssignForCalendarAsync"/>(m, jt) ∧ AdminAccess
+/// or AssignShifts (job-type compatible) covering the molecule; A_cal of a slot =
+/// <see cref="IShiftAssignScope.CanAssignAsync"/>(shift type) ∧ the same coverage of the TYPE's scope (its desk, its
+/// area for an area-wide type — RD-03 — or its molecule), for every type the calendar renders. Mod_cal = the anchor's
+/// A_cal (PDR-11).</item>
+/// <item>Chores: A_cal = AssignChores covering the molecule (incl. a desk-scoped row whose desk is in the molecule — the
+/// DepartmentLead template's SameAsRole grant); Mod_cal = AdminAccess covering it ∨ A_cal.</item>
+/// <item>On-Duty: A_cal = <see cref="IOnDutyService.CanEditOnCallAreaAsync"/>(area) (P0-07, PDR-14) ∧ AdminAccess or an
+/// on-call grant covering the area; Mod_cal = AdminAccess ∨ ManageOnDuty covering the area (a desk row only without a
+/// job-type restriction, as CanEditOnCallAreaAsync counts it).</item>
+/// <item>Overview (active desk): Free Text = WriteOverviewNotes covering the desk (today's SaveNote rule made
+/// desk-scoped, D21); Mod_cal = <see cref="IGrantService.HasCalendarAssignPermissionForCompanyAsync"/>(desk) ∧ one of its
+/// grants covering the desk. A Team-visible desk comes back from the resolver read-only (PDR-04).</item>
+/// <item>R102: a Trainee (<see cref="UserRole.Trainee"/>) writes Free Text only on their own person-day, every kind.</item>
 /// </list>
 /// </summary>
 public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
 {
     private const string NoteGrant = "WriteOverviewNotes";
+    private const string AdminGrant = "AdminAccess";
 
     private readonly AppDbContext _db;
     private readonly IGrantService _grantService;
@@ -61,54 +70,72 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
             return CalendarAnnotationPermissions.None(userId);
 
         var calendar = context.Ref;
+        // A ref without its own scope is refused before any grant lookup (never pass an all-null scope).
+        var scopeId = calendar.Kind switch
+        {
+            AnnotationCalendarKind.Shifts or AnnotationCalendarKind.Chores => calendar.MoleculeId,
+            AnnotationCalendarKind.OnDuty => calendar.AreaId,
+            AnnotationCalendarKind.Overview => calendar.DeskCompanyId,
+            _ => null
+        };
+        if (scopeId is not int id)
+            return CalendarAnnotationPermissions.None(userId);
+
         var hasNote = await HoldsInProjectAsync(userId, NoteGrant, projectId);
+        var isTrainee = await IsTraineeAsync(userId);
 
         switch (calendar.Kind)
         {
             case AnnotationCalendarKind.Shifts:
             {
-                // Null scope is refused before any grant lookup (never pass an all-null scope).
-                if (calendar.MoleculeId is not int moleculeId)
+                var molecule = await MoleculeTargetAsync(id);
+                if (molecule is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var areaId = await MoleculeAreaAsync(moleculeId);
-                var boardAssigner = await _shiftAssignScope.CanAssignForCalendarAsync(userId, moleculeId, calendar.JobTypeId);
-                var slots = await AssignableShiftTypesAsync(userId, moleculeId, areaId, calendar.JobTypeId);
-                return new CalendarAnnotationPermissions(userId, calendar, projectId, areaId, context.ReadOnlyReason,
-                    hasNote, boardAssigner, slots, isCalendarModerator: boardAssigner, canWriteDeskFreeText: false);
+                var boardAssigner = await _shiftAssignScope.CanAssignForCalendarAsync(userId, id, calendar.JobTypeId)
+                    && await AssignShiftsCoversAsync(userId, molecule, calendar.JobTypeId);
+                var slots = await AssignableShiftTypesAsync(userId, id, molecule.AreaId, calendar.JobTypeId);
+                return new CalendarAnnotationPermissions(userId, calendar, projectId, molecule.AreaId,
+                    context.ReadOnlyReason, hasNote, boardAssigner, slots, isCalendarModerator: boardAssigner,
+                    canWriteDeskFreeText: false, isTrainee);
             }
 
             case AnnotationCalendarKind.Chores:
             {
-                if (calendar.MoleculeId is not int moleculeId)
+                var molecule = await MoleculeTargetAsync(id);
+                if (molecule is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var areaId = await MoleculeAreaAsync(moleculeId);
-                var assigner = await CoversMoleculeAsync(userId, "AssignChores", moleculeId);
-                var moderator = assigner || await CoversMoleculeAsync(userId, "AdminAccess", moleculeId);
-                return new CalendarAnnotationPermissions(userId, calendar, projectId, areaId, context.ReadOnlyReason,
-                    hasNote, assigner, assignableShiftTypeIds: null, moderator, canWriteDeskFreeText: false);
+                var assigner = await CoversAsync(userId, "AssignChores", molecule);
+                var moderator = assigner || await CoversAsync(userId, AdminGrant, molecule);
+                return new CalendarAnnotationPermissions(userId, calendar, projectId, molecule.AreaId,
+                    context.ReadOnlyReason, hasNote, assigner, assignableShiftTypeIds: null, moderator,
+                    canWriteDeskFreeText: false, isTrainee);
             }
 
             case AnnotationCalendarKind.OnDuty:
             {
-                // No area → annotations disabled (05 §3); CanEditOnCallAreaAsync(null) would be AdminAccess-only.
-                if (calendar.AreaId is not int areaId)
+                var area = await AreaTargetAsync(id);
+                if (area is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var editor = await _onDutyService.CanEditOnCallAreaAsync(userId, areaId);
-                var moderator = await CoversAreaAsync(userId, "AdminAccess", areaId)
-                    || await CoversAreaAsync(userId, "ManageOnDuty", areaId);
-                return new CalendarAnnotationPermissions(userId, calendar, projectId, areaId, context.ReadOnlyReason,
-                    hasNote, editor, assignableShiftTypeIds: null, moderator, canWriteDeskFreeText: false);
+                var adminCovers = await CoversAsync(userId, AdminGrant, area);
+                var editor = await _onDutyService.CanEditOnCallAreaAsync(userId, id)
+                    && (adminCovers || await AnyOnCallGrantCoversAsync(userId, area));
+                var moderator = adminCovers || await CoversAsync(userId, "ManageOnDuty", area, deskRowsWithoutJobTypeOnly: true);
+                return new CalendarAnnotationPermissions(userId, calendar, projectId, id, context.ReadOnlyReason,
+                    hasNote, editor, assignableShiftTypeIds: null, moderator, canWriteDeskFreeText: false, isTrainee);
             }
 
             case AnnotationCalendarKind.Overview:
             {
-                if (calendar.DeskCompanyId is not int deskId)
+                var desk = await DeskTargetAsync(id);
+                if (desk is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var deskWriter = await _grantService.HasGrantWithScopeAsync(userId, NoteGrant, companyId: deskId);
-                var moderator = await _grantService.HasCalendarAssignPermissionForCompanyAsync(userId, deskId);
+                var deskWriter = await CoversAsync(userId, NoteGrant, desk);
+                var moderator = await _grantService.HasCalendarAssignPermissionForCompanyAsync(userId, id)
+                    && (await CoversAsync(userId, AdminGrant, desk) || await CoversAsync(userId, "AssignShifts", desk)
+                        || await CoversAsync(userId, "AssignChores", desk) || await CoversAsync(userId, "ManageOnDuty", desk));
                 return new CalendarAnnotationPermissions(userId, calendar, projectId, areaId: null,
                     context.ReadOnlyReason, hasNote, isCalendarAssigner: false, assignableShiftTypeIds: null,
-                    moderator, deskWriter);
+                    moderator, deskWriter, isTrainee);
             }
 
             default:
@@ -186,12 +213,119 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
 
     // ---------------------------------------------------------------------------------------------------------------
 
-    private Task<int?> MoleculeAreaAsync(int moleculeId) =>
-        // Molecule has no tenant query filter.
-        _db.Molecules.Where(m => m.Id == moleculeId).Select(m => (int?)m.AreaId).FirstOrDefaultAsync();
+    /// <summary>The scope a right is checked against: its Project and the areas, molecules and desks inside it.</summary>
+    private sealed record TargetScope(int ProjectId, int? AreaId, IReadOnlySet<int> AreaIds, IReadOnlySet<int> MoleculeIds,
+        IReadOnlySet<int> DeskIds);
 
-    /// <summary>The shift types the calendar renders (both levels: a tab shows a subset) that the caller may assign —
-    /// one <see cref="IShiftAssignScope.CanAssignAsync"/> per distinct scope.</summary>
+    // Molecule, Area and Company have no tenant query filter.
+
+    /// <summary>A molecule: its Project, its area, itself and its desks.</summary>
+    private async Task<TargetScope?> MoleculeTargetAsync(int moleculeId)
+    {
+        var molecule = await _db.Molecules.Where(m => m.Id == moleculeId)
+            .Select(m => new { m.AreaId, m.Area.ProjectId })
+            .FirstOrDefaultAsync();
+        if (molecule is null)
+            return null;
+        var desks = await _db.Companies.Where(c => c.MoleculeId == moleculeId).Select(c => c.Id).ToListAsync();
+        return new TargetScope(molecule.ProjectId, molecule.AreaId, new HashSet<int> { molecule.AreaId },
+            new HashSet<int> { moleculeId }, desks.ToHashSet());
+    }
+
+    /// <summary>An area: its Project, itself, its molecules and their desks.</summary>
+    private async Task<TargetScope?> AreaTargetAsync(int areaId)
+    {
+        var projectId = await _db.Areas.Where(a => a.Id == areaId).Select(a => (int?)a.ProjectId).FirstOrDefaultAsync();
+        if (projectId is not int project)
+            return null;
+        var molecules = await _db.Molecules.Where(m => m.AreaId == areaId).Select(m => m.Id).ToListAsync();
+        var desks = await _db.Companies.Where(c => c.MoleculeId.HasValue && molecules.Contains(c.MoleculeId.Value))
+            .Select(c => c.Id).ToListAsync();
+        return new TargetScope(project, areaId, new HashSet<int> { areaId }, molecules.ToHashSet(), desks.ToHashSet());
+    }
+
+    /// <summary>A desk: its Project, its area, its molecule and itself.</summary>
+    private async Task<TargetScope?> DeskTargetAsync(int deskId)
+    {
+        var desk = await _db.Companies.Where(c => c.Id == deskId && c.Molecule != null)
+            .Select(c => new { MoleculeId = c.MoleculeId!.Value, c.Molecule!.AreaId, c.Molecule.Area.ProjectId })
+            .FirstOrDefaultAsync();
+        return desk is null
+            ? null
+            : new TargetScope(desk.ProjectId, desk.AreaId, new HashSet<int> { desk.AreaId },
+                new HashSet<int> { desk.MoleculeId }, new HashSet<int> { deskId });
+    }
+
+    /// <summary>
+    /// True when one of the rows covers <paramref name="target"/>, judged by the row's OWN broadest scope (the cascade
+    /// order of GrantService): a Project row of the target's Project; an Area row of one of its areas; a Molecule row of
+    /// one of its molecules; a Company row of one of its desks (only without a job-type restriction when
+    /// <paramref name="deskRowsWithoutJobTypeOnly"/>). Department-only and job-type-only rows cover nothing.
+    /// With <paramref name="jobTypeId"/> given (<paramref name="matchJobType"/>), the row's job type must be null or equal
+    /// (a target without a job type is matched only by rows without one) — ShiftAssignScope's compatibility rule.
+    /// </summary>
+    private static bool Covers(IEnumerable<Grant> rows, TargetScope target, bool matchJobType = false,
+        int? jobTypeId = null, bool deskRowsWithoutJobTypeOnly = false)
+    {
+        foreach (var row in rows)
+        {
+            if (matchJobType && row.JobTypeId.HasValue && row.JobTypeId != jobTypeId)
+                continue;
+
+            bool covers;
+            if (row.ProjectId.HasValue)
+                covers = row.ProjectId.Value == target.ProjectId;
+            else if (row.AreaId.HasValue)
+                covers = target.AreaIds.Contains(row.AreaId.Value);
+            else if (row.MoleculeId.HasValue)
+                covers = target.MoleculeIds.Contains(row.MoleculeId.Value);
+            else if (row.CompanyId.HasValue)
+                covers = target.DeskIds.Contains(row.CompanyId.Value) && !(deskRowsWithoutJobTypeOnly && row.JobTypeId.HasValue);
+            else
+                covers = false;
+
+            if (covers)
+                return true;
+        }
+        return false;
+    }
+
+    private async Task<bool> CoversAsync(int userId, string grantKey, TargetScope target, bool matchJobType = false,
+        int? jobTypeId = null, bool deskRowsWithoutJobTypeOnly = false) =>
+        Covers(await UsableRowsAsync(userId, grantKey), target, matchJobType, jobTypeId, deskRowsWithoutJobTypeOnly);
+
+    /// <summary>The Project-correct half of a Shifts right: AdminAccess, or AssignShifts job-type compatible with the
+    /// target's job type, covering the target.</summary>
+    private async Task<bool> AssignShiftsCoversAsync(int userId, TargetScope target, int? jobTypeId) =>
+        await CoversAsync(userId, AdminGrant, target)
+        || await CoversAsync(userId, "AssignShifts", target, matchJobType: true, jobTypeId: jobTypeId);
+
+    /// <summary>One of the four on-call grants (<see cref="OnDutyService.OnCallEditGrantKeys"/>) covering the area.</summary>
+    private async Task<bool> AnyOnCallGrantCoversAsync(int userId, TargetScope area)
+    {
+        foreach (var key in OnDutyService.OnCallEditGrantKeys)
+        {
+            if (await CoversAsync(userId, key, area, deskRowsWithoutJobTypeOnly: true))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>R102: the caller's role is Trainee.</summary>
+    private async Task<bool> IsTraineeAsync(int userId)
+    {
+        // SECURITY-AUDITED: SAFE — reads only the Role of one user by explicit id (the caller, or a recipient in
+        // FilterRecipientsAsync), whose home desk may differ from the request's tenant. It only narrows rights.
+        var role = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.Id == userId)
+            .Select(u => (UserRole?)u.Role)
+            .FirstOrDefaultAsync();
+        return role == UserRole.Trainee;
+    }
+
+    /// <summary>The shift types the calendar renders (both levels: a tab shows a subset) that the caller may assign:
+    /// <see cref="IShiftAssignScope.CanAssignAsync"/> ∧ the Project-correct coverage of the type's own scope — one
+    /// verdict per distinct scope.</summary>
     private async Task<IReadOnlySet<int>> AssignableShiftTypesAsync(int userId, int moleculeId, int? areaId, int? jobTypeId)
     {
         // ShiftType has no tenant query filter.
@@ -206,7 +340,17 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
             var key = (type.CompanyId, type.Scope, type.AreaId, type.MoleculeId, type.JobTypeId);
             if (!verdicts.TryGetValue(key, out var verdict))
             {
-                verdict = await _shiftAssignScope.CanAssignAsync(userId, type);
+                verdict = false;
+                if (await _shiftAssignScope.CanAssignAsync(userId, type))
+                {
+                    // The type's own scope, in ShiftAssignScope's order: its desk, else an area-wide type's area, else
+                    // its molecule. A type with none of them is assignable by nobody.
+                    var target = type.CompanyId is int desk ? await DeskTargetAsync(desk)
+                        : type.Scope == ShiftScope.Area && type.AreaId is int area ? await AreaTargetAsync(area)
+                        : type.MoleculeId is int molecule ? await MoleculeTargetAsync(molecule)
+                        : null;
+                    verdict = target is not null && await AssignShiftsCoversAsync(userId, target, type.JobTypeId);
+                }
                 verdicts[key] = verdict;
             }
             if (verdict)
@@ -268,51 +412,6 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
             && await _db.JobTypes.AnyAsync(j => jobTypeIds.Contains(j.Id) && j.Area.ProjectId == projectId);
     }
 
-    /// <summary>The grant covers the molecule: <see cref="IGrantService.HasGrantWithScopeAsync"/> with the molecule
-    /// (Project / Area / Molecule rows; self-scoped rows are skipped there), or a desk-scoped row whose desk belongs to
-    /// the molecule (HasGrantWithScopeAsync has no desk → molecule cascade).</summary>
-    private async Task<bool> CoversMoleculeAsync(int userId, string grantKey, int moleculeId)
-    {
-        if (await _grantService.HasGrantWithScopeAsync(userId, grantKey, moleculeId: moleculeId))
-            return true;
-
-        var deskIds = (await UsableRowsAsync(userId, grantKey))
-            .Where(r => r.CompanyId.HasValue)
-            .Select(r => r.CompanyId!.Value)
-            .Distinct()
-            .ToList();
-        // Company has no tenant query filter; tests whether one of the caller's OWN grant desks is in the molecule.
-        return deskIds.Count > 0
-            && await _db.Companies.AnyAsync(c => deskIds.Contains(c.Id) && c.MoleculeId == moleculeId);
-    }
-
-    /// <summary>The grant covers the area: a usable row of the area's Project, the area, a molecule inside it, or a
-    /// desk inside it without a job-type restriction — the coverage rule of
-    /// <see cref="IOnDutyService.CanEditOnCallAreaAsync"/> for one grant. (HasGrantWithScopeAsync with only an area
-    /// would also accept a molecule row at the caller's OWN molecule in any area, so it is not used here.)</summary>
-    private async Task<bool> CoversAreaAsync(int userId, string grantKey, int areaId)
-    {
-        var rows = await UsableRowsAsync(userId, grantKey);
-        if (rows.Count == 0)
-            return false;
-
-        // Area, Molecule and Company have no tenant query filter.
-        var projectId = await _db.Areas.Where(a => a.Id == areaId).Select(a => (int?)a.ProjectId).FirstOrDefaultAsync();
-        if (projectId is null)
-            return false;
-        if (rows.Any(r => r.ProjectId == projectId || r.AreaId == areaId))
-            return true;
-
-        var moleculeIds = await _db.Molecules.Where(m => m.AreaId == areaId).Select(m => m.Id).ToListAsync();
-        if (rows.Any(r => r.MoleculeId.HasValue && moleculeIds.Contains(r.MoleculeId.Value)))
-            return true;
-
-        var deskIds = rows.Where(r => r.CompanyId.HasValue && !r.JobTypeId.HasValue)
-            .Select(r => r.CompanyId!.Value).Distinct().ToList();
-        return deskIds.Count > 0
-            && await _db.Companies.AnyAsync(c => deskIds.Contains(c.Id) && c.MoleculeId.HasValue
-                && moleculeIds.Contains(c.MoleculeId.Value));
-    }
 
     /// <summary>A recipient's own active desk for <see cref="FilterRecipientsAsync"/>: their home desk.</summary>
     private sealed class HomeDeskTenant : ITenantResolver

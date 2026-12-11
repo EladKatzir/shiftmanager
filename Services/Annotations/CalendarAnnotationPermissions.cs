@@ -6,11 +6,15 @@ namespace ShiftManager.Services.Annotations;
 /// object (05 §7). Legend of §7: V = can view (the resolver's verdict); N = the note permission
 /// (<see cref="HasNotePermission"/>); A_cal = the calendar's assigner rule; Mod_cal = its moderator rule.
 /// <list type="table">
-/// <item>Shifts DateHeader, ShiftSlot · Chores DateHeader · On-Duty DateHeader, DutySlot: Free Text = A_cal.</item>
-/// <item>Shifts / Chores PersonDay: Free Text = (Self ∧ N) ∨ A_cal.</item>
+/// <item>R101: N gates EVERY write — Free Text of every kind, Cell Notes, the author's and the moderator's delete.</item>
+/// <item>Shifts DateHeader, ShiftSlot · Chores DateHeader · On-Duty DateHeader, DutySlot: Free Text = N ∧ A_cal.</item>
+/// <item>Shifts / Chores PersonDay: Free Text = N ∧ (Self ∨ A_cal).</item>
 /// <item>Overview (active desk) DateHeader, PersonDay: Free Text = N holder of that desk, subject in the desk (D21).</item>
-/// <item>Every anchor: Cell Note = V ∧ N; edit / restore note = author; delete = author ∨ Mod_cal (moderators delete,
-/// never edit or restore); a deleted note's text = author ∨ Mod_cal (PDR-15); Notify = Cell Note.</item>
+/// <item>R102: a Trainee writes Free Text only on their own person-day, on every kind (§7's Trainee bullet narrows
+/// D21 and A_cal).</item>
+/// <item>Every anchor: Cell Note = V ∧ N; edit / restore note = author ∧ N; delete = N ∧ (author ∨ Mod_cal)
+/// (moderators delete, never edit or restore); a deleted note's text = author ∨ Mod_cal (PDR-15, a read rule — no N);
+/// Notify = Cell Note.</item>
 /// <item>A read-only level (<see cref="CalendarReadOnlyReason.TeamProjection"/>, PDR-04 / RD-06;
 /// <see cref="CalendarReadOnlyReason.InactiveTab"/>, PDR-12): read only — every write is false.</item>
 /// </list>
@@ -32,7 +36,8 @@ public sealed class CalendarAnnotationPermissions
         bool isCalendarAssigner,
         IReadOnlySet<int>? assignableShiftTypeIds,
         bool isCalendarModerator,
-        bool canWriteDeskFreeText)
+        bool canWriteDeskFreeText,
+        bool isTrainee)
     {
         UserId = userId;
         Calendar = calendar ?? throw new ArgumentNullException(nameof(calendar));
@@ -45,6 +50,7 @@ public sealed class CalendarAnnotationPermissions
         AssignableShiftTypeIds = assignableShiftTypeIds ?? NoShiftTypes;
         IsCalendarModerator = isCalendarModerator;
         CanWriteDeskFreeText = canWriteDeskFreeText;
+        IsTrainee = isTrainee;
     }
 
     private CalendarAnnotationPermissions(int userId)
@@ -84,7 +90,7 @@ public sealed class CalendarAnnotationPermissions
     public bool IsReadOnly => ReadOnlyReason.HasValue;
 
     /// <summary>N: a usable WriteOverviewNotes grant inside the calendar's Project (auto-granted to everyone;
-    /// revoking it makes the person read-only for notes and their own Free Text).</summary>
+    /// revoking it makes the person read-only for every annotation write — R101).</summary>
     public bool HasNotePermission { get; }
 
     /// <summary>A_cal for the calendar-wide cells: Shifts DateHeader / PersonDay
@@ -106,6 +112,9 @@ public sealed class CalendarAnnotationPermissions
     /// <summary>Overview: WriteOverviewNotes covering the desk (D21). False elsewhere.</summary>
     public bool CanWriteDeskFreeText { get; }
 
+    /// <summary>R102: the caller is a Trainee — Free Text only on their own person-day.</summary>
+    public bool IsTrainee { get; }
+
     // ---- pure rules ------------------------------------------------------------------------------------------------
 
     /// <summary>Read the cell (either level of the calendar).</summary>
@@ -124,11 +133,17 @@ public sealed class CalendarAnnotationPermissions
     public bool CanWriteFreeText(CellAnchor anchor, SubjectFacts subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
-        if (!IsWritable(anchor))
+        // R101: N gates every write, A_cal Free Text included.
+        if (!IsWritable(anchor) || !HasNotePermission)
             return false;
 
         if (anchor.Kind == AnnotationAnchorKind.PersonDay
             && (subject.SubjectUserId != anchor.TargetId || !subject.InRoster))
+            return false;
+
+        var ownPersonDay = anchor.Kind == AnnotationAnchorKind.PersonDay && anchor.TargetId == UserId;
+        // R102: a Trainee writes Free Text only on their own person-day, on every kind.
+        if (IsTrainee && !ownPersonDay)
             return false;
 
         switch (Calendar!.Kind)
@@ -140,8 +155,8 @@ public sealed class CalendarAnnotationPermissions
 
             case AnnotationCalendarKind.Shifts:
             case AnnotationCalendarKind.Chores:
-                if (anchor.Kind == AnnotationAnchorKind.PersonDay && anchor.TargetId == UserId && HasNotePermission)
-                    return true; // Self (with N) — PDR-03
+                if (ownPersonDay)
+                    return true; // Self (N checked above) — PDR-03
                 return IsAssigner(anchor);
 
             case AnnotationCalendarKind.OnDuty:
@@ -165,11 +180,12 @@ public sealed class CalendarAnnotationPermissions
         return !note.IsDeleted && IsAuthorActing(note);
     }
 
-    /// <summary>Delete a live note: its author (as author) or a moderator (as moderator — DeletionKind Moderator).</summary>
+    /// <summary>Delete a live note: its author (as author) or a moderator (as moderator — DeletionKind Moderator); both
+    /// need N (R101).</summary>
     public (bool Allowed, bool AsModerator) CanDeleteNote(NoteFacts note)
     {
         ArgumentNullException.ThrowIfNull(note);
-        if (note.IsDeleted || !IsWritable(note.Anchor))
+        if (note.IsDeleted || !IsWritable(note.Anchor) || !HasNotePermission)
             return (false, false);
         if (IsAuthorActing(note))
             return (true, false);
