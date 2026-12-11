@@ -126,6 +126,44 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
     }
 
     [Fact]
+    public void AnnotationEndpoints_AndTheCalendarHub_AreResolvable()
+    {
+        // FND-05: the endpoints share one scoped bundle and the hub gained the switch, the resolver, the tenant resolver
+        // and the HttpContext accessor — only the real container proves they all resolve (MVC and SignalR build them
+        // per request / per invocation).
+        using var scope = _factory.Services.CreateScope();
+        var sp = scope.ServiceProvider;
+
+        sp.GetRequiredService<AnnotationEndpointServices>().Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<RangeModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<CellModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<FreeTextModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<FreeTextHistoryModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<FreeTextRestoreModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<NoteModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<NoteEditModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<NoteDeleteModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<NoteRestoreModel>(sp).Should().NotBeNull();
+        ActivatorUtilities.CreateInstance<NoteHistoryModel>(sp).Should().NotBeNull();
+        using var hub = ActivatorUtilities.CreateInstance<ShiftManager.Hubs.CalendarHub>(sp);
+        hub.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("/Api/Calendar/Annotations/Range?scope=shifts:1:1&from=2026-12-13&to=2026-12-19")]
+    [InlineData("/Api/Calendar/Annotations/Cell?scope=shifts:1:1&kind=header&date=2026-12-13&target=0")]
+    public async Task AnnotationEndpoints_AreRouted_AndRefuseAnAnonymousCaller(string url)
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
+
+        var response = await client.GetAsync(url);
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
+        response.StatusCode.Should().NotBe(HttpStatusCode.OK, "[Authorize] refuses an anonymous caller before any handler runs");
+    }
+
+    [Fact]
     public async Task AnonymousLoginPage_RendersWithoutAuthRedirect()
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions

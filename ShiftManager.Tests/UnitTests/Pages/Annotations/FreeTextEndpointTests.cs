@@ -70,7 +70,8 @@ public sealed class FreeTextEndpointTests : IAsyncLifetime
         typeof(FreeTextModel).GetCustomAttribute<AuthorizeAttribute>().Should().NotBeNull();
         typeof(FreeTextModel).GetCustomAttribute<IgnoreAntiforgeryTokenAttribute>().Should().NotBeNull();
         typeof(FreeTextModel).GetCustomAttribute<RequestSizeLimitAttribute>().Should().NotBeNull();
-        new FreeTextModel(null!).OnGet().Should().BeOfType<NotFoundResult>();
+        using var caller = _h.World.As(W.PEmployee);
+        new FreeTextModel(_h.ServicesFor(caller)).OnGet().Should().BeOfType<NotFoundResult>();
     }
 
     // ---- happy path ----------------------------------------------------------------------------------------------

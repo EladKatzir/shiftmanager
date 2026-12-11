@@ -48,7 +48,8 @@ public sealed class NoteEndpointTests : IAsyncLifetime
         typeof(NoteModel).GetCustomAttribute<AuthorizeAttribute>().Should().NotBeNull();
         typeof(NoteModel).GetCustomAttribute<IgnoreAntiforgeryTokenAttribute>().Should().NotBeNull();
         typeof(NoteModel).GetCustomAttribute<RequestSizeLimitAttribute>().Should().NotBeNull();
-        new NoteModel(null!).OnGet().Should().BeOfType<NotFoundResult>();
+        using var caller = _h.World.As(W.PEmployee);
+        new NoteModel(_h.ServicesFor(caller)).OnGet().Should().BeOfType<NotFoundResult>();
     }
 
     [Fact]

@@ -258,19 +258,112 @@ public abstract class AnnotationEndpointModel : PageModel
         return Services.Audit.LogAsync(action, entityType, entityId, description);
     }
 
-    /// <summary>The id of the Free Text row of <paramref name="anchor"/>'s level (for the audit's entity id).</summary>
-    protected Task<int> FreeTextIdAsync(CellAnchor anchor)
+    /// <summary>The id and the stored text's length of the Free Text row of <paramref name="anchor"/>'s level (for the
+    /// audit: the real entity id, and a length instead of the text).</summary>
+    protected async Task<(int Id, int TextLength)> FreeTextRowAsync(CellAnchor anchor)
     {
         var scopeKey = anchor.Calendar.ScopeKey;
         var kind = anchor.Kind;
         var date = anchor.Date;
         var target = anchor.TargetId;
-        // The annotation tables carry no tenant query filter (not IBelongsToCompany); only the key column is read.
-        return Services.Db.CalendarFreeTexts.AsNoTracking()
+        // The annotation tables carry no tenant query filter (not IBelongsToCompany); no navigation is joined.
+        var row = await Services.Db.CalendarFreeTexts.AsNoTracking()
             .Where(f => f.ScopeKey == scopeKey && f.AnchorKind == kind && f.Date == date && f.TargetId == target)
-            .Select(f => f.Id)
+            .Select(f => new { f.Id, f.Text.Length })
             .FirstOrDefaultAsync();
+        return row is null ? (0, 0) : (row.Id, row.Length);
     }
+
+    /// <summary>The answer to a Free Text save or restore: 200 <c>{ version, savedAt }</c> (+ one audit row and one
+    /// event), 200 <c>{ noChange }</c>, 409 <c>{ server }</c>, 400 data rule.</summary>
+    protected async Task<IActionResult> FreeTextResultAsync(CellAnchor anchor, SaveResult result, int? restoredFromVersion)
+    {
+        switch (result)
+        {
+            case SaveResult.Saved saved:
+            {
+                var (rowId, length) = await FreeTextRowAsync(anchor);
+                var changeType = restoredFromVersion.HasValue ? "restored" : length == 0 ? "cleared" : "saved";
+                var action = changeType switch
+                {
+                    "restored" => "CalendarFreeTextRestored",
+                    "cleared" => "CalendarFreeTextCleared",
+                    _ => "CalendarFreeTextSaved"
+                };
+                await AuditAsync(action, "CalendarFreeText", rowId, anchor, saved.Version, length,
+                    restoredFromVersion is int from ? string.Create(CultureInfo.InvariantCulture, $"restoredFrom={from}") : null);
+                await PublishAsync(anchor, AnnotationWire.FreeTextKind, saved.Version, changeType);
+                return Json(new { version = saved.Version, savedAt = saved.SavedAt });
+            }
+
+            case SaveResult.NoChange:
+                return Json(new { noChange = true });
+
+            case SaveResult.Conflict conflict:
+                return Json(new { server = FreeTextJson(conflict.Server) }, StatusCodes.Status409Conflict);
+
+            case SaveResult.Invalid invalid:
+                return AnnotationError(invalid.ErrorKey);
+
+            default:
+                throw new InvalidOperationException($"Unknown save result {result.GetType().Name}.");
+        }
+    }
+
+    /// <summary>The answer to a note write: <paramref name="savedStatus"/> <c>{ note }</c> (+ one audit row and one
+    /// event; <paramref name="auditExtra"/> is appended to the audit description, <paramref name="shape"/> wraps the note JSON), 200 <c>{ noChange, note }</c>,
+    /// 409 <c>{ server }</c>, 404 for a note that vanished meanwhile, 400 data rule.</summary>
+    protected async Task<IActionResult> NoteResultAsync(CellAnchor anchor, NoteResult result, int userId, string action,
+        string changeType, int savedStatus = StatusCodes.Status200OK, string? auditExtra = null,
+        Func<object, object>? shape = null)
+    {
+        switch (result)
+        {
+            case NoteResult.Saved saved:
+            {
+                // A deleted note's text is withheld in the view (""), so the length comes from the stored row.
+                var length = await NoteTextLengthAsync(saved.Note.Id);
+                await AuditAsync(action, "CalendarCellNote", saved.Note.Id, anchor, saved.Note.Version, length, auditExtra);
+                await PublishAsync(anchor, AnnotationWire.NoteKind, saved.Note.Version, changeType);
+                var note = NoteJson(saved.Note, userId);
+                return Json(shape is null ? new { note } : shape(note), savedStatus);
+            }
+
+            case NoteResult.NoChange same:
+                return Json(new { noChange = true, note = NoteJson(same.Note, userId) });
+
+            case NoteResult.Conflict conflict:
+                return Json(new { server = NoteJson(conflict.Server, userId) }, StatusCodes.Status409Conflict);
+
+            case NoteResult.Invalid { ErrorKey: AnnotationErrorKeys.NoteNotFound }:
+                return NotFound();
+
+            case NoteResult.Invalid invalid:
+                return AnnotationError(invalid.ErrorKey);
+
+            default:
+                throw new InvalidOperationException($"Unknown note result {result.GetType().Name}.");
+        }
+    }
+
+    private async Task<int> NoteTextLengthAsync(int noteId) =>
+        // The annotation tables carry no tenant query filter (not IBelongsToCompany); no navigation is joined.
+        await Services.Db.CalendarCellNotes.AsNoTracking()
+            .Where(n => n.Id == noteId)
+            .Select(n => n.Text.Length)
+            .FirstOrDefaultAsync();
+
+    protected static object NoteJson(CellNoteView note, int userId) => new
+    {
+        id = note.Id,
+        authorName = note.AuthorName,
+        mine = note.AuthorUserId == userId,
+        text = note.Text,
+        version = note.Version,
+        createdAt = note.CreatedAt,
+        updatedAt = note.UpdatedAt,
+        deleted = note.Deleted
+    };
 
     // ---- results ---------------------------------------------------------------------------------------------------
 
