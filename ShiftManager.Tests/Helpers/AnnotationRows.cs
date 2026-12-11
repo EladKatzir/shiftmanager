@@ -98,8 +98,7 @@ internal static class AnnotationRows
         return revision;
     }
 
-    /// <summary>A staged change: only the anchor columns that carry an FK (subject, shift type, tab) plus the identity
-    /// columns, as in 05 §4.</summary>
+    /// <summary>A staged change: the same anchor block as a live row (05 §4, R103), filled the same way.</summary>
     public static DraftAnnotationChange Staged(int draftSessionId, DraftAnnotationOp op, CellAnchor a, string? text = "staged",
         int? cellNoteId = null, Guid? stagedNoteKey = null, int baseVersion = 0) => new()
     {
@@ -108,7 +107,13 @@ internal static class AnnotationRows
         ScopeKey = a.Calendar.ScopeKey,
         CalendarKey = a.Calendar.CalendarKey,
         TabId = a.Calendar.TabId,
+        TabNameEn = a.Calendar.TabId.HasValue ? "Geo" : null,
+        TabNameHe = a.Calendar.TabId.HasValue ? "גאו" : null,
         CalendarKind = a.Calendar.Kind,
+        MoleculeId = a.Calendar.MoleculeId,
+        JobTypeId = a.Calendar.JobTypeId,
+        AreaId = a.Calendar.AreaId,
+        DeskCompanyId = a.Calendar.DeskCompanyId,
         AnchorKind = a.Kind,
         Date = a.Date,
         TargetId = a.TargetId,

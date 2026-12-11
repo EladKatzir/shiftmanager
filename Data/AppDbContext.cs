@@ -910,6 +910,9 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.DraftSessionId);
+            // MoleculeId, JobTypeId, AreaId, DeskCompanyId, TabNameEn and TabNameHe (the rest of the anchor block of
+            // CalendarFreeText, R103) are plain nullable columns on purpose: 05 §4 lists no foreign key for them here, and
+            // with no navigation property EF adds none by convention.
             // Two partial unique indexes, one per kind of staged change (SQLite supports them; same HasIndex(expr, name)
             // overload as the DraftSession single-active indexes). NULL CellNoteId (an add, or a vanished note) is
             // distinct in a unique index, so rows without a live note are never limited.

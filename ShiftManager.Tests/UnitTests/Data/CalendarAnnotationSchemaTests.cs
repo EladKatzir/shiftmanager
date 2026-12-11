@@ -733,11 +733,50 @@ public sealed class CalendarAnnotationSchemaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheStagedAnchorDetailColumns_AreNullByDefault_AndTakeIdsNothingReferences()
+    public async Task AStagedChange_StoresTheSameAnchorBlockAsTheLiveRowOnTheSameCell()
     {
-        // Plain columns: with a foreign key on any of them the database would refuse ids no row has (787).
+        // The typed scope ids and the tab-name snapshots round-trip on the staged row exactly as on a live Free Text
+        // (R103), for a tab-level person cell (molecule, job type, tab, subject), a desk calendar and an area calendar.
+        var anchors = new[]
+        {
+            new CellAnchor(ShiftsTab, AnnotationAnchorKind.PersonDay, D, Subject),
+            new CellAnchor(CalendarRef.Overview(Desk), AnnotationAnchorKind.DateHeader, D, 0),
+            new CellAnchor(CalendarRef.OnDuty(MainArea), AnnotationAnchorKind.DateHeader, D, 0)
+        };
         var session = await NewSessionAsync(DraftOwner, D);
-        await SaveAsync(Staged(session, DraftAnnotationOp.FreeTextSet, new CellAnchor(Shifts, AnnotationAnchorKind.DateHeader, D, 0)));
+        foreach (var anchor in anchors)
+            await SaveAsync(FreeText(anchor), Staged(session, DraftAnnotationOp.FreeTextSet, anchor));
+
+        await using var read = _fx.CreateContext();
+        var live = await read.CalendarFreeTexts.OrderBy(f => f.Id).ToListAsync();
+        var staged = await read.DraftAnnotationChanges.OrderBy(c => c.Id).ToListAsync();
+        live.Should().HaveCount(3);
+        staged.Should().HaveCount(3);
+        for (var i = 0; i < anchors.Length; i++)
+        {
+            foreach (var column in CalendarAnnotationSchemaExpectations.AnchorColumns)
+                read.Entry(staged[i]).Property(column).CurrentValue
+                    .Should().Be(read.Entry(live[i]).Property(column).CurrentValue, $"{anchors[i].AnchorKey}: {column}");
+        }
+
+        staged[0].MoleculeId.Should().Be(MainMolecule);
+        staged[0].JobTypeId.Should().Be(MainJobType);
+        staged[0].TabNameEn.Should().Be("Geo");
+        staged[0].TabNameHe.Should().Be("גאו");
+        staged[1].DeskCompanyId.Should().Be(Desk);
+        staged[2].AreaId.Should().Be(MainArea);
+    }
+
+    [Fact]
+    public async Task TheStagedAnchorDetailColumns_AcceptNull_AndTakeIdsNothingReferences()
+    {
+        // Plain nullable columns: NULL is storable, and with a foreign key on any of them the database would refuse ids no
+        // row has (787).
+        var session = await NewSessionAsync(DraftOwner, D);
+        var staged = Staged(session, DraftAnnotationOp.FreeTextSet, new CellAnchor(Shifts, AnnotationAnchorKind.DateHeader, D, 0));
+        staged.MoleculeId = staged.JobTypeId = staged.AreaId = staged.DeskCompanyId = null;
+        staged.TabNameEn = staged.TabNameHe = null;
+        await SaveAsync(staged);
         await using var ctx = _fx.CreateContext();
 
         // Column names unquoted on purpose: SQLite reads an unknown double-quoted identifier as a string literal, which would

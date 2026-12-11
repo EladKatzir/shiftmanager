@@ -11,7 +11,7 @@ using ShiftManager.Data;
 namespace ShiftManager.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261211181943_AddCalendarAnnotations")]
+    [Migration("20261211190523_AddCalendarAnnotations")]
     partial class AddCalendarAnnotations
     {
         /// <inheritdoc />
@@ -330,6 +330,9 @@ namespace ShiftManager.Migrations
                     b.Property<int>("AnchorKind")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("AreaId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("BaseVersion")
                         .HasColumnType("INTEGER");
 
@@ -347,7 +350,16 @@ namespace ShiftManager.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DeskCompanyId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("DraftSessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("JobTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MoleculeId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Op")
@@ -369,6 +381,14 @@ namespace ShiftManager.Migrations
 
                     b.Property<int?>("TabId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TabNameEn")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TabNameHe")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("TargetId")
                         .HasColumnType("INTEGER");

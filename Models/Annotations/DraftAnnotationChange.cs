@@ -13,10 +13,15 @@ namespace ShiftManager.Models.Annotations;
 /// with them, even when one of them points at their own person-day note (both paths end in "deleted");
 /// <see cref="ShiftTypeId"/> and <see cref="TabId"/> SetNull.</para>
 ///
-/// <para><b>Anchor columns.</b> The identity (<see cref="ScopeKey"/>, <see cref="CalendarKey"/>, <see cref="AnchorKind"/>,
-/// <see cref="Date"/>, <see cref="TargetId"/>) and the columns that carry a foreign key above. The live tables' typed
-/// molecule / job type / area / desk columns and tab-name snapshots are not repeated: a staged row lives inside one
-/// session of one calendar and is rebuilt from the ScopeKey when applied, so such a copy would only be able to drift.</para>
+/// <para><b>Anchor columns: the whole anchor block of <see cref="CalendarFreeText"/>, as 05 §4 says ("same anchor
+/// columns as CalendarFreeText"; ruling R103).</b> Besides the identity (<see cref="ScopeKey"/>, <see cref="CalendarKey"/>,
+/// <see cref="AnchorKind"/>, <see cref="Date"/>, <see cref="TargetId"/>) and the three columns with a foreign key above
+/// (<see cref="SubjectUserId"/>, <see cref="ShiftTypeId"/>, <see cref="TabId"/>), the row carries the typed scope ids
+/// (<see cref="MoleculeId"/>, <see cref="JobTypeId"/>, <see cref="AreaId"/>, <see cref="DeskCompanyId"/>) and the tab-name
+/// snapshots (<see cref="TabNameEn"/>, <see cref="TabNameHe"/>) as plain nullable columns <b>without a foreign key</b> (05 §4
+/// lists none for this table). They are written from the calendar the change was staged on, exactly as on the live rows,
+/// and the identity stays the ScopeKey: a staged row whose molecule, job type, area or desk has since been deleted keeps the
+/// stale id (it is not nulled), and the commit must not trust these ids over the ScopeKey.</para>
 ///
 /// <para>Uniqueness (partial indexes, one per kind of staged change): one <see cref="DraftAnnotationOp.FreeTextSet"/> per
 /// anchor and draft; one <see cref="DraftAnnotationOp.NoteEdit"/> or <see cref="DraftAnnotationOp.NoteDelete"/> per live
@@ -39,7 +44,21 @@ public class DraftAnnotationChange
     public string CalendarKey { get; set; } = string.Empty;
 
     public int? TabId { get; set; }
+
+    /// <summary>The tab's English name when staged (same snapshot as on the live rows). No foreign key.</summary>
+    [MaxLength(100)]
+    public string? TabNameEn { get; set; }
+
+    [MaxLength(100)]
+    public string? TabNameHe { get; set; }
+
     public AnnotationCalendarKind CalendarKind { get; set; }
+
+    /// <summary>The typed scope ids below carry NO foreign key on this table (05 §4 lists none): plain columns.</summary>
+    public int? MoleculeId { get; set; }
+    public int? JobTypeId { get; set; }
+    public int? AreaId { get; set; }
+    public int? DeskCompanyId { get; set; }
     public AnnotationAnchorKind AnchorKind { get; set; }
     public DateOnly Date { get; set; }
     public int TargetId { get; set; }
