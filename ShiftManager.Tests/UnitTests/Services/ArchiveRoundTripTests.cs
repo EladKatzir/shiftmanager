@@ -49,7 +49,7 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// UD06-10: the e-mails are loaded with a fixed number of queries (no query per record)
 /// UD06-11: a time-off request whose owner no longer exists is written with a null <c>userEmail</c> and fails alone
 /// </summary>
-public class ArchiveRoundTripTests : IDisposable
+public partial class ArchiveRoundTripTests : IDisposable
 {
     private const int TestCompanyId = 1;
     private static readonly DateOnly Cutoff = new(2026, 6, 1);
@@ -69,10 +69,10 @@ public class ArchiveRoundTripTests : IDisposable
         ["OnDuty"] = (2, 0, 0)
     };
 
-    /// <summary>The keys of each record's <c>data</c> object, in the order the exporter writes them. <c>userEmail</c> is the UD-06 addition.</summary>
+    /// <summary>The keys of each record's <c>data</c> object, in the order the exporter writes them. <c>userEmail</c> is the UD-06 addition, <c>jobTypeKey</c> (last on ShiftInstance) the C21 one.</summary>
     private static readonly Dictionary<string, string[]> RecordKeys = new()
     {
-        ["ShiftInstance"] = new[] { "id", "companyId", "shiftTypeKey", "workDate", "name", "staffingRequired", "updatedAt" },
+        ["ShiftInstance"] = new[] { "id", "companyId", "shiftTypeKey", "workDate", "name", "staffingRequired", "updatedAt", "jobTypeKey" },
         ["ShiftAssignment"] = new[] { "id", "companyId", "shiftInstanceId", "userId", "userEmail", "traineeUserId", "traineeEmail", "createdAt" },
         ["SwapRequest"] = new[]
         {

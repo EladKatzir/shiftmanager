@@ -43,6 +43,7 @@ in the same file don't collide with sibling files.
 | 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (26 methods cover 26 call sites) |
 | 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
+| 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,
