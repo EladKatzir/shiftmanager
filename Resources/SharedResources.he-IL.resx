@@ -17122,4 +17122,22 @@
   <data name="AssignmentManage_DeskOutsideScope" xml:space="preserve">
     <value>הדסק הנוכחי שלך מחוץ לתחום של משמרת זו, ולכן אי אפשר להוסיף ממנו אנשים. עבור לדסק של המולקולה או האזור של המשמרת כדי להוסיף אנשים.</value>
   </data>
+  <data name="ANNOTATION_TOO_LONG" xml:space="preserve">
+    <value>הטקסט ארוך מהמותר: עד 1,000 תווים לטקסט חופשי ועד 2,000 תווים להערה.</value>
+  </data>
+  <data name="ANNOTATION_INVALID_ANCHOR" xml:space="preserve">
+    <value>לא ניתן להוסיף הערות לתא הזה.</value>
+  </data>
+  <data name="ANNOTATION_DATE_OUT_OF_RANGE" xml:space="preserve">
+    <value>ניתן להוסיף הערות מ-1 בינואר 2000 ועד שנתיים מהיום.</value>
+  </data>
+  <data name="ANNOTATION_NOTE_NOT_FOUND" xml:space="preserve">
+    <value>ההערה לא נמצאה. ייתכן שנמחקה.</value>
+  </data>
+  <data name="ANNOTATION_VERSION_NOT_FOUND" xml:space="preserve">
+    <value>הגרסה לא נמצאה בהיסטוריה.</value>
+  </data>
+  <data name="ANNOTATION_EMPTY" xml:space="preserve">
+    <value>ההערה ריקה. הקלידו טקסט.</value>
+  </data>
 </root>

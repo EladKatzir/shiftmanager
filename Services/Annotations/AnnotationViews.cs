@@ -66,8 +66,9 @@ public sealed record ServerFreeText(
     string? UpdatedByName,
     DateTime UpdatedAt);
 
-/// <summary>A Cell Note as read. A deleted note appears only in results about that note itself (delete, history
-/// facts); cell reads list live notes only.</summary>
+/// <summary>A Cell Note as read. A deleted note appears only in results about that note itself (the result of a
+/// delete, restore or conflict); cell reads list live notes only. A deleted note's <paramref name="Text"/> is always ""
+/// here: who may see it is decided per request (PDR-15) and read through the note history.</summary>
 public sealed record CellNoteView(
     int Id,
     int? AuthorUserId,
@@ -155,7 +156,7 @@ public abstract record NoteResult
     public sealed record NoChange(CellNoteView Note) : NoteResult;
 
     /// <summary>The note changed since the base version (or concurrently): nothing written. A deleted note's text is
-    /// withheld (""), as in history without deleted text.</summary>
+    /// withheld (""), as everywhere in <see cref="CellNoteView"/>.</summary>
     public sealed record Conflict(CellNoteView Server) : NoteResult;
 
     /// <summary>Refused by a data rule; <paramref name="ErrorKey"/> is one of <see cref="AnnotationErrorKeys"/>.</summary>

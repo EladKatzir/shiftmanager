@@ -96,7 +96,7 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
         };
     }
 
-    private static bool IsAnchorKindOf(AnnotationCalendarKind calendarKind, AnnotationAnchorKind anchorKind) =>
+    internal static bool IsAnchorKindOf(AnnotationCalendarKind calendarKind, AnnotationAnchorKind anchorKind) =>
         anchorKind switch
         {
             AnnotationAnchorKind.DateHeader => true,
