@@ -8,6 +8,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Tests.UnitTests.Services;
 
@@ -35,7 +36,10 @@ public class ShiftCalendarServiceTests : IDisposable
         localizationMock.Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync((ShiftType st, int _, string _) => st.Name);
 
-        _service = new ShiftCalendarService(_db, logger, _companyCacheMock.Object, localizationMock.Object);
+        // Switch off: the existing overlay tests below pin today's behavior (EVT-01 covers the switch in
+        // ShiftCalendarServiceOverlayScopeTests).
+        _service = new ShiftCalendarService(_db, logger, _companyCacheMock.Object, localizationMock.Object,
+            Mock.Of<IAnnotationFeature>(f => f.IsEnabledAsync() == Task.FromResult(false)));
     }
 
     public void Dispose()

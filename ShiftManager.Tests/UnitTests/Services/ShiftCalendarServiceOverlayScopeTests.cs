@@ -77,14 +77,13 @@ public sealed class ShiftCalendarServiceOverlayScopeTests : IDisposable
     private static IAnnotationFeature Switch(bool on) =>
         Mock.Of<IAnnotationFeature>(f => f.IsEnabledAsync() == Task.FromResult(on));
 
-    private ShiftCalendarService CreateService(AppDbContext db, IAnnotationFeature feature)
+    private static ShiftCalendarService CreateService(AppDbContext db, IAnnotationFeature feature)
     {
-        _ = feature; // the switch is wired into the service by the implementation commit
         var localization = new Mock<ICompanyLocalizationService>();
         localization.Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync((ShiftType st, int _, string _) => st.Name);
         return new ShiftCalendarService(db, Mock.Of<ILogger<ShiftCalendarService>>(),
-            Mock.Of<ICompanyCacheService>(), localization.Object);
+            Mock.Of<ICompanyCacheService>(), localization.Object, feature);
     }
 
     private async Task<Dictionary<(int UserId, DateOnly Date), FyiOverlayData>> OverlaysAsync(

@@ -225,7 +225,7 @@ public sealed class ShiftsShiftTypeParityTests : IDisposable
         var model = new ShiftsModel(
             db: _pageDb,
             calendarService: new ShiftCalendarService(_pageDb, NullLogger<ShiftCalendarService>.Instance,
-                Mock.Of<ICompanyCacheService>(), names.Object),
+                Mock.Of<ICompanyCacheService>(), names.Object, Mock.Of<IAnnotationFeature>(f => f.IsEnabledAsync() == Task.FromResult(false))),
             grantService: Mock.Of<IGrantService>(),
             localizer: localizer.Object,
             companyLocalizationService: names.Object,
