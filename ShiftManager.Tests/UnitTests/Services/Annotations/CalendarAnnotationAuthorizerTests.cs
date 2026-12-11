@@ -130,7 +130,8 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
     [InlineData(W.PBRDirector,         "YYYYYYYY",       "YYYYYY",      "YYYYY",      "YYYYYY")]
     [InlineData(W.PMoleculeAdmin,      "YYYYYYYY",       "YYYYYY",      "YYYYY",      "YYYYYY")]
     [InlineData(W.PAssigner,           "YnnnnYYn",       "YYYYYY",      "YYYYn",      "YYYYYY")]
-    [InlineData(W.PTrainee,            "YnnnnYYn",       "YnnYYn",      "YnnYn",      "YYYYYn")]
+    // R102: §7's Trainee bullet narrows D21 — a Trainee writes Free Text only on their own person-day, Overview included.
+    [InlineData(W.PTrainee,            "YnnnnYYn",       "YnnYYn",      "YnnYn",      "YnnYYn")]
     [InlineData(W.PGroupUser,          "YnnnnnYn",       "YnnnYn",      "YYYYn",      "YYYnYn")]
     [InlineData(W.PMil,                "YnnnnYYn",       "YnnnYn",      "YYYYn",      "YYYnYn")]
     [InlineData(W.PTemplateless,       "YnnnnYYn",       "YnnYYn",      "YYYYn",      "YYYYYn")]
@@ -438,7 +439,7 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
     // ---- note permission N (WriteOverviewNotes) -----------------------------------------------------------------------
 
     [Fact]
-    public async Task WithoutTheNotePermission_APersonIsReadOnlyForNotesAndOwnFreeText_AssignerFreeTextStays()
+    public async Task WithoutTheNotePermission_APersonIsReadOnly_AssignerFreeTextIncluded_R101()
     {
         _world.RevokeAll(W.PEmployee, "WriteOverviewNotes");
 
@@ -449,8 +450,183 @@ public sealed class CalendarAnnotationAuthorizerTests : IAsyncLifetime
         var permissions = (await GateAsync(W.PEmployee, Header(ShiftsM1))).Permissions;
         permissions.CanEditNote(NoteBy(W.PEmployee, Header(ShiftsM1))).Should().BeFalse("read-only: no own-note edits");
         permissions.CanDeleteNote(NoteBy(W.PEmployee, Header(ShiftsM1))).Should().Be((false, false));
-        // A_cal does not depend on N (05 §7 column "Write Free Text"): the Employee is an on-call editor of Area 1.
-        (await CanWriteFreeTextAsync(W.PEmployee, Duty(OnDutyA1, 0))).Should().BeTrue();
+        // R101: N gates EVERY annotation write — the Employee is an on-call editor of Area 1, yet read-only without N.
+        (await CanWriteFreeTextAsync(W.PEmployee, Duty(OnDutyA1, 0))).Should().BeFalse("R101: A_cal Free Text needs N too");
+    }
+
+    /// <summary>R101, one revoked-N case per kind: an assigner / moderator without N writes no Free Text and deletes
+    /// no one's note.</summary>
+    [Theory]
+    [InlineData("shifts")]
+    [InlineData("chores")]
+    [InlineData("onduty")]
+    [InlineData("overview")]
+    public async Task WithoutTheNotePermission_AnAssignerAndModeratorWritesNothing_R101(string kind)
+    {
+        // The MoleculeAdmin is assigner AND moderator on every Molecule 1 / Area 1 / Desk1 calendar (matrix row).
+        var anchors = kind switch
+        {
+            "shifts" => new[] { Header(ShiftsM1), Slot(ShiftsM1, W.AlhutMorning), Person(ShiftsM1, W.Alice) },
+            "chores" => new[] { Header(ChoresM1), Person(ChoresM1, W.Alice) },
+            "onduty" => new[] { Header(OnDutyA1), Duty(OnDutyA1, 0) },
+            _ => new[] { Header(OverviewDesk1), Person(OverviewDesk1, W.Alice) }
+        };
+        foreach (var anchor in anchors)
+        {
+            (await CanWriteFreeTextAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
+            (await CanModerateAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: with N (control)", anchor.AnchorKey);
+        }
+
+        _world.RevokeAll(W.PMoleculeAdmin, "WriteOverviewNotes");
+
+        foreach (var anchor in anchors)
+        {
+            (await CanReadAsync(W.PMoleculeAdmin, anchor)).Should().BeTrue("{0}: still a reader", anchor.AnchorKey);
+            (await CanWriteFreeTextAsync(W.PMoleculeAdmin, anchor)).Should().BeFalse("{0}: R101", anchor.AnchorKey);
+            (await CanCreateNoteAsync(W.PMoleculeAdmin, anchor)).Should().BeFalse("{0}: V ∧ N", anchor.AnchorKey);
+            (await CanModerateAsync(W.PMoleculeAdmin, anchor)).Should().BeFalse("{0}: R101 — the moderator delete needs N", anchor.AnchorKey);
+            var permissions = (await GateAsync(W.PMoleculeAdmin, anchor)).Permissions;
+            permissions.CanSeeDeletedNoteText(NoteBy(W.Alice, anchor, deleted: true)).Should().BeTrue(
+                "{0}: reading a deleted note's text is a read rule (PDR-15), not a write", anchor.AnchorKey);
+        }
+    }
+
+    // ---- R102: Trainee Free Text only on their own person-day, every kind ------------------------------------------
+
+    [Fact]
+    public async Task ATrainee_WritesFreeTextOnlyOnTheirOwnPersonDay_OnEveryKind_EvenWithAssignerGrants_R102()
+    {
+        // Give the Trainee every conferring grant of Molecule 1 / Area 1: R102 still narrows them to their own row.
+        _world.Grant(W.PTrainee, "AssignShifts", moleculeId: W.Molecule1);
+        _world.Grant(W.PTrainee, "AssignChores", moleculeId: W.Molecule1);
+        _world.Grant(W.PTrainee, "EditOnCallCalendar", areaId: W.Area1);
+
+        foreach (var anchor in new[]
+                 {
+                     Header(ShiftsM1), Slot(ShiftsM1, W.AlhutMorning), Person(ShiftsM1, W.Alice), Header(ChoresM1),
+                     Person(ChoresM1, W.Alice), Header(OnDutyA1), Duty(OnDutyA1, 0), Header(OverviewDesk1),
+                     Person(OverviewDesk1, W.Alice)
+                 })
+        {
+            (await CanWriteFreeTextAsync(W.PTrainee, anchor)).Should().BeFalse("{0}: R102", anchor.AnchorKey);
+            (await CanCreateNoteAsync(W.PTrainee, anchor)).Should().BeTrue("{0}: Cell Notes stay open (PDR-02)", anchor.AnchorKey);
+        }
+        foreach (var own in new[] { Person(ShiftsM1, W.PTrainee), Person(ChoresM1, W.PTrainee), Person(OverviewDesk1, W.PTrainee) })
+            (await CanWriteFreeTextAsync(W.PTrainee, own)).Should().BeTrue("{0}: own person-day", own.AnchorKey);
+    }
+
+    // ---- I-1: grants of another Project confer nothing inside the viewed Project ---------------------------------
+
+    private async Task<List<string>> RightsOnAsync(int userId, int switchedDesk, IEnumerable<CellAnchor> anchors)
+    {
+        var granted = new List<string>();
+        foreach (var anchor in anchors)
+        {
+            (await CanReadAsync(userId, anchor, switchedDesk)).Should().BeTrue("{0} must be viewable for the probe", anchor.AnchorKey);
+            if (await CanWriteFreeTextAsync(userId, anchor, switchedDesk))
+                granted.Add($"FreeText {anchor.AnchorKey}");
+            var gate = await GateAsync(userId, anchor, switchedDesk);
+            if (gate.Status == AnnotationAccessStatus.Ok && gate.Permissions.CanDeleteNote(NoteBy(W.Pat, anchor)).Allowed)
+                granted.Add($"Moderator {anchor.AnchorKey}");
+            if (gate.Permissions.CanSeeDeletedNoteText(NoteBy(W.Pat, anchor, deleted: true)))
+                granted.Add($"DeletedText {anchor.AnchorKey}");
+        }
+        return granted;
+    }
+
+    private static readonly CalendarRef ShiftsM4 = CalendarRef.Shifts(W.Molecule4, W.P2Job);
+    private static readonly CalendarRef ChoresM4 = CalendarRef.Chores(W.Molecule4);
+    private static readonly CalendarRef OnDutyA3 = CalendarRef.OnDuty(W.Area3);
+    private static readonly CalendarRef OverviewDesk4 = CalendarRef.Overview(W.Desk4);
+
+    private static IEnumerable<CellAnchor> Project2Anchors() => new[]
+    {
+        Header(ShiftsM4), Slot(ShiftsM4, W.P2Shift), Person(ShiftsM4, W.Pat), Header(ChoresM4), Person(ChoresM4, W.Pat),
+        Header(OnDutyA3), Duty(OnDutyA3, 0), Header(OverviewDesk4), Person(OverviewDesk4, W.Pat)
+    };
+
+    private static IEnumerable<CellAnchor> Project1Anchors() => new[]
+    {
+        Header(ShiftsM1), Slot(ShiftsM1, W.AlhutMorning), Slot(ShiftsM1, W.AreaAlhut), Person(ShiftsM1, W.Alice),
+        Header(ChoresM1), Person(ChoresM1, W.Alice), Header(OnDutyA1), Duty(OnDutyA1, 0), Header(OverviewDesk1),
+        Person(OverviewDesk1, W.Alice)
+    };
+
+    [Fact]
+    public async Task AnOwnerTemplateHolder_SwitchedToAProject2Desk_HasNoWriteOrModeratorRightThere_I1()
+    {
+        // POwner: Owner template = AdminAccess, AssignShifts, AssignChores, ManageOnDuty, EditOnCallCalendar,
+        // WriteOverviewNotes ... all at Project 1. N in Project 2 is given so only A_cal / Mod_cal are probed.
+        _world.Grant(W.POwner, "WriteOverviewNotes", projectId: W.Project2);
+
+        var rights = await RightsOnAsync(W.POwner, W.Desk4, Project2Anchors());
+
+        rights.Should().BeEmpty("Project 1 grants confer nothing on Project 2 calendars (PDR-09)");
+        (await CanCreateNoteAsync(W.POwner, Header(ShiftsM4), W.Desk4)).Should().BeTrue("control: V ∧ N (N in Project 2)");
+    }
+
+    [Fact]
+    public async Task TheFnd01Owner_SwitchedToDesk4_GetsOnlyWhatTheirProject2GrantsGive_I1()
+    {
+        // W.Owner: AdminAccess and ViewAllAreas at Project 1 only; ViewShifts/ViewAllShifts/ViewChores/
+        // EditOnCallCalendar at BOTH Projects. With N in Project 2, the only Project 2 right is On-Duty Free Text
+        // (their own Project-2 EditOnCallCalendar) and Overview Free Text (their own Project-2 WriteOverviewNotes).
+        _world.Grant(W.Owner, "WriteOverviewNotes", projectId: W.Project2);
+
+        var rights = await RightsOnAsync(W.Owner, W.Desk4, Project2Anchors());
+
+        rights.Should().BeEquivalentTo(new[]
+        {
+            $"FreeText {Header(OnDutyA3).AnchorKey}", $"FreeText {Duty(OnDutyA3, 0).AnchorKey}",
+            $"FreeText {Header(OverviewDesk4).AnchorKey}", $"FreeText {Person(OverviewDesk4, W.Pat).AnchorKey}"
+        });
+    }
+
+    [Fact]
+    public async Task AProject2Manager_SwitchedToAProject1Desk_HasNoWriteOrModeratorRightFromProject2Grants_I1()
+    {
+        // The other direction: Project-2 rows (incl. Project-SCOPED rows, which HasGrantWithScopeAsync matches through
+        // the caller's home Project, and AdminAccess, which the consumed checks test unscoped) confer nothing in
+        // Project 1. N in Project 1 comes from a WriteOverviewNotes row at Area 2 (covers no Molecule 1 / Desk1 cell).
+        _world.AddMembership(W.PP2Manager, W.Desk1);
+        foreach (var key in new[] { "AdminAccess", "AssignShifts", "AssignChores", "ManageOnDuty", "EditOnCallCalendar", "WriteOverviewNotes" })
+            _world.Grant(W.PP2Manager, key, projectId: W.Project2);
+        _world.Grant(W.PP2Manager, "WriteOverviewNotes", areaId: W.Area2);
+
+        var rights = await RightsOnAsync(W.PP2Manager, W.Desk1, Project1Anchors());
+
+        rights.Should().BeEmpty("Project 2 grants confer nothing on Project 1 calendars (PDR-09)");
+        (await CanCreateNoteAsync(W.PP2Manager, Header(ShiftsM1), W.Desk1)).Should().BeTrue("control: V ∧ N (N in Project 1)");
+    }
+
+    // ---- M-4: a viewable context whose ref lacks its own scope yields nothing ---------------------------------------
+
+    [Theory]
+    [InlineData(AnnotationCalendarKind.Shifts, "MoleculeId")]
+    [InlineData(AnnotationCalendarKind.Chores, "MoleculeId")]
+    [InlineData(AnnotationCalendarKind.OnDuty, "AreaId")]
+    [InlineData(AnnotationCalendarKind.Overview, "DeskCompanyId")]
+    public async Task AForgedViewableContextWithoutItsScope_YieldsNothing(AnnotationCalendarKind kind, string scopeProperty)
+    {
+        var calendar = kind switch
+        {
+            AnnotationCalendarKind.Shifts => CalendarRef.Shifts(W.Molecule1, W.Alhut),
+            AnnotationCalendarKind.Chores => CalendarRef.Chores(W.Molecule1),
+            AnnotationCalendarKind.OnDuty => CalendarRef.OnDuty(W.Area1),
+            _ => CalendarRef.Overview(W.Desk1)
+        };
+        // The factories never build such a ref; forge it (the public CalendarContext.Viewable factory accepts it).
+        typeof(CalendarRef)
+            .GetField($"<{scopeProperty}>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(calendar, null);
+        typeof(CalendarRef).GetProperty(scopeProperty)!.GetValue(calendar).Should().BeNull("the forgery must take");
+        var forged = CalendarContext.Viewable(calendar, W.Project1);
+
+        using var caller = _world.As(W.POwner);
+        var permissions = await W.Authorizer(caller).GetPermissionsAsync(forged, W.POwner);
+
+        permissions.CanView.Should().BeFalse();
+        AssertNothing(permissions, Header(calendar));
     }
 
     [Fact]

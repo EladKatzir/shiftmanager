@@ -424,6 +424,14 @@ public sealed class CalendarAnnotationWorld : IDisposable
         Db.ChangeTracker.Clear();
     }
 
+    /// <summary>Adds a (non-primary) desk membership, so the user may switch to <paramref name="companyId"/>.</summary>
+    public void AddMembership(int userId, int companyId)
+    {
+        Db.CompanyMemberships.Add(new CompanyMembership { UserId = userId, CompanyId = companyId, IsPrimary = false, GrantedBy = Owner });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
     /// <summary>Adds one grant row (CanOwn) to <paramref name="userId"/>; all-null scope = a self-scoped grant.</summary>
     public void Grant(int userId, string grantKey, int? projectId = null, int? areaId = null, int? moleculeId = null,
         int? companyId = null)
