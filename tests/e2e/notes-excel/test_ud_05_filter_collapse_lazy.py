@@ -39,8 +39,8 @@ derives a search text that matches a lazy row of MID, a lazy row of TAIL and a v
                     the search text and the disabled group are kept; then without search the loader's reach is carried over (R97), collapse and
                     the group filter kept.
  refresh-reach      (R97, review finding I1) one batch revealed past row 50, a cell of a revealed row focused, then the in-place refresh every save
-                    ends with: the same cell is document.activeElement of the swapped-in grid, its row is displayed, the scroll position is kept
-                    (no clamping), every row the loader had revealed stays displayed and only the rows past its reach are lazy-pending again
+                    ends with: the same cell is document.activeElement of the swapped-in grid, its row is displayed and on screen, the
+                    scroll position is kept (no clamping, not even by the listeners that hide rows again), every row the loader had revealed stays displayed and only the rows past its reach are lazy-pending again
                     (sentinel armed); a refresh whose grid has fewer rows (rows cut out of the fetched HTML, among them the last revealed one) keeps
                     the same rule; and once the loader had reached every row nothing is lazy-pending after a refresh and no sentinel is left.
  keyboard           ArrowDown / ArrowUp across the region with an active search, and across a collapsed + a disabled group without search, land only on
@@ -489,15 +489,17 @@ def case_grid_refresh(page, url, flow, g, h, x, token, problems, rec):
     verify5(problems, f"{w}: {x} enabled again", snap(page), "", {g}, set())
 
 
-# One read of the keyboard focus and the scroll position (the grid's own scroll box, the page, the horizontal offset).
+# One read of the keyboard focus (which cell, is its row displayed and inside the grid's visible area) and the scroll position (the grid's own
+# scroll box, the page, the horizontal offset).
 CELL_STATE_JS = r"""() => {
   const a = document.activeElement, c = a && a.closest ? a.closest('.excel-calendar__cell') : null;
   const tr = c ? c.closest('tr[data-row-id]') : null, g = document.querySelector('.excel-calendar');
+  const inView = () => { const r = tr.getBoundingClientRect(), b = g.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom && r.height > 0; };
   return { row: c ? c.getAttribute('data-row-id') : null, date: c ? c.getAttribute('data-date') : null,
-           inGrid: !!(c && g && g.contains(c)), shown: !!tr && getComputedStyle(tr).display !== 'none',
+           inGrid: !!(c && g && g.contains(c)), shown: !!tr && getComputedStyle(tr).display !== 'none', inView: !!(tr && g) && inView(),
            top: g ? g.scrollTop : 0, left: g ? g.scrollLeft : 0, wtop: window.scrollY };
 }"""
-SCROLL_TOLERANCE = 4                             # px: a restored scroll position may differ by rounding, not by a clamp
+SCROLL_TOLERANCE = 4                             # px: rounding, not a clamp
 
 
 def not_lazy_ids(st):
@@ -528,15 +530,17 @@ def drop_rows_in_refresh(page, drop_ids):
 
 
 def verify_carried(problems, where, page, before, reached, lazy, st):
-    """After an in-place refresh: the focused cell, the scroll position and the loader's reach are what they were.  ``before``: ``CELL_STATE_JS`` before
-    the refresh; ``reached``: the ids of the rows the loader had let through; ``lazy``: the ids it had not.  Returns ``CELL_STATE_JS`` after it."""
+    """After an in-place refresh: the focused cell, the scroll position and the loader's reach are what they were.  ``before``: ``CELL_STATE_JS``
+    before the refresh; ``reached``: the ids of the rows the loader had let through; ``lazy``: the ids it had not.  Returns ``CELL_STATE_JS`` after it."""
     after = page.evaluate(CELL_STATE_JS)
     check(problems, after["row"] == before["row"] and after["date"] == before["date"] and after["inGrid"],
           f"{where}: the cell that had focus ({before['row']} {before['date']}) must still be document.activeElement in the swapped-in grid: "
           f"now {after['row']} {after['date']}, inside the grid {after['inGrid']}")
     check(problems, after["shown"], f"{where}: the row of the focused cell ({before['row']}) is hidden")
+    check(problems, after["inView"], f"{where}: the row of the focused cell ({before['row']}) is not inside the grid's visible area")
     check(problems, all(abs(after[k] - before[k]) <= SCROLL_TOLERANCE for k in ("top", "left", "wtop")),
-          f"{where}: the scroll position must be kept: grid top {before['top']} -> {after['top']}, left {before['left']} -> {after['left']}, page {before['wtop']} -> {after['wtop']}")
+          f"{where}: the scroll position must be kept: grid top {before['top']} -> {after['top']}, left {before['left']} -> {after['left']}, "
+          f"page {before['wtop']} -> {after['wtop']}")
     present = {r["id"] for r in st["rows"]}
     shown = {r["id"] for r in st["rows"] if r["shown"]}
     gone = [i for i in reached if i in present and i not in shown]
