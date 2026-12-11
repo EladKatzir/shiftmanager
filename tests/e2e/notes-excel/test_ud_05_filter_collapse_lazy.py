@@ -36,8 +36,13 @@ derives a search text that matches a lazy row of MID, a lazy row of TAIL and a v
                     loader has not reached is lazy-pending again), Clear also enables every group and empties the box; scrolling goes on revealing
                     in batches of 20 up to the end, the collapsed group staying hidden.
  grid-refresh       the in-place refresh (``triggerCalendarRefresh()``) with an active search, a disabled group and a collapsed group: the rule holds,
-                    the search text and the disabled group are kept; then without search the lazy window starts over exactly like a fresh load (R87
-                    interplay, see the task report), collapse and the group filter kept.
+                    the search text and the disabled group are kept; then without search the loader's reach is carried over (R97), collapse and
+                    the group filter kept.
+ refresh-reach      (R97, review finding I1) one batch revealed past row 50, a cell of a revealed row focused, then the in-place refresh every save
+                    ends with: the same cell is document.activeElement of the swapped-in grid, its row is displayed, the scroll position is kept
+                    (no clamping), every row the loader had revealed stays displayed and only the rows past its reach are lazy-pending again
+                    (sentinel armed); a refresh whose grid has fewer rows (rows cut out of the fetched HTML, among them the last revealed one) keeps
+                    the same rule; and once the loader had reached every row nothing is lazy-pending after a refresh and no sentinel is left.
  keyboard           ArrowDown / ArrowUp across the region with an active search, and across a collapsed + a disabled group without search, land only on
                     the rows the rule shows, in order, never on a hidden one.
  counts             (R96) checked inside every case above: the header count text after search, group filter, Clear, collapse / expand, lazy reveal and
@@ -49,6 +54,7 @@ The persona's localStorage collapse state is removed at the end of every flow (a
 Evidence: ``<test>_evidence.json`` and one screenshot per flow.  Opt-in (``DEFAULT = False``): ``run_e2e.py --only "ud_05*"``.
 """
 import re
+from urllib.parse import urlparse
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -470,15 +476,127 @@ def case_grid_refresh(page, url, flow, g, h, x, token, problems, rec):
     check(problems, st["input"] == token, f"{w}: the refresh must keep the search text, the box reads {st['input']!r}")
 
     type_search(page, "")
-    refresh_grid(page)                                            # no search: the lazy window starts over like a fresh load
+    reach = snap(page)                                            # the loader has reached nothing past row 50 yet
+    refresh_grid(page)                                            # no search: R97 - the loader's reach is carried over, so the same rows are lazy-pending
     st = snap(page)
     rec["refreshNoSearch"] = slim5(st)
     verify5(problems, f"{w}: right after a refresh without search", st, "", {g}, {x})
-    check(problems, len(lazy_ids(st)) > 0 and st["sentinel"] is not None, f"{w}: the lazy loader must be armed again on the swapped-in grid: {slim5(st)}")
+    check(problems, len(lazy_ids(st)) > 0 and st["sentinel"] is not None, f"{w}: rows remain past the loader's reach, so it must be armed again on the swapped-in grid: {slim5(st)}")
+    check(problems, lazy_ids(st) == lazy_ids(reach), f"{w}: the refresh must carry the loader's reach: lazy-pending {len(lazy_ids(st))} / {len(lazy_ids(reach))} before it")
     check(problems, ud02.load_all(page, rec), f"{w}: the lazy loader did not finish after the refresh ({rec.get('load')})")
     verify5(problems, f"{w}: after loading everything", snap(page), "", {g}, {x})
     set_group_enabled(page, x, True)
     verify5(problems, f"{w}: {x} enabled again", snap(page), "", {g}, set())
+
+
+# One read of the keyboard focus and the scroll position (the grid's own scroll box, the page, the horizontal offset).
+CELL_STATE_JS = r"""() => {
+  const a = document.activeElement, c = a && a.closest ? a.closest('.excel-calendar__cell') : null;
+  const tr = c ? c.closest('tr[data-row-id]') : null, g = document.querySelector('.excel-calendar');
+  return { row: c ? c.getAttribute('data-row-id') : null, date: c ? c.getAttribute('data-date') : null,
+           inGrid: !!(c && g && g.contains(c)), shown: !!tr && getComputedStyle(tr).display !== 'none',
+           top: g ? g.scrollTop : 0, left: g ? g.scrollLeft : 0, wtop: window.scrollY };
+}"""
+SCROLL_TOLERANCE = 4                             # px: a restored scroll position may differ by rounding, not by a clamp
+
+
+def not_lazy_ids(st):
+    return [r["id"] for r in st["rows"] if not r["lazy"]]
+
+
+def drop_rows_in_refresh(page, drop_ids):
+    """Cut the rows ``drop_ids`` out of the HTML the in-place refresh fetches (an XHR to the view's own URL): the server's row set changed between
+    two renders.  Returns ``(hits, undo)``: how many row elements were cut, and the function that removes the interception again."""
+    hits = {"rows": 0}
+
+    def handler(route, request):
+        if request.headers.get("x-requested-with") != "XMLHttpRequest":
+            route.continue_()
+            return
+        resp = route.fetch()
+        body = resp.text()
+        for rid in drop_ids:
+            body, n = re.subn(r'<tr\b[^>]*\bdata-row-id="' + re.escape(rid) + r'"[^>]*>.*?</tr>', "", body, flags=re.S)
+            hits["rows"] += n
+        route.fulfill(response=resp, body=body, headers={k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-encoding")})
+
+    def matcher(u):
+        return urlparse(u).path == "/Calendar/Shifts"
+
+    page.route(matcher, handler)
+    return hits, (lambda: page.unroute(matcher, handler))
+
+
+def verify_carried(problems, where, page, before, reached, lazy, st):
+    """After an in-place refresh: the focused cell, the scroll position and the loader's reach are what they were.  ``before``: ``CELL_STATE_JS`` before
+    the refresh; ``reached``: the ids of the rows the loader had let through; ``lazy``: the ids it had not.  Returns ``CELL_STATE_JS`` after it."""
+    after = page.evaluate(CELL_STATE_JS)
+    check(problems, after["row"] == before["row"] and after["date"] == before["date"] and after["inGrid"],
+          f"{where}: the cell that had focus ({before['row']} {before['date']}) must still be document.activeElement in the swapped-in grid: "
+          f"now {after['row']} {after['date']}, inside the grid {after['inGrid']}")
+    check(problems, after["shown"], f"{where}: the row of the focused cell ({before['row']}) is hidden")
+    check(problems, all(abs(after[k] - before[k]) <= SCROLL_TOLERANCE for k in ("top", "left", "wtop")),
+          f"{where}: the scroll position must be kept: grid top {before['top']} -> {after['top']}, left {before['left']} -> {after['left']}, page {before['wtop']} -> {after['wtop']}")
+    present = {r["id"] for r in st["rows"]}
+    shown = {r["id"] for r in st["rows"] if r["shown"]}
+    gone = [i for i in reached if i in present and i not in shown]
+    check(problems, not gone, f"{where}: {len(gone)} row(s) the loader had already revealed are hidden again: {gone[:4]}")
+    check(problems, lazy_ids(st) == lazy, f"{where}: only the rows past the loader's reach may be lazy-pending again: {len(lazy_ids(st))} are, expected the same {len(lazy)} as before")
+    return after
+
+
+def case_refresh_reach(page, url, flow, problems, rec):
+    w = f"{flow}/refresh-reach"
+    ud02.open_fresh(page, url)
+    settle(page)
+    lazy0 = lazy_ids(snap(page))
+    if not check(problems, len(lazy0) >= 25, f"{w}: the view needs at least 25 lazy-pending rows, it has {len(lazy0)}"):
+        return
+    before_n = page.evaluate(ud02.LAZY_COUNT_JS)
+    page.evaluate(ud02.SCROLL_JS)                                 # the loader reveals ONE batch
+    page.wait_for_function(ud02.PROGRESS_JS, arg=before_n, timeout=3000, polling="raf")
+    settle(page)
+    target = lazy0[2]                                             # a row the loader revealed, well above its sentinel
+    check(problems, page.evaluate(ud02.FOCUS_ROW_JS, target), f"{w}: could not focus a cell of {target}")
+    settle(page)
+    st1 = snap(page)
+    before = page.evaluate(CELL_STATE_JS)
+    rec["before"] = {"cell": before, "state": slim5(st1)}
+    verify5(problems, f"{w}: before the refresh (one batch revealed, a cell of {target} focused)", st1, "", set(), set())
+    lazy_b, reached_b = lazy_ids(st1), not_lazy_ids(st1)
+    if not check(problems, bool(lazy_b) and before["row"] == target and before["top"] + before["wtop"] > 0,
+                  f"{w}: the set-up needs rows left lazy-pending, the focus on {target} and a scrolled view: lazy {len(lazy_b)}, focus {before['row']}, "
+                  f"scroll {before['top']} / {before['wtop']}"):
+        return
+
+    refresh_grid(page)                                            # the in-place refresh every save ends with
+    st2 = snap(page)
+    verify5(problems, f"{w}: right after the in-place refresh", st2, "", set(), set())
+    after = verify_carried(problems, f"{w}: right after the in-place refresh", page, before, reached_b, lazy_b, st2)
+    rec["afterRefresh"] = {"cell": after, "state": slim5(st2)}
+    check(problems, st2["sentinel"] is not None and st2["loading"] is not None, f"{w}: rows remain past the loader's reach, so it must be armed again")
+
+    order = not_lazy_ids(st2)                                     # rows cut from the next refresh: three of the first rows and the last revealed one
+    drop = order[3:6] + [order[-1]]
+    hits, undo = drop_rows_in_refresh(page, drop)
+    try:
+        refresh_grid(page)
+    finally:
+        undo()
+    st3 = snap(page)
+    rec["afterShorterRefresh"] = {"dropped": drop, "cut": hits["rows"], "state": slim5(st3)}
+    check(problems, hits["rows"] >= len(drop) and not ({r["id"] for r in st3["rows"]} & set(drop)),
+          f"{w}: set-up: the intercepted refresh must have cut {drop} out of the grid, it cut {hits['rows']} row element(s)")
+    verify5(problems, f"{w}: after a refresh whose grid has {len(drop)} rows fewer", st3, "", set(), set())
+    verify_carried(problems, f"{w}: after a refresh whose grid has {len(drop)} rows fewer", page, after, [i for i in reached_b if i not in drop], lazy_b, st3)
+
+    check(problems, ud02.load_all(page, rec), f"{w}: the lazy loader did not finish ({rec.get('load')})")
+    refresh_grid(page)                                            # the loader had reached every row: nothing to arm
+    st4 = snap(page)
+    rec["afterFullLoadRefresh"] = slim5(st4)
+    verify5(problems, f"{w}: after a refresh once the loader had reached every row", st4, "", set(), set())
+    check(problems, not lazy_ids(st4) and st4["sentinel"] is None and st4["loading"] is None,
+          f"{w}: the loader had reached every row, so nothing may be lazy-pending after a refresh and no sentinel may be left: {slim5(st4)}")
 
 
 def walk(page, st, expected, region, w, problems, rec, key):
@@ -568,7 +686,7 @@ def run_flow(ctx, flow, url, problems, ev, page_errors, dialogs, langs, uid):
         for name, fn, args in (("search-plain", case_search_plain, (g, h, token)), ("search-collapsed", case_search_collapsed, (g, h, token)),
                                ("group-filter", case_group_filter, (g, h, x)),
                                ("clear-restores", case_clear_restores, (g, h, x, token)), ("grid-refresh", case_grid_refresh, (g, h, x, token)),
-                               ("keyboard", case_keyboard, (g, h, x, token))):
+                               ("refresh-reach", case_refresh_reach, ()), ("keyboard", case_keyboard, (g, h, x, token))):
             with Section(problems, f"{flow}/{name}"):
                 fn(page, url, flow, *args, problems, cases.setdefault(name, {}))
     finally:
