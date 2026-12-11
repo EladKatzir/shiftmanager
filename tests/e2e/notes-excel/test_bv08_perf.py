@@ -5,12 +5,16 @@ the metrics are the **median** HTML size (bytes) and the **median** time to firs
 **p95 = nearest rank (the 29th of the 30 sorted values)**. A request is a plain HTTP GET with the persona's session cookie,
 so what is measured is the server's render and the page weight, not the browser.
 
-P0-06c adds ONE step in front of the 5 warm-ups of every view, because the first requests after an instance start are slower than the steady
-state (the same e02fd55 build on the same data file: 217 ms vs 167 ms median for the By-Person page and 45 ms vs 28 ms for On-Call in the first
-run after a start, against two later runs on that instance; a baseline recorded in such a run makes every later build look faster than it is):
-the **settle** - rounds of 5 untimed requests per view until two consecutive rounds agree within 15 % (a condition wait, at most 40 rounds). The
-rounds each view needed are recorded; a view that never settles fails a recording and is listed as a caveat in a comparison. The settle is part of
-``PROCEDURE``: a comparison refuses a baseline recorded without it.
+P0-06c adds two steps to the procedure, because the first minutes of an instance are slower than its steady state (the same e02fd55 build on the
+same data file: 217 ms vs 167 ms median for the By-Person page and 45 ms vs 28 ms for On-Call in a run right after a start, against later runs on that
+instance; a baseline recorded in such a run makes every later build look faster than it is):
+
+* the **settle** in front of the 5 warm-ups of every view: rounds of 5 untimed requests until two consecutive rounds agree within 15 % (a condition
+  wait, at most 40 rounds). The rounds each view needed are recorded; a view that never settles fails a recording and is listed as a caveat in a comparison;
+* **one complete discarded sweep** over all views before the measured one (the warm state the settle alone did not reach: four recordings that were
+  the first run on a fresh instance put On-Call at 41-46 ms, eight later readings of the same build at 27.4-28.8 ms).
+
+Both are part of ``PROCEDURE``: a comparison refuses a baseline recorded without them.
 
 A timing is only worth recording on a quiet machine: the host shares its CPU with other jobs (a parallel ``dotnet test`` run of another worktree
 doubled the median of the 28 ms On-Call page and put 60 ms between two recordings of the same build). Before measuring, the test waits (a bounded condition
@@ -92,7 +96,9 @@ PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
 SETTLE = {"round": 5, "tolerance": 0.15, "agreements": 2, "maxRounds": 40}
-PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE}
+DISCARDED_SWEEPS = 1
+PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE,
+             "discardedSweeps": DISCARDED_SWEEPS}
 PERF_FILE = baselines.default_path("perf")         # baseline/perf_e02fd55.json
 QUIET_CPU_PCT = 20.0
 QUIET_POLL_SEC = 5
@@ -521,8 +527,10 @@ def run(ctx):
     cookie = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies())
     common.register_secret(cookie)
     out = {"window": window.record(), "phase": phase, "switch": switch, "views": {}}
-    for name, path in views(ids, window.d(0)).items():
-        out["views"][f"{PERSONA}/{name}"] = measure(cookie, path)
+    for _sweep in range(DISCARDED_SWEEPS + 1):          # the discarded sweeps warm the instance; only the last one is kept
+        out["views"] = {}
+        for name, path in views(ids, window.d(0)).items():
+            out["views"][f"{PERSONA}/{name}"] = measure(cookie, path)
     unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
     load_after = host_load()
     out["host"] = {"quietBefore": quiet, "waitedSec": waited, "before": load_before, "after": load_after}

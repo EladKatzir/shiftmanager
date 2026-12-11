@@ -380,6 +380,15 @@ person-day of the persona's desk; Team is not an annotation calendar). *Markup p
 when the HTML grew by at least the preview bytes the page must contain; otherwise the page does not render annotations yet and the sub-check is NOT
 EVALUATED.
 
+**Recorded and measured (2026-12-12).** `perf_e02fd55.json` holds the plain e02fd55 build (`e02fd55fd9`, clean) on the dense files of this session
+(M0 9.4 MB, M1 33.5 MB; 2 weeks 2026-12-20..2027-01-02, 3 job-type calendars of 200 rows, 508 generated users): HTML median By-Person 4.44 MB, By-Shift
+2.36 MB, Chores 8.87 MB, On-Call 0.32 MB, Overview 1.97 MB, Team 0.77 MB - identical on M0 and M1, so the old build does ignore the annotation rows. Head `7e078d2`
+with the switch ON: HTML +0.03 % (Chores) to +1.39 % (Overview) on both files (budget 10 %), and in every run that was quiet at both ends the median TTFB stayed
+inside the budget (M0: 3 runs, -20 % .. +1 %; M1: 2 runs, -25 % .. +9 %). **A TTFB baseline is only valid for the machine state it was recorded in**: the same
+build on the same file moved by up to 60 % between sessions (On-Call 28 ms in four runs, 41-46 ms in four others, for e02fd55), a parallel `dotnet test` of another job moves the small pages by
+25-95 % (By-Person 347 ms against 179 ms), and the first run after a start is slow. Treat a TTFB failure as real only when it reproduces in runs that report
+`quietBefore` and an idle `after` in `host`; re-record a session baseline (`perf_record=<path>` on e02fd55) when the committed one is older than the machine state.
+
 **Server-side query counter (decision).** "Annotation queries per grid render = 2" cannot be observed from a browser, and a counter in the app would
 be production code for a test. It is asserted in xUnit instead, with a test-only EF `DbCommandInterceptor` (`ShiftManager.Tests/Helpers/AnnotationQueryCounter.cs`,
 `ShiftManager.Tests/UnitTests/Services/Annotations/AnnotationQueryBudgetTests.cs`): exactly 2 commands (one on `CalendarFreeTexts`, one on
