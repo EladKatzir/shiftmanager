@@ -594,7 +594,9 @@ public class ArchiveService : IArchiveService
 
     private async Task WriteNdjsonZipAsync(ArchiveData data, ArchiveMetadata metadata, string zipPath)
     {
-        // E-06: NDJSON uses UserIds instead of emails for PII protection
+        // The re-importable zip carries each record's owner by user id AND by e-mail (ShiftAssignment, TimeOffRequest, Chore,
+        // OnDuty): ImportService resolves owners by e-mail, so an archive without them cannot be re-imported (C16, UD-06). The
+        // CSV zip written above stays e-mail free (E-06).
 
         using var zipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
 
