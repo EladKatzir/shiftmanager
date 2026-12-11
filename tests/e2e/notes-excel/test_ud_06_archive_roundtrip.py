@@ -15,8 +15,8 @@ The real Owner -> Data lifecycle flow on desk 1 ("Tzafona": every kind of record
              keys in order, plus ``userEmail`` (the owner's e-mail from the Users table) on TimeOffRequest, Chore and OnDuty, and (C21, R108)
              ``jobTypeKey`` (the Name of the shift type's job type) last on every ShiftInstance, so the importer can tell AFTERNOON under Alhut
              from AFTERNOON under Tech: desk 1's molecule holds such keys twice and an import into it used to die before its first record.
- validate    the downloaded zip, UNMODIFIED, is uploaded on the Import tab: "Archive validated successfully", the company matches, no missing
-             user, the Import form is offered.  (RED: "Archive validation failed: Company mismatch: Archive is for '' (ID: 0) ...".)
+ validate    the downloaded zip, UNMODIFIED, is uploaded on the Import tab: the result panel says "Validation Passed", the company matches, no
+             missing user, the Import form is offered.  (RED: "Validation Failed ... Company mismatch: Archive is for '' (ID: 0) ...".)
  duplicates  imported into the same desk while its rows still exist (default policy, skip duplicates): nothing is inserted and every record is
              reported as the importer defines for a duplicate (a ShiftInstance, time-off, chore or on-duty row that already exists = Skipped;
              a ShiftAssignment whose ShiftInstance was skipped is not mapped = Failed; a record without an owner e-mail = Failed); the domain
@@ -79,6 +79,10 @@ STATS_JS = r"""() => { const out = {};
     out[name] = { inserted: n('stat-inserted'), skipped: n('stat-skipped'), failed: n('stat-failed') };
   }
   return out; }"""
+# the page's verdict for an accepted archive: ``output_probes._validate_upload`` returns the first of its alternatives that the page shows, and the
+# Import tab shows the result panel's "Validation Passed" (the "Archive validated successfully" flash is not in the page after the redirect).
+VALIDATED = ("Validation Passed", "Archive validated successfully")
+
 VALIDATION_JS = r"""() => { const v = document.querySelector('.validation-results');
   if (!v) return null;
   const text = v.innerText.replace(/\s+/g, ' ').trim();
@@ -385,7 +389,7 @@ def run(ctx):
             verdict = validate_upload(page, zip_path)
             ev["validate"] = verdict
             panel = verdict.get("panel") or {}
-            validated = bool(check(problems, (verdict["result"] or "").startswith("Archive validated successfully"),
+            validated = bool(check(problems, (verdict["result"] or "").startswith(VALIDATED),
                                    f"validate: the unmodified download is not accepted; the page says {verdict['result']!r} / {panel.get('text')!r}"))
             check(problems, verdict["importFormShown"] == 1 and panel.get("importForm"), f"validate: the Import form is not offered ({verdict['importFormShown']})")
             check(problems, panel.get("passed") and not panel.get("failed") and "Company mismatch" not in (panel.get("text") or "")
@@ -432,7 +436,7 @@ def run(ctx):
                 with Section(problems, "restore"):
                     verdict = validate_upload(page, zip_path)
                     ev["restoreValidate"] = verdict
-                    check(problems, (verdict["result"] or "").startswith("Archive validated successfully") and verdict["importFormShown"] == 1,
+                    check(problems, (verdict["result"] or "").startswith(VALIDATED) and verdict["importFormShown"] == 1,
                           f"restore: the archive is not accepted after the purge: {verdict['result']!r}")
                     result = import_via_page(page)
                     ev["restore"] = result
