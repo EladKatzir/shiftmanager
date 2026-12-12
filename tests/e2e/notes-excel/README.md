@@ -467,7 +467,7 @@ that differs between identical requests is reported `unstable`; if no command li
 show as extra commands that scale with users / grants (1,124 users, 10,668 grants in the dense data). `--no-sql-count` skips the phase. The override and the attribution are read
 from `Program.cs` / `appsettings.json` / `CorrelationIdMiddleware` (the same at e02fd55 and head) and were **not exercised live**.
 
-**Deferred checks and their owners.** Nothing below is hidden: the perf test lists every one as not evaluated (`perf_strict=1` fails on them), and each has an owner.
+**Deferred checks and their owners.** Nothing below is hidden: the first four rows are listed by the perf test itself as not evaluated while they cannot be judged (`perf_strict=1` fails on them); the last three are process items. Each has an owner.
 
 | Check | Owner / trigger |
 |---|---|
