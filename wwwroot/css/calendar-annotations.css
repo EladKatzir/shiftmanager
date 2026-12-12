@@ -611,21 +611,39 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
    LEG-03: legacy person notes (type B: the text chips and the 📝 badges) that open their details
    --------------------------------------------------------------------------
    Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries
-   data-legacy-note-scope) then, so with the switch off none of this ever matches. A note that opens something says so with
-   a pointer and nothing else on the chip or the badge: no border, padding, margin, font or height changes (the cell is
-   tight, and the chip keeps the box every other chip has). The details popover itself is the EVT-04 one; this adds what a
-   note needs there: the author lines, and the Delete action with its confirmation. Every coloured background states its own
-   text colour: the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
-   danger colour (the theme's white-on-danger pair is about 2.4:1 in the dark theme, so it is not used). Only logical
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A person note that opens its details looks
+   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed edge and a pointer. It takes no more
+   room than before: the chip changes only the STYLE and COLOUR of the accent edge it already has (no border width, no
+   shorthand: the other three edges stay borderless), and the badge, which has no border at all, gets a dashed underline
+   instead of one. Nothing here sets padding, margin, font size, line height, height or display (the cell is tight). The
+   details popover itself is the EVT-04 one; this adds what a note needs there: the author lines, and the Delete action with
+   its confirmation. Every coloured background states its own text colour: the soft surface takes the text colour in both
+   themes; the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
+   danger colour (the theme's white-on-danger pair is about 2.4:1 in the dark theme, so it is not used). The chip rule is
+   (0,4,0), above the dark theme's (0,3,0) override of calendar.css, so no priority override is needed. Only logical
    properties and existing tokens (RTL and dark mode need no override).
    ========================================================================== */
 .excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"],
 .excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    background: var(--surface-soft);
+    color: var(--text);
+    font-style: italic;
     cursor: pointer;
 }
 
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
 .excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"]:hover {
-    text-decoration: underline;
+    text-decoration-style: solid;
 }
 
 .assignment-details__author {
