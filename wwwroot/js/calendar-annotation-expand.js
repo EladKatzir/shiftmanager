@@ -19,7 +19,8 @@
  *
  * Text only: every value from the server goes in through `textContent` (with `dir="auto"` for mixed Hebrew/English text),
  * line breaks stay through CSS (`white-space: pre-wrap`), never through markup. Closed by Escape, a click outside, the grid
- * being refreshed, scrolling or resizing; focus returns to the control that opened it.
+ * being refreshed, scrolling or resizing; focus returns to the control that opened it. A second click on that same control
+ * closes it (the press of the opener is not an "outside" press: UI-02-FX F6).
  *
  * Public API: window.CalendarAnnotationExpand = { open(buttonEl), close(), isOpen(), measure(rootEl) }.
  */
@@ -223,8 +224,18 @@
         }
     }
 
+    // UI-02-FX F6: a press on the control that OPENED the popover is not an outside press. Its click toggles the popover off (the
+    // branch in open() below); closing it here on the mousedown made that click open it again, so the mouse could not close it.
+    // Any other press outside the popover still closes it. Pure (no globals), so Node's test runner can drive it.
+    function isOutsidePress(pop, opener, target) {
+        if (!pop) return false;
+        if (pop.contains(target)) return false;
+        if (opener && opener.contains(target)) return false;
+        return true;
+    }
+
     function onOutsidePointer(event) {
-        if (popover && !popover.contains(event.target)) close();
+        if (isOutsidePress(popover, openerEl, event.target)) close();
     }
 
     function open(trigger) {
@@ -288,6 +299,12 @@
             position(trigger);
         });
     }
+
+    // A page never takes this branch (it has a window): the DOM-free helper is handed to Node's test runner (tests/js).
+    if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') {
+        module.exports = { isOutsidePress: isOutsidePress };
+    }
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
     // ---- wiring ------------------------------------------------------------------------------------------------------
 
