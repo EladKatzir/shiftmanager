@@ -100,10 +100,20 @@
     string DayNoteDeleteLabel(ShiftManager.Services.DayNoteView n) =>
         string.Format(culture, Localizer["Calendar_DayNote_DeleteAriaLabel"].Value, DayNoteAuthor(n));
 
+    // LEG-01: the trigger's accessible name and tooltip. With the switch on it names the notes "legacy day notes" (the
+    // keyboard and screen-reader path to the labelled panel); switch off: the original name.
+    string DayNotesTriggerLabel(DateOnly d, int count) =>
+        string.Format(culture,
+            (annotationsEnabled ? Localizer["Annotation_LegacyDayNotes_TriggerAriaLabel"] : Localizer["Calendar_DayNotes_TriggerAriaLabel"]).Value,
+            d.ToString("dd/MM"), count);
+
     // Text first, because the visible chip text is truncated with an ellipsis.
     string DayNoteTooltip(ShiftManager.Services.DayNoteView n)
     {
-        var tip = n.Text + dayNoteLineBreak
+        // LEG-01: with the annotation switch on the day notes that exist today are the LEGACY notes; the label is the
+        // tooltip's first line (a 100px column leaves no room for a visible badge). Switch off: the tooltip is unchanged.
+        var tip = (annotationsEnabled ? Localizer["Annotation_LegacyNote"].Value + dayNoteLineBreak : "")
+                + n.Text + dayNoteLineBreak
                 + string.Format(culture, Localizer["Calendar_DayNote_WrittenBy"].Value, DayNoteAuthor(n));
         var tab = DayNoteTabName(n);
         if (Model.DayNotesScopeIsAllTab && !string.IsNullOrEmpty(tab))
@@ -196,7 +206,7 @@
                                        the calendar unusable with a screen reader. The full, untruncated copy of
                                        every note lives in the panel behind the trigger below, which is the
                                        keyboard and screen-reader path. *@
-                                    <span class="excel-calendar__day-note" title="@DayNoteTooltip(dayNote)" aria-hidden="true">
+                                    <span class="@(annotationsEnabled ? "excel-calendar__day-note excel-calendar__day-note--legacy" : "excel-calendar__day-note")" title="@DayNoteTooltip(dayNote)" aria-hidden="true">
                                         <span class="excel-calendar__day-note-icon">📝</span>
                                         @if (Model.DayNotesScopeIsAllTab && dayNote.TabId.HasValue)
                                         {
@@ -235,8 +245,8 @@
                                         data-date="@noteDateKey"
                                         aria-haspopup="dialog"
                                         aria-expanded="false"
-                                        aria-label="@string.Format(culture, Localizer["Calendar_DayNotes_TriggerAriaLabel"].Value, day.ToString("dd/MM"), dayNotes.Count)"
-                                        title="@string.Format(culture, Localizer["Calendar_DayNotes_TriggerAriaLabel"].Value, day.ToString("dd/MM"), dayNotes.Count)">
+                                        aria-label="@DayNotesTriggerLabel(day, dayNotes.Count)"
+                                        title="@DayNotesTriggerLabel(day, dayNotes.Count)">
                                     @if (inlineNoteCap == 0)
                                     {
                                         @* Nothing is shown inline, so "+N more" would be wrong — there is no
@@ -437,11 +447,11 @@
            Being inside .excel-calendar means a grid refresh replaces it, which is exactly what the
            JS expects: it re-portals from the fresh copy and re-renders an open panel in place rather
            than leaving a stale dialog attached to body. *@
-        <div class="cal-day-notes modal modal--sm" id="calDayNotesPanel"
+        <div class="@(annotationsEnabled ? "cal-day-notes modal modal--sm cal-day-notes--legacy" : "cal-day-notes modal modal--sm")" id="calDayNotesPanel"
              role="dialog" aria-modal="true" tabindex="-1"
              aria-labelledby="calDayNotesTitle" hidden>
             <div class="modal__header">
-                <h2 class="modal__title" id="calDayNotesTitle">@Localizer["Calendar_DayNotes_PanelTitle"]</h2>
+                <h2 class="modal__title" id="calDayNotesTitle">@(annotationsEnabled ? Localizer["Annotation_LegacyDayNotes_PanelTitle"] : Localizer["Calendar_DayNotes_PanelTitle"])</h2>
                 <button type="button" class="modal__close" id="calDayNotesClose"
                         aria-label="@Localizer["Close"]">×</button>
             </div>

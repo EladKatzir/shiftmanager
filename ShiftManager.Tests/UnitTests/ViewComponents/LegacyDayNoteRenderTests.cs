@@ -194,7 +194,8 @@ public sealed class LegacyDayNoteRenderTests
         html.Should().Contain("הערה ישנה\n", "the chip tooltip's first line");
         html.Should().Contain(">הערות יום ישנות</h2>", "the panel title");
         html.Should().Contain("הערות יום ישנות ל־", "the trigger's name");
-        ShouldCarryNoLegacyLabel(html);
+        // the class modifiers are language-neutral and stay; only the English WORDS must not leak into the Hebrew page
+        html.Should().NotContain("Legacy note").And.NotContain("Legacy day notes");
     }
 
     [Fact]

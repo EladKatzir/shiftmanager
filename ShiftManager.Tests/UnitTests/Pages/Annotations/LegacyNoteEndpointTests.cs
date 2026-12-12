@@ -530,11 +530,12 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
     {
         var byAlice = M1Note(author: W.Alice);
 
-        // the author (a plain employee is Alice's colleague, not Alice); an assigner of the calendar may remove any note
+        // a plain employee is Alice's colleague, not Alice; the Lead template holds AssignShifts for the molecule (the
+        // Assigner template, despite its name, does not hold the unified AssignShifts grant)
         BodyOf(await GetAAsync(W.PEmployee, byAlice, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
             .Should().BeFalse("a notes-only employee may delete only their own note");
-        BodyOf(await GetAAsync(W.PAssigner, byAlice, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
-            .Should().BeTrue("an assigner of the calendar may delete any note on it");
+        BodyOf(await GetAAsync(W.PLead, byAlice, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
+            .Should().BeTrue("a holder of AssignShifts for the calendar may delete any note on it");
 
         var mine = M1Note(author: W.PEmployee);
         BodyOf(await GetAAsync(W.PEmployee, mine, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
@@ -542,13 +543,13 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnOrphanedNote_IsDeletableOnlyByAnAssigner()
+    public async Task AnOrphanedNote_IsDeletableOnlyByAHolderOfAssignShifts()
     {
         var orphan = M1Note(author: null);
 
         BodyOf(await GetAAsync(W.PEmployee, orphan, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
             .Should().BeFalse("a null author satisfies nobody's ownership claim");
-        BodyOf(await GetAAsync(W.PAssigner, orphan, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
+        BodyOf(await GetAAsync(W.PLead, orphan, "shifts:1:1")).GetProperty("actions").GetProperty("canDelete").GetBoolean()
             .Should().BeTrue();
     }
 }
