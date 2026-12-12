@@ -8,7 +8,10 @@ popover from the expand button / the marker, read, scroll, close, tab through th
 
 Cases: popover-open-close, popover-scroll (I-5, N2), popover-placement, popover-keyboard, popover-rtl-he, popover-phone-412, past-dimming (I-3),
 axe-light, axe-dark, axe-he, print.  RED expectation on the build before UI-02 (f44e733): the expand script does not exist, no annotation markup is drawn,
-so every case fails.  Perf budgets (CellFragment p95, TTFB, markup bytes on dense data) are NOT here: they belong to the later perf visit.
+so every case fails.  Fix round 1 (build 0da4d64, the UI-02-FX app fixes) turns what the first run only recorded into assertions: the popover's z-index sits
+between the sticky header and the bottom sheet / modals (F8), a second click or tap on the opener closes the popover (F6), the controls' names carry the row and
+the day (F9), no annotation node fails axe in the current week (F1), the week-view cell marker meets the 24 px target size on a coarse pointer (C29), the
+popover's scroll chaining is tested from a page that can scroll (N2).  Perf budgets (CellFragment p95, TTFB, markup bytes on dense data) are NOT here: they belong to the later perf visit.
 """
 import json
 
@@ -32,6 +35,7 @@ def open_grid(page, url, rows=()):
     page.wait_for_selector(".excel-calendar")
     for r in rows:
         ui.reveal_row(page, r)
+    K.wait_named(page)
 
 
 def sel_cell(row, date):
@@ -44,6 +48,14 @@ def sel_header(date):
 
 def popover(page):
     return page.evaluate(K.POPOVER_JS)
+
+
+Z_JS = r"""() => { const z = e => (e ? (parseInt(getComputedStyle(e).zIndex, 10) || 0) : null); const q = s => document.querySelector(s); const all = s => Array.from(document.querySelectorAll(s));
+  const tok = n => parseInt(getComputedStyle(document.documentElement).getPropertyValue(n), 10);
+  const max = a => (a.length ? Math.max(...a) : null);
+  return { popover: z(q('.cal-annot-popover')), theadCells: max(all('.excel-calendar thead th').map(z)), rowLabels: max(all('.excel-calendar__row-label').map(z)),
+           sheetBackdrop: z(q('.bottom-sheet__backdrop')), sheetContent: z(q('.bottom-sheet__content')), modalBackdrop: z(q('.modal-backdrop')),
+           tokens: { stickyCorner: tok('--z-sticky-corner'), fixed: tok('--z-fixed'), modalBackdrop: tok('--z-modal-backdrop'), modal: tok('--z-modal') } }; }"""
 
 
 def wait_popover_filled(page):
@@ -91,10 +103,18 @@ def sec_open_close(E):
     click_open(page, expand)
     p = popover(page)
     E.evidence["popoverExpand"] = p
-    E.check(p["parent"] == "BODY" and p["role"] == "dialog" and p["position"] == "fixed" and p["z"] == "9000" and p["overscroll"] == "contain",
-            f"popover container is {p['parent']}/{p['role']}/{p['position']}/z{p['z']}/overscroll {p['overscroll']} (want BODY / dialog / fixed / 9000 / contain)")
+    E.check(p["parent"] == "BODY" and p["role"] == "dialog" and p["position"] == "fixed" and p["overscroll"] == "contain",
+            f"popover container is {p['parent']}/{p['role']}/{p['position']}/overscroll {p['overscroll']} (want BODY / dialog / fixed / contain)")
+    zz = page.evaluate(Z_JS)
+    E.evidence["zOrder"] = zz
+    below = [v for v in (zz["modalBackdrop"], zz["sheetBackdrop"], zz["sheetContent"], zz["tokens"]["modalBackdrop"], zz["tokens"]["modal"]) if v]
+    above = [v for v in (zz["theadCells"], zz["rowLabels"], zz["tokens"]["stickyCorner"]) if v]
+    E.check(zz["popover"] is not None and 1 < zz["popover"] < 1040 and all(zz["popover"] > v for v in above) and all(zz["popover"] < v for v in below),
+            f"F8: the popover's z-index is {zz['popover']}; it must sit above the sticky header / corner / label column ({above}) and below the bottom sheet and the modals ({below}), "
+            f"05 section 9: 'editor overlay and expand popover, bottom sheet, modal dialogs'")
     E.check(p["focused"], "focus is not on the popover after it opens")
-    E.check(p["label"] == "Show full text", f"the popover's accessible name is {p['label']!r} (the opener's)")
+    opener_label = page.evaluate("(s) => document.querySelector(s).getAttribute('aria-label')", expand)
+    E.check(p["label"] == opener_label and (p["label"] or "").startswith("Show full text, "), f"the popover's accessible name is {p['label']!r} (the opener's: {opener_label!r}; the short label, then the row and the day)")
     E.check(p["closeLabel"] == "Close", f"close button name is {p['closeLabel']!r}")
     texts = [t["text"] for t in p["texts"]]
     E.check(K.LONG_TEXT in texts, f"the popover shows the FULL 1000-character text ({[len(t) for t in texts]})")
@@ -106,27 +126,31 @@ def sec_open_close(E):
     E.check(all(t["dir"] == "auto" for t in p["texts"]), f"every popover text must be dir=auto: {[t['dir'] for t in p['texts']]}")
     E.check(p["onTop"], "the popover is covered by another element at its centre")
     E.evidence["screenshotPopover"] = ui.shot(page, "ui02_popover_en")
-    # same trigger again, with a REAL mouse click: the second click is expected to close it
+    # F6: the SAME opener again, with a REAL mouse click: the second click closes the popover (no close-then-reopen)
     page.evaluate("""() => { window.__ui02pop = { removed: 0, added: 0 }; new MutationObserver(ms => { for (const m of ms) { m.removedNodes.forEach(n => { if (n.classList && n.classList.contains('cal-annot-popover')) window.__ui02pop.removed++; });
         m.addedNodes.forEach(n => { if (n.classList && n.classList.contains('cal-annot-popover')) window.__ui02pop.added++; }); } }).observe(document.body, { childList: true }); }""")
+    count_open = lambda: page.evaluate("() => document.querySelectorAll('.cal-annot-popover').length")
+    E.check(count_open() == 1, f"F6: {count_open()} popover(s) open before the second click (want 1)")
     page.locator(expand).first.click()
     try:
         page.wait_for_function(CLOSED_JS, timeout=1500)
-        reopened = False
     except Exception:  # noqa: BLE001 - the end state is what is recorded
-        reopened = True
+        pass
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     churn = page.evaluate("() => window.__ui02pop")
-    E.evidence["secondClickOnOpener"] = {"openAfter": reopened, **churn}
-    if reopened:
-        E.finding("Clicking the SAME expand button while its popover is open does not close it: the outside-mousedown handler closes it first and the click then opens it again "
-                  f"({churn['removed']} popover removed and {churn['added']} added by that one click; the toggle branch `openerEl === trigger` of open() is only reachable by a synthetic click). "
-                  "Escape, an outside click and the x button close it.")
+    after_click = count_open()
+    E.evidence["secondClickOnOpener"] = {"popoversAfter": after_click, **churn}
+    E.check(after_click == 0 and churn["added"] == 0 and churn["removed"] == 1,
+            f"F6: a second click on the opener leaves {after_click} popover(s) open ({churn['removed']} removed and {churn['added']} added by that one click; want 0 open, 1 removed, 0 added)")
+    E.check(active_is(page, expand), "F6: after the second click closed it the focus is not on the opener")
+    if after_click:
         page.keyboard.press("Escape")
         page.wait_for_function(CLOSED_JS)
     # the marker opens the same popover; Escape closes it and the focus goes back to the opener
     click_open(page, marker)
     p2 = popover(page)
-    E.check(p2["label"] == "Notes: 1", f"opened from the marker: accessible name {p2['label']!r} (want 'Notes: 1')")
+    marker_label = page.evaluate("(s) => document.querySelector(s).getAttribute('aria-label')", marker)
+    E.check(p2["label"] == marker_label and (p2["label"] or "").startswith("Notes: 1, "), f"opened from the marker: accessible name {p2['label']!r} (the marker's: {marker_label!r}; want 'Notes: 1, <row>, <day>')")
     E.check(K.NOTE_BIG in [t["text"] for t in p2["texts"]], "the marker opens the popover with the notes")
     page.keyboard.press("Escape")
     page.wait_for_function(CLOSED_JS)
@@ -173,16 +197,28 @@ def sec_open_close(E):
 
 
 def sec_scroll(E):
-    """I-5 and N2: scrolling INSIDE the popover keeps it open and keeps the focus, and does not scroll the page behind it."""
+    """I-5 and N2: scrolling INSIDE the popover keeps it open and keeps the focus, and does not scroll the page behind it - tested from a page that CAN
+    scroll in the direction of the wheel (room > 0 and not at that end), at the popover's own end: down at its bottom, up at its top."""
     ids, ds, w, page = E.ids, E.ds, E.w, E.writer
     open_grid(page, ids.shifts(w.d(0)), rows=[ds.morning, ds.afternoon, ds.night])
     click_open(page, sel_cell(*ds.cells["long"]) + " .cal-annot__expand")
     p = popover(page)
+    room = page.evaluate("() => { const se = document.scrollingElement; return { room: se.scrollHeight - se.clientHeight, top: se.scrollTop }; }")
+    E.evidence["pageRoom"] = room
+    can_down, can_up = room["top"] < room["room"] - 1, room["top"] > 1
+    E.check(room["room"] >= 10 and (can_down or can_up), f"N2 premise: the page cannot scroll behind the popover (room {room['room']}px, scrollTop {room['top']}): the chaining check would prove nothing")
     E.check(p["scrollH"] > p["clientH"] + 10 and p["overflowY"] == "auto", f"the 3000-character content must scroll inside the popover: scrollH {p['scrollH']} clientH {p['clientH']} overflow {p['overflowY']}")
     E.check(p["rect"]["h"] <= 480.5 and p["rect"]["h"] <= 0.7 * p["vh"] + 0.5, f"popover height {p['rect']['h']:.0f}px exceeds min(70vh, 480px)")
     before = {"scrollY": p["scrollY"], "grid": p["gridScroll"]}
     c = p["rect"]
     page.mouse.move(c["l"] + c["w"] / 2, c["t"] + c["h"] / 2)
+    if can_up:
+        # at the popover's TOP: a wheel UP would chain to the page, which has room above
+        page.mouse.wheel(0, -400)
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))))")
+        pu = popover(page)
+        E.check(pu is not None and pu["scrollY"] == before["scrollY"] and pu["gridScroll"] == before["grid"],
+                f"N2: a wheel UP at the popover's top scrolled the page behind it: scrollY {before['scrollY']} -> {pu and pu['scrollY']} (room above {room['top']}px), or the popover closed")
     for _ in range(4):
         page.mouse.wheel(0, 120)
         page.wait_for_timeout(60)
@@ -197,12 +233,12 @@ def sec_scroll(E):
         page.keyboard.press("End")
         page.wait_for_timeout(150)
         E.check(page.evaluate(OPEN_JS), "I-5: pressing End inside the popover closed it")
-        # chaining at the end: more wheel input moves nothing behind it
+        # chaining at the end: more wheel input moves nothing behind it (the page has room below when it was not scrolled to its end)
         page.mouse.wheel(0, 600)
         page.wait_for_timeout(150)
         p3 = popover(page)
         E.check(p3 is not None and p3["scrollY"] == before["scrollY"] and p3["gridScroll"] == before["grid"], f"N2: the page scrolled behind the popover after its end was reached: {p3 and (p3['scrollY'], p3['gridScroll'])}")
-        E.evidence["popoverScrolled"] = {"scrollH": p["scrollH"], "clientH": p["clientH"], "scrollTopAfterWheel": p2["scrollTop"]}
+        E.evidence["popoverScrolled"] = {"scrollH": p["scrollH"], "clientH": p["clientH"], "scrollTopAfterWheel": p2["scrollTop"], "wheeledDownWithRoomBelow": can_down, "wheeledUpWithRoomAbove": can_up}
     page.keyboard.press("Escape")
     page.wait_for_function(CLOSED_JS)
 
@@ -284,7 +320,9 @@ def sec_rtl(E):
     click_open(p, td + " .cal-annot__expand")
     pop = popover(p)
     E.evidence["popoverHe"] = pop
-    E.check(pop["label"] == "הצגת הטקסט המלא" and pop["closeLabel"] == "סגור", f"Hebrew popover names: {pop['label']!r} / {pop['closeLabel']!r} (want 'הצגת הטקסט המלא' / 'סגור')")
+    opener_he = p.evaluate("(s) => document.querySelector(s).getAttribute('aria-label')", td + " .cal-annot__expand")
+    E.check(pop["label"] == opener_he and (pop["label"] or "").startswith("הצגת הטקסט המלא, ") and pop["closeLabel"] == "סגור",
+            f"Hebrew popover names: {pop['label']!r} (the opener's {opener_he!r}) / {pop['closeLabel']!r} (want 'הצגת הטקסט המלא, <row>, <day>' / 'סגור')")
     E.check(in_viewport(pop["rect"], pop["vw"], pop["vh"], 0), f"the Hebrew popover leaves the viewport: {pop['rect']}")
     E.check(any(t["text"] == K.LONG_TEXT and t["direction"] == "ltr" for t in pop["texts"]), "an English text keeps direction ltr inside the Hebrew page's popover (dir=auto)")
     # anchored at the inline-start edge of the opener in RTL: the popover's right edge is the opener's right edge (clamped to the viewport)
@@ -325,13 +363,63 @@ def sec_phone(E):
         E.close(c, "phone")
         return
     E.evidence["phoneTapLog"] = p.evaluate("() => window.__ui02log")
+    try:                                       # let every transition finish (the cell's bottom sheet slides in) before looking at what covers what
+        p.wait_for_function("() => document.getAnimations().length === 0", timeout=3000)
+    except Exception:  # noqa: BLE001
+        pass
+    sheet_open = p.evaluate("() => !!document.querySelector('.bottom-sheet--open')")
     pop = popover(p)
     E.evidence["popoverPhone"] = pop
+    E.evidence["phoneSheetOpenAfterMarkerTap"] = sheet_open
+    E.check(not sheet_open, "a tap on the notes marker also opened the cell's bottom sheet (calendar-bottom-sheet.js answers every tap inside a cell, in the capture phase, after the marker's own "
+                            f"touchstart handler opened the popover; log {E.evidence['phoneTapLog']}): with the popover's z-index fixed (F8, {pop['z']}) the sheet (z 1050) now covers it")
     E.check(in_viewport(pop["rect"], pop["vw"], pop["vh"], 0), f"the popover leaves the {pop['vw']}x{pop['vh']} phone viewport: {pop['rect']}")
     E.check(pop["rect"]["w"] <= pop["vw"] - 8, f"the popover is {pop['rect']['w']:.0f}px wide on a {pop['vw']}px phone")
     E.check(pop["onTop"], "the popover is covered by the bottom bar / another element on the phone")
     E.check(any(t["text"] == K.NOTE_BIG for t in pop["texts"]), "the marker's popover on the phone lacks the note")
     E.evidence["screenshotPopoverPhone"] = ui.shot(p, "ui02_popover_412")
+    # F6 on touch: a second tap on the same opener closes it (only reachable while the cell's bottom sheet does not cover the marker)
+    if sheet_open:
+        E.notes.append("F6 on touch was NOT exercised: the bottom sheet that the first tap also opened covers the marker (see the failed check above)")
+        for how in ("Escape", "close button"):                  # the sheet is the app's own: leave it the way a person would, and say how it went
+            if how == "Escape":
+                p.keyboard.press("Escape")
+            else:
+                K.click_at(p, ".bottom-sheet--open .bottom-sheet__close-btn", touch=True)
+            try:
+                p.wait_for_function("() => !document.querySelector('.bottom-sheet--open')", timeout=3000)
+                E.evidence["phoneSheetClosedBy"] = how
+                break
+            except Exception:  # noqa: BLE001
+                E.evidence["phoneSheetClosedBy"] = None
+        if E.evidence.get("phoneSheetClosedBy") is None:
+            E.notes.append("the bottom sheet opened by the marker tap could not be closed (Escape, close button): the remaining phone checks were not run")
+            E.close(c, "phone")
+            return
+        if popover(p):
+            p.keyboard.press("Escape")
+        p.wait_for_function(CLOSED_JS)
+        K.click_at(p, td + " .cal-notes-marker", touch=True)
+        try:
+            p.wait_for_selector(".cal-annot-popover", timeout=4000)
+        except Exception:  # noqa: BLE001
+            E.notes.append("a second tap on the marker did not leave a popover open on the phone (the sheet opens again): the outside-tap check was not run")
+            E.close(c, "phone")
+            return
+    else:
+        pt2 = K.click_at(p, td + " .cal-notes-marker", touch=True)
+        E.check(pt2["hit"] == "self", f"the marker is covered by {pt2['hit']!r} while its popover is open on the phone: a second tap cannot reach it")
+        try:
+            p.wait_for_function(CLOSED_JS, timeout=3000)
+            E.check(True, "")
+        except Exception:  # noqa: BLE001
+            E.check(False, "F6: a second tap on the opener does not close the popover on the phone")
+            p.keyboard.press("Escape")
+        p.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        E.check(p.evaluate("() => document.querySelectorAll('.cal-annot-popover').length") == 0, "F6: a popover is open after the second tap on the phone")
+        K.click_at(p, td + " .cal-notes-marker", touch=True)
+        p.wait_for_selector(".cal-annot-popover")
+    wait_popover_filled(p)
     # a touch outside closes it
     p.touchscreen.tap(8, 8)
     try:
@@ -366,8 +454,12 @@ def sec_dimming(E):
     E.check(hp["band"] and hp["band"]["effOpacity"] == 1, f"the annotation band of a past header is dimmed: {hp['band'] and hp['band']['effOpacity']}")
     dim = page.evaluate("""(d) => { const th = document.querySelector('th.excel-calendar__header-day[data-date="' + d + '"]'); return Array.from(th.children).filter(c => !c.classList.contains('cal-annot')).map(c => parseFloat(getComputedStyle(c).opacity)); }""", ds.cells["hdr_past"][1])
     E.check(dim and all(abs(o - 0.45) < 0.02 for o in dim), f"the rest of a past header is dimmed to .45 as before: {dim}")
-    # today's header band: the text is --primary-contrast on --primary
-    E.check(ht["band"] and ht["band"]["color"] == ht["headerBand"]["color"] or ht["band"], f"today's header band colour {ht['band'] and ht['band']['color']} vs header {ht['headerBand']}")
+    # today's header band (UI-02-FX F1): the text carriers have a pair of their own - the contrast is measured, not inherited from the header
+    th_now = page.evaluate(K.HEAD_JS, [ds.cells["hdr_today"][1]])
+    carrier = th_now["expand"] or th_now["inherited"]
+    ratio = K.contrast(carrier["color"], carrier["bg"]) if carrier else None
+    E.evidence["todayBand"] = {"cls": th_now["cls"], "color": carrier and carrier["color"], "bg": carrier and carrier["bg"], "ratio": ratio}
+    E.check("--today" in th_now["cls"] and ratio is not None and ratio >= 4.5, f"today's header band text is {carrier and carrier['color']} on {carrier and carrier['bg']}: {ratio}:1 (want >= 4.5; header class {th_now['cls'].strip()!r})")
 
 
 def sec_print(E):
@@ -401,6 +493,13 @@ def run_axe_case(E, name, persona_kw, culture, mode):
     size = [n for n in nodes if n["rule"] == "target-size" and n["set"] == "violations"]
     E.check(not contrast, f"axe {name}: {len(contrast)} colour-contrast violation(s) on annotation nodes, first {contrast[:1]}")
     E.check(not other, f"axe {name}: {len(other)} other violation(s) on annotation nodes, first {other[:2]}")
+    if persona_kw.get("has_touch"):
+        # C29 (WCAG 2.5.8): the week-view CELL marker has a 24x24 hit area on a coarse pointer; the header marker, the month marker and the other 20 px
+        # controls are outside that ruling (recorded below)
+        body = annot_nodes(K.axe(p, ".excel-calendar tbody", rules=["target-size"]))
+        marker_nodes = [n for n in body if n["set"] == "violations" and n["rule"] == "target-size" and ("cal-notes-marker" in n["target"] or "cal-notes-marker" in n["html"])]
+        E.evidence[f"axe_{name}_cellMarkerTargetSize"] = marker_nodes
+        E.check(not marker_nodes, f"axe {name}: C29 - the week-view cell marker fails target-size on a coarse pointer: {[(n['target'][:70], n['msg'][:100]) for n in marker_nodes[:2]]}")
     if size:
         by = {}
         for n in size:
@@ -421,16 +520,12 @@ def run_axe_case(E, name, persona_kw, culture, mode):
     cur = K.axe(p, ".excel-calendar")
     cnodes = [n for n in annot_nodes(cur) if n["set"] == "violations"]
     E.evidence[f"axe_{name}_currentWeek"] = cnodes
-    # Today's header band is --primary (#5b9bd5) with white text: 2.96:1.  The pre-existing day-name in the SAME header fails with the SAME colours
-    # (a pre-existing defect of the today highlight), and the annotation text inherits the header's colour: a finding, not a new colour pair.
-    known = [n for n in cnodes if n["rule"] == "color-contrast" and ".excel-calendar__header-day--today" in n["target"]]
-    rest = [n for n in cnodes if n not in known]
-    if known:
-        sibling = [n for v in cur["violations"] if v["id"] == "color-contrast" for n in v["nodes"] if "excel-calendar__day-name" in n["target"] and "--today" in n["target"]]
-        E.finding(f"axe {name}: the annotation text in TODAY's header band fails colour-contrast ({known[0]['msg'][:150]}). "
-                  f"{'The pre-existing day name of the same header fails with the same colours (' + sibling[0]['msg'][:60] + '...): the band inherits it.' if sibling else 'No pre-existing node of that header fails.'}")
-        E.check(bool(sibling), f"axe {name}: the annotation text in today's header fails contrast but the header's own day name does not: the band uses a colour of its own")
-    E.check(not rest, f"axe {name}: {len(rest)} violation(s) on annotation nodes in the current week (past / today cells and headers), first {rest[:2]}")
+    # UI-02-FX F1: the annotation text of every column (past, today, future) has its own colour pair: no annotation node fails, today's header included.
+    # The pre-existing day name of today's header (white on the accent, 2.96:1) is NOT an annotation node: recorded as a finding of the base grid.
+    day_names = [n for v in cur["violations"] if v["id"] == "color-contrast" for n in v["nodes"] if "excel-calendar__day-name" in n["target"]]
+    if day_names:
+        E.finding(f"axe {name}: the pre-existing day name of the grid's own header fails colour-contrast ({day_names[0]['msg'][:90]}); outside the annotation layer, unchanged by UI-02")
+    E.check(not cnodes, f"axe {name}: {len(cnodes)} violation(s) on annotation nodes in the current week (past / today cells and headers), first {cnodes[:2]}")
     E.close(c, f"axe {name}")
 
 
@@ -464,7 +559,7 @@ def run(ctx):
         for name, fn in CASES:
             E.run_section(name, fn)
 
-    E = K.run_with_dataset(ctx, LABEL, body)
+    E = K.run_with_dataset(ctx, LABEL, body, test_file=__file__)
     E.evidence["cases"] = {k: v["result"] for k, v in E.cases.items()}
     E.evidence["findings"] = E.findings
     E.evidence["notes"] = E.notes
