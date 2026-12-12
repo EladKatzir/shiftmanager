@@ -219,7 +219,7 @@ per lane, or the second login replaces the first.
    rest is on you.
 3. **A timing-sensitive result obtained while both lanes ran is re-run alone before it counts** (perf numbers, TTFB, anything with a
    threshold on milliseconds, a flaky wait that passed only on the second try). Say in the report which lane was busy.
-4. Committed baselines (`capture_baselines.py` without `--out`) are captured on lane 1, on a fresh copy of the golden build, as before.
+4. Committed baselines (`capture_baselines.py` without `--out`, `test_bv08_perf --arg perf_record=default`) are written from lane 1 only, on a fresh copy of the golden build, as before.
 5. Clean up what your lane created (publish folder, `-Build` checkout, DB copy, logs, evidence you do not need, dense data files): disk is tight.
    **Never clean up with a `sm-notes-*` wildcard** (nor `sm-notes-pub*`, `sm-notes-db*`, `sm-notes-evid*`, `sm-notes-dense*`): lane 1's names are
    PREFIXES of lane 2's, so a wildcard run from lane 1 deletes lane 2's folders (and `sm-notes-src`, the snapshot both lanes share). Lane 1 removes
@@ -229,7 +229,7 @@ per lane, or the second login replaces the first.
 `python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (no instance, no browser; runs a few PowerShell and Python
 sub-processes): the lane table, "no lane = today's constants", the PowerShell mirror giving the same decisions as Python (including which
 `ShiftManager.exe` each lane's stop script may stop), cross-lane refusals of base URL / DB / evidence / publish folder / mail port / env file,
-the perf and baseline guards, the warm-profile marker and the `--lane` option.
+the perf, perf-record and baseline guards, the dense-data folder rule, the warm-profile marker and the `--lane` option.
 
 ## Modules
 
