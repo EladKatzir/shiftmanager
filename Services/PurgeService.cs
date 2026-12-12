@@ -12,6 +12,8 @@ namespace ShiftManager.Services;
 ///
 /// E-03: Deletion Strategy Reference
 /// - ShiftInstance / ShiftAssignment: HARD DELETE during purge (cascade). No soft-delete.
+///   C19-1: an instance that still carries another desk's ShiftAssignment is KEPT (those rows are not in this desk's
+///   archive); only this desk's own assignments on it are deleted. See <see cref="RemoveInstancesSparingOtherDesksAssignmentsAsync"/>.
 /// - Chore: Soft-delete via CanceledAt in normal ops. HARD DELETE during purge.
 /// - OnDuty: Soft-delete via CanceledAt in normal ops. HARD DELETE during purge.
 /// - TimeOffRequest: HARD DELETE during purge. No soft-delete.
@@ -204,7 +206,8 @@ public class PurgeService : IPurgeService
         // FK-Safe Delete Order:
         // 1. SwapRequest (by FromAssignment.ShiftInstance.WorkDate < cutoff)
         // 2. TimeOffRequest (EndDate < cutoff) + OFFLINE shifts auto-cleanup
-        // 3. ShiftInstance (WorkDate < cutoff) → Cascades to ShiftAssignment
+        // 3. ShiftInstance (WorkDate < cutoff) → Cascades to ShiftAssignment, except an instance that still carries
+        //    another desk's assignment (C19-1: kept, with those assignments)
         // 4. Chore (Date < cutoff)
         // 5. OnDuty (Date < cutoff, UserId IN companyUsers) - soft/hard per checkbox
 
@@ -221,16 +224,20 @@ public class PurgeService : IPurgeService
             var deletedTimeOff = await DeleteTimeOffRequestsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["TimeOffRequests"] = deletedTimeOff;
 
-            var deletedOffline = await DeleteOfflineShiftsAsync(companyId, request.CutoffDate);
+            var (deletedOffline, keptOffline) = await DeleteOfflineShiftsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["OfflineShifts"] = deletedOffline;
+            if (keptOffline > 0)
+                result.KeptCounts["OfflineShifts"] = keptOffline;
         }
 
         // 3. ShiftInstance (cascades to ShiftAssignment)
         if ((request.Types & ArchiveDataTypes.Shifts) != 0)
         {
-            var (deletedShifts, deletedAssignments) = await DeleteShiftsAsync(companyId, request.CutoffDate);
+            var (deletedShifts, deletedAssignments, keptShifts) = await DeleteShiftsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["ShiftInstances"] = deletedShifts;
             result.DeletedCounts["ShiftAssignments"] = deletedAssignments;
+            if (keptShifts > 0)
+                result.KeptCounts["ShiftInstances"] = keptShifts;
         }
 
         // 4. Chore
@@ -286,7 +293,7 @@ public class PurgeService : IPurgeService
         return timeOffToDelete.Count;
     }
 
-    private async Task<int> DeleteOfflineShiftsAsync(int companyId, DateOnly cutoffDate)
+    private async Task<(int removed, int kept)> DeleteOfflineShiftsAsync(int companyId, DateOnly cutoffDate)
     {
         // Auto-cleanup OFFLINE shifts when purging TimeOff
         // Resolve molecule from company for shift type lookup
@@ -299,7 +306,7 @@ public class PurgeService : IPurgeService
             : 0;
 
         if (offlineShiftTypeId == 0)
-            return 0;
+            return (0, 0);
 
         var offlineToDelete = await _db.ShiftInstances
             .Where(si => si.CompanyId == companyId &&
@@ -307,13 +314,15 @@ public class PurgeService : IPurgeService
                          si.WorkDate < cutoffDate)
             .ToListAsync();
 
-        _db.ShiftInstances.RemoveRange(offlineToDelete);
+        // C19-1: an OFFLINE instance that carries another desk's assignment is kept; this desk's own OFFLINE
+        // assignments on it are still cleaned up with the TimeOff purge, as they always were.
+        var (removed, kept) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(offlineToDelete, companyId);
 
-        _logger.LogInformation("Marked {Count} OFFLINE ShiftInstances for deletion", offlineToDelete.Count);
-        return offlineToDelete.Count;
+        _logger.LogInformation("Marked {Count} OFFLINE ShiftInstances for deletion", removed);
+        return (removed, kept);
     }
 
-    private async Task<(int shifts, int assignments)> DeleteShiftsAsync(int companyId, DateOnly cutoffDate)
+    private async Task<(int shifts, int assignments, int kept)> DeleteShiftsAsync(int companyId, DateOnly cutoffDate)
     {
         // Get ShiftInstances to delete (excluding OFFLINE - handled separately)
         var molId = await _db.Companies.Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
@@ -330,18 +339,76 @@ public class PurgeService : IPurgeService
                          si.ShiftTypeId != offlineShiftTypeId)
             .ToListAsync();
 
-        // Count assignments that will be cascaded
+        // This desk's assignments on those instances: exactly the set its archive carries (ArchiveService reads the
+        // assignments of the archived instances through the same tenant filter, CompanyId = this desk).
         var shiftIds = shiftsToDelete.Select(si => si.Id).ToList();
         var assignmentCount = await _db.ShiftAssignments
-            .Where(sa => shiftIds.Contains(sa.ShiftInstanceId))
+            .Where(sa => sa.CompanyId == companyId && shiftIds.Contains(sa.ShiftInstanceId))
             .CountAsync();
 
-        _db.ShiftInstances.RemoveRange(shiftsToDelete);
+        var (removed, kept) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(shiftsToDelete, companyId);
 
-        _logger.LogInformation("Marked {ShiftCount} ShiftInstances and {AssignmentCount} ShiftAssignments for deletion (cascade)",
-            shiftsToDelete.Count, assignmentCount);
+        _logger.LogInformation("Marked {ShiftCount} ShiftInstances and {AssignmentCount} ShiftAssignments of this desk for deletion (kept {KeptCount} ShiftInstances)",
+            removed, assignmentCount, kept);
 
-        return (shiftsToDelete.Count, assignmentCount);
+        return (removed, assignmentCount, kept);
+    }
+
+    /// <summary>
+    /// C19-1: removes the given instances, all stamped with this desk (<paramref name="companyId"/>), except those that
+    /// still carry a ShiftAssignment of another desk; returns how many were removed and how many were kept.
+    ///
+    /// Shifts are molecule-scoped, so one instance can hold assignments of several desks. ShiftAssignment.ShiftInstanceId
+    /// is ON DELETE CASCADE, so deleting such an instance would silently destroy the other desks' rows, which are not in
+    /// this desk's archive (the archive carries the assignments with CompanyId = this desk, on this desk's instances).
+    /// An instance that carries only this desk's assignments, or none, is removed exactly as before (the cascade takes
+    /// its assignments). An instance that carries any other desk's assignment is kept, with those assignments intact, and
+    /// only this desk's own assignments on it are deleted. Nothing here touches the archive format or the import.
+    ///
+    /// Everything is only marked on the context: the caller's transaction, after the pre-purge backup, saves it.
+    /// A kept instance is not removed by any desk's purge: another desk's purge only sees its own instances. It goes
+    /// with the next purge of this desk once the other desks' assignments on it are gone.
+    /// </summary>
+    private async Task<(int removed, int kept)> RemoveInstancesSparingOtherDesksAssignmentsAsync(List<ShiftInstance> instances, int companyId)
+    {
+        if (instances.Count == 0)
+            return (0, 0);
+
+        var instanceIds = instances.Select(si => si.Id).ToList();
+
+        // SECURITY-AUDITED: SAFE — read-only; the tenant filter would hide exactly the rows this check is for (other
+        // desks' assignments). It is bounded by explicit instance ids that this desk's own filtered query returned and
+        // by CompanyId != this desk, and it returns only instance ids that stay inside this service: they decide which
+        // of this desk's instances to keep. No other desk's data is read out, changed or deleted.
+        var keptIds = await _db.ShiftAssignments
+            .IgnoreQueryFilters()
+            .Where(sa => sa.CompanyId != companyId && instanceIds.Contains(sa.ShiftInstanceId))
+            .Select(sa => sa.ShiftInstanceId)
+            .Distinct()
+            .ToListAsync();
+
+        if (keptIds.Count == 0)
+        {
+            _db.ShiftInstances.RemoveRange(instances);
+            return (instances.Count, 0);
+        }
+
+        // This desk's own assignments on the kept instances are in its archive: delete them explicitly, since the
+        // instance row stays and the cascade will not.
+        var ownOnKept = await _db.ShiftAssignments
+            .Where(sa => sa.CompanyId == companyId && keptIds.Contains(sa.ShiftInstanceId))
+            .ToListAsync();
+        _db.ShiftAssignments.RemoveRange(ownOnKept);
+
+        var keptSet = keptIds.ToHashSet();
+        var removable = instances.Where(si => !keptSet.Contains(si.Id)).ToList();
+        _db.ShiftInstances.RemoveRange(removable);
+
+        _logger.LogInformation(
+            "Kept {KeptCount} of {Count} ShiftInstances: they still carry other desks' ShiftAssignments, which are not in this desk's archive. Only this desk's {OwnCount} ShiftAssignments on them are marked for deletion",
+            keptSet.Count, instances.Count, ownOnKept.Count);
+
+        return (removable.Count, keptSet.Count);
     }
 
     private async Task<int> DeleteChoresAsync(int companyId, DateOnly cutoffDate)
