@@ -213,6 +213,20 @@
             return;
         }
 
+        // LEG-01: with the annotation switch on a header chip is a LEGACY day note (the server adds the modifier only
+        // then, so with the switch off this branch never matches). Clicking it opens the same panel as the trigger;
+        // the chip's own delete × keeps its own handler. The label itself is server-rendered, nothing is built here.
+        var legacyChip = e.target.closest ? e.target.closest('.excel-calendar__day-note--legacy') : null;
+        if (legacyChip && !e.target.closest('.excel-calendar__day-note-delete')) {
+            var chipDay = legacyChip.closest('.excel-calendar__day-notes');
+            if (chipDay && chipDay.dataset.date) {
+                e.preventDefault();
+                e.stopPropagation();
+                open(chipDay.dataset.date);
+                return;
+            }
+        }
+
         if (!openDate) return;
 
         if (e.target.closest('#calDayNotesClose')) {
