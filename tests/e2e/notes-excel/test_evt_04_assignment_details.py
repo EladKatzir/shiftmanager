@@ -7,13 +7,14 @@ endpoint answers 404 (a malformed request included).  So this test must be RED o
 switch changes nothing there) and GREEN on the head; it runs on the ISOLATED instance and its database only.
 
 The page plumbing, the popover reader, the closing mechanics and the write-regression flows (x, trainee, Quick Entry) are shared with EVT-02 in ``evt_details_kit``.
-Findings that are NOT test failures are RECORDED in the evidence (``findings``): ``FOCUS-RETURN`` (focus lands on the body, not the chip, after Escape / the close
-button - EVT-04 review M-1; ``--arg strict_focus=1`` makes it fail) and ``NAME-COLLAPSED`` (a By Person chip that carries an assignment note squeezes the shift name
-to 0 px - CSS older than EVT-04).
+Focus is STRICT (EVT-04-FX; rulings R121 / R124): whichever way the popover closes, the keyboard focus is back on the chip that opened it (B3, B7, B10) - there is no switch
+to run without that check.  One finding that is NOT a test failure is RECORDED in the evidence (``findings``): ``NAME-COLLAPSED`` (a By Person chip that carries an assignment
+note squeezes the shift name to 0 px - CSS older than EVT-04).
 
 Chips that are NOT covered here on purpose: the overlay (Id 0) context badges of Shifts By Person / Chores (EVT-02's identity; ``test_evt_02_context_badges``
 covers them); Overview and Team chips (OV-01 / TM-01).  Known limits that are NOT tested as failures (deferred by the task, recorded in the evidence under
-``limits``): a chip is not a keyboard tab stop, and on a touch device the bottom sheet captures cell taps before the popover can open.
+``limits``): a chip is not a keyboard tab stop, and on a touch device the bottom sheet captures cell taps before the popover can open.  A window that loses the focus
+(alt-tab) with a chip focused is covered by the Node tests of the module (``tests/js``), not here: a headless page cannot lose its window focus.
 
 People: Dana (``alhut1_tzafona``, desk 1 Tzafona, molecule 1 "Oren", Alhut) is the subject; ``moladmin_oren`` (molecule admin) edits and reads;
 ``emp_tz_alhut`` (Employee, same desk, no grants) is the read-only viewer; ``bv2.manager@test`` (Project 2, ``fixtures/make_second_tenant.py``) is the
@@ -24,11 +25,12 @@ Sunday; product rows through the app's own endpoints, the rest through ``db.fixt
 
   D   chore   Dana d+1  typed (QA chore type "Kitchen"), notes with a line break + Hebrew, 18:30-20:00 (QuickAddChore; the times by labelled UPDATE)
   F   shift   Dana d+2  MORNING (AssignEmployee); its assignment note ``F`` (labelled UPDATE; the By Person sub-label)
-  E   duty    Dana d+3  Hakam, notes ``<b>``, ``<script>``, ``&`` and quotes (OnDuties INSERT; the note has no product path with a chip)
+  E   duty    Dana d+3  Hakam, notes ``<b>``, ``<script>``, ``&`` and quotes (``POST /Api/Calendar/QuickAddOnDuty`` stores ``Notes``, up to 1000 characters)
   G   shift   Dana d+4  AFTERNOON (AssignEmployee), later the trainee ``+`` target
   R   shift   Dana d+0  MORNING (AssignEmployee; no rest conflict with F), the x target (ClearAssignment keeps the row, its ``UserId`` becomes NULL)
   D2  chore   Dana d+6  untyped, no notes (QuickAddChore): the "No note" state
   X   chore   Dana d+0  created and canceled again through DeleteChore: a canceled row (404)
+  T   shift   Avi d+1   AFTERNOON (AssignEmployee, B10 only): the write whose realtime echo refreshes the open page in place
 
 Cases (every case is its own section list: a failing or crashing section is RECORDED and the run continues, so a RED run lists everything that is wrong;
 a harness safety refusal, ``common.ConfigError``, aborts the run):
@@ -41,10 +43,15 @@ a harness safety refusal, ``common.ConfigError``, aborts the run):
   B3  Popover, ON.          A click on the body of the F shift (By Shift and By Person), the D chore (Chores) and the E duty (On-Call) opens ONE read-only
                             popover: dialog role, title, type, date, times, assignee, the note as TEXT (the hostile note: no element, no script ran), no
                             input and no button but close; the request is ``type=&scope=&id=`` with the chip's id, the answer 200 JSON with ``Cache-Control:
-                            no-store``, the exact contract fields equal to the database; "No note" for a chore without notes.  Escape, the close button and a
-                            click outside close it (focus returns to the chip on Escape and close); a second chip replaces the first; nothing is written.
+                            no-store``, the exact contract fields equal to the database; "No note" for a chore without notes.  Escape, the close button, a
+                            press outside (at a point that takes no focus) and a grid refresh close it, and after EACH the focus is on the chip that opened it
+                            (after two frames and still a second later, temporary ``tabindex="-1"`` while focused and gone once the focus left, the chip's
+                            markup otherwise unchanged, Enter / Space / arrows on the focused chip do nothing); a second chip replaces the first; nothing is written.
   B4  Endpoint, ON.         The (type, user, date) form of the overlay chips (shift on Chores, chore and duty on Shifts By Person) returns the cell's items;
                             a person who is not a row of the level, a wrong calendar kind and a wrong scope are 404.
+  B4b NT-24.                The assignment-specific notes D / E / F are shown ONLY in the details and are not Cell Notes: ``Range`` and ``Cell`` count 0 notes (and no
+                            Free Text) on their cells, no note marker sits in those cells, and the D and E text is in none of the four grids (F's shows as the By Person
+                            sub-label of the live shift chip, as before EVT-04).
   B5  NT-72 probes.         Another molecule / another Project / a nonexistent scope, a canceled row, a nonexistent id and the wrong calendar kind answer the
                             SAME 404 (status, content type, body); malformed requests (type, selector, id, date, scope spelling) are 400 with the error code;
                             ``Cache-Control: no-store`` on 200; an anonymous caller gets no data.
@@ -52,10 +59,15 @@ a harness safety refusal, ``common.ConfigError``, aborts the run):
                             nonexistent scope.
   B7  Hebrew / RTL.         ``kabar_hir`` (he-IL): the popover is a Hebrew dialog (resx strings), anchored to the chip's RIGHT edge, inside the viewport, the
                             Hebrew note reads in its own direction.
-  B8  Regression.           The x removes a shift, the trainee ``+`` adds a trainee, the trainee x removes it, a row reorder (Alt+Arrow) saves and puts back, Quick
-                            Entry still opens on an empty cell, a click on any of these opens no popover and sends no details request; a ghost chip opens nothing.
+  B8  Regression.           The x removes a shift, the trainee ``+`` adds a trainee, the trainee x removes it, a row reorder by keyboard (Alt+Arrow) AND by a real pointer
+                            drag of the row grip saves and puts back, Quick Entry still opens on an empty cell, a click on any of these opens no popover and
+                            sends no details request; a ghost chip opens nothing.
   B9  Read-only.            Digests of ``Chores``, ``OnDuties``, ``ShiftAssignments`` and ``ShiftInstances`` are identical before the first and after the last READ
                             (B2..B7); no native dialog and no uncaught page error on any view.
+  B10 Focus (writes).       Real presses against the focus rule of EVT-04-FX: chip B pressed while A is open, then Escape -> B (A keeps no tabindex, no focus ring
+                            appeared on A); a press on a grid CELL keeps the cell (R124) and the arrow keys then move on from it; a press on a Quick Entry input
+                            keeps the input and typing works; a REAL in-place refresh (another write's realtime echo) with the popover open puts the focus on the
+                            NEW chip of the same cell; the served minified script is the one that runs and carries the focus API.
 
 The switch is flipped through the Owner page (``set_switch.set_flag``); the initial state is put back at the end.  Every fixture row is removed again (the
 app's own ClearAssignment / DeleteChore first, then labelled ``db.fixture_write`` deletes); the run fails when a row is left or a table count differs from
@@ -63,29 +75,62 @@ where it started.  Evidence (``test_evt_04_assignment_details_evidence.json``, `
 
 Opt-in (``DEFAULT = False``): ``run_e2e.py --only "evt_04*"``.
 """
+import json
+import os
+
 import common
 import db
 import scn
 import ui
-from evt_details_kit import (CONTRACT_KEYS, CONTRACT_REQUIRED, ENDPOINT, HOSTILE_NOTE, DetailsRun, anonymous_get, has_table, norm, now_text, resx)
+from evt_details_kit import (CONTRACT_KEYS, CONTRACT_REQUIRED, ENDPOINT, HOSTILE_NOTE, SCRIPT, DetailsRun, anonymous_get, has_table, norm, now_text, resx)
 from fixtures import make_second_tenant
 from probe_kit import Section, check, has_hebrew
 
 TAGS = ("evt-04", "nt-24", "ac-22", "details")
 DEFAULT = False
 
+ROWS_JS = "() => Array.from(document.querySelectorAll('.excel-calendar tbody tr[data-row-id]')).filter(r => r.style.display !== 'none').map(r => r.getAttribute('data-row-id'))"
+
+GRID_TEXT_JS = "() => { const g = document.querySelector('.excel-calendar'); return g ? [g.textContent || '', g.outerHTML] : null; }"
+
+# what a cell holds of the annotation layer: a note marker (Cell Notes count), a Free Text preview; and how many chips it holds (a vacuity guard)
+CELL_MARKERS_JS = r"""([row, date]) => { const c = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]');
+  if (!c) return { cell: false }; return { cell: true, chips: c.querySelectorAll('.excel-calendar__assignment').length, markers: c.querySelectorAll('.cal-notes-marker').length,
+    texts: c.querySelectorAll('.cal-annot__text').length, inherited: c.querySelectorAll('.cal-annot--inherited').length }; }"""
+
+# the focus-in log (a transient focus ring on a chip is a focusin with :focus-visible true)
+FOCUS_LOG_JS = r"""() => { window.__qaFocusLog = []; if (window.__qaFocusLogOn) return; window.__qaFocusLogOn = true;
+  document.addEventListener('focusin', (e) => { const t = e.target, cs = t.nodeType === 1 ? getComputedStyle(t) : null;
+    window.__qaFocusLog.push({ t: t.tagName + '.' + (t.className || '').toString().slice(0, 40), id: t.getAttribute ? t.getAttribute('data-details-id') : null,
+      focusVisible: t.matches ? t.matches(':focus-visible') : null, outline: cs ? cs.outlineStyle + ' ' + cs.outlineWidth : null }); }, true); }"""
+
+# registered AFTER the popover opened, so it runs after the module's own listener of ``calendar:grid-refreshed``: what the focus is the moment the module has handled the refresh
+REFRESH_SAMPLE_JS = r"""([sel, i]) => { const old = document.querySelectorAll(sel)[i] || null, cell = old ? old.closest('.excel-calendar__cell') : null;
+  window.__qaOldChip = old; window.__qaRefreshSamples = [];
+  const key = (el) => { const c = el && el.closest ? el.closest('.excel-calendar__cell') : null; return c ? c.getAttribute('data-row-id') + '|' + c.getAttribute('data-date') : null; };
+  const wantKey = key(old), wantId = old ? old.getAttribute('data-details-id') : null, api = window.CalendarAssignmentDetails;
+  document.addEventListener('calendar:grid-refreshed', () => { const a = document.activeElement;
+    window.__qaRefreshSamples.push({ active: a ? a.tagName + '.' + (a.className || '').toString().slice(0, 40) : null, isOldElement: a === old, oldStillInPage: !!old && old.isConnected,
+      onNewChipOfSameCell: !!a && a !== old && !!a.matches && a.matches('.excel-calendar__assignment[data-details-type]') && a.getAttribute('data-details-id') === wantId && key(a) === wantKey,
+      tabindex: a && a.getAttribute ? a.getAttribute('tabindex') : null, lastReturn: api ? api.lastFocusReturn() : 'no-api', popover: !!document.querySelector('.assignment-details') }); }); }"""
+
+CELL_FOCUS_JS = r"""([row, date]) => { const a = document.activeElement, c = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]'), api = window.CalendarAssignmentDetails;
+  return { isCell: !!c && a === c, inCell: !!c && !!a && c.contains(a), active: a ? a.tagName + '.' + (a.className || '').toString().slice(0, 50) : null, date: a && a.getAttribute ? a.getAttribute('data-date') : null,
+           lastReturn: api ? api.lastFocusReturn() : 'no-api', popover: !!document.querySelector('.assignment-details') }; }"""
+
 
 class Run(DetailsRun):
     def __init__(self, ctx):
         super().__init__(ctx, "evt04", "evt04")
         self.trainee = db.user_id("trainee_alhut")
-        self.problems = {c: [] for c in ("B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "setup")}
+        self.problems = {c: [] for c in ("B1", "B2", "B3", "B4", "B4b", "B5", "B6", "B7", "B8", "B9", "B10", "setup")}
         self.rows = {}                       # fixture key -> {"chore": id} | {"assignment": id, "instance": id} | {"duty": id}
         self.qa_type = None
         self.titles = {k: f"{self.label}-{k}" for k in ("D", "D2", "X")}
         self.notes = {"D": f"{self.label} D note line 1\nline 2 שלום", "F": f"{self.label} F assignment note 'q' \"dq\" שלום",
                       "E": f"{self.label} {HOSTILE_NOTE}"}
         self.row_order_floor = None
+        self.note_floor = None            # (CalendarCellNotes, CalendarCellNoteRevisions) max Id before the B4b positive control wrote its Cell Note
         self.second = None
         self.tab, self.tab_type_row = None, None
         self.mode_floor = None
@@ -131,16 +176,21 @@ class Run(DetailsRun):
         shift("F", i.st_morning, 2)
         shift("G", i.st_afternoon, 4)
         shift("R", i.st_morning, 0)
+        # E: the duty goes in through the product's own endpoint like the others (QuickAddOnDuty stores ``Notes``, limit 1000): AC 22 allows a raw write only for what
+        # the product cannot create
+        res = scn.post_override(page, "/Api/Calendar/QuickAddOnDuty", {"date": self.w.d(3), "assigneeId": self.dana, "onDutyType": 0, "notes": self.notes["E"]})
+        row = db.q("SELECT Id, Notes FROM OnDuties WHERE UserId = ? AND Date = ? AND Type = 0 AND CanceledAt IS NULL", (self.dana, self.w.d(3)))
+        if res["status"] != 200 or len(row) != 1:
+            raise AssertionError(f"QuickAddOnDuty E: {res}, rows {row}")
+        self.rows["E"] = {"duty": row[0]["Id"]}
+        if "<script>" not in (row[0]["Notes"] or "") or "&amp;" not in (row[0]["Notes"] or ""):
+            raise AssertionError(f"QuickAddOnDuty E: the product did not keep the hostile note as sent (stored {row[0]['Notes']!r}) - the markup-as-text checks would be vacuous")
 
     def insert_fixtures(self):
         c = self.rows["D"]["chore"]
         db.fixture_write("UPDATE Chores SET StartTime = '18:30:00', EndTime = '20:00:00' WHERE Id = ? AND Title = ?", (c, self.titles["D"]), label=self.label)
         a = self.rows["F"]["assignment"]
         db.fixture_write("UPDATE ShiftAssignments SET Note = ? WHERE Id = ?", (self.notes["F"], a), label=self.label)
-        _, duty = db.fixture_write(
-            "INSERT INTO OnDuties (UserId, Date, Type, Notes, CreatedBy, CreatedAt) VALUES (?, ?, 0, ?, ?, ?)",
-            (self.dana, self.w.d(3), self.notes["E"], self.creator, now_text()), label=self.label)
-        self.rows["E"] = {"duty": duty}
         # a tab whose explicit shift-type set holds only the Afternoon shift: on THAT tab Dana's Morning shifts (F, R) are busy-elsewhere ghosts
         self.tab = db.scalar("SELECT Id FROM ShiftTabs WHERE MoleculeId = ? AND JobTypeId = ? AND IsActive = 1 ORDER BY SortOrder, Id LIMIT 1", (self.ids.mol, self.ids.jt))
         if self.tab is None or db.count("ShiftTabShiftTypes", "ShiftTabId = ?", (self.tab,)):
@@ -161,6 +211,8 @@ class Run(DetailsRun):
                     answers.append({"clear": key, **scn.brief(ui.api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": row["assignment"]}))})
                 if "chore" in row and db.count("Chores", "Id = ? AND CanceledAt IS NULL", (row["chore"],)):
                     answers.append({"delete": key, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": row["chore"]}))})
+                if "duty" in row and db.count("OnDuties", "Id = ? AND CanceledAt IS NULL", (row["duty"],)):
+                    answers.append({"deleteDuty": key, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteOnDuty", {"id": row["duty"]}))})
         except Exception as ex:  # noqa: BLE001 - recorded: the labelled deletes below still run
             answers.append({"appCleanupFailed": f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:200]}"})
         for row in self.rows.values():
@@ -178,6 +230,10 @@ class Run(DetailsRun):
             db.fixture_write("DELETE FROM UserCalendarRowOrders WHERE UserId = ? AND Id > ?", (self.creator, self.row_order_floor), label=self.label)
         if self.mode_floor is not None:
             db.fixture_write("DELETE FROM UserCalendarModePreferences WHERE UserId = ? AND Id > ?", (self.creator, self.mode_floor), label=self.label)
+        if self.note_floor is not None:
+            db.fixture_write("DELETE FROM CalendarCellNoteRevisions WHERE Id > ? AND CellNoteId IN (SELECT Id FROM CalendarCellNotes WHERE Id > ? AND Text LIKE ?)",
+                             (self.note_floor[1], self.note_floor[0], f"{self.label}%"), label=self.label)
+            db.fixture_write("DELETE FROM CalendarCellNotes WHERE Id > ? AND Text LIKE ?", (self.note_floor[0], f"{self.label}%"), label=self.label)
         self.evidence["cleanupAnswers"] = answers
         return {"chores": db.count("Chores", "Title LIKE ?", (f"{self.label}%",)),
                 "duties": db.count("OnDuties", "Notes LIKE ?", (f"{self.label}%",)),
@@ -187,7 +243,8 @@ class Run(DetailsRun):
                 "choreTypes": db.count("ChoreTypes", "Name LIKE ?", (f"{self.label}%",)),
                 "tabShiftTypes": db.count("ShiftTabShiftTypes", "ShiftTabId = ? AND ShiftTypeId = ?", self.tab_type_row) if self.tab_type_row else 0,
                 "rowOrders": db.count("UserCalendarRowOrders", "UserId = ? AND Id > ?", (self.creator, self.row_order_floor)) if self.row_order_floor is not None else 0,
-                "modePreferences": db.count("UserCalendarModePreferences", "UserId = ? AND Id > ?", (self.creator, self.mode_floor)) if self.mode_floor is not None else 0}
+                "modePreferences": db.count("UserCalendarModePreferences", "UserId = ? AND Id > ?", (self.creator, self.mode_floor)) if self.mode_floor is not None else 0,
+                "cellNotes": db.count("CalendarCellNotes", "Id > ? AND Text LIKE ?", (self.note_floor[0], f"{self.label}%")) if self.note_floor is not None else 0}
 
     # ---- expectations -------------------------------------------------------------------------------------------
     def chip_targets(self):
@@ -388,6 +445,101 @@ class Run(DetailsRun):
                 got = self.get(page, f"{ENDPOINT}?{q}")
                 check(cp, got["status"] == 404, f"B4 {name}: HTTP {got['status']}, expected 404 ({got['text'][:100]!r})")
 
+    def b4b(self):
+        """NT-24 (07 matrix): the assignment-specific notes (D chore, E duty, F shift) are shown ONLY in the details and are NOT Cell Notes.  So, with all three present:
+        ``GET Cell`` / ``GET Range`` of the cells they sit in count no note and carry no Free Text, no note marker (``.cal-notes-marker``) or Free Text preview sits in those
+        cells, and the D and E text is in none of the four grids (F's note is the By Person sub-label of the live shift chip - existing behaviour, only recorded)."""
+        cp = self.problems["B4b"]
+        i, d = self.ids, self.w.d
+        row_user = f"user-{self.dana}"
+        # (name, scope, anchor kind, date, target): every cell a D / E / F item sits in, on every calendar that shows it
+        cells = [("D on Shifts By Person", self.scope("user"), "person", d(1), self.dana), ("D on Chores", self.scope("chores"), "person", d(1), self.dana),
+                 ("F on Shifts By Shift", self.scope("shift"), "slot", d(2), i.st_morning), ("F on Shifts By Person", self.scope("user"), "person", d(2), self.dana),
+                 ("F on Chores", self.scope("chores"), "person", d(2), self.dana),
+                 ("E on On-Call", self.scope("oncall"), "duty", d(3), 0), ("E on Shifts By Person", self.scope("user"), "person", d(3), self.dana),
+                 ("E on Chores", self.scope("chores"), "person", d(3), self.dana)]
+        needles = {"D note": f"{self.label} D note line 1", "E note": "__qaXss"}
+        with Section(cp, "B4b/endpoints"):
+            page = self.page("moladmin_oren")
+            ui.goto_actor_page(page, f"?Start={self.start}&Mode=user&MoleculeId={i.mol}&JobTypeId={i.jt}&Tab=0")
+            seen = {}
+            for name, scope, kind, date, target in cells:
+                got = self.get(page, f"/Api/Calendar/Annotations/Cell?scope={scope}&kind={kind}&date={date}&target={target}")
+                if not check(cp, got["status"] == 200 and isinstance(got["json"], dict), f"B4b Cell {name}: HTTP {got['status']} {got['text'][:100]!r} - the count check would be vacuous"):
+                    continue
+                body = got["json"]
+                seen[name] = {"notes": len(body.get("notes") or []), "freeText": body.get("freeText") is not None}
+                check(cp, (body.get("notes") or []) == [] and body.get("freeText") is None, f"B4b Cell {name}: the cell holds {len(body.get('notes') or [])} Cell Note(s) / Free Text {body.get('freeText')!r} - an assignment note was counted as an annotation")
+                check(cp, self.label not in got["text"], f"B4b Cell {name}: the answer holds the run label, i.e. the text of an assignment note")
+            for scope in sorted({c[1] for c in cells}):
+                got = self.get(page, f"/Api/Calendar/Annotations/Range?scope={scope}&from={d(0)}&to={d(6)}")
+                if not check(cp, got["status"] == 200 and isinstance(got["json"], dict) and isinstance(got["json"].get("cells"), list), f"B4b Range {scope}: HTTP {got['status']} {got['text'][:100]!r}"):
+                    continue
+                answered = got["json"]["cells"]
+                for name, sc, kind, date, target in cells:
+                    if sc != scope:
+                        continue
+                    for c in answered:
+                        if c.get("kind") == kind and c.get("date") == date and c.get("target") == target:
+                            check(cp, not c.get("noteCount") and c.get("freeText") is None, f"B4b Range {name}: noteCount {c.get('noteCount')} freeText {c.get('freeText')!r} - an assignment note was counted")
+                check(cp, self.label not in got["text"], f"B4b Range {scope}: the answer holds the run label, i.e. the text of an assignment note")
+                seen[f"range {scope}"] = {"cells": len(answered)}
+            self.evidence["observations"].append({"nt24Endpoints": seen})
+        views = [("shift", [(f"shift-{i.st_morning}", d(2), "F")]),
+                 ("user", [(row_user, d(1), "D"), (row_user, d(2), "F"), (row_user, d(3), "E")]),
+                 ("chores", [(row_user, d(1), "D"), (row_user, d(2), "F"), (row_user, d(3), "E")]),
+                 ("oncall", [("dutytype-0", d(3), "E")])]
+        for view, targets in views:
+            with Section(cp, f"B4b/{view}"):
+                self.open_view("moladmin_oren", view)
+                page = self.page("moladmin_oren")
+                grid = page.evaluate(GRID_TEXT_JS)
+                if not check(cp, grid is not None, f"B4b {view}: no grid"):
+                    continue
+                text, html = grid
+                for name, needle in needles.items():
+                    check(cp, needle not in text and needle not in html, f"B4b {view}: the {name} ({needle!r}) is in the grid - an assignment note must show only in the details")
+                self.evidence["observations"].append({"nt24FNoteInGrid": {view: f"{self.label} F assignment note" in text}})
+                for row_id, date, key in targets:
+                    ui.reveal_row(page, row_id)
+                    facts = page.evaluate(CELL_MARKERS_JS, [row_id, date])
+                    if not check(cp, facts["cell"] and facts["chips"] >= 1, f"B4b {view} {key} cell {row_id} {date}: the cell is missing or holds no chip ({facts}) - the marker check would be vacuous"):
+                        continue
+                    check(cp, facts["markers"] == 0 and facts["texts"] == 0 and facts["inherited"] == 0,
+                          f"B4b {view} {key} cell {row_id} {date}: the cell shows a note marker / a Free Text preview ({facts}) although only an assignment note lives there")
+
+    def b4b_control(self):
+        """The positive control of B4b (writes, so it runs with B8 / B10): a REAL Cell Note, created through the product's own endpoint, IS counted by ``Range`` and shown
+        as a note marker in the grid - so the zero counts of B4b are not the answer of a counter that never counts."""
+        cp = self.problems["B4b"]
+        i, d = self.ids, self.w.d
+        scope = self.scope("user")
+        text = f"{self.label} B4b control note"
+        with Section(cp, "B4b/positive-control"):
+            self.note_floor = (db.scalar("SELECT COALESCE(MAX(Id), 0) FROM CalendarCellNotes") or 0, db.scalar("SELECT COALESCE(MAX(Id), 0) FROM CalendarCellNoteRevisions") or 0)
+            self.open_view("moladmin_oren", "user")
+            page = self.page("moladmin_oren")
+            markers_before = page.evaluate("() => document.querySelectorAll('.excel-calendar .cal-notes-marker').length")
+            res = ui.api_post(page, "/Api/Calendar/Annotations/Note", {"scope": scope, "kind": "header", "date": d(6), "target": 0, "text": text})
+            note_id = ((res.get("json") or {}).get("note") or {}).get("id") if isinstance(res.get("json"), dict) else None
+            if note_id is None:
+                note_id = db.scalar("SELECT Id FROM CalendarCellNotes WHERE Text = ? AND Id > ?", (text, self.note_floor[0]))
+            if not check(cp, res["status"] in (200, 201) and note_id is not None, f"B4b control: creating a header Cell Note answered {res['status']} {str(res.get('body'))[:160]!r}, stored id {note_id}"):
+                return
+            try:
+                rng = self.get(page, f"/Api/Calendar/Annotations/Range?scope={scope}&from={d(0)}&to={d(6)}")
+                hits = [c for c in ((rng["json"] or {}).get("cells") or []) if c.get("kind") == "header" and c.get("date") == d(6)] if rng["status"] == 200 and isinstance(rng["json"], dict) else []
+                check(cp, len(hits) == 1 and hits[0].get("noteCount") == 1, f"B4b control: Range does not count the real Cell Note on the header of {d(6)}: HTTP {rng['status']}, cells {hits}")
+                cell = self.get(page, f"/Api/Calendar/Annotations/Cell?scope={scope}&kind=header&date={d(6)}&target=0")
+                check(cp, cell["status"] == 200 and len((cell["json"] or {}).get("notes") or []) == 1, f"B4b control: Cell does not list the real Cell Note: HTTP {cell['status']} {cell['text'][:160]!r}")
+                self.open_view("moladmin_oren", "user")
+                markers_after = self.page("moladmin_oren").evaluate("() => document.querySelectorAll('.excel-calendar .cal-notes-marker').length")
+                check(cp, markers_after > markers_before, f"B4b control: the grid shows no note marker for the real Cell Note ({markers_before} -> {markers_after})")
+                self.evidence["observations"].append({"nt24Control": {"noteId": note_id, "rangeCell": hits, "markers": [markers_before, markers_after]}})
+            finally:
+                gone = ui.api_post(self.page("moladmin_oren"), "/Api/Calendar/Annotations/NoteDelete", {"noteId": note_id})
+                self.evidence["observations"].append({"nt24ControlDelete": scn.brief(gone)})
+
     def b5(self):
         cp = self.problems["B5"]
         i = self.ids
@@ -506,6 +658,7 @@ class Run(DetailsRun):
                 r, vp = pop["rect"], pop["viewport"]
                 check(cp, r["left"] >= 0 and r["right"] <= vp["w"], f"B7 {label}: the popover leaves the viewport {r} {vp}")
                 clamped = chip_rect["right"] - r["width"] < 8 or chip_rect["right"] > vp["w"] - 8
+                self.record_placement(label, True, chip_rect, r, vp["w"], clamped)       # whether the alignment check below ran is evidence too (review M-6)
                 if not clamped:
                     check(cp, abs(r["right"] - chip_rect["right"]) <= 2, f"B7 {label}: RTL placement: popover right edge {r['right']:.1f} vs chip right edge {chip_rect['right']:.1f} (the start edge of an RTL page is the right one)")
                 check(cp, not pop["docOverflowX"], f"B7 {label}: the popover made the page scroll sideways")
@@ -513,7 +666,10 @@ class Run(DetailsRun):
                     check(cp, has_hebrew(ui_item["title"]) or has_hebrew(self.dana_name), f"B7 {label}: no Hebrew in the title/assignee: {ui_item['title']!r}")
                     check(cp, has_hebrew(ui_item["note"]) and ui_item["noteDir"] == "auto", f"B7 {label}: the Hebrew note {ui_item['note']!r} / dir {ui_item['noteDir']!r}")
                 self.shot(page, f"B7_{view}_popover_he")
-                page.keyboard.press("Escape")
+                # the focus contract on the RTL page: Escape, then a real press outside
+                facts = self.escape_focus_check(cp, f"B7 RTL {label}", page, row_id, date, chip["i"])
+                outside = self.outside_press_check(cp, f"B7 RTL {label}", page, row_id, date, chip["i"])
+                self.evidence["observations"].append({"rtlFocus": {label: {"escape": facts, "outside": outside}}})
         # LTR placement (English page), same rule seen from the other side
         with Section(cp, "B7/ltr-placement"):
             self.open_view("moladmin_oren", "shift")
@@ -525,7 +681,9 @@ class Run(DetailsRun):
                 chip_rect = page.evaluate("""([sel, i]) => { const r = document.querySelectorAll(sel)[i].getBoundingClientRect(); return { left: r.left, right: r.right }; }""",
                                           [ui.cell_selector(row_id, date) + " .excel-calendar__assignment", chip["i"]])
                 r, vp = got["pop"]["rect"], got["pop"]["viewport"]
-                if chip_rect["left"] + r["width"] <= vp["w"] - 8:
+                clamped = chip_rect["left"] + r["width"] > vp["w"] - 8
+                self.record_placement("F shift (By Shift)", False, chip_rect, r, vp["w"], clamped)
+                if not clamped:
                     check(cp, abs(r["left"] - chip_rect["left"]) <= 2, f"B7 LTR placement: popover left edge {r['left']:.1f} vs chip left edge {chip_rect['left']:.1f}")
                 page.keyboard.press("Escape")
 
@@ -576,6 +734,191 @@ class Run(DetailsRun):
                 order2 = page.evaluate("() => Array.from(document.querySelectorAll('.excel-calendar tbody tr[data-row-id]')).filter(r => r.style.display !== 'none').map(r => r.getAttribute('data-row-id'))")
                 check(cp, order2[:2] == order0[:2], f"B8 reorder: Alt+ArrowUp did not put the rows back: {order2[:3]}")
                 check(cp, not self.popover_open(page), "B8 reorder: a popover opened")
+        with Section(cp, "B8/reorder-drag"):
+            # the same reorder by a REAL pointer drag of the row grip (HTML5 drag and drop: dragstart on the grip, dragover on the other row, drop saves)
+            self.open_view("moladmin_oren", "shift")
+            order0 = page.evaluate(ROWS_JS)
+            if check(cp, len(order0) >= 2, f"B8 drag: fewer than two rows ({order0})"):
+                mark = len(self.requests)
+
+                def stored():
+                    """{RowId: SortOrder} of this user's rows of the run (the keyboard reorder above already stored the rows: the drag UPDATES them, so a row COUNT would not show it)."""
+                    return {x["RowId"]: x["SortOrder"] for x in db.q("SELECT RowId, SortOrder FROM UserCalendarRowOrders WHERE UserId = ? AND Id > ?", (self.creator, self.row_order_floor))}
+
+                s0 = stored()
+
+                def drag(src, dst, below):
+                    grip = page.locator(f'tr[data-row-id="{src}"] .excel-calendar__row-grip').first
+                    target = page.locator(f'tr[data-row-id="{dst}"]').first
+                    target.scroll_into_view_if_needed()
+                    box = target.bounding_box()
+                    with ui.wait_response(page, "/Api/Calendar/SaveRowOrder", method="POST", status=200):
+                        grip.drag_to(target, target_position={"x": min(60, box["width"] / 2), "y": box["height"] * (0.85 if below else 0.15)})
+
+                drag(order0[0], order0[1], below=True)
+                order1 = page.evaluate(ROWS_JS)
+                check(cp, order1[:2] == [order0[1], order0[0]], f"B8 drag: the pointer drag of the first row's grip onto the lower half of the second did not swap them: {order0[:3]} -> {order1[:3]}")
+                s1 = stored()
+                a, b = order0[0], order0[1]
+                if check(cp, a in s1 and b in s1, f"B8 drag: the stored rows do not hold both dragged rows ({sorted(s1)[:6]})"):
+                    check(cp, s1[b] < s1[a], f"B8 drag: SaveRowOrder answered 200 but the stored SortOrder of {b} ({s1[b]}) is not below that of {a} ({s1[a]})")
+                drag(order0[0], order0[1], below=False)           # the moved row (second now) back onto the upper half of the first
+                order2 = page.evaluate(ROWS_JS)
+                check(cp, order2[:2] == order0[:2], f"B8 drag: dragging back did not restore the order: {order0[:3]} -> {order2[:3]}")
+                s2 = stored()
+                if a in s2 and b in s2:
+                    check(cp, s2[a] < s2[b], f"B8 drag: after dragging back the stored SortOrder of {a} ({s2[a]}) is not below that of {b} ({s2[b]})")
+                check(cp, not self.popover_open(page) and not self.details_requests_since(mark), f"B8 drag: a drag opened a popover / sent {self.details_requests_since(mark)}")
+                self.evidence["observations"].append({"pointerDrag": {"rows": order0[:2], "swapped": order1[:2], "restored": order2[:2], "stored": {"before": s0, "swapped": s1, "restored": s2}}})
+
+    # ---- B10: the focus rule against real presses and a real refresh --------------------------------------------------------------
+    def b10(self):
+        """EVT-04-FX (R121, R124): the keyboard focus after real presses and a real in-place refresh.  Needs writes (Quick Entry mode, the refresh's own write), so it runs
+        after the read-only window."""
+        cp = self.problems["B10"]
+        i, d = self.ids, self.w.d
+        row = f"user-{self.dana}"
+        page = self.page("moladmin_oren")
+        f_id, g_id = str(self.rows["F"]["assignment"]), str(self.rows["G"]["assignment"])
+
+        with Section(cp, "B10/second-opener"):
+            # chip A open, a real press on chip B, Escape: the focus is on B, A has no tabindex left, no focus ring flashed on A
+            self.open_view("moladmin_oren", "user")
+            f_chip = self.find_chip(page, row, d(2), lambda c: c["assignmentId"] == f_id)
+            g_chip = self.find_chip(page, row, d(4), lambda c: c["assignmentId"] == g_id)
+            if check(cp, f_chip is not None and g_chip is not None, "B10 second opener: the F / G shift chips are missing on By Person"):
+                sel_f, sel_g = self.chip_sel(row, d(2)), self.chip_sel(row, d(4))
+                self.open_details(page, row, d(2), f_chip["i"])
+                page.evaluate(FOCUS_LOG_JS)
+                got = self.open_details(page, row, d(4), g_chip["i"])
+                check(cp, ((got["json"] or {}).get("items") or [{}])[0].get("id") == self.rows["G"]["assignment"], "B10 second opener: the popover after the second press is not about chip B")
+                log = page.evaluate("() => window.__qaFocusLog")
+                self.evidence["observations"].append({"secondOpenerFocusLog": log})
+                ring = [e for e in log if e["id"] == f_id and e["focusVisible"]]
+                check(cp, not ring, f"B10 second opener: a focus ring (focus-visible) appeared on chip A while chip B was pressed: {ring}")
+                page.keyboard.press("Escape")
+                self.wait_closed(page)
+                self.settle_frames(page)
+                facts = self.focus_checks(cp, "B10 second opener / Escape (the focus belongs to chip B)", page, sel_g, g_chip["i"])
+                st_f = self.focus_state(page, sel_f, f_chip["i"])
+                check(cp, st_f["tabindex"] is None and not st_f["onChip"], f"B10 second opener: chip A kept tabindex={st_f['tabindex']!r} / the focus after chip B was pressed and closed")
+                looks = page.evaluate("""([sel, i]) => { const c = document.querySelectorAll(sel)[i], cs = getComputedStyle(c);
+                    return { focusVisible: c.matches(':focus-visible'), outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, outlineColor: cs.outlineColor }; }""", [sel_g, g_chip["i"]])
+                self.evidence["observations"].append({"focusedChipLooks": {"en": looks, "focusChecks": facts}})
+                for theme in ("light", "dark"):
+                    page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", theme)
+                    page.locator(ui.cell_selector(row, d(4))).screenshot(path=os.path.join(common.evid_dir(), f"evt04_B10_focused_chip_{theme}.png"))
+                page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
+                self.leave_chip(cp, "B10 second opener", page, sel_g, g_chip["i"], "tab")
+
+        with Section(cp, "B10/press-on-cell"):
+            # a press on a grid CELL (a tab stop) keeps the cell (R124); the keyboard then works from the cell
+            self.open_view("moladmin_oren", "user")
+            f_chip = self.find_chip(page, row, d(2), lambda c: c["assignmentId"] == f_id)
+            if check(cp, f_chip is not None, "B10 cell press: the F chip is missing"):
+                sel_f = self.chip_sel(row, d(2))
+                self.open_details(page, row, d(2), f_chip["i"])
+                pt = ui.click_cell_body(page, row, d(5))                 # Dana's d+5 cell holds nothing: a real press on its body
+                self.wait_closed(page)
+                page.wait_for_function("() => window.CalendarAssignmentDetails.lastFocusReturn() !== null", timeout=5000)
+                self.settle_frames(page)
+                st = page.evaluate(CELL_FOCUS_JS, [row, d(5)])
+                self.evidence["observations"].append({"cellPress": {"point": {k: pt.get(k) for k in ("x", "y")}, **st}})
+                check(cp, st["inCell"], f"B10 cell press: after a press on the cell the focus is on {st['active']}, not in the pressed cell - the module took the focus from the control the user chose")
+                check(cp, st["lastReturn"] == "kept", f"B10 cell press: lastFocusReturn() is {st['lastReturn']!r}, expected 'kept' (a press on a focusable element keeps it, R124)")
+                st_f = self.focus_state(page, sel_f, f_chip["i"])
+                check(cp, not st_f["onChip"] and st_f["tabindex"] is None, f"B10 cell press: the opener chip holds the focus / a tabindex ({st_f['tabindex']!r}) after the user pressed the cell")
+                if st["isCell"]:
+                    page.keyboard.press("ArrowRight")
+                    try:
+                        page.wait_for_function("([row, date]) => { const a = document.activeElement; return !!a && a.classList && a.classList.contains('excel-calendar__cell') && a.getAttribute('data-row-id') === row && a.getAttribute('data-date') === date; }",
+                                               arg=[row, d(6)], timeout=5000)
+                    except Exception:  # noqa: BLE001 - recorded below with what has the focus
+                        cp.append(f"B10 cell press: ArrowRight on the focused cell did not move the focus to the next day's cell (focus: {page.evaluate(CELL_FOCUS_JS, [row, d(6)])['active']})")
+                else:
+                    cp.append(f"B10 cell press: the focus is inside the cell but not on the cell itself ({st['active']}), so the arrow-key check could not run")
+
+        with Section(cp, "B10/press-on-quick-entry-input"):
+            # Quick Entry on: a press on an empty cell opens its input, which takes the focus and keeps it; typing works
+            self.open_view("moladmin_oren", "user")
+            how = self.qe_enter(page)
+            try:
+                f_chip = self.find_chip(page, row, d(2), lambda c: c["assignmentId"] == f_id)
+                if check(cp, how is not None and f_chip is not None, f"B10 Quick Entry: Quick Entry could not be entered ({how}) or the F chip is missing"):
+                    self.evidence["observations"].append({"quickEntryVia": how})
+                    sel_f = self.chip_sel(row, d(2))
+                    opened_by = "press"
+                    try:
+                        self.open_details(page, row, d(2), f_chip["i"])
+                    except Exception as ex:  # noqa: BLE001 - recorded; the press under test is the OUTSIDE press, so the popover is opened through the module's own API
+                        opened_by = f"api ({type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:120]})"
+                        page.evaluate("([sel, i]) => window.CalendarAssignmentDetails.open(document.querySelectorAll(sel)[i])", [sel_f, f_chip["i"]])
+                        page.wait_for_selector(".assignment-details")
+                    self.evidence["observations"].append({"quickEntryPopoverOpenedBy": opened_by})
+                    ui.click_cell_body(page, row, d(5))
+                    self.wait_closed(page)
+                    page.wait_for_selector("input.quick-entry-input", state="visible", timeout=5000)
+                    page.wait_for_function("() => window.CalendarAssignmentDetails.lastFocusReturn() !== null", timeout=5000)
+                    self.settle_frames(page)
+                    st = page.evaluate("() => { const a = document.activeElement, api = window.CalendarAssignmentDetails; return { onInput: !!a && a.matches('input.quick-entry-input'), active: a ? a.tagName + '.' + (a.className || '').toString().slice(0, 50) : null, lastReturn: api.lastFocusReturn() }; }")
+                    check(cp, st["onInput"], f"B10 Quick Entry: after a press on an empty cell the focus is on {st['active']}, not on the Quick Entry input it opened")
+                    check(cp, st["lastReturn"] == "kept", f"B10 Quick Entry: lastFocusReturn() is {st['lastReturn']!r}, expected 'kept'")
+                    typed = "qa"
+                    page.keyboard.type(typed)
+                    value = page.evaluate("() => (document.querySelector('input.quick-entry-input') || {}).value")
+                    check(cp, value == typed, f"B10 Quick Entry: typed {typed!r} but the input holds {value!r}")
+                    page.keyboard.press("Escape")                                   # abandons the entry: nothing is committed
+                    check(cp, not self.popover_open(page), "B10 Quick Entry: a popover is open after the entry was abandoned")
+            finally:
+                self.qe_leave(page, how)
+
+        with Section(cp, "B10/real-refresh"):
+            # a REAL in-place refresh with the popover open: another write's realtime echo replaces the grid (the old chip is detached): the focus goes to the NEW chip of the same cell
+            self.open_view("moladmin_oren", "shift")
+            row_s = f"shift-{i.st_morning}"
+            chip = self.find_chip(page, row_s, d(2), lambda c: c["assignmentId"] == f_id)
+            if check(cp, chip is not None, "B10 refresh: the F chip is missing on By Shift"):
+                sel = self.chip_sel(row_s, d(2))
+                self.open_details(page, row_s, d(2), chip["i"])
+                page.evaluate(REFRESH_SAMPLE_JS, [sel, chip["i"]])
+                before = page.evaluate("() => window.__qaRefreshes")
+                # the other write: a second person on the Afternoon shift of d+1 through the app's own endpoint (registered for cleanup at once)
+                res = scn.post_override(page, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": i.st_afternoon, "date": d(1), "userId": i.subject2})
+                row_t = db.q("SELECT a.Id AS assignment, a.ShiftInstanceId AS instance FROM ShiftAssignments a JOIN ShiftInstances si ON si.Id = a.ShiftInstanceId "
+                             "WHERE a.UserId = ? AND si.ShiftTypeId = ? AND si.WorkDate = ?", (i.subject2, i.st_afternoon, d(1)))
+                if len(row_t) == 1:
+                    self.rows["T"] = {"assignment": row_t[0]["assignment"], "instance": row_t[0]["instance"], "shiftType": i.st_afternoon}
+                if check(cp, res["status"] == 200 and len(row_t) == 1, f"B10 refresh: the write that should trigger the refresh failed: {res}, rows {row_t}"):
+                    try:
+                        page.wait_for_function("(n) => window.__qaRefreshes > n", arg=before, timeout=20000)
+                    except Exception:  # noqa: BLE001 - no realtime echo: the check cannot be made, which fails it (a vacuous pass is not acceptable)
+                        cp.append("B10 refresh: no in-place grid refresh arrived within 20 s of the other write - the focus check on a real refresh could not run")
+                    else:
+                        self.wait_closed(page)
+                        self.settle_frames(page)
+                        samples = page.evaluate("() => window.__qaRefreshSamples")
+                        self.evidence["observations"].append({"realRefreshSamples": samples})
+                        if check(cp, samples, "B10 refresh: the sampler saw no refresh event"):
+                            first = samples[0]
+                            check(cp, first["onNewChipOfSameCell"] and not first["isOldElement"], f"B10 refresh: right after the module handled the refresh the focus is on {first['active']} (old chip still in page: {first['oldStillInPage']}), not the new chip of the same cell")
+                            check(cp, first["lastReturn"] == "chip", f"B10 refresh: lastFocusReturn() is {first['lastReturn']!r}, expected 'chip' (the new element of the same cell)")
+                            check(cp, first["tabindex"] == "-1", f"B10 refresh: the new chip carries tabindex={first['tabindex']!r}, expected the temporary -1")
+                            check(cp, not first["popover"], "B10 refresh: the popover is still open after the grid was replaced")
+                        # a trailing refresh (the page coalesces two) puts the focus on the CELL (inline-edit restores a focused cell): recorded, not asserted
+                        self.grid_quiet(page, 1500)
+                        self.evidence["observations"].append({"afterQuiet": page.evaluate("() => { const a = document.activeElement; return a ? a.tagName + '.' + (a.className || '').toString().slice(0, 50) : null; }")})
+
+        with Section(cp, "B10/served-script"):
+            # the script that RUNS is the served, minified one (JS is minified when served): it carries the focus API and is not the source
+            served = ui.served_text(SCRIPT)
+            with open(os.path.join(common.WORKTREE_DIR, "wwwroot", "js", "calendar-assignment-details.js"), encoding="utf-8-sig") as fh:
+                source = fh.read()
+            missing = [lit for lit in ("lastFocusReturn", "tabindex", "blur") if lit not in served]
+            check(cp, not missing, f"B10 served script: {SCRIPT} lacks {missing} - a build without the EVT-04-FX focus return")
+            check(cp, served != source and len(served) < 0.7 * len(source), f"B10 served script: the served file ({len(served)} chars) is not a minified form of the source ({len(source)} chars)")
+            api = page.evaluate("() => typeof (window.CalendarAssignmentDetails || {}).lastFocusReturn")
+            check(cp, api == "function", f"B10 served script: window.CalendarAssignmentDetails.lastFocusReturn is {api!r}")
+            self.evidence.setdefault("servedCode", {})["focusApi"] = {"servedChars": len(served), "sourceChars": len(source), "missing": missing}
 
     def b9(self, before, after):
         cp = self.problems["B9"]
@@ -613,22 +956,37 @@ def run(ctx):
         if len(r.rows) != 7:
             raise AssertionError(f"only {len(r.rows)} of 7 fixtures were written: {sorted(r.rows)}; setup problems: {r.problems['setup']}")
         # --- switch OFF = today (the instance starts dark) ---
+        r.case = "B1"
         r.b1("off")
         # --- switch ON: the reads ---
         r.set_switch(True)
         before = db.table_digests(TABLES)
+        r.case = "B2"
         r.b2()
+        r.case = "B3"
         r.b3()
         r.b3_replace()
+        r.case = "B4"
         r.b4()
+        r.case = "B4b"
+        r.b4b()
+        r.case = "B5"
         r.b5()
+        r.case = "B6"
         r.b6()
+        r.case = "B7"
         r.b7()
         after = db.table_digests(TABLES)
-        # --- switch ON: the writes of the regression checks ---
+        # --- switch ON: the writes of the regression checks and of the focus checks ---
+        r.case = "B8"
         r.b8()
+        r.case = "B4b"
+        r.b4b_control()
+        r.case = "B10"
+        r.b10()
         # --- switch OFF again: live, no restart ---
         r.set_switch(False)
+        r.case = "B1"
         r.b1("off2")
     finally:
         try:
@@ -648,6 +1006,8 @@ def run(ctx):
         r.problems["B9"].append("B9: the run did not reach the end of its reads - no digest comparison")
     check(r.problems["B9"], counts_start == counts_after, f"B9: row counts moved around the run (fixtures included): {counts_start} -> {counts_after}")
     evidence["rowCounts"] = {"start": counts_start, "end": counts_after}
+    evidence["limits"]["rowGripDrag"] = "row grips: tested by a real pointer drag and by Alt+Arrow (B8); the category grips (group headers) are not exercised"
+    r.retry_report(r.problems)
     cases = {}
     for case, probs in r.problems.items():
         cases[case] = {"result": "PASS" if not probs else "FAIL", "problems": probs}
