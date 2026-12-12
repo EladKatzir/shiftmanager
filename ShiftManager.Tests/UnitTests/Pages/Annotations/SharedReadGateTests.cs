@@ -16,7 +16,7 @@ namespace ShiftManager.Tests.UnitTests.Pages.Annotations;
 /// </summary>
 public class SharedReadGateTests
 {
-    private const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
+    private const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
     private static string Source(string file) =>
         CssTestHelpers.ReadRepoFile("Pages", "Api", "Calendar", "Annotations", file);

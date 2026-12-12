@@ -226,6 +226,69 @@ public abstract class AnnotationEndpointModel : PageModel
     protected Task<NoteFacts?> LoadNoteAsync(int noteId) =>
         noteId > 0 ? Services.Annotations.GetNoteFactsAsync(noteId) : Task.FromResult<NoteFacts?>(null);
 
+    // ---- shared by GET Cell and GET CellFragment (UI-02 fix round 1, review I-6) ------------------------------------
+
+    /// <summary>
+    /// The draft overlay's session gate of the two read endpoints (FND-07), run right after the anchor and BEFORE the
+    /// resolver, ONCE for both so a later fix cannot miss one copy. No <c>draftSessionId</c> in the query: no error, no id.
+    /// Otherwise: a malformed or non-positive id is 400 <c>INVALID_REQUEST</c>; the caller's own active session yields its
+    /// id; an unknown or another user's session is 404 (no existence oracle); the caller's own session that is no longer
+    /// active is 409 <c>DRAFT_INACTIVE</c>.
+    /// </summary>
+    /// <param name="staging">The draft overlay; a <c>draftSessionId</c> without it is a configuration error.</param>
+    /// <param name="userId">The caller.</param>
+    /// <param name="endpoint">The endpoint's name, for the configuration error's message.</param>
+    protected async Task<(IActionResult? Error, int? DraftSessionId)> CheckDraftSessionAsync(
+        IDraftAnnotationStaging? staging, int userId, string endpoint)
+    {
+        if (!Request.Query.ContainsKey("draftSessionId"))
+            return (null, null);
+        if (QueryInt("draftSessionId") is not int sessionId || sessionId <= 0)
+            return (BadRequestError("INVALID_REQUEST", "draftSessionId must be a positive integer."), null);
+        var gate = staging
+            ?? throw new InvalidOperationException($"GET {endpoint} with draftSessionId needs IDraftAnnotationStaging.");
+        switch (await gate.CheckSessionAsync(sessionId, userId))
+        {
+            case DraftSessionAccess.NotFound:
+                return (NotFound(), null);
+            case DraftSessionAccess.Inactive:
+                return (Json(new
+                {
+                    error = DraftAnnotationWire.DraftInactiveError,
+                    message = Services.Localizer["Calendar_Error_DraftInactive"].Value
+                }, StatusCodes.Status409Conflict), null);
+        }
+        return (null, sessionId);
+    }
+
+    /// <summary>
+    /// The write facts of a cell the caller may read: the anchor validator's verdict and subject (roster, desk) — run only
+    /// on a writable level (a read-only level never writes), exactly as the write endpoints decide. The pure permission
+    /// members are then fed with the subject; <c>writable</c> false means every write flag is false.
+    /// </summary>
+    protected async Task<(bool Writable, SubjectFacts Subject)> WriteFactsAsync(CalendarContext context, CellAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.ReadOnlyReason is not null)
+            return (false, SubjectFacts.None);
+        var validation = await Services.Validator.ValidateAsync(anchor);
+        return (validation.Ok, validation.SubjectFacts);
+    }
+
+    /// <summary>The drafter's staged changes of exactly this level and cell (the draft is the caller's: the gate has
+    /// run), oldest first — the overlay both read endpoints draw.</summary>
+    protected static async Task<IReadOnlyList<StagedAnnotationView>> StagedForCellAsync(
+        IDraftAnnotationStaging staging, int draftSessionId, CellAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(staging);
+        ArgumentNullException.ThrowIfNull(anchor);
+        var scopeKey = anchor.Calendar.ScopeKey;
+        return (await staging.GetStagedAsync(draftSessionId))
+            .Where(v => string.Equals(v.Anchor.Calendar.ScopeKey, scopeKey, StringComparison.Ordinal)
+                        && v.Anchor.Kind == anchor.Kind && v.Anchor.Date == anchor.Date && v.Anchor.TargetId == anchor.TargetId)
+            .ToList();
+    }
+
     // ---- step 6: after a successful write --------------------------------------------------------------------------
 
     /// <summary>Publishes the content-free event to the calendar's existing group. The write is already stored: a

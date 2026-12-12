@@ -56,26 +56,9 @@ public class CellFragmentModel : AnnotationEndpointModel
         if (!TryParseAnchor(Query("scope"), Query("kind"), Query("date"), QueryInt("target"), out var anchor, out var invalid))
             return invalid;
 
-        int? draftSessionId = null;
-        if (Request.Query.ContainsKey("draftSessionId"))
-        {
-            if (QueryInt("draftSessionId") is not int sessionId || sessionId <= 0)
-                return BadRequestError("INVALID_REQUEST", "draftSessionId must be a positive integer.");
-            var staging = _staging
-                ?? throw new InvalidOperationException("GET CellFragment with draftSessionId needs IDraftAnnotationStaging.");
-            switch (await staging.CheckSessionAsync(sessionId, userId))
-            {
-                case DraftSessionAccess.NotFound:
-                    return NotFound();
-                case DraftSessionAccess.Inactive:
-                    return Json(new
-                    {
-                        error = DraftAnnotationWire.DraftInactiveError,
-                        message = Services.Localizer["Calendar_Error_DraftInactive"].Value
-                    }, StatusCodes.Status409Conflict);
-            }
-            draftSessionId = sessionId;
-        }
+        var (draftError, draftSessionId) = await CheckDraftSessionAsync(_staging, userId, "CellFragment");
+        if (draftError != null)
+            return draftError;
 
         var resolved = await ResolveForReadAsync(anchor.Calendar.ScopeKey, userId);
         if (resolved is not { } read || !read.Permissions.CanRead(anchor))
@@ -83,14 +66,7 @@ public class CellFragmentModel : AnnotationEndpointModel
         var permissions = read.Permissions;
 
         // Write flags: the validator's facts (roster, desk of the subject) on a writable level, as GET Cell computes them.
-        var writable = false;
-        var subject = SubjectFacts.None;
-        if (read.Context.ReadOnlyReason is null)
-        {
-            var validation = await Services.Validator.ValidateAsync(anchor);
-            writable = validation.Ok;
-            subject = validation.SubjectFacts;
-        }
+        var (writable, subject) = await WriteFactsAsync(read.Context, anchor);
 
         // The same range read the grid uses (two annotation queries), narrowed to this one day and anchor.
         var range = await Services.Annotations.GetRangeAsync(anchor.Calendar, anchor.Date, anchor.Date);
@@ -100,11 +76,8 @@ public class CellFragmentModel : AnnotationEndpointModel
         StagedFreeTextView? staged = null;
         if (draftSessionId is int draftId)
         {
-            var last = (await _staging!.GetStagedAsync(draftId))
-                .Where(v => v.Op == DraftAnnotationOp.FreeTextSet
-                            && string.Equals(v.Anchor.Calendar.ScopeKey, anchor.Calendar.ScopeKey, StringComparison.Ordinal)
-                            && v.Anchor.Kind == anchor.Kind && v.Anchor.Date == anchor.Date && v.Anchor.TargetId == anchor.TargetId)
-                .LastOrDefault();
+            var last = (await StagedForCellAsync(_staging!, draftId, anchor))
+                .LastOrDefault(v => v.Op == DraftAnnotationOp.FreeTextSet);
             if (last is not null)
                 staged = new StagedFreeTextView(last.Text ?? string.Empty, last.ChangeId);
         }

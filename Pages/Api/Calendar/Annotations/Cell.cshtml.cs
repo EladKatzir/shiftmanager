@@ -43,26 +43,9 @@ public class CellModel : AnnotationEndpointModel
             return invalid;
 
         // FND-07: the draft overlay's session gate (owner only; 404 / 409), before anything about the calendar is read.
-        int? draftSessionId = null;
-        if (Request.Query.ContainsKey("draftSessionId"))
-        {
-            if (QueryInt("draftSessionId") is not int sessionId || sessionId <= 0)
-                return BadRequestError("INVALID_REQUEST", "draftSessionId must be a positive integer.");
-            var staging = _staging
-                ?? throw new InvalidOperationException("GET Cell with draftSessionId needs IDraftAnnotationStaging.");
-            switch (await staging.CheckSessionAsync(sessionId, userId))
-            {
-                case DraftSessionAccess.NotFound:
-                    return NotFound();
-                case DraftSessionAccess.Inactive:
-                    return Json(new
-                    {
-                        error = DraftAnnotationWire.DraftInactiveError,
-                        message = Services.Localizer["Calendar_Error_DraftInactive"].Value
-                    }, StatusCodes.Status409Conflict);
-            }
-            draftSessionId = sessionId;
-        }
+        var (draftError, draftSessionId) = await CheckDraftSessionAsync(_staging, userId, "Cell");
+        if (draftError != null)
+            return draftError;
 
         var resolved = await ResolveForReadAsync(anchor.Calendar.ScopeKey, userId);
         if (resolved is not { } read || !read.Permissions.CanRead(anchor))
@@ -70,14 +53,7 @@ public class CellModel : AnnotationEndpointModel
         var permissions = read.Permissions;
 
         // Write flags need the validator's facts (roster, desk of the subject); a read-only level never writes.
-        var writable = false;
-        var subject = SubjectFacts.None;
-        if (read.Context.ReadOnlyReason is null)
-        {
-            var validation = await Services.Validator.ValidateAsync(anchor);
-            writable = validation.Ok;
-            subject = validation.SubjectFacts;
-        }
+        var (writable, subject) = await WriteFactsAsync(read.Context, anchor);
 
         var cell = await Services.Annotations.GetCellAsync(anchor);
         var notes = cell.Notes.Select(n =>
@@ -145,10 +121,7 @@ public class CellModel : AnnotationEndpointModel
             return Json(body);
 
         // The drafter's staged values for exactly this level and cell (UI-02's CellFragment reuses this overlay).
-        var staged = (await _staging!.GetStagedAsync(draftId))
-            .Where(v => string.Equals(v.Anchor.Calendar.ScopeKey, anchor.Calendar.ScopeKey, StringComparison.Ordinal)
-                        && v.Anchor.Kind == anchor.Kind && v.Anchor.Date == anchor.Date && v.Anchor.TargetId == anchor.TargetId)
-            .ToList();
+        var staged = await StagedForCellAsync(_staging!, draftId, anchor);
         var stagedFreeText = staged.LastOrDefault(v => v.Op == ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet);
         return Json(new
         {
