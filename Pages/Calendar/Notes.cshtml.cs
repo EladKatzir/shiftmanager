@@ -72,6 +72,9 @@ public class NotesModel : PageModel
 
         if (!TryParseAnchor(out var anchor))
             return NotFound();
+        // "add" is optional, but when present it is exactly add=1 once: anything else is as malformed as a bad date.
+        if (Request.Query.ContainsKey("add") && Query("add") != "1")
+            return NotFound();
 
         var context = await _resolver.ResolveAsync(anchor.Calendar.ScopeKey, userId);
         if (!context.CanView)
@@ -83,7 +86,7 @@ public class NotesModel : PageModel
         Anchor = anchor;
         Labels = await _labels.GetLabelsAsync(anchor);
         ReadOnly = context.ReadOnlyReason is not null;
-        AddRequested = Query("add") == "1";
+        AddRequested = Request.Query.ContainsKey("add");
         BackHref = anchor.Calendar.Kind switch
         {
             AnnotationCalendarKind.Shifts => "/Calendar/Shifts",
