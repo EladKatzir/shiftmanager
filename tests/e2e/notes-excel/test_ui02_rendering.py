@@ -11,7 +11,10 @@ Cases (each is recorded and the run goes on; ``findings`` are app defects found,
   served-assets, structure-en-1440, previews-geometry-en-1440, tabs-levels, chip-indicators, cell-fragment, other-calendars, reader, rtl-he-1440,
   mobile-412-coarse, month-view, views-768-2weeks, row-heights, switch-off (the five pages with the stored rows still in the DB).
 RED expectation on the build before UI-02 (f44e733): every switch-on case fails (no ``.cal-annot`` markup, no expand script, CellFragment answers 404);
-``switch-off`` passes there too - it shows today's behaviour.
+``switch-off`` passes there too - it shows today's behaviour.  Fix round 1 (build 0da4d64, the UI-02-FX app fixes): the findings of the first run are
+hard assertions (the date header is as high with the switch on as off, the controls of one cell do not intrude into each other, the month marker keeps
+clear of the ``+``, a cleared-only slot's fragment is empty, the names carry the row and the day); on the build before the fixes (e5ff956) ``row-heights``
+and the F2 / F5 / names checks fail.  ``row-heights`` and ``switch-off`` also pass on f44e733 for the parts that do not depend on the layer.
 """
 import json
 import re
@@ -46,6 +49,7 @@ def open_grid(page, url, rows=()):
     page.wait_for_selector(".excel-calendar")
     for r in rows:
         ui.reveal_row(page, r)
+    K.wait_named(page)
 
 
 def cell(page, row, date, header=False):
@@ -56,8 +60,19 @@ def grid(page):
     return page.evaluate(K.GRID_JS)
 
 
+RATE_LIMITED = []          # (url, waited seconds): /Api/Calendar answers 429 above 60 requests a minute; the dataset build and the earlier cases count
+
+
 def jget(page, url):
-    r = page.evaluate(K.FETCH_JS, [url])
+    """GET through the page's session.  A 429 (the app's rate limiter) is waited out - Retry-After when the server sends one, else 5 s - and asked again
+    (at most 14 times); every wait is recorded in ``RATE_LIMITED``.  Any other status is the answer."""
+    for _ in range(14):
+        r = page.evaluate(K.FETCH_JS, [url])
+        if r["status"] != 429:
+            break
+        wait = int(r["retryAfter"]) if (r.get("retryAfter") or "").isdigit() else 5
+        RATE_LIMITED.append((url.split("?")[0][-40:], wait))
+        page.wait_for_timeout(wait * 1000)
     try:
         r["json"] = json.loads(r["text"])
     except ValueError:
@@ -115,15 +130,15 @@ def sec_structure(E):
                 f"cell container class / version / data-anchor-kind are {b['cls']!r} / {b['version']!r} / {b['kind']!r} (grid cells omit data-anchor-*, version is the stored one)")
         E.check(lg["text"] and 0 < len(lg["text"]["text"]) <= 200 and lg["text"]["text"].startswith("alpha001 alpha002"),
                 f"the preview of the 1000-character text is {len(lg['text']['text']) if lg['text'] else None} characters (want 1..200, the start of the text)")
-        E.check(lg["marker"] and lg["marker"]["text"] == "1" and lg["marker"]["label"] == "Notes: 1", f"marker is {lg['marker'] and (lg['marker']['text'], lg['marker']['label'])}")
-        E.check(lg["expand"] and lg["expand"]["shown"] and lg["expand"]["label"] == "Show full text", f"expand of a text longer than its preview: {lg['expand']}")
-        E.check(lg["pencil"] and lg["pencil"]["label"] == "Edit free text", f"a writer's annotated cell has a pencil named 'Edit free text': {lg['pencil']}")
+        E.check(lg["marker"] and lg["marker"]["text"] == "1" and (lg["marker"]["label"] or "").startswith("Notes: 1, "), f"marker is {lg['marker'] and (lg['marker']['text'], lg['marker']['label'])} (the name starts with the short label, then the row and the day)")
+        E.check(lg["expand"] and lg["expand"]["shown"] and (lg["expand"]["label"] or "").startswith("Show full text, "), f"expand of a text longer than its preview: {lg['expand']}")
+        E.check(lg["pencil"] and (lg["pencil"]["label"] or "").startswith("Edit free text, "), f"a writer's annotated cell has a pencil named 'Edit free text, <row>, <day>': {lg['pencil']}")
     E.check(sh["band"] is not None and sh["expand"] and sh["expand"]["hidden"] and sh["expand"]["label"] is None,
             f"a short text keeps the expand hidden and unnamed: {sh['expand']}")
     hb = hd["band"]
     E.check(hb and hb["cls"] == "cal-annot cal-annot--header" and hb["kind"] == "header" and hb["target"] == "0" and hb["writable"] == "true" and hb["version"] == "1",
             f"header container is {hb and {k: hb[k] for k in ('cls', 'kind', 'target', 'writable', 'version')}}")
-    E.check(hd["marker"] and hd["marker"]["label"] == "Notes: 1" and hd["expand"] and hd["expand"]["label"] == "Show full text"
+    E.check(hd["marker"] and (hd["marker"]["label"] or "").startswith("Notes: 1, ") and hd["expand"] and (hd["expand"]["label"] or "").startswith("Show full text, ")
             and hd["text"] and hd["text"]["ariaHidden"] == "true" and K.HEADER_TEXT in hd["text"]["text"],
             f"the header band needs marker + named expand + aria-hidden preview: {hd['marker']}, {hd['expand']}, {hd['text'] and hd['text']['ariaHidden']}")
     hc = cell(page, *ds.cells["hdr_cleared"])
@@ -160,7 +175,7 @@ def sec_previews(E):
         E.check(tr["l"] >= cr["l"] - 0.5 and tr["r"] <= cr["r"] + 0.5, f"{k} text [{tr['l']:.0f},{tr['r']:.0f}] leaves its cell [{cr['l']:.0f},{cr['r']:.0f}]")
     for k in ("long", "mid", "lines", "mixed", "token"):
         e = cells[k]["expand"]
-        E.check(e and e["shown"] and e["label"] == "Show full text" and e["haspopup"] == "dialog", f"{k} overflows its clamp but its expand is {e}")
+        E.check(e and e["shown"] and (e["label"] or "").startswith("Show full text, ") and e["haspopup"] == "dialog", f"{k} overflows its clamp but its expand is {e}")
     for k in ("short", "he"):
         e = cells[k]["expand"]
         E.check(e and not e["shown"], f"{k} fits two lines but its expand is shown: {e}")
@@ -195,9 +210,13 @@ def sec_previews(E):
         E.check(hv["plus"]["top"] == "self" and hv["marker"]["top"] == "self", f"elementFromPoint: + -> {hv['plus']['top']}, marker -> {hv['marker']['top']}")
     E.check(hv["pencil"] and hv["pencil"]["opacity"] > 0.5, f"the pencil is not shown on cell hover (opacity {hv['pencil'] and hv['pencil']['opacity']})")
     inh, ex = lg.get("inherited"), (lg.get("expand") or {}).get("rect")
-    if inh and ex and K.rects_overlap(inh["rect"], ex):
-        E.finding(f"On a cell that has both an inherited-levels line and an expand button (desktop, week) the expand button [{ex['l']:.0f},{ex['t']:.0f},{ex['r']:.0f},{ex['b']:.0f}] "
-                  f"covers the first characters of the inherited line [{inh['rect']['l']:.0f},{inh['rect']['t']:.0f},{inh['rect']['r']:.0f},{inh['rect']['b']:.0f}]")
+    if E.check(inh is not None and ex is not None, f"the heavy cell has no inherited line / expand to compare: {inh}, {ex}"):
+        ov = K.overlap_px(inh["rect"], ex)
+        gap = inh["rect"]["l"] - ex["r"]
+        E.evidence["f2"] = {"inherited": inh["rect"], "expand": ex, "intrusionPx": round(ov, 2), "gapPx": round(gap, 2)}
+        E.check(ov <= 0.5 and gap >= 2 - 0.5,
+                f"F2: on a cell that has both an inherited-levels line and an expand button (desktop, week) the expand button [{ex['l']:.1f},{ex['t']:.1f},{ex['r']:.1f},{ex['b']:.1f}] "
+                f"intrudes {ov:.1f}px into the inherited line [{inh['rect']['l']:.1f},{inh['rect']['t']:.1f},{inh['rect']['r']:.1f},{inh['rect']['b']:.1f}] (gap {gap:.1f}px, want >= 2)")
     E.evidence["screenshotWeek"] = ui.shot(page, "ui02_week_en_1440")
 
 
@@ -256,7 +275,7 @@ def sec_chips(E):
             f"By Person: the chip of an annotated shift slot must show its indicator (visible, >= 14px): {past['ctx']}")
     E.check(len(quiet["ctx"]) == 1 and quiet["ctx"][0]["hidden"], f"By Person: a chip whose slot is not annotated keeps its indicator hidden: {quiet['ctx']}")
     lab = past["ctx"][0]["label"] if past["ctx"] else None
-    E.check(lab == "Has notes or text for this day or shift", f"the indicator's accessible name is {lab!r}")
+    E.check((lab or "").startswith("Has notes or text for this day or shift, "), f"the indicator's accessible name is {lab!r} (the short label, then the row and the day)")
     # the indicator sits inside the chip
     ctx_in_chip = page.evaluate("""([row, date]) => { const td = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]');
         const chip = td && td.querySelector('.excel-calendar__assignment'); const ind = chip && chip.querySelector('.cal-ctx-ind:not([hidden])');
@@ -265,10 +284,14 @@ def sec_chips(E):
                                 [ds.dana, K.day_str(ds.past)])
     E.check(ctx_in_chip and ctx_in_chip["inside"], f"the indicator must sit inside its chip: {ctx_in_chip}")
     # Chores and duties never carry the indicator
-    for url, row, name in ((f"/Calendar/Chores?MoleculeId={ids.mol}&Start={w.d(0)}", ds.dana, "Chores"), (f"/Calendar/OnCall?AreaId={ids.area}&Start={w.d(0)}", "dutytype-0", "On-Call")):
+    # (the clean test window has no chores / duties: the weeks of the DB snapshot that do (Chores: 2026-10-04 has chores on the 9th; On-Call:
+    # 2026-07-19 has an on-duty on the 24th) are used, so the check looks at real chips - an empty page proves nothing)
+    for url, name in ((f"/Calendar/Chores?MoleculeId={ids.mol}&Start=2026-10-04", "Chores"), (f"/Calendar/OnCall?AreaId={ids.area}&Start=2026-07-19", "On-Call")):
         open_grid(page, url)
         g = grid(page)
-        E.check(g["ctxShown"] == 0, f"{name}: {g['ctxShown']} chip indicator(s) shown (never on chores / duties)")
+        E.evidence[f"noCtx{name}"] = {"chips": g["assignmentChips"], "ctxShown": g["ctxShown"], "ctxTotal": g["ctxTotal"]}
+        E.check(g["assignmentChips"] > 0, f"{name}: the week {url[-10:]} shows no chip at all, so 'no indicator' would prove nothing (needs the snapshot's chores / duties)")
+        E.check(g["ctxShown"] == 0 and g["ctxTotal"] == 0, f"{name}: {g['ctxShown']} chip indicator(s) shown, {g['ctxTotal']} in the DOM, on {g['assignmentChips']} chips (never on chores / duties)")
 
 
 def sec_fragment(E):
@@ -295,11 +318,9 @@ def sec_fragment(E):
         grid_version = int(c["band"]["version"]) if c["band"] else None
         out[key]["versions"] = {"fragment": j["version"], "cell": cell_version, "grid": grid_version}
         if key == "cleared":
-            # N1 / drift: a cleared-only slot is drawn by no grid render, GET Cell still reports the stored row
-            E.check(j["version"] == 2, f"{key}: the fragment's version is {j['version']} (want 2: the cleared row's stored version)")
-            if grid_version is None:
-                E.finding(f"cleared-only slot: the grid draws no container but CellFragment returns one (version {j['version']}, html {len(j['html'])} chars) - "
-                          f"a client that swaps the fragment in shows a container / pencil a reload removes (drift noted in R-UI-02 review)")
+            # UI-02-FX F3: a cleared-only slot is drawn by no grid render, and the fragment says the same - empty html, the cleared row's stored version
+            E.check(j["version"] == 2 and j["html"].strip() == "" and grid_version is None,
+                    f"{key}: fragment version {j['version']}, html {len(j['html'])} chars, grid container version {grid_version} (want 2, an empty html, no grid container)")
             continue
         E.check(grid_version == j["version"] and (cell_version is None or cell_version == j["version"]),
                 f"{key}: versions differ - grid data-annot-v {grid_version}, fragment {j['version']}, GET Cell {cell_version}")
@@ -416,9 +437,9 @@ def sec_rtl(E):
     E.check(g["lang"].startswith("he") and g["dir"] == "rtl", f"the page is {g['lang']!r} / dir {g['dir']!r}, not Hebrew / rtl")
     lg = cell(p, *ds.cells["long"])
     E.evidence["cellLongHe"] = lg
-    E.check(lg["marker"] and lg["marker"]["label"] == "הערות: 1", f"the marker's accessible name is {lg['marker'] and lg['marker']['label']!r} (want the Hebrew 'הערות: 1')")
-    E.check(lg["expand"] and lg["expand"]["label"] == "הצגת הטקסט המלא", f"the expand's accessible name is {lg['expand'] and lg['expand']['label']!r}")
-    E.check(lg["pencil"] and lg["pencil"]["label"] == "עריכת טקסט חופשי", f"the pencil's accessible name is {lg['pencil'] and lg['pencil']['label']!r}")
+    E.check(lg["marker"] and (lg["marker"]["label"] or "").startswith("הערות: 1, "), f"the marker's accessible name is {lg['marker'] and lg['marker']['label']!r} (want the Hebrew 'הערות: 1, <row>, <day>')")
+    E.check(lg["expand"] and (lg["expand"]["label"] or "").startswith("הצגת הטקסט המלא, "), f"the expand's accessible name is {lg['expand'] and lg['expand']['label']!r}")
+    E.check(lg["pencil"] and (lg["pencil"]["label"] or "").startswith("עריכת טקסט חופשי, "), f"the pencil's accessible name is {lg['pencil'] and lg['pencil']['label']!r}")
     E.check(g["floating"] and g["floating"][0]["label"] == "עריכת טקסט חופשי", f"the shared pencil's accessible name is {g['floating'] and g['floating'][0]['label']!r}")
     # inline-start is the right edge: the marker is on the right of its cell, the pencil on the left, the expand on the right
     cr, mr, er, pr = lg["rect"], (lg["marker"] or {}).get("rect"), (lg["expand"] or {}).get("rect"), (lg["pencil"] or {}).get("rect")
@@ -450,9 +471,8 @@ def sec_mobile(E):
         E.check(lg["marker"]["rect"]["w"] >= 20 and lg["marker"]["rect"]["h"] >= 20, f"coarse pointer: marker is {lg['marker']['rect']['w']:.0f}x{lg['marker']['rect']['h']:.0f}px (want >= 20)")
         E.check(lg["pencil"]["opacity"] == 1, f"coarse pointer: the pencil must always be visible, opacity {lg['pencil']['opacity']}")
         E.check(lg["pencil"]["rect"]["w"] >= 20 and lg["pencil"]["rect"]["h"] >= 20, f"coarse pointer: pencil is {lg['pencil']['rect']['w']:.0f}x{lg['pencil']['rect']['h']:.0f}px")
-        if lg["marker"]["rect"]["w"] < 24 or lg["marker"]["rect"]["h"] < 24:
-            E.finding(f"WCAG 2.5.8 (target size minimum 24x24): on a coarse pointer the notes marker is {lg['marker']['rect']['w']:.0f}x{lg['marker']['rect']['h']:.0f}px "
-                      f"(the + button beside it is 36px); axe's target-size result is in test_ui02_interaction")
+        E.check(lg["marker"]["rect"]["w"] >= 24 - 0.5 and lg["marker"]["rect"]["h"] >= 24 - 0.5,
+                f"C29 / WCAG 2.5.8: on a coarse pointer the week-view cell marker is {lg['marker']['rect']['w']:.1f}x{lg['marker']['rect']['h']:.1f}px (want a 24x24 hit area)")
     if lg["plus"] and lg["marker"]:
         E.check(lg["plus"]["rect"]["w"] >= 36, f"coarse pointer: + button is {lg['plus']['rect']['w']:.0f}px (want 36)")
         E.check(not K.rects_overlap(lg["plus"]["rect"], lg["marker"]["rect"]), f"the + button overlaps the notes marker on the phone: {lg['plus']['rect']} vs {lg['marker']['rect']}")
@@ -465,11 +485,16 @@ def sec_mobile(E):
 
 def sec_month(E):
     ids, ds, w = E.ids, E.ds, E.w
-    for name, vp, kw in (("1440", DESKTOP, {}), ("412", PHONE, {"has_touch": True, "is_mobile": True})):
-        c, p = E.login(K.WRITER, viewport=vp, **kw)
+    for name, vp, kw, culture in (("1440", DESKTOP, {}, "en-US"), ("412", PHONE, {"has_touch": True, "is_mobile": True}, "en-US"), ("1440-he", DESKTOP, {}, "he-IL"),
+                                  ("412-he", PHONE, {"has_touch": True, "is_mobile": True}, "he-IL")):
+        coarse, rtl = bool(kw), culture == "he-IL"
+        c, p = E.login(K.WRITER, viewport=vp, culture=culture, **kw)
         open_grid(p, K.shifts_url(ids, w.d(0), view="month"), rows=[ds.morning, ds.afternoon, ds.night])
         E.evidence[f"month{name}Bring"] = K.bring_into_view(p, *ds.cells["long"])
         g = grid(p)
+        if not coarse:
+            p.hover(f'.excel-calendar__cell[data-row-id="{ds.cells["long"][0]}"][data-date="{ds.cells["long"][1]}"]')       # the + shows on hover with a fine pointer
+            p.wait_for_function("([r, d]) => { const b = document.querySelector('.excel-calendar__cell[data-row-id=\"' + r + '\"][data-date=\"' + d + '\"] .excel-calendar__add-btn'); return !!b && parseFloat(getComputedStyle(b).opacity) > 0.5; }", arg=list(ds.cells["long"]))
         lg = cell(p, *ds.cells["long"])
         E.evidence[f"month{name}"] = {"calAnnot": g["calAnnot"], "cell": lg}
         if not E.check(lg["band"] is not None, f"month {name}: the annotated cell has no container"):
@@ -477,19 +502,28 @@ def sec_month(E):
             continue
         E.check("cal-annot--compact" in lg["band"]["cls"] and lg["text"] is None, f"month {name}: cell variant is {lg['band']['cls']!r} with text {lg['text'] and lg['text']['text'][:20]!r} (compact draws no text)")
         E.check(lg["expand"] is not None and lg["marker"] is not None and lg["marker"]["text"] == "1", f"month {name}: compact cell needs the expand and the marker: {lg['expand']}, {lg['marker']}")
-        rects = [r for r in ((lg["marker"] or {}).get("rect"), (lg["expand"] or {}).get("rect"), (lg["pencil"] or {}).get("rect")) if r]
-        E.check(not any(K.rects_overlap(a, b) for i, a in enumerate(rects) for b in rects[i + 1:]), f"month {name}: marker / expand / pencil overlap: {rects}")
-        if lg["plus"] and lg["marker"] and lg["plus"]["opacity"] > 0.5:       # the + is only drawn on a coarse pointer (and on hover)
-            ov = K.overlap_px(lg["plus"]["rect"], lg["marker"]["rect"])
-            E.check(ov <= 3, f"month {name}: the + button intrudes {ov:.1f}px into the notes marker: {lg['plus']['rect']} vs {lg['marker']['rect']}")
-            if 0 < ov <= 3:
-                E.finding(f"Month view at {name}px, coarse pointer: the 36px + button and the 20px notes marker touch in a {lg['rect']['w']:.0f}px day column - their bounding boxes intrude {ov:.0f}px "
-                          f"(2px inset + the cell's 1px border on each side: 3+20+36+3 = 62 > 60); hit-testing at their centres is unaffected")
+        E.check(lg["plus"] is not None and lg["plus"]["opacity"] > 0.5, f"month {name}: the + button is {lg['plus']} (it must be there, drawn on touch and on hover)")
+        rects = [r for r in ((lg["marker"] or {}).get("rect"), (lg["expand"] or {}).get("rect")) if r]
+        E.check(not any(K.overlap_px(a_, b_) > 0.5 for i, a_ in enumerate(rects) for b_ in rects[i + 1:]), f"month {name}: marker / expand overlap: {rects}")
+        if lg["plus"] and lg["marker"]:
+            # F5: the marker and the + clear each other (inline gap >= 0; the arithmetic says 2 on touch)
+            m, pl = lg["marker"]["rect"], lg["plus"]["rect"]
+            gap = (m["l"] - pl["r"]) if rtl else (pl["l"] - m["r"])
+            ov = K.overlap_px(pl, m)
+            E.evidence[f"month{name}Gap"] = {"gap": round(gap, 2), "intrusion": round(ov, 2), "marker": [round(m["w"], 1), round(m["h"], 1)]}
+            E.check(ov <= 0.5, f"month {name}: the + button intrudes {ov:.1f}px into the notes marker: {pl} vs {m}")
+            if coarse:
+                E.check(gap >= -0.5 and abs(m["w"] - 20) <= 0.5 and abs(m["h"] - 20) <= 0.5,
+                        f"F5: month {name}, coarse pointer: the marker/+ gap is {gap:.2f}px (want >= 0) and the marker is {m['w']:.1f}x{m['h']:.1f} (want 20x20)")
             E.check(lg["plus"]["top"] == "self" and lg["marker"]["top"] == "self", f"month {name}: elementFromPoint: + -> {lg['plus']['top']}, marker -> {lg['marker']['top']}")
         E.check(lg["rect"]["w"] >= 55, f"month {name}: the day column is {lg['rect']['w']:.0f}px wide")
         tk = cell(p, *ds.cells["token"])
         E.check(tk["rect"]["w"] <= lg["rect"]["w"] + 1.5, f"month {name}: an 80-character token widens its column: {tk['rect']['w']:.0f} vs {lg['rect']['w']:.0f}")
         E.evidence[f"screenshotMonth{name}"] = ui.shot(p, f"ui02_month_{name}")
+        if name == "412-he":                                         # the RTL month on touch, in the dark theme: the one screenshot of each
+            p.evaluate("() => { localStorage.setItem('theme', 'dark'); document.documentElement.setAttribute('data-theme', 'dark'); }")
+            p.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'")
+            E.evidence["screenshotMonthDarkRtl412"] = ui.shot(p, "ui02_month_412_he_dark")
         E.close(c, "month")
 
 
@@ -515,8 +549,10 @@ def sec_switch_off(E):
         E.check(not (g or {}).get("popover") and not (g or {}).get("floating"), f"{path}: popover / shared pencil exists with the switch off")
         if path == "/Calendar/Shifts":
             E.check(g["qeToggle"], "/Calendar/Shifts: the legacy #quickEntryToggle is missing with the switch off (today's behaviour)")
+            ui.goto(p, ids.shifts(ds.ws.isoformat()))          # the CURRENT week: it has past days (the test window is in the future and has none)
             past = p.evaluate("() => { const e = document.querySelector('.excel-calendar__cell--past'); return e ? parseFloat(getComputedStyle(e).opacity) : null; }")
             seen[path]["pastCellOpacity"] = past
+            E.check(past == 0.5, f"/Calendar/Shifts: with the switch off a past cell of the current week keeps today's dimming (opacity 0.5 from calendar.css); measured {past}")
     E.evidence["switchOff"] = seen
     # the endpoints answer as if the feature did not exist
     ui.goto_actor_page(p)
@@ -557,23 +593,40 @@ def sec_views(E):
 
 
 def sec_row_heights(E):
-    """Rows do not change height because the switch is on: a week with no annotation is measured with the switch on and again off."""
+    """Rows do not change height because the switch is on: a week with no annotation is measured with the switch on and again off (the date header
+    included: UI-02-FX F7 - the empty writable header band is out of flow), the annotated week's rows grow by their preview only, and the published
+    ``--excel-calendar-header-height`` is the thead's height in both states."""
     ids, ds, w = E.ids, E.ds, E.w
     start = w.d(7)             # the second clean week: nothing was written there
     probe = """() => ({ rows: Array.from(document.querySelectorAll('tbody tr[data-row-id]')).filter(r => r.style.display !== 'none').map(r => [r.getAttribute('data-row-id'), Math.round(r.getBoundingClientRect().height * 10) / 10]),
-        header: Math.round(document.querySelector('thead').getBoundingClientRect().height * 10) / 10, cell: Math.round(document.querySelector('.excel-calendar__cell').getBoundingClientRect().width * 10) / 10 })"""
+        header: Math.round(document.querySelector('thead').getBoundingClientRect().height * 10) / 10, cell: Math.round(document.querySelector('.excel-calendar__cell').getBoundingClientRect().width * 10) / 10,
+        headerVar: document.querySelector('.excel-calendar').style.getPropertyValue('--excel-calendar-header-height') || null,
+        lineHeight: (() => { const t = document.querySelector('.cal-annot__text'); return t ? parseFloat(getComputedStyle(t).lineHeight) : null; })() })"""
     c, p = E.login(K.WRITER)
-    open_grid(p, ids.shifts(start))
-    on = p.evaluate(probe)
-    K.set_switch_to(E.ctx.browser, False, E.switch_log)
-    open_grid(p, ids.shifts(start))
-    off = p.evaluate(probe)
+    seen = {}
+    for state in ("on", "off"):
+        K.set_switch_to(E.ctx.browser, state == "on", E.switch_log)
+        open_grid(p, ids.shifts(start))
+        p.wait_for_function("() => { const t = document.querySelector('thead'); const v = document.querySelector('.excel-calendar').style.getPropertyValue('--excel-calendar-header-height'); return !!v && Math.abs(parseFloat(v) - t.offsetHeight) <= 0.5; }")
+        seen["clean-" + state] = p.evaluate(probe)
+        open_grid(p, ids.shifts(w.d(0)), rows=[ds.morning, ds.afternoon, ds.night])
+        seen["annotated-" + state] = p.evaluate(probe)
     K.set_switch_to(E.ctx.browser, True, E.switch_log)
     E.close(c, "row heights")
-    E.evidence["rowHeights"] = {"on": on, "off": off}
+    E.evidence["rowHeights"] = seen
+    on, off = seen["clean-on"], seen["clean-off"]
     E.check(on["rows"] == off["rows"] and on["cell"] == off["cell"], f"row heights / column width differ with the switch on: on {on['rows'][:4]} cell {on['cell']}, off {off['rows'][:4]} cell {off['cell']}")
-    if on["header"] != off["header"]:
-        E.finding(f"The date header is {on['header']}px high with the switch on and {off['header']}px with it off (the writer's header band: container + pencil on every day)")
+    E.check(on["header"] == off["header"], f"F7: the date header is {on['header']}px high with the switch on and {off['header']}px with it off (a writer's untouched headers carry only a pencil: no height)")
+    for state in ("on", "off"):
+        hv = seen["clean-" + state]["headerVar"]
+        E.check(hv is not None and abs(float(hv[:-2]) - seen["clean-" + state]["header"]) <= 0.5, f"--excel-calendar-header-height is {hv!r} with the switch {state}, the thead is {seen['clean-' + state]['header']}px")
+    # the annotated week: a row grows by its preview (two lines), the marker's strip and the inherited line - nothing else
+    lh = seen["annotated-on"]["lineHeight"] or 15
+    allowed = 2 * lh + 18 + 16
+    grew = {r[0]: round(r[1] - dict(seen["annotated-off"]["rows"]).get(r[0], 0), 1) for r in seen["annotated-on"]["rows"]}
+    E.evidence["rowGrowth"] = {"perRow": grew, "allowedPx": round(allowed, 1), "lineHeight": lh}
+    E.check(all(0 <= g <= allowed for g in grew.values()), f"an annotated week's rows grew by {grew} px (allowed at most {allowed:.0f}: two preview lines {2 * lh:.0f} + the marker strip 18 + the inherited line 16; none may shrink)")
+    E.evidence["annotatedHeader"] = {"on": seen["annotated-on"]["header"], "off": seen["annotated-off"]["header"]}      # recorded: a header WITH content grows by design
 
 
 # ------------------------------------------------------------------------------------------------------------------ the run
@@ -588,8 +641,9 @@ def run(ctx):
         for name, fn in CASES:
             E.run_section(name, fn)
 
-    E = K.run_with_dataset(ctx, LABEL, body)
+    E = K.run_with_dataset(ctx, LABEL, body, test_file=__file__)
     E.evidence["cases"] = {k: v["result"] for k, v in E.cases.items()}
+    E.evidence["rateLimited429Waits"] = list(RATE_LIMITED)
     E.evidence["findings"] = E.findings
     E.evidence["notes"] = E.notes
     E.evidence["problems"] = E.problems
