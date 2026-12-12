@@ -39,6 +39,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import urllib.parse
 import xml.etree.ElementTree as ET
 
@@ -1079,9 +1080,27 @@ def counts():
     return {t: db.count(t) for t in TABLES}
 
 
+def identity():
+    """Who ran: the sha256 of THIS file and the HEAD of the harness checkout, so that a green run is provable as one of the final code
+    (``summary.json`` only names the app build).  ``harnessDirty`` = a tracked file differs from HEAD."""
+    out = {"testFile": os.path.basename(__file__)}
+    with open(__file__, "rb") as f:
+        out["testSha256"] = hashlib.sha256(f.read()).hexdigest()
+    try:
+        head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
+        dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=30)
+        out["harnessHead"] = head.stdout.strip() or None
+        out["harnessDirty"] = bool(dirty.stdout.strip()) if dirty.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as ex:
+        out["harnessHead"] = None
+        out["harnessIdentityError"] = err1(ex)
+    return out
+
+
 def run(ctx):
     r = Run(ctx)
     ev = r.ev
+    ev.update(identity())
     compare = ctx.args.get("compare")
     if compare:
         if not os.path.isfile(compare):
