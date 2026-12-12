@@ -77,8 +77,9 @@ public sealed class AnnotationEndpointServices
 /// <see cref="ICalendarScopeResolver.ResolveAsync"/> for the caller's own id — in <see cref="ResolveForReadAsync"/> or
 /// inside <c>AuthorizeWriteAsync</c> — never built from client data, and no client permission flag is read.</para>
 /// <para>Wire format: this endpoint family's own <see cref="JsonOptions"/> (camelCase names, camelCase string enums, every
-/// DateTime as UTC with a trailing Z - <see cref="UtcDateTimeJsonConverter"/>); no global converter is involved. Covered by ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix
-/// (CSRF = the X-Requested-With check), so no separate whitelist entry is needed.</para>
+/// DateTime as UTC with a trailing Z - <see cref="UtcDateTimeJsonConverter"/>); no global converter is involved.
+/// Covered by ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix (CSRF = the X-Requested-With check), so no
+/// separate whitelist entry is needed.</para>
 /// </summary>
 public abstract class AnnotationEndpointModel : PageModel
 {
