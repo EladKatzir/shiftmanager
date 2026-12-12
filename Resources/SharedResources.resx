@@ -17393,4 +17393,22 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="FreeText_ResolveFirst" xml:space="preserve">
     <value>Finish with the text that was not saved first: save it or cancel it.</value>
   </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>Written by</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>Delete note</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>Delete this note? This cannot be undone.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>The note could not be loaded.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
+  </data>
 </root>
