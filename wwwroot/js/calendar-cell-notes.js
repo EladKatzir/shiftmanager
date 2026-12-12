@@ -302,6 +302,16 @@
         return { status: status, body: result && result.body !== undefined ? result.body : null };
     }
 
+    /** The server's labels -> { calendar, level, date, row } strings (anything else is dropped), or null. */
+    function pickIdentity(body) {
+        if (!body || typeof body !== 'object') return null;
+        var identity = {};
+        ['calendar', 'level', 'date', 'row'].forEach(function (name) {
+            identity[name] = typeof body[name] === 'string' ? body[name] : '';
+        });
+        return identity;
+    }
+
     function noteIsDirty(editor) {
         if (!editor) return false;
         return editor.mode === 'new' ? editor.text.trim() !== '' : editor.text !== editor.original;
@@ -524,9 +534,12 @@
             saving = null;
             if (typeof deps.onOpened === 'function') deps.onOpened(next);
             changed();
-            var result = await read(cellUrl(next));
+            // The labels (owning calendar, level, date, row) are derived on the server from the same scope the cell is read in;
+            // the Notes page renders them itself and passes them in. A cell the viewer cannot see answers 404 to both.
+            var both = await Promise.all([read(cellUrl(next)), opts.identity ? null : read(API + 'CellLabels?' + anchorQuery(next))]);
             if (mySeq !== seq || !state.open) return true;
-            applyCell(result);
+            if (both[1] && both[1].status === 200 && both[0].status === 200) state.identity = pickIdentity(both[1].body);
+            applyCell(both[0]);
             return true;
         }
 
