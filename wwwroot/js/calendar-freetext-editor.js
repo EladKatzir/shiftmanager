@@ -1038,5 +1038,1061 @@
         return;
     }
 
-    // BROWSER-WIRING-PLACEHOLDER
+    // =================================================================================================================
+    // 2. Browser wiring (only with the switch on: <html data-calendar-modes="on">)
+    // =================================================================================================================
+
+    if (document.documentElement.getAttribute('data-calendar-modes') !== 'on' || window.CalendarFreeTextEditor) return;
+
+    function annotations() { return window.CalendarAnnotations; }
+    function editGuard() { return window.CalendarEditGuard; }
+
+    // calendar-annotations.js is linked before this file; without the protocol there is nothing to build an editor on.
+    if (!annotations() || typeof annotations().readCell !== 'function' || !editGuard()) return;
+
+    var CELL_SELECTOR = 'td.excel-calendar__cell[data-date]';
+    var HEADER_SELECTOR = 'th.excel-calendar__header-day[data-date]';
+    var HOST_SELECTOR = CELL_SELECTOR + ', ' + HEADER_SELECTOR;
+    var GRID_SELECTOR = '.excel-calendar[data-annotations-enabled]';
+    // In-grid action targets (+, the day-notes trigger, chip x, the note marker) and the Draft buttons: each is replayed
+    // after the whole save queue has settled. Links belong to the navigation guard, so every target has one owner.
+    var ACTION_SELECTOR = '.excel-calendar__add-btn, .excel-calendar__day-notes-trigger, .excel-calendar__remove-btn, '
+        + '.excel-calendar__trainee-remove-btn, .cal-notes-marker, #enterDraftBtn, #commitDraftBtn, #discardDraftBtn';
+    var ACTION_CLASSES = ['excel-calendar__add-btn', 'excel-calendar__day-notes-trigger', 'excel-calendar__remove-btn',
+        'excel-calendar__trainee-remove-btn', 'cal-notes-marker'];
+    var OWN_SELECTOR = '.cal-ft-editor, .cal-ft-tray';
+    var DIALOG_SELECTOR = '.modal, .modal-backdrop, .toast, .toast-container';
+    var NAV_FUNCTIONS = ['updateCalendarFilters', 'navigateToDate'];
+
+    function warn(message, err) {
+        if (window.Logger && typeof window.Logger.warn === 'function') window.Logger.warn('CalendarFreeTextEditor', message, err);
+    }
+
+    function t(key, fallback) {
+        var L = window.AppLocalizer || {};
+        return typeof L[key] === 'string' && L[key] ? L[key] : fallback;
+    }
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+    }
+
+    function button(className, label, action, id) {
+        var b = el('button', className, label);
+        b.type = 'button';
+        b.setAttribute('data-ft-action', action);
+        if (id !== undefined) b.setAttribute('data-ft-id', String(id));
+        return b;
+    }
+
+    function closestOf(target, selector) {
+        return target && typeof target.closest === 'function' ? target.closest(selector) : null;
+    }
+
+    function isTyping(target) {
+        if (!target || !target.tagName) return false;
+        return target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable === true;
+    }
+
+    function isRtl(node) {
+        var dir = node && window.getComputedStyle ? window.getComputedStyle(node).direction : '';
+        return dir === 'rtl' || (!dir && (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl');
+    }
+
+    function gridRoot() {
+        return document.querySelector(GRID_SELECTOR);
+    }
+
+    function attrValue(value) {
+        return String(value).replace(/["\\]/g, '\\$&');
+    }
+
+    /** Every cell that shows the anchor (mirrored rows), the date header for a header anchor. */
+    function cellsOf(anchor) {
+        var root = gridRoot();
+        if (!root || !anchor || !/^\d{4}-\d{2}-\d{2}$/.test(String(anchor.date))) return [];
+        if (anchor.kind === 'header') {
+            return Array.prototype.slice.call(root.querySelectorAll('th.excel-calendar__header-day[data-date="' + anchor.date + '"]'));
+        }
+        var cells = [];
+        var rows = root.querySelectorAll('tr[data-anchor-kind="' + attrValue(anchor.kind) + '"][data-anchor-target="' + attrValue(anchor.target) + '"]');
+        for (var i = 0; i < rows.length; i++) {
+            var cell = rows[i].querySelector('td[data-date="' + anchor.date + '"]');
+            if (cell) cells.push(cell);
+        }
+        return cells;
+    }
+
+    function rowIdOf(cell) {
+        var row = closestOf(cell, 'tr[data-row-id]');
+        return row ? row.getAttribute('data-row-id') : null;
+    }
+
+    /** The cell the overlay sits over: the row the user activated when it is still there, else any cell of the anchor. */
+    function findCell(anchor, rowId) {
+        var cells = cellsOf(anchor);
+        for (var i = 0; i < cells.length; i++) {
+            if (rowId && rowIdOf(cells[i]) === rowId) return cells[i];
+        }
+        return cells.length ? cells[0] : null;
+    }
+
+    function textOf(node) {
+        return node ? String(node.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    }
+
+    /** "Row, date" of an anchor for labels (the tray, the editor's accessible name). */
+    function describe(anchor, cell) {
+        cell = cell && cell.isConnected ? cell : findCell(anchor, null);
+        var parts = [];
+        var row = closestOf(cell, 'tr');
+        var name = row ? row.querySelector('.excel-calendar__row-label-name') : null;
+        if (name) parts.push(textOf(name));
+        var root = gridRoot();
+        var header = root && anchor ? root.querySelector('th.excel-calendar__header-day[data-date="' + attrValue(anchor.date) + '"]') : null;
+        var date = header ? (textOf(header.querySelector('.excel-calendar__day-name')) + ' ' + textOf(header.querySelector('.excel-calendar__day-date'))).trim() : '';
+        parts.push(date || (anchor ? String(anchor.date) : ''));
+        return parts.filter(function (p) { return !!p; }).join(', ');
+    }
+
+    /** The level the text is written on: "This tab: Geo" / "Whole calendar" (only where the calendar has tabs). */
+    function levelLabel() {
+        if (!document.querySelector('.cal-tab')) return '';
+        var view = annotations().view ? annotations().view() : null;
+        if (view && view.tabId) {
+            var active = document.querySelector('.cal-tab.cal-tab--active');
+            return t('FreeText_Level_Tab', 'This tab: {0}').replace('{0}', textOf(active));
+        }
+        return t('FreeText_Level_Calendar', 'Whole calendar');
+    }
+
+    function wantsFullscreen() {
+        if (typeof window.matchMedia !== 'function') return false;
+        return window.matchMedia('(max-width: 640px)').matches || !window.matchMedia('(any-pointer: fine)').matches;
+    }
+
+    // ---- the overlay -------------------------------------------------------------------------------------------------
+
+    var overlay = null, whereEl, levelEl, draftEl, unsavedEl, counterEl, noticesEl, textarea, panelEl, actionsEl;
+    var trayEl = null;
+    var shown = null;             // { anchor, cell, rowId, viewOnly, cellFixed } while the overlay is open
+    var fullscreen = false;
+    var draftLabelOn = false;
+    var renderedSignature = '';
+    var positionQueued = false;
+    var resizeObserver = null;
+    var activatedListeners = [];
+    var controller = null;
+
+    function ensureOverlay() {
+        if (overlay) return;
+        overlay = el('div', 'cal-ft-editor');
+        overlay.setAttribute('role', 'dialog');
+        overlay.hidden = true;
+
+        var head = el('div', 'cal-ft-editor__head');
+        whereEl = el('span', 'cal-ft-editor__where');
+        levelEl = el('span', 'cal-ft-editor__level');
+        draftEl = el('span', 'cal-ft-editor__draft', t('FreeText_DraftLabel', 'draft'));
+        draftEl.hidden = true;
+        unsavedEl = el('span', 'cal-ft-editor__unsaved', t('FreeText_Unsaved', 'Not saved'));
+        unsavedEl.hidden = true;
+        counterEl = el('span', 'cal-ft-editor__counter');
+        counterEl.hidden = true;
+        counterEl.setAttribute('aria-live', 'polite');
+        head.appendChild(whereEl);
+        head.appendChild(levelEl);
+        head.appendChild(draftEl);
+        head.appendChild(unsavedEl);
+        head.appendChild(counterEl);
+
+        noticesEl = el('div', 'cal-ft-editor__notices');
+        noticesEl.setAttribute('role', 'status');
+        noticesEl.setAttribute('aria-live', 'polite');
+
+        textarea = el('textarea', 'cal-ft-editor__input');
+        textarea.setAttribute('dir', 'auto');
+        textarea.setAttribute('maxlength', String(MAX_LENGTH));
+        textarea.setAttribute('rows', '2');
+        textarea.setAttribute('aria-label', t('FreeText_Editor_Label', 'Free text'));
+
+        panelEl = el('div', 'cal-ft-editor__panel');
+        panelEl.hidden = true;
+
+        actionsEl = el('div', 'cal-ft-editor__actions');
+        actionsEl.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary cal-ft-editor__save', t('Save', 'Save'), 'commit'));
+        actionsEl.appendChild(button('cal-ft-editor__btn cal-ft-editor__cancel', t('Cancel', 'Cancel'), 'escape'));
+
+        overlay.appendChild(head);
+        overlay.appendChild(noticesEl);
+        overlay.appendChild(textarea);
+        overlay.appendChild(panelEl);
+        overlay.appendChild(actionsEl);
+        document.body.appendChild(overlay);
+
+        textarea.addEventListener('input', function () { autoGrow(); controller.onInput(); });
+        textarea.addEventListener('compositionstart', function () { controller.setComposing(true); });
+        textarea.addEventListener('compositionend', function () { controller.setComposing(false); });
+        textarea.addEventListener('keydown', onEditorKeydown);
+        overlay.addEventListener('keydown', function (e) {
+            // Escape on a button of the overlay (the textarea has its own handler): the editor is the top-most layer here.
+            if (e.target !== textarea && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); controller.escape().then(refocus); }
+        });
+        overlay.addEventListener('click', onOwnClick);
+    }
+
+    function ensureTray() {
+        if (trayEl) return;
+        trayEl = el('div', 'cal-ft-tray');
+        trayEl.setAttribute('role', 'region');
+        trayEl.setAttribute('aria-label', t('FreeText_Tray_Title', 'Texts that were not saved'));
+        trayEl.hidden = true;
+        trayEl.addEventListener('click', onOwnClick);
+        document.body.appendChild(trayEl);
+    }
+
+    function autoGrow() {
+        if (!textarea || fullscreen) return;
+        textarea.style.height = 'auto';
+        textarea.style.height = Math.min(textarea.scrollHeight + 2, 240) + 'px';
+        queuePosition();
+    }
+
+    function refocus() {
+        if (shown && textarea && document.activeElement !== textarea && !closestOf(document.activeElement, DIALOG_SELECTOR)) {
+            textarea.focus({ preventScroll: true });
+        }
+    }
+
+    function rectOf(box) {
+        return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.right - box.left, height: box.bottom - box.top };
+    }
+
+    /** The visible part of the grid in viewport coordinates: below the sticky head, beside the sticky row labels. */
+    function visibleGrid(root, header, rtl) {
+        var view = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+        if (!root) return rectOf(view);
+        var r = root.getBoundingClientRect();
+        var clip = {
+            left: Math.max(r.left, view.left), top: Math.max(r.top, view.top),
+            right: Math.min(r.right, view.right), bottom: Math.min(r.bottom, view.bottom)
+        };
+        if (!header) {
+            var thead = root.querySelector('thead');
+            if (thead) clip.top = Math.max(clip.top, Math.min(thead.getBoundingClientRect().bottom, clip.bottom));
+            var label = root.querySelector('tbody .excel-calendar__row-label');
+            if (label) {
+                var l = label.getBoundingClientRect();
+                if (rtl) clip.right = Math.min(clip.right, Math.max(l.left, clip.left));
+                else clip.left = Math.max(clip.left, Math.min(l.right, clip.right));
+            }
+        }
+        if (clip.right - clip.left < 40 || clip.bottom - clip.top < 40) return rectOf(view);   // the grid is off screen
+        return rectOf(clip);
+    }
+
+    function position() {
+        positionQueued = false;
+        if (!shown || !overlay || overlay.hidden) return;
+        if (fullscreen) {
+            overlay.style.left = '';
+            overlay.style.width = '';
+            var vv = window.visualViewport;
+            // The on-screen keyboard shrinks the visual viewport: the editor (and its Save / Cancel) stays above it.
+            overlay.style.top = vv ? Math.round(vv.offsetTop) + 'px' : '';
+            overlay.style.height = vv ? Math.round(vv.height) + 'px' : '';
+            return;
+        }
+        overlay.style.height = '';
+        var cell = shown.cell;
+        if (!cell || !cell.isConnected) {
+            cell = shown.cellFixed ? null : findCell(shown.anchor, shown.rowId);
+            shown.cell = cell;
+            observe();
+        }
+        controller.setRowGone(!cell);
+        if (!cell) return;                      // "row no longer displayed": the overlay stays where it was
+        var root = closestOf(cell, '.excel-calendar');
+        var rtl = isRtl(root || document.body);
+        var place = placeOverlay(cell.getBoundingClientRect(), visibleGrid(root, shown.anchor.kind === 'header', rtl),
+            { minWidth: MIN_WIDTH, height: overlay.offsetHeight }, rtl);
+        overlay.style.left = place.left + 'px';
+        overlay.style.top = place.top + 'px';
+        overlay.style.width = place.width + 'px';
+        overlay.classList.toggle('cal-ft-editor--flipped', place.flipped);
+        overlay.classList.toggle('cal-ft-editor--detached', place.detached);
+    }
+
+    function queuePosition() {
+        if (positionQueued || !shown) return;
+        positionQueued = true;
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(position);
+        else window.setTimeout(position, 16);
+    }
+
+    function observe() {
+        if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+        if (!shown || typeof window.ResizeObserver !== 'function') return;
+        resizeObserver = new window.ResizeObserver(queuePosition);
+        if (shown.cell) resizeObserver.observe(shown.cell);
+        var root = closestOf(shown.cell, '.excel-calendar') || gridRoot();
+        var thead = root ? root.querySelector('thead') : null;
+        if (thead) resizeObserver.observe(thead);
+    }
+
+    // ---- rendering ---------------------------------------------------------------------------------------------------
+
+    var FAILURE_TEXT = {
+        switchedOff: ['FreeText_SwitchedOff', 'Notes are switched off, or this calendar is no longer available to you. Copy your text so it is not lost.'],
+        forbidden: ['FreeText_Forbidden', 'You no longer have permission to write here. Copy your text so it is not lost.'],
+        invalid: ['FreeText_Invalid', 'This text cannot be saved here. Copy your text so it is not lost.'],
+        unknown: ['FreeText_SaveUnknown', 'The connection failed, so the text may or may not have been saved. It is kept here: try again.'],
+        failed: ['FreeText_SaveFailed', 'The text was not saved. It is kept here: try again.']
+    };
+
+    function notice(kind, text) {
+        var row = el('div', 'cal-ft-editor__notice cal-ft-editor__notice--' + kind);
+        row.appendChild(el('span', 'cal-ft-editor__notice-text', text));
+        return row;
+    }
+
+    function formatTime(value) {
+        var date = typeof value === 'number' ? new Date(value) : new Date(String(value));
+        if (isNaN(date.getTime())) return '';
+        try { return date.toLocaleString(document.documentElement.lang || undefined); } catch (e) { return date.toLocaleString(); }
+    }
+
+    function quoted(label, text, by, at) {
+        var box = el('div', 'cal-ft-editor__quote');
+        var meta = label;
+        if (by) meta += ' \u00b7 ' + by;
+        var when = at ? formatTime(at) : '';
+        if (when) meta += ' \u00b7 ' + when;
+        box.appendChild(el('span', 'cal-ft-editor__quote-label', meta));
+        var body = el('p', 'cal-ft-editor__quote-text', text || t('FreeText_Empty', '(empty)'));
+        body.setAttribute('dir', 'auto');
+        box.appendChild(body);
+        return box;
+    }
+
+    function renderNotices(model) {
+        noticesEl.textContent = '';
+        if (model.viewOnly) noticesEl.appendChild(notice('info', t('FreeText_ReadOnly', 'You can read this text but not change it.')));
+        if (model.busy) noticesEl.appendChild(notice('info', t('FreeText_Loading', 'Loading the saved text...')));
+        if (model.failure) {
+            var pair = FAILURE_TEXT[model.failure] || FAILURE_TEXT.failed;
+            var row = notice('error', t(pair[0], pair[1]));
+            var retry = button('cal-ft-editor__btn', t('FreeText_Retry', 'Try again'), 'retry');
+            retry.disabled = model.saving || model.busy;
+            row.appendChild(retry);
+            row.appendChild(button('cal-ft-editor__btn', t('FreeText_Copy', 'Copy text'), 'copy'));
+            noticesEl.appendChild(row);
+        }
+        if (model.tooLong) {
+            noticesEl.appendChild(notice('error', t('FreeText_TooLong', 'The text is longer than {0} characters. Shorten it to save.').replace('{0}', String(model.max))));
+        }
+        if (model.changedElsewhere) {
+            noticesEl.appendChild(notice('warning', t('FreeText_ChangedElsewhere', 'Someone else changed this text. When you save, you will see both versions.')));
+        }
+        if (model.otherTab) noticesEl.appendChild(notice('warning', t('FreeText_OtherTab', 'This text is being edited in another tab.')));
+        if (model.rowGone) noticesEl.appendChild(notice('warning', t('FreeText_RowGone', 'This row is no longer displayed. You can still save or cancel.')));
+        noticesEl.hidden = !noticesEl.firstChild;
+    }
+
+    function renderPanel(model) {
+        panelEl.textContent = '';
+        var panel = model.panel;
+        panelEl.hidden = !panel;
+        if (!panel) return;
+        var off = model.saving || model.busy;
+        var buttons = el('div', 'cal-ft-editor__panel-actions');
+        var b;
+        if (panel.type === 'conflict') {
+            var who = panel.server.updatedByName || t('FreeText_Conflict_Someone', 'someone else');
+            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', t('FreeText_Conflict_Title', 'This text was changed by {0}. Your text is above.').replace('{0}', who)));
+            panelEl.appendChild(quoted(t('FreeText_Conflict_Theirs', 'Their text'), panel.server.text, null, panel.server.updatedAt));
+            b = button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_KeepMine', 'Keep mine'), 'keepMine'); b.disabled = off; buttons.appendChild(b);
+            b = button('cal-ft-editor__btn', t('FreeText_UseTheirs', 'Use theirs'), 'useTheirs'); b.disabled = off; buttons.appendChild(b);
+            b = button('cal-ft-editor__btn', t('FreeText_EditMerged', 'Edit merged'), 'editMerged'); b.disabled = off; buttons.appendChild(b);
+        } else if (panel.type === 'recovery') {
+            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', panel.older
+                ? t('FreeText_Recovery_Older', 'An unsaved draft of this text was found. It is older than the saved text.')
+                : t('FreeText_Recovery_Offer', 'An unsaved draft of this text was found.')));
+            panelEl.appendChild(quoted(t('FreeText_Recovery_Draft', 'Draft'), panel.draft.text, null, panel.draft.savedAt));
+            panelEl.appendChild(quoted(t('FreeText_StoredNow', 'Saved now'), panel.stored.text, panel.stored.by, panel.stored.at));
+            buttons.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_Recovery_Use', 'Use draft'), 'useRecovery'));
+            buttons.appendChild(button('cal-ft-editor__btn', t('FreeText_Recovery_Discard', 'Discard draft'), 'discardRecovery'));
+            buttons.appendChild(button('cal-ft-editor__btn', t('Close', 'Close'), 'closePanel'));
+        } else if (panel.type === 'tray') {
+            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', t('FreeText_Tray_Compare', 'This text was not saved. Compare it with what is saved now before you use it.')));
+            panelEl.appendChild(quoted(t('FreeText_Tray_Text', 'Text that was not saved'), panel.text, null, null));
+            panelEl.appendChild(quoted(t('FreeText_StoredNow', 'Saved now'), panel.stored.text, panel.stored.by, panel.stored.at));
+            buttons.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_Tray_Use', 'Use this text'), 'useTray'));
+            buttons.appendChild(button('cal-ft-editor__btn', t('FreeText_Tray_Discard', 'Discard'), 'discardTray', panel.id));
+            buttons.appendChild(button('cal-ft-editor__btn', t('Close', 'Close'), 'closePanel'));
+        }
+        panelEl.appendChild(buttons);
+    }
+
+    function renderOverlay(model) {
+        if (!overlay) return;
+        unsavedEl.hidden = !model.unsaved;
+        overlay.classList.toggle('cal-ft-editor--unsaved', !!model.unsaved);
+        draftEl.hidden = !draftLabelOn;
+        var counter = counterState(model.length, model.max);
+        counterEl.hidden = !counter.visible;
+        counterEl.textContent = counter.text;
+        counterEl.classList.toggle('cal-ft-editor__counter--over', counter.over);
+        var save = actionsEl.querySelector('.cal-ft-editor__save');
+        if (save) { save.disabled = model.saving || model.busy; save.hidden = model.viewOnly; }
+        var cancel = actionsEl.querySelector('.cal-ft-editor__cancel');
+        if (cancel) cancel.textContent = model.viewOnly ? t('Close', 'Close') : t('Cancel', 'Cancel');
+
+        // Notices and the panel are rebuilt only when what they show changes (typing must not replace a focused button).
+        var signature = JSON.stringify([model.viewOnly, model.busy, model.saving, model.failure, model.tooLong, model.changedElsewhere,
+            model.otherTab, model.rowGone, model.panel ? [model.panel.type, model.panel.id || 0,
+                model.panel.server ? model.panel.server.version : 0, model.panel.draft ? model.panel.draft.savedAt : 0] : null]);
+        if (signature !== renderedSignature) {
+            renderedSignature = signature;
+            var hadFocus = overlay.contains(document.activeElement) && document.activeElement !== textarea;
+            renderNotices(model);
+            renderPanel(model);
+            if (hadFocus) textarea.focus({ preventScroll: true });
+        }
+        queuePosition();
+    }
+
+    function renderTray(entries) {
+        ensureTray();
+        trayEl.textContent = '';
+        trayEl.hidden = entries.length === 0;
+        if (!entries.length) return;
+        trayEl.appendChild(el('p', 'cal-ft-tray__title', t('FreeText_Tray_Title', 'Texts that were not saved')));
+        var list = el('ul', 'cal-ft-tray__list');
+        for (var i = 0; i < entries.length; i++) {
+            var item = el('li', 'cal-ft-tray__item');
+            item.appendChild(el('span', 'cal-ft-tray__where', describe(entries[i].anchor, null)));
+            var text = el('span', 'cal-ft-tray__text', entries[i].text);
+            text.setAttribute('dir', 'auto');
+            item.appendChild(text);
+            item.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_Tray_Restore', 'Restore'), 'restoreTray', entries[i].id));
+            item.appendChild(button('cal-ft-editor__btn', t('FreeText_Tray_Discard', 'Discard'), 'discardTray', entries[i].id));
+            list.appendChild(item);
+        }
+        trayEl.appendChild(list);
+    }
+
+    function flashTray() {
+        if (!trayEl || trayEl.hidden) return;
+        trayEl.classList.remove('cal-ft-tray--flash');
+        void trayEl.offsetWidth;
+        trayEl.classList.add('cal-ft-tray--flash');
+    }
+
+    function markFailed(anchor, on) {
+        var cells = cellsOf(anchor);
+        for (var i = 0; i < cells.length; i++) {
+            if (on) cells[i].setAttribute('data-ft-unsaved', t('FreeText_Unsaved', 'Not saved'));
+            else cells[i].removeAttribute('data-ft-unsaved');
+        }
+    }
+
+    function toast(kind, message) {
+        var T = window.Toast;
+        if (T && typeof T[kind] === 'function') T[kind](message);
+    }
+
+    var HINTS = {
+        readOnly: ['info', 'FreeText_ReadOnlyHint', 'You cannot write free text here.'],
+        cannotOpen: ['warning', 'FreeText_CannotOpen', 'The text could not be opened. Try again.'],
+        busy: ['info', 'FreeText_Busy', 'This text is being saved or edited. Try again in a moment.'],
+        trayBlocks: ['warning', 'FreeText_Tray_Blocked', 'Texts that were not saved are waiting. Restore or discard them first.']
+    };
+
+    function hint(kind) {
+        var h = HINTS[kind];
+        if (!h) return;
+        toast(h[0], t(h[1], h[2]));
+        if (kind === 'trayBlocks') flashTray();
+    }
+
+    function canAutoReopen() {
+        if (document.querySelector('.modal.is-open, .modal--fullscreen-wrapper.is-open, .cal-annot-popover')) return false;
+        if (document.body.classList.contains('bottom-sheet-open')) return false;
+        var active = document.activeElement;
+        if (!active || active === document.body) return true;
+        if (closestOf(active, OWN_SELECTOR)) return true;
+        return !isTyping(active) && !!closestOf(active, '.excel-calendar');
+    }
+
+    function confirmDiscard() {
+        var modal = window.FeedbackModal;
+        if (!modal || typeof modal.confirm !== 'function') return Promise.resolve(false);    // no dialog = keep the text
+        return modal.confirm('warning', {
+            title: t('FreeText_DiscardConfirm_Title', 'Discard this text?'),
+            message: t('FreeText_DiscardConfirm_Message', 'This text was not saved. If you discard it, it is gone.'),
+            okLabel: t('FreeText_DiscardConfirm_Ok', 'Discard'),
+            cancelLabel: t('FreeText_DiscardConfirm_Cancel', 'Keep editing'),
+            destructiveOk: true
+        });
+    }
+
+    // ---- the next writable anchor of the displayed grid ----------------------------------------------------------------
+
+    function gridModel(root) {
+        var api = annotations();
+        var rows = [];
+        var elements = [];
+        function cellOf(node) {
+            var info = api.anchorOf(node);
+            return { date: node.getAttribute('data-date'), writable: !!info && info.writable, inWindow: !!info && info.inWriteWindow };
+        }
+        var headers = root.querySelectorAll(HEADER_SELECTOR);
+        if (headers.length) {
+            var headerCells = [], headerEls = [];
+            for (var h = 0; h < headers.length; h++) {
+                headerCells.push(cellOf(headers[h]));
+                headerEls.push(headers[h]);
+            }
+            rows.push({ kind: 'header', target: 0, writable: true, hidden: false, cells: headerCells });
+            elements.push(headerEls);
+        }
+        var trs = root.querySelectorAll('tbody tr[data-row-id]');
+        for (var r = 0; r < trs.length; r++) {
+            var tr = trs[r];
+            if (tr.classList.contains('excel-calendar__group-header')) continue;
+            var tds = tr.querySelectorAll('td[data-date]');
+            var cells = [], els = [];
+            for (var c = 0; c < tds.length; c++) {
+                cells.push(cellOf(tds[c]));
+                els.push(tds[c]);
+            }
+            rows.push({
+                kind: tr.getAttribute('data-anchor-kind') || '', target: tr.getAttribute('data-anchor-target') || '',
+                writable: tr.getAttribute('data-anchor-writable') === 'true',
+                hidden: tr.hidden || tr.offsetParent === null, cells: cells
+            });
+            elements.push(els);
+        }
+        return { rows: rows, elements: elements };
+    }
+
+    function nextOf(anchor, dir) {
+        if (!shown || shown.cellFixed || !shown.cell || !shown.cell.isConnected) return null;
+        var root = closestOf(shown.cell, GRID_SELECTOR);
+        if (!root) return null;
+        var model = gridModel(root);
+        var row = -1;
+        for (var r = 0; r < model.elements.length && row === -1; r++) {
+            if (model.elements[r].indexOf(shown.cell) !== -1) row = r;
+        }
+        if (row === -1) return null;
+        var next = nextAnchor({ rows: model.rows, rtl: isRtl(root) }, { row: row, date: anchor.date }, dir);
+        if (!next) return null;
+        var cells = model.rows[next.row].cells;
+        for (var c = 0; c < cells.length; c++) {
+            if (cells[c].date === next.date) return annotations().anchorOf(model.elements[next.row][c]);
+        }
+        return null;
+    }
+
+    // ---- the view the state machine drives -----------------------------------------------------------------------------
+
+    function focusHost(cell) {
+        if (!cell || !cell.isConnected) return;
+        var target = cell.matches(CELL_SELECTOR) ? cell : cell.querySelector('.cal-annot__edit, .cal-notes-marker, .cal-annot__expand');
+        if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    }
+
+    var view = {
+        open: function (anchor, state) {
+            ensureOverlay();
+            var cell = anchor.cell && anchor.cell.isConnected ? anchor.cell : findCell(anchor, shown ? shown.rowId : null);
+            // An anchor that has no cell of its own in this view (opened from a chip's contextual indicator) stays over
+            // the element it was opened from.
+            var fixed = !!cell && cellsOf(anchor).indexOf(cell) === -1;
+            shown = { anchor: anchor, cell: cell, rowId: rowIdOf(cell), viewOnly: !!state.viewOnly, cellFixed: fixed };
+            fullscreen = wantsFullscreen();
+            overlay.classList.toggle('cal-ft-editor--fullscreen', fullscreen);
+            overlay.classList.toggle('cal-ft-editor--view', !!state.viewOnly);
+            textarea.value = state.text;
+            textarea.readOnly = !!state.viewOnly;
+            var where = describe(anchor, fixed ? null : cell);
+            whereEl.textContent = where;
+            levelEl.textContent = levelLabel();
+            levelEl.hidden = !levelEl.textContent;
+            overlay.setAttribute('aria-label', t('FreeText_Editor_Label', 'Free text') + (where ? ': ' + where : ''));
+            overlay.setAttribute('aria-modal', fullscreen ? 'true' : 'false');
+            renderedSignature = '';
+            overlay.hidden = false;
+            hidePencil();
+            observe();
+            autoGrow();
+            position();
+            textarea.focus({ preventScroll: true });
+            if (!state.retarget) {
+                try { textarea.setSelectionRange(textarea.value.length, textarea.value.length); } catch (e) { /* not focusable yet */ }
+            }
+        },
+        close: function (reason) {
+            if (!overlay) return;
+            var was = shown;
+            var hadFocus = overlay.contains(document.activeElement);
+            overlay.hidden = true;
+            shown = null;
+            observe();
+            // Focus goes back to the cell only when the user ended the edit from inside the editor (Escape, Enter at the
+            // column end, Save). A press somewhere else keeps the focus where that press put it (R124).
+            if (was && hadFocus && (reason === 'escape' || reason === 'end' || reason === 'commit')) focusHost(was.cell);
+        },
+        getText: function () { return textarea ? textarea.value : ''; },
+        setText: function (text) {
+            if (!textarea) return;
+            textarea.value = text;
+            autoGrow();
+        },
+        setReadOnly: function (on) { if (textarea) textarea.readOnly = !!on || (!!shown && shown.viewOnly); },
+        render: renderOverlay,
+        next: nextOf,
+        markFailed: markFailed,
+        renderTray: renderTray,
+        canAutoReopen: canAutoReopen,
+        hint: hint
+    };
+
+    controller = createEditor({
+        api: annotations,
+        guard: editGuard,
+        drafts: function () { return window.CalendarAnnotationDrafts || null; },
+        view: view,
+        confirmDiscard: function () { return confirmDiscard().then(function (yes) { if (!yes) refocus(); return yes; }); },
+        setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
+        clearTimeout: function (id) { window.clearTimeout(id); },
+        maxLength: MAX_LENGTH,
+        onActivated: function (anchor) {
+            for (var i = 0; i < activatedListeners.length; i++) {
+                try { activatedListeners[i](anchor); } catch (e) { warn('onActivated listener failed', e); }
+            }
+        },
+        log: warn
+    });
+
+    // ---- keys ----------------------------------------------------------------------------------------------------------
+
+    function insertNewline() {
+        if (textarea.readOnly || textarea.value.length >= MAX_LENGTH) return;
+        var start = textarea.selectionStart, end = textarea.selectionEnd;
+        textarea.value = textarea.value.slice(0, start) + '\n' + textarea.value.slice(end);
+        textarea.setSelectionRange(start + 1, start + 1);
+        autoGrow();
+        controller.onInput();
+    }
+
+    function onEditorKeydown(e) {
+        var act = keyAction(e, { fullscreen: fullscreen });
+        if (act.action === 'none') return;
+        e.stopPropagation();                        // the page's own Escape / Enter handlers must not act on this key too
+        if (act.action === 'swallow') {
+            if (e.altKey) e.preventDefault();       // Alt+Arrow would otherwise be the browser's Back / Forward
+            return;
+        }
+        e.preventDefault();
+        if (act.action === 'newline') insertNewline();
+        else if (act.action === 'move') controller.move(act.dir);
+        else if (act.action === 'commit') controller.commit();
+        else if (act.action === 'escape') controller.escape().then(refocus);
+    }
+
+    // Page shortcuts (Alt+Arrow period navigation, Ctrl+P) ignore events whose target is a textarea / input /
+    // contenteditable: stopped at the window before the pages' own document listeners see them.
+    function onWindowKeydown(e) {
+        if (isPageShortcut(e) && isTyping(e.target)) {
+            e.stopPropagation();
+            if (e.altKey && overlay && overlay.contains(e.target)) e.preventDefault();
+            return;
+        }
+        if (closestOf(e.target, OWN_SELECTOR) || isTyping(e.target)) return;
+        var host = closestOf(e.target, HOST_SELECTOR);
+        if (!host || !closestOf(host, GRID_SELECTOR)) return;
+
+        var action = gridKeyAction(e);
+        if (action === 'edit') {
+            e.preventDefault();
+            e.stopPropagation();
+            openOn(host);
+            return;
+        }
+        if (action === 'addNote') {
+            var notes = window.CalendarCellNotes;           // UI-04; absent until it is merged
+            var anchor = annotations().anchorOf(host);
+            if (notes && typeof notes.addNote === 'function' && anchor) {
+                e.preventDefault();
+                e.stopPropagation();
+                notes.addNote(anchor);
+            }
+            return;
+        }
+        // Free Text mode: Enter on the focused cell opens the editor (the router decides; Regular / Quick Entry keep theirs).
+        if (e.key === 'Enter' && e.target === host && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.routeFor === 'function' && modes.routeFor(e, host) === 'freeText') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                modes.activate(e, host);
+            }
+        }
+    }
+
+    // ---- opening from the grid -------------------------------------------------------------------------------------------
+
+    function openOn(host) {
+        var anchor = annotations().anchorOf(host);
+        if (!anchor) return false;
+        if (!anchor.writable || !anchor.inWriteWindow) {
+            hint('readOnly');
+            return false;
+        }
+        controller.open(anchor, {});
+        return true;
+    }
+
+    /** The anchor a chip's contextual indicator stands for: the slot on a By Person row, the person-day on a By Shift row. */
+    function linkedAnchor(indicator) {
+        var chip = closestOf(indicator, '[data-assignment-id]');
+        var cell = closestOf(indicator, CELL_SELECTOR);
+        var rowId = rowIdOf(cell) || '';
+        var view = annotations().view ? annotations().view() : null;
+        if (!chip || !cell || !view) return null;
+        var bySlot = rowId.indexOf('user-') === 0;
+        if (!bySlot && rowId.indexOf('shift-') !== 0) return null;
+        var target = parseInt(chip.getAttribute(bySlot ? 'data-shift-type-id' : 'data-user-id'), 10);
+        if (!isFinite(target) || target < 0) return null;
+        return { scope: view.scopeKey, kind: bySlot ? 'slot' : 'person', date: cell.getAttribute('data-date'), target: target, cell: cell };
+    }
+
+    // ---- the shared floating pencil (R116) ---------------------------------------------------------------------------------
+
+    var pencilTemplate = null;
+
+    function floatingPencil(root) {
+        if (!root) return null;
+        var pencil = root.querySelector('.cal-annot__edit--floating');
+        if (pencil) {
+            if (!pencilTemplate) { pencilTemplate = pencil.cloneNode(true); pencilTemplate.hidden = true; }
+            return pencil;
+        }
+        if (!pencilTemplate) return null;
+        // The cell that held the shared pencil was replaced by a patch: the grid gets its one pencil back.
+        pencil = pencilTemplate.cloneNode(true);
+        root.appendChild(pencil);
+        return pencil;
+    }
+
+    function hidePencil() {
+        var pencils = document.querySelectorAll('.cal-annot__edit--floating');
+        for (var i = 0; i < pencils.length; i++) pencils[i].hidden = true;
+    }
+
+    function hasOwnPencil(cell) {
+        var pencils = cell.querySelectorAll('.cal-annot__edit');
+        for (var i = 0; i < pencils.length; i++) {
+            if (!pencils[i].classList.contains('cal-annot__edit--floating')) return true;
+        }
+        return false;
+    }
+
+    /** Shows the grid's one shared pencil in an empty writable cell — only inside the write window (UI-02 contract). */
+    function showPencilIn(cell) {
+        var root = closestOf(cell, GRID_SELECTOR);
+        var pencil = floatingPencil(root);
+        if (!pencil) return;
+        if (pencil.parentNode === cell && !pencil.hidden) return;
+        var anchor = annotations().anchorOf(cell);
+        if (!anchor || !anchor.writable || !anchor.inWriteWindow || hasOwnPencil(cell) || (shown && shown.cell === cell)) {
+            pencil.hidden = true;
+            return;
+        }
+        cell.appendChild(pencil);                    // the cell is its positioned box; CSS puts it in the cell's corner
+        pencil.hidden = false;
+        var expand = window.CalendarAnnotationExpand;
+        if (expand && typeof expand.nameControl === 'function') expand.nameControl(pencil, cell);
+    }
+
+    function onPointerOver(e) {
+        var cell = closestOf(e.target, CELL_SELECTOR);
+        if (cell) showPencilIn(cell);
+        else if (!closestOf(e.target, '.cal-annot__edit--floating')) hidePencil();
+    }
+
+    function onFocusIn(e) {
+        var cell = closestOf(e.target, CELL_SELECTOR);
+        if (cell) showPencilIn(cell);
+        rememberValue(e.target);
+    }
+
+    // ---- presses and clicks ----------------------------------------------------------------------------------------------
+
+    var replaying = false;
+
+    /** True while a navigation or an in-grid action has something to wait for, or something that must block it. */
+    function needsGuard() {
+        return controller.hasWork() || editGuard().hasUnsavedWork();
+    }
+
+    // A press outside the overlay saves and closes (autosave). Never preventDefault: the press goes on to its target.
+    function onPressOutside(e) {
+        if (!controller.isOpen() || !e.target) return;
+        if (closestOf(e.target, OWN_SELECTOR) || closestOf(e.target, DIALOG_SELECTOR)) return;
+        if (e.target === gridRoot() || e.target === document.documentElement) return;   // a scrollbar: scrolling is not leaving
+        controller.outside();
+    }
+
+    function refind(node, cell) {
+        if (node.isConnected) return node;
+        if (!cell || !cell.isConnected) return null;
+        for (var i = 0; i < ACTION_CLASSES.length; i++) {
+            if (node.classList.contains(ACTION_CLASSES[i])) return cell.querySelector('.' + ACTION_CLASSES[i]);
+        }
+        return null;
+    }
+
+    function onWindowClick(e) {
+        if (replaying || !e.target || closestOf(e.target, OWN_SELECTOR)) return;
+
+        // 1. Pencils: the cell's own, the header's, and the shared floating one.
+        var pencil = closestOf(e.target, '.cal-annot__edit');
+        if (pencil && closestOf(pencil, GRID_SELECTOR)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            var host = closestOf(pencil, HOST_SELECTOR);
+            if (host) openOn(host);
+            return;
+        }
+
+        // 2. A chip's contextual indicator: the linked anchor (read-only when the user cannot write it).
+        var indicator = closestOf(e.target, '.cal-ctx-ind');
+        if (indicator && closestOf(indicator, GRID_SELECTOR)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            var linked = linkedAnchor(indicator);
+            if (linked) controller.open(linked, {});
+            return;
+        }
+
+        // 3. In-grid actions and the Draft buttons: stop, save the whole queue, close the editor, replay the click.
+        var action = closestOf(e.target, ACTION_SELECTOR);
+        if (action) {
+            if (!needsGuard()) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            var actionCell = closestOf(action, HOST_SELECTOR);
+            editGuard().saveAll().then(function (ok) {
+                if (!ok) { controller.reopenFailed(); return; }      // the action is skipped; the failed editor shows its panel
+                controller.close();
+                var target = refind(action, actionCell);
+                if (!target) return;
+                replaying = true;
+                try { target.click(); } finally { replaying = false; }
+            });
+            return;
+        }
+
+        // 4. Links of the calendar page: the navigation guard is their sole owner.
+        var link = closestOf(e.target, 'a[href]');
+        if (link && closestOf(link, '.cal-page')) {
+            if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            var href = link.getAttribute('href') || '';
+            var frame = link.getAttribute('target');
+            if (!href || href.charAt(0) === '#' || /^javascript:/i.test(href) || link.hasAttribute('download') || (frame && frame !== '_self')) return;
+            if (!needsGuard()) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            editGuard().navigate(link.href).then(function (went) { if (!went) controller.reopenFailed(); });
+            return;
+        }
+
+        // 5. A cell body.
+        var cell = closestOf(e.target, HOST_SELECTOR);
+        if (!cell || !closestOf(cell, GRID_SELECTOR)) return;
+        if (closestOf(e.target, 'button, a, input, select, textarea, label, [data-assignment-id]')) return;
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        if (cell.hasAttribute('data-ft-unsaved')) {
+            // A text of this cell is waiting unsaved: activating the cell opens it, in any mode.
+            var waiting = annotations().anchorOf(cell);
+            if (waiting) { e.preventDefault(); e.stopImmediatePropagation(); controller.open(waiting, {}); }
+            return;
+        }
+        var modes = window.CalendarModes;
+        if (modes && typeof modes.routeFor === 'function' && modes.routeFor(e, cell) === 'freeText') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            modes.activate(e, cell);
+        }
+    }
+
+    function copyText() {
+        var text = textarea ? textarea.value : '';
+        var done = function () { toast('success', t('FreeText_Copied', 'The text was copied.')); };
+        var fallback = function () {
+            try { textarea.focus(); textarea.select(); if (document.execCommand('copy')) done(); } catch (e) { warn('copy failed', e); }
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(done, fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    function onOwnClick(e) {
+        var b = closestOf(e.target, '[data-ft-action]');
+        if (!b || b.disabled) return;
+        e.preventDefault();
+        var id = parseInt(b.getAttribute('data-ft-id'), 10);
+        switch (b.getAttribute('data-ft-action')) {
+            case 'commit': controller.commit(); break;
+            case 'escape': controller.escape().then(refocus); break;
+            case 'retry': controller.retry().then(refocus); break;
+            case 'copy': copyText(); break;
+            case 'keepMine': controller.keepMine().then(refocus); break;
+            case 'useTheirs': controller.useTheirs().then(refocus); break;
+            case 'editMerged': controller.editMerged(); refocus(); break;
+            case 'useRecovery': controller.useRecovery(); refocus(); break;
+            case 'discardRecovery': controller.discardRecovery(); refocus(); break;
+            case 'useTray': controller.useTray(); refocus(); break;
+            case 'closePanel': controller.closePanel(); refocus(); break;
+            case 'restoreTray': controller.restoreTray(id); break;
+            case 'discardTray': controller.discardTray(id); refocus(); break;
+            default: break;
+        }
+    }
+
+    // ---- filter selects and the date box (navigations that bypass link capture) --------------------------------------------
+
+    var previousValues = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+    function isNavInput(node) {
+        if (!node || typeof node.matches !== 'function' || !node.matches('select, input[type="date"]')) return false;
+        return !!node.closest('.cal-page') && !node.closest('.excel-calendar, .modal, .bottom-sheet, ' + OWN_SELECTOR);
+    }
+
+    function initialValue(node) {
+        if (node.tagName === 'SELECT') {
+            for (var i = 0; i < node.options.length; i++) {
+                if (node.options[i].defaultSelected) return node.options[i].value;
+            }
+            return node.options.length ? node.options[0].value : '';
+        }
+        return node.defaultValue;
+    }
+
+    function rememberValue(node) {
+        if (previousValues && isNavInput(node)) previousValues.set(node, node.value);
+    }
+
+    // The pages' selects navigate from an inline onchange. With unsaved work the change is held at the window, the queue
+    // is saved, and the change is replayed — or the previous value is put back when a save failed.
+    function onWindowChange(e) {
+        var node = e.target;
+        if (replaying || !isNavInput(node)) return;
+        var before = previousValues && previousValues.has(node) ? previousValues.get(node) : initialValue(node);
+        if (!needsGuard()) { rememberValue(node); return; }
+        e.stopImmediatePropagation();
+        editGuard().saveAll().then(function (ok) {
+            if (!ok) {
+                node.value = before;
+                controller.reopenFailed();
+                return;
+            }
+            controller.close();
+            rememberValue(node);
+            replaying = true;
+            try { node.dispatchEvent(new Event('change', { bubbles: true })); } finally { replaying = false; }
+        });
+    }
+
+    // The pages' navigation functions (called from inline handlers and from scripts) go through the guard too.
+    function wrapNavigationFunctions() {
+        NAV_FUNCTIONS.forEach(function (name) {
+            var original = window[name];
+            if (typeof original !== 'function' || original.freeTextGuarded) return;
+            var guarded = function () {
+                var self = this, args = arguments;
+                if (replaying || !needsGuard()) return original.apply(self, args);
+                editGuard().navigate(function () { original.apply(self, args); })
+                    .then(function (went) { if (!went) controller.reopenFailed(); });
+                return undefined;
+            };
+            guarded.freeTextGuarded = true;
+            window[name] = guarded;
+        });
+    }
+
+    // ---- start -------------------------------------------------------------------------------------------------------------
+
+    window.addEventListener('keydown', onWindowKeydown, true);
+    window.addEventListener('click', onWindowClick, true);
+    window.addEventListener('change', onWindowChange, true);
+    document.addEventListener(typeof window.PointerEvent === 'function' ? 'pointerdown' : 'mousedown', onPressOutside, true);
+    document.addEventListener('focusin', onFocusIn);
+    if (typeof window.matchMedia !== 'function' || window.matchMedia('(any-pointer: fine)').matches) {
+        document.addEventListener('mouseover', onPointerOver);
+    }
+
+    window.addEventListener('scroll', queuePosition, true);
+    window.addEventListener('resize', queuePosition);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', queuePosition);
+        window.visualViewport.addEventListener('scroll', queuePosition);
+    }
+    document.addEventListener('calendar:grid-refreshed', function () {
+        // The grid root was replaced: find the cell again, redraw the "not saved" marks.
+        if (shown && !shown.cellFixed) shown.cell = null;
+        controller.failedAnchors().forEach(function (anchor) { markFailed(anchor, true); });
+        queuePosition();
+    });
+    document.addEventListener('calendar:annotation-patched', function () {
+        var pencils = document.querySelectorAll(CELL_SELECTOR + ' > .cal-annot__edit--floating');
+        for (var i = 0; i < pencils.length; i++) {
+            if (!pencils[i].hidden && hasOwnPencil(pencils[i].parentNode)) pencils[i].hidden = true;
+        }
+        queuePosition();
+    });
+
+    function start() {
+        wrapNavigationFunctions();
+        var modes = window.CalendarModes;
+        if (modes && typeof modes.registerActivation === 'function') {
+            modes.registerActivation('freeText', function (event, cell) { openOn(cell); });
+            // A mode switch saved everything first (CalendarModes.set awaits CalendarEditGuard.saveAll — NT-18); the
+            // editor of the old mode then closes. close() never discards: a text typed meanwhile is saved.
+            if (typeof modes.onChange === 'function') modes.onChange(function () { controller.close(); });
+        }
+        var drafts = window.CalendarAnnotationDrafts;
+        if (drafts && typeof drafts.onOtherTab === 'function') {
+            drafts.onOtherTab(function (key, editing) { controller.setOtherTab(key, editing); });
+        }
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+
+    window.CalendarFreeTextEditor = {
+        open: function (anchor, opts) {
+            opts = opts || {};
+            if (anchor && opts.cell) {
+                anchor = { scope: anchor.scope, kind: anchor.kind, date: anchor.date, target: anchor.target, cell: opts.cell };
+            }
+            return controller.open(anchor, opts);
+        },
+        isOpen: function () { return controller.isOpen(); },
+        isDirty: function () { return controller.isDirty(); },
+        saveIfDirty: function () { return controller.saveIfDirty(); },
+        close: function () { controller.close(); },
+        setDraftLabel: function (on) { draftLabelOn = !!on; if (draftEl) draftEl.hidden = !draftLabelOn; },
+        onActivated: function (fn) { if (typeof fn === 'function') activatedListeners.push(fn); },
+        tray: function () { return controller.tray().map(function (e) { return { id: e.id, anchor: e.anchor, text: e.text }; }); }
+    };
 })();
