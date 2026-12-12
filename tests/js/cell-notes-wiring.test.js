@@ -319,7 +319,7 @@ test('the draft hook set through the public API routes the writes (UI-06)', asyn
 
 test('the Notes page runs the same panel in page mode: no head, no identity block (the server rendered them), the add form opens on ?add=1 and pending text is picked up once', async () => {
     const { doc, win, requests, answers } = boot({ before: (w, d) => {
-        const page = d.createElement('main'); page.id = 'calNotesPage';
+        const page = d.createElement('section'); page.id = 'calNotesPage';
         for (const [k, v] of Object.entries({ 'data-scope': 'shifts:1:2', 'data-kind': 'slot', 'data-date': '2026-01-05', 'data-target': '7', 'data-add': '1', 'data-label-calendar': 'Alhut', 'data-label-level': 'Whole calendar', 'data-label-date': 'Monday', 'data-label-row': 'Morning' })) page.setAttribute(k, v);
         const root = d.createElement('div'); root.id = 'calNotesPageRoot'; root.setAttribute('tabindex', '-1');
         page.appendChild(root); d.body.appendChild(page);
@@ -339,7 +339,7 @@ test('the Notes page runs the same panel in page mode: no head, no identity bloc
 test('the Notes page of a read-only calendar: the server prints the banner (data-read-only), the panel does not repeat it; without the flag the panel says it', async () => {
     async function readOnlyPage(flag) {
         const { doc } = boot({ cell: cellBody([], { permissions: { canAddNote: false, canOpenSource: false } }), before: (w, d) => {
-            const page = d.createElement('main'); page.id = 'calNotesPage';
+            const page = d.createElement('section'); page.id = 'calNotesPage';
             const attrs = { 'data-scope': 'shifts:1:2', 'data-kind': 'slot', 'data-date': '2026-01-05', 'data-target': '7', 'data-label-calendar': 'A', 'data-label-level': 'L', 'data-label-date': 'D', 'data-label-row': 'R' };
             if (flag) attrs['data-read-only'] = '1';
             for (const [k, v] of Object.entries(attrs)) page.setAttribute(k, v);
