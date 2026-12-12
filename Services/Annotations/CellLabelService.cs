@@ -37,6 +37,7 @@ public sealed class CellLabelService : ICellLabelService
     private readonly ICompanyLocalizationService _names;
     private readonly ITenantResolver _tenant;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly TeamProjectionRoster _teamRoster;
 
     public CellLabelService(AppDbContext db, ICalendarAnchorValidator validator, IJobTypeService jobTypes,
         ICompanyLocalizationService names, ITenantResolver tenant, IStringLocalizer<SharedResources> localizer)
@@ -47,6 +48,8 @@ public sealed class CellLabelService : ICellLabelService
         _names = names;
         _tenant = tenant;
         _localizer = localizer;
+        // SEC-1: the Team page's roster gate is shared with the cell reads; this service only asks it.
+        _teamRoster = new TeamProjectionRoster(db, jobTypes);
     }
 
     public async Task<CellLabels> GetLabelsAsync(CellAnchor anchor, CalendarContext context)
@@ -113,22 +116,6 @@ public sealed class CellLabelService : ICellLabelService
         }
     }
 
-    /// <summary>True when the Team page of <paramref name="deskId"/> would list the user under one of the job types it offers
-    /// (<see cref="CalendarRosterQueries.UsersForTeam"/>, over the job types of the desk's molecule — the page's own list).</summary>
-    private async Task<bool> IsListedOnTeamAsync(int deskId, int userId)
-    {
-        // Company has no tenant query filter (see CalendarLookup).
-        var moleculeId = await _db.Companies.AsNoTracking().Where(c => c.Id == deskId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
-        if (moleculeId is not int molecule)
-            return false;
-        var jobTypeIds = (await _jobTypes.GetJobTypesForMoleculeAsync(molecule)).Select(j => j.Id).ToList();
-        if (jobTypeIds.Count == 0)
-            return false;
-        // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the desk and the molecule's job types by the Team roster
-        // predicate; the request's desk filter would hide a desk other than its own, which is the very case (a Team projection).
-        return await CalendarRosterQueries.UsersForTeam(_db.Users.IgnoreQueryFilters(), deskId, jobTypeIds).AnyAsync(u => u.Id == userId);
-    }
-
     private async Task<string> LevelLabelAsync(CalendarRef calendar)
     {
         if (calendar.TabId is not int tabId)
@@ -162,10 +149,9 @@ public sealed class CellLabelService : ICellLabelService
             {
                 // A Team projection (an Overview of another desk, opened from Team) shows the viewer only what the Team page lists:
                 // the Overview roster also holds inactive people and people without a job type, and naming them here would let a
-                // Team-only viewer walk the ids of a desk and read the names of people they cannot see anywhere.
-                if (context.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
-                    && anchor.Calendar.Kind == AnnotationCalendarKind.Overview
-                    && !await IsListedOnTeamAsync(anchor.Calendar.DeskCompanyId!.Value, anchor.TargetId))
+                // Team-only viewer walk the ids of a desk and read the names of people they cannot see anywhere (SEC-1: the same
+                // gate every annotation read applies, ITeamProjectionRoster).
+                if (await _teamRoster.HidesAsync(context, anchor))
                     return string.Empty;
 
                 // SECURITY-AUDITED: SAFE — the validator has just confirmed this user is on the calendar's roster (a roster

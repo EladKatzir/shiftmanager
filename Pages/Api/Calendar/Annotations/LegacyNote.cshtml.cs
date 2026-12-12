@@ -194,6 +194,11 @@ public class LegacyNoteModel : AnnotationEndpointModel
         if (!context.CanView)
             return NotFound();
 
+        // SEC-1: a Team projection shows what the Team page lists. The Overview roster also holds inactive people and people
+        // without a job type, and this endpoint would name them and return their note: one 404, before a name or a text is read.
+        if (await Services.TeamRoster.HidesPersonAsync(context, given, row.UserId))
+            return NotFound();
+
         // Who the note is about and who wrote it. The calendar spans desks and shows deactivated people (Overview's
         // "inactive" filter), and an author may be of any desk of the Project, so the request desk's filter must not hide a
         // name; only display names of the two people the note itself names are read.
