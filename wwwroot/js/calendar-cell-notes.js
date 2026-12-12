@@ -273,7 +273,538 @@
         return 'none';
     }
 
+    /** A cell address with exactly the four fields the endpoints take (and nothing from the DOM), or null when it is not one. */
+    function normalizeAnchor(anchor) {
+        if (!anchor || typeof anchor !== 'object') return null;
+        var target = targetNumber(anchor.target);
+        if (typeof anchor.scope !== 'string' || anchor.scope === '' || !has(KINDS, anchor.kind)
+            || !isRealDate(anchor.date) || !validTarget(anchor.kind, target)) return null;
+        return { scope: anchor.scope, kind: anchor.kind, date: anchor.date, target: target };
+    }
+
+    function sameAnchor(a, b) {
+        return !!a && !!b && a.scope === b.scope && a.kind === b.kind && a.date === b.date && a.target === b.target;
+    }
+
+    // =================================================================================================================
+    // 2. The controller: a state machine over an injected transport
+    // =================================================================================================================
+
+    var API = '/Api/Calendar/Annotations/';
+    var ROUTES = { create: 'Note', edit: 'NoteEdit', 'delete': 'NoteDelete', restore: 'NoteRestore' };
+
+    function anchorQuery(anchor) {
+        return 'scope=' + encodeURIComponent(anchor.scope) + '&kind=' + anchor.kind + '&date=' + anchor.date + '&target=' + anchor.target;
+    }
+
+    function transportResult(result) {
+        var status = result && typeof result.status === 'number' ? result.status : 0;
+        return { status: status, body: result && result.body !== undefined ? result.body : null };
+    }
+
+    function noteIsDirty(editor) {
+        if (!editor) return false;
+        return editor.mode === 'new' ? editor.text.trim() !== '' : editor.text !== editor.original;
+    }
+
+    /**
+     * The panel's state machine. Nothing here touches the DOM: the shell gives it
+     *   fetchJson(method, url, body) -> Promise<{status, body}>   (rejects or answers status 0 when the network is gone)
+     *   confirm(kind, detail)        -> Promise<boolean>          ('discard' | 'delete'; FeedbackModal in the browser)
+     *   guard                        -> CalendarEditGuard (register / unregister)
+     *   toast(kind, key), render(), onOpened(anchor), onClosed(anchor), onBlocked()
+     * and reads getState() after every render() call. The state is plain data (JSON-safe) and is never mutated by the shell.
+     *
+     * Rules that cannot change without losing a user's text: a save that fails leaves the editor and its text exactly as they
+     * were; a refresh never touches the text of an open editor; switching or closing with unsaved text asks first; a note
+     * is never posted by anything but the user's own Save.
+     */
+    function createController(deps) {
+        deps = deps || {};
+        var hook = null;
+        var state = freshState();
+        var guardInput = null;
+        var seq = 0;
+        var refreshing = null;
+        var refreshAgain = false;
+        var saving = null;
+        var queuedAdd = null;
+        var announces = 0;
+
+        function freshState() {
+            return {
+                open: false, load: 'idle', failedStatus: null, stale: false, anchor: null, identity: null, cell: null,
+                groups: groupCell(null), editor: null, history: null, announce: null, leftoverText: null, notice: null
+            };
+        }
+
+        function changed() {
+            state.groups = groupCell(state.cell);
+            if (typeof deps.render === 'function') deps.render();
+        }
+
+        function say(key) {
+            announces += 1;
+            state.announce = { key: key, n: announces };
+        }
+
+        function ask(kind, detail) {
+            try {
+                return Promise.resolve(deps.confirm ? deps.confirm(kind, detail) : false).then(function (answer) { return answer === true; }, function () { return false; });
+            } catch (e) {
+                return Promise.resolve(false);
+            }
+        }
+
+        function toast(kind, key) {
+            if (typeof deps.toast === 'function') deps.toast(kind, key);
+        }
+
+        function blocked() {
+            if (typeof deps.onBlocked === 'function') deps.onBlocked();
+        }
+
+        // ---- transport ----------------------------------------------------------------------------------------------
+
+        function drafting() {
+            try { return !!(hook && hook.isActive()); } catch (e) { return false; }
+        }
+
+        function cellUrl(anchor) {
+            var url = API + 'Cell?' + anchorQuery(anchor);
+            if (drafting() && typeof hook.cellParams === 'function') {
+                var extra = {};
+                try { extra = hook.cellParams() || {}; } catch (e) { extra = {}; }
+                Object.keys(extra).forEach(function (key) { url += '&' + encodeURIComponent(key) + '=' + encodeURIComponent(extra[key]); });
+            }
+            return url;
+        }
+
+        async function read(url) {
+            try {
+                return transportResult(await deps.fetchJson('GET', url));
+            } catch (e) {
+                return { status: 0, body: null };
+            }
+        }
+
+        /** Every write: through the UI-06 draft hook while a draft is active, else the live endpoint. */
+        async function write(op, payload) {
+            try {
+                if (drafting()) return transportResult(await hook.write(op, payload));
+                return transportResult(await deps.fetchJson('POST', API + ROUTES[op], payload));
+            } catch (e) {
+                return { status: 0, body: null };
+            }
+        }
+
+        // ---- the edit guard -----------------------------------------------------------------------------------------
+
+        function registerEditor() {
+            if (guardInput || !deps.guard || typeof deps.guard.register !== 'function') return;
+            guardInput = deps.guard.register({
+                name: 'cellNoteEditor',
+                kind: 'note',
+                anchor: function () { return state.anchor; },
+                isDirty: function () { return noteIsDirty(state.editor); },
+                isComposing: function () { return !!(state.editor && state.editor.composing); },
+                // A note is never auto-posted: an unsaved note makes the guard refuse (navigate, mode switch) and point at it.
+                saveIfDirty: function () {
+                    if (!noteIsDirty(state.editor)) return Promise.resolve(true);
+                    blocked();
+                    return Promise.resolve(false);
+                }
+            }) || null;
+        }
+
+        function unregisterEditor() {
+            if (guardInput && deps.guard && typeof deps.guard.unregister === 'function') deps.guard.unregister(guardInput);
+            guardInput = null;
+        }
+
+        function setEditor(editor) {
+            state.editor = editor;
+            if (editor) registerEditor(); else unregisterEditor();
+        }
+
+        function newEditor(fields) {
+            return Object.assign({ mode: 'new', noteId: null, baseVersion: null, text: '', original: '', busy: false, error: null, conflict: null, gone: false, changedElsewhere: false, composing: false }, fields);
+        }
+
+        // ---- loading ------------------------------------------------------------------------------------------------
+
+        function findNote(id) {
+            var notes = state.cell && Array.isArray(state.cell.notes) ? state.cell.notes : [];
+            for (var i = 0; i < notes.length; i++) if (notes[i] && notes[i].id === id) return notes[i];
+            return null;
+        }
+
+        /** A refresh never touches the text of an open editor: it adopts a newer version only into a clean one. */
+        function reconcileEditor() {
+            var editor = state.editor;
+            if (!editor || editor.mode !== 'edit') return;
+            var note = findNote(editor.noteId);
+            if (!note || note.deleted === true) { editor.gone = true; return; }
+            if (typeof note.version === 'number' && note.version > editor.baseVersion) {
+                if (editor.text === editor.original) {
+                    editor.text = note.text; editor.original = note.text; editor.baseVersion = note.version; editor.changedElsewhere = false;
+                } else {
+                    editor.changedElsewhere = true;
+                }
+            }
+        }
+
+        function applyCell(result) {
+            if (result.status === 200 && result.body && typeof result.body === 'object') {
+                state.cell = result.body; state.load = 'ready'; state.failedStatus = null; state.stale = false;
+                state.groups = groupCell(state.cell);            // startAdd below reads canAddNote
+                reconcileEditor();
+                if (queuedAdd) {
+                    var queued = queuedAdd;
+                    queuedAdd = null;
+                    startAdd(queued.text);
+                }
+            } else if (result.status === 404) {
+                if (noteIsDirty(state.editor)) {
+                    state.notice = 'cellGone'; state.stale = true;     // the typed text stays; the cell it belonged to is gone
+                } else {
+                    setEditor(null); state.cell = null; state.load = 'unavailable'; state.history = null;
+                }
+            } else if (state.cell === null) {
+                state.load = 'failed'; state.failedStatus = result.status;
+            } else {
+                state.stale = true;                                      // keep showing the last good list
+            }
+            changed();
+        }
+
+        function refresh() {
+            if (!state.open || !state.anchor) return Promise.resolve();
+            if (refreshing && refreshing.seq === seq) { refreshAgain = true; return refreshing.promise; }
+            var mine = { seq: seq, promise: null };
+            mine.promise = (async function () {
+                try {
+                    do {
+                        refreshAgain = false;
+                        var result = await read(cellUrl(state.anchor));
+                        if (mine.seq !== seq || !state.open) return;
+                        applyCell(result);
+                    } while (refreshAgain && mine.seq === seq);
+                } finally {
+                    if (refreshing === mine) refreshing = null;
+                }
+            })();
+            refreshing = mine;
+            return mine.promise;
+        }
+
+        async function open(anchor, opts) {
+            opts = opts || {};
+            var next = normalizeAnchor(anchor);
+            if (!next) return false;
+            var pending = typeof opts.pendingText === 'string' ? opts.pendingText : '';
+            var wantAdd = opts.startAdd === true || pending !== '';
+            if (state.open && sameAnchor(state.anchor, next)) {
+                if (opts.identity) state.identity = opts.identity;
+                if (wantAdd) {
+                    if (state.load === 'ready') startAdd(pending); else queuedAdd = { text: pending };
+                }
+                changed();
+                await refresh();
+                return true;
+            }
+            if (decideLeave({ open: state.open, sameAnchor: false, dirty: noteIsDirty(state.editor) }) === 'confirm') {
+                if (!(await ask('discard', { text: state.editor.text }))) return false;
+            }
+            var mySeq = ++seq;
+            unregisterEditor();
+            state = freshState();
+            state.open = true; state.anchor = next; state.identity = opts.identity || null; state.load = 'loading';
+            queuedAdd = wantAdd ? { text: pending } : null;
+            saving = null;
+            if (typeof deps.onOpened === 'function') deps.onOpened(next);
+            changed();
+            var result = await read(cellUrl(next));
+            if (mySeq !== seq || !state.open) return true;
+            applyCell(result);
+            return true;
+        }
+
+        async function close() {
+            if (!state.open) return true;
+            if (decideLeave({ open: true, sameAnchor: false, dirty: noteIsDirty(state.editor), closing: true }) === 'confirm') {
+                if (!(await ask('discard', { text: state.editor.text }))) return false;
+            }
+            var anchor = state.anchor;
+            seq += 1;
+            unregisterEditor();
+            state = freshState();
+            queuedAdd = null;
+            saving = null;
+            if (typeof deps.onClosed === 'function') deps.onClosed(anchor);
+            changed();
+            return true;
+        }
+
+        function onRemoteEvent(evt) {
+            if (!state.open || !state.anchor || !eventMatchesAnchor(state.anchor, evt)) return;
+            refresh();
+        }
+
+        // ---- the note editor ----------------------------------------------------------------------------------------
+
+        function startAdd(text) {
+            var extra = typeof text === 'string' ? text : '';
+            if (!state.open || !state.groups.canAddNote) {
+                state.notice = 'cannotAdd';
+                if (extra) state.leftoverText = state.leftoverText ? state.leftoverText + '\n' + extra : extra;   // never dropped
+                changed();
+                return false;
+            }
+            var editor = state.editor;
+            if (editor && editor.mode === 'new') {
+                if (extra) editor.text = editor.text ? editor.text + '\n' + extra : extra;
+                changed();
+                return true;
+            }
+            if (editor && noteIsDirty(editor)) {
+                if (extra) state.leftoverText = state.leftoverText ? state.leftoverText + '\n' + extra : extra;
+                blocked();
+                changed();
+                return false;
+            }
+            state.notice = null;
+            setEditor(newEditor({ text: extra }));
+            changed();
+            return true;
+        }
+
+        function startEdit(noteId) {
+            var note = findNote(noteId);
+            if (!note || noteActions(note).indexOf('edit') < 0) return false;
+            if (state.editor && noteIsDirty(state.editor)) { blocked(); return false; }
+            setEditor(newEditor({ mode: 'edit', noteId: note.id, baseVersion: note.version, text: note.text, original: note.text }));
+            changed();
+            return true;
+        }
+
+        function setText(text) {
+            if (!state.editor) return;
+            state.editor.text = String(text);
+            state.editor.error = null;
+            changed();
+        }
+
+        function setComposing(on) {
+            if (state.editor) state.editor.composing = on === true;
+        }
+
+        function saveEditor() {
+            var editor = state.editor;
+            if (!editor) return Promise.resolve({ ok: false, reason: 'none' });
+            if (saving) return saving;
+            if (editor.mode === 'edit' && editor.gone) return Promise.resolve({ ok: false, reason: 'gone' });
+            if (editor.text.trim() === '') {
+                editor.error = { kind: 'empty' };
+                changed();
+                return Promise.resolve({ ok: false, reason: 'empty' });
+            }
+            if (editor.mode === 'edit' && editor.text === editor.original) {
+                setEditor(null);
+                changed();
+                return Promise.resolve({ ok: true, noChange: true });
+            }
+            editor.busy = true; editor.error = null;
+            changed();
+            var running = doSave(editor).then(function (result) { if (saving === running) saving = null; return result; });
+            saving = running;
+            return running;
+        }
+
+        async function doSave(editor) {
+            var isNew = editor.mode === 'new';
+            var anchor = state.anchor;
+            var payload = isNew
+                ? { scope: anchor.scope, kind: anchor.kind, date: anchor.date, target: anchor.target, text: editor.text }
+                : { noteId: editor.noteId, text: editor.text, baseVersion: editor.baseVersion };
+            var result = await write(isNew ? 'create' : 'edit', payload);
+            var live = state.editor === editor;
+            if (live) editor.busy = false;
+            var body = result.body && typeof result.body === 'object' ? result.body : null;
+            if ((result.status === 200 || result.status === 201) && body) {
+                if (live) {
+                    setEditor(null);
+                    if (body.noChange !== true) say('saved');
+                    changed();
+                }
+                await refresh();
+                return { ok: true, note: body.note || null };
+            }
+            if (!live) return { ok: false, reason: 'abandoned' };
+            var reason = 'failed';
+            editor.error = null;
+            if (result.status === 409 && body && body.server && typeof body.server === 'object') {
+                editor.conflict = { server: body.server };
+                reason = 'conflict';
+            } else if (result.status === 404) {
+                if (isNew) { editor.error = { kind: 'unavailable' }; reason = 'unavailable'; } else { editor.gone = true; reason = 'gone'; }
+            } else if (result.status === 400) {
+                editor.error = { kind: 'invalid', message: body && typeof body.message === 'string' ? body.message : null, code: body && typeof body.error === 'string' ? body.error : null };
+                reason = 'invalid';
+            } else if (result.status === 401) {
+                editor.error = { kind: 'signedOut' }; reason = 'signedOut';
+            } else if (result.status === 403) {
+                editor.error = { kind: 'forbidden' }; reason = 'forbidden';
+            } else {
+                editor.error = { kind: 'failed', status: result.status }; reason = 'failed';
+            }
+            changed();
+            return { ok: false, reason: reason };
+        }
+
+        function resolveConflict(choice) {
+            var editor = state.editor;
+            if (!editor || !editor.conflict) return Promise.resolve({ ok: false, reason: 'none' });
+            var server = editor.conflict.server;
+            if (choice === 'overwrite') {
+                editor.baseVersion = server.version;
+                editor.conflict = null;
+                return saveEditor();
+            }
+            if (choice === 'useTheirs') {
+                var theirs = typeof server.text === 'string' ? server.text : '';
+                editor.text = theirs; editor.original = theirs; editor.baseVersion = server.version;
+                editor.changedElsewhere = false; editor.error = null;
+            }
+            editor.conflict = null;                                       // 'keepEditing' (and anything unknown): the text and base stay
+            changed();
+            return Promise.resolve({ ok: true });
+        }
+
+        /** The edited note was deleted meanwhile: the typed text becomes a new note, on the user's say-so. */
+        function addAsNew() {
+            var editor = state.editor;
+            if (!editor || editor.gone !== true) return false;
+            editor.mode = 'new'; editor.noteId = null; editor.baseVersion = null; editor.original = '';
+            editor.gone = false; editor.error = null; editor.conflict = null; editor.changedElsewhere = false;
+            changed();
+            return true;
+        }
+
+        async function cancelEditor() {
+            if (!state.editor) return true;
+            if (noteIsDirty(state.editor) && !(await ask('discard', { text: state.editor.text }))) return false;
+            setEditor(null);
+            changed();
+            return true;
+        }
+
+        // ---- note actions -------------------------------------------------------------------------------------------
+
+        function failToast(status, key) {
+            if (status === 401) toast('error', 'signedOut');
+            else if (status === 403) toast('error', 'forbidden');
+            else if (status === 404) toast('info', 'alreadyGone');
+            else toast('error', key);
+        }
+
+        async function requestDelete(noteId) {
+            var note = findNote(noteId);
+            if (!note || noteActions(note).indexOf('delete') < 0) return false;
+            if (!(await ask('delete', { mine: note.mine === true }))) return false;
+            var result = await write('delete', { noteId: noteId });
+            if (result.status !== 200) {
+                failToast(result.status, 'deleteFailed');
+                if (result.status === 404) await refresh();
+                return false;
+            }
+            if (state.editor && state.editor.noteId === noteId) {
+                if (noteIsDirty(state.editor)) state.editor.gone = true; else setEditor(null);
+            }
+            say('deleted');
+            changed();
+            await refresh();
+            return true;
+        }
+
+        async function restore(noteId) {
+            var note = findNote(noteId);
+            if (!note || noteActions(note).indexOf('restore') < 0) return false;
+            var result = await write('restore', { noteId: noteId, version: note.version });
+            if (result.status !== 200) {
+                failToast(result.status, 'restoreFailed');
+                if (result.status === 404 || result.status === 403) await refresh();
+                return false;
+            }
+            say('restored');
+            changed();
+            await refresh();
+            return true;
+        }
+
+        // ---- history ------------------------------------------------------------------------------------------------
+
+        async function loadHistory(history, url) {
+            state.history = history;
+            changed();
+            var result = await read(url);
+            if (state.history !== history) return false;
+            if (result.status === 200 && Array.isArray(result.body)) {
+                history.rows = historyRows(result.body); history.load = 'ready';
+            } else {
+                history.load = result.status === 404 ? 'unavailable' : 'failed';
+            }
+            changed();
+            return history.load === 'ready';
+        }
+
+        function showHistory(noteId) {
+            var note = findNote(noteId);
+            var history = { kind: 'note', noteId: noteId, rows: [], load: 'loading', canRestore: !!note && note.deleted !== true && note.canEdit === true, currentVersion: note ? note.version : null };
+            return loadHistory(history, API + 'NoteHistory?noteId=' + encodeURIComponent(noteId));
+        }
+
+        function showFreeTextHistory() {
+            if (!state.open || !state.anchor) return Promise.resolve(false);
+            return loadHistory({ kind: 'freeText', noteId: null, rows: [], load: 'loading', canRestore: false, currentVersion: null }, API + 'FreeTextHistory?' + anchorQuery(state.anchor));
+        }
+
+        function hideHistory() {
+            state.history = null;
+            changed();
+        }
+
+        /** Restore an older revision of MY note: a new revision with that text (R110). Not offered for anyone else's note. */
+        async function restoreRevision(noteId, version) {
+            var note = findNote(noteId);
+            if (!note || note.deleted === true || note.canEdit !== true) return false;
+            var result = await write('restore', { noteId: noteId, version: version });
+            if (result.status !== 200) {
+                failToast(result.status, 'restoreFailed');
+                return false;
+            }
+            say('restored');
+            changed();
+            await refresh();
+            await showHistory(noteId);
+            return true;
+        }
+
+        return {
+            getState: function () { return state; },
+            isDirty: function () { return noteIsDirty(state.editor); },
+            setDraftHook: function (next) { hook = next && typeof next.isActive === 'function' && typeof next.write === 'function' ? next : null; },
+            open: open, close: close, refresh: refresh, onRemoteEvent: onRemoteEvent,
+            startAdd: startAdd, startEdit: startEdit, setText: setText, setComposing: setComposing,
+            saveEditor: saveEditor, resolveConflict: resolveConflict, addAsNew: addAsNew, cancelEditor: cancelEditor,
+            requestDelete: requestDelete, restore: restore,
+            showHistory: showHistory, showFreeTextHistory: showFreeTextHistory, hideHistory: hideHistory, restoreRevision: restoreRevision
+        };
+    }
+
     var core = {
+        normalizeAnchor: normalizeAnchor,
+        createController: createController,
         parseNotesLink: parseNotesLink,
         formatNotesLink: formatNotesLink,
         readNotesParam: readNotesParam,

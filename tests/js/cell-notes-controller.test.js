@@ -17,7 +17,7 @@ const settle = async (n) => { for (let i = 0; i < (n || 6); i++) await new Promi
 // ---- a fake server with the real endpoints' rules ----------------------------------------------------------------------
 
 function makeServer() {
-    const state = { notes: [], nextId: 1, clock: 0, requests: [], failNext: null, canAdd: true, labels: { calendar: 'Alhut', level: 'Whole calendar', date: 'Monday, 5 January 2026', row: 'Morning' } };
+    const state = { notes: [], nextId: 1, clock: 0, requests: [], failNext: null, canAdd: true };
     const stamp = () => '2026-01-05T08:' + String(10 + (state.clock++)).padStart(2, '0') + ':00Z';
 
     function view(n, viewer) {
@@ -39,7 +39,6 @@ function makeServer() {
         if (route === 'Cell' && method === 'GET') {
             return { status: 200, body: { anchor: {}, level: 'calendar', freeText: null, notes: state.notes.map((n) => view(n, viewer)), inherited: [], permissions: { canAddNote: state.canAdd, canOpenSource: true } } };
         }
-        if (route === 'CellLabels' && method === 'GET') return { status: 200, body: state.labels };
         if (route === 'Note' && method === 'POST') {
             if (String(body.text).length > 2000) return { status: 400, body: { error: 'ANNOTATION_TOO_LONG', message: 'too long' } };
             const n = { id: state.nextId++, authorId: viewer.id, authorName: viewer.name, text: body.text, version: 1, createdAt: stamp(), updatedAt: stamp(), deleted: false, revisions: [] };
@@ -109,14 +108,15 @@ const requestsTo = (server, route) => server.state.requests.filter((r) => r.url.
 
 // ---- open -------------------------------------------------------------------------------------------------------------
 
-test('open: loads the cell and the labels, lists this level, and tells the shell when it opened', async () => {
+test('open: loads the cell, lists this level, keeps the identity labels the caller gave, and tells the shell when it opened', async () => {
     const server = makeServer();
     const { controller, calls } = makeController(server, ANN);
-    assert.equal(await controller.open(ANCHOR), true);
+    assert.equal(await controller.open(ANCHOR, { identity: { calendar: 'Alhut', level: 'Whole calendar', date: 'Monday, 5 January 2026', row: 'Morning' } }), true);
     const s = controller.getState();
     assert.equal(s.open, true);
     assert.equal(s.load, 'ready');
     assert.equal(s.identity.calendar, 'Alhut');
+    assert.equal(server.state.requests.length, 1, 'one request: the cell (labels come from the grid or the server-rendered page, never from a second endpoint)');
     assert.deepEqual(s.groups.live, []);
     assert.equal(s.groups.canAddNote, true);
     assert.deepEqual(calls.opened, [ANCHOR]);
@@ -124,15 +124,19 @@ test('open: loads the cell and the labels, lists this level, and tells the shell
     assert.match(cell.url, /\/Api\/Calendar\/Annotations\/Cell\?scope=shifts%3A1%3A2&kind=slot&date=2026-01-05&target=7$/);
 });
 
-test('open with a caller-supplied identity does not ask the server for labels', async () => {
+test('open without an identity keeps none (the view falls back to the kind and the date) and invalid anchors are refused', async () => {
     const server = makeServer();
     const { controller } = makeController(server, ANN);
-    await controller.open(ANCHOR, { identity: { calendar: 'X', level: 'Y', date: 'Z', row: 'R' } });
-    assert.equal(requestsTo(server, 'CellLabels').length, 0);
-    assert.equal(controller.getState().identity.calendar, 'X');
+    await controller.open(ANCHOR);
+    assert.equal(controller.getState().identity, null);
+    assert.equal(await controller.open({ scope: 'shifts:1:2', kind: 'person', date: '2026-02-30', target: 7 }), false);
+    assert.equal(await controller.open({ scope: '', kind: 'person', date: '2026-01-05', target: 7 }), false);
+    assert.equal(await controller.open(null), false);
+    assert.equal(controller.getState().anchor.kind, 'slot', 'a refused open leaves the panel as it was');
+    assert.equal(server.state.requests.length, 1);
 });
 
-test('open: a missing or foreign cell is "unavailable" and shows nothing about it (no labels, no cell)', async () => {
+test('open: a missing or foreign cell is "unavailable" and shows nothing about it (no cell, no notes, no actions)', async () => {
     const server = makeServer();
     server.state.failNext = { match: 'Cell?', answer: { status: 404, body: null } };
     const { controller } = makeController(server, ANN);
@@ -140,7 +144,7 @@ test('open: a missing or foreign cell is "unavailable" and shows nothing about i
     const s = controller.getState();
     assert.equal(s.load, 'unavailable');
     assert.equal(s.cell, null);
-    assert.equal(s.identity, null, 'labels fetched in parallel are dropped with the cell: no title leak');
+    assert.deepEqual([s.groups.live, s.groups.deleted, s.groups.others, s.groups.canAddNote], [[], [], [], false]);
 });
 
 test('open: a server error is "failed" and a refresh recovers', async () => {
