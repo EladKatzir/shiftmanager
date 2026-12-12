@@ -146,10 +146,15 @@ public sealed class CalendarAnnotationGrid
         _rows = rows ?? throw new ArgumentNullException(nameof(rows));
         _linkedAnnotated = linkedAnnotated ?? new HashSet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>();
         HeaderWritable = headerWritable;
+        HasWritableRow = _rows.Values.Any(r => r.Writable);
     }
 
     /// <summary>The caller may write a date header's Free Text (header cells render their controls for writers even when empty).</summary>
     public bool HeaderWritable { get; }
+
+    /// <summary>At least one row of the grid is a writable anchor (the authorizer's verdict): the grid renders its ONE shared,
+    /// hidden pencil (<c>button.cal-annot__edit--floating</c>) only then — an empty writable cell has no pencil markup of its own.</summary>
+    public bool HasWritableRow { get; }
 
     /// <summary>Every anchor that has something to draw.</summary>
     public IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> Cells => _cells;

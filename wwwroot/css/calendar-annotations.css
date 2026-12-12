@@ -243,6 +243,25 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     opacity: 1;
 }
 
+/* The shared pencil (R116, UI-02 fix round 1): an empty writable cell carries no pencil markup of its own; the grid root has
+   ONE hidden button that the cell editor's script (UI-03) shows over the hovered / focused writable cell (a row with
+   data-anchor-writable="true" plus the cell's data-date). It sits outside every cell, so the cell hover rule above never
+   reaches it: once shown it is opaque. A class rule's display must not undo the hidden attribute. The script sets its
+   position (absolute inside the grid root, or it moves the button into the cell). */
+.cal-annot__edit--floating {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inset-block-end: auto;
+    inset-inline-end: auto;
+    z-index: 4;
+    opacity: 1;
+}
+
+.cal-annot__edit--floating[hidden] {
+    display: none;
+}
+
 /* Inherited level(s): ONE compact line, read-only. The tab dot mirrors .cal-tab__dot. */
 .cal-annot--inherited {
     display: block;

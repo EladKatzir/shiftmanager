@@ -41,6 +41,21 @@
             .AppendHtml("\" data-annotations-enabled");
     }
 
+    // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
+    // The grid renders ONE shared, hidden pencil instead — only with the switch on AND at least one writable row anchor —
+    // which the cell editor's script (UI-03) shows over the hovered / focused writable cell. It decides that a cell is
+    // writable from its row's data-anchor-writable="true" and its own data-date. A cell that already renders annotation
+    // markup keeps its own pencil. Built as markup that is emitted or not and written directly after </table> with no
+    // whitespace of its own, so with the switch off (null) not one byte of the grid changes.
+    Microsoft.AspNetCore.Html.IHtmlContent? sharedPencil = null;
+    if (annotationsEnabled && Model.Annotations is { HasWritableRow: true })
+    {
+        sharedPencil = new Microsoft.AspNetCore.Html.HtmlString(
+            "<button type=\"button\" class=\"cal-annot__edit cal-annot__edit--floating\" aria-label=\""
+            + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(Localizer["Annotation_EditText"].Value)
+            + "\" hidden></button>");
+    }
+
     // How many day notes fit INLINE in a date header, derived from the day column's resolved width.
     // This has to be decided server-side: CSS cannot read a <col> width, @container does not apply to
     // internal table elements, and `contain` is forbidden on the calendar's ancestor chain (it would
@@ -404,7 +419,7 @@
                 }
             }
         </tbody>
-    </table>
+    </table>@sharedPencil
 
     @if (hasAnyDayNote)
     {
