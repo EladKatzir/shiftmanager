@@ -20,7 +20,7 @@ carries the run label ``QA-evt02-<run id>``; ``d+n`` = ``n`` days after the firs
   d+0  Dana  two chores in ONE cell: typed "Pantry run" and untyped "Sweep floor"
   d+1  Dana  typed "Night cleanup" with a note holding markup and quotes; a chore stamped molecule 2 (type Vault) that must stay invisible
   d+2  Dana  typed "Pot wash" 18:30-20:00; MORNING shift (assignment note "F note")
-  d+3  Dana  typed chore with a 200-character title; Hakam duty with a note holding markup
+  d+3  Dana  typed chore with a 200-character title; Hakam duty with a note holding markup (``POST /Api/Calendar/QuickAddOnDuty``, which stores ``Notes``)
   d+4  Dana  typed with the Hebrew type, Hebrew title; MORNING shift (the x target)
   d+5  Dana  untyped chore whose title is markup + quotes; AFTERNOON shift (the trainee + target)
   d+6  Dana  a HOME row (the Chores HOME chip)
@@ -46,7 +46,9 @@ Cases (a section that fails or crashes is RECORDED and the run goes on, so a RED
   A6  Read-only.  Digests of ``Chores``, ``OnDuties``, ``ShiftAssignments`` and ``ShiftInstances`` are identical before the first and after the last READ; no native
       dialog and no uncaught page error.
 
-The initial switch state is put back; every fixture row is removed again (the app's own ClearAssignment / DeleteChore first, then labelled deletes); a left-over
+Product rows (chores, shifts, the duty) go in through the app's own endpoints; a raw labelled write is used only for what the product cannot create (the chore types, the
+other molecule's chore, the HOME row, the chore times, the assignment note).  The initial switch state is put back; every fixture row is removed again (the app's own
+ClearAssignment / DeleteChore / DeleteOnDuty first, then labelled deletes); a left-over
 row or a changed table count fails the run.  Evidence: ``test_evt_02_context_badges_evidence.json`` (+ ``..._views.json``) and the screenshots.
 
 Opt-in (``DEFAULT = False``): ``run_e2e.py --only "evt_02*"``.
@@ -104,6 +106,25 @@ ELLIPSIS_JS = r"""([row, date, text]) => {
            leftInset: Math.round((ar.left - cr.left) * 10) / 10, rightInset: Math.round((cr.right - ar.right) * 10) / 10 }; }"""
 
 GRID_HTML_JS = "() => { const g = document.querySelector('.excel-calendar'); return g ? g.outerHTML : null; }"
+
+# where a badge's text sits against the box that clips it (a Range ignores the clipping): the FIRST and the LAST character of the text are measured against the name box, so
+# "head cut" (the first character is outside the box) is told from "tail cut" (the normal ellipsis, whatever the direction of the run)
+CLIP_JS = r"""([row, date, text]) => {
+  const cell = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]'); if (!cell) return null;
+  const chip = Array.from(cell.querySelectorAll('.excel-calendar__assignment')).find(a => ((a.querySelector('.excel-calendar__assignment-name') || a).textContent || '').trim() === text);
+  if (!chip) return null;
+  const n = chip.querySelector('.excel-calendar__assignment-name') || chip, cs = getComputedStyle(n), range = document.createRange(); range.selectNodeContents(n);
+  const tr = range.getBoundingClientRect(), nr = n.getBoundingClientRect();
+  const walker = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), nodes = []; while (walker.nextNode()) { if (walker.currentNode.nodeValue.trim()) nodes.push(walker.currentNode); }
+  const charRect = (node, at) => { const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 1); return r.getBoundingClientRect(); };
+  const outside = (r) => r.left < nr.left - 0.5 || r.right > nr.right + 0.5;
+  const first = nodes.length ? charRect(nodes[0], nodes[0].nodeValue.search(/\S/)) : null;
+  const lastNode = nodes.length ? nodes[nodes.length - 1] : null, last = lastNode ? charRect(lastNode, lastNode.nodeValue.replace(/\s+$/, '').length - 1) : null;
+  const strongRtl = /[\u0590-\u08FF]/.test(n.textContent || ''), strongLtr = /[A-Za-z]/.test(n.textContent || '');
+  return { dir: cs.direction, textAlign: cs.textAlign, textOverflow: cs.textOverflow, scrollW: n.scrollWidth, clientW: n.clientWidth, overflowing: n.scrollWidth > n.clientWidth,
+           textLeft: Math.round(tr.left * 10) / 10, textRight: Math.round(tr.right * 10) / 10, boxLeft: Math.round(nr.left * 10) / 10, boxRight: Math.round(nr.right * 10) / 10,
+           clippedLeft: tr.left < nr.left - 0.5, clippedRight: tr.right > nr.right + 0.5, script: strongLtr && !strongRtl ? 'latin' : (strongRtl ? 'hebrew' : 'other'),
+           headCut: first ? outside(first) : null, tailCut: last ? outside(last) : null, text: (n.textContent || '').trim() }; }"""
 
 
 class Run(DetailsRun):
@@ -179,6 +200,14 @@ class Run(DetailsRun):
         shift("F", i.st_morning, 2)
         shift("R", i.st_morning, 4)
         shift("G", i.st_afternoon, 5)
+        # the Hakam duty with a markup note: the product's own endpoint (QuickAddOnDuty stores ``Notes``, limit 1000)
+        res = scn.post_override(page, "/Api/Calendar/QuickAddOnDuty", {"date": self.w.d(3), "assigneeId": self.dana, "onDutyType": 0, "notes": self.duty_note})
+        row = db.q("SELECT Id, Notes FROM OnDuties WHERE UserId = ? AND Date = ? AND Type = 0 AND CanceledAt IS NULL", (self.dana, self.w.d(3)))
+        if res["status"] != 200 or len(row) != 1:
+            raise AssertionError(f"QuickAddOnDuty duty: {res}, rows {row}")
+        self.rows["E"] = {"duty": row[0]["Id"]}
+        if "<b>d</b>" not in (row[0]["Notes"] or ""):
+            raise AssertionError(f"QuickAddOnDuty duty: the product did not keep the markup note as sent (stored {row[0]['Notes']!r}) - the markup-as-text checks would be vacuous")
 
     def insert_fixtures(self):
         i = self.ids
@@ -188,9 +217,6 @@ class Run(DetailsRun):
             "INSERT INTO Chores (CompanyId, MoleculeId, UserId, Date, Title, WeightMinutes, CreatedBy, CreatedAt, ChoreTypeId, Notes) VALUES (?, ?, ?, ?, ?, 480, ?, ?, ?, ?)",
             (self.company, i.mol2, self.dana, self.w.d(1), self.titles["vault"], self.creator, now_text(), self.types["vault"], self.chore_notes["vault"]), label=self.label)
         self.rows["vault"] = {"chore": vault}
-        _, duty = db.fixture_write("INSERT INTO OnDuties (UserId, Date, Type, Notes, CreatedBy, CreatedAt) VALUES (?, ?, 0, ?, ?, ?)",
-                                   (self.dana, self.w.d(3), self.duty_note, self.creator, now_text()), label=self.label)
-        self.rows["E"] = {"duty": duty}
         home_type = db.scalar("SELECT Id FROM ShiftTypes WHERE Key = 'HOME' AND MoleculeId = ?", (i.mol,))
         if home_type is None:
             raise common.ConfigError(f"molecule {i.mol} has no HOME shift type")
@@ -213,6 +239,8 @@ class Run(DetailsRun):
                     answers.append({"clear": key, **scn.brief(ui.api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": row["assignment"]}))})
                 if "chore" in row and key != "vault" and db.count("Chores", "Id = ? AND CanceledAt IS NULL", (row["chore"],)):
                     answers.append({"delete": key, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": row["chore"]}))})
+                if "duty" in row and db.count("OnDuties", "Id = ? AND CanceledAt IS NULL", (row["duty"],)):
+                    answers.append({"deleteDuty": key, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteOnDuty", {"id": row["duty"]}))})
         except Exception as ex:  # noqa: BLE001 - recorded: the labelled deletes below still run
             answers.append({"appCleanupFailed": f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:200]}"})
         for row in self.rows.values():
@@ -264,7 +292,9 @@ class Run(DetailsRun):
                 check(cp, not chip["remove"], f"A1 {key}: the badge has a remove control")
                 check(cp, chip["detailsType"] == "chore" and chip["detailsId"] is None, f"A1 {key}: data-details-type={chip['detailsType']!r} data-details-id={chip['detailsId']!r}, expected chore / no id")
                 check(cp, not chip["plus"] and not chip["commitment"], f"A1 {key}: the badge carries a trainee + or the commitment class")
-            self.shot(page, "A1_badges_en")
+            ui.reveal_row(page, self.row())
+            page.locator(f'tr[data-row-id="{self.row()}"]').first.screenshot(path=os.path.join(common.evid_dir(), "evt02_A1_badges_en.png"))     # Dana's row, badges in view (review M-3)
+            self.evidence["shots"].append("evt02_A1_badges_en.png")
         with Section(cp, "A1/long-title"):
             page = self.page("moladmin_oren")
             text = f"Kitchen{SEP}{LONG_TITLE}"
@@ -504,10 +534,30 @@ class Run(DetailsRun):
                                                   [ui.cell_selector(self.row(), date) + " .excel-calendar__assignment", chip["i"]])
                         r, vp = pop["rect"], pop["viewport"]
                         check(cp, r["left"] >= 0 and r["right"] <= vp["w"], f"A3 RTL: the popover leaves the viewport {r} {vp}")
-                        if chip_rect["right"] - r["width"] >= 8 and chip_rect["right"] <= vp["w"] - 8:
+                        clamped = not (chip_rect["right"] - r["width"] >= 8 and chip_rect["right"] <= vp["w"] - 8)
+                        self.record_placement("night badge", True, chip_rect, r, vp["w"], clamped)       # whether the alignment check below ran is evidence too (review M-6)
+                        if not clamped:
                             check(cp, abs(r["right"] - chip_rect["right"]) <= 2, f"A3 RTL: popover right edge {r['right']:.1f} vs chip right edge {chip_rect['right']:.1f}")
                     self.shot(page, "A3_night_popover_he")
-                    page.keyboard.press("Escape")
+                    self.escape_focus_check(cp, "A3 RTL night badge", page, self.row(), date, chip["i"])
+                # EVT-02 review M-2: a narrow English badge on the RTL page loses its HEAD to the ellipsis ("...t cleanup"); a Hebrew badge does not.  Measured, recorded as a finding.
+                clip = {}
+                for key, day, text in [e for e in self.expectations(True) if e[0] in ("night", "heb")]:
+                    ui.reveal_row(page, self.row())
+                    clip[key] = page.evaluate(CLIP_JS, [self.row(), self.w.d(day), text])
+                self.evidence["observations"].append({"rtlBadgeClip": clip})
+                night = clip.get("night")
+                if check(cp, night is not None, "A3 RTL clip: the night badge could not be measured"):
+                    if night["overflowing"] and night["headCut"]:
+                        heb = clip.get("heb") or {}
+                        self.evidence["findings"].append({"id": "RTL-BADGE-HEAD-CLIP", "where": "Shifts By Person, he-IL RTL page, the badge \"Kitchen . Night cleanup\"",
+                                                          "what": "an English badge that does not fit its column loses the HEAD of its text on the RTL page (the visible part reads \"...t cleanup\"): the LTR run is right-aligned and "
+                                                                  "overflows to the left, so the first characters are outside the box.  The full name is in the tooltip and the details.  Cosmetic (CSS / product), not an "
+                                                                  f"EVT-02 failure.  For comparison the Hebrew badge is longer than its box too (overflowing {heb.get('overflowing')}), but its head is "
+                                                                  f"{'cut' if heb.get('headCut') else 'visible'} and its tail is {'cut' if heb.get('tailCut') else 'visible'} (the normal ellipsis at the end of an RTL run).",
+                                                          "measure": night, "comparison": heb})
+                    else:
+                        self.evidence["observations"].append({"rtlBadgeHeadClip": "not reproduced: " + json.dumps(night)})
         with Section(cp, "A3/themes"):
             page = self.page("moladmin_oren")
             self.open_view("moladmin_oren", "user")
@@ -678,17 +728,24 @@ def run(ctx):
             evidence["secondTenant"] = {k: v for k, v in r.second.items() if k in ("created", "projectId", "moleculeId")}
         if len(r.rows) != 13:
             raise AssertionError(f"only {len(r.rows)} of 13 fixtures were written: {sorted(r.rows)}; setup problems: {r.problems['setup']}")
+        r.case = "A4"
         r.a4("off")                                  # the switch has never been on in this run: today
         r.set_switch(True)
         before = db.table_digests(TABLES)
+        r.case = "A1"
         r.a1()
+        r.case = "A2"
         r.a2()
+        r.case = "A3"
         r.a3()
         r.a3_rtl_and_theme()
+        r.case = "A5"
         r.a5()
         after = db.table_digests(TABLES)
+        r.case = "A2"
         r.a2_writes()
         r.set_switch(False)                          # live, no restart
+        r.case = "A4"
         r.a4("off2")
     finally:
         try:
@@ -708,6 +765,7 @@ def run(ctx):
         r.problems["A6"].append("A6: the run did not reach the end of its reads - no digest comparison")
     check(r.problems["A6"], counts_start == counts_after, f"A6: row counts moved around the run (fixtures included): {counts_start} -> {counts_after}")
     evidence["rowCounts"] = {"start": counts_start, "end": counts_after}
+    r.retry_report(r.problems)
     cases = {c: {"result": "PASS" if not probs else "FAIL", "problems": probs} for c, probs in r.problems.items()}
     evidence["cases"] = cases
     problems = [p for probs in r.problems.values() for p in probs]
