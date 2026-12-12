@@ -17475,24 +17475,6 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CellNotes_BackToCalendar" xml:space="preserve">
     <value>Back to the calendar</value>
   </data>
-  <data name="LegacyNote_WrittenBy" xml:space="preserve">
-    <value>Written by</value>
-  </data>
-  <data name="LegacyNote_AddedOn" xml:space="preserve">
-    <value>Added</value>
-  </data>
-  <data name="LegacyNote_Delete" xml:space="preserve">
-    <value>Delete note</value>
-  </data>
-  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
-    <value>Delete this note? This cannot be undone.</value>
-  </data>
-  <data name="LegacyNote_LoadFailed" xml:space="preserve">
-    <value>The note could not be loaded.</value>
-  </data>
-  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
-    <value>The note could not be deleted.</value>
-  </data>
   <!-- UI-04 fix round 1: a row that cannot be named, the note length limit, and the Free Text history labels (masculine in Hebrew: a text, not a note) -->
   <data name="CellNotes_RowUnavailable" xml:space="preserve">
     <value>Row details are not available.</value>
@@ -17514,5 +17496,23 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>Changed</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>Written by</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>Delete note</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>Delete this note? This cannot be undone.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>The note could not be loaded.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
   </data>
 </root>
