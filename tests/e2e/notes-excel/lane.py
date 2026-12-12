@@ -382,6 +382,42 @@ def _check_capture_guard():
         common.LANE = saved
 
 
+def _check_perf_record_guard():
+    """``test_bv08_perf --arg perf_record=...`` writes the committed ``baseline/perf_e02fd55.json``: lane 1 only (HX-04 fix round 1, F1). Refused up front on
+    another lane - ``default`` and an explicit path to that file alike; a session baseline in a file under %TEMP% stays possible on any lane."""
+    import common
+    import test_bv08_perf as perf
+
+    session_file = os.path.join(common.TEMP_DIR, "lane_selftest_perf_session.json")
+    saved = common.LANE
+    try:
+        common.LANE = 1
+        for arg in (None, "", "default", perf.PERF_FILE, session_file):
+            perf.assert_record_lane(arg)                                           # lane 1: nothing changes (no refusal, not even a path check)
+        common.LANE = 2
+        for arg in (None, "", session_file):
+            perf.assert_record_lane(arg)                                           # lane 2: no record / a session baseline elsewhere is fine
+        for arg in ("default", perf.PERF_FILE):
+            _expect_refused(lambda a=arg: perf.assert_record_lane(a), "lane 2", "lane 1", "perf_e02fd55.json", "perf_record", what=f"perf_record={arg!r} from lane 2")
+
+        class _OnlyArgs:                                                           # ctx stub: ``run`` may read ``args`` and nothing else before it refuses
+            def __init__(self, args):
+                self.args = args
+
+            def __getattr__(self, name):
+                raise AssertionError(f"test_bv08_perf.run used ctx.{name} before it refused the committed-baseline record from lane 2")
+
+        saved_idle = common.other_lane_listeners
+        common.other_lane_listeners = lambda netstat_text=None, lane=None: {}      # the other lane is idle: only the lane rule can refuse
+        try:
+            _expect_refused(lambda: perf.run(_OnlyArgs({"perf_window": "manifest", "perf_record": "default"})), "lane 2", "canonical writer",
+                            what="test_bv08_perf.run --arg perf_record=default from lane 2")
+        finally:
+            common.other_lane_listeners = saved_idle
+    finally:
+        common.LANE = saved
+
+
 def _check_powershell_parity(temp):
     """``lane.ps1`` (used by run_isolated.ps1 / stop_isolated.ps1) must derive the SAME table and make the same ownership decisions as Python."""
     import json
@@ -505,6 +541,8 @@ def selftest():
     print("warm profile marker (P0-04): lane 1 stays the bare build sha; a profile primed on the other lane is refused")
     _check_capture_guard()
     print("capture_baselines: the committed baseline files are written from lane 1 only (lane 2 needs --out)")
+    _check_perf_record_guard()
+    print("test_bv08_perf: --arg perf_record=default (or a path to baseline/perf_e02fd55.json) is refused up front on lane 2; lane 1 and a session file stay possible")
     n_pub, n_exe, n_res = _check_powershell_parity(common.TEMP_DIR)
     print(f"lane.ps1 == lane.py: both lane tables identical; {n_pub} publish-folder names, {n_exe} executable paths, {n_res} lane resolutions give the same decisions "
           "(lane 1 never accepts lane 2's ShiftManager.exe, lane 2 never lane 1's, nobody the owner's app)")
@@ -512,7 +550,7 @@ def selftest():
     print(f"PowerShell: {n_scripts} scripts parse without errors and are plain ASCII")
     _check_run_e2e_cli()
     print("run_e2e.py: --lane 2 / --lane=2 / SM_LANE=2 select the lane; --lane 3, a missing value, --lane against a different SM_LANE and an abbreviation are refused (exit 3)")
-    print("selftest ok: lanes (table, defaults, resolution, guards, listeners, perf guard, warm marker, capture guard, PowerShell parity, CLI)")
+    print("selftest ok: lanes (table, defaults, resolution, guards, listeners, perf guard, perf record guard, warm marker, capture guard, PowerShell parity, CLI)")
     return 0
 
 

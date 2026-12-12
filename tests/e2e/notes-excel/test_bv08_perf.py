@@ -761,6 +761,20 @@ def assert_recordable(cfg):
         raise common.ConfigError("perf_record needs a dense data file as the source (run_isolated.ps1 -SourceDb <file>), not the bare frozen snapshot")
 
 
+def assert_record_lane(record_arg):
+    """HX-04 fix round 1 (F1): the committed ``baseline/perf_e02fd55.json`` has ONE canonical writer, lane 1 (the same rule ``capture_baselines`` applies to
+    the other committed baselines). Refuses - before anything is measured - a ``perf_record`` that would write that file from any other lane: ``default``,
+    or an explicit path that resolves to it. A session baseline in another file (``--arg perf_record=<a file under %TEMP%>``) stays possible on any lane."""
+    if not record_arg or common.LANE == 1:
+        return
+    dest = PERF_FILE if record_arg == "default" else common.resolve_out_path(record_arg)
+    if os.path.normcase(os.path.abspath(dest)) == os.path.normcase(os.path.abspath(PERF_FILE)):
+        raise common.ConfigError(
+            f"refusing to record the committed performance baseline from lane {common.LANE} (--arg perf_record={record_arg}): "
+            f"baseline/perf_{baselines.GOLDEN_BUILD}.json has one canonical writer, lane 1, and two lanes must not write the same committed file. "
+            f"From lane {common.LANE} record a session baseline with --arg perf_record=<a file under %TEMP%>.")
+
+
 def run(ctx):
     # HX-04: a performance run needs the machine quiet - refuse before anything is measured when the OTHER lane's instance is listening
     common.require_other_lane_idle("the performance test (test_bv08_perf)")
@@ -773,6 +787,7 @@ def run(ctx):
         raise common.ConfigError("perf_record / perf_baseline need --arg perf_window=manifest: a baseline is tied to the generated data it was measured on")
     if record_arg and base_arg:
         raise common.ConfigError("perf_record and perf_baseline are two different runs")
+    assert_record_lane(record_arg)          # HX-04 fix round 1 (F1): the committed baseline is written from lane 1 only - refused here, before anything is measured
     ids = scn.Ids()
     manifest = dataset = identity = None
     if use_manifest:       # synthetic data: the generator recorded the window it filled
