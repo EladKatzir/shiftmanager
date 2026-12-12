@@ -65,8 +65,11 @@ committed ``baseline/perf_e02fd55.json``):
   sub-check into a failure (use it from the first UI task on);
 * absolute, when the endpoints exist (they answer 404 on a build without them and are then NOT EVALUATED): ``GET Annotations/Range``
   (2 weeks) <= 200 ms p95; ``GET Annotations/CellFragment`` <= 100 ms p95 and <= 5 KB;
-* "annotation queries per grid render = 2" cannot be seen from outside: it is asserted server-side by the xUnit tests
-  ``AnnotationQueryBudgetTests`` (a test-only EF interceptor; 2 commands on every calendar kind and level, whatever the data volume).
+* "annotation queries per grid render = 2" cannot be seen from outside. The xUnit tests ``AnnotationQueryBudgetTests`` (a test-only EF interceptor)
+  pin the SERVICE (``GetRangeAsync`` = 2 commands on every calendar kind and level, whatever the data volume); the PAGE-level count - the commands one
+  grid render sends - needs a page that calls the service (SH-01). Until then it is always listed in ``notEvaluated``
+  (``PAGE_QUERIES_NOT_EVALUATED``), so ``--arg perf_strict=1`` cannot pass without it. The deferred checks and their owners are in the README
+  ("Performance baseline", "Deferred checks").
 
 The comparison goes through the same refusals as every other baseline (``baselines.require_comparable``: same kind, same frozen snapshot hash,
 neither side ``freshCopy=false``), through the fresh-copy check (the isolated DB must still equal the data file it was copied from) and
@@ -544,6 +547,8 @@ def _selftest_fix_round_1():
     assert judge([], [], ["cal"], [], strict=True)[0] == "fail" and judge([], [], [], ["band"], strict=True)[0] == "fail"
     assert judge([], [], [], [], strict=True, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "fail"       # I3: perf_strict cannot pass without the page-level count
     assert judge([], [], [], [], strict=True)[0] == "pass" and judge([], [], [], [], strict=False, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "pass"
+    import inspect
+    assert "abs_res, not_evaluated = {}, [PAGE_QUERIES_NOT_EVALUATED]" in inspect.getsource(run), "run() must start with the page-level query count in not_evaluated"
     # (c) the CPU calibration, both directions, in-run drift, and a baseline without one
     rec = {"before": 58.0, "after": 58.6}
     assert calibration_reasons(rec, 58.5, 59.0) == [] and calibration_reasons(rec, 69.0, 69.0) == [] and calibration_reasons(rec, 47.0, 47.0) == []   # 19 % either way
@@ -804,7 +809,9 @@ def run(ctx):
 
     # annotation endpoints: absolute budgets when they exist
     scope = f"shifts:{ids.mol}:{ids.jt}"
-    abs_res, not_evaluated = {}, []
+    # the page-level "2 annotation queries per grid render" is not measured by anything yet (the xUnit test pins the SERVICE: 2 commands per range read): it
+    # is listed until a page-level test exists, so that perf_strict=1 cannot pass without it (SH-01, the first page that calls GetRangeAsync, removes this entry)
+    abs_res, not_evaluated = {}, [PAGE_QUERIES_NOT_EVALUATED]
     rng = f"/Api/Calendar/Annotations/Range?scope={scope}&from={window.d(0)}&to={window.d(13)}"
     probe, _n, _t = timed_get(cookie, rng)
     if probe == 404:
