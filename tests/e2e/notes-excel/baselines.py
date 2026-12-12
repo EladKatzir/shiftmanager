@@ -327,6 +327,29 @@ def snapshot_sha256(cfg=None):
     return sha
 
 
+FRESH_COPY_TABLES = ("Users", "Grants", "Companies", "Molecules", "ShiftInstances", "ShiftAssignments", "Chores", "OnDuties",
+                     "TimeOffRequests", "CalendarDayNotes", "CalendarTextEntries", "DraftSessions", "ApiKeys", "Projects")
+
+
+def assert_fresh_copy(cfg, tables=FRESH_COPY_TABLES, restart_hint="Restart with run_isolated.ps1 (no -KeepDb)."):
+    """The isolated DB must still be an UNTOUCHED copy of the file it was made from: compare the row counts of ``tables`` with that
+    source (``sourceDb`` of ``sm-notes-env.json``; the frozen snapshot, or the dense data file of a ``-SourceDb`` run). A comparison
+    against a baseline is only meaningful when both sides went through the same states. Raises ``ConfigError``."""
+    src = cfg.raw.get("sourceDb")
+    if not src or not os.path.exists(src):
+        raise common.ConfigError(f"cannot verify the copy is fresh: the source database {src!r} is not readable")
+    drift = {}
+    for t in tables:
+        was = db.immutable_scalar(src, f'SELECT COUNT(*) FROM "{t}"')
+        now = db.scalar(f'SELECT COUNT(*) FROM "{t}"', (), None)
+        if was != now:
+            drift[t] = (was, now)
+    if drift:
+        raise common.ConfigError(
+            "the isolated DB is not a fresh copy of its source any more (table: source -> now) "
+            f"{drift}. {restart_hint}")
+
+
 def make_baseline(kind, data, window, nctx, extra_meta=None):
     """Wrap a NORMALIZED payload with its ``meta`` (the run's window / anchor / threshold live here, not in ``data``)."""
     cfg = common.load_config(require_running=False)
@@ -478,11 +501,12 @@ class SnapshotMismatch(Exception):
     copy (``meta.freshCopy`` is false) - comparing them would be meaningless."""
 
 
-def compare(golden, current, delta=None):
-    """Compare two baseline files (dicts with ``meta`` + ``data``). Raises ``SnapshotMismatch`` across snapshots/kinds.
-
-    -> ``{"kind", "unlisted": [...], "listed": [...], "unused": [...], "total": n}``"""
-    gm, cm = golden["meta"], current["meta"]
+def require_comparable(golden_meta, current_meta):
+    """The refusals every comparison against a baseline file goes through: same ``kind``, same frozen snapshot hash, neither side a
+    ``freshCopy=false`` development capture. Raises ``SnapshotMismatch``. ``compare`` (golden / personas / axe / outputs) and the
+    performance test (``test_bv08_perf``, which compares numbers instead of a flattened payload) both call it, so there is ONE place
+    that decides whether two baseline files may be compared."""
+    gm, cm = golden_meta, current_meta
     if gm.get("kind") != cm.get("kind"):
         raise SnapshotMismatch(f"different kinds: golden is {gm.get('kind')!r}, current is {cm.get('kind')!r}")
     if gm.get("snapshotSha256") != cm.get("snapshotSha256"):
@@ -493,6 +517,14 @@ def compare(golden, current, delta=None):
         if meta.get("freshCopy") is False:       # --allow-dirty development capture: its states differ from a fresh run's
             raise SnapshotMismatch(f"the {side} baseline is marked freshCopy=false (a development capture on a copy that was not fresh) - "
                                    "refusing to compare; capture it again on a fresh copy of the frozen snapshot")
+
+
+def compare(golden, current, delta=None):
+    """Compare two baseline files (dicts with ``meta`` + ``data``). Raises ``SnapshotMismatch`` across snapshots/kinds.
+
+    -> ``{"kind", "unlisted": [...], "listed": [...], "unused": [...], "total": n}``"""
+    gm, cm = golden["meta"], current["meta"]
+    require_comparable(gm, cm)
     diffs = diff_data(golden["data"], current["data"])
     unlisted, listed, unused = filter_delta(diffs, gm["kind"], delta if delta is not None else load_delta())
     return {"kind": gm["kind"], "unlisted": unlisted, "listed": listed, "unused": unused, "total": len(diffs)}

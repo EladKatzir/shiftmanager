@@ -77,21 +77,9 @@ def _destination(kind, out, cfg, many, allow_dirty=False):
 def assert_fresh_copy(cfg):
     """A capture must start from an UNTOUCHED copy of the frozen snapshot: compare row counts of the tables the captures write to
     with the snapshot the copy was made from (the preflight adds and removes one note - net zero)."""
-    src = cfg.raw.get("sourceDb")
-    if not src or not os.path.exists(src):
-        raise ConfigError(f"cannot verify the copy is fresh: the source snapshot {src!r} is not readable")
-    tables = ("Users", "Grants", "Companies", "Molecules", "ShiftInstances", "ShiftAssignments", "Chores", "OnDuties",
-              "TimeOffRequests", "CalendarDayNotes", "CalendarTextEntries", "DraftSessions", "ApiKeys", "Projects")
-    drift = {}
-    for t in tables:
-        was = db.immutable_scalar(src, f'SELECT COUNT(*) FROM "{t}"')
-        now = db.scalar(f'SELECT COUNT(*) FROM "{t}"', (), None)
-        if was != now:
-            drift[t] = (was, now)
-    if drift:
-        raise ConfigError(
-            "the isolated DB is not a fresh copy of the frozen snapshot any more (table: snapshot -> now) "
-            f"{drift}. Restart with run_isolated.ps1 (no -KeepDb; -Build {baselines.GOLDEN_BUILD_SHA} for the golden build), or pass --allow-dirty for a development experiment.")
+    baselines.assert_fresh_copy(
+        cfg, restart_hint=f"Restart with run_isolated.ps1 (no -KeepDb; -Build {baselines.GOLDEN_BUILD_SHA} for the golden build), "
+                          "or pass --allow-dirty for a development experiment.")
 
 
 def capture_kind(kind, ctx, anchor, fresh):

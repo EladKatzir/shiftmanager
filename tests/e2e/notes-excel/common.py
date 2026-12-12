@@ -100,6 +100,16 @@ class Skip(Exception):
     """Raised by a test (or ``ctx.skip``) to mark itself skipped, with the reason as the message."""
 
 
+class Inconclusive(Exception):
+    """Raised by a test that ran to the end but could not reach a verdict (a performance comparison whose timings sit inside the measured noise,
+    or were taken on a machine whose speed differs from the recording's). It is neither a pass nor a failure: ``run_e2e.py`` records the status
+    ``inconclusive`` and ends with exit code 4 unless something failed. ``result`` (optional) is the test's result dict, kept in ``summary.json``."""
+
+    def __init__(self, reason, result=None):
+        super().__init__(reason)
+        self.result = result
+
+
 # --------------------------------------------------------------------------------------------------
 # Instance configuration
 # --------------------------------------------------------------------------------------------------

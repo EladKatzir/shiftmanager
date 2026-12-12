@@ -22,12 +22,14 @@ Order of events
      tests carrying that tag; both may be repeated and are combined with AND between the two kinds.
      ``--arg KEY=VALUE`` (repeatable) hands a free-form input to the tests (``ctx.args``), e.g.
      ``--arg perf_baseline=<file>`` for ``test_bv08_perf``.
-  3. RUN - each ``run(ctx)`` is isolated: AssertionError -> fail, ``Skip`` -> skipped, anything else -> error.
+  3. RUN - each ``run(ctx)`` is isolated: AssertionError -> fail, ``Skip`` -> skipped, ``Inconclusive`` -> inconclusive
+     (ran to the end, no verdict possible: neither a pass nor a failure), anything else -> error.
      A returned dict is stored as the test's result.
-  4. SUMMARY - ``<SM_EVID>/<run id>/summary.json`` (redacted). Exit code 0 only when nothing failed or errored
-     and at least one test ran.
+  4. SUMMARY - ``<SM_EVID>/<run id>/summary.json`` (redacted). Exit code 0 only when nothing failed, errored or was
+     inconclusive and at least one test ran.
 
-Exit codes: 0 green, 1 test failure/error or nothing selected, 2 preflight failed, 3 configuration problem.
+Exit codes: 0 green, 1 test failure/error or nothing selected, 2 preflight failed, 3 configuration problem,
+4 nothing failed but at least one test was inconclusive (P0-06c: a performance comparison that cannot be judged).
 """
 import argparse
 import fnmatch
@@ -64,7 +66,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 import common
 import db
 import ui
-from common import ConfigError, Skip
+from common import ConfigError, Inconclusive, Skip
 
 HERE = common.HARNESS_DIR
 
@@ -336,6 +338,9 @@ def main(argv):
                         rec["result"] = common.redact_obj(result) if isinstance(result, (dict, list)) else None
                     except Skip as ex:
                         rec["status"], rec["reason"] = "skipped", common.redact(str(ex))
+                    except Inconclusive as ex:
+                        rec["status"], rec["reason"] = "inconclusive", common.redact(str(ex))
+                        rec["result"] = common.redact_obj(ex.result) if isinstance(ex.result, (dict, list)) else None
                     except AssertionError as ex:
                         rec["status"], rec["error"] = "failed", common.redact(f"{ex}\n{traceback.format_exc()}")
                     except Exception as ex:  # noqa: BLE001 - a test crash is reported, never swallowed
@@ -344,7 +349,7 @@ def main(argv):
                         ctx.close_contexts()
                     rec["seconds"] = round(time.monotonic() - t0, 1)
                     summary["tests"].append(rec)
-                    print(f"[{rec['status'].upper():>7}] {t['name']} ({rec['seconds']} s)" + (f" - {rec.get('reason')}" if rec["status"] == "skipped" else ""))
+                    print(f"[{rec['status'].upper():>7}] {t['name']} ({rec['seconds']} s)" + (f" - {rec.get('reason')}" if rec["status"] in ("skipped", "inconclusive") else ""))
                     if rec["status"] in ("failed", "error"):
                         print("          " + rec["error"].strip().splitlines()[-1][:300])
                         exit_code = 1
@@ -352,13 +357,16 @@ def main(argv):
             ctx.close_contexts()
             browser.close()
 
-    counts = {k: sum(1 for t in summary["tests"] if t["status"] == k) for k in ("passed", "failed", "error", "skipped")}
+    counts = {k: sum(1 for t in summary["tests"] if t["status"] == k) for k in ("passed", "failed", "error", "skipped", "inconclusive")}
     summary["totals"] = counts
     summary["notes"] = ctx.notes
     for note in ctx.notes:
         print(f"NOTE: {note}")
     summary["finishedAt"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     summary["elapsedSec"] = round(time.time() - started, 1)
+    if exit_code == 0 and counts["inconclusive"]:
+        print(f"{counts['inconclusive']} test(s) inconclusive (no verdict possible) - not green, not a failure: exit 4.")
+        exit_code = 4
     if exit_code == 0 and counts["passed"] == 0:
         print("No test passed (all skipped?) - not green.")
         exit_code = 1
