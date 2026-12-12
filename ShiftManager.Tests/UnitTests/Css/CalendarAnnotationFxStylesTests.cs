@@ -542,7 +542,7 @@ public class CalendarAnnotationFxStylesTests
         var calendar = Rules(Calendar);
         var h = Header();
         var week = One(rules, WeekEmptyHeader, "(pointer: coarse)");
-        var pencil = One(rules, EmptyHeader + " .cal-annot__edit", "(pointer: coarse)");
+        var pencil = One(rules, WeekEmptyHeader + " .cal-annot__edit", "(pointer: coarse)");
         var box = Px(pencil.Declared("block-size"));
 
         // The same technique as the cell marker (C29): a 2 px transparent border around the unchanged 20 px pill.
@@ -600,11 +600,15 @@ public class CalendarAnnotationFxStylesTests
         Px(month.Declared("inset-block-start")).Should().Be(2);
         ((double)(Px(month.Declared("inset-block-start")) + pencil)).Should().BeLessThanOrEqualTo(h.NameBottom);
 
-        // touch: in flow, and its cost is stated (the contract says +26 px in the month view only: 2 px margin + the 24 px box)
+        // touch: in flow, and its cost is stated (the contract says +22 px in the month view only: 2 px margin + the coarse 20 px pencil;
+        // fix round 2: the 24 px box belongs to the week / day band only, so the month header does not grow by it either)
         var coarse = One(rules, MonthEmptyHeader, "(pointer: coarse)");
         coarse.Declared("position").Should().Be("static");
-        var cost = Px(coarse.Declared("margin-block-start")) + Px(One(rules, EmptyHeader + " .cal-annot__edit", "(pointer: coarse)").Declared("block-size"));
-        cost.Should().Be(26);
+        var cost = Px(coarse.Declared("margin-block-start")) + Px(One(rules, ".cal-annot__edit", "(pointer: coarse)").Declared("block-size"));
+        cost.Should().Be(22);
+        rules.Where(r => r.Media == "(pointer: coarse)" && r.Selector.EndsWith(" .cal-annot__edit", StringComparison.Ordinal) && r.Selector.Contains(EmptyHeader, StringComparison.Ordinal) && r.Declared("block-size") == "24px")
+            .Should().OnlyContain(r => r.Selector.StartsWith(".excel-calendar:not(.excel-calendar--compact) ", StringComparison.Ordinal),
+                "the 24 px box is for the out-of-flow week / day band: in the month column it would add 4 px of height to an in-flow band");
     }
 
     [Fact]
@@ -664,5 +668,68 @@ public class CalendarAnnotationFxStylesTests
         CellPreview.Should().Contain(":has(> .cal-annot__expand:not([hidden]))").And.Contain(":not(.cal-annot--header)").And.Contain(":not(.cal-annot--compact)");
         Rules(Annotations).Where(r => r.Selector.EndsWith("> .cal-annot__text", StringComparison.Ordinal) && r.Declared("padding-inline-start") != null)
             .Select(r => r.Selector).Distinct().Should().BeEquivalentTo(new[] { CellPreview });
+    }
+
+    // ---- fix round 2 -------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void TheEmptyBand_DoesNotClipItsControlsFocusRing_ButABandWithContentStillClips()
+    {
+        var rules = Rules(Annotations);
+
+        // N1 (WCAG 2.4.7): the absolute empty band shrink-wraps to the pencil's own 16 / 24 px box, and the ring is drawn OUTSIDE it
+        // (outline 2 px + offset 1 px = 3 px on every side): `overflow: hidden` on the band clips it away on a keyboard focus.
+        var focus = One(rules, ".cal-annot__edit:focus-visible");
+        focus.Declared("outline").Should().StartWith("2px solid");
+        Px(focus.Declared("outline-offset")).Should().Be(1);
+        One(rules, EmptyHeader).Declared("overflow").Should().Be("visible", "the ring of the only control of an empty band must show");
+
+        // a band WITH content keeps clipping: its text (nowrap, ellipsis) must never spill out of the header cell
+        One(rules, ".cal-annot--header").Declared("overflow").Should().Be("hidden");
+        rules.Where(r => r.Declared("overflow") == "visible" && r.Selector.Contains("cal-annot--header", StringComparison.Ordinal))
+            .Select(r => r.Selector).Distinct().Should().BeEquivalentTo(new[] { EmptyHeader }, "only the empty band lets its ring out");
+    }
+
+    private const string CellPencilPreview =
+        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot__text";
+
+    [Fact]
+    public void OnACoarsePointer_ThePreviewEndsBeforeTheAlwaysVisibleWritersPencil()
+    {
+        // R131: on touch the pencil is ALWAYS visible (nothing to hover), 20 px at [2, 22] from the cell's inline-end padding edge,
+        // while the preview ends at the cell's padding (8 px): it would permanently cover ~14 px of a full last line. The preview
+        // keeps clear of it with an inline-END padding: control inset + size + the 2 px gap - the cell's padding (2 + 20 + 2 - 8 = 16).
+        var rules = Rules(Annotations);
+        var inset = Px(One(rules, ".cal-annot__edit").Declared("inset-inline-end"));
+        var coarsePencil = Px(One(rules, ".cal-annot__edit", "(pointer: coarse)").Declared("min-inline-size"));
+        var reserve = Px(One(rules, CellPencilPreview, "(pointer: coarse)").Declared("padding-inline-end"));
+
+        (CellPadding() + reserve).Should().BeGreaterThanOrEqualTo(inset + coarsePencil + Gap, "the text's end is at or before the pencil's start, with the gap");
+    }
+
+    [Fact]
+    public void TheWritersPencilReserve_IsForCoarsePointersOnly_AndOnlyNarrowsTheLine()
+    {
+        var rules = Rules(Annotations);
+
+        // On a FINE pointer the pencil shows on hover / focus only and the overlap is accepted (R131): no rule outside the coarse
+        // media may reserve space for it, or every writer's preview would be narrower at all times.
+        rules.Where(r => r.Selector == CellPencilPreview).Should().NotBeEmpty().And.OnlyContain(r => r.Media == "(pointer: coarse)");
+
+        // an inline padding only: the clamp still fixes two lines, so no row changes height
+        Regex.Matches(One(rules, CellPencilPreview, "(pointer: coarse)").Body, @"(?<![\w-])([a-z-]+)\s*:").Select(m => m.Groups[1].Value)
+            .Should().OnlyContain(p => p == "padding-inline-end");
+    }
+
+    [Fact]
+    public void TheNoteMarker_RendersItsTextInItsOwnDirection_NotTheDirectionOfTheGrid()
+    {
+        // N2: "99+" has no strong character, so in a right-to-left grid the + would take the grid's direction and read "+99".
+        // unicode-bidi: plaintext orders the TEXT by its own first strong character (none: left-to-right); `direction` would also flip
+        // the logical insets and the centring, so it must not be used on the marker.
+        var markerRules = Rules(Annotations).Where(r => r.Selector == ".cal-notes-marker").ToList();
+
+        markerRules.Should().Contain(r => r.Media == "" && r.Declared("unicode-bidi") == "plaintext");
+        markerRules.Should().OnlyContain(r => r.Declared("direction") == null);
     }
 }
