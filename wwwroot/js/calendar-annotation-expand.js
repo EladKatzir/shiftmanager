@@ -302,6 +302,8 @@
     }, true);
 
     document.addEventListener('calendar:grid-refreshed', queueMeasure);
+    // UI-03a: a live patch swaps one cell's annotation layer in place (calendar-annotations.js); its clamp is measured again.
+    document.addEventListener('calendar:annotation-patched', queueMeasure);
     window.addEventListener('resize', queueMeasure);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', queueMeasure);
     else queueMeasure();

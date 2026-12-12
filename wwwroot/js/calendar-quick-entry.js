@@ -1190,6 +1190,31 @@
 
     // --- Input lifecycle ---
 
+    // UI-03a (refresh survival, switch on only): the open input registers with window.CalendarEditGuard (calendar-annotations.js,
+    // looked up at call time). While it is dirty (a non-empty value) or composing, in-place grid refreshes and reload fallbacks are
+    // deferred and replayed after it closes, so a live update no longer takes the typed text with it. It registers no saveIfDirty:
+    // Quick Entry text is never saved on navigation and never raises the unload warning, as today. With the switch off, or
+    // without the guard, nothing is registered and Quick Entry behaves exactly as before.
+    function registerWithEditGuard(input) {
+        if (!modesOn()) return;
+        var guard = window.CalendarEditGuard;
+        if (!guard || typeof guard.register !== 'function') return;
+        input._editGuardEntry = {
+            name: 'quickEntry',
+            isDirty: function () { return (input.value || '') !== ''; },
+            isComposing: function () { return isComposing && activeInput === input; }
+        };
+        guard.register(input._editGuardEntry);
+    }
+
+    function unregisterFromEditGuard(input) {
+        var entry = input && input._editGuardEntry;
+        if (!entry) return;
+        input._editGuardEntry = null;
+        var guard = window.CalendarEditGuard;
+        if (guard && typeof guard.unregister === 'function') guard.unregister(entry);
+    }
+
     function openInput(cell, cellData, noteOnly) {
         closeInput();
         activeCell = cell;
@@ -1209,6 +1234,7 @@
         cell.appendChild(input);
         input.focus();
         activeInput = input;
+        registerWithEditGuard(input);
         input._keyboardNavInitialized = true; // Prevent keyboard-nav.js from hijacking space key
 
         input._cellData = cellData;
@@ -1294,6 +1320,7 @@
         }
 
         if (activeInput) {
+            unregisterFromEditGuard(activeInput);
             if (activeInput._chip) {
                 activeInput._chip.remove();
                 activeInput._chip = null;
