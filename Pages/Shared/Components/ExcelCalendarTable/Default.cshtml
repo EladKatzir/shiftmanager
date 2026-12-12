@@ -34,11 +34,36 @@
     Microsoft.AspNetCore.Html.IHtmlContent? annotationRootAttributes = null;
     if (annotationsEnabled)
     {
-        annotationRootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+        var rootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
             .AppendHtml(" data-annotation-scope=\"").Append(Model.AnnotationConfig!.ScopeKey)
             .AppendHtml("\" data-annotation-calendar=\"").Append(Model.AnnotationConfig.CalendarKey)
             .AppendHtml("\" data-annotation-tab=\"").Append(Model.AnnotationConfig.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")
             .AppendHtml("\" data-annotations-enabled");
+        // UI-02 fix round 2 (N3): the dates a writer may write on (the anchor validator's window, inclusive), next to the shared
+        // pencil whose script must not show it outside them. Emitted exactly where the shared pencil is rendered (below).
+        if (Model.Annotations is { HasWritableRow: true, WriteWindow: { } writeWindow })
+        {
+            rootAttributes
+                .AppendHtml(" data-annotation-write-from=\"").Append(writeWindow.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\" data-annotation-write-to=\"").Append(writeWindow.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\"");
+        }
+        annotationRootAttributes = rootAttributes;
+    }
+
+    // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
+    // The grid renders ONE shared, hidden pencil instead — only with the switch on AND at least one writable row anchor —
+    // which the cell editor's script (UI-03) shows over the hovered / focused writable cell. It decides that a cell is
+    // writable from its row's data-anchor-writable="true" and its own data-date. A cell that already renders annotation
+    // markup keeps its own pencil. Built as markup that is emitted or not and written directly after </table> with no
+    // whitespace of its own, so with the switch off (null) not one byte of the grid changes.
+    Microsoft.AspNetCore.Html.IHtmlContent? sharedPencil = null;
+    if (annotationsEnabled && Model.Annotations is { HasWritableRow: true })
+    {
+        sharedPencil = new Microsoft.AspNetCore.Html.HtmlString(
+            "<button type=\"button\" class=\"cal-annot__edit cal-annot__edit--floating\" aria-label=\""
+            + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(Localizer["Annotation_EditText"].Value)
+            + "\" hidden></button>");
     }
 
     // How many day notes fit INLINE in a date header, derived from the day column's resolved width.
@@ -145,11 +170,29 @@
                     var isPast = day < today;
                     var dayName = isCompact ? shortDayNames[dayIndex] : dayNames[dayIndex];
 
+                    // UI-02: the date header's annotation layer (Free Text preview, note marker, inherited line, and — for a
+                    // writer, even when the header is empty — the pencil). Null with the switch off or without loaded
+                    // annotations, and then nothing is written: the <th> is exactly what it was.
+                    Microsoft.AspNetCore.Html.IHtmlContent? headerAnnotation = null;
+                    if (annotationsEnabled && Model.Annotations is { } annotationGrid)
+                    {
+                        var headerView = annotationGrid.Cell(ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0);
+                        if (headerView is not null || annotationGrid.HeaderWritable)
+                        {
+                            headerAnnotation = await Html.PartialAsync("~/Pages/Shared/Components/ExcelCalendarTable/_CellAnnotation.cshtml",
+                                new ShiftManager.ViewComponents.CellAnnotationPartialModel(
+                                    ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0,
+                                    ShiftManager.ViewComponents.CellAnnotationVariant.Header,
+                                    headerView ?? ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder.Blank(annotationGrid.HeaderWritable, false,
+                                        version: annotationGrid.HeaderClearedVersion(day))));
+                        }
+                    }
+
                     <th class="excel-calendar__header-day @(isToday ? "excel-calendar__header-day--today" : "") @(isPast ? "excel-calendar__header-day--past" : "") @(showWeekend ? "excel-calendar__header-day--weekend" : "")"
                         scope="col"
                         data-date="@day.ToString("yyyy-MM-dd")">
                         <span class="excel-calendar__day-name">@dayName</span>
-                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>
+                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>@headerAnnotation
                         @if (Model.DayNotes.TryGetValue(day, out var dayNotes) && dayNotes.Count > 0)
                         {
                             var noteDateKey = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -325,6 +368,9 @@
                         DraftSessionId = Model.DraftSessionId,
                             RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                             IsCollapsed = group.IsCollapsed,
                             HasWeeklyHours = hasWeeklyHours,
                             HasShiftCount = hasShiftCount,
@@ -347,6 +393,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -369,6 +418,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -378,7 +430,7 @@
                 }
             }
         </tbody>
-    </table>
+    </table>@sharedPencil
 
     @if (hasAnyDayNote)
     {

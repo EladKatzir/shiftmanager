@@ -17204,4 +17204,31 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="ANNOTATION_OUTSIDE_DRAFT" xml:space="preserve">
     <value>This cell is outside the draft's calendar or week.</value>
   </data>
+  <data name="Annotation_NotesCount" xml:space="preserve">
+    <value>Notes: {0}</value>
+  </data>
+  <data name="Annotation_ShowText" xml:space="preserve">
+    <value>Show full text</value>
+  </data>
+  <data name="Annotation_EditText" xml:space="preserve">
+    <value>Edit free text</value>
+  </data>
+  <data name="Annotation_Draft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="Annotation_RemovedTab" xml:space="preserve">
+    <value>(removed tab)</value>
+  </data>
+  <data name="Annotation_FromAll" xml:space="preserve">
+    <value>from All</value>
+  </data>
+  <data name="Annotation_FromTabs" xml:space="preserve">
+    <value>from tabs ({0})</value>
+  </data>
+  <data name="Annotation_ContextIndicator" xml:space="preserve">
+    <value>Has notes or text for this day or shift</value>
+  </data>
+  <data name="Annotation_PopoverFailed" xml:space="preserve">
+    <value>The text could not be loaded.</value>
+  </data>
 </root>

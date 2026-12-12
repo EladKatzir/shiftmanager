@@ -15,6 +15,12 @@
     // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
     var modeConfig = await ModeConfigBuilder.ForShiftsAsync(User, Model.MoleculeId, Model.JobTypeId, Model.Tab,
         Model.CanWriteNote, Model.CanEdit, Model.ActiveDraftId);
+    // UI-02 / 05 §9: the grid carries the SAME configuration as the selector (identity plus the mode fields); a calendar the
+    // caller may not view comes back without a scope, which keeps the annotation surface off the grid. Null (switch off): untouched.
+    if (modeConfig is not null)
+    {
+        Model.CalendarData.AnnotationConfig = modeConfig;
+    }
     // Distribution-list filter param, appended to hand-built nav links so the selection persists across
     // week navigation / mode toggles (the JS navigators already preserve it via URLSearchParams).
     var dlParam = string.IsNullOrEmpty(Model.DistributionListIds)
@@ -497,7 +503,7 @@ else
     </select>
 }
 
-@section Styles {
+@section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />
     <style>
         /* Calendar tabs (לשונית) — Excel-style sub-calendar strip above the grid. Reuses the Team-page
            pill tokens: contrast-safe active (--primary-contrast on --primary), RTL-safe (flexbox +

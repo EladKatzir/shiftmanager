@@ -1,0 +1,9 @@
+@model ShiftManager.ViewComponents.AnnotationConfig
+@* UI-02: the stylesheet of the annotation surface (three-mode selector, previews, markers, inherited lines, expand popover),
+   linked with asp-append-version from every calendar page's @section Styles (never through site.css @import — DEF-STALE).
+   Written on ONE line by its callers, directly after the section's opening brace, so with the switch off nothing — not even
+   a space — is added to the page. Null model (switch off) → writes NOTHING. *@
+@if (Model is not null)
+{
+<link rel="stylesheet" href="~/css/calendar-annotations.css" asp-append-version="true" />
+}

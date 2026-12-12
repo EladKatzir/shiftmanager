@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using ShiftManager.Models.Annotations;
+using ShiftManager.ViewComponents;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
 using Xunit;
@@ -34,7 +35,7 @@ public sealed class CalendarModeSelectorRenderTests
 
     public CalendarModeSelectorRenderTests(RazorPartialRenderer renderer) => _renderer = renderer;
 
-    private static CalendarModeConfig Config(
+    private static AnnotationConfig Config(
         CalendarInteractionMode mode = CalendarInteractionMode.Regular,
         bool freeText = true,
         bool quickEntry = true,
@@ -81,7 +82,7 @@ public sealed class CalendarModeSelectorRenderTests
     [Fact]
     public async Task SwitchOff_TheSelectorWritesNothing()
     {
-        var html = await _renderer.RenderAsync<CalendarModeConfig?>(Selector, null);
+        var html = await _renderer.RenderAsync<AnnotationConfig?>(Selector, null);
 
         html.Should().BeEmpty("a calendar page with the switch off must stay byte-identical to the page before UI-01");
     }
@@ -89,7 +90,7 @@ public sealed class CalendarModeSelectorRenderTests
     [Fact]
     public async Task SwitchOff_TheAssetsWriteNothing()
     {
-        var html = await _renderer.RenderAsync<CalendarModeConfig?>(Assets, null);
+        var html = await _renderer.RenderAsync<AnnotationConfig?>(Assets, null);
 
         html.Should().BeEmpty("no new stylesheet or script is linked while the switch is off");
     }
@@ -97,8 +98,8 @@ public sealed class CalendarModeSelectorRenderTests
     [Fact]
     public async Task SwitchOff_InHebrew_BothPartialsStillWriteNothing()
     {
-        (await _renderer.RenderAsync<CalendarModeConfig?>(Selector, null, Hebrew)).Should().BeEmpty();
-        (await _renderer.RenderAsync<CalendarModeConfig?>(Assets, null, Hebrew)).Should().BeEmpty();
+        (await _renderer.RenderAsync<AnnotationConfig?>(Selector, null, Hebrew)).Should().BeEmpty();
+        (await _renderer.RenderAsync<AnnotationConfig?>(Assets, null, Hebrew)).Should().BeEmpty();
     }
 
     // ---- the page configuration (05 §9 DOM contract) ----------------------------------------------------------
@@ -277,12 +278,19 @@ public sealed class CalendarModeSelectorRenderTests
     // ---- assets --------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task SwitchOn_TheAssetsLinkTheNewStylesheetAndScript_CacheBusted()
+    public async Task SwitchOn_TheAssetsLinkTheScripts_CacheBusted_AndTheStylesheetMovedToTheStylesSection()
     {
         var html = await _renderer.RenderAsync(Assets, Config());
 
-        Regex.IsMatch(html, "<link rel=\"stylesheet\" href=\"/css/calendar-annotations\\.css\\?v=[^\"]+\" />")
-            .Should().BeTrue("new CSS goes into a directly linked, asp-append-version file (DEF-STALE)");
         Regex.IsMatch(html, "<script src=\"/js/calendar-modes\\.js\\?v=[^\"]+\"></script>").Should().BeTrue();
+        Regex.IsMatch(html, "<script src=\"/js/calendar-annotation-expand\\.js\\?v=[^\"]+\"></script>").Should().BeTrue();
+        // UI-02: the stylesheet is linked from each page's @section Styles (_CalendarAnnotationStyles), in the head.
+        html.Should().NotContain("<link", "the stylesheet is linked from the page's Styles section, not at the end of the body");
+
+        var styles = await _renderer.RenderAsync("~/Pages/Shared/_CalendarAnnotationStyles.cshtml", Config());
+        Regex.IsMatch(styles, "<link rel=\"stylesheet\" href=\"/css/calendar-annotations\\.css\\?v=[^\"]+\" />")
+            .Should().BeTrue("new CSS goes into a directly linked, asp-append-version file (DEF-STALE)");
+        (await _renderer.RenderAsync<AnnotationConfig?>("~/Pages/Shared/_CalendarAnnotationStyles.cshtml", null))
+            .Should().BeEmpty("with the switch off the Styles section gains nothing");
     }
 }
