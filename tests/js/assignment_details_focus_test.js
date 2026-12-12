@@ -153,6 +153,13 @@ class FakeElement {
         child.parentNode = this;
         return child;
     }
+    insertBefore(child, ref) {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        const i = this.children.indexOf(ref);
+        this.children.splice(i < 0 ? this.children.length : i, 0, child);
+        child.parentNode = this;
+        return child;
+    }
     removeChild(child) {
         const i = this.children.indexOf(child);
         if (i < 0) return child;
@@ -312,8 +319,8 @@ function makePage(opts) {
         popover() { return doc.querySelector('.assignment-details'); },
         flush() { while (timers.length) timers.shift()(); },
         settle() { doc.settle(); },
-        /** What the browser does for a press: mousedown listeners, then ITS focus change, then the 0 ms timers, then mouseup + click. */
-        press(target, init) {
+        /** The first half of a press: mousedown listeners, then the browser's own focus change. The 0 ms timers have NOT run yet. */
+        down(target, init) {
             const down = new FakeEvent('mousedown', init);
             dispatchEvent(target, down);
             if (!down.defaultPrevented) {
@@ -322,16 +329,30 @@ function makePage(opts) {
                 if (focusable && focusable !== doc.documentElement && focusable !== doc.body) focusable.focus(); else doc.clearFocus();
             }
             page.settle();
-            page.flush();
+        },
+        /** The second half: mouseup and click. */
+        up(target, init) {
             dispatchEvent(target, new FakeEvent('mouseup', init));
             dispatchEvent(target, new FakeEvent('click', init));
             page.settle();
+        },
+        /** What the browser does for a press: mousedown listeners, then ITS focus change, then the 0 ms timers, then mouseup + click. */
+        press(target, init) {
+            page.down(target, init);
+            page.flush();
+            page.up(target, init);
             page.flush();
         },
         key(key) {
             dispatchEvent(doc.activeElement, new FakeEvent('keydown', { key }));
             page.settle();
             page.flush();
+        },
+        /** The grid root is replaced and nothing is announced (no popover is open to hear the event). */
+        replaceGrid(freshGrid) {
+            grid.replaceWith(freshGrid);
+            grid = freshGrid;
+            page.settle();
         },
         /** The in-place grid refresh of calendar-inline-edit.js: the grid root is replaced, then the event goes out. */
         refreshWith(freshGrid) {
@@ -391,6 +412,19 @@ describe('A. focus helpers, exported for Node (no DOM of their own)', () => {
         assert.equal(a.getAttribute('tabindex'), '-1');
         b.focus();
         assert.equal(a.hasAttribute('tabindex'), false, 'removed when the focus left');
+    });
+
+    it('giveFocus: the blur listener it adds is gone after the focus left (and still there after a window blur)', () => {
+        const { giveFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const a = div({}), b = div({ tabindex: '0' });
+        const blurs = () => a.listeners.items.filter(l => l.type === 'blur').length;
+        giveFocus(a, doc);
+        assert.equal(blurs(), 1);
+        a.dispatchEvent(new FakeEvent('blur'));            // the window lost focus: nothing to clean up yet
+        assert.equal(blurs(), 1);
+        b.focus();
+        assert.equal(blurs(), 0, 'removed after use');
     });
 
     it('giveFocus: an element with a tabindex of its own keeps it, whatever it is', () => {
@@ -613,6 +647,123 @@ describe('B. the popover returns the focus to the element that opened it', () =>
         p.settle();
         assert.equal(p.active(), 'chip[shift:55]');
         assert.equal(chip.getAttribute('tabindex'), '-1');
+    });
+
+    it('the blur listener of the temporary tabindex is removed after use: none is left on the chip', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        const blurs = () => chip.listeners.items.filter(l => l.type === 'blur').length;
+        for (let i = 0; i < 5; i++) {                     // open / Escape cycles never pile listeners up
+            p.press(chip);
+            p.key('Escape');
+            assert.equal(blurs(), 1, 'cycle ' + i);
+        }
+        p.textBox.focus();
+        assert.equal(blurs(), 0);
+        assert.equal(chip.hasAttribute('tabindex'), false);
+    });
+
+    describe('lastFocusReturn() describes the CURRENT close, never an earlier one', () => {
+        it('after Escape it says where the focus went; a new popover opening makes it null again', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            assert.equal(p.api.lastFocusReturn(), null, 'nothing has closed yet');
+            p.key('Escape');
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+            p.press(p.chip('user-8', '2026-12-21'));
+            assert.equal(p.api.isOpen(), true);
+            assert.equal(p.api.lastFocusReturn(), null, 'the earlier close is not this popover\'s');
+        });
+
+        it('an outside press with its 0 ms restore still pending reads null, then the result of that restore', () => {
+            const p = makePage();
+            const chip = p.chip('user-7', '2026-12-20');
+            p.press(chip);
+            p.key('Escape');
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+            p.press(chip);                                  // opens again
+            p.down(p.heading);                              // the press closes it; the browser cleared the focus; restore pending
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.api.lastFocusReturn(), null, 'not the Escape from before');
+            p.flush();
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+            assert.equal(p.active(), 'chip[shift:55]');
+        });
+
+        it('a late 0 ms restore of an earlier press does not leave its answer for the next close to find', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));        // A open
+            p.down(p.chip('user-8', '2026-12-21'));         // press on chip B: A closes, restore pending
+            p.up(p.chip('user-8', '2026-12-21'));           // the click opens B BEFORE the timer ran
+            assert.equal(p.api.isOpen(), true);
+            p.flush();                                      // the timer runs late: the focus is in B's popover ('kept')
+            p.down(p.heading);                              // B closes by a press of its own, restore pending
+            assert.equal(p.api.lastFocusReturn(), null, 'the answer of the earlier press is gone');
+            p.flush();
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+            assert.equal(p.active(), 'chip[chore:21]');
+        });
+    });
+
+    it('outside press, and the grid is replaced before the 0 ms restore runs: focus goes to the NEW chip of the same cell', () => {
+        const p = makePage();
+        p.press(p.chip('user-7', '2026-12-20'));
+        p.down(p.heading);                                  // popover closed by the press, focus cleared, restore pending
+        assert.equal(p.api.isOpen(), false);
+        const oldChip = p.chip('user-7', '2026-12-20');
+        p.replaceGrid(buildGrid(p.doc));                    // the refresh lands in between: no popover is left to hear the event
+        assert.equal(oldChip.isConnected, false);
+        p.flush();
+        assert.equal(p.active(), 'chip[shift:55]');
+        assert.equal(p.doc.activeElement, p.chip('user-7', '2026-12-20'), 'the NEW element');
+        assert.equal(p.api.lastFocusReturn(), 'chip');
+    });
+
+    describe('a page with two views that reuse the same row ids and dates', () => {
+        const sameCell = [['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7 }]]];
+        const emptyCell = [['user-7', '2026-12-20', []]];
+        const otherRow = [['user-8', '2026-12-21', [{ type: 'chore', id: 21, userId: 8 }]]];
+        /** The shift chip (user-7, 2026-12-20) of the page's OWN grid: `p.chip` would find the first match in the whole document. */
+        const ownChip = (p) => p.grid.querySelectorAll('.excel-calendar__assignment')[0];
+        /** A grid of ANOTHER view (scope chores:1) that comes FIRST in the document and reuses the row id and date. */
+        function withViewBefore(p, rows) {
+            const other = buildGrid(p.doc, { scope: 'chores:1', rows });
+            p.doc.body.insertBefore(other, p.grid);
+            return other;
+        }
+
+        it('the chip is gone: the cell of the opener\'s own view takes the focus, not the same-named cell of the other view', () => {
+            const p = makePage();
+            const other = withViewBefore(p, emptyCell);
+            p.press(ownChip(p));
+            assert.equal(p.api.isOpen(), true);
+            p.refreshWith(buildGrid(p.doc, { rows: emptyCell }));
+            const own = p.grid.querySelectorAll('.excel-calendar__cell')[0];
+            assert.equal(p.doc.activeElement === own, true, 'the focus is on the cell of the opener\'s own view');
+            assert.equal(p.doc.activeElement === other.querySelectorAll('.excel-calendar__cell')[0], false, 'not on the other view\'s cell');
+            assert.equal(p.api.lastFocusReturn(), 'cell');
+        });
+
+        it('the chip is there again: it is found in its own view, not the identical chip of the other view', () => {
+            const p = makePage();
+            const other = withViewBefore(p, sameCell);
+            p.press(ownChip(p));
+            p.refreshWith(buildGrid(p.doc, { rows: sameCell }));
+            const own = p.grid.querySelectorAll('.excel-calendar__assignment')[0];
+            assert.equal(p.doc.activeElement === own, true, 'the focus is on the chip of the opener\'s own view');
+            assert.equal(p.doc.activeElement === other.querySelectorAll('.excel-calendar__assignment')[0], false, 'not on the other view\'s chip');
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
+
+        it('the row is gone from its own view: the grid root of that view, never a cell of the other view', () => {
+            const p = makePage();
+            const other = withViewBefore(p, sameCell);
+            p.press(ownChip(p));
+            p.refreshWith(buildGrid(p.doc, { rows: otherRow }));
+            assert.equal(p.doc.activeElement === p.grid, true, 'the focus is on the grid root of the opener\'s own view');
+            assert.equal(p.doc.activeElement === other.querySelectorAll('.excel-calendar__cell')[0], false, 'not on the other view\'s cell');
+            assert.equal(p.api.lastFocusReturn(), 'grid');
+        });
     });
 
     describe('grid refreshed while the popover is open', () => {
