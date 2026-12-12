@@ -430,6 +430,7 @@ class Run:
             try:
                 a = anon.request.get(self.ctx.base + f"{ENDPOINT}?type=A&id={n1}&scope=shifts:{i.mol}:{i.jt}", max_redirects=0)
                 self.ev["off"]["endpointAnonymous"] = a.status
+                check(P, a.status == 401, f"A4: an anonymous LegacyNote request answered {a.status} with the switch OFF (expected 401)")
             finally:
                 self.ctx.close_context(anon, "anonymous OFF")
         with Section(P, "A5/pages-off"):
@@ -537,7 +538,7 @@ class Run:
             check(P, all(c["ariaHidden"] == "true" for c in h["chips"]), "B1: a legacy chip is not aria-hidden (the trigger is the accessible name)")
             tr = h["trigger"]
             check(P, tr is not None and bool(trig_re.match(tr["aria"] or "")), f"B1: trigger aria-label '{tr and tr['aria']}' does not match '{en['Annotation_LegacyDayNotes_TriggerAriaLabel']}'")
-            check(P, tr is not None and "3" in (tr["aria"] or ""), f"B1: the trigger count of d1 is not 3: {tr and tr['aria']}")
+            check(P, tr is not None and "(3)" in (tr["aria"] or ""), f"B1: the trigger count of d1 is not (3): {tr and tr['aria']}")
             check(P, tr is not None and tr["tabIndex"] >= 0 and tr["title"] == tr["aria"], "B1: the trigger is not tabbable or its title differs from its aria-label")
             for c in h["chips"]:
                 r = ratio(c["colors"])
@@ -546,10 +547,13 @@ class Run:
             self.panel_flow(page, d["d1"], P)
         with Section(P, "B3/chip-click"):
             ui.goto(page, self.url())
-            page.click(".excel-calendar__day-note--legacy .excel-calendar__day-note-text")
-            page.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
-            pn = page.evaluate(PANEL_JS)
-            check(P, "cal-day-notes--legacy" in pn["cls"] and pn["title"] == en["Annotation_LegacyDayNotes_PanelTitle"], f"B3: chip click panel: '{pn['title']}' / '{pn['cls']}'")
+            chips = page.locator(".excel-calendar__day-note--legacy .excel-calendar__day-note-text").count()
+            check(P, chips > 0, "B3: no legacy chip on the page to click")
+            if chips:
+                page.click(".excel-calendar__day-note--legacy .excel-calendar__day-note-text")
+                page.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
+                pn = page.evaluate(PANEL_JS)
+                check(P, "cal-day-notes--legacy" in pn["cls"] and pn["title"] == en["Annotation_LegacyDayNotes_PanelTitle"], f"B3: chip click panel: '{pn['title']}' / '{pn['cls']}'")
             page.keyboard.press("Escape")
             ui.wait_fn(page, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
         with Section(P, "B4/overflow-and-labels"):
@@ -571,22 +575,24 @@ class Run:
             self.ev["on"]["d3Rows"] = r3
         with Section(P, "B5/panel-scroll"):
             small = self.page("moladmin_oren")
-            small.set_viewport_size({"width": 1440, "height": 560})
-            ui.goto(small, self.url())
-            small.click(f'.excel-calendar__day-notes-trigger[data-date="{d["d5"]}"]')
-            small.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
-            pn = small.evaluate(PANEL_JS)
-            check(P, len(pn["rows"]) == 8, f"B5: the panel lists {len(pn['rows'])} rows, expected 8")
-            b = pn["body"]
-            check(P, b is not None and b["sh"] > b["ch"] and b["oy"] in ("auto", "scroll"), f"B5: the panel body does not scroll with 8 notes at 560 px: {b}")
-            check(P, pn["rect"]["t"] >= 0 and pn["rect"]["b"] <= pn["vh"] + 1, f"B5: the panel leaves the viewport: {pn['rect']} vh={pn['vh']}")
-            small.evaluate("() => document.getElementById('calDayNotesList').lastElementChild.scrollIntoView({block: 'nearest'})")
-            last = small.evaluate("""() => { const li = document.getElementById('calDayNotesList').lastElementChild.getBoundingClientRect(); const p = document.getElementById('calDayNotesPanel').getBoundingClientRect();
-                return li.bottom <= p.bottom + 1 && li.top >= p.top - 1; }""")
-            check(P, bool(last), "B5: the last of 8 rows cannot be scrolled into the panel")
-            small.keyboard.press("Escape")
-            ui.wait_fn(small, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
-            small.set_viewport_size({"width": 1600, "height": 1000})
+            try:
+                small.set_viewport_size({"width": 1440, "height": 560})
+                ui.goto(small, self.url())
+                small.click(f'.excel-calendar__day-notes-trigger[data-date="{d["d5"]}"]')
+                small.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
+                pn = small.evaluate(PANEL_JS)
+                check(P, len(pn["rows"]) == 8, f"B5: the panel lists {len(pn['rows'])} rows, expected 8")
+                b = pn["body"]
+                check(P, b is not None and b["sh"] > b["ch"] and b["oy"] in ("auto", "scroll"), f"B5: the panel body does not scroll with 8 notes at 560 px: {b}")
+                check(P, pn["rect"]["t"] >= 0 and pn["rect"]["b"] <= pn["vh"] + 1, f"B5: the panel leaves the viewport: {pn['rect']} vh={pn['vh']}")
+                small.evaluate("() => document.getElementById('calDayNotesList').lastElementChild.scrollIntoView({block: 'nearest'})")
+                last = small.evaluate("""() => { const li = document.getElementById('calDayNotesList').lastElementChild.getBoundingClientRect(); const p = document.getElementById('calDayNotesPanel').getBoundingClientRect();
+                    return li.bottom <= p.bottom + 1 && li.top >= p.top - 1; }""")
+                check(P, bool(last), "B5: the last of 8 rows cannot be scrolled into the panel")
+                small.keyboard.press("Escape")
+                ui.wait_fn(small, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
+            finally:
+                small.set_viewport_size({"width": 1600, "height": 1000})
         with Section(P, "B6/tab-semantics"):
             self.tab_semantics(P)
         with Section(P, "B7/header-geometry"):
@@ -867,6 +873,8 @@ class Run:
         check(P, before == 1, f"D6: {name} does not exist before the click")
         if via == "chip":
             sel = f'.excel-calendar__day-note--legacy .excel-calendar__day-note-delete[data-note-id="{nid}"]'
+            if not page.locator(f'th[data-date="{d}"] .excel-calendar__day-note--legacy').count():
+                raise AssertionError(f"D6: no legacy chip on {d} to hover and click the x of {name}")
             page.hover(f'th[data-date="{d}"] .excel-calendar__day-note--legacy')
             with page.expect_response(lambda r: "/Api/Calendar/DeleteDayNote" in r.url, timeout=10000) as ri:
                 page.click(sel, force=True)
@@ -941,9 +949,10 @@ class Run:
                 tests_home = [(k, ids[k][0], ids[k][1]) for k in ("h2", "o2") if k in ids]
                 res_home = self.desk_verdicts(persona, page, f"desk {home}", tests_home + other_author, P)
                 self.ev["desk"][persona] = {"home": home, "other": other, "atOther": res_other, "atHome": res_home}
-                if persona == "group1":
-                    check(P, bool(res_other) and bool(res_home), f"E: {persona}: a desk had no testable note ({len(res_other)} / {len(res_home)} compared)")
-                else:
+                want = 3 if persona == "group1" else 2          # h + o + (N1 of another author, group1 only) per desk
+                check(P, len(made) == 4 and len(res_other) == want and len(res_home) == want,
+                      f"E: {persona}: {len(made)} of 4 notes were created and {len(res_other)} / {len(res_home)} rows compared, expected 4 and {want} / {want}")
+                if persona != "group1":
                     self.note("E-control", persona=persona, compared=len(res_other) + len(res_home))
 
     # ---- F: Free Text band + legacy chips (review Minor 2) ---------------------------------------------------------------
@@ -1138,6 +1147,8 @@ def run(ctx):
         problems.append(f"uncaught page errors: {r.page_errors[:5]}")
     if r.dialogs:
         problems.append(f"native dialogs opened: {r.dialogs[:5]}")
+    if leftovers and "cleanupFailed" in leftovers:
+        problems.append(f"the cleanup itself failed: {leftovers['cleanupFailed']}")
     if leftovers and any(v for v in leftovers.values() if isinstance(v, int)):
         problems.append(f"cleanup left fixtures behind: {leftovers}")
     if diff:
