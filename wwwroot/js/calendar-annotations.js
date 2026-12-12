@@ -14,8 +14,10 @@
  *   CalendarEditGuard.register(input) with
  *     input = { isDirty(): boolean, isComposing?(): boolean, saveIfDirty?(): Promise<boolean>,
  *               anchor?: Anchor | (() => Anchor | null), onRemoteChange?(anchor, state) }
- *   CalendarAnnotations.readCell(anchor) -> Promise<{ ok, text, version, canWrite, ... }>   the ONE way to open an editor:
- *                                           text and version read together from GET Cell (never from the cell's preview)
+ *   CalendarAnnotations.readCell(anchor) -> Promise<{ ok, text, version, canWrite, unsaved, ... }>   the ONE way to open
+ *                                           an editor: it waits for this tab's own saves of the anchor, then reads text
+ *                                           and version together from GET Cell (never from the cell's preview);
+ *                                           `unsaved` is the handed-back text of a failed save, never hidden by the read
  *   CalendarAnnotations.enqueueSave(anchor, text, { baseVersion }) -> Promise<SaveResult>   (never rejects; a save
  *                                           without a known base is refused as 'baseUnknown', never sent with 0)
  *   CalendarAnnotations.setHooks({ onSaveFailed(anchor, failure), onSaved(anchor, result) })   two arguments each
@@ -380,6 +382,25 @@
         };
     }
 
+    /**
+     * What the server stores for a text — a mirror of AnnotationTextNormalizer.Normalize
+     * (Services/Annotations/AnnotationTextNormalizer.cs; its test table is
+     * CalendarAnnotationServiceTests.Normalize_TrimsUnifiesLineEndsAndDropsC0ControlsExceptLfAndTab, repeated in
+     * tests/js/reopen-and-normalise.test.js): CRLF and CR -> LF; C0 controls (U+0000-U+001F) removed except LF and TAB;
+     * then .NET's Trim(), i.e. char.IsWhiteSpace — NOT JavaScript's trim(), which also strips U+FEFF and keeps U+0085.
+     * Used ONLY to compare a stored text with a text this tab sent ("did my save land?"). What is sent is never
+     * normalised here: the server is the one normaliser. If the C# rule changes, change this and its table.
+     */
+    var DOTNET_TRIM = /^[\t\n\u000B\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\t\n\u000B\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/g;
+
+    function normalizeText(text) {
+        if (text === null || text === undefined) return '';
+        return String(text)
+            .replace(/\r\n?/g, '\n')
+            .replace(/[\u0000-\u0008\u000B-\u001F]/g, '')
+            .replace(DOTNET_TRIM, '');
+    }
+
     /** A base version the caller KNOWS: a non-negative integer number. null / undefined / NaN / a string are "unknown". */
     function isKnownBase(value) {
         return typeof value === 'number' && isFinite(value) && value >= 0 && Math.floor(value) === value;
@@ -400,12 +421,24 @@
      * Rules:
      *   - a save needs a KNOWN base ({ baseVersion: non-negative integer }); without one it is refused ('baseUnknown')
      *     and nothing is sent — 0 would conflict on a cleared cell, and a base read without its text could overwrite;
-     *   - a POST with no answer within the time-out, or a network error, is a failure whose OUTCOME IS UNKNOWN (the
-     *     server may have committed): the anchor is handed back with the local text and `outcomeUnknown: true`, and the
-     *     next save of that anchor first re-reads the cell. If the stored text is the one this tab sent, the save did
-     *     land and its version becomes the tab's last saved version (no conflict with oneself, and its late echo is an
-     *     echo); otherwise the save goes out on the editor's own base and a foreign change is a real 409. When the
-     *     re-read fails nothing is sent and the anchor is handed back again;
+     *   - a POST with no answer within the time-out, a network error, or a 5xx answer (the endpoint writes its audit
+     *     row AFTER the commit, and a proxy can answer 502/504 for a request the app finished) is a failure whose
+     *     OUTCOME IS UNKNOWN (the server may have committed): the anchor is handed back with the local text and
+     *     `outcomeUnknown: true`, and the next save of that anchor first re-reads the cell. If the stored text is what
+     *     the server would have stored for the text this tab sent (normalizeText), the save did land and its version
+     *     becomes the tab's last saved version (no conflict with oneself, and its late echo is an echo); otherwise the
+     *     save goes out on the editor's own base and a foreign change is a real 409. When the re-read fails nothing is
+     *     sent and the anchor is handed back again;
+     *
+     * Why lifting a base to the tab's last saved version cannot pair a newer version with older text:
+     *   lastSaved rises only from this tab's own POST answer and from a re-read whose stored text is the text this tab
+     *   sent — never from an event, a fragment or a hand-over read. So base < lastSaved means "this editor's base was
+     *   read before this tab's own save of the anchor". That is legitimate in exactly one case: ONE editor that stayed
+     *   open and typed on (its text descends from what it saved). Every other way to hold such a base is closed at the
+     *   source: an editor opens only through readCell, which waits until the anchor has nothing in flight or queued and
+     *   reads again if a save ran meanwhile, so a reopened editor starts on the stored text and its version; a hand-back
+     *   keeps the base its text was written on (failure.baseVersion / readCell().unsaved.baseVersion); and a timed-out
+     *   save raises lastSaved only when the stored text IS the text sent.
      *   - one save in flight per anchor; saves of different anchors never wait for each other;
      *   - the base sent is max(the editor's base, the version this tab last saved for the anchor): a save queued behind
      *     another on the same anchor chains from the previous response, and a reopened editor with a stale base never
@@ -427,6 +460,7 @@
         };
         var states = {};           // anchorKey -> { anchor, inFlight, pending[], lastSaved, held[], failed, uncertain }
         var idleWaiters = [];
+        var anchorWaiters = [];    // { key, resolve }: readCell waiting for one anchor's saves
         var changeListeners = [];
         var timers = timersOf(deps);
         var postTimeoutMs = deps.postTimeoutMs > 0 ? deps.postTimeoutMs : POST_TIMEOUT_MS;
@@ -444,7 +478,8 @@
                 state = states[key] = {
                     key: key, anchor: anchor, inFlight: null, pending: [], lastSaved: 0, held: [], failed: null,
                     uncertain: null,       // { text, base } of a sent save whose outcome is unknown
-                    resolving: null        // the re-read of the cell that settles `uncertain`, while it runs
+                    resolving: null,       // the re-read of the cell that settles `uncertain`, while it runs
+                    activity: 0            // grows with every save enqueued and every save settled (readCell compares)
                 };
             }
             return state || null;
@@ -471,6 +506,14 @@
         }
 
         function settleIdle() {
+            if (anchorWaiters.length > 0) {
+                var waiting = anchorWaiters;
+                anchorWaiters = [];
+                for (var w = 0; w < waiting.length; w++) {
+                    if (busyState(states[waiting[w].key])) anchorWaiters.push(waiting[w]);
+                    else waiting[w].resolve();
+                }
+            }
             if (idleWaiters.length === 0 || isBusy()) return;
             var waiters = idleWaiters;
             idleWaiters = [];
@@ -486,6 +529,49 @@
             });
         }
 
+        /** Resolves when nothing of this anchor is in flight or queued (at once when it is idle). Bounded by the time-outs. */
+        function whenAnchorIdle(anchor) {
+            var key = anchorKey(anchor);
+            if (!busyState(states[key])) return Promise.resolve();
+            return new Promise(function (resolve) { anchorWaiters.push({ key: key, resolve: resolve }); });
+        }
+
+        /** Changes whenever a save of the anchor is enqueued or settles: a read that straddles a change is stale. */
+        function activityOf(anchor) {
+            var state = stateOf(anchor, false);
+            return state ? state.activity : 0;
+        }
+
+        /** The handed-back failure of the anchor that still waits for the user, or null. */
+        function failureOf(anchor) {
+            var state = stateOf(anchor, false);
+            return state && state.failed ? state.failed : null;
+        }
+
+        // The one judgement of "did the save with the unknown outcome land?", for the queue's own re-read and for readCell.
+        function judgeUncertain(state, asked, cell) {
+            if (!asked || state.uncertain !== asked || !(cell.version > asked.base)) return;   // not stored (yet): stay uncertain
+            // Something was stored after the base that was sent. If it is what the server stores for the text this tab
+            // sent, the save landed.
+            if (cell.text === normalizeText(asked.text)) {
+                state.lastSaved = Math.max(state.lastSaved, cell.version);
+                // A hand-back of that very text is moot: it IS stored.
+                if (state.failed && state.failed.outcomeUnknown && normalizeText(state.failed.text) === cell.text) {
+                    state.failed = null;
+                }
+            }
+            state.uncertain = null;
+        }
+
+        /** readCell read the cell while the anchor was idle: let an unknown outcome be settled by what it saw. */
+        function noteRead(anchor, cell) {
+            var state = stateOf(anchor, false);
+            if (!state || !cell || !cell.ok || busyState(state) || !state.uncertain) return;
+            judgeUncertain(state, state.uncertain, cell);
+            settleIdle();
+            notifyChange();
+        }
+
         function enqueueSave(anchor, text, options) {
             var localText = text === null || text === undefined ? '' : String(text);
             var base = options ? options.baseVersion : undefined;
@@ -497,6 +583,7 @@
             var state = stateOf(anchor, true);
             state.anchor = anchor;
             state.failed = null;       // saving again is the retry of a handed-back anchor
+            state.activity++;
             return new Promise(function (resolve) {
                 state.pending.push({ anchor: anchor, text: localText, baseVersion: base, resolve: resolve });
                 pump(state);
@@ -520,12 +607,7 @@
             state.resolving = read.then(function (cell) { return cell; }, function () { return null; }).then(function (cell) {
                 state.resolving = null;
                 if (!cell || !cell.ok) return cell || { ok: false, reason: 'network', status: 0 };
-                if (state.uncertain === asked && cell.version > asked.base) {
-                    // Something was stored after the base that was sent. If it is the text this tab sent, the save landed.
-                    if (cell.text === asked.text) state.lastSaved = Math.max(state.lastSaved, cell.version);
-                    state.uncertain = null;
-                }
-                // version <= base: not stored (yet) — stay uncertain; the next attempt reads again.
+                judgeUncertain(state, asked, cell);
                 return null;
             });
             return state.resolving;
@@ -567,6 +649,7 @@
 
             if (saved) {
                 state.inFlight = null;
+                state.activity++;
                 state.uncertain = null;
                 var result = { ok: true, noChange: body.noChange === true, baseVersion: job.sentBase };
                 if (typeof body.version === 'number') {
@@ -585,9 +668,15 @@
                 return;
             }
 
-            if (response) {
-                state.uncertain = null;            // the server answered: nothing is unknown
+            if (response && status < 500) {
+                state.uncertain = null;            // the server answered and stored nothing: nothing is unknown
                 fail(state, job, { reason: status === 200 ? 'server' : failureReason(status), status: status }, body);
+                return;
+            }
+            if (response) {
+                // 5xx: the failure may have come AFTER the commit (the audit row is written after it; a proxy's 502/504).
+                if (canReadCell) state.uncertain = { text: job.text, base: job.sentBase };
+                fail(state, job, { reason: 'server', status: status, outcomeUnknown: true }, body);
                 return;
             }
             // No answer (time-out) or a network error: the request may or may not have been committed.
@@ -597,6 +686,7 @@
 
         function fail(state, job, fields, body) {
             state.inFlight = null;
+            state.activity++;
             var failure = {
                 ok: false,
                 reason: fields.reason,
@@ -698,6 +788,10 @@
             clearFailure: clearFailure,
             offerEvent: offerEvent,
             lastSavedVersion: lastSavedVersion,
+            whenAnchorIdle: whenAnchorIdle,
+            activityOf: activityOf,
+            failureOf: failureOf,
+            noteRead: noteRead,
             onChange: function (fn) { if (typeof fn === 'function') changeListeners.push(fn); },
             setHooks: function (next) {
                 next = next || {};
@@ -851,6 +945,7 @@
         var epoch = 0;             // grows with every full grid swap
         var timers = timersOf(deps);
         var fragmentTimeoutMs = deps.fragmentTimeoutMs > 0 ? deps.fragmentTimeoutMs : READ_TIMEOUT_MS;
+        var handed = typeof WeakMap === 'function' ? new WeakMap() : null;   // input -> { key, version } last handed over
         var refreshStartSeq = null;
         var lastGridSeq = 0;
 
@@ -907,8 +1002,16 @@
             read.then(function (cell) { return cell; }, function () { return null; }).then(function (cell) {
                 var guard = deps.guard;
                 if (!guard || guard.inputsFor(key).indexOf(input) === -1) return;       // closed, or moved to another anchor
-                if (cell && cell.ok && !dirtyOf(input)) tellInput(input, anchor, evt, true, 'refresh', cell);
-                else tellInput(input, anchor, evt, true, 'changedElsewhere', null);
+                if (!cell || !cell.ok || dirtyOf(input)) {
+                    tellInput(input, anchor, evt, true, 'changedElsewhere', null);
+                    return;
+                }
+                // Two changes back to back can be answered out of order: an answer that is not newer than the pair this
+                // input already holds is dropped, so the editor is never moved back to an older pair.
+                var last = handed ? handed.get(input) : null;
+                if (last && last.key === key && cell.version <= last.version) return;
+                if (handed) handed.set(input, { key: key, version: cell.version });
+                tellInput(input, anchor, evt, true, 'refresh', cell);
             });
         }
 
@@ -1087,12 +1190,14 @@
         var hooks = { onSaveFailed: null, onSaved: null };
 
         var canRead = typeof deps.fetchCell === 'function';
-        var readCell = createCellReader({
+        // The bare GET Cell. The queue (re-read after an unknown outcome) and the patcher (hand-over to a clean editor)
+        // use it as it is; an EDITOR opens through readCell below.
+        var readStored = createCellReader({
             fetchCell: deps.fetchCell, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
             createAbort: deps.createAbort, timeoutMs: deps.readTimeoutMs
         });
         var queue = createSaveQueue({
-            post: deps.post, readCell: canRead ? readCell : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+            post: deps.post, readCell: canRead ? readStored : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
             createAbort: deps.createAbort, postTimeoutMs: deps.postTimeoutMs, log: log
         });
         var guard = createEditGuard({
@@ -1101,10 +1206,51 @@
         });
         var patcher = createPatcher({
             queue: queue, guard: guard, getView: deps.getView, fetchFragment: deps.fetchFragment, dom: deps.dom,
-            readCell: canRead ? readCell : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+            readCell: canRead ? readStored : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
             createAbort: deps.createAbort, fragmentTimeoutMs: deps.fragmentTimeoutMs,
             refreshGrid: deps.refreshGrid, log: log
         });
+
+        function withUnsaved(anchor, cell) {
+            var failure = queue.failureOf(anchor);
+            cell.unsaved = failure ? {
+                text: failure.text, reason: failure.reason, baseVersion: failure.baseVersion,
+                outcomeUnknown: failure.outcomeUnknown === true, server: failure.server || null
+            } : null;
+            return cell;
+        }
+
+        /**
+         * The one way to open an editor on an anchor.
+         *   1. Waits until this tab has nothing in flight or queued for the anchor: a GET Cell answered before the
+         *      tab's own commit would open the editor on the text from before that save, and the queue's lift of the
+         *      base to the tab's last saved version would then let an edit of that old text overwrite the save.
+         *   2. Reads GET Cell (text + version together). If a save of the anchor was enqueued or settled while the read
+         *      was out, the answer is thrown away and it starts again — three times at most, then { ok: false,
+         *      reason: 'busy' }.
+         *   3. Adds `unsaved`: the text of a failed save of this anchor that still waits for the user
+         *      ({ text, reason, baseVersion, outcomeUnknown, server } — or null). The read never hides it; it is also
+         *      there when the read itself failed. A timed-out save that the read shows to have landed is no longer
+         *      unsaved (its hand-back is dropped).
+         */
+        function readCell(anchor) {
+            var attempts = 0;
+            function attempt() {
+                attempts++;
+                return queue.whenAnchorIdle(anchor).then(function () {
+                    var before = queue.activityOf(anchor);
+                    return readStored(anchor).then(function (cell) {
+                        if (queue.isBusy(anchor) || queue.activityOf(anchor) !== before) {
+                            if (attempts < 3) return attempt();
+                            return withUnsaved(anchor, { ok: false, reason: 'busy', status: 0 });
+                        }
+                        queue.noteRead(anchor, cell);
+                        return withUnsaved(anchor, cell);
+                    });
+                });
+            }
+            return attempt();
+        }
 
         queue.setHooks({
             onSaved: function (anchor, result) {
@@ -1172,6 +1318,7 @@
         createCellReader: createCellReader,
         createUnloadWarning: createUnloadWarning,
         withTimeout: withTimeout,
+        normalizeText: normalizeText,
         createEditGuard: createEditGuard,
         createSaveQueue: createSaveQueue,
         createPatcher: createPatcher,
