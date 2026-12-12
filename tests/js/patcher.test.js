@@ -414,3 +414,18 @@ test('listeners added with onEvent see every relevant event after the filters', 
     await settle();
     assert.deepEqual(seen, [2]);
 });
+
+// ---- write window of the shared floating pencil (grid root data-annotation-write-from / -to) ------------------------
+
+test('inWriteWindow: inclusive bounds; a grid without the attributes has no window to clamp to', () => {
+    const { inWriteWindow } = loadCore();
+    const view = { writeFrom: '2026-01-05', writeTo: '2026-01-08' };
+    assert.equal(inWriteWindow('2026-01-05', view), true);
+    assert.equal(inWriteWindow('2026-01-08', view), true);
+    assert.equal(inWriteWindow('2026-01-04', view), false);
+    assert.equal(inWriteWindow('2026-01-09', view), false);
+    assert.equal(inWriteWindow('2026-01-06', { writeFrom: '', writeTo: '' }), true);
+    assert.equal(inWriteWindow('2026-01-06', {}), true);
+    assert.equal(inWriteWindow('2026-01-06', null), true);
+    assert.equal(inWriteWindow('', view), false);
+});
