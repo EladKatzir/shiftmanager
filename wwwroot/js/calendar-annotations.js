@@ -581,6 +581,16 @@
         return date >= from && date <= to;
     }
 
+    /**
+     * The write window of the shared floating pencil: the grid root's data-annotation-write-from / -to (inclusive
+     * yyyy-MM-dd), written only where that pencil is rendered. A view without them has no window to clamp to.
+     */
+    function inWriteWindow(date, view) {
+        if (!date) return false;
+        if (!view) return true;
+        return dateInRange(date, view.writeFrom, view.writeTo);
+    }
+
     function rangesOverlap(aFrom, aTo, bFrom, bTo) {
         if (!aFrom || !aTo || !bFrom || !bTo) return true;
         return aFrom <= bTo && bFrom <= aTo;
@@ -879,6 +889,7 @@
         levelFilter: levelFilter,
         shouldApplyFragment: shouldApplyFragment,
         dateInRange: dateInRange,
+        inWriteWindow: inWriteWindow,
         rangesOverlap: rangesOverlap,
         buildChanged: buildChanged,
         indicatorSelector: indicatorSelector
@@ -945,6 +956,8 @@
             tabId: root.getAttribute('data-annotation-tab'),
             startDate: root.getAttribute('data-start-date') || '',
             endDate: root.getAttribute('data-end-date') || '',
+            writeFrom: root.getAttribute('data-annotation-write-from') || '',
+            writeTo: root.getAttribute('data-annotation-write-to') || '',
             compact: root.classList.contains('excel-calendar--compact')
         };
     }
@@ -1208,7 +1221,9 @@
     /**
      * The anchor an element belongs to, read from the DOM contract of UI-02: a day cell takes kind / target / writable
      * from its <tr>, the date header from its own .cal-annot--header. Null when the element is not on an anchor.
-     * { scope, kind, date, target, writable, version (version = data-annot-v or null), cell }
+     * { scope, kind, date, target, writable, inWriteWindow, version (version = data-annot-v or null), cell }
+     * writable = the row's (or header's) data-anchor-writable; inWriteWindow = the date is inside the grid root's write
+     * window (true when the grid carries none). The shared floating pencil may open only when both are true.
      */
     function anchorOf(element) {
         var view = getView();
@@ -1220,7 +1235,8 @@
             return {
                 scope: view.scopeKey, kind: 'header', date: header.getAttribute('data-date'),
                 target: nonNegativeInt(band.getAttribute('data-anchor-target')),
-                writable: band.getAttribute('data-anchor-writable') === 'true', version: versionOf(band), cell: header
+                writable: band.getAttribute('data-anchor-writable') === 'true',
+                inWriteWindow: inWriteWindow(header.getAttribute('data-date'), view), version: versionOf(band), cell: header
             };
         }
         var cell = element.closest('td[data-date]');
@@ -1229,7 +1245,8 @@
         return {
             scope: view.scopeKey, kind: row.getAttribute('data-anchor-kind'), date: cell.getAttribute('data-date'),
             target: nonNegativeInt(row.getAttribute('data-anchor-target')),
-            writable: row.getAttribute('data-anchor-writable') === 'true', version: versionOf(containerOf(cell)), cell: cell
+            writable: row.getAttribute('data-anchor-writable') === 'true',
+            inWriteWindow: inWriteWindow(cell.getAttribute('data-date'), view), version: versionOf(containerOf(cell)), cell: cell
         };
     }
 
