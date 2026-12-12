@@ -24,6 +24,18 @@
  * Pointer only for now: a chip is not a tab stop (that is a markup change of the shared row partial, outside this
  * task), so there is no keyboard way to open it; once it is open, focus is inside the popover and Escape closes it.
  *
+ * LEG-03 (D13, D40; AC 20): the same popover also opens the details of a legacy PERSON NOTE (type B, the grey text chips and
+ * the 📝 badges of every calendar). The server marks such an element `data-legacy-note="B" data-legacy-id="{entry id}"` (only
+ * while the switch is on, only when the grid root carries `data-legacy-note-scope`), and the script asks
+ *     GET /Api/Calendar/Annotations/LegacyNote?type=B&id=&scope=
+ * It shows who the note is about, its text, who wrote it and when, and - only when the server says `actions.canDelete` - a
+ * Delete button behind a two-step confirmation (no native confirm), which calls the page's own `window.deleteTextEntry(id)`
+ * (calendar-inline-edit.js: the same POST, toast and grid refresh as the x on the chip). The button is a courtesy of the
+ * server's answer, never a decision of this file: DeleteTextEntry still enforces its rule.
+ *
+ * The DOM-free pieces (the request, the timestamp, the delete eligibility, the view of the response) are exported to Node
+ * for the unit tests in tests/js/legacy-note-details.test.js; in a browser the file wires itself as before.
+ *
  * Public API: window.CalendarAssignmentDetails = { open(chipEl), close(), isOpen() }.
  */
 (function () {
@@ -41,6 +53,74 @@
     var KNOWN_TYPES = { shift: true, chore: true, duty: true };
     var VIEWPORT_MARGIN = 8;
     var ANCHOR_GAP = 6;
+
+    // ---- LEG-03: the DOM-free core (also what Node loads) -------------------------------------------------------------
+
+    var LEGACY_ENDPOINT = '/Api/Calendar/Annotations/LegacyNote';
+    var LEGACY_CHIP_SELECTOR = '[data-legacy-note="B"]';
+    var LEGACY_GRID_SELECTOR = '.excel-calendar[data-legacy-note-scope]';
+    // The spelling of a calendar scope key (shifts:1:2, shifts:1:tech, shifts:1:2:tab3, chores:1, onduty:1, overview:1):
+    // anything else is never sent, so the server only ever sees a request it can parse.
+    var LEGACY_SCOPE_PATTERN = /^[a-z]+:[A-Za-z0-9]+(?::[A-Za-z0-9]+)*$/;
+    var TIMESTAMP_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$/;
+
+    /** `type=B&id=&scope=` for a flagged note, or null when the element does not say enough (nothing is then sent). */
+    function legacyNoteQuery(idText, scope) {
+        if (typeof idText !== 'string' || !/^[0-9]{1,9}$/.test(idText)) return null;
+        var id = parseInt(idText, 10);
+        if (!(id > 0)) return null;
+        if (typeof scope !== 'string' || scope.length === 0 || scope.length > 100 || !LEGACY_SCOPE_PATTERN.test(scope)) return null;
+        var params = new URLSearchParams();
+        params.set('type', 'B');
+        params.set('id', String(id));
+        params.set('scope', scope);
+        return params.toString();
+    }
+
+    /** The server sends the stored UTC time with no offset ("2026-12-12T09:30:00"): that is UTC, not the browser's local
+     *  time. An explicit offset is kept. Anything that is not a real timestamp (or the CLR's default value) is null. */
+    function parseCreatedAt(text) {
+        if (typeof text !== 'string' || !TIMESTAMP_PATTERN.test(text)) return null;
+        var normalised = text.replace(/(\.[0-9]{3})[0-9]+/, '$1');
+        if (!/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(normalised)) normalised += 'Z';
+        var date = new Date(normalised);
+        if (isNaN(date.getTime()) || date.getUTCFullYear() < 1970) return null;
+        return date;
+    }
+
+    /** Whether the response offers Delete: only an explicit `actions.canDelete === true` on a note that has an id. */
+    function offersDelete(data) {
+        return !!data && typeof data === 'object' && Number.isInteger(data.id) && data.id > 0
+            && !!data.actions && typeof data.actions === 'object' && data.actions.canDelete === true;
+    }
+
+    /** What the popover shows, from a LegacyNote?type=B response: plain data only (the DOM code uses textContent). */
+    function noteView(data) {
+        var d = data && typeof data === 'object' ? data : {};
+        var text = typeof d.text === 'string' ? d.text : '';
+        return {
+            id: Number.isInteger(d.id) && d.id > 0 ? d.id : 0,
+            subject: d.subject && typeof d.subject === 'object' && typeof d.subject.name === 'string' ? d.subject.name : '',
+            text: text,
+            hasText: text.trim() !== '',
+            author: typeof d.authorName === 'string' ? d.authorName : '',
+            authorDeleted: d.authorDeleted === true,
+            date: typeof d.date === 'string' ? d.date : '',
+            created: parseCreatedAt(d.createdAt),
+            canDelete: offersDelete(d)
+        };
+    }
+
+    var core = {
+        LEGACY_ENDPOINT: LEGACY_ENDPOINT,
+        legacyNoteQuery: legacyNoteQuery,
+        parseCreatedAt: parseCreatedAt,
+        offersDelete: offersDelete,
+        noteView: noteView
+    };
+    if (typeof module !== 'undefined' && module.exports) module.exports = core;
+    // Under Node (the unit tests) there is no page to wire.
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
     var popover = null;      // the open popover element
     var openerChip = null;   // the chip that opened it (focus returns there)
@@ -64,7 +144,15 @@
             time: L.Time || 'Time',
             shift: L.Shift || 'Shift',
             chore: L.Chore || 'Chore',
-            duty: L.OnDuty || 'On duty'
+            duty: L.OnDuty || 'On duty',
+            legacyDialog: L.LegacyNote_Dialog || 'Note details',
+            writtenBy: L.LegacyNote_WrittenBy || 'Written by',
+            addedOn: L.LegacyNote_AddedOn || 'Added',
+            deleteNote: L.LegacyNote_Delete || 'Delete note',
+            deleteConfirm: L.LegacyNote_DeleteConfirm || 'Delete this note? This cannot be undone.',
+            legacyLoadFailed: L.LegacyNote_LoadFailed || 'The note could not be loaded.',
+            del: L.Delete || 'Delete',
+            cancel: L.Cancel || 'Cancel'
         };
     }
 
@@ -75,6 +163,15 @@
         var grid = el && el.closest ? el.closest(GRID_SELECTOR) : null;
         if (!grid || !grid.hasAttribute('data-annotations-enabled')) return null;
         return grid;
+    }
+
+    /** LEG-03: the grid root when it names the scope its person notes open under, else null (switch off, or no scope). */
+    function legacyGridOf(el) {
+        return el && el.closest ? el.closest(LEGACY_GRID_SELECTOR) : null;
+    }
+
+    function isLegacyNote(el) {
+        return !!el && !!el.matches && el.matches(LEGACY_CHIP_SELECTOR);
     }
 
     function positiveInt(text) {
@@ -121,7 +218,7 @@
         var target = event.target;
         if (!target || !target.closest) return null;
 
-        var chip = target.closest(CHIP_SELECTOR);
+        var chip = target.closest(CHIP_SELECTOR + ',' + LEGACY_CHIP_SELECTOR);
         if (!chip || chip.classList.contains('is-busy-elsewhere')) return null;
 
         // A control inside the chip (the x, the trainee +, ...) keeps its own meaning.
@@ -132,7 +229,7 @@
         var selection = window.getSelection ? window.getSelection() : null;
         if (selection && !selection.isCollapsed && chip.contains(selection.anchorNode)) return null;
 
-        return annotatedGridOf(chip) ? chip : null;
+        return (isLegacyNote(chip) ? legacyGridOf(chip) : annotatedGridOf(chip)) ? chip : null;
     }
 
     // ---- the popover -------------------------------------------------------------------------------------------------
@@ -181,15 +278,15 @@
         return section;
     }
 
-    function buildShell(S) {
+    function buildShell(S, dialogLabel) {
         var root = el('div', 'assignment-details');
         root.setAttribute('role', 'dialog');
         root.setAttribute('aria-modal', 'false');
-        root.setAttribute('aria-label', S.dialog);
+        root.setAttribute('aria-label', dialogLabel);
         root.setAttribute('tabindex', '-1');
 
         var header = el('div', 'assignment-details__header');
-        header.appendChild(el('span', 'assignment-details__kind', S.dialog));
+        header.appendChild(el('span', 'assignment-details__kind', dialogLabel));
         var closeButton = el('button', 'assignment-details__close', '×');
         closeButton.type = 'button';
         closeButton.setAttribute('aria-label', S.close);
@@ -295,16 +392,13 @@
         if (popover && openerChip) position(openerChip);
     }
 
-    function open(chip) {
-        if (!chip || !chip.isConnected) return false;
-        var grid = annotatedGridOf(chip);
-        if (!grid) return false;
-        var params = queryFor(chip, grid);
-        if (!params) return false;
-
+    /**
+     * Shows the popover next to `chip`, loads `url` and hands the JSON to `render(data, body)` (which throws when the
+     * response is not usable). `dialogLabel` names the dialog; `failedText` is what a failed or empty load says.
+     */
+    function present(chip, S, dialogLabel, url, render, failedText) {
         if (popover) removePopover();
-        var S = labels();
-        var shell = buildShell(S);
+        var shell = buildShell(S, dialogLabel);
         popover = shell.root;
         openerChip = chip;
         setBodyMessage(shell.body, S.loading, false);
@@ -322,7 +416,7 @@
         var controller = typeof AbortController === 'function' ? new AbortController() : null;
         inFlight = controller;
 
-        fetch(ENDPOINT + '?' + params.toString(), {
+        fetch(url, {
             method: 'GET',
             credentials: 'same-origin',
             headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
@@ -336,17 +430,129 @@
             return response.json();
         }).then(function (data) {
             if (token !== requestToken || !popover) return;   // closed or superseded meanwhile
-            var items = data && Array.isArray(data.items) ? data.items : [];
-            if (items.length === 0) throw new Error('no items');
-            shell.body.textContent = '';
-            items.forEach(function (item) { shell.body.appendChild(renderItem(item, S)); });
+            render(data, shell.body);
             position(chip);
         }).catch(function (error) {
             if (error && error.name === 'AbortError') return;
             if (token !== requestToken || !popover) return;
-            setBodyMessage(shell.body, S.loadFailed, true);
+            setBodyMessage(shell.body, failedText, true);
             position(chip);
         });
+    }
+
+    function renderItems(data, body, S) {
+        var items = data && Array.isArray(data.items) ? data.items : [];
+        if (items.length === 0) throw new Error('no items');
+        body.textContent = '';
+        items.forEach(function (item) { body.appendChild(renderItem(item, S)); });
+    }
+
+    // ---- LEG-03: the details of a legacy person note ------------------------------------------------------------------
+
+    function formatWhen(date) {
+        try {
+            return date.toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        } catch (e) {
+            return date.toLocaleString();
+        }
+    }
+
+    function button(className, text, onClick) {
+        var b = el('button', 'assignment-details__button ' + className, text);
+        b.type = 'button';
+        b.addEventListener('click', function (e) {
+            e.stopPropagation();
+            onClick(b);
+        });
+        return b;
+    }
+
+    /**
+     * Delete, behind a second step (no native confirm): the first button only asks; the confirmation calls the page's own
+     * deleteTextEntry (the same POST, toast and grid refresh as the x on the chip) and closes the popover. Whether the
+     * server really deletes is still DeleteTextEntry's decision.
+     */
+    function renderDeleteActions(view, S) {
+        var actions = el('div', 'assignment-details__actions');
+        actions.appendChild(button('assignment-details__button--danger', S.deleteNote, function () {
+            actions.textContent = '';
+            var question = el('p', 'assignment-details__confirm', S.deleteConfirm);
+            question.setAttribute('role', 'alert');
+            actions.appendChild(question);
+            var cancel = button('', S.cancel, function () { close(); });
+            var confirm = button('assignment-details__button--danger', S.del, function () {
+                confirm.disabled = true;
+                cancel.disabled = true;
+                var run = window.deleteTextEntry;
+                var done = function () { close(); };
+                if (typeof run !== 'function') {
+                    if (window.console && console.warn) console.warn('deleteTextEntry is not available on this page.');
+                    done();
+                    return;
+                }
+                // deleteTextEntry reports its own failures (a toast); either way the popover has done its part.
+                try { Promise.resolve(run(view.id)).then(done, done); } catch (e) { done(); }
+            });
+            actions.appendChild(confirm);
+            actions.appendChild(cancel);
+            cancel.focus({ preventScroll: true });
+        }));
+        return actions;
+    }
+
+    function renderLegacyNote(view, S) {
+        var section = el('section', 'assignment-details__item');
+        // Who the note is about, then what it says: the subject is the title, the text is the note.
+        section.appendChild(el('h3', 'assignment-details__title', view.subject));
+
+        var facts = el('dl', 'assignment-details__facts');
+        fact(facts, S.date, view.date);
+        section.appendChild(facts);
+
+        var note = el('div', 'assignment-details__note');
+        note.appendChild(el('span', 'assignment-details__note-label', S.note));
+        // dir=auto: a Hebrew note in an English page (and the reverse) reads in its own direction.
+        var text = el('p', 'assignment-details__note-text' + (view.hasText ? '' : ' assignment-details__note-text--empty'),
+            view.hasText ? view.text : S.noNote);
+        text.setAttribute('dir', 'auto');
+        note.appendChild(text);
+        section.appendChild(note);
+
+        if (view.author) section.appendChild(el('p', 'assignment-details__author', S.writtenBy + ': ' + view.author));
+        if (view.created) section.appendChild(el('p', 'assignment-details__author', S.addedOn + ': ' + formatWhen(view.created)));
+        if (view.canDelete) section.appendChild(renderDeleteActions(view, S));
+        return section;
+    }
+
+    function renderLegacyBody(data, body, S) {
+        var view = noteView(data);
+        if (view.id === 0) throw new Error('no note');
+        body.textContent = '';
+        body.appendChild(renderLegacyNote(view, S));
+    }
+
+    function openLegacy(chip) {
+        var grid = legacyGridOf(chip);
+        if (!grid) return false;
+        var query = legacyNoteQuery(chip.getAttribute('data-legacy-id'), grid.getAttribute('data-legacy-note-scope'));
+        if (!query) return false;
+        var S = labels();
+        present(chip, S, S.legacyDialog, LEGACY_ENDPOINT + '?' + query,
+            function (data, body) { renderLegacyBody(data, body, S); }, S.legacyLoadFailed);
+        return true;
+    }
+
+    function open(chip) {
+        if (!chip || !chip.isConnected) return false;
+        if (isLegacyNote(chip)) return openLegacy(chip);
+        var grid = annotatedGridOf(chip);
+        if (!grid) return false;
+        var params = queryFor(chip, grid);
+        if (!params) return false;
+
+        var S = labels();
+        present(chip, S, S.dialog, ENDPOINT + '?' + params.toString(),
+            function (data, body) { renderItems(data, body, S); }, S.loadFailed);
         return true;
     }
 

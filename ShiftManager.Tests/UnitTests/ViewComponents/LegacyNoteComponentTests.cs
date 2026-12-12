@@ -33,10 +33,11 @@ public sealed class LegacyNoteComponentTests
         var rows = new List<ExcelCalendarRow>();
         foreach (var rowGroup in chips.GroupBy(c => c.RowId))
         {
+            var shiftChipId = 900 + rows.Count;   // one shift chip per row, each with an id of its own (the first row's is 900)
             var cell = new ExcelCalendarCell();
             foreach (var (_, chipId, verdict) in rowGroup)
                 cell.Assignments.Add(new ExcelCalendarAssignment { Id = chipId, Name = "note " + chipId, Role = "text-entry", IsRemovableByViewer = verdict });
-            cell.Assignments.Add(new ExcelCalendarAssignment { Id = 900, Name = "Morning", ShiftTypeId = 1 });   // not a note: never touched
+            cell.Assignments.Add(new ExcelCalendarAssignment { Id = shiftChipId, Name = "Morning", ShiftTypeId = 1 });   // not a note: never touched
             rows.Add(new ExcelCalendarRow { Id = rowGroup.Key, Label = rowGroup.Key, Cells = { [Day] = cell } });
         }
         return new ExcelCalendarTableViewModel { StartDate = Day, EndDate = Day, CalendarType = "shifts", Rows = rows };
@@ -60,9 +61,9 @@ public sealed class LegacyNoteComponentTests
         var notes = new Mock<ICalendarTextEntryService>(MockBehavior.Strict);
         var db = await SqliteDbContextFixture.CreateAsync();
         db.Db.Users.AddRange(
-            new AppUser { Id = Me, DisplayName = "Me", CompanyId = 1 },
-            new AppUser { Id = Colleague, DisplayName = "Colleague", CompanyId = 1 },
-            new AppUser { Id = OtherDeskUser, DisplayName = "Other desk", CompanyId = 2, IsActive = false });
+            new AppUser { Id = Me, DisplayName = "Me", Email = "me@leg03.test", CompanyId = 1 },
+            new AppUser { Id = Colleague, DisplayName = "Colleague", Email = "colleague@leg03.test", CompanyId = 1 },
+            new AppUser { Id = OtherDeskUser, DisplayName = "Other desk", Email = "other@leg03.test", CompanyId = 2, IsActive = false });
         await db.Db.SaveChangesAsync();
 
         var http = new DefaultHttpContext();

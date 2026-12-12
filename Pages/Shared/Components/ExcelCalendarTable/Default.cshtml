@@ -51,6 +51,22 @@
         annotationRootAttributes = rootAttributes;
     }
 
+    // LEG-03: the scope this grid's person notes (the text chips and the 📝 badges) open their details under. Rendered ONLY
+    // when the grid component decided the switch is on AND the grid has a scope (LegacyNotesEnabled); it is uniform on every
+    // calendar, whether or not the grid has an annotation config (Overview and Team have none yet). Appended to the same
+    // markup as the annotation attributes: still directly after data-max-col-width, no whitespace of its own, encoded.
+    var legacyNotesEnabled = Model.LegacyNotesEnabled && !string.IsNullOrEmpty(Model.LegacyNoteScopeKey);
+    if (legacyNotesEnabled)
+    {
+        var legacyRootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
+        if (annotationRootAttributes is not null)
+        {
+            legacyRootAttributes.AppendHtml(annotationRootAttributes);
+        }
+        legacyRootAttributes.AppendHtml(" data-legacy-note-scope=\"").Append(Model.LegacyNoteScopeKey).AppendHtml("\"");
+        annotationRootAttributes = legacyRootAttributes;
+    }
+
     // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
     // The grid renders ONE shared, hidden pencil instead — only with the switch on AND at least one writable row anchor —
     // which the cell editor's script (UI-03) shows over the hovered / focused writable cell. It decides that a cell is
@@ -378,6 +394,7 @@
                         DraftSessionId = Model.DraftSessionId,
                             RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            LegacyNotesEnabled = legacyNotesEnabled,
                             Annotations = annotationsEnabled ? Model.Annotations : null,
                             IsCompact = isCompact,
                             CalendarType = Model.CalendarType,
@@ -403,6 +420,7 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            LegacyNotesEnabled = legacyNotesEnabled,
                             Annotations = annotationsEnabled ? Model.Annotations : null,
                             IsCompact = isCompact,
                             CalendarType = Model.CalendarType,
@@ -428,6 +446,7 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            LegacyNotesEnabled = legacyNotesEnabled,
                             Annotations = annotationsEnabled ? Model.Annotations : null,
                             IsCompact = isCompact,
                             CalendarType = Model.CalendarType,

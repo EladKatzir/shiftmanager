@@ -23,6 +23,26 @@
     // uncolored+expanded (" ") keep their previous markup byte for byte.
     var rowStyle = isCollapsed && style.Length > 0 ? $"{style}; {hiddenStyle}" : $"{style} {hiddenStyle}";
 
+    // LEG-03: what a PERSON NOTE (type B: a text-entry chip, or a 📝 badge) says about itself, so a click opens its details
+    // (calendar-assignment-details.js). Only when the grid component decided the notes are enabled (the switch is on and the
+    // grid has a scope), and only for a note with an entry id of its own. Markup that is emitted or not (a Razor data-*
+    // attribute is always written, even for null), inserted as the LAST thing of the tag with no whitespace of its own:
+    // Razor stops treating the attributes AFTER a dynamic piece as conditional, so anything placed before an omitted-when-null
+    // title would turn it into title="" and change the switch-off markup. The builder encodes the value.
+    Microsoft.AspNetCore.Html.IHtmlContent? LegacyNoteAttributes(int entryId)
+    {
+        if (!Model.LegacyNotesEnabled || entryId <= 0) return null;
+        return new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+            .AppendHtml(" data-legacy-note=\"B\" data-legacy-id=\"")
+            .Append(entryId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .AppendHtml("\"");
+    }
+
+    // The badge i of a cell's overlay is the entry TextEntryIds[i] (parallel lists); a badge whose id the builder did not
+    // name stays plain text.
+    Microsoft.AspNetCore.Html.IHtmlContent? LegacyBadgeAttributes(ShiftManager.ViewComponents.ExcelCalendarOverlay overlay, int index) =>
+        LegacyNoteAttributes(index >= 0 && index < overlay.TextEntryIds.Count ? overlay.TextEntryIds[index] : 0);
+
     // UI-02: what the row IS as an annotation anchor (kind, target, whether the caller may write it — the authorizer's
     // verdict, never inferred from the readonly/past classes), written once on the <tr> so an empty cell costs no markup.
     // Markup that is emitted or not, as the LAST thing in the tag; with the switch off (or no loaded annotations) nothing.
@@ -245,6 +265,13 @@
                             }
                             detailsAttributes = detailsBuilder;
                         }
+                        // LEG-03: a saved note chip (a person note) opens its details; the attributes go last, after any others.
+                        if (assignment.Role == "text-entry" && LegacyNoteAttributes(assignment.Id) is { } noteAttributes)
+                        {
+                            detailsAttributes = detailsAttributes is null
+                                ? noteAttributes
+                                : new Microsoft.AspNetCore.Html.HtmlContentBuilder().AppendHtml(detailsAttributes).AppendHtml(noteAttributes);
+                        }
                         // UI-02: the chip's contextual indicator — the anchor it links to is a person's day (from a shift
                         // chip of a By Shift row) or a shift slot (from a shift chip of a By Person row) of this cell's date.
                         // Shifts only, and never on a "busy elsewhere" ghost; chores, duties and notes link nothing.
@@ -399,9 +426,9 @@
                         }
                         @if (cell.Overlay.HasTextEntry)
                         {
-                            @foreach (var txt in cell.Overlay.TextEntryTexts)
+                            @foreach (var (txt, textIndex) in cell.Overlay.TextEntryTexts.Select((text, index) => (text, index)))
                             {
-                                <span class="excel-calendar__text-entry" title="@txt">@txt</span>
+                                <span class="excel-calendar__text-entry" title="@txt"@LegacyBadgeAttributes(cell.Overlay, textIndex)>@txt</span>
                             }
                         }
                         @if (cell.Overlay.HasOverviewNote)

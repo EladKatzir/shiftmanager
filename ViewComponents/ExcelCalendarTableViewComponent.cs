@@ -399,6 +399,68 @@ public class ExcelCalendarTableViewComponent : ViewComponent
             }
         }
 
+        // LEG-03 (D13, D40; AC 20): person notes (type B) open their details — decided ONCE per render, here, like the
+        // annotation config above. The switch must be on AND the grid must have a scope to open them under: the enabled
+        // annotation config's scope when the page has one (so a grid the caller may not view stays plain), else the one
+        // the page or its builder named (Overview and Team have no config of their own yet). The page can name the scope
+        // and set nothing else: the flag is the component's, so a page cannot turn the surface on with the switch off.
+        var switchOn = await _annotationFeature.IsEnabledAsync();
+        string? legacyScope = null;
+        if (switchOn)
+        {
+            legacyScope = model.AnnotationConfig is { } config
+                ? (config.Enabled ? config.ScopeKey : null)
+                : model.LegacyNoteScopeKey;
+        }
+        model.LegacyNotesEnabled = !string.IsNullOrEmpty(legacyScope);
+        if (model.LegacyNotesEnabled)
+            model.LegacyNoteScopeKey = legacyScope;
+
+        // With the switch on, a note chip no page has judged yet (the Shifts By Person grid; Chores computes its own) gets
+        // the viewer's verdict from the shared rule, so the × is drawn exactly when DeleteTextEntry would allow it. With
+        // the switch off the page's legacy rule stands, byte for byte.
+        if (switchOn && hasUserId)
+            await ApplyPersonNoteRemovabilityAsync(model, userId);
+
         return View(model);
     }
+
+    /// <summary>
+    /// LEG-03: sets <see cref="ExcelCalendarAssignment.IsRemovableByViewer"/> on the note chips of a person's row that
+    /// carry no verdict yet, from <see cref="LegacyTextEntryRemovability"/> (the one copy of DeleteTextEntry's rule). A
+    /// chip that already has a verdict (Chores) is left alone, and so is everything that is not a saved note chip.
+    /// </summary>
+    private async Task ApplyPersonNoteRemovabilityAsync(ExcelCalendarTableViewModel model, int viewerId)
+    {
+        if (_grantService is null || _textEntryService is null)
+            return;
+
+        var chips = model.Rows
+            .SelectMany(r => r.Cells.Values
+                .SelectMany(c => c.Assignments)
+                .Where(a => a.Role == "text-entry" && a.Id > 0 && !a.IsRemovableByViewer.HasValue)
+                .Select(a => (Row: r, Chip: a)))
+            .ToList();
+        if (chips.Count == 0)
+            return;
+
+        var facts = chips.Select(c => new ShiftManager.Services.LegacyTextEntryFact(c.Chip.Id, PersonOfRow(c.Row.Id))).ToList();
+        var companies = _db is null
+            ? new Dictionary<int, int>()
+            : await ShiftManager.Services.LegacyTextEntryRemovability.LoadRowCompaniesAsync(
+                _db, facts.Where(f => f.RowUserId.HasValue).Select(f => f.RowUserId!.Value));
+
+        var verdicts = await ShiftManager.Services.LegacyTextEntryRemovability.ComputeAsync(
+            _grantService, _textEntryService, viewerId, facts, companies);
+        for (var i = 0; i < chips.Count; i++)
+            chips[i].Chip.IsRemovableByViewer = verdicts[i];
+    }
+
+    /// <summary>The user of a By Person / Chores row id ("user-42"); null for any other row.</summary>
+    private static int? PersonOfRow(string? rowId) =>
+        rowId is not null && rowId.StartsWith("user-", StringComparison.Ordinal)
+        && int.TryParse(rowId.AsSpan("user-".Length), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : null;
 }

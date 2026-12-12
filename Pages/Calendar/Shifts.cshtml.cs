@@ -1287,16 +1287,22 @@ public class ShiftsModel : PageModel
                     .Select(a => a.UserId!.Value)
                     .Distinct();
                 var cellTextEntryTexts = new List<string>();
+                var cellTextEntryIds = new List<int>();
                 foreach (var uid in assignedUserIds)
                 {
                     if (textEntries.TryGetValue((uid, date), out var entries))
+                    {
                         cellTextEntryTexts.AddRange(entries.Select(e => e.Text));
+                        cellTextEntryIds.AddRange(entries.Select(e => e.Id));
+                    }
                 }
                 if (cellTextEntryTexts.Count > 0)
                 {
                     cell.Overlay ??= new ExcelCalendarOverlay();
                     cell.Overlay.HasTextEntry = true;
                     cell.Overlay.TextEntryTexts = cellTextEntryTexts;
+                    // LEG-03: which entry each badge is (parallel to the texts), so a badge can open its note's details.
+                    cell.Overlay.TextEntryIds = cellTextEntryIds;
                 }
 
                 // Check if any assigned user has overview notes (📋 badge with aggregated tooltip)

@@ -604,16 +604,22 @@ public class OnCallModel : PageModel
 
             // Text entry overlay badge: show 📝 if any assigned user has text entries
             var cellTextEntryTexts = new List<string>();
+            var cellTextEntryIds = new List<int>();
             foreach (var assignment in assignments)
             {
                 if (textEntries.TryGetValue((assignment.UserId, date), out var entries))
+                {
                     cellTextEntryTexts.AddRange(entries.Select(e => e.Text));
+                    cellTextEntryIds.AddRange(entries.Select(e => e.Id));
+                }
             }
             if (cellTextEntryTexts.Count > 0)
             {
                 cell.Overlay ??= new ExcelCalendarOverlay();
                 cell.Overlay.HasTextEntry = true;
                 cell.Overlay.TextEntryTexts = cellTextEntryTexts;
+                // LEG-03: which entry each badge is (parallel to the texts), so a badge can open its note's details.
+                cell.Overlay.TextEntryIds = cellTextEntryIds;
             }
 
             // Overview note overlay badge: show 📋 with aggregated tooltip for all assigned users
