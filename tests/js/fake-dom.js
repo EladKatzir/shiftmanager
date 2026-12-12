@@ -26,6 +26,39 @@ class FakeEvent {
     stopPropagation() { this.cancelBubble = true; }
 }
 
+// ---- a minimal selector engine: tag, .class, #id, [attr], [attr="v"], compound, descendant (space), comma lists ------------
+
+function matchesSimple(el, simple) {
+    const parts = simple.match(/(\[[^\]]+\]|[.#]?[A-Za-z0-9_-]+|\*)/g) || [];
+    for (const part of parts) {
+        if (part === '*') continue;
+        if (part[0] === '.') { if (!el.className.split(/\s+/).includes(part.slice(1))) return false; }
+        else if (part[0] === '#') { if (el.id !== part.slice(1)) return false; }
+        else if (part[0] === '[') {
+            const m = /^\[([^=\]]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]$/.exec(part);
+            const name = m[1];
+            const value = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4];
+            if (!el.hasAttribute(name)) return false;
+            if (value !== undefined && el.getAttribute(name) !== value) return false;
+        } else if (el.tagName.toLowerCase() !== part.toLowerCase()) return false;
+    }
+    return true;
+}
+
+function matchesSelector(el, selector) {
+    return selector.split(',').some((alt) => {
+        const chain = alt.trim().split(/\s+/);
+        if (!matchesSimple(el, chain[chain.length - 1])) return false;
+        let at = el.parentNode;
+        for (let i = chain.length - 2; i >= 0; i--) {
+            while (at && !(at.nodeType === 1 && matchesSimple(at, chain[i]))) at = at.parentNode;
+            if (!at) return false;
+            at = at.parentNode;
+        }
+        return true;
+    });
+}
+
 class FakeText {
     constructor(doc, data) { this.nodeType = 3; this.ownerDocument = doc; this.data = String(data); this.parentNode = null; }
     get textContent() { return this.data; }
@@ -95,9 +128,22 @@ class FakeElement {
         return node;
     }
     remove() { if (this.parentNode) this.parentNode.removeChild(this); }
-    closest(test) {
-        for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (test(n)) return n;
+    matches(selector) { return matchesSelector(this, selector); }
+    closest(selector) {
+        for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matchesSelector(n, selector)) return n;
         return null;
+    }
+    querySelectorAll(selector) { return findAll(this, (n) => matchesSelector(n, selector)); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    get isConnected() { for (let n = this; n; n = n.parentNode) if (n.nodeType === 9) return true; return false; }
+    get classList() {
+        const el = this;
+        const names = () => el.className.split(/\s+/).filter(Boolean);
+        return {
+            add(c) { if (!names().includes(c)) el.className = names().concat(c).join(' '); },
+            remove(c) { el.className = names().filter((x) => x !== c).join(' '); },
+            contains(c) { return names().includes(c); }
+        };
     }
     // ---- events
     addEventListener(type, fn, options) {
@@ -141,10 +187,17 @@ class FakeDocument {
         this.listeners = [];
         this.body = new FakeElement(this, 'body');
         this.documentElement = new FakeElement(this, 'html');
+        this.documentElement.parentNode = this;
+        this.documentElement.appendChild(this.body);
+        this.readyState = 'complete';
         this.activeElement = this.body;
         this.defaultView = { innerWidth: 1280, matchMedia: () => ({ matches: false }) };
     }
     createElement(tag) { return new FakeElement(this, tag); }
+    getElementById(id) { return findAll(this.documentElement, (n) => n.id === id)[0] || null; }
+    querySelectorAll(selector) { return findAll(this.documentElement, (n) => matchesSelector(n, selector)); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    dispatchEvent(event) { event.target = event.target || this; for (const l of this.listeners.filter((x) => x.type === event.type)) l.fn.call(this, event); return true; }
     createTextNode(text) { return new FakeText(this, text); }
     addEventListener(type, fn, options) { FakeElement.prototype.addEventListener.call(this, type, fn, options); }
     removeEventListener(type, fn, options) { FakeElement.prototype.removeEventListener.call(this, type, fn, options); }

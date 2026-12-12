@@ -1173,7 +1173,7 @@
             ]));
         }
         var identity = state.identity;
-        if (state.load !== 'unavailable' && state.load !== 'failed') {
+        if (state.load !== 'unavailable' && state.load !== 'failed' && !(ctx && ctx.identity === false)) {
             var idKids = [];
             if (identity && identity.calendar) idKids.push(h('p', { class: 'cal-notes-panel__calendar', dir: 'auto' }, identity.calendar));
             if (identity && identity.level) idKids.push(h('p', { class: 'cal-notes-panel__level', dir: 'auto' }, identity.level));
@@ -1348,6 +1348,35 @@
         chooseFocusReturn: chooseFocusReturn
     };
 
+    // ---- text that has to cross a page load (a narrow screen opens the Notes page) -----------------------------------
+
+    var PENDING_MAX_AGE_MS = 10 * 60 * 1000;
+
+    function anchorKeyOf(anchor) {
+        return anchor ? anchor.scope + '|' + anchor.kind + '|' + anchor.date + '|' + anchor.target : '';
+    }
+
+    /** What is stored in sessionStorage (never in the URL) for the page that opens next. */
+    function encodePending(anchor, text, now) {
+        var a = normalizeAnchor(anchor);
+        if (!a || typeof text !== 'string' || text === '') return null;
+        return JSON.stringify({ k: anchorKeyOf(a), t: text, at: now });
+    }
+
+    /** The stored text when it is for THIS anchor and fresh, else null. */
+    function decodePending(raw, anchor, now) {
+        var a = normalizeAnchor(anchor);
+        if (!a || typeof raw !== 'string') return null;
+        var data;
+        try { data = JSON.parse(raw); } catch (e) { return null; }
+        if (!data || typeof data !== 'object' || data.k !== anchorKeyOf(a) || typeof data.t !== 'string' || data.t === '') return null;
+        if (typeof data.at !== 'number' || now - data.at < 0 || now - data.at > PENDING_MAX_AGE_MS) return null;
+        return data.t;
+    }
+
+    core.encodePending = encodePending;
+    core.decodePending = decodePending;
+
     // ---- Node guard (unit tests); the browser part below never runs there ------------------------------------------
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = core;
@@ -1355,4 +1384,457 @@
     if (typeof window === 'undefined' || typeof document === 'undefined') {
         return;
     }
+
+    // =================================================================================================================
+    // 4. Browser wiring (only with the switch on: <html data-calendar-modes="on">)
+    // =================================================================================================================
+
+    if (document.documentElement.getAttribute('data-calendar-modes') !== 'on') {
+        return;
+    }
+
+    var ASIDE_ID = 'calCellNotesAside';
+    var PENDING_KEY = 'calCellNotes.pending';
+    var shell = null;              // { controller, mount, root, surface, wantComposer }
+    var opener = null;
+    var draftHook = null;
+    var lastUrlAnchor = null;
+
+    function annotations() { return window.CalendarAnnotations || null; }
+    function editGuard() { return window.CalendarEditGuard || null; }
+
+    function warn(message, error) {
+        if (window.Logger && typeof window.Logger.warn === 'function') window.Logger.warn('CalendarCellNotes', message, error);
+    }
+
+    // ---- transport, dialogs, toasts ----------------------------------------------------------------------------
+
+    function transport(method, url, body) {
+        var init = { method: method, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } };
+        if (method === 'POST') {
+            init.headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(body);
+        }
+        return fetch(url, init).then(function (response) {
+            return response.text().then(function (text) {
+                var parsed = null;
+                if (text) { try { parsed = JSON.parse(text); } catch (e) { parsed = null; } }
+                return { status: response.status, body: parsed };
+            });
+        });
+    }
+
+    /** FeedbackModal only (no native dialogs). Without it nothing is discarded or deleted: the answer is "no". */
+    function confirmDialog(kind, detail) {
+        var t = labels();
+        var modal = window.FeedbackModal;
+        if (!modal || typeof modal.confirm !== 'function') return Promise.resolve(false);
+        if (kind === 'delete') {
+            return modal.confirm('warning', {
+                title: t.confirmDeleteTitle, message: detail && detail.mine ? t.confirmDeleteOwn : t.confirmDeleteOther,
+                okLabel: t.del, cancelLabel: t.cancel, destructiveOk: true
+            });
+        }
+        return modal.confirm('warning', { title: t.confirmDiscardTitle, message: t.confirmDiscardMessage, okLabel: t.discard, cancelLabel: t.keepEditing });
+    }
+
+    function toast(kind, key) {
+        var t = labels();
+        var messages = { deleteFailed: t.toastDeleteFailed, restoreFailed: t.toastRestoreFailed, signedOut: t.toastSignedOut, forbidden: t.toastForbidden, alreadyGone: t.toastAlreadyGone };
+        var message = messages[key];
+        if (!message) return;
+        if (window.Toast && typeof window.Toast[kind] === 'function') window.Toast[kind](message);
+        else if (typeof window.showToast === 'function') window.showToast(message, kind);
+    }
+
+    function formatTime(iso) {
+        if (typeof iso !== 'string' || iso === '') return '';
+        try {
+            var date = new Date(iso);
+            if (isNaN(date.getTime())) return defaultFormatTime(iso);
+            return new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+        } catch (e) {
+            return defaultFormatTime(iso);
+        }
+    }
+
+    // ---- finding things in the grid ----------------------------------------------------------------------------
+
+    function gridFor(scope) {
+        var grids = document.querySelectorAll('.excel-calendar[data-annotations-enabled]');
+        for (var i = 0; i < grids.length; i++) if (grids[i].getAttribute('data-annotation-scope') === scope) return grids[i];
+        return null;
+    }
+
+    /** The cell element of an anchor (the same contract anchorOf reads: UI-02 DOM), or null when it is not on this page. */
+    function findCell(anchor) {
+        var grid = gridFor(anchor.scope);
+        if (!grid) return null;
+        var i;
+        if (anchor.kind === 'header') {
+            var heads = grid.querySelectorAll('th.excel-calendar__header-day[data-date]');
+            for (i = 0; i < heads.length; i++) if (heads[i].getAttribute('data-date') === anchor.date) return heads[i];
+            return null;
+        }
+        var rows = grid.querySelectorAll('tr[data-anchor-kind]');
+        for (i = 0; i < rows.length; i++) {
+            if (rows[i].getAttribute('data-anchor-kind') !== anchor.kind || rows[i].getAttribute('data-anchor-target') !== String(anchor.target)) continue;
+            var cells = rows[i].querySelectorAll('td[data-date]');
+            for (var j = 0; j < cells.length; j++) if (cells[j].getAttribute('data-date') === anchor.date) return cells[j];
+        }
+        return null;
+    }
+
+    function markerOf(cell) {
+        return cell ? cell.querySelector('.cal-notes-marker') : null;
+    }
+
+    function connected(el) {
+        return !!el && el.isConnected !== false && document.documentElement.contains(el);
+    }
+
+    /** Focus an element that may not be a tab stop (a cell, the grid root): a temporary tabindex that goes on blur. */
+    function giveFocus(el) {
+        if (!el) return false;
+        var temporary = !el.hasAttribute('tabindex') && !/^(BUTTON|A|INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+        if (temporary) {
+            el.setAttribute('tabindex', '-1');
+            el.addEventListener('blur', function onBlur() { el.removeEventListener('blur', onBlur); el.removeAttribute('tabindex'); });
+        }
+        el.focus();
+        return document.activeElement === el;
+    }
+
+    // ---- the shell: one controller, one mount ------------------------------------------------------------------
+
+    function guardProxy() {
+        return {
+            register: function (input) { var g = editGuard(); return g && typeof g.register === 'function' ? g.register(input) : null; },
+            unregister: function (input) { var g = editGuard(); if (g && typeof g.unregister === 'function') g.unregister(input); }
+        };
+    }
+
+    function layersOf(state, focusInPanel) {
+        var expand = window.CalendarAnnotationExpand;
+        var textEditor = window.CalendarFreeTextEditor;
+        return {
+            modalOpen: !!document.querySelector('.modal.is-open'),
+            sheetOpen: document.body.classList.contains('bottom-sheet-open'),
+            popoverOpen: !!(expand && typeof expand.isOpen === 'function' && expand.isOpen()),
+            freeTextEditorOpen: !!(textEditor && typeof textEditor.isOpen === 'function' && textEditor.isOpen()),
+            focusInPanel: focusInPanel,
+            conflictOpen: !!(state.editor && state.editor.conflict),
+            historyOpen: !!state.history,
+            editorOpen: !!state.editor
+        };
+    }
+
+    function sourceHrefOf(state) {
+        if (!state.anchor || state.anchor.scope.indexOf('overview:') !== 0) return null;
+        if (document.getElementById('calNotesPage')) return document.getElementById('calNotesPage').getAttribute('data-source-href');
+        return /^\/Calendar\/Overview/i.test(window.location.pathname) ? null : '/Calendar/Overview';
+    }
+
+    function renderShell() {
+        if (!shell) return;
+        var state = shell.controller.getState();
+        var pageMode = shell.surface === 'page';
+        shell.mount.render(core.buildPanel(state, {
+            t: labels(), surface: shell.surface, head: !pageMode, identity: !pageMode, formatTime: formatTime, sourceHref: sourceHrefOf(state)
+        }));
+        if (shell.wantComposer && state.editor) {
+            shell.wantComposer = false;
+            shell.mount.focusKey('composer');
+        }
+    }
+
+    function asideElement() {
+        var aside = document.getElementById(ASIDE_ID);
+        if (aside) return aside;
+        aside = document.createElement('aside');
+        aside.id = ASIDE_ID;
+        aside.className = 'cal-notes-panel cal-notes-panel--aside';
+        aside.setAttribute('aria-labelledby', 'calCellNotesTitle');
+        aside.setAttribute('tabindex', '-1');
+        aside.hidden = true;
+        document.body.appendChild(aside);
+        return aside;
+    }
+
+    function focusInside(root) {
+        return !!document.activeElement && root.contains(document.activeElement);
+    }
+
+    function syncUrl(anchor) {
+        if (!window.history || typeof window.history.replaceState !== 'function' || shell.surface !== 'aside') return;
+        var current = window.location.pathname + window.location.search + window.location.hash;
+        var next = anchor ? withNotesParam(current, anchor) : withoutNotesParam(current);
+        if (next !== current) {
+            try { window.history.replaceState(window.history.state, '', next); } catch (e) { warn('replaceState failed', e); }
+        }
+        lastUrlAnchor = anchor;
+    }
+
+    function returnFocus(anchor, activeLost) {
+        var cell = findCell(anchor);
+        var control = markerOf(cell);
+        var grid = gridFor(anchor.scope);
+        var pick = chooseFocusReturn({
+            activeLost: activeLost, opener: connected(opener), control: connected(control), cell: connected(cell), grid: connected(grid)
+        });
+        if (pick === 'opener') giveFocus(opener);
+        else if (pick === 'control') giveFocus(control);
+        else if (pick === 'cell') giveFocus(cell);
+        else if (pick === 'grid') giveFocus(grid);
+        opener = null;
+    }
+
+    function ensureShell() {
+        if (shell) return shell;
+        var pageEl = document.getElementById('calNotesPageRoot');
+        var rootEl = pageEl || asideElement();
+        var surface = pageEl ? 'page' : 'aside';
+        var mount = createMount(rootEl, document);
+        var controller = createController({
+            fetchJson: transport,
+            confirm: confirmDialog,
+            guard: guardProxy(),
+            toast: toast,
+            render: renderShell,
+            onOpened: function (anchor) {
+                if (shell.surface === 'aside') {
+                    shell.root.hidden = false;
+                    document.body.classList.add('cal-notes-open');
+                    syncUrl(anchor);
+                }
+                try { document.dispatchEvent(new CustomEvent('calendar:cell-notes-opened', { detail: { anchor: anchor } })); } catch (e) { warn('event failed', e); }
+            },
+            onClosed: function (anchor) {
+                var activeLost = !document.activeElement || document.activeElement === document.body || focusInside(shell.root);
+                if (shell.surface === 'aside') {
+                    shell.root.hidden = true;
+                    document.body.classList.remove('cal-notes-open');
+                    syncUrl(null);
+                    returnFocus(anchor, activeLost);
+                }
+                try { document.dispatchEvent(new CustomEvent('calendar:cell-notes-closed', { detail: { anchor: anchor } })); } catch (e) { warn('event failed', e); }
+            },
+            onBlocked: function () {
+                if (shell && shell.root.hidden === false) shell.mount.focusKey('composer');
+            }
+        });
+        if (draftHook) controller.setDraftHook(draftHook);
+        shell = { controller: controller, mount: mount, root: rootEl, surface: surface, wantComposer: false };
+        wireShell(shell);
+        return shell;
+    }
+
+    function wireShell(s) {
+        var controller = s.controller;
+        s.mount.onAction(function (action) {
+            switch (action.type) {
+                case 'close': closePanel(); break;
+                case 'retry': controller.refresh(); break;
+                case 'add': s.wantComposer = true; controller.startAdd(); break;
+                case 'edit': s.wantComposer = true; if (!controller.startEdit(action.id)) s.wantComposer = false; break;
+                case 'save': controller.saveEditor().then(afterWrite); break;
+                case 'cancel': controller.cancelEditor().then(afterWrite); break;
+                case 'addAsNew': s.wantComposer = true; controller.addAsNew(); break;
+                case 'conflict': controller.resolveConflict(action.choice).then(afterWrite); break;
+                case 'delete': controller.requestDelete(action.id).then(afterWrite); break;
+                case 'restore': controller.restore(action.id).then(afterWrite); break;
+                case 'history': controller.showHistory(action.id).then(function () { s.mount.focusKey('history-close'); }); break;
+                case 'freeTextHistory': controller.showFreeTextHistory().then(function () { s.mount.focusKey('history-close'); }); break;
+                case 'closeHistory': controller.hideHistory(); break;
+                case 'restoreRev': controller.restoreRevision(action.id, action.version).then(afterWrite); break;
+                default: break;
+            }
+        });
+        s.root.addEventListener('input', function (event) {
+            if (event.target && event.target.id === 'calNoteText') controller.setText(event.target.value);
+        });
+        s.root.addEventListener('compositionstart', function () { controller.setComposing(true); });
+        s.root.addEventListener('compositionend', function (event) {
+            controller.setComposing(false);
+            if (event.target && event.target.id === 'calNoteText') controller.setText(event.target.value);
+        });
+        s.root.addEventListener('keydown', function (event) {
+            if (event.isComposing) return;
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target && event.target.id === 'calNoteText') {
+                event.preventDefault();
+                controller.saveEditor().then(afterWrite);
+                return;
+            }
+            if (event.key !== 'Escape') return;
+            var state = controller.getState();
+            var what = escapeTarget(layersOf(state, true));
+            if (what === 'ignore') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (what === 'keepEditing') { controller.resolveConflict('keepEditing'); s.mount.focusKey('composer'); }
+            else if (what === 'closeHistory') { controller.hideHistory(); }
+            else if (what === 'cancelEditor') { controller.cancelEditor(); }
+            else if (what === 'closePanel' && s.surface === 'aside') { closePanel(); }
+        });
+    }
+
+    /** After a write the control that was pressed is usually gone: the mount moves focus; this only handles "nothing has it". */
+    function afterWrite() {
+        if (shell && shell.root.hidden !== true && (!document.activeElement || document.activeElement === document.body)) {
+            shell.root.focus();
+        }
+    }
+
+    // ---- public API ------------------------------------------------------------------------------------------------
+
+    function goToPage(anchor, opts) {
+        var url = notesPageUrl(anchor, { add: opts && opts.startAdd === true });
+        if (!url) return Promise.resolve(false);
+        var pending = opts && typeof opts.pendingText === 'string' ? encodePending(anchor, opts.pendingText, Date.now()) : null;
+        if (pending) {
+            try { window.sessionStorage.setItem(PENDING_KEY, pending); } catch (e) { warn('pending text could not be stored', e); return Promise.resolve(false); }
+        }
+        var guard = editGuard();
+        var go = function () { window.location.assign(url); };
+        if (guard && typeof guard.navigate === 'function') return Promise.resolve(guard.navigate(go));
+        go();
+        return Promise.resolve(true);
+    }
+
+    function openPanel(anchor, opts) {
+        opts = opts || {};
+        var a = normalizeAnchor(anchor);
+        if (!a) return Promise.resolve(false);
+        if (!document.getElementById('calNotesPageRoot') && surfaceFor(window.innerWidth) === 'page') return goToPage(a, opts);
+        var s = ensureShell();
+        var candidate = opts.opener || document.activeElement;
+        if (candidate && candidate !== document.body && !s.root.contains(candidate)) opener = candidate;
+        s.wantComposer = opts.startAdd === true || (typeof opts.pendingText === 'string' && opts.pendingText !== '');
+        return s.controller.open(a, { startAdd: opts.startAdd, pendingText: opts.pendingText, identity: opts.identity }).then(function (ok) {
+            if (ok && s.surface === 'aside' && !s.wantComposer && !focusInside(s.root)) s.root.focus();
+            return ok;
+        });
+    }
+
+    function closePanel() {
+        if (!shell) return Promise.resolve(true);
+        return shell.controller.close();
+    }
+
+    var api = window.CalendarCellNotes || {};
+    api.openPanel = openPanel;
+    api.addNote = function (anchor, opts) { return openPanel(anchor, Object.assign({}, opts || {}, { startAdd: true })); };
+    api.closePanel = closePanel;
+    api.isOpen = function () { return !!shell && shell.controller.getState().open && shell.root.hidden !== true; };
+    api.isDirty = function () { return !!shell && shell.controller.isDirty(); };
+    /** UI-06: while hook.isActive() the note writes go through hook.write(op, payload) and GET Cell carries hook.cellParams(). */
+    api.setDraftHook = function (hook) {
+        draftHook = hook || null;
+        if (shell) shell.controller.setDraftHook(draftHook);
+    };
+    window.CalendarCellNotes = api;
+
+    // ---- entry points: the marker, Shift+F2, the deep link, realtime ---------------------------------------------
+
+    // Window capture runs before the expand script's document capture handler, which would open its text popover for a marker.
+    window.addEventListener('click', function (event) {
+        var target = event.target;
+        var marker = target && typeof target.closest === 'function' ? target.closest('.cal-notes-marker') : null;
+        if (!marker) return;
+        var service = annotations();
+        var anchor = service && typeof service.anchorOf === 'function' ? service.anchorOf(marker) : null;
+        if (!anchor) return;
+        event.preventDefault();
+        event.stopPropagation();
+        var expand = window.CalendarAnnotationExpand;
+        if (expand && typeof expand.isOpen === 'function' && expand.isOpen() && typeof expand.close === 'function') expand.close();
+        openPanel(anchor, { opener: marker });
+    }, true);
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'F2' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+        var textEditor = window.CalendarFreeTextEditor;
+        if (textEditor && typeof textEditor.isOpen === 'function' && textEditor.isOpen()) return;   // the editor owns its keys
+        var service = annotations();
+        var anchor = service && typeof service.anchorOf === 'function' ? service.anchorOf(event.target) : null;
+        if (!anchor) return;
+        event.preventDefault();
+        api.addNote(anchor, { opener: event.target });
+    });
+
+    document.addEventListener('calendar:annotation-changed', function (event) {
+        if (shell && shell.controller.getState().open) shell.controller.onRemoteEvent(event.detail);
+    });
+    document.addEventListener('calendar:annotations-bulk-changed', function () {
+        if (shell && shell.controller.getState().open) shell.controller.refresh();
+    });
+    document.addEventListener('calendar:grid-refreshed', function () {
+        if (shell && shell.controller.getState().open) shell.controller.refresh();
+    });
+
+    function openFromLink() {
+        var link = readNotesParam(window.location.search);
+        var service = annotations();
+        var view = service && typeof service.view === 'function' ? service.view() : null;
+        if (!link || !view || typeof view.scopeKey !== 'string') return;
+        openPanel({ scope: view.scopeKey, kind: link.kind, date: link.date, target: link.target }, {});
+    }
+
+    // ---- the full-screen page (/Calendar/Notes) --------------------------------------------------------------------
+
+    function initPage(pageEl) {
+        var anchor = normalizeAnchor({
+            scope: pageEl.getAttribute('data-scope'), kind: pageEl.getAttribute('data-kind'),
+            date: pageEl.getAttribute('data-date'), target: pageEl.getAttribute('data-target')
+        });
+        if (!anchor) return;
+        var s = ensureShell();
+        var identity = {
+            calendar: pageEl.getAttribute('data-label-calendar') || '', level: pageEl.getAttribute('data-label-level') || '',
+            date: pageEl.getAttribute('data-label-date') || '', row: pageEl.getAttribute('data-label-row') || ''
+        };
+        var pendingText = '';
+        try {
+            pendingText = decodePending(window.sessionStorage.getItem(PENDING_KEY), anchor, Date.now()) || '';
+            window.sessionStorage.removeItem(PENDING_KEY);
+        } catch (e) { pendingText = ''; }
+        var wantAdd = pageEl.getAttribute('data-add') === '1' || pendingText !== '';
+        s.wantComposer = wantAdd;
+        s.controller.open(anchor, { identity: identity, startAdd: wantAdd, pendingText: pendingText });
+        var back = document.getElementById('calNotesBack');
+        if (back) {
+            back.addEventListener('click', function (event) {
+                var sameOrigin = document.referrer && document.referrer.indexOf(window.location.origin) === 0;
+                if (!sameOrigin || window.history.length < 2) return;
+                event.preventDefault();
+                var guard = editGuard();
+                var go = function () { window.history.back(); };
+                if (guard && typeof guard.navigate === 'function') guard.navigate(go); else go();
+            });
+        }
+        initPageRealtime(pageEl);
+    }
+
+    function initPageRealtime(pageEl) {
+        var type = pageEl.getAttribute('data-rt-type');
+        var realtime = window.CalendarRealtime;
+        if (!type || !realtime || typeof realtime.initialize !== 'function') return;
+        function id(name) { var v = pageEl.getAttribute(name); return v && /^[0-9]+$/.test(v) ? parseInt(v, 10) : null; }
+        try {
+            realtime.initialize({
+                calendarType: type,
+                scope: { moleculeId: id('data-rt-molecule'), jobTypeId: id('data-rt-jobtype'), areaId: id('data-rt-area'), companyId: id('data-rt-company') },
+                onRefresh: function () { if (shell) shell.controller.refresh(); },
+                handlers: {}
+            });
+        } catch (e) { warn('realtime unavailable on the notes page', e); }
+    }
+
+    function start() {
+        var pageEl = document.getElementById('calNotesPage');
+        if (pageEl) initPage(pageEl); else openFromLink();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 })();
