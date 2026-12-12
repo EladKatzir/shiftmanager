@@ -17203,4 +17203,13 @@
   <data name="Annotation_ReloadPrompt_Later" xml:space="preserve">
     <value>מאוחר יותר</value>
   </data>
+  <data name="Annotation_LegacyNote" xml:space="preserve">
+    <value>הערה ישנה</value>
+  </data>
+  <data name="Annotation_LegacyDayNotes_PanelTitle" xml:space="preserve">
+    <value>הערות יום ישנות</value>
+  </data>
+  <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
+    <value>הערות יום ישנות ל־{0} ({1})</value>
+  </data>
 </root>

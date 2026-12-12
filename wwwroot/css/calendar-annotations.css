@@ -580,3 +580,29 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         display: none !important;
     }
 }
+
+/* ==========================================================================
+   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
+   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
+   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
+   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
+   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
+   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
+   Only logical properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar__day-note.excel-calendar__day-note--legacy {
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px dashed var(--border-strong);
+    border-inline-start: 2px dashed var(--border-strong);
+    font-style: italic;
+    cursor: pointer;
+}
+
+/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
+.cal-day-notes--legacy .cal-day-notes__item {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
