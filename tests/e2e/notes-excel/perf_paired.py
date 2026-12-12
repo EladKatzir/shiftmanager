@@ -29,16 +29,27 @@ effect) instead of reporting 0. ``--no-sql-count`` skips this phase.
 
 Every figure in the output names the data file it was measured on (label, role, file name, sha256 prefix).
 
-Needs: ``SM_TEST_PWD`` (logins, ``set_switch.py``); the data files and ``%TEMP%\\sm-notes-db\\dense_manifest.json`` of ``fixtures/make_dense_data.py`` (README,
-"Performance baseline"); NOTHING listening on 127.0.0.1:5199 (each instance start replaces the previous isolated instance: this refuses to run while
-another job holds the lane); a quiet machine. Cost: one ``run_isolated.ps1 -Build`` per instance (publish + start-up, about 3-4 minutes each): the default plan
+Needs: ``SM_TEST_PWD`` (logins, ``set_switch.py``); the data files and ``dense_manifest.json`` (in the lane's DB folder: lane 1 ``%TEMP%\\sm-notes-db``, lane 2
+``%TEMP%\\sm-notes-db-l2``) of ``fixtures/make_dense_data.py`` (README, "Performance baseline"); NOTHING listening on THIS lane's port (lane 1 127.0.0.1:5199,
+lane 2 127.0.0.1:5198: each instance start replaces the lane's previous isolated instance, so this refuses to run while another job holds the lane) and the OTHER
+lane's instance idle (HX-04: refused at the start and before every instance, like ``test_bv08_perf``: a timing experiment needs the machine quiet); a quiet machine.
+Cost: one ``run_isolated.ps1 -Build`` per instance (publish + start-up, about 3-4 minutes each): the default plan
 (3 arms x 2 data files x 3 rounds = 18 timed instances + 6 for the SQL counts) takes roughly 1.5 hours. Run it once, in a quiet window, and keep the output.
 
     python tests\\e2e\\notes-excel\\perf_paired.py --m1 <dense_M1.db> --m0 <dense_M0.db> [--head <sha>] [--commit <sha>] [--rounds 3]
                                                  [--views oncall,shifts_byshift] [--no-sql-count] [--quiet-wait 600] [--dry-run]
     python tests\\e2e\\notes-excel\\perf_paired.py --selftest        # offline: the pure logic only (no instance, no browser)
 
-Exit codes: 0 every row conclusive, 4 at least one row inconclusive, 1 a measurement failed, 3 configuration problem. The evidence is
+Lane (HX-04): there is no ``--lane`` option; the script runs on the lane of the environment variable ``SM_LANE`` and no value means lane 1. Set it in the SAME command
+line (``$env:SM_LANE='2'; python ...\\perf_paired.py ...``): an environment variable of an earlier command does not survive in an agent's shell. Everything the script starts
+gets the lane explicitly: ``run_isolated.ps1 -Lane N`` and ``stop_isolated.ps1 -Lane N`` (never the bare script, which acts on lane 1) and ``SM_LANE=N`` in the child
+environment (``set_switch.py``). The data files must not lie in the other lane's dense-data folder (``%TEMP%\\sm-notes-dense`` / ``sm-notes-dense-l2``).
+
+A failed start of a COUNTED instance prints only the exit code of ``run_isolated.ps1``, never log lines: those instances run in Development with EF command logging, so
+``instance.out.log`` holds parameter VALUES (review of P0-06c fix round 1, M3).
+
+Exit codes: 0 every row conclusive, 4 at least one row inconclusive, 1 a measurement failed (also: the other lane started an instance while the experiment ran;
+the partial evidence is saved), 3 configuration problem (also: the other lane is busy at the start). The evidence is
 ``<SM_EVID>/<run id>/perf_paired_*.json`` (progress after every instance, then the result).
 """
 import argparse
@@ -216,6 +227,10 @@ def git_resolve(ref):
 
 
 def data_file(label, role, path):
+    foreign = common.foreign_dense_lane(path)
+    if foreign is not None:
+        raise common.ConfigError(f"data file {path!r} lies in the dense data folder of lane {foreign}; lane {common.LANE} uses its own ({common.DENSE_DIR}) - the other lane may "
+                                 "regenerate or delete its files while this experiment reads them (README, 'Two lanes')")
     if not os.path.isfile(path):
         raise common.ConfigError(f"data file {path!r} does not exist (README, 'Performance baseline': make_dense_data.py, db.py backup)")
     h = hashlib.sha256()
@@ -225,14 +240,48 @@ def data_file(label, role, path):
     return {"label": label, "role": role, "path": os.path.abspath(path), "file": os.path.basename(path), "sha256": h.hexdigest(), "bytes": os.path.getsize(path)}
 
 
-def start_instance(sha, ds, env_extra=None):
-    """``run_isolated.ps1 -Build <sha> -SourceDb <file>``: publish, FRESH copy of the data file, start. No retry: a non-zero exit ends the experiment."""
+def lane_args():
+    """HX-04: the lane of THIS process as explicit script arguments. A bare ``run_isolated.ps1`` / ``stop_isolated.ps1`` acts on lane 1 (the other agent's instance)
+    unless the environment says otherwise: nothing is left to what a child happens to inherit."""
+    return ["-Lane", str(common.LANE)]
+
+
+def child_env(extra=None):
+    """The environment of every child process: this process's, with ``SM_LANE`` pinned to this lane (so ``set_switch.py`` and the scripts agree with ``-Lane``)."""
     env = dict(os.environ)
-    env.update(env_extra or {})
-    p = subprocess.run(PS + [RUN_ISOLATED, "-Build", sha, "-SourceDb", ds["path"]], env=env, capture_output=True, text=True, timeout=START_TIMEOUT_SEC)
+    env["SM_LANE"] = str(common.LANE)
+    env.update(extra or {})
+    return env
+
+
+def run_isolated_command(sha, data_path):
+    return PS + [RUN_ISOLATED] + lane_args() + ["-Build", sha, "-SourceDb", data_path]
+
+
+def stop_isolated_command():
+    return PS + [STOP_ISOLATED] + lane_args() + ["-Quiet"]
+
+
+def require_quiet_machine(what):
+    """HX-04: a timing experiment needs the machine quiet - refuse (ConfigError) while the OTHER lane's instance is listening (README, 'Two lanes')."""
+    common.require_other_lane_idle(f"the paired performance experiment ({what})")
+
+
+def start_failure_message(sha, ds, code, output, counted):
+    """Pure. Why ``run_isolated.ps1`` failed. A COUNTED instance (Development, EF command logging at Information, sensitive-data logging on) writes parameter VALUES
+    into the log the script echoes on a failed start: for it the message holds the exit code only (P0-06c fix round 1, review M3); a timed instance keeps the redacted tail."""
+    head = f"run_isolated.ps1 -Lane {common.LANE} -Build {sha[:7]} -SourceDb {ds['file']} exited {code} (5 = BLOCKED by a locked file: never retried around)"
+    if counted:
+        return head + ": no output is shown - this instance logs SQL commands with their parameter values; read the lane's instance log yourself if you need it"
+    tail = "\n".join(output.strip().splitlines()[-15:])
+    return f"{head}:\n{common.redact(tail)}"
+
+
+def start_instance(sha, ds, env_extra=None, counted=False):
+    """``run_isolated.ps1 -Lane N -Build <sha> -SourceDb <file>``: publish, FRESH copy of the data file, start. No retry: a non-zero exit ends the experiment."""
+    p = subprocess.run(run_isolated_command(sha, ds["path"]), env=child_env(env_extra), capture_output=True, text=True, timeout=START_TIMEOUT_SEC)
     if p.returncode != 0:
-        tail = "\n".join((p.stdout + p.stderr).strip().splitlines()[-15:])
-        raise common.ConfigError(f"run_isolated.ps1 -Build {sha[:7]} -SourceDb {ds['file']} exited {p.returncode} (5 = BLOCKED by a locked file: never retried around):\n{common.redact(tail)}")
+        raise common.ConfigError(start_failure_message(sha, ds, p.returncode, p.stdout + p.stderr, counted))
     cfg = common.load_config(reload=True)
     common.verify_instance(cfg)
     problems = []
@@ -248,7 +297,7 @@ def start_instance(sha, ds, env_extra=None):
 
 
 def stop_instance():
-    subprocess.run(PS + [STOP_ISOLATED, "-Quiet"], capture_output=True, text=True, timeout=300)
+    subprocess.run(stop_isolated_command(), env=child_env(), capture_output=True, text=True, timeout=300)
 
 
 def ensure_switch(cfg, arm):
@@ -259,7 +308,7 @@ def ensure_switch(cfg, arm):
     if state == "absent":
         raise common.ConfigError(f"{arm.label}: build {arm.sha[:10]} has no {perf.FLAG} row in this copy (the data files must be migrated by a build that carries it)")
     if state != arm.switch:
-        p = subprocess.run([sys.executable, SET_SWITCH, arm.switch, "--no-probe"], env=dict(os.environ, SM_RUN_ID=common.run_id()), capture_output=True, text=True, timeout=300)
+        p = subprocess.run([sys.executable, SET_SWITCH, arm.switch, "--no-probe"], env=child_env({"SM_RUN_ID": common.run_id()}), capture_output=True, text=True, timeout=300)
         if p.returncode != 0:
             raise common.ConfigError(f"set_switch.py {arm.switch} --no-probe exited {p.returncode}: {common.redact((p.stdout + p.stderr).strip()[-600:])}")
         state = perf.switch_state(cfg)
@@ -292,6 +341,7 @@ def prepare(browser, cfg, arm, ds, views_wanted):
 
 
 def timed_instance(browser, order, rnd, arm, ds, views_wanted, quiet_wait):
+    require_quiet_machine(f"timed instance #{order}, arm {arm.key}, round {rnd}")
     cfg = start_instance(arm.sha, ds)
     switch, paths, _window = prepare(browser, cfg, arm, ds, views_wanted)
     quiet, load_before, waited = perf.wait_until_quiet(quiet_wait)
@@ -344,7 +394,8 @@ def counted_get(cookie, path, log_path):
 
 
 def counted_instance(browser, order, arm, ds, views_wanted):
-    cfg = start_instance(arm.sha, ds, SQL_LOG_ENV)
+    require_quiet_machine(f"counted instance #{order}, arm {arm.key}")
+    cfg = start_instance(arm.sha, ds, SQL_LOG_ENV, counted=True)
     switch, paths, _window = prepare(browser, cfg, arm, ds, views_wanted)
     log_path = cfg.raw.get("logOut")
     if not log_path or not os.path.exists(log_path):
@@ -479,6 +530,104 @@ def _selftest():
     rows = sql_analysis([{"arm": k, "dataset": "M1", "views": {"oncall": {"tagged": [n] * 3}}} for k, n in (("A", 14), ("B", 32), ("C", 32))], arms[:3], [ds1], ["oncall"])
     assert rows[0]["verdict"] == "differs" and "M1 (annotated" in rows[0]["dataFile"]
     assert perf.PROCEDURE["revision"] == perf.PROCEDURE_REVISION >= 2           # the measurement is the one the recorded baseline's procedure names
+    _selftest_lanes()
+
+
+def _selftest_lanes():
+    """HX-04 fix round 1 (review F2) and P0-06c fix round 1 (review M3), nothing started: every child gets the lane explicitly, the other lane must be idle before
+    an instance starts, the other lane's dense data files are refused, and a failed COUNTED start prints the exit code only."""
+    import types
+
+    import lane as lane_table
+    ds = {"label": "M1", "role": "annotated", "file": "dense_M1.db", "sha256": "ab" * 32, "path": os.path.join(common.TEMP_DIR, "no-such-dense", "dense_M1.db")}
+    arm = build_arms("h" * 40)[0]
+    secret_line = "Executed DbCommand (1ms) [Parameters=[@p0='QA-secret-parameter-value']] SELECT 1"
+    saved = (common.LANE, common.other_lane_listeners, subprocess.run, globals()["start_instance"], os.environ.get("SM_LANE"))
+    try:
+        for lane in (1, 2):
+            other = 2 if lane == 1 else 1
+            common.LANE = lane
+            os.environ["SM_LANE"] = str(other)                       # an environment that disagrees: the explicit lane still wins in every child
+            # (1) the commands name the lane explicitly, the environment pins it
+            cmd, stop = run_isolated_command("a" * 40, ds["path"]), stop_isolated_command()
+            assert cmd[cmd.index(RUN_ISOLATED) + 1:cmd.index(RUN_ISOLATED) + 3] == ["-Lane", str(lane)], cmd
+            assert stop[stop.index(STOP_ISOLATED) + 1:stop.index(STOP_ISOLATED) + 3] == ["-Lane", str(lane)] and stop[-1] == "-Quiet", stop
+            assert child_env({"X": "1"})["SM_LANE"] == str(lane) and child_env({"X": "1"})["X"] == "1" and child_env()["SM_LANE"] == str(lane)
+            # (2) the real start / stop go out with it (subprocess.run is replaced: nothing is started); the failed COUNTED start shows no output
+            calls = []
+
+            def fake_run(args, **kw):
+                calls.append((list(args), kw.get("env")))
+                return types.SimpleNamespace(returncode=5, stdout="line one\n" + secret_line, stderr="")
+
+            subprocess.run = fake_run
+            for counted, env_extra in ((False, None), (True, SQL_LOG_ENV)):
+                del calls[:]
+                try:
+                    start_instance("b" * 40, ds, env_extra, counted=counted)
+                except common.ConfigError as ex:
+                    msg = str(ex)
+                else:
+                    raise AssertionError("a failed start must raise")
+                assert calls[0][0][calls[0][0].index(RUN_ISOLATED) + 1:][:2] == ["-Lane", str(lane)] and calls[0][1]["SM_LANE"] == str(lane), calls
+                assert f"-Lane {lane}" in msg and "exited 5" in msg and "BLOCKED" in msg, msg
+                if counted:
+                    assert "QA-secret-parameter-value" not in msg and "Executed DbCommand" not in msg and "line one" not in msg, f"a counted instance's log lines were printed: {msg}"
+                    assert calls[0][1]["Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore.Database.Command"] == "Information"
+                else:
+                    assert "line one" in msg and "QA-secret-parameter-value" in msg, msg           # a timed instance keeps its (redacted) tail
+            # the same through the real entry points: a COUNTED instance shows no log line, a timed one keeps the tail (the other lane is idle here)
+            common.other_lane_listeners = lambda netstat_text=None, lane=None: {}
+            for call, counted in ((lambda: counted_instance(None, 1, arm, ds, ["oncall"]), True), (lambda: timed_instance(None, 1, 1, arm, ds, ["oncall"], 0), False)):
+                try:
+                    call()
+                except common.ConfigError as ex:
+                    msg = str(ex)
+                else:
+                    raise AssertionError("a failed start must raise")
+                assert ("QA-secret-parameter-value" in msg) is (not counted) and "exited 5" in msg, f"counted={counted}: {msg}"
+            del calls[:]
+            stop_instance()
+            assert calls[0][0][calls[0][0].index(STOP_ISOLATED) + 1:][:2] == ["-Lane", str(lane)] and calls[0][1]["SM_LANE"] == str(lane), calls
+            subprocess.run = saved[2]
+            # (3) the other lane listening: refused before any instance starts, naming the lane and the stop command
+            common.other_lane_listeners = lambda netstat_text=None, lane=None, _o=other: {_o: [4242]}
+
+            def must_not_start(*a, **k):
+                raise AssertionError("an instance was started although the other lane is listening")
+
+            globals()["start_instance"] = must_not_start
+            for call in (lambda: timed_instance(None, 1, 1, arm, ds, ["oncall"], 0), lambda: counted_instance(None, 1, arm, ds, ["oncall"]),
+                         lambda: require_quiet_machine("start")):
+                try:
+                    call()
+                except common.ConfigError as ex:
+                    assert f"lane {other} is listening" in str(ex) and f"stop_isolated.ps1 -Lane {other}" in str(ex) and "quiet" in str(ex), ex
+                else:
+                    raise AssertionError("the other lane is listening: must be refused")
+            globals()["start_instance"] = saved[3]
+            common.other_lane_listeners = lambda netstat_text=None, lane=None: {}
+            require_quiet_machine("start")                          # nothing listening: no refusal
+            # (4) the other lane's dense data files are refused before the file is even looked at
+            foreign = os.path.join(lane_table.lane_spec(other, common.TEMP_DIR).dense_dir, "dense_M1.db")
+            try:
+                data_file("M1", "annotated", foreign)
+            except common.ConfigError as ex:
+                assert f"lane {other}" in str(ex) and "dense data folder" in str(ex), ex
+            else:
+                raise AssertionError("another lane's dense data file must be refused")
+            try:
+                data_file("M1", "annotated", os.path.join(lane_table.lane_spec(lane, common.TEMP_DIR).dense_dir, "does-not-exist.db"))
+            except common.ConfigError as ex:
+                assert "does not exist" in str(ex), ex                  # the lane's own folder passes the lane check (and then the file test)
+            else:
+                raise AssertionError("a missing data file must be refused")
+    finally:
+        common.LANE, common.other_lane_listeners, subprocess.run, globals()["start_instance"] = saved[:4]
+        if saved[4] is None:
+            os.environ.pop("SM_LANE", None)
+        else:
+            os.environ["SM_LANE"] = saved[4]
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
@@ -519,8 +668,10 @@ def main(argv):
         common.get_password()
         held = common.listening_pids()
         if held and not args.dry_run:
-            raise common.ConfigError(f"something listens on 127.0.0.1:{common.ISOLATED_PORT} (PID {held}): another job holds the isolated lane and every instance start here "
+            raise common.ConfigError(f"something listens on 127.0.0.1:{common.ISOLATED_PORT} (PID {held}): another job holds isolated lane {common.LANE} and every instance start here "
                                      "would replace it. Wait until it is done.")
+        if not args.dry_run:
+            require_quiet_machine("start")
     except common.ConfigError as ex:
         print(f"CONFIG ERROR: {ex}")
         return 3
