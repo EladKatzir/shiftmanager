@@ -142,10 +142,11 @@ public sealed class CellFragmentGridParityTests : IAsyncLifetime
         return cell.Success ? cell.Value.Trim() : "";
     }
 
-    /// <summary>A cell's container in the grid carries only <c>data-annot-v</c>: the anchor sits on the row. The fragment is
-    /// standalone and carries it too, so that part is taken off before the two are compared.</summary>
+    /// <summary>A cell's container in the grid carries only <c>data-annot-v</c>, and only when it is above 0 (05 §14, the markup
+    /// budget: the anchor sits on the row, an absent version is 0). The fragment is standalone: it carries the anchor and always
+    /// the version. Those two differences, and only those, are taken off before the two are compared.</summary>
     private static string WithoutAnchorAttributes(string container) =>
-        Regex.Replace(container, " data-anchor-(kind|target|writable)=\"[^\"]*\"", "");
+        Regex.Replace(container, " data-anchor-(kind|target|writable)=\"[^\"]*\"| data-annot-v=\"0\"", "");
 
     private async Task<(string Html, int Version)> FragmentAsync(int userId, CellAnchor anchor)
     {
@@ -165,7 +166,7 @@ public sealed class CellFragmentGridParityTests : IAsyncLifetime
             : 0;
     }
 
-    private sealed record Outcome(string Case, bool GridHasContainer, bool FragmentHasHtml, bool MarkupEqual, int GridVersion, int FragmentVersion, int CellVersion);
+    private sealed record Outcome(string Case, bool GridHasContainer, bool FragmentHasHtml, bool MarkupEqual, int GridVersion, int FragmentVersion, int CellVersion, string Left = "", string Right = "");
 
     private async Task<List<Outcome>> CompareAsync(int userId, CalendarRef viewed)
     {
@@ -187,7 +188,7 @@ public sealed class CellFragmentGridParityTests : IAsyncLifetime
                 var left = kind == AnnotationAnchorKind.DateHeader ? container : WithoutAnchorAttributes(html.Trim());
                 var right = kind == AnnotationAnchorKind.DateHeader ? html.Trim() : container;
                 outcomes.Add(new Outcome($"{kind} / {state}", container.Length > 0, html.Trim().Length > 0,
-                    string.Equals(left, right, StringComparison.Ordinal), gridVersion, version, cellVersion));
+                    string.Equals(left, right, StringComparison.Ordinal), gridVersion, version, cellVersion, left, right));
             }
         }
         return outcomes;
@@ -212,7 +213,7 @@ public sealed class CellFragmentGridParityTests : IAsyncLifetime
         outcomes.Where(o => o.GridHasContainer != o.FragmentHasHtml)
             .Select(o => $"{o.Case}: grid {(o.GridHasContainer ? "draws a container" : "draws none")}, fragment html is {(o.FragmentHasHtml ? "a container" : "empty")}")
             .Should().BeEmpty($"{viewer}: the fragment must follow the grid's gate");
-        outcomes.Where(o => o.GridHasContainer && o.FragmentHasHtml && !o.MarkupEqual).Select(o => o.Case)
+        outcomes.Where(o => o.GridHasContainer && o.FragmentHasHtml && !o.MarkupEqual).Select(o => $"{o.Case}{Environment.NewLine}  left : {o.Left}{Environment.NewLine}  right: {o.Right}")
             .Should().BeEmpty($"{viewer}: the same partial, the same bytes (apart from the anchor attributes the row carries in the grid)");
     }
 
