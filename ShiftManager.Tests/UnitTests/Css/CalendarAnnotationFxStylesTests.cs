@@ -343,6 +343,18 @@ public class CalendarAnnotationFxStylesTests
     }
 
     [Fact]
+    public void TheCappedCount99Plus_StillFitsTheMarkersBox_InTheMonthView()
+    {
+        // The partial shows at most "99+" (CellAnnotationMarkerCountCapTests): three glyphs of at most 0.6 em at the marker's 11 px
+        // bold text are 19.8 px, so the month column's 20 px box holds it only with no inline padding (a 2 px gap to the + stays).
+        var rules = Rules(Annotations);
+        var rule = One(rules, ".excel-calendar--compact .cal-notes-marker", "(pointer: coarse)");
+        One(rules, ".cal-notes-marker").Declared("font-size").Should().Be("0.6875rem");
+
+        (3 * 0.6 * 11 + Px(rule.Declared("padding-inline")) * 2).Should().BeLessThanOrEqualTo(Px(One(rules, ".cal-notes-marker", "(pointer: coarse)").Declared("min-inline-size")));
+    }
+
+    [Fact]
     public void TheMarkersVisualSize_IsUnchanged()
     {
         var rules = Rules(Annotations);
@@ -442,7 +454,7 @@ public class CalendarAnnotationFxStylesTests
 
         // the month column has no room (2 + 20 + 36 + 2 in 58 px) and a header marker is in flow (a 24 px box would grow the header)
         CellMarker.Should().Contain(":not(.excel-calendar--compact)").And.Contain(":not(.cal-annot--header)");
-        rules.Where(r => r.Media == "(pointer: coarse)" && r.Selector.Contains("cal-notes-marker", StringComparison.Ordinal) && r.Selector != CellMarker)
+        rules.Where(r => r.Media == "(pointer: coarse)" && Regex.IsMatch(r.Selector, @"\.cal-notes-marker$") && r.Selector != CellMarker)
             .Should().OnlyContain(r => r.Declared("min-inline-size") != "24px" && r.Declared("block-size") != "24px");
     }
 

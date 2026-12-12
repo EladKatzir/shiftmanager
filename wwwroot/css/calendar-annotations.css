@@ -291,6 +291,17 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     margin-inline-end: 12px;
 }
 
+/* UI-02-FX R128 (fix round 1): the same expand control also sat on the first ~10 px of the clamped preview's LAST line (the control is
+   absolute in the cell's bottom inline-start corner, the preview starts at the cell's padding edge + 8 px: [8, 18] under [2, 18]).
+   While the control is shown, the preview keeps clear of it with an inline padding of the control's inset + size + the 2 px gap minus
+   the cell's padding: 2 + 16 + 2 - 8 = 12 px, 16 px for the 20 px coarse control. The padding is on the INLINE-START side (that is
+   where the control is; the logical property mirrors it in RTL) and is the only thing the rule sets: the clamp still fixes two lines,
+   so a row never changes height; the whole preview is indented by it (a padding cannot skip the first line) and wraps a little
+   narrower, which the control's presence says anyway (the text is longer than the preview). A hidden control reserves nothing. */
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
+    padding-inline-start: 12px;
+}
+
 .cal-annot__dot {
     display: inline-block;
     inline-size: 8px;
@@ -390,21 +401,42 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: inherit;
 }
 
-/* UI-02-FX F7: an EMPTY writable header (the band holds only the pencil) must cost no height at rest. The band is a flex row in
-   flow (2 px margin + the 16 px pencil = 18 px: the measured 82 px against 64 px; opacity never changed a height), so on a fine
-   pointer it leaves the flow: absolute at the header cell's top inline-end corner, clear of the column resizer (4 px) and of the
-   centred date. The pencil then follows the pencil rule: hidden at rest, shown on hover / focus of the header cell. A header WITH
-   content keeps its row (it may grow, as designed). A coarse pointer keeps the in-flow, always visible pencil (below). */
+/* UI-02-FX F7 (and fix round 1): an EMPTY writable header (the band holds only the pencil) must cost no height, with any pointer.
+   The band is a flex row in flow (2 px margin + the 16 px pencil = 18 px: the measured 82 px against 64 px; opacity never changed a
+   height), so it leaves the flow: absolute, at the cell's inline-end edge (6 px: clear of the 4 px of the column resizer that lies
+   inside the cell, and mirrored by the logical property, like the today marker's 3 px border on the inline-START edge). Where it
+   sits depends on the grid; the th is 12 px padding + a 21 px day-name line (14 px at the body's line-height of 1.5) + an 18 px date
+   line + 12 px padding + a 1 px border = 64 px, and y0 below is the bottom of the date line:
+   - week / day (columns of at least 100 px): in the DATE line. With no top offset the band keeps its static position, y0 (it follows
+     the date in the markup), and a negative margin lifts the 16 px box into that line: [y0 - 17, y0 - 1]. It is below the day name's
+     line (which ends at y0 - 18), beside the 36 px date (a 100 px column leaves 32 px each side of it, the box needs 22), and above a
+     legacy day-note chip row (that stack starts 4 px below y0). Being static-anchored it follows the date line when the cell grows
+     or its content is centred lower.
+   - month (the 60 px column): nothing fits beside the date (12 px each side, the box needs 22), so a fine pointer keeps the top
+     corner [2, 18] (above the date line, over the first 6 px of the day name's line only) and a coarse pointer keeps the band in
+     flow (below; the only place a header's pencil costs height, and the contract states how much).
+   The pencil follows the pencil rule: hidden at rest, shown on hover / focus of the header cell, always shown on a coarse pointer.
+   A header WITH content keeps its row (it may grow, as designed). The selector lists the band's children (the partial's header
+   branch; a test keeps the list complete). `:has(> :not(.cal-annot__edit))` would say the same, but :has() is above the supported
+   browsers' floor (BROWSER-SUPPORT.md: Chrome / Edge 88, Firefox ESR 78; :has is Chrome 105 / Firefox 121) and this stylesheet, like
+   calendar.css, uses it only as a progressive enhancement: an older browser drops these rules and keeps the in-flow band. */
 .excel-calendar[data-annotations-enabled] .excel-calendar__header-day {
     position: relative;
 }
 
 .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
     position: absolute;
-    inset-block-start: 2px;
     inset-inline-end: 6px;
     z-index: 2;
     margin-block-start: 0;
+}
+
+.excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    margin-block-start: -17px;
+}
+
+.excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    inset-block-start: 2px;
 }
 
 /* calendar.css gives every descendant of the header the header's text colour (.excel-calendar__header th *); a control
@@ -461,8 +493,19 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         opacity: 1;
     }
 
-    /* F7: on touch the empty header band stays in flow, so the always visible pencil is reachable and clear of the day name. */
-    .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    /* F7 (fix round 1): the empty header band leaves the flow on touch too (the ruling is not pointer-qualified). The pencil is a 24 px
+       target (WCAG 2.5.8): the 20 px pill in a 2 px transparent border, as the cell marker's box below (C29); the inset ring takes the
+       place of the border's own 1 px ring. Week / day: the visible pill stays where the fine pencil is (inline-end 6 = 4 + the 2 px
+       border), and the box [y0 - 20, y0 + 4] starts with the pill at the bottom of the day name's line (y0 - 18) and ends where the
+       first legacy chip begins (y0 + 4); inline it is [inset 4, 28] from the edge, clear of the resizer's 4 px and, in a 100 px
+       column, of the 36 px date (it fits from 92 px up). The month column keeps the band in flow: a 24 px box beside the date or
+       the short day name does not fit in 60 px, so on touch only a month header grows, by 2 px margin + 24 px box = 26 px. */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+        inset-inline-end: 4px;
+        margin-block-start: -20px;
+    }
+
+    .excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
         position: static;
         margin-block-start: 2px;
     }
@@ -476,11 +519,26 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         margin-inline-end: 16px;
     }
 
+    /* R128: the preview's strip for the 20 px control (2 + 20 + 2 - 8). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
+        padding-inline-start: 16px;
+    }
+
     .cal-notes-marker,
     .cal-annot__expand,
     .cal-annot__edit {
         min-inline-size: 20px;
         block-size: 20px;
+    }
+
+    /* F7 (fix round 1): the empty header pencil is a 24 px target. Kept AFTER the generic 20 px rule above on purpose:
+       CalendarAnnotationStylesTests reads the first coarse rule of that comma list for the month column's arithmetic. */
+    .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) .cal-annot__edit {
+        min-inline-size: 24px;
+        block-size: 24px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+        box-shadow: inset 0 0 0 1px var(--border-strong);
     }
 
     .cal-notes-marker {
@@ -497,10 +555,11 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     }
 
     /* UI-02-FX F5: month view (the 60 px column, 58 px of padding box): the marker starts at the edge and the + sits at the edge,
-       so 20 | 36 leaves a 2 px gap in both directions (the marker was 2 px inside the +). Two digits stay inside the 20 px box. */
+       so 20 | 36 leaves a 2 px gap in both directions (the marker was 2 px inside the +). The marker shows at most "99+" (the partial caps the displayed count): three 11 px bold glyphs of at
+       most 0.6 em are 19.8 px, so with no inline padding the widest text stays inside the 20 px box. */
     .excel-calendar--compact .cal-notes-marker {
         inset-inline-start: 0;
-        padding-inline: 2px;
+        padding-inline: 0;
     }
 
     .excel-calendar[data-annotations-enabled].excel-calendar--compact .excel-calendar__add-btn {
