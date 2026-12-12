@@ -42,8 +42,9 @@ marked "en only":
                 404 and never called, the toggle with its attributes, the ``localStorage`` flag written and restored as before, the Just Mine toast, the
                 Chores note box for a note writer; the toggle facts of five personas x six views equal the COMMITTED persona baseline
                 (``baseline/personas_e02fd55.json``, after the BV-11a on-duty fixture the baseline was captured with); the normalized HTML of the six
-                views of three personas is recorded, and with ``--arg compare=<the other build's ui01_modes_evidence.json>`` the differences from that
-                build are listed in the evidence (``?v=`` asset hashes and tokens masked); ``--arg compare_strict=1`` makes a difference a failure.
+                views of three personas is recorded, and with ``--arg compare=<the other build's ui01_modes_evidence.json>`` it is COMPARED with that
+                build's pages (``?v=`` asset hashes, tokens and the host's disk-space percentage masked): a difference FAILS the case (strict by default,
+                ``--arg compare_strict=0`` only lists it); the Just Mine toast of the old toggle is asserted (one toast, its localized text).
 
 Run: ``run_e2e.py [--lane N] --only "ui01*"`` (opt-in, ``DEFAULT = False``); needs SM_TEST_PWD.  RED on a build without UI-01 (``run_isolated.ps1 -Build
 e7a791d``), GREEN with it, each on a FRESH copy.  Evidence: ``ui01_modes_evidence.json``, the selector screenshots and the normalized HTML files.
@@ -321,6 +322,18 @@ def pick(page, mode, root="#calendarModeSelector", expect_post=True, timeout=150
     return info.value
 
 
+def check_pick(r, cp, where, resp, f, persona, mode, key_re):
+    """A pick that stores: the Mode endpoint answered 204, the calendar key the page carries has the expected shape (``chores:N``, ``onduty:N``,
+    ``overview:N``, ``team:N``, ``shifts:N:N``), and that key is stored for the persona with the picked mode (0 regular, 1 quickEntry, 2 freeText).
+    ``f`` is the ``facts(page)`` taken BEFORE the pick."""
+    key = (f["data"] or {}).get("calendarKey")
+    check(cp, resp is not None and resp.status == 204, f"{where}: the pick answered {None if resp is None else resp.status}, expected 204")
+    check(cp, bool(key) and re.fullmatch(key_re, key) is not None, f"{where}: the calendar key of the page is {key!r}, expected the shape {key_re!r}")
+    stored = r.prefs(persona)
+    check(cp, stored.get(key) == mode, f"{where}: stored {stored}, expected {key!r} -> {mode}")           # other keys may hold the Regular rows of earlier picks of the same case
+    return key
+
+
 def server_view(page, url):
     return page.evaluate(SERVER_JS, ui.base() + url if url.startswith("/") else url)
 
@@ -578,16 +591,19 @@ def case_c3(r, fl):
                       f"{tag}/C3: quick-entry-available={(f['data'] or {}).get('quickEntryAvailable')!r}, legacy-chore-note-mode={(f['data'] or {}).get('legacyChoreNoteMode')!r}")
                 check(cp, "freeText" in present(f) or (f["data"] or {}).get("freeTextAvailable") == "false", f"{tag}/C3: Free Text option / flag disagree: {present(f)}")
                 # no legacy note box on a plain click with modes on (the note writer writes through Free Text / Add note)
-                if page.locator(f'tr[data-row-id="{row}"]').count():
-                    before = len(log.entries)
+                # the absence check below is only worth something if a click was really made: a missed click is a problem, not a pass (its positive control is
+                # C9's "chores-note-box": the same click with the switch off opens the note box)
+                if check(cp, page.locator(f'tr[data-row-id="{row}"]').count() > 0, f"{tag}/C3: the Chores row {row} is not on the page - the body click could not be made"):
                     try:
-                        ui.click_cell_body(page, row, r.w.d(4))
+                        pt = ui.click_cell_body(page, row, r.w.d(4))
                     except RuntimeError as ex:
-                        ev["bodyClick"] = f"no click possible: {str(ex)[:120]}"
-                    opened = ui.observe(page, "() => !!document.querySelector('input.quick-entry-input')", ms=1500)
-                    ev["bodyClick"] = {"noteBoxOpened": opened}
-                    check(cp, not opened, f"{tag}/C3 (R112): a body click on Chores opened the legacy note box with modes on")
-                    check(cp, not writes(log), f"{tag}/C3: the body click wrote: {writes(log)}")
+                        ev["bodyClick"] = {"clicked": False, "error": str(ex)[:160]}
+                        check(cp, False, f"{tag}/C3 (R112): the body click on Chores could not be made, so 'no legacy note box' is unproven: {str(ex)[:160]}")
+                    else:
+                        opened = ui.observe(page, "() => !!document.querySelector('input.quick-entry-input')", ms=1500)
+                        ev["bodyClick"] = {"clicked": True, "at": {k: pt.get(k) for k in ("x", "y")}, "noteBoxOpened": opened}
+                        check(cp, not opened, f"{tag}/C3 (R112): a body click on Chores opened the legacy note box with modes on")
+                        check(cp, not writes(log), f"{tag}/C3: the body click wrote: {writes(log)}")
             goto_ready(page, r.urls["alhut_shift"])
             f = facts(page)
             if expect_selector(cp, f"{tag}/C3/note-writer-shifts", f):
@@ -627,7 +643,8 @@ def case_c3(r, fl):
                 if not expect_selector(cp, f"{tag}/C3/{name}", f):
                     continue
                 check(cp, (f["data"] or {}).get("canAssign") == "true" and f["toggleCanAssign"] == "true", f"{tag}/C3/{name}: the assigner's data-can-assign is {(f['data'] or {}).get('canAssign')!r} / toggle {f['toggleCanAssign']!r}")
-                pick(page, "quickEntry")
+                resp = pick(page, "quickEntry")
+                check_pick(r, cp, f"{tag}/C3/{name}", resp, f, MAIN, 1, r"chores:\d+" if has_chore else r"shifts:\d+:\d+")
                 f = facts(page)
                 check(cp, f["qeWin"] and f["qeApi"] and checked_of(f) == "quickEntry", f"{tag}/C3/{name}: Quick Entry did not become active: {checked_of(f)} / {f['qeWin']}")
                 wl = len(log.entries)
@@ -650,7 +667,8 @@ def case_c3(r, fl):
                 close_qe_input(page)
                 check(cp, not [w for w in log.entries[wl:] if w["dir"] == "req" and not w["url"].startswith(MODE_URL) and not any(n in w["url"] for n in NOISE)],
                       f"{tag}/C3/{name}: opening and closing the input wrote something")
-                pick(page, "regular")
+                resp = pick(page, "regular")
+                check(cp, resp.status == 204, f"{tag}/C3/{name}: the pick back to Regular answered {resp.status}, expected 204")
         finally:
             fl.close(context)
 
@@ -664,7 +682,8 @@ def case_c3(r, fl):
                     continue
                 check(cp, (f["data"] or {}).get("canAssign") == "false", f"{tag}/C3/{name}: data-can-assign is {(f['data'] or {}).get('canAssign')!r}, Overview and Team never assign")
                 check(cp, "quickEntry" in present(f), f"{tag}/C3/{name}: the time-off Quick Entry option is missing for the molecule admin: {present(f)}")
-                pick(page, "quickEntry")
+                resp = pick(page, "quickEntry")
+                check_pick(r, cp, f"{tag}/C3/{name}", resp, f, MAIN, 1, r"team:\d+" if name == "team" else r"overview:\d+")       # Team keys on the desk: team:{desk}
                 check(cp, facts(page)["qeWin"], f"{tag}/C3/{name}: Quick Entry did not become active")
                 if name == "overview":
                     open_qe_input(page, ids.row_user(), r.w.d(3))
@@ -680,8 +699,25 @@ def case_c3(r, fl):
                     label = resx("QuickEntry_CreateChore", fl.culture)
                     check(cp, not any(label in i["text"] for i in (dd or {"items": []})["items"]), f"{tag}/C3/overview: Quick Entry on Overview offers 'Create chore'")
                     close_qe_input(page)
-                pick(page, "regular")
+                resp = pick(page, "regular")
+                check(cp, resp.status == 204, f"{tag}/C3/{name}: the pick back to Regular answered {resp.status}, expected 204")
             check(cp, not writes(log), f"{tag}/C3/overview-team: wrote something: {writes(log)}")
+        finally:
+            fl.close(context)
+
+    with Section(cp, f"{tag}/C3/oncall-pick"):
+        # On-Call: the pick of the assigner is stored under onduty:{area} (the key shape of CalendarRef.OnDuty)
+        r.reset_prefs()
+        context, page, log = fl.open(MAIN)
+        try:
+            goto_ready(page, r.urls["oncall"])
+            f = facts(page)
+            if expect_selector(cp, f"{tag}/C3/oncall", f):
+                check(cp, "quickEntry" in present(f), f"{tag}/C3/oncall: Quick Entry is not offered to the molecule admin on On-Call: {present(f)}")
+                resp = pick(page, "quickEntry")
+                check_pick(r, cp, f"{tag}/C3/oncall", resp, f, MAIN, 1, r"onduty:\d+")
+                resp = pick(page, "regular")
+                check(cp, resp.status == 204, f"{tag}/C3/oncall: the pick back to Regular answered {resp.status}, expected 204")
         finally:
             fl.close(context)
     r.reset_prefs()
@@ -906,8 +942,9 @@ def case_c8(r, fl):
             steps = []
 
             def press(key, want, label):
-                with ui.wait_response(page, MODE_URL, method="POST"):
+                with ui.wait_response(page, MODE_URL, method="POST") as info:
                     page.keyboard.press(key)
+                check(cp, info.value.status == 204, f"{tag}/C8: {label} ({key}) was answered {info.value.status}, expected 204")
                 g = facts(page)
                 focus = page.evaluate("() => { const a = document.activeElement; return a && a.getAttribute ? a.getAttribute('data-calendar-mode-option') : null; }")
                 steps.append({"key": key, "checked": checked_of(g), "focus": focus, "qe": g["qeWin"]})
@@ -942,7 +979,7 @@ def case_c8(r, fl):
 # ------------------------------------------------------------------------------------------------------------------ C9 - switch OFF
 NORMALIZERS = (
     (re.compile(r"(\?v=)[A-Za-z0-9_\-]{16,}"), r"\1<hash>"),                                             # asp-append-version hashes of static files
-    (re.compile(r"\(\d+(?:\.\d+)?% free\)"), "(<pct>% free)"),                                      # the host's disk-space system alert: HOST state, it moves between runs
+    (re.compile(r"(Disk space is (?:critically )?low \()\d+(?:\.\d+)?% free\)"), r"\1<pct>% free)"),             # the host's disk-space system alert ("Disk space is [critically] low (N% free)"): HOST state, it moves between runs
     (re.compile(r'(name="__RequestVerificationToken"[^>]*?value=")[^"]*'), r"\1<token>"),
     (re.compile(r'(value=")[A-Za-z0-9_\-]{60,}(" name="__RequestVerificationToken")'), r"\1<token>\2"),
     (re.compile(r'(name="csrf-token"[^>]*?content=")[^"]*'), r"\1<token>"),
@@ -1012,10 +1049,16 @@ def case_c9(r, fl):
             page.wait_for_function("() => window.quickEntryActive === true")                 # initFromStorage restores it after 100 ms
             check(cp, ui.qe_active(page), f"{tag}/C9: the stored 'on' flag was not restored on reload")
             ui.goto(page, r.urls["alhut_shift"] + "&JustMine=True")
-            ts_before = len(toasts(page))
-            page.locator("#quickEntryToggle").click() if not ui.qe_active(page) else None
-            page.wait_for_function("() => document.querySelectorAll('.toast-container .toast').length >= 1 || window.quickEntryActive === false")
-            ev["justMine"] = {"toasts": toasts(page), "qe": page.evaluate("() => window.quickEntryActive")}
+            # today's behaviour under Just Mine: the stored flag does not switch Quick Entry on, and a click on the toggle gives ONE toast and changes nothing
+            on_load = page.evaluate("() => ({ qe: window.quickEntryActive === true, toasts: document.querySelectorAll('.toast-container .toast').length })")
+            check(cp, not on_load["qe"] and not on_load["toasts"], f"{tag}/C9: loading Just Mine with a stored Quick Entry flag left Quick Entry on / toasted: {on_load}")
+            page.locator("#quickEntryToggle").click()
+            page.wait_for_function("() => document.querySelectorAll('.toast-container .toast').length >= 1")
+            jm = toasts(page)
+            want = resx("QuickEntry_DisabledJustMine", fl.culture)
+            ev["justMine"] = {"load": on_load, "toasts": jm, "qe": page.evaluate("() => window.quickEntryActive"), "ls": page.evaluate("(k) => localStorage.getItem(k)", LS_KEY)}
+            check(cp, len(jm) == 1 and jm[0]["text"] == want, f"{tag}/C9: the toggle under Just Mine (switch off) shows {jm}, expected one toast {want!r}")
+            check(cp, ev["justMine"]["qe"] is not True and ev["justMine"]["ls"] == "true", f"{tag}/C9: the refused toggle click changed Quick Entry / the stored flag: {ev['justMine']}")
             ui.goto(page, r.urls["alhut_shift"])
             if ui.qe_active(page) or page.evaluate("() => window.quickEntryActive === true"):
                 page.locator("#quickEntryToggle").click()
@@ -1098,7 +1141,7 @@ def case_c9_html(r, fl):
 
 def compare_with(r, cp, tag, digests, ev):
     path = r.ctx.args.get("compare")
-    strict = str(r.ctx.args.get("compare_strict", "")).lower() in ("1", "true", "yes")      # default: informative (the builds differ by other merged tasks too)
+    strict = str(r.ctx.args.get("compare_strict", "1")).lower() in ("1", "true", "yes")      # a compare that is asked for GATES the result (``--arg compare_strict=0`` makes it informative)
     if not path:
         ev["htmlCompare"] = "not requested (--arg compare=<the other build's test_ui01_modes_evidence.json>)"
         return
@@ -1152,6 +1195,16 @@ def run_flow(r, tag):
     return fl
 
 
+# the tables a mode session must not touch (the Mode endpoint writes UserCalendarModePreferences only, and the test removes those rows again); FeatureFlags is
+# compared WITHOUT UpdatedAt, which the Owner page rewrites on every save of the switch (the test flips it and puts it back)
+UNTOUCHED = ("UserCalendarModePreferences", "CalendarFreeTexts", "CalendarTextEntries", "CalendarDayNotes", "ShiftAssignments", "Chores")
+
+
+def flag_rows():
+    """FeatureFlags without the time stamps: the switch rows as the test found them."""
+    return [dict(x) for x in db.q("SELECT Id, Name, IsEnabled, CompanyId, UserId FROM FeatureFlags ORDER BY Id")]
+
+
 def run(ctx):
     r = Run(ctx)
     evidence = r.evidence
@@ -1160,6 +1213,7 @@ def run(ctx):
     if r.initial_switch is None:
         raise common.ConfigError(f"the database has no {FLAG} row: this build does not know the switch")
     evidence["initialSwitch"] = r.initial_switch
+    digest_before, digest_tables, flags_before = None, [], []
     stale = r.all_pref_rows()
     if stale:
         raise common.ConfigError(f"UserCalendarModePreferences holds {stale} row(s): this test needs a FRESH copy (run_isolated.ps1 without -KeepDb)")
@@ -1168,6 +1222,11 @@ def run(ctx):
             # the persona baseline (and the R112 note writer) were captured WITH the BV-11a fixture: areaadmin grants ManageOnDuty to emp.tz.text
             # through the real admin page (idempotent; on the isolated copy only)
             evidence["onDutyFixture"] = bv11_fixtures.ensure_onduty_only_manager(ctx.browser)
+        # the "before" of the DB digest: after the fixture (a grant), before anything the test does through the pages
+        digest_tables = [t for t in UNTOUCHED if db.table_exists(t)]
+        digest_before = db.table_digests(digest_tables)
+        flags_before = flag_rows()
+        evidence["digestTables"] = digest_tables
         with Section(r.problems["setup"], "setup/switch-on"):
             r.set_switch(True)
         for tag in ("en", "he"):
@@ -1188,6 +1247,9 @@ def run(ctx):
         r.reset_prefs()
         evidence["leftoverPrefRows"] = r.all_pref_rows()
         evidence["finalSwitch"] = r.initial_flag()
+        if digest_before is not None:
+            evidence["digestDiff"] = db.diff_digests(digest_before, db.table_digests(digest_tables))
+            evidence["featureFlagsDiff"] = {"before": flags_before, "after": flag_rows()} if flag_rows() != flags_before else {}
         # PreferredLanguage: every login in a he-IL context taught the app Hebrew; put each persona back (README: close the pages first, one request in the old culture)
         restored = {}
         for persona, uid in r.users.items():
@@ -1210,6 +1272,10 @@ def run(ctx):
             r.problems["setup"].append(f"restore-language: {persona}: {rec}")
     if evidence["leftoverPrefRows"]:
         r.problems["setup"].append(f"cleanup: {evidence['leftoverPrefRows']} UserCalendarModePreferences row(s) left")
+    if digest_before is None:
+        r.problems["setup"].append("digest: the 'before' digest was never taken (the setup failed before it)")
+    elif evidence.get("digestDiff") or evidence.get("featureFlagsDiff"):
+        r.problems["setup"].append(f"digest: the run changed rows it must not: {json.dumps(evidence.get('digestDiff'))[:400]} / flags {json.dumps(evidence.get('featureFlagsDiff'))[:400]}")
     if evidence["finalSwitch"] != r.initial_switch:
         r.problems["setup"].append(f"the switch is {evidence['finalSwitch']}, it was {r.initial_switch} when the run started")
     if r.page_errors:
