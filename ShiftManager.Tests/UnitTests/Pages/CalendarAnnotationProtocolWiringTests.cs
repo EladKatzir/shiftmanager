@@ -106,7 +106,7 @@ public sealed class CalendarAnnotationProtocolWiringTests
     {
         var root = Path.Combine(CssTestHelpers.LocateRepoRoot(), "Pages");
         var linking = Directory.EnumerateFiles(root, "*.cshtml", SearchOption.AllDirectories)
-            .Where(file => File.ReadAllText(file).Contains("calendar-annotations.js", StringComparison.Ordinal))
+            .Where(file => File.ReadAllText(file).Contains("src=\"~/js/calendar-annotations.js\"", StringComparison.Ordinal))
             .Select(file => Path.GetFileName(file))
             .ToList();
 
@@ -188,7 +188,8 @@ public sealed class CalendarAnnotationProtocolWiringTests
         var js = Regex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-annotations.js"),
             @"/\*.*?\*/|//[^\r\n]*", "", RegexOptions.Singleline);
 
-        Regex.IsMatch(js, @"\b(alert|confirm|prompt)\s*\(").Should().BeFalse("FeedbackModal / Toast only (its own modal.confirm aside)");
+        Regex.IsMatch(js, @"(?<![.\w])(alert|confirm|prompt)\s*\(").Should().BeFalse("no native dialog: FeedbackModal only");
+        js.Should().Contain("modal.confirm('info'", "the reload prompt is a FeedbackModal");
         js.Should().NotContain("innerHTML").And.NotContain("insertAdjacentHTML").And.NotContain("outerHTML")
             .And.NotContain("document.write").And.NotContain("eval(",
                 "the patcher swaps the server-rendered fragment parsed by DOMParser; JS never builds annotation markup");

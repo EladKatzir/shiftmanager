@@ -17191,4 +17191,16 @@
   <data name="Annotation_PopoverFailed" xml:space="preserve">
     <value>לא ניתן לטעון את הטקסט.</value>
   </data>
+  <data name="Annotation_ReloadPrompt_Title" xml:space="preserve">
+    <value>לוח השנה עודכן</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Message" xml:space="preserve">
+    <value>העמוד הזה שייך לגרסה קודמת של לוח השנה. יש לטעון אותו מחדש כדי להמשיך לעבוד; טקסט שנמצא בהקלדה יישמר קודם.</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Reload" xml:space="preserve">
+    <value>טעינה מחדש</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Later" xml:space="preserve">
+    <value>מאוחר יותר</value>
+  </data>
 </root>
