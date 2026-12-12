@@ -31,6 +31,9 @@
     }
     var hasText = !string.IsNullOrEmpty(text);
     var notes = a.NoteCount;
+    // The marker DISPLAYS at most "99+" (a 3-digit count widened the 16-20 px pill and overlapped the + again in the month column);
+    // the full count stays in the accessible name below. Up to 99 the bytes are exactly the bare count, as before.
+    var notesShown = notes > 99 ? "99+" : notes.ToString(CultureInfo.InvariantCulture);
 
     // The expand control of a preview: named by the server when the text has more than the preview shows; otherwise it is
     // rendered hidden and unnamed (nothing to say yet), and calendar-annotation-expand.js names and shows it only if the
@@ -86,7 +89,7 @@
 {
 @if (notes > 0)
 {
-<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notesShown</button>
 }
 @if (hasText || staged is not null)
 {
@@ -113,7 +116,7 @@ else if (isCompact)
 }
 @if (notes > 0)
 {
-<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notesShown</button>
 }
 @if (staged is not null)
 {
@@ -132,7 +135,7 @@ else
 {
 @if (notes > 0)
 {
-<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notesShown</button>
 }
 @if (hasText)
 {
