@@ -340,6 +340,22 @@
             }
         };
 
+        // Once the tray holds a stale text, the runtime's standing copy of it is redundant (the tray blocks navigation
+        // and the unload by itself) and would otherwise come back as `unsaved` on the next open of the anchor.
+        function takeStale(anchor, text) {
+            tray.add(anchor, text);
+            var runtime = api();
+            var list = typeof runtime.failures === 'function' ? runtime.failures() : [];
+            var key = anchorKey(anchor);
+            for (var i = 0; i < list.length; i++) {
+                if (list[i] && list[i].reason === 'staleOpening' && list[i].text === text && anchorKey(list[i].anchor) === key) {
+                    runtime.clearFailure(anchor);
+                    break;
+                }
+            }
+            syncTray();
+        }
+
         function syncTray() {
             var holds = tray.size() > 0;
             if (holds && !trayRegistered) { guard().register(trayInput); trayRegistered = true; }
@@ -445,8 +461,7 @@
                 if (cell.unsaved && cell.unsaved.reason === 'staleOpening' && !again) {
                     // Rule 12: a stale text is not loaded into an editor behind the user's back. It goes to the tray (it
                     // is there already when the hook ran), the runtime's copy is dropped and the cell is read clean.
-                    tray.add(anchor, cell.unsaved.text);
-                    syncTray();
+                    takeStale(anchor, cell.unsaved.text);
                     api().clearFailure(anchor);
                     return readAndShow(anchor, key, opts, token, true);
                 }
@@ -635,11 +650,10 @@
                 } else if (result.reason === 'staleOpening') {
                     // An order bug somewhere: this editor's opening was superseded. The text is in the tray (the hook
                     // put it there); this editor can save nothing more, so it closes without saving.
-                    tray.add(cur.anchor, text);
                     guard().unregister(input);
                     s = null;
                     safe(function () { view.close('close', cur.anchor); });
-                    syncTray();
+                    takeStale(cur.anchor, text);
                     return result;
                 } else {
                     cur.forcedDirty = true;
@@ -896,8 +910,7 @@
         function onSaveFailed(anchor, failure) {
             if (!failure) return;
             if (failure.reason === 'staleOpening') {                   // FIRST, always (§15 N3)
-                tray.add(anchor, failure.text);
-                syncTray();
+                takeStale(anchor, failure.text);
                 return;
             }
             var key = anchorKey(anchor);
