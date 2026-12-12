@@ -1049,14 +1049,25 @@ def case_c9(r, fl):
             page.wait_for_function("() => window.quickEntryActive === true")                 # initFromStorage restores it after 100 ms
             check(cp, ui.qe_active(page), f"{tag}/C9: the stored 'on' flag was not restored on reload")
             ui.goto(page, r.urls["alhut_shift"] + "&JustMine=True")
-            # today's behaviour under Just Mine: the stored flag does not switch Quick Entry on, and a click on the toggle gives ONE toast and changes nothing
-            on_load = page.evaluate("() => ({ qe: window.quickEntryActive === true, toasts: document.querySelectorAll('.toast-container .toast').length })")
-            check(cp, not on_load["qe"] and not on_load["toasts"], f"{tag}/C9: loading Just Mine with a stored Quick Entry flag left Quick Entry on / toasted: {on_load}")
+            # today's behaviour under Just Mine (measured on the build before UI-01, e7a791d): the stored flag does NOT switch Quick Entry on and the page says why with ONE
+            # toast on load; once that toast is gone a click on the toggle gives ONE toast again (the same localized text) and changes nothing
+            want = resx("QuickEntry_DisabledJustMine", fl.culture)
+            on_load = page.evaluate("() => ({ qe: window.quickEntryActive === true, toasts: Array.from(document.querySelectorAll('.toast-container .toast')).map(t => ((t.querySelector('.toast-undo__text') || t).textContent || '').trim().replace(/\\s+/g, ' ')) })")
+            check(cp, not on_load["qe"], f"{tag}/C9: loading Just Mine with a stored Quick Entry flag left Quick Entry on: {on_load}")
+            check(cp, on_load["toasts"] in ([], [want]), f"{tag}/C9: loading Just Mine toasted {on_load['toasts']}, expected nothing or the one text {want!r}")
+            # an error toast stays until it is dismissed and the next one waits behind it: dismiss the load toast the way a user does, so the toast after the click is the click's own
+            if on_load["toasts"]:
+                page.locator('.toast-container .toast [data-action="dismiss"]').first.click()
+            try:
+                page.wait_for_function("() => document.querySelectorAll('.toast-container .toast').length === 0", timeout=10000)
+                gone = True
+            except PlaywrightTimeout:
+                gone = False
+            check(cp, gone, f"{tag}/C9: the load toast of Just Mine is still on the page after it was dismissed, so the toast of the click cannot be told from it")
             page.locator("#quickEntryToggle").click()
             page.wait_for_function("() => document.querySelectorAll('.toast-container .toast').length >= 1")
             jm = toasts(page)
-            want = resx("QuickEntry_DisabledJustMine", fl.culture)
-            ev["justMine"] = {"load": on_load, "toasts": jm, "qe": page.evaluate("() => window.quickEntryActive"), "ls": page.evaluate("(k) => localStorage.getItem(k)", LS_KEY)}
+            ev["justMine"] = {"load": on_load, "loadToastGone": gone, "toasts": jm, "qe": page.evaluate("() => window.quickEntryActive"), "ls": page.evaluate("(k) => localStorage.getItem(k)", LS_KEY)}
             check(cp, len(jm) == 1 and jm[0]["text"] == want, f"{tag}/C9: the toggle under Just Mine (switch off) shows {jm}, expected one toast {want!r}")
             check(cp, ev["justMine"]["qe"] is not True and ev["justMine"]["ls"] == "true", f"{tag}/C9: the refused toggle click changed Quick Entry / the stored flag: {ev['justMine']}")
             ui.goto(page, r.urls["alhut_shift"])
