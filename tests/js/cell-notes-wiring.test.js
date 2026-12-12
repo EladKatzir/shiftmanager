@@ -24,7 +24,7 @@ function boot(options) {
     const doc = new FakeDocument();
     if (options.switchOn !== false) doc.documentElement.setAttribute('data-calendar-modes', 'on');
     const requests = [];
-    const answers = { cell: cellBody([]), labels: { calendar: 'Alhut', level: 'Whole calendar', date: 'Monday', row: 'Morning' } };
+    const answers = { cell: options.cell || cellBody([]), labels: { calendar: 'Alhut', level: 'Whole calendar', date: 'Monday', row: 'Morning' } };
     const windowListeners = [];
     const win = {
         innerWidth: options.width || 1280,
@@ -334,4 +334,21 @@ test('the Notes page runs the same panel in page mode: no head, no identity bloc
     assert.equal(win.sessionStorage.getItem('calCellNotes.pending'), null, 'used once');
     assert.equal(asideOf(doc), null, 'no aside on the page');
     assert.equal(answers.cell.notes.length, 0);
+});
+
+test('the Notes page of a read-only calendar: the server prints the banner (data-read-only), the panel does not repeat it; without the flag the panel says it', async () => {
+    async function readOnlyPage(flag) {
+        const { doc } = boot({ cell: cellBody([], { permissions: { canAddNote: false, canOpenSource: false } }), before: (w, d) => {
+            const page = d.createElement('main'); page.id = 'calNotesPage';
+            const attrs = { 'data-scope': 'shifts:1:2', 'data-kind': 'slot', 'data-date': '2026-01-05', 'data-target': '7', 'data-label-calendar': 'A', 'data-label-level': 'L', 'data-label-date': 'D', 'data-label-row': 'R' };
+            if (flag) attrs['data-read-only'] = '1';
+            for (const [k, v] of Object.entries(attrs)) page.setAttribute(k, v);
+            const root = d.createElement('div'); root.id = 'calNotesPageRoot'; root.setAttribute('tabindex', '-1');
+            page.appendChild(root); d.body.appendChild(page);
+        } });
+        await settle();
+        return doc.getElementById('calNotesPageRoot').querySelectorAll('.cal-notes-banner').length;
+    }
+    assert.equal(await readOnlyPage(true), 0, 'the page already says it');
+    assert.equal(await readOnlyPage(false), 1, 'a calendar that turned read-only after the page loaded still gets the panel banner');
 });

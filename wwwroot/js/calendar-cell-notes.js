@@ -1158,7 +1158,8 @@
     }
 
     /**
-     * The whole panel as a tree. ctx = { t: labels(), surface: 'aside' | 'page', head?: false, formatTime?(iso), sourceHref? }.
+     * The whole panel as a tree. ctx = { t: labels(), surface: 'aside' | 'page', head?: false, identity?: false, readOnlyBanner?: false,
+     * formatTime?(iso), sourceHref? } (the page renders the identity block and, for a read-only calendar, the banner itself).
      * Pure: the same state always gives the same tree, and no user string becomes anything but a node's text or an
      * attribute VALUE (see the whitelist test in tests/js/cell-notes-view.test.js).
      */
@@ -1198,7 +1199,7 @@
             if (state.stale) body.push(banner(t.stale));
             if (state.notice === 'cellGone') body.push(banner(t.cellGone, 'alert'));
             if (state.notice === 'cannotAdd') body.push(banner(t.cannotAdd));
-            else if (g.readOnlyHint) body.push(banner(t.readOnly));
+            else if (g.readOnlyHint && !(ctx && ctx.readOnlyBanner === false)) body.push(banner(t.readOnly));
             if (state.leftoverText) {
                 body.push(h('div', { class: 'cal-notes-leftover' }, [
                     h('p', {}, t.leftover),
@@ -1539,8 +1540,11 @@
         if (!shell) return;
         var state = shell.controller.getState();
         var pageMode = shell.surface === 'page';
+        var pageEl = pageMode ? document.getElementById('calNotesPage') : null;
         shell.mount.render(core.buildPanel(state, {
-            t: labels(), surface: shell.surface, head: !pageMode, identity: !pageMode, formatTime: formatTime, sourceHref: sourceHrefOf(state)
+            t: labels(), surface: shell.surface, head: !pageMode, identity: !pageMode, formatTime: formatTime, sourceHref: sourceHrefOf(state),
+            // the server already printed the banner of a read-only calendar on the page (data-read-only): not twice
+            readOnlyBanner: !(pageEl && pageEl.getAttribute('data-read-only') === '1')
         }));
         if (shell.wantComposer && state.editor) {
             shell.wantComposer = false;

@@ -146,6 +146,13 @@ test('Add note: shown with canAddNote and no open editor; otherwise the read-onl
     assert.match(textOf(readOnly), new RegExp(T.readOnly));
 });
 
+test('the read-only banner can be left to the page (the Notes page prints it from the server): once, never twice', () => {
+    const state = stateOf({ cell: { level: 'calendar', notes: [note(1)], inherited: [], permissions: { canAddNote: false } } });
+    assert.match(textOf(core.buildPanel(state, ctx())), new RegExp(T.readOnly), 'default: the panel says it');
+    assert.doesNotMatch(textOf(core.buildPanel(state, Object.assign(ctx(), { readOnlyBanner: false }))), new RegExp(T.readOnly));
+    assert.equal(byAct(core.buildPanel(state, Object.assign(ctx(), { readOnlyBanner: false })), 'add').length, 0, 'the write controls stay off either way');
+});
+
 test('other levels are listed read-only with their own labels: "from All", "from tab X", "from a removed tab"; their notes get History only', () => {
     const cell = {
         level: 'tab', freeText: null, notes: [],
