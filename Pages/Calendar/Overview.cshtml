@@ -7,6 +7,7 @@
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
 @inject ShiftManager.Services.ILocalizationService Localization
+@inject ShiftManager.Services.Annotations.IAnnotationFeature AnnotationFeature
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["OverviewCalendar"];
@@ -246,7 +247,7 @@
     <script src="~/js/calendar-quick-entry.js" asp-append-version="true"></script><partial name="_CalendarModeAssets" model="modeConfig" />
     <script src="~/js/calendar-tools-overflow.js" asp-append-version="true"></script>
     <script src="~/js/calendar-row-reorder.js" asp-append-version="true"></script>
-    <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>
+    <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>@(await Html.PartialAsync("_CalendarAssignmentDetailsAssets", await AnnotationFeature.IsEnabledAsync()))
     <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
     <script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
     <script>

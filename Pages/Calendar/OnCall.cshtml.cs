@@ -35,6 +35,8 @@ public class OnCallModel : PageModel
     private readonly IDraftLifecycle _draftLifecycle;
     // FND-07: FF_CALENDAR_ANNOTATIONS — annotationResolutions on a draft commit are read only while it is on.
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+    // LEG-03 (R126b): "all areas" opens each holder's note under the holder's own area, where the viewer may open it.
+    private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
 
     public OnCallModel(
         AppDbContext db,
@@ -47,10 +49,12 @@ public class OnCallModel : PageModel
         IJusticeService justiceService,
         IDraftDutyService draftDutyService,
         IDraftLifecycle draftLifecycle,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
     {
         _db = db;
         _annotationFeature = annotationFeature;
+        _scopeResolver = scopeResolver;
         _onDutyService = onDutyService;
         _grantService = grantService;
         _companyContext = companyContext;
@@ -466,6 +470,13 @@ public class OnCallModel : PageModel
             .Where(kvp => kvp.Value != null)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
 
+        // LEG-03 (R126b): "all areas" has no calendar of its own, so each holder's note opens under the holder's own area,
+        // where the viewer may open it. With one area shown, the grid's own scope applies and nothing is computed here.
+        IReadOnlyDictionary<int, string>? noteScopeOfHolder = null;
+        if (!AreaId.HasValue && _annotationFeature != null && await _annotationFeature.IsEnabledAsync())
+            noteScopeOfHolder = await ResolveHolderNoteScopesAsync(
+                onDuties.Where(o => textEntries.ContainsKey((o.UserId, o.Date))));
+
         // Group duty types by primary/backup relationship
         var primaryTypes = DutyTypes.Where(dt => !dt.IsBackupType).ToList();
         var backupTypes = DutyTypes.Where(dt => dt.IsBackupType).ToList();
@@ -483,7 +494,7 @@ public class OnCallModel : PageModel
             };
 
             // Build cells for each date
-            row.Cells = BuildCellsForDutyType(dutyType.TypeValue, onDuties, textEntries, overviewNotes);
+            row.Cells = BuildCellsForDutyType(dutyType.TypeValue, onDuties, textEntries, overviewNotes, noteScopeOfHolder);
             rows.Add(row);
         }
 
@@ -501,6 +512,9 @@ public class OnCallModel : PageModel
         CalendarData.RowMode = "Duty";
         // EVT-04 / 05 §9: the On-Duty calendar of the shown area; "all areas" names no annotation calendar (null).
         CalendarData.AnnotationConfig = AnnotationConfig.ForOnDuty(AreaId);
+        // LEG-03 (R126b): "all areas" names a grid-level identity for the legacy person notes (each badge carries its own scope).
+        if (!AreaId.HasValue)
+            CalendarData.LegacyNoteScopeKey = AllAreasNoteScopeKey;
         // Draft Mode (sub-project D): when set, the shared row template routes every × on a duty chip
         // (real baseline OR synthetic staged) to the coordinate-keyed draft-clear handler.
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -565,11 +579,69 @@ public class OnCallModel : PageModel
         return result;
     }
 
+    /// <summary>
+    /// LEG-03 (R126b): the grid-level identity On-Call "all areas" names for its person notes. It is not a calendar the resolver
+    /// knows (the page has no annotation calendar in that view): it only lets the grid know its notes open, and every badge that
+    /// can open carries the scope of its holder's own area (<c>onduty:{area}</c>), which the note endpoint judges.
+    /// </summary>
+    internal const string AllAreasNoteScopeKey = "onduty:all";
+
+    /// <summary>
+    /// LEG-03 (R126b): On-Call "all areas" names no calendar, so a person's note opens under THEIR area: the scope
+    /// <c>onduty:{area}</c> of the area their home desk's molecule belongs to — the very rule the note endpoint applies — and only
+    /// where the viewer passes the scope resolver for that area (the endpoint's own read rule, asked up front so the page never
+    /// offers a badge the resolver would answer 404). Returns user id → scope key for the holders that qualify: a holder who is
+    /// only staged in a Draft (Id 0), who does not exist, whose desk is in no area, or in an area the viewer may not open, is
+    /// left out, and so is everyone when no resolver is wired (nothing opens).
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<int, string>> ResolveHolderNoteScopesAsync(IEnumerable<OnDuty> duties)
+    {
+        var scopes = new Dictionary<int, string>();
+        if (_scopeResolver == null)
+            return scopes;
+
+        var holderIds = duties.Where(o => o.Id > 0).Select(o => o.UserId).Distinct().ToList();
+        if (holderIds.Count == 0)
+            return scopes;
+
+        // SECURITY-AUDITED: SAFE — reads (Id, CompanyId) of the people who hold a duty on this page, only to place each of them in
+        // an area; the duty holders of the On-Call calendar span desks, so the request's desk filter must not apply. Nothing of
+        // the user is shown or returned; whether a note opens is decided by the scope resolver below.
+        var homes = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => holderIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.CompanyId })
+            .ToListAsync();
+        var deskIds = homes.Select(h => h.CompanyId).Distinct().ToList();
+        var areaOfDesk = await _db.Companies
+            .Where(c => deskIds.Contains(c.Id) && c.Molecule != null)
+            .Select(c => new { c.Id, AreaId = c.Molecule!.AreaId })
+            .ToDictionaryAsync(c => c.Id, c => c.AreaId);
+
+        var openableAreas = new Dictionary<int, string?>();
+        foreach (var home in homes)
+        {
+            if (!areaOfDesk.TryGetValue(home.CompanyId, out var areaId))
+                continue;
+            if (!openableAreas.TryGetValue(areaId, out var scopeKey))
+            {
+                var scopeOfArea = ShiftManager.Services.Annotations.CalendarRef.OnDuty(areaId).ScopeKey;
+                var context = await _scopeResolver.ResolveAsync(scopeOfArea, CurrentUserId);
+                scopeKey = context.CanView ? scopeOfArea : null;
+                openableAreas[areaId] = scopeKey;
+            }
+            if (scopeKey != null)
+                scopes[home.Id] = scopeKey;
+        }
+        return scopes;
+    }
+
     internal Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForDutyType(
         int dutyTypeValue,
         List<OnDuty> onDuties,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        IReadOnlyDictionary<int, string>? noteScopeOfHolder = null)
     {
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 
@@ -604,16 +676,35 @@ public class OnCallModel : PageModel
 
             // Text entry overlay badge: show 📝 if any assigned user has text entries
             var cellTextEntryTexts = new List<string>();
+            var cellTextEntryIds = new List<int>();
+            var cellTextEntryScopes = new List<string?>();
             foreach (var assignment in assignments)
             {
                 if (textEntries.TryGetValue((assignment.UserId, date), out var entries))
+                {
+                    // LEG-03 (review M-1, R126b): the endpoint answers for a LIVE duty (a staged Draft row has Id 0: its holder's
+                    // note stays plain text). In "all areas" the page names no calendar, so a note opens under its holder's own
+                    // area, only where the viewer may open it (noteScopeOfHolder, computed by the page); a holder without one
+                    // stays plain text. In one area the grid's own scope applies to every badge.
+                    string? ownScope = null;
+                    var opens = assignment.Id > 0;
+                    if (opens && noteScopeOfHolder != null)
+                        opens = noteScopeOfHolder.TryGetValue(assignment.UserId, out ownScope);
                     cellTextEntryTexts.AddRange(entries.Select(e => e.Text));
+                    cellTextEntryIds.AddRange(entries.Select(e => opens ? e.Id : 0));
+                    if (noteScopeOfHolder != null)
+                        cellTextEntryScopes.AddRange(entries.Select(_ => opens ? ownScope : null));
+                }
             }
             if (cellTextEntryTexts.Count > 0)
             {
                 cell.Overlay ??= new ExcelCalendarOverlay();
                 cell.Overlay.HasTextEntry = true;
                 cell.Overlay.TextEntryTexts = cellTextEntryTexts;
+                // LEG-03: which entry each badge is (parallel to the texts), so a badge can open its note's details.
+                cell.Overlay.TextEntryIds = cellTextEntryIds;
+                if (noteScopeOfHolder != null)
+                    cell.Overlay.TextEntryScopeKeys = cellTextEntryScopes;
             }
 
             // Overview note overlay badge: show 📋 with aggregated tooltip for all assigned users

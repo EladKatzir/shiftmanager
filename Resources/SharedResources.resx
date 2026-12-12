@@ -17475,4 +17475,22 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CellNotes_BackToCalendar" xml:space="preserve">
     <value>Back to the calendar</value>
   </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>Written by</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>Delete note</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>Delete this note? This cannot be undone.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>The note could not be loaded.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
+  </data>
 </root>

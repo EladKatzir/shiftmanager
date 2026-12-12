@@ -25,7 +25,8 @@ namespace ShiftManager.Tests.UnitTests.Pages.Annotations;
 /// <summary>
 /// LEG-01: <c>GET /Api/Calendar/Annotations/LegacyNote?type=A|B|C&amp;id=&amp;scope=</c> — the details of one note of the
 /// legacy systems and what the caller may do with it. LEG-01 builds the scaffold (the order of the checks, the
-/// per-type dispatch) and the A branch (day notes); B (LEG-03) and C (LEG-02) answer 404 until their tasks add a branch.
+/// per-type dispatch) and the A branch (day notes); C (LEG-02) answers 404 until its task adds a branch. B (LEG-03) has
+/// its branch since LEG-03: its tests are <see cref="LegacyNoteTypeBEndpointTests"/>.
 ///
 /// <para>Order — which is also what keeps the endpoint free of an existence oracle (05 §6, the row-id invariant): switch
 /// off → 404 for everything, a malformed request included; no user in the principal → 401; the request's own shape
@@ -81,7 +82,8 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
 
     private static LegacyNoteModel Make(AnnotationEndpointServices services) =>
         new(services, new CalendarDayNoteService(services.Db),
-            new GrantService(services.Db, new HierarchyService(services.Db), Mock.Of<IAuditLogService>()));
+            new GrantService(services.Db, new HierarchyService(services.Db), Mock.Of<IAuditLogService>()),
+            new CalendarTextEntryService(services.Db));
 
     private static string Q(string? type, object? id, string? scope)
     {
@@ -148,6 +150,11 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
         { "A", "1", "shifts:1:1 ", "INVALID_SCOPE" },
         { "A", "1", "SHIFTS:1:1", "INVALID_SCOPE" },
         { "A", "1", "team:1", "INVALID_SCOPE" },
+        // On-Call "all areas" names the grid-level key onduty:all on its page (LEG-03); it is NOT a calendar scope: only digits follow onduty:
+        { "A", "1", "onduty:all", "INVALID_SCOPE" },
+        { "B", "1", "onduty:all", "INVALID_SCOPE" },
+        { "B", "1", "onduty:", "INVALID_SCOPE" },
+        { "B", "1", "onduty:01", "INVALID_SCOPE" },
         // the type: exactly A | B | C
         { null, "1", "shifts:1:1", "INVALID_REQUEST" },
         { "", "1", "shifts:1:1", "INVALID_REQUEST" },
@@ -217,7 +224,8 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
             caller.Db,
             localizer.Object,
             NullLogger<AnnotationEndpointServices>.Instance);
-        return new LegacyNoteModel(services, dayNotes ?? new CalendarDayNoteService(caller.Db), grants ?? caller.Grants)
+        return new LegacyNoteModel(services, dayNotes ?? new CalendarDayNoteService(caller.Db), grants ?? caller.Grants,
+            new CalendarTextEntryService(caller.Db))
         {
             PageContext = new PageContext { HttpContext = caller.Http }
         };
@@ -450,10 +458,9 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
         StatusOf(await GetAAsync(W.PEmployee, id, "shifts:1:1:tab9999")).Should().Be(404);
     }
 
-    // ---- the dispatch: B and C answer 404 until their tasks add a branch ------------------------------------------------------------
+    // ---- the dispatch: C answers 404 until LEG-02 adds its branch (B is LEG-03's: LegacyNoteTypeBEndpointTests) ------------------------
 
     [Theory]
-    [InlineData("B")]
     [InlineData("C")]
     public async Task TheTypesOfTheNextTasks_Answer404_ForNowWhateverTheIdAndScope(string type)
     {

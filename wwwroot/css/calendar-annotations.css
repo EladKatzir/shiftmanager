@@ -171,6 +171,10 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     font-weight: 700;
     line-height: 16px;
     text-align: center;
+    /* UI-02-FX-R2 N2: the count's own direction. "99+" has no strong character, so in a right-to-left grid the + would take the grid's
+       direction and read "+99"; plaintext orders the text by its own content (left-to-right here). NOT `direction`: that would also
+       flip this control's logical insets and its centring. */
+    unicode-bidi: plaintext;
 }
 
 .cal-notes-marker:focus-visible,
@@ -239,6 +243,8 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
 .excel-calendar__cell:hover .cal-annot__edit,
 .excel-calendar__cell:focus-within .cal-annot__edit,
+.excel-calendar__header-day:hover .cal-annot__edit,
+.excel-calendar__header-day:focus-within .cal-annot__edit,
 .cal-annot__edit:focus-visible {
     opacity: 1;
 }
@@ -274,6 +280,30 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     font-style: italic;
     font-size: 0.6875rem;
     color: var(--text);
+}
+
+/* UI-02-FX F2: the expand control (bottom inline-start) and the pencil (bottom inline-end) are absolute in the cell's bottom
+   corners, and the inherited line is the cell's last line, so they used to sit on the line's first and last characters. The
+   line keeps clear of them with an inline margin only (it stays ONE nowrap line: no row ever changes height). The margin is the
+   control's inset + size + a 2 px gap, minus the cell's own padding (--space-2 = 8 px): 2 + 16 + 2 - 8 = 12 px, 2 + 20 + 2 - 8 =
+   16 px on a coarse pointer. The expand strip only exists while the control is shown (the script reveals it on overflow). */
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot--inherited {
+    margin-inline-start: 12px;
+}
+
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
+    margin-inline-end: 12px;
+}
+
+/* UI-02-FX R128 (fix round 1): the same expand control also sat on the first ~10 px of the clamped preview's LAST line (the control is
+   absolute in the cell's bottom inline-start corner, the preview starts at the cell's padding edge + 8 px: [8, 18] under [2, 18]).
+   While the control is shown, the preview keeps clear of it with an inline padding of the control's inset + size + the 2 px gap minus
+   the cell's padding: 2 + 16 + 2 - 8 = 12 px, 16 px for the 20 px coarse control. The padding is on the INLINE-START side (that is
+   where the control is; the logical property mirrors it in RTL) and is the only thing the rule sets: the clamp still fixes two lines,
+   so a row never changes height; the whole preview is indented by it (a padding cannot skip the first line) and wraps a little
+   narrower, which the control's presence says anyway (the text is longer than the preview). A hidden control reserves nothing. */
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
+    padding-inline-start: 12px;
 }
 
 .cal-annot__dot {
@@ -327,7 +357,11 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* Header variant: a one-line band inside the date header. The preview is aria-hidden in the markup; the buttons carry the
-   names. The header is --primary / --accent with the header's own text colour, so the preview inherits it. */
+   names. UI-02-FX F1: the band's own colour is NOT relied on for the annotation text. The grid paints today's header --accent
+   with white text (2.96:1 in the light theme, 1.7:1 in the dark one) and the dark theme's normal header is --primary (#5B9BD5,
+   2.96:1), so inheriting it fails WCAG 1.4.3 for the 12 px text. Every text carrier of the band (the preview, the inherited line,
+   the draft marker) carries its own explicit pair, --primary-strong with --primary-contrast (white on #2A5A8F, over 6:1 in BOTH
+   themes - the same pair as the note marker), whatever the band is: normal, weekend, today or past. */
 .cal-annot--header {
     display: flex;
     align-items: center;
@@ -353,8 +387,8 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     padding-inline: 4px;
     border-color: transparent;
     border-radius: var(--radius-sm);
-    background: transparent;
-    color: inherit;
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
     text-align: start;
 }
 
@@ -371,8 +405,48 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: inherit;
 }
 
-.cal-annot--header .cal-annot__edit {
-    opacity: 1;
+/* UI-02-FX F7 (and fix round 1): an EMPTY writable header (the band holds only the pencil) must cost no height, with any pointer.
+   The band is a flex row in flow (2 px margin + the 16 px pencil = 18 px: the measured 82 px against 64 px; opacity never changed a
+   height), so it leaves the flow: absolute, at the cell's inline-end edge (6 px: clear of the 4 px of the column resizer that lies
+   inside the cell, and mirrored by the logical property, like the today marker's 3 px border on the inline-START edge). Where it
+   sits depends on the grid; the th is 12 px padding + a 21 px day-name line (14 px at the body's line-height of 1.5) + an 18 px date
+   line + 12 px padding + a 1 px border = 64 px, and y0 below is the bottom of the date line:
+   - week / day (columns of at least 100 px): in the DATE line. With no top offset the band keeps its static position, y0 (it follows
+     the date in the markup), and a negative margin lifts the 16 px box into that line: [y0 - 17, y0 - 1]. It is below the day name's
+     line (which ends at y0 - 18), beside the 36 px date (a 100 px column leaves 32 px each side of it, the box needs 22), and above a
+     legacy day-note chip row (that stack starts 4 px below y0). Being static-anchored it follows the date line when the cell grows
+     or its content is centred lower.
+   - month (the 60 px column): nothing fits beside the date (12 px each side, the box needs 22), so a fine pointer keeps the top
+     corner [2, 18] (above the date line, over the first 6 px of the day name's line only) and a coarse pointer keeps the band in
+     flow (below; the only place a header's pencil costs height, and the contract states how much).
+   The pencil follows the pencil rule: hidden at rest, shown on hover / focus of the header cell, always shown on a coarse pointer.
+   A header WITH content keeps its row (it may grow, as designed). The selector lists the band's children (the partial's header
+   branch). `:has(> :not(.cal-annot__edit))` would say the same and is exactly as :has()-dependent; the list stays because a test
+   (TheEmptyBandsWhitelist_...) pins it to the partial, which is what keeps it from going stale. :has() is Chrome 105 / Firefox 121;
+   F2, R128, R131 and these empty-band rules all rely on it (calendar.css uses it the same way): a browser without it drops them and
+   shows the pre-fix result (the in-flow, taller header band; the controls over the inherited line / preview text). Nothing breaks.
+   Columns the user resizes below about 80 px (fine) / 92 px (touch) can put the pencil over the date text: CSS cannot read a column's
+   width, so that is an accepted limit (R131b). The band is absolute and shrink-wraps to the pencil's box, while the pencil's focus
+   ring is drawn outside it (outline 2 px + offset 1 px), so the empty band must not clip (N1, WCAG 2.4.7); a band WITH content keeps
+   `overflow: hidden` from the base rule so its text never spills out of the cell. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__header-day {
+    position: relative;
+}
+
+.cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    position: absolute;
+    inset-inline-end: 6px;
+    z-index: 2;
+    margin-block-start: 0;
+    overflow: visible;
+}
+
+.excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    margin-block-start: -17px;
+}
+
+.excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    inset-block-start: 2px;
 }
 
 /* calendar.css gives every descendant of the header the header's text colour (.excel-calendar__header th *); a control
@@ -385,13 +459,15 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
 .cal-annot--header .cal-annot__draft {
     border-color: currentColor;
-    color: inherit;
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
 }
 
 .cal-annot--header .cal-annot--inherited {
     flex: 1 1 100%;
     border-inline-start-color: currentColor;
-    color: inherit;
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
 }
 
 /* A chip's contextual indicator (hidden until the linked anchor has annotations; the server decides). */
@@ -421,10 +497,51 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* Coarse pointers: the pencil is always visible and every control is larger. The marker stays at 20 px so it fits beside
-   the 36 px + in a 60 px month column (2 + 20 | 36 + 2). */
+   the 36 px + in a 60 px month column (the cell's padding box is 58 px: 0 + 20 | 36 + 0, a 2 px gap; UI-02-FX F5). */
 @media (pointer: coarse) {
     .cal-annot__edit {
         opacity: 1;
+    }
+
+    /* F7 (fix round 1): the empty header band leaves the flow on touch too (the ruling is not pointer-qualified). The pencil is a 24 px
+       target (WCAG 2.5.8): the 20 px pill in a 2 px transparent border, as the cell marker's box below (C29); the inset ring takes the
+       place of the border's own 1 px ring. Week / day: the visible pill stays where the fine pencil is (inline-end 6 = 4 + the 2 px
+       border), and the box [y0 - 20, y0 + 4] starts with the pill at the bottom of the day name's line (y0 - 18) and ends where the
+       first legacy chip begins (y0 + 4); inline it is [inset 4, 28] from the edge, clear of the resizer's 4 px and, in a 100 px
+       column, of the 36 px date (it fits from 92 px up). The month column keeps the band in flow: a 24 px box beside the date or
+       the short day name does not fit in 60 px, so on touch only a month header grows, by the 2 px margin + the 20 px pencil = 22 px
+       (the 24 px box below is for the out-of-flow week / day band only: in flow it would add 4 px more). */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+        inset-inline-end: 4px;
+        margin-block-start: -20px;
+    }
+
+    .excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+        position: static;
+        margin-block-start: 2px;
+    }
+
+    /* F2: the strips of the 20 px controls (2 + 20 + 2 - 8). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot--inherited {
+        margin-inline-start: 16px;
+    }
+
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
+        margin-inline-end: 16px;
+    }
+
+    /* R128: the preview's strip for the 20 px control (2 + 20 + 2 - 8). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
+        padding-inline-start: 16px;
+    }
+
+    /* R131: on a coarse pointer a writer's pencil is ALWAYS visible (nothing to hover): 20 px at [2, 22] from the inline-end edge, while
+       the preview ends at the cell's padding (8 px), so it would permanently cover ~14 px of a full last line. The preview ends
+       before it with an inline-END padding of the same arithmetic as R128 (2 + 20 + 2 - 8 = 16 px); an inline padding only, so the
+       two-line clamp still fixes the height. On a FINE pointer nothing is reserved: the pencil shows on hover / focus only (it is
+       the edit affordance) and the overlap is accepted; reserving 12 px there would narrow every writer's preview at all times. */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot__text {
+        padding-inline-end: 16px;
     }
 
     .cal-notes-marker,
@@ -432,6 +549,16 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     .cal-annot__edit {
         min-inline-size: 20px;
         block-size: 20px;
+    }
+
+    /* F7 (fix round 1): the out-of-flow (week / day) empty header pencil is a 24 px target. Kept AFTER the generic 20 px rule above on
+       purpose: CalendarAnnotationStylesTests reads the first coarse rule of that comma list for the month column's arithmetic. */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) .cal-annot__edit {
+        min-inline-size: 24px;
+        block-size: 24px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+        box-shadow: inset 0 0 0 1px var(--border-strong);
     }
 
     .cal-notes-marker {
@@ -445,6 +572,31 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     .cal-ctx-ind {
         inline-size: 24px;
         block-size: 24px;
+    }
+
+    /* UI-02-FX F5: month view (the 60 px column, 58 px of padding box): the marker starts at the edge and the + sits at the edge,
+       so 20 | 36 leaves a 2 px gap in both directions (the marker was 2 px inside the +). The marker shows at most "99+" (the partial caps the displayed count): three 11 px bold glyphs of at
+       most 0.6 em are 19.8 px, so with no inline padding the widest text stays inside the 20 px box. */
+    .excel-calendar--compact .cal-notes-marker {
+        inset-inline-start: 0;
+        padding-inline: 0;
+    }
+
+    .excel-calendar[data-annotations-enabled].excel-calendar--compact .excel-calendar__add-btn {
+        inset-inline-end: 0;
+    }
+
+    /* UI-02-FX C29 (the safe part): a 24 x 24 px box for the note marker, where it moves nothing. The visible 20 px pill is
+       unchanged: a 2 px transparent border (the background stops at the padding box) and offsets 2 px smaller. The marker is
+       absolute, so its box affects no neighbour. NOT in the month view (no room beside the 36 px +) and NOT in a date header
+       (there the marker is in a flex row: 24 px would make the header taller). */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot:not(.cal-annot--header) > .cal-notes-marker {
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        min-inline-size: 24px;
+        block-size: 24px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
     }
 }
 
@@ -498,7 +650,10 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
 .cal-annot-popover {
     position: fixed;
-    z-index: 9000;
+    /* UI-02-FX F8, 05 §9 (low -> high): grid, sticky thead (--z-sticky-corner 1023), editor overlay and expand popover, bottom
+       sheet (1040 backdrop / 1050), modal dialogs (--z-modal 1050, FeedbackModal 1051 / 1052). One above --z-fixed (1030, the
+       sidebar toggle and the dock): 1031. It was a literal 9000, above every dialog. */
+    z-index: calc(var(--z-fixed) + 1);
     inline-size: max-content;
     min-inline-size: 220px;
     max-inline-size: min(360px, calc(100vw - 16px));
@@ -579,32 +734,6 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     .cal-ctx-ind {
         display: none !important;
     }
-}
-
-/* ==========================================================================
-   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
-   --------------------------------------------------------------------------
-   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
-   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
-   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
-   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
-   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
-   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
-   Only logical properties and existing tokens (RTL and dark mode need no override).
-   ========================================================================== */
-.excel-calendar__day-note.excel-calendar__day-note--legacy {
-    background: var(--surface-soft);
-    color: var(--text);
-    border: 1px dashed var(--border-strong);
-    border-inline-start: 2px dashed var(--border-strong);
-    font-style: italic;
-    cursor: pointer;
-}
-
-/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
-.cal-day-notes--legacy .cal-day-notes__item {
-    border-inline-start-style: dashed;
-    border-inline-start-color: var(--border-strong);
 }
 
 /* ==========================================================================
@@ -1070,4 +1199,178 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         position: absolute;
         inset: -2px;
     }
+}
+
+/* ==========================================================================
+   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
+   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
+   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
+   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
+   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
+   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
+   Only logical properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar__day-note.excel-calendar__day-note--legacy {
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px dashed var(--border-strong);
+    border-inline-start: 2px dashed var(--border-strong);
+    font-style: italic;
+    cursor: pointer;
+}
+
+/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
+.cal-day-notes--legacy .cal-day-notes__item {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   EVT-02-FX: a chip's shift name keeps a readable start, and a chip's user text is cut at ITS end
+   --------------------------------------------------------------------------
+   NAME-COLLAPSED. A chip is a row flex box (calendar.css: .excel-calendar__assignment). The name is `flex: 1` (basis 0%, it only
+   gets what is left over); the assignment note is `display: block; max-width: 100%` with the default `flex: 0 1 auto`, so its
+   basis is its own text width. A note longer than the chip therefore takes the whole row and the name is left with 0 px (measured
+   on a 110 px By Person chip, in the builds before EVT-02 and EVT-04 too: the markup and both rules are switch-independent).
+   calendar.css is protected; the fix is this override, scoped under the switch-on grid attribute (specificity 0,6,0 against
+   calendar.css's 0,1,0, so no `!important`):
+     - the note is capped at half of the chip (the rest of the row is the name's) and has a flex-shrink weight of 1000, so it
+       gives way first: the flex algorithm scales each shrink factor by the item's base size, so the name's share of any squeeze
+       is about 1 in 5000 until the note is gone;
+     - the name starts from `flex-basis: 3ch` (about 20 px at the chip's 12 px font: one letter and the ellipsis) instead of 0.
+       That is a SOFT floor, on purpose. A hard `min-inline-size: 3ch` (the first version) also holds while the chip's fixed-size
+       controls (the context indicator 14 px / 24 px on touch, the trainee badge 22 px, the hover x and + 18 px each) need the
+       room, and pushes them out of the chip in the 100 px default column and in the 60 px month column. The soft floor keeps
+       the three characters as long as the note can still give way, and only then yields to the controls, so the fix never adds
+       a spill: where the controls alone do not fit, the name is 0 px as it is today (the accepted case).
+   The name keeps calendar.css's grow 1 / shrink 1: with the room to spare it fills the row exactly as today, and with a shrink
+   factor of 1 it can absorb a squeeze alone once the note is gone (the flex algorithm distributes only the fraction of the free
+   space that the unfrozen shrink factors sum to, when that sum is below one).
+   The commitment chip (a column: name over time) and the HOME chip (icons + time range, its own composition) keep their own
+   layout and are left out; the note of a commitment chip is a time range that calendar.css isolates as LTR.
+   Full texts stay in the chip's details popover (EVT-04) and, where the chip has one, its tooltip.
+
+   RTL-BADGE-HEAD-CLIP. A Latin name on the RTL page is an LTR run inside an RTL block: the block is start-aligned at the right
+   edge, so the run overflows to the left and the ellipsis cuts its HEAD ("...t cleanup"). `unicode-bidi: plaintext` resolves the
+   direction of each user-text element from its own first strong character: a Latin name starts at the left and loses its tail, a
+   Hebrew name starts at the right and loses its tail. Short texts keep their place on the RTL page (rtl.css's inherited
+   `text-align: right` is physical and untouched); a short Hebrew name on the English page now aligns to its own start (the right).
+   No markup attribute is added, so the chip markup budget and the switch-off bytes do not change.
+   Logical properties only; no !important; no media query and no :hover (the soft floor needs neither).
+   ========================================================================== */
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-name {
+    flex-basis: 3ch;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-note {
+    flex-shrink: 1000;
+    max-inline-size: 50%;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment-name,
+.excel-calendar[data-annotations-enabled] .excel-calendar__trainee-name,
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
+    unicode-bidi: plaintext;
+}
+/* end EVT-02-FX */
+
+/* ==========================================================================
+   LEG-03: legacy person notes (type B: the text chips and the 📝 badges) that open their details
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A person note that opens its details looks
+   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed edge and a pointer. It takes no more
+   room than before: the chip changes only the STYLE and COLOUR of the accent edge it already has (no border width, no
+   shorthand: the other three edges stay borderless), and the badge, which has no border at all, gets a dashed underline
+   instead of one. Nothing here sets padding, margin, font size, line height, height or display (the cell is tight). The
+   details popover itself is the EVT-04 one; this adds what a note needs there: the author lines, and the Delete action with
+   its confirmation. Every coloured background states its own text colour: the soft surface takes the text colour in both
+   themes; the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
+   danger colour (the theme's white-on-danger pair is about 2.4:1 in the dark theme, so it is not used). The chip rule is
+   (0,4,0), above the dark theme's (0,3,0) override of calendar.css, so no priority override is needed. Only logical
+   properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    background: var(--surface-soft);
+    color: var(--text);
+    font-style: italic;
+    cursor: pointer;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"]:hover {
+    text-decoration-style: solid;
+}
+
+.assignment-details__author {
+    margin: 0;
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.assignment-details__confirm {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.assignment-details__button {
+    min-block-size: 28px;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.assignment-details__button:hover,
+.assignment-details__button:focus-visible {
+    border-color: var(--text-muted);
+}
+
+.assignment-details__button:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus);
+}
+
+.assignment-details__button:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.assignment-details__button--danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.assignment-details__button--danger:hover,
+.assignment-details__button--danger:focus-visible {
+    border-color: var(--danger);
 }
