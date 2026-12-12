@@ -232,16 +232,17 @@ public class CalendarHub : Hub
         if (!int.TryParse(GetUserId(), NumberStyles.None, CultureInfo.InvariantCulture, out var userId) || userId <= 0)
             return false;
 
-        Match match;
+        bool canonical;
+        CanonicalGroupName group;
         try
         {
-            match = CanonicalGroup.Match(groupName);
+            canonical = TryParseCanonicalGroup(groupName, out group);
         }
         catch (RegexMatchTimeoutException)
         {
             return false;
         }
-        if (!match.Success)
+        if (!canonical)
         {
             _logger.LogWarning("Non-canonical group name '{GroupName}' refused", groupName);
             return false;
@@ -254,14 +255,14 @@ public class CalendarHub : Hub
         if (_httpContextAccessor.HttpContext is null && Context.GetHttpContext() is { } connectionHttp)
             _httpContextAccessor.HttpContext = connectionHttp;
 
-        if (match.Groups["m"].Success)
+        if (group.Kind == ShiftsGroupKind)
         {
-            var moleculeId = int.Parse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+            var moleculeId = int.Parse(group.Id, NumberStyles.None, CultureInfo.InvariantCulture);
             return await CanViewShiftsMoleculeAsync(userId, moleculeId);
         }
 
-        var id = match.Groups["id"].Value;
-        var scopeKey = match.Groups["kind"].Value switch
+        var id = group.Id;
+        var scopeKey = group.Kind switch
         {
             "overview" => "overview:" + id,
             "chores" => "chores:" + id,
@@ -272,6 +273,29 @@ public class CalendarHub : Hub
             return false;
         // Overview: the active desk only (a Team projection is read-only and has no live page).
         return context.Ref.Kind != AnnotationCalendarKind.Overview || context.ReadOnlyReason is null;
+    }
+
+    private const string ShiftsGroupKind = "shifts";
+
+    /// <summary>A canonical group name's parts: <see cref="Kind"/> "shifts" | "overview" | "chores" | "oncall";
+    /// <see cref="Id"/> the molecule (shifts) or the single id, as written (1-10 ASCII digits, no leading zero, not
+    /// range-checked); <see cref="JobType"/> the Shifts job-type part ("0" or digits), null for the other kinds.</summary>
+    internal readonly record struct CanonicalGroupName(string Kind, string Id, string? JobType);
+
+    /// <summary>FND-05 (switch ON): parses a group name in its canonical spelling (<see cref="CalendarGroups"/>) — ASCII
+    /// digits, no leading zero, the whole string; only a Shifts job type may be 0. False for anything else.</summary>
+    internal static bool TryParseCanonicalGroup(string? groupName, out CanonicalGroupName group)
+    {
+        group = default;
+        if (groupName is null)
+            return false;
+        var match = CanonicalGroup.Match(groupName);
+        if (!match.Success)
+            return false;
+        group = match.Groups["m"].Success
+            ? new CanonicalGroupName(ShiftsGroupKind, match.Groups["m"].Value, match.Groups["jt"].Value)
+            : new CanonicalGroupName(match.Groups["kind"].Value, match.Groups["id"].Value, null);
+        return true;
     }
 
     /// <summary>The Shifts page's molecule rule, Project-bounded like every annotation read (PDR-09).</summary>

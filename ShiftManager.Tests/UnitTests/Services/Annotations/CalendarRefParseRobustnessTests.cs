@@ -13,24 +13,31 @@ namespace ShiftManager.Tests.UnitTests.Services.Annotations;
 /// was not scheduled, or was paused by a GC, for 100 ms in the middle of a match refused a VALID key: 400 INVALID_SCOPE
 /// at an endpoint (the one-off NoteEndpointTests failure), 404 in the resolver, "unparseable scope key" (500) when a
 /// stored note is loaded, a staged Draft change rejected at commit.
-/// <para>Pinned here: (1) no Regex with a finite match timeout on the annotation path, so no timeout can be read as
-/// "malformed"; (2) every input is accepted or refused exactly as by the original grammar (an oracle copy of the two
+/// <para>Pinned here: (1) no Regex with a finite match timeout on the annotation path (incl. the hub's switch-on join
+/// parse, <c>CalendarHubGroupNameParseTests</c>), so no timeout can be read as "malformed"; (2) every input is accepted or refused exactly as by the original grammar (an oracle copy of the two
 /// patterns, without a timeout) over a generated corpus; (3) hostile long inputs are refused (bounded work).</para>
 /// </summary>
 public sealed class CalendarRefParseRobustnessTests
 {
     // ---- (1) no timeout can turn a valid key into "malformed" ------------------------------------------------------
 
+    // ShiftManager.Hubs (FLK-1 hub group): the switch-on join parse of CalendarHub (a timeout there silently refused the
+    // join, leaving the user without live updates).
     private static readonly string[] AnnotationPathNamespaces =
     {
         "ShiftManager.Services.Annotations",
-        "ShiftManager.Pages.Api.Calendar.Annotations"
+        "ShiftManager.Pages.Api.Calendar.Annotations",
+        "ShiftManager.Hubs"
     };
 
     [Fact]
     public void NoRegexOnTheAnnotationPath_HasAFiniteMatchTimeout()
     {
-        var offenders = typeof(CalendarRef).Assembly.GetTypes()
+        var types = typeof(CalendarRef).Assembly.GetTypes();
+        AnnotationPathNamespaces.Where(ns => !types.Any(t => t.Namespace == ns))
+            .Should().BeEmpty("every inspected namespace must exist, or the check silently inspects nothing");
+
+        var offenders = types
             .Where(t => t.Namespace is { } ns && AnnotationPathNamespaces.Contains(ns) && !t.ContainsGenericParameters)
             .SelectMany(t => t
                 .GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
