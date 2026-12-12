@@ -17,7 +17,7 @@
         Model.ActiveDraftId);
     // UI-02 / 05 §9: the grid carries the SAME configuration as the selector (identity plus the mode fields); a calendar the
     // caller may not view comes back without a scope, which keeps the annotation surface off the grid. Null (switch off): untouched.
-    if (modeConfig is not null && Model.CalendarData is not null)
+    if (modeConfig is not null)
     {
         Model.CalendarData.AnnotationConfig = modeConfig;
     }

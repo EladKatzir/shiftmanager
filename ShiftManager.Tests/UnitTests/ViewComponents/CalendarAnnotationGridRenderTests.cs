@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
@@ -245,11 +246,11 @@ public sealed class CalendarAnnotationGridRenderTests
         bool writable, int notes, string text)
     {
         var cells = new Dictionary<(AnnotationAnchorKind, DateOnly, int), CellAnnotationView>();
-        var rowMap = rows.ToDictionary(r => r.Id, r => new AnnotationRowAnchor(AnnotationAnchorKind.PersonDay, int.Parse(r.Id[5..]), writable));
+        var rowMap = rows.ToDictionary(r => r.Id, r => new AnnotationRowAnchor(AnnotationAnchorKind.PersonDay, int.Parse(r.Id[5..], CultureInfo.InvariantCulture), writable));
         var textBytes = 0;
         foreach (var row in rows)
         {
-            var person = int.Parse(row.Id[5..]);
+            var person = int.Parse(row.Id[5..], CultureInfo.InvariantCulture);
             for (var d = 0; d < BudgetDays && cells.Count < anchors; d++)
             {
                 if ((person + d) % 4 != 0)

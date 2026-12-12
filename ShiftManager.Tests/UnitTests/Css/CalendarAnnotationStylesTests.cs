@@ -166,6 +166,19 @@ public class CalendarAnnotationStylesTests
 
     // ---- !important ---------------------------------------------------------------------------------------------------------
 
+    /// <summary>The audited <c>!important</c> declarations of UI-02's part of the stylesheet, one per line.</summary>
+    private static readonly string[] AuditedImportant =
+    {
+        // [hidden] must win over the controls' own display
+        "display: none !important;",
+        "display: none !important;",
+        "display: none !important;",
+        // calendar.css forces the header's text colour on descendants; the marker's pair is explicit (the + does the same)
+        "color: var(--primary-contrast) !important;",
+        // today's header forces --primary-contrast on its descendants; the band follows it
+        "color: var(--primary-contrast) !important;"
+    };
+
     [Fact]
     public void ImportantIsUsedOnlyWhereAuditedAsNeeded()
     {
@@ -174,17 +187,7 @@ public class CalendarAnnotationStylesTests
         var ui02 = CommentRegex.Replace(raw[raw.IndexOf("UI-02: Free Text previews", StringComparison.Ordinal)..], "");
         var lines = ui02.Split('\n').Where(l => l.Contains("!important", StringComparison.Ordinal)).Select(l => l.Trim()).ToList();
 
-        lines.Should().BeEquivalentTo(new[]
-        {
-            // [hidden] must win over the controls' own display
-            "display: none !important;",
-            "display: none !important;",
-            "display: none !important;",
-            // calendar.css forces the header's text colour on descendants; the marker's pair is explicit (the + does the same)
-            "color: var(--primary-contrast) !important;",
-            // today's header forces --primary-contrast on its descendants; the band follows it
-            "color: var(--primary-contrast) !important;",
-        }, "every !important is audited: [hidden] wins over display, and two colour pairs beat calendar.css's forced inheritance");
+        lines.Should().BeEquivalentTo(AuditedImportant, "every !important is audited: [hidden] wins over display, and two colour pairs beat calendar.css's forced inheritance");
     }
 
     // ---- past / today dimming ---------------------------------------------------------------------------------------------
