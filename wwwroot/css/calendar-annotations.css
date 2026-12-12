@@ -606,3 +606,426 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     border-inline-start-style: dashed;
     border-inline-start-color: var(--border-strong);
 }
+
+/* ==========================================================================
+   UI-04: the Cell Notes panel (calendar-cell-notes.js) and the full-screen Notes page (Pages/Calendar/Notes.cshtml)
+   --------------------------------------------------------------------------
+   Everything below belongs to ONE feature and ships behind FF_CALENDAR_ANNOTATIONS: the aside is created by the script
+   (which is only linked with the switch on) and the page answers 404 with the switch off, so with it off nothing here
+   ever matches. Only logical properties (the aside docks on the inline-end side: the right edge in LTR, the left in RTL)
+   and existing tokens (dark mode needs no override). No priority override anywhere in this block.
+   Layering (z-index): the aside sits at calc(var(--z-fixed) - 1) = 1029 - above the sticky grid headers and corner
+   (1019-1023), below the fixed chrome (1030), the Free Text editor and the expand popover (calc(var(--z-fixed) + 1) =
+   1031), the bottom sheet (1040), modals (1050) and the FeedbackModal (1051/1052). An open dialog always covers it.
+   Text colours: every coloured surface states its own text colour for BOTH themes - cards and the panel use --surface /
+   --surface-elevated with --text (muted text only on those two, never on --surface-soft: --text-muted is 4.3:1 there);
+   banners use --surface-soft with --text and a coloured start edge; the primary button is --primary-strong with
+   --primary-contrast (~6.9:1 in both themes, as the marker); errors use --danger on --danger-soft (8:1 light, ~5.7:1 dark).
+   ========================================================================== */
+.cal-notes-panel {
+    background: var(--surface-elevated);
+    color: var(--text);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.cal-notes-panel--aside {
+    position: fixed;
+    inset-block: var(--header-height, 64px) 0;
+    inset-inline-end: 0;
+    inline-size: min(26rem, 92vw);
+    z-index: calc(var(--z-fixed) - 1);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-inline-start: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+}
+
+.cal-notes-panel--aside[hidden] {
+    display: none;
+}
+
+/* A wide window makes room for the pinned panel instead of covering the last columns; a narrow one lets it overlay. */
+@media (min-width: 1100px) {
+    body.cal-notes-open {
+        padding-inline-end: 26rem;
+    }
+}
+
+.cal-notes-panel:focus {
+    outline: none;
+}
+
+.cal-notes-panel:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: -2px;
+}
+
+.cal-notes-panel__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+}
+
+.cal-notes-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.cal-notes-panel__title,
+.cal-notes-page__title {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-notes-panel__close {
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.cal-notes-panel__identity p {
+    margin: 0;
+}
+
+.cal-notes-panel__calendar,
+.cal-notes-panel__row {
+    font-weight: 600;
+}
+
+.cal-notes-panel__level,
+.cal-notes-panel__date {
+    color: var(--text-muted);
+}
+
+.cal-notes-status {
+    min-block-size: 0;
+    font-weight: 600;
+}
+
+.cal-notes-status:empty {
+    display: none;
+}
+
+.cal-notes-banner {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border);
+}
+
+.cal-notes-section__title,
+.cal-notes-section__subtitle,
+.cal-notes-freetext__title,
+.cal-notes-history__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-notes-section__subtitle,
+.cal-notes-freetext__title {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+.cal-notes-section__tab,
+.cal-notes-freetext__text,
+.cal-notes-leftover__text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.cal-notes-leftover__text {
+    padding: var(--space-2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+
+.cal-notes-section--other {
+    padding-inline-start: var(--space-3);
+    border-inline-start: 3px solid var(--border-strong);
+}
+
+.cal-notes-list,
+.cal-notes-history__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cal-notes-empty,
+.cal-notes-state {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.cal-note,
+.cal-rev {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-note--mine {
+    border-inline-start: 4px solid var(--primary-strong);
+}
+
+.cal-note--deleted {
+    border-style: dashed;
+}
+
+.cal-note__meta,
+.cal-rev__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+
+.cal-note__author,
+.cal-rev__kind {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-note__text,
+.cal-rev__text,
+.cal-note-conflict__text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.cal-note__deleted,
+.cal-note__hidden,
+.cal-rev__hidden {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.cal-note__actions,
+.cal-note-editor__actions,
+.cal-note-conflict__actions,
+.cal-notes-addrow,
+.cal-notes-history__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.cal-notes-history__head {
+    justify-content: space-between;
+}
+
+.cal-notes-history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-btn {
+    min-block-size: 2rem;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cal-notes-btn:hover:not([disabled]) {
+    border-color: var(--primary);
+}
+
+.cal-notes-btn[disabled] {
+    cursor: not-allowed;
+    border-style: dashed;
+}
+
+.cal-notes-btn--primary {
+    background: var(--primary-strong);
+    border-color: var(--primary-strong);
+    color: var(--primary-contrast);
+}
+
+.cal-notes-btn--primary[disabled] {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-btn--danger {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.cal-notes-btn:focus-visible,
+.cal-notes-panel__close:focus-visible,
+.cal-note-editor__text:focus-visible,
+.cal-notes-source:focus-visible,
+.cal-notes-page__back:focus-visible,
+.cal-notes-leftover__text:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-note-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-note-editor__label {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-note-editor__text {
+    inline-size: 100%;
+    min-block-size: 6rem;
+    padding: var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.cal-note-editor__text[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+.cal-note-editor__error,
+.cal-note-conflict,
+.cal-note-gone {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.cal-note-conflict,
+.cal-note-gone {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-note-conflict p,
+.cal-note-gone p {
+    margin: 0;
+}
+
+.cal-note-conflict__text {
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-note-editor__changed {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-source {
+    align-self: flex-start;
+    color: var(--primary-strong);
+    font-weight: 600;
+}
+
+[data-theme="dark"] .cal-notes-source,
+[data-theme="dark"] .cal-notes-page__back {
+    color: var(--primary);
+}
+
+/* The full-screen page of a narrow screen. */
+.cal-notes-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-block-size: 100vh;
+    padding: var(--space-4);
+    background: var(--surface-elevated);
+    color: var(--text);
+}
+
+.cal-notes-page__head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-notes-page__back {
+    align-self: flex-start;
+    color: var(--primary-strong);
+    font-weight: 600;
+}
+
+.cal-notes-panel--page {
+    padding: 0;
+}
+
+.cal-notes-panel--page .cal-notes-panel__content {
+    padding: 0;
+}
+
+@media (pointer: coarse) {
+    .cal-notes-btn,
+    .cal-notes-panel__close {
+        min-block-size: 2.75rem;
+    }
+
+    .cal-notes-panel__close {
+        min-inline-size: 2.75rem;
+    }
+}
