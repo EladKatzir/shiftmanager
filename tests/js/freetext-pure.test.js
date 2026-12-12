@@ -1,0 +1,387 @@
+'use strict';
+// UI-03b (R119): the DOM-free decisions of the Free Text editor — key table, next writable anchor, overlay placement,
+// the tray of 'staleOpening' texts, merged text — and of draft recovery (storage keys, purge, logout clearing).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { jsPath } = require('./helpers');
+
+const editor = () => require(jsPath('calendar-freetext-editor.js'));
+const drafts = () => require(jsPath('calendar-annotation-drafts.js'));
+
+const key = (k, extra) => Object.assign({ key: k, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false }, extra || {});
+
+// ---- key table (05 §9) ----------------------------------------------------------------------------------------------------
+
+test('key table: Enter saves and moves down, Shift+Enter up, Tab next, Shift+Tab previous', () => {
+    const { keyAction } = editor();
+    assert.deepEqual(keyAction(key('Enter'), {}), { action: 'move', dir: 'down' });
+    assert.deepEqual(keyAction(key('Enter', { shiftKey: true }), {}), { action: 'move', dir: 'up' });
+    assert.deepEqual(keyAction(key('Tab'), {}), { action: 'move', dir: 'next' });
+    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), {}), { action: 'move', dir: 'prev' });
+});
+
+test('key table: Alt+Enter is a newline; Escape discards; Ctrl+Enter saves and closes', () => {
+    const { keyAction } = editor();
+    assert.deepEqual(keyAction(key('Enter', { altKey: true }), {}), { action: 'newline' });
+    assert.deepEqual(keyAction(key('Escape'), {}), { action: 'escape' });
+    assert.deepEqual(keyAction(key('Enter', { ctrlKey: true }), {}), { action: 'commit' });
+    assert.deepEqual(keyAction(key('Enter', { metaKey: true }), {}), { action: 'commit' });
+});
+
+test('key table: IME composition is respected — Enter, Tab and Escape do nothing while composing', () => {
+    const { keyAction } = editor();
+    for (const k of ['Enter', 'Tab', 'Escape']) {
+        assert.deepEqual(keyAction(key(k, { isComposing: true }), {}), { action: 'none' }, k + ' with isComposing');
+        assert.deepEqual(keyAction(key(k), { composing: true }), { action: 'none' }, k + ' between compositionstart and compositionend');
+        assert.deepEqual(keyAction(key(k, { keyCode: 229 }), {}), { action: 'none' }, k + ' with keyCode 229');
+    }
+});
+
+test('key table: the full-screen (mobile) editor keeps Enter and Tab native; Escape and Ctrl+Enter still act', () => {
+    const { keyAction } = editor();
+    assert.deepEqual(keyAction(key('Enter'), { fullscreen: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Enter', { shiftKey: true }), { fullscreen: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Tab'), { fullscreen: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Escape'), { fullscreen: true }), { action: 'escape' });
+    assert.deepEqual(keyAction(key('Enter', { ctrlKey: true }), { fullscreen: true }), { action: 'commit' });
+});
+
+test('key table: page shortcuts (Alt+Arrow, Ctrl+P) are swallowed while typing; other keys are left alone', () => {
+    const { keyAction, isPageShortcut } = editor();
+    assert.deepEqual(keyAction(key('ArrowLeft', { altKey: true }), {}), { action: 'swallow' });
+    assert.deepEqual(keyAction(key('ArrowRight', { altKey: true }), {}), { action: 'swallow' });
+    assert.deepEqual(keyAction(key('p', { ctrlKey: true }), {}), { action: 'swallow' });
+    assert.deepEqual(keyAction(key('a'), {}), { action: 'none' });
+    assert.deepEqual(keyAction(key('ArrowLeft'), {}), { action: 'none' });
+    assert.deepEqual(keyAction(key('Tab', { ctrlKey: true }), {}), { action: 'none' });
+    assert.equal(isPageShortcut(key('ArrowLeft', { altKey: true })), true);
+    assert.equal(isPageShortcut(key('P', { ctrlKey: true })), true);
+    assert.equal(isPageShortcut(key('p')), false);
+    assert.equal(isPageShortcut(key('ArrowUp', { altKey: true })), false);
+});
+
+test('grid keys: F2 opens the editor, Shift+F2 adds a note, with a modifier or while composing nothing', () => {
+    const { gridKeyAction } = editor();
+    assert.equal(gridKeyAction(key('F2')), 'edit');
+    assert.equal(gridKeyAction(key('F2', { shiftKey: true })), 'addNote');
+    assert.equal(gridKeyAction(key('F2', { ctrlKey: true })), 'none');
+    assert.equal(gridKeyAction(key('F2', { altKey: true })), 'none');
+    assert.equal(gridKeyAction(key('F2', { isComposing: true })), 'none');
+    assert.equal(gridKeyAction(key('Enter')), 'none');
+});
+
+// ---- next writable anchor ---------------------------------------------------------------------------------------------------
+
+const D = ['2026-01-04', '2026-01-05', '2026-01-06'];
+const row = (kind, target, opts) => Object.assign({
+    kind, target, writable: true, hidden: false, cells: D.map((date) => ({ date }))
+}, opts || {});
+
+test('next anchor: Enter goes down the column and skips read-only, hidden and absent anchors', () => {
+    const { nextAnchor } = editor();
+    const rows = [
+        row('slot', 1),
+        row('slot', 2, { writable: false }),
+        row('slot', 3, { hidden: true }),
+        row('slot', 4, { cells: [{ date: D[0] }, { date: D[2] }] }),      // no cell on D[1]
+        row('slot', 5)
+    ];
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[1] }, 'down'), { row: 4, date: D[1] });
+    assert.deepEqual(nextAnchor({ rows }, { row: 4, date: D[1] }, 'up'), { row: 0, date: D[1] });
+});
+
+test('next anchor: at the column end there is no next anchor (the editor closes, focus stays on the cell)', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('slot', 1), row('slot', 2)];
+    assert.equal(nextAnchor({ rows }, { row: 1, date: D[0] }, 'down'), null);
+    assert.equal(nextAnchor({ rows }, { row: 0, date: D[0] }, 'up'), null);
+});
+
+test('next anchor: an identical mirrored anchor (the same kind and target in another row) is skipped', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('person', 7), row('person', 7), row('person', 8)];
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[0] }, 'down'), { row: 2, date: D[0] });
+    assert.deepEqual(nextAnchor({ rows: [row('person', 7), row('person', 7)] }, { row: 0, date: D[2] }, 'next'), null,
+        'wrapping must not land on the mirror of the anchor being left');
+});
+
+test('next anchor: Tab moves to the next date and wraps to the next writable row; Shift+Tab reverses', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('slot', 1), row('slot', 2, { writable: false }), row('slot', 3)];
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[0] }, 'next'), { row: 0, date: D[1] });
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[2] }, 'next'), { row: 2, date: D[0] }, 'row end wraps, skipping the read-only row');
+    assert.deepEqual(nextAnchor({ rows }, { row: 2, date: D[0] }, 'prev'), { row: 0, date: D[2] });
+    assert.equal(nextAnchor({ rows }, { row: 2, date: D[2] }, 'next'), null, 'last writable anchor of the grid');
+    assert.equal(nextAnchor({ rows }, { row: 0, date: D[0] }, 'prev'), null);
+});
+
+test('next anchor (PDR-16): in RTL Tab still goes to the LATER date — reading direction, visually leftwards', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('slot', 1)];
+    assert.deepEqual(nextAnchor({ rows, rtl: true }, { row: 0, date: D[0] }, 'next'), { row: 0, date: D[1] });
+    assert.deepEqual(nextAnchor({ rows, rtl: true }, { row: 0, date: D[1] }, 'prev'), { row: 0, date: D[0] });
+});
+
+test('next anchor: a date outside the write window and a cell that is not writable are skipped', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('slot', 1, { cells: [{ date: D[0] }, { date: D[1], inWindow: false }, { date: D[2] }] })];
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[0] }, 'next'), { row: 0, date: D[2] });
+    const header = row('header', 0, { cells: [{ date: D[0] }, { date: D[1], writable: false }, { date: D[2] }] });
+    assert.deepEqual(nextAnchor({ rows: [header] }, { row: 0, date: D[0] }, 'next'), { row: 0, date: D[2] });
+});
+
+test('next anchor: an employee who can write only their own row stays in that row', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('person', 1, { writable: false }), row('person', 2), row('person', 3, { writable: false })];
+    assert.deepEqual(nextAnchor({ rows }, { row: 1, date: D[0] }, 'next'), { row: 1, date: D[1] });
+    assert.equal(nextAnchor({ rows }, { row: 1, date: D[2] }, 'next'), null);
+    assert.equal(nextAnchor({ rows }, { row: 1, date: D[1] }, 'down'), null);
+});
+
+test('next anchor: from the date header Enter goes down into the first writable row of that date', () => {
+    const { nextAnchor } = editor();
+    const rows = [row('header', 0), row('slot', 1, { writable: false }), row('slot', 2)];
+    assert.deepEqual(nextAnchor({ rows }, { row: 0, date: D[1] }, 'down'), { row: 2, date: D[1] });
+    assert.deepEqual(nextAnchor({ rows }, { row: 2, date: D[1] }, 'up'), { row: 0, date: D[1] });
+});
+
+test('next anchor: an unknown start row or direction gives null, never an exception', () => {
+    const { nextAnchor } = editor();
+    assert.equal(nextAnchor({ rows: [row('slot', 1)] }, { row: 9, date: D[0] }, 'down'), null);
+    assert.equal(nextAnchor({ rows: [row('slot', 1)] }, { row: 0, date: D[0] }, 'sideways'), null);
+    assert.equal(nextAnchor(null, null, 'down'), null);
+});
+
+// ---- overlay placement --------------------------------------------------------------------------------------------------------
+
+const rect = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+
+test('placement: the overlay covers the cell, at least 220 px wide, aligned to the cell\'s start edge', () => {
+    const { placeOverlay } = editor();
+    const p = placeOverlay(rect(300, 200, 120, 40), rect(100, 100, 1000, 600), { minWidth: 220, height: 90 }, false);
+    assert.equal(p.left, 300);
+    assert.equal(p.top, 200);
+    assert.equal(p.width, 220);
+    assert.equal(p.flipped, false);
+});
+
+test('placement: near the inline-end edge it flips and keeps the cell\'s end edge', () => {
+    const { placeOverlay } = editor();
+    const p = placeOverlay(rect(950, 200, 120, 40), rect(100, 100, 1000, 600), { minWidth: 220, height: 90 }, false);
+    assert.equal(p.left + p.width, 1070, 'the end edge stays on the cell');
+    assert.equal(p.flipped, true);
+});
+
+test('placement: in RTL the start edge is the right edge; it flips near the left edge', () => {
+    const { placeOverlay } = editor();
+    const clip = rect(100, 100, 1000, 600);
+    const start = placeOverlay(rect(700, 200, 120, 40), clip, { minWidth: 220, height: 90 }, true);
+    assert.equal(start.left + start.width, 820);
+    assert.equal(start.flipped, false);
+    const flipped = placeOverlay(rect(120, 200, 120, 40), clip, { minWidth: 220, height: 90 }, true);
+    assert.equal(flipped.left, 120);
+    assert.equal(flipped.flipped, true);
+});
+
+test('placement: the overlay is clipped to the visible grid — never above its top edge or below its bottom edge', () => {
+    const { placeOverlay } = editor();
+    const clip = rect(100, 100, 1000, 600);
+    const above = placeOverlay(rect(300, 20, 120, 40), clip, { minWidth: 220, height: 90 }, false);
+    assert.equal(above.top, 100);
+    assert.equal(above.detached, true, 'the cell is scrolled out of view');
+    const below = placeOverlay(rect(300, 680, 120, 40), clip, { minWidth: 220, height: 90 }, false);
+    assert.equal(below.top + 90, 700);
+    const wide = placeOverlay(rect(300, 200, 120, 40), rect(100, 100, 180, 600), { minWidth: 220, height: 90 }, false);
+    assert.equal(wide.width, 180, 'never wider than the visible grid');
+    assert.equal(wide.left, 100);
+});
+
+test('placement: a cell wider than the minimum keeps its own width', () => {
+    const { placeOverlay } = editor();
+    const p = placeOverlay(rect(300, 200, 400, 40), rect(100, 100, 1000, 600), { minWidth: 220, height: 90 }, false);
+    assert.equal(p.width, 400);
+});
+
+// ---- counter, merged text, tray --------------------------------------------------------------------------------------------------
+
+test('counter: shown near the limit, flagged at and over it', () => {
+    const { counterState } = editor();
+    assert.deepEqual(counterState(10, 1000), { visible: false, over: false, text: '10 / 1000' });
+    assert.deepEqual(counterState(900, 1000), { visible: true, over: false, text: '900 / 1000' });
+    assert.deepEqual(counterState(1000, 1000), { visible: true, over: false, text: '1000 / 1000' });
+    assert.deepEqual(counterState(1001, 1000), { visible: true, over: true, text: '1001 / 1000' });
+});
+
+test('merged text: mine, then theirs, each once; identical or empty sides are not repeated', () => {
+    const { mergeTexts } = editor();
+    assert.equal(mergeTexts('mine', 'theirs'), 'mine\ntheirs');
+    assert.equal(mergeTexts('same', 'same'), 'same');
+    assert.equal(mergeTexts('', 'theirs'), 'theirs');
+    assert.equal(mergeTexts('mine', ''), 'mine');
+});
+
+test('tray: holds every stale text until the user deals with it; the same text of an anchor is not listed twice', () => {
+    const { createTray } = editor();
+    const tray = createTray();
+    const a = { scope: 's', kind: 'slot', date: D[0], target: 1 };
+    const b = { scope: 's', kind: 'slot', date: D[1], target: 1 };
+    assert.equal(tray.size(), 0);
+    const first = tray.add(a, 'one');
+    tray.add(a, 'one');
+    tray.add(a, 'two');
+    tray.add(b, 'three');
+    assert.equal(tray.size(), 3);
+    assert.deepEqual(tray.list().map((e) => e.text), ['one', 'two', 'three']);
+    assert.equal(tray.get(first.id).anchor, a);
+    assert.equal(tray.remove(first.id), true);
+    assert.equal(tray.remove(first.id), false);
+    assert.equal(tray.size(), 2);
+});
+
+test('tray: an empty stale text is nothing to keep', () => {
+    const { createTray } = editor();
+    const tray = createTray();
+    assert.equal(tray.add({ scope: 's', kind: 'slot', date: D[0], target: 1 }, ''), null);
+    assert.equal(tray.size(), 0);
+});
+
+test('failure notice: every save failure names what the user should do; 404 is "switched off - copy your text" (NT-57)', () => {
+    const { failureNotice } = editor();
+    assert.equal(failureNotice({ reason: 'notFound' }), 'switchedOff');
+    assert.equal(failureNotice({ reason: 'forbidden' }), 'forbidden');
+    assert.equal(failureNotice({ reason: 'unauthorized' }), 'forbidden');
+    assert.equal(failureNotice({ reason: 'invalid' }), 'invalid');
+    assert.equal(failureNotice({ reason: 'timeout', outcomeUnknown: true }), 'unknown');
+    assert.equal(failureNotice({ reason: 'network', outcomeUnknown: true }), 'unknown');
+    assert.equal(failureNotice({ reason: 'server', outcomeUnknown: true }), 'unknown');
+    assert.equal(failureNotice({ reason: 'server' }), 'failed');
+    assert.equal(failureNotice({ reason: 'superseded' }), 'failed');
+    assert.equal(failureNotice(null), 'failed');
+});
+
+// ---- draft recovery: keys ------------------------------------------------------------------------------------------------------
+
+const ANCHOR_KEY = 'shifts:1:2:t5|slot|2026-01-05|7';
+
+test('draft key: sm.annot.draft.v1:{userId}:{AnchorKey}:{tabId}, and it parses back although the anchor key has colons', () => {
+    const { draftKey, parseDraftKey } = drafts();
+    const k = draftKey(51, ANCHOR_KEY, 'tab9x');
+    assert.equal(k, 'sm.annot.draft.v1:51:' + ANCHOR_KEY + ':tab9x');
+    assert.deepEqual(parseDraftKey(k), { userId: '51', anchorKey: ANCHOR_KEY, tabId: 'tab9x' });
+});
+
+test('draft key: a key of another feature or a malformed one does not parse', () => {
+    const { parseDraftKey } = drafts();
+    assert.equal(parseDraftKey('sm.other:51:x:y'), null);
+    assert.equal(parseDraftKey('sm.annot.draft.v1:51'), null);
+    assert.equal(parseDraftKey('sm.annot.draft.v1::a|b|c|d:t'), null);
+    assert.equal(parseDraftKey('sm.annot.draft.v1:51:a|b|c|d:'), null);
+    assert.equal(parseDraftKey(null), null);
+});
+
+function memoryStorage(seed) {
+    const map = new Map(Object.entries(seed || {}));
+    return {
+        get length() { return map.size; },
+        key(i) { return Array.from(map.keys())[i] === undefined ? null : Array.from(map.keys())[i]; },
+        getItem(k) { return map.has(k) ? map.get(k) : null; },
+        setItem(k, v) { map.set(k, String(v)); },
+        removeItem(k) { map.delete(k); },
+        keys() { return Array.from(map.keys()); }
+    };
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+test('draft store: written on input, read back as the newest draft of the anchor across tab ids, removed on save', () => {
+    const { createDraftStore, draftKey } = drafts();
+    const storage = memoryStorage();
+    let now = 1000;
+    const mine = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => now });
+    const other = createDraftStore({ storage, userId: 51, tabId: 'B', now: () => now });
+    mine.save(ANCHOR_KEY, 'first', 3);
+    now = 2000;
+    other.save(ANCHOR_KEY, 'second', 3);
+    assert.deepEqual(JSON.parse(storage.getItem(draftKey(51, ANCHOR_KEY, 'A'))), { text: 'first', baseVersion: 3, savedAt: 1000 });
+    const newest = mine.newest(ANCHOR_KEY);
+    assert.equal(newest.text, 'second');
+    assert.equal(newest.tabId, 'B');
+    assert.equal(newest.storageKey, draftKey(51, ANCHOR_KEY, 'B'));
+    mine.remove(ANCHOR_KEY);
+    assert.equal(storage.getItem(draftKey(51, ANCHOR_KEY, 'A')), null);
+    assert.equal(mine.newest(ANCHOR_KEY).text, 'second', 'another tab\'s draft is that tab\'s unsaved text: it stays');
+    mine.removeKey(newest.storageKey);
+    assert.equal(mine.newest(ANCHOR_KEY), null);
+});
+
+test('draft store: another user\'s drafts are never offered', () => {
+    const { createDraftStore } = drafts();
+    const storage = memoryStorage();
+    createDraftStore({ storage, userId: 77, tabId: 'A', now: () => 5 }).save(ANCHOR_KEY, 'not yours', 1);
+    assert.equal(createDraftStore({ storage, userId: 51, tabId: 'A', now: () => 6 }).newest(ANCHOR_KEY), null);
+});
+
+test('draft store: page load purges other users\' entries, entries older than 14 days and unreadable ones — nothing else', () => {
+    const { createDraftStore, draftKey } = drafts();
+    const now = 100 * DAY;
+    const storage = memoryStorage({
+        [draftKey(51, ANCHOR_KEY, 'A')]: JSON.stringify({ text: 'fresh', baseVersion: 1, savedAt: now - DAY }),
+        [draftKey(51, ANCHOR_KEY, 'B')]: JSON.stringify({ text: 'old', baseVersion: 1, savedAt: now - 15 * DAY }),
+        [draftKey(77, ANCHOR_KEY, 'A')]: JSON.stringify({ text: 'other user', baseVersion: 1, savedAt: now }),
+        [draftKey(51, 'x|slot|2026-01-01|1', 'A')]: 'not json',
+        'theme': 'dark',
+        'sm.annot.tab': 'A'
+    });
+    const removed = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => now }).purge();
+    assert.equal(removed, 3);
+    assert.deepEqual(storage.keys().sort(), ['sm.annot.tab', draftKey(51, ANCHOR_KEY, 'A'), 'theme'].sort());
+});
+
+test('draft store: logout through the layout form clears that user\'s drafts only; the logged-out page clears every draft', () => {
+    const { createDraftStore, draftKey } = drafts();
+    const seed = () => memoryStorage({
+        [draftKey(51, ANCHOR_KEY, 'A')]: '{"text":"a","baseVersion":1,"savedAt":1}',
+        [draftKey(51, ANCHOR_KEY, 'B')]: '{"text":"b","baseVersion":1,"savedAt":1}',
+        [draftKey(510, ANCHOR_KEY, 'A')]: '{"text":"c","baseVersion":1,"savedAt":1}',
+        'theme': 'dark'
+    });
+    const one = seed();
+    assert.equal(createDraftStore({ storage: one, userId: 51, tabId: 'A' }).clearUser(51), 2);
+    assert.deepEqual(one.keys().sort(), [draftKey(510, ANCHOR_KEY, 'A'), 'theme'].sort(), 'user 510 is not user 51');
+    const all = seed();
+    assert.equal(createDraftStore({ storage: all, userId: null, tabId: 'A' }).clearAll(), 3);
+    assert.deepEqual(all.keys(), ['theme']);
+});
+
+test('draft store: a storage that throws (private mode, quota) never breaks the editor', () => {
+    const { createDraftStore } = drafts();
+    const broken = {
+        get length() { throw new Error('denied'); },
+        key() { throw new Error('denied'); }, getItem() { throw new Error('denied'); },
+        setItem() { throw new Error('quota'); }, removeItem() { throw new Error('denied'); }
+    };
+    const store = createDraftStore({ storage: broken, userId: 51, tabId: 'A', now: () => 1 });
+    assert.equal(store.save(ANCHOR_KEY, 'text', 1), false);
+    assert.equal(store.newest(ANCHOR_KEY), null);
+    assert.equal(store.purge(), 0);
+    assert.equal(store.clearAll(), 0);
+    store.remove(ANCHOR_KEY);
+});
+
+test('draft store: without a user id nothing is written', () => {
+    const { createDraftStore } = drafts();
+    const storage = memoryStorage();
+    assert.equal(createDraftStore({ storage, userId: null, tabId: 'A', now: () => 1 }).save(ANCHOR_KEY, 'text', 1), false);
+    assert.equal(storage.length, 0);
+});
+
+test('other-tab notice: a storage event of the same user and anchor from ANOTHER tab id says "edited in another tab"', () => {
+    const { otherTabEdit, draftKey } = drafts();
+    const mine = { userId: 51, tabId: 'A' };
+    assert.deepEqual(otherTabEdit({ key: draftKey(51, ANCHOR_KEY, 'B'), newValue: '{"text":"x"}' }, mine), { anchorKey: ANCHOR_KEY, editing: true });
+    assert.deepEqual(otherTabEdit({ key: draftKey(51, ANCHOR_KEY, 'B'), newValue: null }, mine), { anchorKey: ANCHOR_KEY, editing: false });
+    assert.equal(otherTabEdit({ key: draftKey(51, ANCHOR_KEY, 'A'), newValue: '{}' }, mine), null, 'this tab\'s own key');
+    assert.equal(otherTabEdit({ key: draftKey(77, ANCHOR_KEY, 'B'), newValue: '{}' }, mine), null, 'another user');
+    assert.equal(otherTabEdit({ key: 'theme', newValue: 'dark' }, mine), null);
+    assert.equal(otherTabEdit({ key: null }, mine), null, 'storage.clear()');
+});
