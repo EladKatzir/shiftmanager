@@ -37,11 +37,10 @@ test('key table: IME composition is respected — Enter, Tab and Escape do nothi
     }
 });
 
-test('key table: the full-screen (mobile) editor keeps Enter and Tab native; Escape and Ctrl+Enter still act', () => {
+test('key table: the full-screen (mobile) editor keeps Enter native; Escape and Ctrl+Enter still act', () => {
     const { keyAction } = editor();
     assert.deepEqual(keyAction(key('Enter'), { fullscreen: true }), { action: 'none' });
     assert.deepEqual(keyAction(key('Enter', { shiftKey: true }), { fullscreen: true }), { action: 'none' });
-    assert.deepEqual(keyAction(key('Tab'), { fullscreen: true }), { action: 'none' });
     assert.deepEqual(keyAction(key('Escape'), { fullscreen: true }), { action: 'escape' });
     assert.deepEqual(keyAction(key('Enter', { ctrlKey: true }), { fullscreen: true }), { action: 'commit' });
 });
@@ -384,4 +383,196 @@ test('other-tab notice: a storage event of the same user and anchor from ANOTHER
     assert.equal(otherTabEdit({ key: draftKey(77, ANCHOR_KEY, 'B'), newValue: '{}' }, mine), null, 'another user');
     assert.equal(otherTabEdit({ key: 'theme', newValue: 'dark' }, mine), null);
     assert.equal(otherTabEdit({ key: null }, mine), null, 'storage.clear()');
+});
+
+// ==== fix round 1 ====================================================================================================================
+
+test('U-I1 key table: with buttons in the editor (a panel, a failure notice, Save / Cancel) Tab moves the FOCUS, never the cell', () => {
+    const { keyAction } = editor();
+    assert.deepEqual(keyAction(key('Tab'), { buttons: true }), { action: 'focus', dir: 'next' });
+    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), { buttons: true }), { action: 'focus', dir: 'prev' });
+    assert.deepEqual(keyAction(key('Tab'), { buttons: false }), { action: 'move', dir: 'next' }, 'no buttons: Tab is the next cell');
+    assert.deepEqual(keyAction(key('Tab', { isComposing: true }), { buttons: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Tab', { ctrlKey: true }), { buttons: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Enter'), { buttons: true }), { action: 'move', dir: 'down' }, 'Enter keeps its meaning (save / retry in place)');
+});
+
+test('U-m2 key table: the full-screen editor keeps the focus inside itself — Tab cycles its controls', () => {
+    const { keyAction } = editor();
+    assert.deepEqual(keyAction(key('Tab'), { fullscreen: true }), { action: 'focus', dir: 'next' });
+    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), { fullscreen: true }), { action: 'focus', dir: 'prev' });
+});
+
+test('U-I1 focus order: textarea, the buttons in order, and round again in both directions', () => {
+    const { nextFocusIndex } = editor();
+    assert.equal(nextFocusIndex(0, 4, false), 1);
+    assert.equal(nextFocusIndex(3, 4, false), 0, 'wraps from the last button to the textarea');
+    assert.equal(nextFocusIndex(0, 4, true), 3, 'Shift+Tab on the textarea goes to the last button');
+    assert.equal(nextFocusIndex(2, 4, true), 1);
+    assert.equal(nextFocusIndex(-1, 4, false), 0, 'focus was elsewhere: start at the textarea');
+    assert.equal(nextFocusIndex(-1, 4, true), 3);
+    assert.equal(nextFocusIndex(0, 1, false), 0);
+    assert.equal(nextFocusIndex(0, 0, false), -1);
+});
+
+test('U-I2 what is announced: the panel and the failure are rebuilt only when THEY change, never on a saving flip', () => {
+    const { renderSignatures } = editor();
+    const base = { viewOnly: false, busy: false, saving: false, failure: 'failed', tooLong: false, changedElsewhere: false, otherTab: false,
+        rowGone: false, panel: { type: 'conflict', server: { version: 4 } } };
+    const idle = renderSignatures(base);
+    const saving = renderSignatures(Object.assign({}, base, { saving: true }));
+    assert.deepEqual(saving, idle, 'a save going out or coming back re-announces nothing');
+    assert.notEqual(renderSignatures(Object.assign({}, base, { failure: 'forbidden' })).alert, idle.alert);
+    assert.equal(renderSignatures(Object.assign({}, base, { failure: 'forbidden' })).panel, idle.panel);
+    assert.notEqual(renderSignatures(Object.assign({}, base, { panel: { type: 'conflict', server: { version: 5 } } })).panel, idle.panel);
+    assert.notEqual(renderSignatures(Object.assign({}, base, { changedElsewhere: true })).notices, idle.notices);
+    assert.equal(renderSignatures(Object.assign({}, base, { changedElsewhere: true })).alert, idle.alert);
+    assert.notEqual(renderSignatures(Object.assign({}, base, { panel: null })).panel, idle.panel);
+});
+
+// ---- U-I3: what a click in a cell body leaves alone ---------------------------------------------------------------------------------
+
+const fs = require('node:fs');
+const path = require('node:path');
+const repo = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', ...parts), 'utf8');
+const target = (matching) => ({ closest(selector) { return selector.split(',').map((x) => x.trim()).some((x) => matching.includes(x)) ? {} : null; } });
+const noSelection = { isCollapsed: true, toString() { return ''; } };
+
+test('U-I3 a click on a legacy day-note chip or panel, a legacy person-note chip, an assignment chip or the context indicator is not the cell body', () => {
+    const { ignoresCellClick, CELL_BODY_IGNORE } = editor();
+    for (const selector of ['.excel-calendar__day-notes', '.excel-calendar__day-note', '[data-legacy-note]', '[data-assignment-id]',
+        '.excel-calendar__assignment', '.cal-ctx-ind', 'button', 'a']) {
+        assert.ok(CELL_BODY_IGNORE.includes(selector), selector);
+        assert.equal(ignoresCellClick(target([selector]), noSelection), true, selector);
+    }
+    assert.equal(ignoresCellClick(target([]), noSelection), false, 'the plain cell body opens the editor');
+    assert.equal(ignoresCellClick(target([]), null), false);
+});
+
+test('U-I3 the selectors left alone are the ones the other modules and partials really use', () => {
+    const details = repo('wwwroot', 'js', 'calendar-assignment-details.js');
+    assert.match(details, /LEGACY_CHIP_SELECTOR = '\[data-legacy-note="B"\]'/);
+    assert.match(details, /CHIP_SELECTOR = '\.excel-calendar__assignment\[data-details-type\]'/);
+    assert.match(details, /if \(event\.defaultPrevented\) return null;/, 'a prevented click makes the details opener bail: the editor must not prevent it');
+    assert.match(repo('Pages', 'Shared', 'Components', 'ExcelCalendarTable', '_CalendarRow.cshtml'), /data-legacy-note=\\"B\\"/);
+    assert.match(repo('Pages', 'Shared', 'Components', 'ExcelCalendarTable', '_CalendarRow.cshtml'), /class=\\"cal-ctx-ind\\"/);
+    assert.match(repo('Pages', 'Shared', 'Components', 'ExcelCalendarTable', 'Default.cshtml'), /class="excel-calendar__day-notes"/);
+    assert.match(repo('wwwroot', 'js', 'calendar-day-notes-panel.js'), /excel-calendar__day-note/);
+});
+
+test('U-I3 releasing a text selection inside a cell is not an activation', () => {
+    const { ignoresCellClick } = editor();
+    assert.equal(ignoresCellClick(target([]), { isCollapsed: false, toString() { return 'Dana until 12'; } }), true);
+    assert.equal(ignoresCellClick(target([]), { isCollapsed: false, toString() { return ''; } }), false, 'an empty range is no selection');
+});
+
+// ---- U-I4: the overlay never leaves the visible area --------------------------------------------------------------------------------
+
+test('U-I4 placement: an overlay taller than the visible grid is capped to it and starts at its top — Save / Cancel stay on screen', () => {
+    const { placeOverlay } = editor();
+    const clip = rect(100, 150, 1000, 400);
+    const p = placeOverlay(rect(300, 500, 120, 40), clip, { minWidth: 220, height: 900 }, false);
+    assert.equal(p.top, 150);
+    assert.equal(p.maxHeight, 400);
+    assert.ok(p.top + p.maxHeight <= clip.bottom);
+});
+
+test('U-I4 placement: a grid too low for the panel gives the overlay the viewport instead (150 % zoom, 768 px)', () => {
+    const { placeOverlay } = editor();
+    const p = placeOverlay(rect(300, 300, 120, 40), rect(100, 260, 1000, 120), { minWidth: 220, height: 420, viewport: { top: 0, bottom: 512 } }, false);
+    assert.equal(p.maxHeight, 512 - 8, 'the whole viewport, less a margin');
+    assert.ok(p.top >= 4 && p.top + 420 <= 512 - 4, 'fully visible');
+});
+
+test('U-I4 placement: an overlay that fits keeps its place; the cap is still the room below its top edge', () => {
+    const { placeOverlay } = editor();
+    const p = placeOverlay(rect(300, 200, 120, 40), rect(100, 100, 1000, 600), { minWidth: 220, height: 90 }, false);
+    assert.equal(p.top, 200);
+    assert.equal(p.maxHeight, 500, 'from its top edge to the bottom of the visible grid: it may grow that far, not further');
+});
+
+// ---- small rules --------------------------------------------------------------------------------------------------------------------
+
+test('placeholders: a name with $& or $1 in it is inserted as it is', () => {
+    const { fmt } = editor();
+    assert.equal(fmt('This text was changed by {0}.', 'A$&B $1 $$'), 'This text was changed by A$&B $1 $$.');
+    assert.equal(fmt('no placeholder', 'x'), 'no placeholder');
+    assert.equal(fmt('{0}', null), '');
+});
+
+test('L-M6 the server\'s normalisation (AnnotationTextNormalizer.Normalize): line ends unified, C0 controls but LF and TAB removed, trimmed', () => {
+    const { normalizeText } = editor();
+    assert.equal(normalizeText('  a\r\nb\rc\t\u0001d \n'), 'a\nb\nc\td');
+    assert.equal(normalizeText(' \r\n\t '), '');
+    assert.equal(normalizeText(null), '');
+    assert.match(repo('Services', 'Annotations', 'AnnotationTextNormalizer.cs'), /if \(c < ' ' && c != '\\n' && c != '\\t'\)/);
+});
+
+test('L-M6 merged text: a side that is only whitespace, or the same text but for whitespace at the ends, is not repeated', () => {
+    const { mergeTexts } = editor();
+    assert.equal(mergeTexts('mine', '  \n'), 'mine');
+    assert.equal(mergeTexts('mine', 'mine\r\n'), 'mine');
+    assert.equal(mergeTexts(' \n', 'theirs'), 'theirs');
+});
+
+// ---- the shared pencil ------------------------------------------------------------------------------------------------------------
+
+function pencilWorld(overrides) {
+    const calls = [];
+    const pencil = { hidden: true };
+    const cell = { children: [], appendChild(node) { this.children.push(node); calls.push('append'); } };
+    const expand = { nameControl(p, c) { calls.push('name'); assert.equal(p, pencil); assert.equal(c, cell); assert.equal(p.hidden, false, 'named once it is shown in its cell'); } };
+    return Object.assign({ calls, pencil, cell, expand, anchor: { writable: true, inWriteWindow: true }, ownPencil: false, editorOnCell: false, focusHeld: false }, overrides || {});
+}
+
+test('limit 8: the shared pencil shown in a writable cell is given its accessible name by the expand module', () => {
+    const { placeSharedPencil } = editor();
+    const w = pencilWorld();
+    assert.equal(placeSharedPencil(w), true);
+    assert.deepEqual(w.calls, ['append', 'name']);
+    assert.equal(w.pencil.hidden, false);
+});
+
+test('the shared pencil works without the expand module, and with one that has no nameControl yet', () => {
+    const { placeSharedPencil } = editor();
+    assert.equal(placeSharedPencil(pencilWorld({ expand: null })), true);
+    assert.equal(placeSharedPencil(pencilWorld({ expand: {} })), true);
+});
+
+test('the shared pencil is not shown where the user cannot write, outside the write window, beside a cell\'s own pencil or under the editor', () => {
+    const { placeSharedPencil } = editor();
+    for (const over of [{ anchor: null }, { anchor: { writable: false, inWriteWindow: true } }, { anchor: { writable: true, inWriteWindow: false } },
+        { ownPencil: true }, { editorOnCell: true }]) {
+        const w = pencilWorld(over);
+        assert.equal(placeSharedPencil(w), false);
+        assert.deepEqual(w.calls, []);
+        assert.equal(w.pencil.hidden, true);
+    }
+});
+
+test('U-m6 the shared pencil stays where it is while it holds the keyboard focus', () => {
+    const { placeSharedPencil } = editor();
+    const shown = pencilWorld({ focusHeld: true });
+    shown.pencil.hidden = false;
+    assert.equal(placeSharedPencil(shown), false, 'not moved to the cell under the mouse');
+    assert.equal(shown.pencil.hidden, false, 'and not hidden');
+    const unwritable = pencilWorld({ focusHeld: true, anchor: null });
+    unwritable.pencil.hidden = false;
+    placeSharedPencil(unwritable);
+    assert.equal(unwritable.pencil.hidden, false);
+});
+
+// ---- U-I5 ---------------------------------------------------------------------------------------------------------------------------
+
+test('U-I5 draft store: a page without a signed-in user id (error pages, public pages) purges NOTHING', () => {
+    const { createDraftStore, draftKey } = drafts();
+    const now = 100 * DAY;
+    const storage = memoryStorage({
+        [draftKey(51, ANCHOR_KEY, 'A')]: JSON.stringify({ text: 'kept', baseVersion: 1, savedAt: now - DAY }),
+        [draftKey(51, ANCHOR_KEY, 'B')]: JSON.stringify({ text: 'old, but not this page\'s business', baseVersion: 1, savedAt: now - 15 * DAY })
+    });
+    for (const userId of [null, undefined, '', 'abc']) {
+        assert.equal(createDraftStore({ storage, userId, tabId: 'A', now: () => now }).purge(), 0);
+    }
+    assert.equal(storage.keys().length, 2);
 });

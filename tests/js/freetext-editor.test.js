@@ -79,7 +79,8 @@ function makeWorld(options) {
         readCell: (a, o) => w.runtime.readCell(a, o),
         clearFailure: (a) => w.runtime.queue.clearFailure(a),
         setHooks: (h) => w.runtime.setHooks(h),
-        failures: () => w.runtime.queue.failures()
+        failures: () => w.runtime.queue.failures(),
+        isSaving: (a) => w.runtime.queue.isBusy(a)
     };
     const storage = options.storage || memoryStorage();
     w.storage = storage;
@@ -848,4 +849,170 @@ test('the draft is written at once when the page is being left (no debounce)', a
     assert.equal(JSON.parse(w.storage.getItem(w.storage.keys()[0])).text, 'typed, then the page was hidden');
     w.timers.advance(400);
     assert.equal(w.storage.keys().length, 1);
+});
+
+// ==== fix round 1 ====================================================================================================================
+
+const remote = (w, a, state) => w.runtime.guard.inputsFor(keyOf(a))[0].onRemoteChange(a, state);
+
+test('L-I1 a text stored by someone else while the RECOVERY panel is open is not adopted: "Use draft" then ends in a conflict, never an overwrite', async () => {
+    const storage = memoryStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+
+    const w = makeWorld({ storage, tabId: 'B' });
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    assert.equal(w.view.text, 'v1', 'not adopted behind the panel');
+    assert.equal(w.view.model.changedElsewhere, true);
+    assert.equal(w.view.model.panel.type, 'recovery');
+
+    w.editor.useRecovery();
+    assert.equal(await w.editor.saveIfDirty(), false);
+    assert.equal(w.row(A).text, 'v2 by Avi', 'nothing was overwritten');
+    assert.equal(w.view.model.panel.type, 'conflict');
+    assert.equal(w.view.model.panel.server.text, 'v2 by Avi');
+    assert.equal(w.view.text, 'my draft');
+});
+
+test('L-I1 a text stored by someone else while the TRAY panel is open is not adopted: "Use this text" then ends in a conflict', async () => {
+    const w = await withTray();
+    await w.editor.restoreTray(w.editor.tray()[0].id);
+    assert.equal(w.view.model.panel.type, 'tray');
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    assert.equal(w.view.text, 'stored');
+    assert.equal(w.view.model.changedElsewhere, true);
+
+    w.editor.useTray();
+    assert.equal(await w.editor.saveIfDirty(), false);
+    assert.equal(w.row(A).text, 'v2 by Avi');
+    assert.equal(w.view.model.panel.type, 'conflict');
+    assert.equal(w.view.text, 'typed before');
+});
+
+test('L-I1 without a panel a clean editor still adopts the refresh (nothing else changed)', async () => {
+    const w = makeWorld();
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    const version = w.write(A, 'v2', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2' });
+    assert.equal(w.view.text, 'v2');
+    assert.equal(w.view.model.changedElsewhere, false);
+});
+
+test('L-I2 (limit 5) a CLEAN editor told "changed elsewhere" (its read failed) shows the notice, keeps its base, and the next save is a conflict', async () => {
+    const w = makeWorld();
+    w.write(A, 'base');
+    await w.editor.open(A);
+    w.write(A, 'theirs', 'Avi');
+    remote(w, A, { state: 'changedElsewhere', kind: 'freeText', dirty: false });
+    assert.equal(w.view.model.changedElsewhere, true, 'the notice is shown although nothing is typed');
+    assert.equal(w.view.text, 'base');
+    assert.equal(w.editor.isDirty(), false);
+    w.type('base, and mine');
+    assert.equal(await w.editor.saveIfDirty(), false);
+    assert.equal(w.view.model.panel.type, 'conflict');
+    assert.equal(w.view.model.panel.server.text, 'theirs');
+    assert.equal(w.row(A).text, 'theirs');
+});
+
+test('mutant C8: an editor opened on an unsaved text is dirty although that text equals what is stored now', async () => {
+    const w = makeWorld();
+    w.autoReopen = false;
+    w.write(A, 'base');
+    await w.editor.open(A);
+    w.type('the same words');
+    w.post = async () => ({ status: 403, body: null });
+    w.editor.close();
+    await w.tick();
+    w.write(A, 'the same words', 'Avi');                        // someone else stored exactly this text meanwhile
+    w.post = async (a, text, base) => w.answerPost(a, text, base);
+    assert.equal(await w.editor.open(A), true);
+    assert.equal(w.view.text, 'the same words');
+    assert.equal(w.editor.isDirty(), true, 'it came back from a failed save: it is unsaved until the user saves or discards it');
+    assert.equal(w.view.model.unsaved, true);
+    assert.equal(w.editor.outside(), false, 'and it is not closed by a press outside');
+});
+
+test('L-M1 a save that lands does not remove the draft of a NEWER text of that anchor that is still queued', async () => {
+    const w = makeWorld();
+    const gates = [deferred(), deferred()];
+    let sent = 0;
+    w.post = async (a, text, base) => { await gates[sent++].promise; return w.answerPost(a, text, base); };
+    await w.editor.open(A);
+    w.type('one');
+    const first = w.editor.saveIfDirty();
+    w.type('one two');
+    w.editor.close();                                          // the second save is queued behind the first
+    assert.equal(w.storage.keys().length, 1);
+    gates[0].resolve();
+    await first; await settle();
+    assert.equal(w.row(A).text, 'one');
+    assert.equal(w.storage.keys().length, 1, 'the draft of "one two" is still there: its own save is not stored yet');
+    gates[1].resolve();
+    await w.tick();
+    assert.equal(w.row(A).text, 'one two');
+    assert.equal(w.storage.keys().length, 0, 'and it goes once its own save is stored');
+});
+
+test('L-M2 "Use this text" onto an editor with typed text never replaces it: both texts are kept', async () => {
+    const w = await withTray();
+    await w.editor.open(A);
+    w.type('typed now');
+    await w.editor.restoreTray(w.editor.tray()[0].id);
+    assert.equal(w.view.model.panel.type, 'tray');
+    w.editor.useTray();
+    assert.equal(w.view.text, 'typed now\ntyped before');
+    assert.equal(w.editor.isDirty(), true);
+    assert.deepEqual(w.view.tray, []);
+});
+
+test('L-M3 close() never sends a text over the limit: the editor stays open and says so', async () => {
+    const w = makeWorld();
+    await w.editor.open(A);
+    w.type('x'.repeat(1001));
+    w.editor.close();
+    await w.tick();
+    assert.equal(w.posts.length, 0);
+    assert.equal(w.editor.isOpen(), true);
+    assert.equal(w.view.model.tooLong, true);
+    assert.equal(w.view.text.length, 1001);
+});
+
+test('L-M4 Escape is refused while the editor\'s own save is in flight (a discard could not stop that save any more)', async () => {
+    const w = makeWorld();
+    const gate = deferred();
+    w.post = async (a, text, base) => { await gate.promise; return w.answerPost(a, text, base); };
+    await w.editor.open(A);
+    w.type('going out');
+    const save = w.editor.saveIfDirty();
+    w.type('going out, more');
+    assert.equal(await w.editor.escape(), false);
+    assert.equal(w.editor.isOpen(), true);
+    assert.equal(w.view.text, 'going out, more');
+    gate.resolve();
+    await save;
+    assert.equal(await w.editor.escape(), true, 'once the save is back Escape works again');
+});
+
+test('L-M6 a draft that differs from the stored text only by what the server normalises away is not offered', async () => {
+    const storage = memoryStorage();
+    const w = makeWorld({ storage });
+    w.write(A, 'same');
+    w.drafts.save(keyOf(A), '  same\r\n', 1);
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel, null);
+    assert.equal(storage.keys().length, 0);
+
+    const empty = makeWorld();
+    empty.drafts.save(keyOf(A), ' \n ', 0);
+    await empty.editor.open(A);
+    assert.equal(empty.view.model.panel, null, 'a whitespace-only draft of an empty cell is nothing to recover');
 });
