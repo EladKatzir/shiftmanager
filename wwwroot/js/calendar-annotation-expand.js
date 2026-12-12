@@ -189,6 +189,14 @@
         popover.style.top = Math.round(top) + 'px';
     }
 
+    // A scroll anywhere closes the popover (it would be anchored to a cell that moved) - EXCEPT a scroll of the popover's OWN
+    // scroller (UI-02 fix round 1, I-5): a long text plus notes overflows its max height, and a capture listener on window
+    // also receives the scroll event of an element inside it, so reading the text closed the popover on the first wheel tick.
+    function onScroll(event) {
+        if (popover && event && event.target && popover.contains(event.target)) return;
+        close();
+    }
+
     function close() {
         requestToken++;
         if (inFlight) { try { inFlight.abort(); } catch (e) { /* aborting twice is fine */ } inFlight = null; }
@@ -198,7 +206,7 @@
         document.removeEventListener('touchstart', onOutsidePointer, true);
         document.removeEventListener('calendar:grid-refreshed', close);
         window.removeEventListener('resize', close);
-        window.removeEventListener('scroll', close, true);
+        window.removeEventListener('scroll', onScroll, true);
         var gone = popover;
         var back = openerEl;
         popover = null;
@@ -251,7 +259,7 @@
         document.addEventListener('touchstart', onOutsidePointer, true);
         document.addEventListener('calendar:grid-refreshed', close);
         window.addEventListener('resize', close);
-        window.addEventListener('scroll', close, true);
+        window.addEventListener('scroll', onScroll, true);
 
         var params = new URLSearchParams();
         params.set('scope', anchor.scope);
