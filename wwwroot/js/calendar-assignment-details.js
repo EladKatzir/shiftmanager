@@ -39,7 +39,8 @@
  * task), so there is no keyboard way to open it; once it is open, focus is inside the popover and Escape closes it.
  *
  * Public API: window.CalendarAssignmentDetails = { open(chipEl), close(), isOpen(), lastFocusReturn() }
- * (lastFocusReturn: where the last close put the focus: "opener" | "chip" | "cell" | "grid" | "kept" | "none"; null before).
+ * (lastFocusReturn: where the close of the CURRENT popover put the focus: "opener" | "chip" | "cell" | "grid" | "kept" | "none";
+ * null while a popover is open, and for an outside press until its restore ran, and before any close).
  * Node (tests/js) gets the DOM-free focus helpers through module.exports and nothing else: it has no page to wire.
  */
 (function () {
@@ -355,7 +356,10 @@
             if (!ref || !ref.rowId || !ref.date) return null;
             var cells = document.querySelectorAll(CELL_SELECTOR);
             for (var i = 0; i < cells.length; i++) {
-                if (cells[i].getAttribute('data-row-id') === ref.rowId && cells[i].getAttribute('data-date') === ref.date) return cells[i];
+                if (cells[i].getAttribute('data-row-id') !== ref.rowId || cells[i].getAttribute('data-date') !== ref.date) continue;
+                // Row ids and dates repeat across views: only a cell of the opener's own view (same grid scope) counts.
+                var gridOfCell = cells[i].closest(GRID_SELECTOR);
+                if (gridOfCell && gridOfCell.getAttribute('data-annotation-scope') === ref.scope) return cells[i];
             }
             return null;
         }
@@ -413,6 +417,7 @@
         if (!popover || popover.contains(e.target)) return;
         // A click on another chip opens that chip's details (the click handler runs next); anything else just closes.
         var opener = openerChip, ref = openerRef;
+        lastReturn = null;       // until the restore below has run (a late restore of an earlier press may have left an answer)
         removePopover();
         openerChip = null;
         openerRef = null;
@@ -450,6 +455,7 @@
         popover = shell.root;
         openerChip = chip;
         openerRef = describeOpener(chip, grid);
+        lastReturn = null;       // it describes the close of THIS popover, never an earlier one
         setBodyMessage(shell.body, S.loading, false);
         document.body.appendChild(popover);
         position(chip);
