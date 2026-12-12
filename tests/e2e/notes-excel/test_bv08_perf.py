@@ -9,16 +9,27 @@ P0-06c adds two steps to the procedure, because the first minutes of an instance
 same data file: 217 ms vs 167 ms median for the By-Person page and 45 ms vs 28 ms for On-Call in a run right after a start, against later runs on that
 instance; a baseline recorded in such a run makes every later build look faster than it is):
 
-* the **settle** in front of the 5 warm-ups of every view: rounds of 5 untimed requests until two consecutive rounds agree within 15 % (a condition
-  wait, at most 40 rounds). The rounds each view needed are recorded; a view that never settles fails a recording and is listed as a caveat in a comparison;
-* **sweeps until two consecutive complete sweeps agree**: the first sweep over all views is always discarded (the warm state the settle alone did not
-  reach: four recordings that were the first run on a fresh instance put On-Call at 41-46 ms, eight later readings of the same build at 27.4-28.8 ms),
-  and sweeping goes on (at most 4) until two consecutive sweeps give the same median TTFB per view within 20 %; the last sweep is the measurement. A
-  machine that disturbs the timings *during* the run - another job's test host starting and stopping between the quiet checks put Chores at 416 ms
-  and On-Call at 91 ms in a recording whose before / after samples looked quiet - never produces two agreeing sweeps and is listed as a caveat
-  (a recording is refused).
+* the **settle** in front of the 5 warm-ups of every view: untimed rounds of 5 requests until a round has agreed with the round before it twice in a row
+  (each within 15 % of its predecessor, i.e. three rounds in a row; a condition wait, at least 3 and at most 40 rounds). The rounds each view needed are
+  recorded; a view that never settles fails a recording and is listed as a caveat in a comparison;
+* **the sweeps** (fix round 1: the discarded sweep is no longer an agreement partner): the first complete sweep over all views only warms the instance and is
+  thrown away - it is never compared with a later sweep (four recordings that were the first run on a fresh instance put On-Call at 41-46 ms, eight
+  later readings of the same build at 27.4-28.8 ms). Measured sweeps follow (at most 6, so at most 7 in all) until the LAST THREE measured sweeps agree:
+  per view their three median TTFBs lie within 7 % of each other (``(max - min) / median``, ``SWEEPS['tolerance']``). What is recorded per view is the
+  sweep with the MIDDLE median of those three (so ``ttfbMsMedian`` is the median of three sweep medians, and the samples, p95 and sizes belong to one real
+  sweep), together with the three medians (``sweepMedians``) and their spread (``noise``). A machine that disturbs the timings *during* the run - another
+  job's test host starting and stopping between the quiet checks put Chores at 416 ms and On-Call at 91 ms in a recording whose before / after samples
+  looked quiet - never produces three agreeing sweeps and is listed as a caveat (a recording is refused).
 
-Both are part of ``PROCEDURE``: a comparison refuses a baseline recorded without them.
+Both are part of ``PROCEDURE`` (``revision`` 2): a comparison refuses a baseline recorded with another procedure, and says which revision it was.
+
+Verdicts of a COMPARISON (fix round 1): ``pass``, ``fail`` or **INCONCLUSIVE**. A median TTFB growth is judged against its limit with the measured noise
+band of that view (the larger of the ``noise`` of this run and of the baseline): beyond the limit by more than the band = fail, below it by at least the
+band = pass, inside the band = inconclusive (By-Shift sits at +10..14 % against a 15 % limit: a verdict on it is not decided by the app alone). HTML size,
+markup per anchor and the structural rules are deterministic and stay strict. A CPU calibration more than 20 % off in EITHER direction from the recording
+(a faster machine hides a regression, a slower one invents one), a machine whose speed changed by more than 20 % during the run, or a baseline without a
+calibration make the whole timing verdict inconclusive. Inconclusive is its own state, never a pass: the test raises ``common.Inconclusive``
+(``run_e2e.py``: status ``inconclusive``, exit code 4); ``--arg perf_strict=1`` treats it as a failure, like every not-evaluated sub-check and caveat.
 
 A timing is only worth recording on a quiet machine: the host shares its CPU with other jobs (a parallel ``dotnet test`` run of another worktree
 doubled the median of the 28 ms On-Call page and put 60 ms between two recordings of the same build). Before measuring, the test waits (a bounded condition
@@ -28,9 +39,9 @@ ahead and lists the busy machine as a caveat (``--arg perf_strict=1`` fails it).
 
 Neither check sees a machine that is uniformly slower for minutes (a 2.4x slower state, quiet processes, two agreeing sweeps, was recorded once): each run
 therefore also measures a fixed CPU workload (``cpu_calibration``: the best of 5 runs of a 1M-iteration loop, before and after the sweeps) and stores it in
-``host``. A comparison lists a caveat when the machine is more than 20 % slower or faster than at the recording (``CALIBRATION_TOLERANCE``), and a recording
-is refused when the two calibrations of the run differ by more than 20 %; ``--arg perf_calibration_max_ms=<ms>`` additionally refuses a recording slower
-than a calibration the operator knows to be this machine's fast state (see the README, "Performance baseline").
+``host``. A comparison is INCONCLUSIVE when the machine is more than 20 % slower or faster than at the recording (``CALIBRATION_TOLERANCE``,
+``calibration_reasons``), and a recording is refused when the two calibrations of the run differ by more than 20 %; ``--arg perf_calibration_max_ms=<ms>``
+additionally refuses a recording slower than a calibration the operator knows to be this machine's fast state (see the README, "Performance baseline").
 
 Data: ``--arg perf_window=manifest`` measures the window ``fixtures/make_dense_data.py`` filled (``%TEMP%/sm-notes-db/dense_manifest.json``).
 The generator's two stages give two data files made from the same frozen snapshot (README, "Performance baseline"):
@@ -69,7 +80,8 @@ no ``-KeepDb``. Baseline file format::
     {"meta": {"kind": "perf", "build", "snapshotSha256" (the FROZEN snapshot), "freshCopy", "procedure", ...},
      "data": {"sets": {"overhead": SET, "annotated": SET}}}
     SET = {"dataFile": {...identity, sha256, annotation rows...}, "switch", "window",
-           "views": {"<persona>/<view>": {"htmlBytesMedian", "ttfbMsMedian", "ttfbMsP95", "htmlBytesSamples": [30], "ttfbMsSamples": [30]}},
+           "views": {"<persona>/<view>": {"htmlBytesMedian", "ttfbMsMedian", "ttfbMsP95", "htmlBytesSamples": [30], "ttfbMsSamples": [30],
+                                          "sweepMedians": [3], "noise"}},
            "absolute": {...}}
 
 Without ``perf_baseline`` the test MEASURES and records (``ctx.save('perf_measured')``) and asserts the structural rules: 35 requests per
@@ -102,13 +114,23 @@ WARMUPS, SAMPLES = 5, 30
 SANITY_CEILING_MS = 5000
 LIMITS = {"overhead": {"html_growth": 0.10, "ttfb_growth": 0.15}, "annotated": {"ttfb_growth": 0.25, "markup_bytes_per_anchor": 250}}
 ABS = {"range_p95_ms": 200, "fragment_p95_ms": 100, "fragment_bytes": 5 * 1024}
+PAGE_QUERIES_NOT_EVALUATED = ("annotation queries per grid render (page level): only the service-level count is asserted (xUnit AnnotationQueryBudgetTests); "
+                              "the page-level count needs the first page that calls GetRangeAsync (SH-01)")
 PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
 SETTLE = {"round": 5, "tolerance": 0.15, "agreements": 2, "maxRounds": 40}
-SWEEPS = {"discardFirst": True, "tolerance": 0.20, "maxSweeps": 4}
-PROCEDURE = {"warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": PERSONA, "settle": SETTLE,
-             "sweeps": SWEEPS}
+# Sweep 1 is thrown away and is no partner of any later sweep; ``measured`` sweeps must agree within ``tolerance`` (a spread, see ``sweeps_agree``); the
+# record is the median of those; ``maxSweeps`` counts the discarded one. 7 % = about half the smallest budget (15 %).
+SWEEPS = {"discardFirst": True, "discardedIsPartner": False, "measured": 3, "tolerance": 0.07, "maxSweeps": 7, "record": "middle of the 3 agreeing sweeps"}
+PROCEDURE_REVISION = 2
+PROCEDURE = {"revision": PROCEDURE_REVISION, "warmups": WARMUPS, "samples": SAMPLES, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks",
+             "persona": PERSONA, "settle": SETTLE, "sweeps": SWEEPS}
+# The procedure of the first recording (``baseline/perf_e02fd55.json`` as committed at c8f0ee5): no ``revision``, the discarded sweep was the partner of
+# the next one, two sweeps within 20 % agreed. Kept so the refusal of such a baseline stays under test after the file has been re-recorded.
+PROCEDURE_REVISION_1 = {"warmups": 5, "samples": 30, "p95": "nearest rank (29th of 30)", "viewMode": "2weeks", "persona": "moladmin_oren",
+                        "settle": {"round": 5, "tolerance": 0.15, "agreements": 2, "maxRounds": 40},
+                        "sweeps": {"discardFirst": True, "tolerance": 0.2, "maxSweeps": 4}}
 PERF_FILE = baselines.default_path("perf")         # baseline/perf_e02fd55.json
 CALIBRATION_TOLERANCE = 0.20
 CALIBRATION_ITERATIONS = 1_000_000
@@ -137,21 +159,42 @@ def growth(cur, base):
     return (cur - base) / base if base else float("inf")
 
 
+def ttfb_verdict(growth_value, limit, noise):
+    """Pure. A median TTFB growth against its limit, with the measured noise band of the view: ``fail`` when it is beyond the limit by more than the
+    band, ``pass`` when it is below the limit by at least the band, ``inconclusive`` inside the band (the app does not decide it alone). With a zero
+    band this is the plain ``growth > limit`` rule."""
+    if growth_value > limit + noise:
+        return "fail"
+    if growth_value <= limit - noise:
+        return "pass"
+    return "inconclusive"
+
+
 def evaluate(phase, current, baseline, annotation_inputs=None):
     """Pure. ``current`` / ``baseline`` are ``{view: summary}``; ``annotation_inputs`` (phase ``annotated``) is
     ``{view: {"anchors": n, "previewBytes": m}}`` for the views that show annotation anchors.
 
-    -> ``{"problems": [violations], "notEvaluated": [sub-checks that could not be judged and why], "markupPerAnchor": {view: bytes}}``.
-    A sub-check that cannot be judged is NEVER a pass: it is listed in ``notEvaluated``."""
-    problems, skipped, per_anchor, lim = [], [], {}, LIMITS[phase]
+    -> ``{"problems": [violations], "timingProblems": [the TTFB ones among them], "inconclusive": [TTFB growths inside the noise band],
+    "notEvaluated": [sub-checks that could not be judged and why], "markupPerAnchor": {view: bytes}}``.
+    The noise band of a view is the larger of the ``noise`` (spread of the agreeing sweeps) of the two summaries; a summary without one counts as 0.
+    A sub-check that cannot be judged is NEVER a pass: it is listed in ``notEvaluated`` (or, for a TTFB inside the band, in ``inconclusive``)."""
+    problems, timing, inconclusive, skipped, per_anchor, lim = [], [], [], [], {}, LIMITS[phase]
     for view, cur in current.items():
         base = baseline.get(view)
         if base is None:
             problems.append(f"{view}: not in the baseline file")
             continue
         t = growth(cur["ttfbMsMedian"], base["ttfbMsMedian"])
-        if t > lim["ttfb_growth"]:
-            problems.append(f"{view}: median TTFB grew {t:.1%} (limit {lim['ttfb_growth']:.0%}): {base['ttfbMsMedian']} -> {cur['ttfbMsMedian']} ms")
+        noise = max(cur.get("noise") or 0.0, base.get("noise") or 0.0)
+        verdict = ttfb_verdict(t, lim["ttfb_growth"], noise)
+        if verdict == "fail":
+            msg = (f"{view}: median TTFB grew {t:.1%} (limit {lim['ttfb_growth']:.0%}, noise band {noise:.1%}): "
+                   f"{base['ttfbMsMedian']} -> {cur['ttfbMsMedian']} ms")
+            problems.append(msg)
+            timing.append(msg)
+        elif verdict == "inconclusive":
+            inconclusive.append(f"{view}: median TTFB grew {t:.1%} against the {lim['ttfb_growth']:.0%} limit, inside the measured noise band of "
+                                f"{noise:.1%}: {base['ttfbMsMedian']} -> {cur['ttfbMsMedian']} ms")
         if phase == "overhead":
             h = growth(cur["htmlBytesMedian"], base["htmlBytesMedian"])
             if h > lim["html_growth"]:
@@ -173,7 +216,56 @@ def evaluate(phase, current, baseline, annotation_inputs=None):
         per_anchor[view] = round(per, 1)
         if per > lim["markup_bytes_per_anchor"]:
             problems.append(f"{view}: {per:.0f} bytes of markup per annotated anchor (limit {lim['markup_bytes_per_anchor']})")
-    return {"problems": problems, "notEvaluated": skipped, "markupPerAnchor": per_anchor}
+    return {"problems": problems, "timingProblems": timing, "inconclusive": inconclusive, "notEvaluated": skipped, "markupPerAnchor": per_anchor}
+
+
+def judge(hard, timing, machine_state, inconclusive, strict=False, not_evaluated=(), caveats=()):
+    """Pure. The outcome of a run -> ``(outcome, failures)``, ``outcome`` one of ``pass`` / ``fail`` / ``inconclusive``.
+
+    ``hard`` = failures that do not depend on the machine's speed (HTML size, markup per anchor, structural rules, a missing baseline view);
+    ``timing`` = failures that do (TTFB beyond the noise band, absolute p95 limits); ``machine_state`` = reasons the timings cannot be compared with the
+    recording at all (CPU calibration off in either direction, speed changed during the run, no calibration at the recording); ``inconclusive`` = TTFB
+    growths inside the noise band. A hard failure always fails; otherwise a machine-state reason makes the whole timing verdict inconclusive (a failure
+    on a machine 25 % slower than at the recording may be the machine, a pass on a faster one may hide a regression); otherwise a timing failure fails
+    and a growth inside the band is inconclusive. ``strict`` (``--arg perf_strict=1``) fails on a sub-check that was not evaluated, on any caveat
+    and on an inconclusive outcome - inconclusive is never a pass."""
+    hard = list(hard)
+    if strict and (not_evaluated or caveats):
+        hard.append("perf_strict=1 and sub-checks could not be evaluated / caveats exist: " + "; ".join(list(not_evaluated) + list(caveats)))
+    if strict and (machine_state or inconclusive):
+        hard.append("perf_strict=1 treats an inconclusive comparison as not-pass: " + "; ".join(list(machine_state) + list(inconclusive)))
+    if hard:
+        return "fail", hard + list(timing)
+    if machine_state:
+        return "inconclusive", []
+    if timing:
+        return "fail", list(timing)
+    if inconclusive:
+        return "inconclusive", []
+    return "pass", []
+
+
+def procedure_revision(procedure):
+    """The revision of a recorded procedure: the first recording (c8f0ee5) predates the field and counts as 1."""
+    return (procedure or {}).get("revision", 1)
+
+
+def calibration_reasons(base_cal, cal_before, cal_after):
+    """Pure. Why the timings of a COMPARISON cannot be compared with the recording's (each reason makes the run inconclusive): the machine's speed
+    (CPU calibration) differs from the recording's by more than ``CALIBRATION_TOLERANCE`` in EITHER direction - slower invents a regression, faster
+    hides one - or changed by more than that during the run, or the baseline recorded no calibration. ``base_cal`` = ``{"before", "after"}`` or ``None``."""
+    reasons = []
+    if calibration_deviation(cal_before, cal_after) > CALIBRATION_TOLERANCE:
+        reasons.append(f"the machine's speed changed during the run (CPU calibration {cal_before} ms before, {cal_after} ms after)")
+    if not base_cal:
+        reasons.append("the baseline set carries no CPU calibration: the machine's speed at the recording is unknown")
+        return reasons
+    for label, value in (("before", cal_before), ("after", cal_after)):
+        dev = calibration_deviation(base_cal["before"], value)
+        if dev > CALIBRATION_TOLERANCE:
+            reasons.append(f"the machine is {dev:.0%} {'slower' if value > base_cal['before'] else 'faster'} than at the recording "
+                           f"(CPU calibration {base_cal['before']} ms then, {value} ms {label} this run): the timings are not comparable")
+    return reasons
 
 
 def annotation_inputs(manifest, calendars, window_first):
@@ -282,7 +374,9 @@ def check_comparable(base_meta, cur_meta, base_set, cur_identity, phase):
     except baselines.SnapshotMismatch as ex:
         raise AssertionError(f"performance comparison refused: {ex}") from None
     if base_meta.get("procedure") != cur_meta.get("procedure"):
-        raise AssertionError(f"performance comparison refused: the baseline was measured with {base_meta.get('procedure')}, this run with {cur_meta.get('procedure')}")
+        raise AssertionError(f"performance comparison refused: the baseline was recorded with procedure revision {procedure_revision(base_meta.get('procedure'))} "
+                             f"({base_meta.get('procedure')}), this run measures with revision {procedure_revision(cur_meta.get('procedure'))} ({cur_meta.get('procedure')}); "
+                             "re-record the baseline with this procedure (plain e02fd55 on each data file: --arg perf_record=default, README 'Performance baseline')")
     if base_set is None:
         raise AssertionError(f"performance comparison refused: the baseline file has no '{phase}' data set (record it with --arg perf_record=default on e02fd55)")
     if base_set["dataFile"]["identity"] != cur_identity:
@@ -367,7 +461,7 @@ def _selftest():
         pass
     else:
         raise AssertionError("another build must be refused")
-    # the settle: a slow start settles when two consecutive rounds agree; a drifting series never does
+    # the settle: a slow start settles when a round has agreed with its predecessor twice in a row (three rounds in a row); a drifting series never does
     assert settle_rounds([45, 30, 28, 28]) == 4 and settle_rounds([28, 28, 28]) == 3 and settle_rounds([50, 40, 32, 26, 21]) is None
     calls = iter([120.0] * 5 + [100.0] * 5 + [99.0] * 5 + [98.0] * 5)
     st = settle("c", "/p", getter=lambda c, p: (200, 1, next(calls)))
@@ -379,13 +473,100 @@ def _selftest():
     assert parse_typeperf("nothing") is None
     assert is_quiet({"busyProcesses": [], "cpuMeanPct": 12.0}) and not is_quiet({"busyProcesses": ["testhost.exe 1"], "cpuMeanPct": 1.0})
     assert not is_quiet({"busyProcesses": [], "cpuMeanPct": 35.0}) and not is_quiet({"busyProcesses": [], "cpuMeanPct": None})
-    a = {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 30.0}}
-    assert sweeps_agree(a, {"v": {"ttfbMsMedian": 115.0}, "w": {"ttfbMsMedian": 33.0}}) == (True, 0.15)
-    assert sweeps_agree(a, {"v": {"ttfbMsMedian": 100.0}, "w": {"ttfbMsMedian": 41.0}})[0] is False         # one view moved by 37 %
     assert calibration_deviation(100.0, 119.0) < CALIBRATION_TOLERANCE < calibration_deviation(100.0, 125.0)
     assert 20 < cpu_calibration(1) < 3000
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
+    _selftest_fix_round_1()
+
+
+def _sweep(**ttfb):
+    """A fake sweep ``{view: summary}`` for the self-test (only the fields the sweep logic reads, plus empty samples)."""
+    return {k: {"ttfbMsMedian": float(v), "htmlBytesMedian": 1000, "ttfbMsP95": float(v), "htmlBytesSamples": [], "ttfbMsSamples": [],
+                "settle": {"rounds": 3, "settled": True, "medianMs": float(v)}} for k, v in ttfb.items()}
+
+
+def _selftest_fix_round_1():
+    """P0-06c fix round 1 (review I1 / I3): the discarded sweep is no partner, the record is the median of 3 agreeing measured sweeps, a difference inside
+    the measured noise is INCONCLUSIVE, a calibration off in either direction makes the run inconclusive, a baseline of the old procedure is refused."""
+    assert SWEEPS["tolerance"] == 0.07 and SWEEPS["measured"] == 3 and SWEEPS["maxSweeps"] == 7 and SWEEPS["discardedIsPartner"] is False
+    # (a) the discarded sweep is NOT an agreement partner. Sweep 1 (100) and sweep 2 (100) would have agreed under the old pair rule and ended the run
+    # at sweep 2; now the first window judged is sweeps 2-4 (100, 130, 100: spread 30 %), and the run goes on until three MEASURED sweeps agree.
+    series = iter([_sweep(v=100), _sweep(v=100), _sweep(v=130), _sweep(v=100), _sweep(v=101), _sweep(v=100)])
+    called = []
+    got = collect_sweeps(lambda: (called.append(1), next(series))[1])
+    assert len(called) == 6 and got["sweeps"]["count"] == 6 and got["sweeps"]["agreed"] is True, got["sweeps"]
+    assert all(1 not in e["sweeps"] for e in got["sweeps"]["log"]), got["sweeps"]["log"]              # sweep 1 is in no window
+    assert [e["sweeps"] for e in got["sweeps"]["log"]] == [[2, 3, 4], [3, 4, 5], [4, 5, 6]] and [e["agreed"] for e in got["sweeps"]["log"]] == [False, False, True]
+    assert got["views"]["v"]["ttfbMsMedian"] == 100.0 and got["views"]["v"]["sweepMedians"] == [100.0, 101.0, 100.0]
+    # (a2) a wildly different discarded sweep changes nothing; the record is the MEDIAN of the three agreeing measured sweeps (and one real sweep)
+    series = iter([_sweep(v=999), _sweep(v=100), _sweep(v=104), _sweep(v=102)])
+    got = collect_sweeps(lambda: next(series))
+    assert got["sweeps"]["count"] == 4 and got["sweeps"]["agreed"] is True and got["views"]["v"]["ttfbMsMedian"] == 102.0, got
+    assert got["views"]["v"]["sweepMedians"] == [100.0, 104.0, 102.0] and got["views"]["v"]["noise"] == round(4 / 102, 4)
+    # (a3) per view: each view's record is its own middle sweep; one disagreeing view keeps the window from agreeing
+    series = iter([_sweep(a=10, b=20), _sweep(a=10, b=20), _sweep(a=11, b=40), _sweep(a=10, b=20), _sweep(a=10, b=21), _sweep(a=10, b=20)])
+    got = collect_sweeps(lambda: next(series))
+    assert got["sweeps"]["count"] == 6 and got["views"]["a"]["ttfbMsMedian"] == 10.0 and got["views"]["b"]["ttfbMsMedian"] == 20.0, got
+    # (a4) no three measured sweeps agree: all sweeps are used, the record is the last window's middle, and "agreed" says so
+    series = iter([_sweep(v=100)] + [_sweep(v=100 if i % 2 else 150) for i in range(SWEEPS["maxSweeps"])])
+    got = collect_sweeps(lambda: next(series))
+    assert got["sweeps"]["count"] == SWEEPS["maxSweeps"] and got["sweeps"]["agreed"] is False and len(got["sweeps"]["log"]) == 4, got["sweeps"]
+    # (a5) about 7 %: a 5.8 % spread agrees, a 7.7 % spread does not
+    assert sweeps_agree([_sweep(v=100), _sweep(v=106), _sweep(v=103)]) == (True, 0.058)
+    assert sweeps_agree([_sweep(v=100), _sweep(v=108), _sweep(v=104)])[0] is False
+    # (b) the noise band: inside it the verdict is inconclusive, outside it fail / pass; the deterministic checks ignore it
+    assert ttfb_verdict(0.14, 0.15, 0.0) == "pass" and ttfb_verdict(0.16, 0.15, 0.0) == "fail" and ttfb_verdict(0.25, 0.25, 0.0) == "pass"
+    base = {"v": {"ttfbMsMedian": 100.0, "htmlBytesMedian": 1000, "noise": 0.04}}
+
+    def cur(ms, noise=0.02, html=1000):
+        return {"v": {"ttfbMsMedian": ms, "htmlBytesMedian": html, "noise": noise}}
+
+    inside = evaluate("overhead", cur(114.0), base)          # +14 %: the 15 % limit lies inside the band 14 % +- 4 %
+    assert inside["problems"] == [] and len(inside["inconclusive"]) == 1 and "noise band" in inside["inconclusive"][0], inside
+    assert evaluate("overhead", cur(116.0), base)["problems"] == [] and len(evaluate("overhead", cur(116.0), base)["inconclusive"]) == 1   # beyond the limit, inside the band
+    clear_fail = evaluate("overhead", cur(120.0), base)      # +20 % > 15 % + 4 %
+    assert len(clear_fail["problems"]) == 1 and clear_fail["timingProblems"] == clear_fail["problems"] and clear_fail["inconclusive"] == []
+    clear_pass = evaluate("overhead", cur(110.0), base)      # +10 % <= 15 % - 4 %
+    assert clear_pass["problems"] == [] and clear_pass["inconclusive"] == []
+    assert evaluate("overhead", cur(114.0, noise=0.0), {"v": dict(base["v"], noise=0.0)})["inconclusive"] == []             # no band: the plain rule
+    html = evaluate("overhead", cur(100.0, noise=0.5, html=1101), base)            # a wide band does not soften the size check
+    assert len(html["problems"]) == 1 and html["timingProblems"] == [] and "HTML size" in html["problems"][0], html
+    na = {"v": {"anchors": 0, "na": "x"}}                  # the annotated phase (limit 25 %) uses the same band
+    assert len(evaluate("annotated", cur(124.0), base, na)["inconclusive"]) == 1 and evaluate("annotated", cur(120.0), base, na)["inconclusive"] == []
+    assert len(evaluate("annotated", cur(130.0), base, na)["timingProblems"]) == 1
+    # (b2) the run-level judgement: hard failures win, a machine-state reason makes the timings inconclusive, strict never passes an inconclusive run
+    assert judge([], [], [], []) == ("pass", [])
+    assert judge([], [], [], ["band"]) == ("inconclusive", [])
+    assert judge([], ["ttfb"], [], ["band"]) == ("fail", ["ttfb"])
+    assert judge([], ["ttfb"], ["cal"], []) == ("inconclusive", []) and judge([], [], ["cal"], []) == ("inconclusive", [])
+    assert judge(["html"], ["ttfb"], ["cal"], [])[0] == "fail" and judge(["html"], [], [], [])[1] == ["html"]
+    assert judge([], [], ["cal"], [], strict=True)[0] == "fail" and judge([], [], [], ["band"], strict=True)[0] == "fail"
+    assert judge([], [], [], [], strict=True, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "fail"       # I3: perf_strict cannot pass without the page-level count
+    assert judge([], [], [], [], strict=True)[0] == "pass" and judge([], [], [], [], strict=False, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "pass"
+    # (c) the CPU calibration, both directions, in-run drift, and a baseline without one
+    rec = {"before": 58.0, "after": 58.6}
+    assert calibration_reasons(rec, 58.5, 59.0) == [] and calibration_reasons(rec, 69.0, 69.0) == [] and calibration_reasons(rec, 47.0, 47.0) == []   # 19 % either way
+    slow = calibration_reasons(rec, 70.5, 71.0)            # 21.6 % / 22.4 % slower
+    assert len(slow) == 2 and all("slower" in r for r in slow), slow
+    fast = calibration_reasons(rec, 45.0, 45.5)            # 22.4 % / 21.6 % faster
+    assert len(fast) == 2 and all("faster" in r for r in fast), fast
+    assert any("changed during the run" in r for r in calibration_reasons(rec, 57.0, 70.0))
+    assert len(calibration_reasons(None, 58.0, 58.0)) == 1 and "no CPU calibration" in calibration_reasons(None, 58.0, 58.0)[0]
+    # (d) a baseline recorded with the old procedure (the discarded sweep as a partner, 20 %) is refused, and says which revision it was
+    assert procedure_revision(PROCEDURE_REVISION_1) == 1 and procedure_revision(PROCEDURE) == PROCEDURE_REVISION == 2 and PROCEDURE_REVISION_1 != PROCEDURE
+    bm = {"kind": "perf", "snapshotSha256": "s", "procedure": PROCEDURE}
+    ident = {"profile": "dense", "seeds": [1]}
+    bs = {"dataFile": {"identity": ident}}
+    check_comparable(bm, dict(bm), bs, dict(ident), "overhead")
+    try:
+        check_comparable(dict(bm, procedure=PROCEDURE_REVISION_1), dict(bm), bs, dict(ident), "overhead")
+    except AssertionError as ex:
+        assert "revision 1" in str(ex) and "revision 2" in str(ex) and "re-record" in str(ex), str(ex)
+    else:
+        raise AssertionError("a baseline recorded with the old procedure must be refused")
+    # (e) the runner state exists
+    assert common.Inconclusive("x", {"a": 1}).result == {"a": 1} and issubclass(common.Inconclusive, Exception) and not issubclass(common.Inconclusive, AssertionError)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
@@ -405,15 +586,56 @@ def timed_get(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
         conn.close()
 
 
-def sweeps_agree(prev, cur, tolerance=SWEEPS["tolerance"]):
-    """Pure: ``prev`` / ``cur`` are ``{view: summary}`` of two consecutive sweeps -> ``(agree, worst relative deviation of a view's median TTFB)``."""
-    worst = max(abs(cur[k]["ttfbMsMedian"] - prev[k]["ttfbMsMedian"]) / prev[k]["ttfbMsMedian"] for k in cur)
+def sweep_spreads(sweeps):
+    """Pure: ``sweeps`` is a list of ``{view: summary}`` (measured sweeps) -> ``{view: (max - min) / median}`` of the sweeps' median TTFBs."""
+    out = {}
+    for view in sweeps[0]:
+        medians = [s[view]["ttfbMsMedian"] for s in sweeps]
+        out[view] = (max(medians) - min(medians)) / statistics.median(medians)
+    return out
+
+
+def sweeps_agree(sweeps, tolerance=SWEEPS["tolerance"]):
+    """Pure: do these measured sweeps (the window of ``SWEEPS['measured']``) agree? -> ``(agree, worst spread of any view's median TTFB)``."""
+    worst = max(sweep_spreads(sweeps).values())
     return worst <= tolerance, round(worst, 3)
 
 
+def middle_sweep(sweeps):
+    """Pure: the record of an agreeing window of sweeps. Per view the summary of the sweep whose median TTFB is the MIDDLE one (for three sweeps the
+    median of the three, with its samples, p95 and sizes from that one real sweep), plus ``sweepMedians`` (in sweep order) and ``noise`` (their spread)."""
+    spreads = sweep_spreads(sweeps)
+    out = {}
+    for view in sweeps[0]:
+        ranked = sorted(sweeps, key=lambda s: s[view]["ttfbMsMedian"])
+        out[view] = dict(ranked[(len(ranked) - 1) // 2][view], sweepMedians=[s[view]["ttfbMsMedian"] for s in sweeps], noise=round(spreads[view], 4))
+    return out
+
+
+def collect_sweeps(run_sweep, cfg=SWEEPS):
+    """The sweep procedure (module doc) with the sweep itself injected: ``run_sweep() -> {view: summary}`` is called for sweep 1 (discarded, warms the
+    instance, never compared with any later sweep), then for measured sweeps until the last ``cfg['measured']`` of them agree (at most ``cfg['maxSweeps']``
+    sweeps in all). -> ``{"views": record of the last window (``middle_sweep``), "sweeps": {"count", "agreed", "measured", "log"}}``; ``log`` has one entry
+    per window judged: the sweep numbers in it (1 = the discarded one), the worst spread, whether it agreed."""
+    need = cfg["measured"]
+    assert cfg["maxSweeps"] >= 1 + need, "SWEEPS: maxSweeps must leave room for the discarded sweep and the measured ones"
+    run_sweep()
+    measured, log, agreed = [], [], False
+    while len(measured) + 1 < cfg["maxSweeps"]:
+        measured.append(run_sweep())
+        if len(measured) >= need:
+            ok, worst = sweeps_agree(measured[-need:], cfg["tolerance"])
+            last = len(measured) + 1
+            log.append({"sweeps": list(range(last - need + 1, last + 1)), "worstSpread": worst, "agreed": ok})
+            if ok:
+                agreed = True
+                break
+    return {"views": middle_sweep(measured[-need:]), "sweeps": {"count": len(measured) + 1, "agreed": agreed, "measured": need, "log": log}}
+
+
 def settle_rounds(round_medians, cfg=SETTLE):
-    """Pure: the index (1-based round count) at which ``cfg['agreements']`` consecutive rounds agree within ``cfg['tolerance']`` of the round before
-    them, or ``None`` when they never do."""
+    """Pure: the 1-based round count at which ``cfg['agreements']`` agreements in a row have happened (an agreement = a round within ``cfg['tolerance']``
+    of the round BEFORE it, so two agreements = three rounds in a row), or ``None`` when that never happens."""
     agree = 0
     for i in range(1, len(round_medians)):
         prev = round_medians[i - 1]
@@ -570,19 +792,11 @@ def run(ctx):
     cookie = "; ".join(f"{c['name']}={c['value']}" for c in context.cookies())
     common.register_secret(cookie)
     out = {"window": window.record(), "phase": phase, "switch": switch, "views": {}}
-    previous, sweep_log = None, []
-    for _sweep in range(SWEEPS["maxSweeps"]):          # the first sweep warms the instance and is discarded; the last one is the measurement
-        out["views"] = {}
-        for name, path in views(ids, window.d(0)).items():
-            out["views"][f"{PERSONA}/{name}"] = measure(cookie, path)
-        if previous is not None:
-            agreed, worst = sweeps_agree(previous, out["views"])
-            sweep_log.append({"sweep": len(sweep_log) + 2, "agreesWithPrevious": agreed, "worstViewDeviation": worst})
-            if agreed:
-                break
-        previous = out["views"]
-    sweeps_agreed = bool(sweep_log) and sweep_log[-1]["agreesWithPrevious"]
-    out["sweeps"] = {"count": len(sweep_log) + 1, "agreed": sweeps_agreed, "log": sweep_log}
+    view_paths = views(ids, window.d(0))
+    # sweep 1 warms the instance and is discarded (no agreement partner); the record is the middle of the last three agreeing measured sweeps
+    measured = collect_sweeps(lambda: {f"{PERSONA}/{name}": measure(cookie, path) for name, path in view_paths.items()})
+    out["views"], out["sweeps"] = measured["views"], measured["sweeps"]
+    sweeps_agreed = out["sweeps"]["agreed"]
     unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
     load_after = host_load()
     cal_after = cpu_calibration()
@@ -619,36 +833,41 @@ def run(ctx):
         meta_extra.update({"snapshotSha256": identity["snapshotSha256"], "freshCopy": True})        # the FROZEN snapshot, not the hash of the data file
     ctx.save("perf_measured", baselines.make_baseline("perf", out, window, baselines.NormCtx.for_run(window.start, cfg=ctx.cfg), meta_extra))
 
-    problems = []
+    # hard = failures that do not depend on the machine's speed; timing = failures that do; machine_state = why the timings cannot be compared with the
+    # recording (comparison only); inconclusive = TTFB growths inside the measured noise band. ``judge`` turns them into pass / fail / inconclusive.
+    hard, timing, machine_state, inconclusive = [], [], [], []
     for key, v in out["views"].items():
         assert len(v["htmlBytesSamples"]) == SAMPLES and len(v["ttfbMsSamples"]) == SAMPLES, f"{key}: expected {SAMPLES} samples"
         if v["ttfbMsP95"] > SANITY_CEILING_MS:
-            problems.append(f"{key}: p95 TTFB {v['ttfbMsP95']} ms exceeds the {SANITY_CEILING_MS} ms sanity ceiling")
+            hard.append(f"{key}: p95 TTFB {v['ttfbMsP95']} ms exceeds the {SANITY_CEILING_MS} ms sanity ceiling")
     r = abs_res.get("range")
     if isinstance(r, dict) and r["ttfbMsP95"] > ABS["range_p95_ms"]:
-        problems.append(f"GET Range p95 {r['ttfbMsP95']} ms > {ABS['range_p95_ms']} ms")
+        timing.append(f"GET Range p95 {r['ttfbMsP95']} ms > {ABS['range_p95_ms']} ms")
     f = abs_res.get("cellFragment")
-    if isinstance(f, dict) and (f["ttfbMsP95"] > ABS["fragment_p95_ms"] or f["bytesMedian"] > ABS["fragment_bytes"]):
-        problems.append(f"GET CellFragment p95 {f['ttfbMsP95']} ms / {f['bytesMedian']} bytes over budget")
+    if isinstance(f, dict):
+        if f["ttfbMsP95"] > ABS["fragment_p95_ms"]:
+            timing.append(f"GET CellFragment p95 {f['ttfbMsP95']} ms > {ABS['fragment_p95_ms']} ms")
+        if f["bytesMedian"] > ABS["fragment_bytes"]:
+            hard.append(f"GET CellFragment {f['bytesMedian']} bytes > {ABS['fragment_bytes']} bytes")
 
     verdict, result = "no comparison baseline given (measured only)", {}
     caveats = [f"{k}: did not reach a steady state in {SETTLE['maxRounds']} settle rounds (a busy machine?); its numbers are less reliable" for k in unsettled]
-    if calibration_deviation(cal_before, cal_after) > CALIBRATION_TOLERANCE:
+    if not base_arg and calibration_deviation(cal_before, cal_after) > CALIBRATION_TOLERANCE:        # a comparison judges this in calibration_reasons
         caveats.append(f"the machine's speed changed during the run (CPU calibration {cal_before} ms before, {cal_after} ms after)")
     cal_max = args.get("perf_calibration_max_ms")
     if record_arg and cal_max and max(cal_before, cal_after) > float(cal_max):
         caveats.append(f"the machine is slower than its fast state (CPU calibration {cal_before} / {cal_after} ms, perf_calibration_max_ms={cal_max})")
     if not sweeps_agreed:
-        caveats.append(f"no two consecutive sweeps agreed within {SWEEPS['tolerance']:.0%} in {out['sweeps']['count']} sweeps (the timings moved during the run: another job on the machine?)")
+        caveats.append(f"the last {SWEEPS['measured']} measured sweeps never agreed within {SWEEPS['tolerance']:.0%} in {out['sweeps']['count']} sweeps (the timings moved during the run: "
+                       "another job on the machine?); the record is the middle of the last three and its noise band is that wide")
     if not quiet:
         caveats.append(f"the machine was busy when the measurement started (processes {load_before['busyProcesses']}, CPU {load_before['cpuMeanPct']} %)")
     if not is_quiet(load_after):
         caveats.append(f"the machine was busy when the measurement ended (processes {load_after['busyProcesses']}, CPU {load_after['cpuMeanPct']} %)")
-    if record_arg and caveats:
-        problems += caveats
     if record_arg or base_arg:
         assert_unmodified_copy(ctx.cfg, "after the measurement")
     if record_arg:
+        problems = hard + timing + caveats
         assert not problems, "refusing to record a baseline that fails the structural rules: " + "; ".join(problems)
         dest = PERF_FILE if record_arg == "default" else common.resolve_out_path(record_arg)
         if common.is_inside(dest, baselines.BASELINE_DIR) and os.path.normcase(os.path.abspath(dest)) != os.path.normcase(os.path.abspath(PERF_FILE)):
@@ -667,15 +886,11 @@ def run(ctx):
         inputs = annotation_inputs(manifest, view_calendars(ids), window.d(0)) if phase == "annotated" and "post" in manifest else {}
         inputs = {f"{PERSONA}/{k}": v for k, v in inputs.items()}
         inputs[f"{PERSONA}/team"] = {"anchors": 0, "na": "the Team page is not an annotation calendar (no CalendarKind)"}
-        base_cal = (base_set.get("host") or {}).get("calibrationMs")
-        if base_cal:
-            for label, value in (("before", cal_before), ("after", cal_after)):
-                if calibration_deviation(base_cal["before"], value) > CALIBRATION_TOLERANCE:
-                    caveats.append(f"the machine's speed differs from the recording (CPU calibration {base_cal['before']} ms then, {value} ms {label} this run): the timings are not comparable")
-        else:
-            caveats.append("the baseline set carries no CPU calibration: the machine's speed at the recording is unknown")
+        machine_state += calibration_reasons((base_set.get("host") or {}).get("calibrationMs"), cal_before, cal_after)
         result = evaluate(phase, out["views"], base_set["views"], inputs)
-        problems += result["problems"]
+        hard += [p for p in result["problems"] if p not in result["timingProblems"]]
+        timing += result["timingProblems"]
+        inconclusive += result["inconclusive"]
         not_evaluated += result["notEvaluated"]
         if base_set["dataFile"].get("sha256") == out["dataFile"]["sha256"]:
             data_note = "the very file the baseline was recorded on"
@@ -684,9 +899,28 @@ def run(ctx):
         verdict = f"compared with {os.path.basename(path)} ({phase}; baseline build {str(base['meta'].get('build'))[:10]}, this build {str(ctx.cfg.build_sha)[:10]}, switch {switch}; {data_note})"
         out["comparison"] = {"inputs": inputs, **result}
         ctx.save("perf_comparison", out["comparison"])
-    if strict and (not_evaluated or caveats):
-        problems.append("perf_strict=1 and sub-checks could not be evaluated / caveats exist: " + "; ".join(not_evaluated + caveats))
-    assert not problems, "performance budget: " + "; ".join(problems) + (f" [caveats: {'; '.join(caveats)}]" if caveats else "")
-    return {"phase": phase, "verdict": verdict, "switch": switch, "settleRounds": {k: v["settle"]["rounds"] for k, v in out["views"].items()}, "caveats": caveats, "host": out["host"], "sweeps": out["sweeps"],
-            "views": {k: {"htmlBytesMedian": v["htmlBytesMedian"], "ttfbMsMedian": v["ttfbMsMedian"], "ttfbMsP95": v["ttfbMsP95"]} for k, v in out["views"].items()},
-            "absolute": abs_res, "markupPerAnchor": result.get("markupPerAnchor"), "notEvaluated": not_evaluated}
+    outcome, failures = judge(hard, timing, machine_state, inconclusive, strict=strict, not_evaluated=not_evaluated, caveats=caveats)
+    summary = {"phase": phase, "outcome": outcome, "verdict": verdict, "switch": switch, "settleRounds": {k: v["settle"]["rounds"] for k, v in out["views"].items()},
+               "caveats": caveats, "machineState": machine_state, "inconclusive": inconclusive, "host": out["host"], "sweeps": out["sweeps"],
+               "views": {k: {"htmlBytesMedian": v["htmlBytesMedian"], "ttfbMsMedian": v["ttfbMsMedian"], "ttfbMsP95": v["ttfbMsP95"], "noise": v["noise"]} for k, v in out["views"].items()},
+               "absolute": abs_res, "markupPerAnchor": result.get("markupPerAnchor"), "notEvaluated": not_evaluated}
+    if outcome == "fail":
+        raise AssertionError("performance budget: " + "; ".join(failures) + (f" [caveats: {'; '.join(caveats)}]" if caveats else "")
+                             + (f" [timings not comparable with the recording: {'; '.join(machine_state)}]" if machine_state else ""))
+    if outcome == "inconclusive":
+        # neither a pass nor a failure: either the machine's state differs from the recording's (the timings, whatever they say, prove nothing) or a growth
+        # lies inside the measured noise band. run_e2e.py records status "inconclusive" (exit 4); re-run on a quiet machine or re-record a session baseline.
+        reasons = machine_state + inconclusive
+        raise common.Inconclusive("INCONCLUSIVE, not a pass: " + "; ".join(reasons)
+                                  + (f" [the timings would have failed: {'; '.join(timing)}]" if timing else ""), summary)
+    return summary
+
+
+if __name__ == "__main__":      # offline: no instance, no browser, no database - ``python test_bv08_perf.py --selftest``
+    import sys
+    if sys.argv[1:] == ["--selftest"]:
+        _selftest()
+        print("test_bv08_perf self-test: OK")
+        sys.exit(0)
+    print("usage: python test_bv08_perf.py --selftest   (the test itself runs through run_e2e.py --tag perf)")
+    sys.exit(3)
