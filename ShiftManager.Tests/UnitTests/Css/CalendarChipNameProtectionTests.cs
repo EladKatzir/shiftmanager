@@ -33,6 +33,9 @@ public class CalendarChipNameProtectionTests
     private const string NoteSelector = RowChip + " .excel-calendar__assignment-note";
     private const string HoverLiftSelector = RowChip + ":hover .excel-calendar__assignment-name";
 
+    // the plaintext rule leaves out the commitment chip only (its note is an LTR-isolated time range); the HOME chip's note is user text too
+    private const string UserTextNoteSelector = Grid + " .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note";
+
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static string Raw => CssTestHelpers.ReadRepoFile("wwwroot", "css", "calendar-annotations.css");
@@ -47,7 +50,7 @@ public class CalendarChipNameProtectionTests
             var raw = Raw;
             var at = raw.IndexOf("EVT-02-FX", StringComparison.Ordinal);
             at.Should().BeGreaterThan(-1, "the section is introduced by an EVT-02-FX banner comment");
-            return CommentRegex.Replace(raw[at..], "");
+            return CommentRegex.Replace(raw[raw.LastIndexOf("/*", at, StringComparison.Ordinal)..], "");   // from the banner comment's opening, so the comment is stripped whole
         }
     }
 
@@ -178,7 +181,7 @@ public class CalendarChipNameProtectionTests
     [Theory]
     [InlineData(Grid + " .excel-calendar__assignment-name")]
     [InlineData(Grid + " .excel-calendar__trainee-name")]
-    [InlineData(NoteSelector)]
+    [InlineData(UserTextNoteSelector)]
     public void TheUserTextOfAChip_ResolvesItsOwnDirection(string selector)
     {
         Declared(Body(Css, selector), "unicode-bidi").Should().Be("plaintext",
