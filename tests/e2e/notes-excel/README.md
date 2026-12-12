@@ -207,7 +207,11 @@ per lane, or the second login replaces the first.
 3. **A timing-sensitive result obtained while both lanes ran is re-run alone before it counts** (perf numbers, TTFB, anything with a
    threshold on milliseconds, a flaky wait that passed only on the second try). Say in the report which lane was busy.
 4. Committed baselines (`capture_baselines.py` without `--out`) are captured on lane 1, on a fresh copy of the golden build, as before.
-5. Clean up what your lane created (publish folder, `-Build` checkout, DB copy, logs, evidence you do not need): disk is tight.
+5. Clean up what your lane created (publish folder, `-Build` checkout, DB copy, logs, evidence you do not need, dense data files): disk is tight.
+   **Never clean up with a `sm-notes-*` wildcard** (nor `sm-notes-pub*`, `sm-notes-db*`, `sm-notes-evid*`, `sm-notes-dense*`): lane 1's names are
+   PREFIXES of lane 2's, so a wildcard run from lane 1 deletes lane 2's folders (and `sm-notes-src`, the snapshot both lanes share). Lane 1 removes
+   exact names it created (`sm-notes-pub-<sha>`, `sm-notes-db`, ...); lane 2 touches only names that carry `-l2` (`sm-notes-pub-<sha>-l2`,
+   `sm-notes-db-l2`, `sm-notes-env-l2.json`, ...), which no lane-1 name does. List what a pattern would match before deleting anything.
 
 `python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (no instance, no browser; runs a few PowerShell and Python
 sub-processes): the lane table, "no lane = today's constants", the PowerShell mirror giving the same decisions as Python (including which
