@@ -44,6 +44,7 @@ in the same file don't collide with sibling files.
 | 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |
+| 19300–19399    | `Services/ValidationService.cs`          | ✅ In use (3 of 100 IDs allocated, C30: 19300 a regex match timed out, 19301 startup warm-up done, 19302 one validator failed to warm; no input values in these lines) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,
@@ -325,7 +326,7 @@ local is in scope.
 | 90700–90799 | Owner / config seed                                  | 2       | 2     | Owner password / global config |
 | 90800–90899 | Feature flags + test data + grant repair             | 9       | 9     | Demo populations |
 | 90900–90999 | Role-scope migration / Home unification backfills    | 8       | 8     | One-time data migrations |
-| 91000–91099 | Startup lifecycle / safety checks / banner           | 10      | 10    | Application started, safety guards, environment banner |
+| 91000–91099 | Startup lifecycle / safety checks / banner           | 11      | 11    | Application started, safety guards, environment banner, validator warm-up failure (91060, C30) |
 | 91100–91199 | Feature flag startup logging                         | 2       | 2     | Banner-time feature-flag dump |
 | 91200–91299 | Owner password warning + API auth exception          | 3       | 3     | Default-password warning, ApiAuth catch |
 
