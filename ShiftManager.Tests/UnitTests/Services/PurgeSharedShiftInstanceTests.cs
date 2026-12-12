@@ -95,6 +95,17 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
+    private sealed class CapturingLogger : ILogger<PurgeService>
+    {
+        public List<string> Messages { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Messages.Add(formatter(state, exception));
+        }
+    }
+
     private sealed class StubTenant : ITenantResolver
     {
         public int Tenant;
@@ -446,6 +457,7 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
         InstanceIds().Should().NotContain(w.OfflineOwn);
         AssignmentIds().Should().NotContain(w.Aox2);
         run.Result.DeletedCounts["OfflineShifts"].Should().Be(1);
+        run.Result.KeptCounts.Should().BeEquivalentTo(new Dictionary<string, int> { ["OfflineShifts"] = 1 });
     }
 
     [Fact]
@@ -470,6 +482,58 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
         InstanceIds().Should().Contain(w.ForeignOnly, "a_y5 is still there");
     }
 
+    [Fact]
+    public async Task PurgeOfDeskX_ReportsTheKeptInstancesApartFromTheDeletedCounts()
+    {
+        Seed();
+
+        var run = await PurgeAsync(DeskX, ArchiveDataTypes.Shifts);
+
+        run.Result.Success.Should().BeTrue(run.Result.Error);
+        run.Result.KeptCounts.Should().BeEquivalentTo(new Dictionary<string, int> { ["ShiftInstances"] = 2 }, "Shared and ForeignOnly");
+        run.Result.DeletedCounts.Keys.Should().BeEquivalentTo(new[] { "ShiftInstances", "ShiftAssignments" },
+            "a kept count inside DeletedCounts would be listed and summed as 'deleted' by the Data Lifecycle page");
+        run.Result.DeletedCounts.Values.Sum().Should().Be(4);
+    }
+
+    [Fact]
+    public async Task PurgeOfDeskX_LogsHowManyInstancesWereKept()
+    {
+        Seed();
+        var logger = new CapturingLogger();
+
+        var run = await PurgeAsync(DeskX, ArchiveDataTypes.Shifts, logger);
+
+        run.Result.Success.Should().BeTrue(run.Result.Error);
+        logger.Messages.Should().Contain(m => m.StartsWith("Kept 2 of 4 ShiftInstances", StringComparison.Ordinal) && m.Contains("not in this desk's archive", StringComparison.Ordinal));
+        logger.Messages.Should().Contain(m => m.StartsWith("Marked 2 ShiftInstances and 2 ShiftAssignments of this desk for deletion (kept 2 ShiftInstances)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PurgeOfDeskX_WithASwapRequestOnAKeptInstance_DeletesItWithDeskXsAssignment_AndLeavesDeskYsRowsAlone()
+    {
+        var w = Seed();
+        int swapX;
+        using (var db = Raw())
+        {
+            // Desk X's own swap request on its own assignment a_x1, which sits on the kept shared instance.
+            // (A swap request whose assignment goes with a removed instance is a separate matter: see the report.)
+            var sx = new SwapRequest { CompanyId = DeskX, FromAssignmentId = w.Ax1, FromUserId = w.UserX1, ToUserId = w.UserX2, Status = RequestStatus.Declined };
+            db.SwapRequests.Add(sx);
+            db.SaveChanges();
+            swapX = sx.Id;
+        }
+
+        var run = await PurgeAsync(DeskX, ArchiveDataTypes.All);
+
+        run.Result.Success.Should().BeTrue(run.Result.Error);
+        SwapIds().Should().NotContain(swapX, "desk X's swap request is archived and purged, as before");
+        AssignmentIds().Should().NotContain(w.Ax1);
+        AssignmentIds().Should().Contain(w.Ay1);
+        InstanceIds().Should().Contain(w.Shared);
+        run.Result.DeletedCounts["SwapRequests"].Should().Be(1);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Pins: pass before and after the fix
     // ---------------------------------------------------------------------------------------------
@@ -492,6 +556,9 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
         run.Result.DeletedCounts["ShiftInstances"].Should().Be(4);
         run.Result.DeletedCounts["ShiftAssignments"].Should().Be(2);
         run.Result.DeletedCounts["OfflineShifts"].Should().Be(2);
+        run.Result.KeptCounts.Should().BeEmpty("nothing was spared, so nothing is reported as kept");
+        run.Result.DeletedCounts.Keys.Should().BeEquivalentTo(new[] { "SwapRequests", "TimeOffRequests", "OfflineShifts", "ShiftInstances", "ShiftAssignments", "Chores", "OnDuty" },
+            "the deleted-count keys are the ones the Data Lifecycle page has always listed");
     }
 
     [Fact]
