@@ -383,13 +383,21 @@ when the HTML grew by at least the preview bytes the page must contain; otherwis
 EVALUATED.
 
 **Recorded and measured (2026-12-12).** `perf_e02fd55.json` holds the plain e02fd55 build (`e02fd55fd9`, clean) on the dense files of this session
-(M0 9.4 MB, M1 33.5 MB; 2 weeks 2026-12-20..2027-01-02, 3 job-type calendars of 200 rows, 508 generated users): HTML median By-Person 4.44 MB, By-Shift
-2.36 MB, Chores 8.87 MB, On-Call 0.32 MB, Overview 1.97 MB, Team 0.77 MB - identical on M0 and M1, so the old build does ignore the annotation rows. Head `7e078d2`
-with the switch ON: HTML +0.03 % (Chores) to +1.39 % (Overview) on both files (budget 10 %), and in every run that was quiet at both ends the median TTFB stayed
-inside the budget (M0: 3 runs, -20 % .. +1 %; M1: 2 runs, -25 % .. +9 %). **A TTFB baseline is only valid for the machine state it was recorded in**: the same
-build on the same file moved by up to 60 % between sessions (On-Call 28 ms in four runs, 41-46 ms in four others, for e02fd55), a parallel `dotnet test` of another job moves the small pages by
-25-95 % (By-Person 347 ms against 179 ms), and the first run after a start is slow. Treat a TTFB failure as real only when it reproduces in runs that report
-`quietBefore` and an idle `after` in `host`; re-record a session baseline (`perf_record=<path>` on e02fd55) when the committed one is older than the machine state.
+(M0 9.4 MB, M1 33.5 MB; 2 weeks 2026-12-20..2027-01-02, 3 job-type calendars of 200 rows, 508 generated users), recorded in the machine's fast state (CPU
+calibration 58 ms, quiet before and after, two agreeing sweeps). HTML median By-Person 4.44 MB, By-Shift 2.36 MB, Chores 8.87 MB, On-Call 0.32 MB, Overview 1.97 MB,
+Team 0.77 MB - identical on M0 and M1, so the old build does ignore the annotation rows. Head `6dc3865` with the switch ON, same machine state (calibration 58 ms, four
+runs, quiet before and after): HTML +0.03 % (Chores) to +1.39 % (Overview) on both files (budget 10 %); median TTFB within budget on By-Person (+1 %), By-Shift
+(+10..+14 %), Chores (-1..+11 %), Overview (-1..+2 %) and Team (-1..+1 %), but **On-Call +33..+34 % on M0 (budget 15 %) and +47..+50 % on M1 (budget 25 %)** (28.4 ms ->
+38 ms, 27.6 -> 41 ms). The switch is not the cause: the same instance gave On-Call 37.8 ms ON, 38.2 ms OFF, 41.6 ms ON (`set_switch.py`), so the increase is
+always-on work added to the page since e02fd55 (the P0-07 per-target authorization of `Pages/Calendar/OnCall.cshtml.cs` is the candidate; a build-by-build bisect on a
+noisy machine did not settle it). This is a finding of the harness, not a harness failure; the (a) / (b) rows of the budget are read against e02fd55, so the decision
+(accept as an always-on delta, optimise, or move the comparison base) belongs to the plan.
+
+**A TTFB baseline is only valid for the machine state it was recorded in**: on this host the same build moved by up to 2.4x between states (CPU calibration 58 ms fast
+state, 139 ms slow state; On-Call 28 ms in the fast state and 41-46 ms in the slow one, for e02fd55 itself), a parallel `dotnet test` of another job moves the small pages by
+25-95 %, and the first run after a start is slow. The run therefore records the calibration and the host load, and a comparison lists a caveat when they differ from the
+recording. Treat a TTFB failure as real only when it reproduces in runs that report `quietBefore`, an idle `after`, agreeing sweeps and a calibration within 20 % of the
+baseline's; re-record a session baseline (`perf_record=<path>` on e02fd55) when the machine's fast state is not what the committed one was recorded in.
 
 **Server-side query counter (decision).** "Annotation queries per grid render = 2" cannot be observed from a browser, and a counter in the app would
 be production code for a test. It is asserted in xUnit instead, with a test-only EF `DbCommandInterceptor` (`ShiftManager.Tests/Helpers/AnnotationQueryCounter.cs`,
