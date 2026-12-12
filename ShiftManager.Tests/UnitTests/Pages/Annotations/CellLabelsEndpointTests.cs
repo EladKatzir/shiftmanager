@@ -98,7 +98,7 @@ public sealed class CellLabelsEndpointTests : IAsyncLifetime
         var result = await GetAsync(W.PEmployee, H.Person(H.ShiftsM1, W.Pat));
 
         H.StatusOf(result).Should().Be(200);
-        H.JsonOf(result).GetProperty("row").GetString().Should().BeEmpty("a user of another Project is no roster member of this calendar");
+        H.JsonOf(result).GetProperty("row").GetString().Should().Be("CellNotes_RowUnavailable", "a user of another Project is no roster member of this calendar");
         H.JsonOf(result).GetProperty("calendar").GetString().Should().Be("ShiftsCalendar - M1 / Alhut");
         await _h.ShouldHaveNoSideEffectsAsync();
     }
@@ -121,5 +121,70 @@ public sealed class CellLabelsEndpointTests : IAsyncLifetime
     public async Task AMalformedQuery_Is400(string query, string error)
     {
         H.ShouldBeBadRequest(await GetAsync(W.PEmployee, query), error);
+    }
+
+    // ---- fix round 1, S-M2: the labels are read only AFTER the resolver and the read check (strict mocks) -------------------------
+
+    private Task<IActionResult> GetWithAsync(int userId, string query, ICellLabelService labels) =>
+        _h.GetAsync(userId, query, s => new CellLabelsModel(s, labels), p => p.OnGetAsync());
+
+    [Fact]
+    public async Task NothingIsAskedOfTheLabelService_WhenTheRequestIsRefusedBeforeTheLabels()
+    {
+        var labels = new Mock<ICellLabelService>(MockBehavior.Strict);          // any call at all throws
+        var header = H.CellQuery(H.Header(H.ShiftsM1));
+
+        H.StatusOf(await GetWithAsync(W.PP2Manager, header, labels.Object)).Should().Be(404, "another Project: the resolver says no");
+        H.StatusOf(await GetWithAsync(W.POtherMoleculeAdmin, header, labels.Object)).Should().Be(404, "another molecule");
+        H.StatusOf(await GetWithAsync(W.POtherMoleculeAdmin, H.CellQuery(H.Header(H.OverviewDesk1)), labels.Object)).Should().Be(404, "another desk");
+        H.StatusOf(await GetWithAsync(W.PEmployee, "?scope=nonsense&kind=header&date=2026-12-13&target=0", labels.Object)).Should().Be(400);
+        H.StatusOf(await GetWithAsync(W.PEmployee, "?scope=shifts:1:1&kind=duty&date=2026-12-13&target=0", labels.Object)).Should().Be(400);
+        var anonymous = await _h.AnonymousAsync(null, header, s => new CellLabelsModel(s, labels.Object), p => p.OnGetAsync());
+        H.StatusOf(anonymous).Should().Be(401);
+        _h.SwitchOn = false;
+        H.StatusOf(await GetWithAsync(W.PEmployee, header, labels.Object)).Should().Be(404, "switch off");
+
+        labels.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task TheLabelService_IsGivenTheContextTheResolverReturnedForTheCaller_NotOneBuiltFromTheRequest()
+    {
+        CalendarContext? seen = null;
+        var labels = new Mock<ICellLabelService>(MockBehavior.Strict);
+        labels.Setup(l => l.GetLabelsAsync(It.IsAny<CellAnchor>(), It.IsAny<CalendarContext>()))
+            .Callback<CellAnchor, CalendarContext>((_, context) => seen = context)
+            .ReturnsAsync(new CellLabels("c", "l", "d", "r"));
+
+        var result = await GetWithAsync(W.POtherDeskDirector, H.CellQuery(H.Person(H.OverviewDesk1, W.Alice)), labels.Object);
+
+        H.StatusOf(result).Should().Be(200);
+        seen.Should().NotBeNull();
+        seen!.CanView.Should().BeTrue();
+        seen.ReadOnlyReason.Should().Be(CalendarReadOnlyReason.TeamProjection, "the context is the resolver's: Desk1 is a Team projection for this viewer");
+        seen.Ref!.ScopeKey.Should().Be("overview:1");
+        labels.Verify(l => l.GetLabelsAsync(It.IsAny<CellAnchor>(), It.IsAny<CalendarContext>()), Times.Once);
+    }
+
+    // ---- fix round 1, S-I2: the Team projection is no name oracle --------------------------------------------------------------
+
+    [Fact]
+    public async Task ATeamOnlyViewer_GetsTheSameAnswer_ForAHiddenPersonAsForAPersonWhoDoesNotExist()
+    {
+        // Ina: inactive. Rina: no job type. Mila: a Mil account. Bob: another desk. 9999: nobody. Carol: a person the Team page shows.
+        string Row(IActionResult result) => H.JsonOf(result).GetProperty("row").GetString()!;
+        var unknown = await GetAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, 9999));
+        H.StatusOf(unknown).Should().Be(200, "the cell itself is readable on a Team projection");
+
+        foreach (var hidden in new[] { W.Ina, W.Rina, W.Mila, W.Bob })
+        {
+            var result = await GetAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, hidden));
+
+            H.StatusOf(result).Should().Be(200);
+            H.JsonOf(result).GetRawText().Should().Be(H.JsonOf(unknown).GetRawText(), "user " + hidden + " must not be told apart from nobody");
+            Row(result).Should().Be("CellNotes_RowUnavailable");
+        }
+
+        Row(await GetAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, W.Alice))).Should().Be("User 20");
     }
 }

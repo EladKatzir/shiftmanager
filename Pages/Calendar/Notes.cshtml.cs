@@ -89,7 +89,7 @@ public class NotesModel : PageModel
             return NotFound();
 
         Anchor = anchor;
-        Labels = await _labels.GetLabelsAsync(anchor);
+        Labels = await _labels.GetLabelsAsync(anchor, context);
         ReadOnly = context.ReadOnlyReason is not null;
         AddRequested = Request.Query.ContainsKey("add");
         BackHref = anchor.Calendar.Kind switch

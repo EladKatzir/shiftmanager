@@ -1,5 +1,6 @@
 using System.Globalization;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using Moq;
 using ShiftManager.Models;
@@ -42,6 +43,10 @@ public sealed class CellLabelServiceTests : IDisposable
         return new CellLabelService(caller.Db, W.Validator(caller.Db), W.JobTypes(caller.Db), _names.Object, caller.Tenant, localizer.Object);
     }
 
+    /// <summary>What a row says when it may not be named (the validator refuses, or the Team page would not show the person):
+    /// the localizer here returns the key, so the key is what a test reads.</summary>
+    private const string Unavailable = "CellNotes_RowUnavailable";
+
     private async Task<CellLabels> LabelsAsync(CellAnchor anchor, int actor = W.Employee, string culture = "en-US")
     {
         var previousCulture = CultureInfo.CurrentCulture;
@@ -52,7 +57,8 @@ public sealed class CellLabelServiceTests : IDisposable
         try
         {
             using var caller = _world.As(actor);
-            return await Service(caller).GetLabelsAsync(anchor);
+            // a viewer of the calendar the anchor names, writable level: what ICalendarScopeResolver says for the viewer's own desk
+            return await Service(caller).GetLabelsAsync(anchor, CalendarContext.Viewable(anchor.Calendar, W.Project1));
         }
         finally
         {
@@ -137,7 +143,7 @@ public sealed class CellLabelServiceTests : IDisposable
     {
         var labels = await LabelsAsync(Person(CalendarRef.Shifts(W.Molecule1, W.Alhut), userId));
 
-        labels.Row.Should().BeEmpty("the validator refuses the person, so the service names nothing");
+        labels.Row.Should().Be(Unavailable, "the validator refuses the person, so the service names nothing - and says the same for every refusal");
         labels.Calendar.Should().Be("ShiftsCalendar - M1 / Alhut");
     }
 
@@ -160,7 +166,7 @@ public sealed class CellLabelServiceTests : IDisposable
     {
         var labels = await LabelsAsync(Slot(CalendarRef.Shifts(W.Molecule1, W.Alhut), shiftTypeId));
 
-        labels.Row.Should().BeEmpty();
+        labels.Row.Should().Be(Unavailable);
         _names.Verify(n => n.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()), Times.Never,
             "no name lookup happens for a shift the calendar does not show");
     }
@@ -185,7 +191,7 @@ public sealed class CellLabelServiceTests : IDisposable
     [InlineData(2)]    // no such type
     public async Task AnUnknownDutyType_IsNeverNamed(int typeValue)
     {
-        (await LabelsAsync(Duty(typeValue))).Row.Should().BeEmpty();
+        (await LabelsAsync(Duty(typeValue))).Row.Should().Be(Unavailable);
     }
 
     // ---- hostile names are returned as plain strings (the page and the script encode them) ------------------------------------
@@ -210,5 +216,167 @@ public sealed class CellLabelServiceTests : IDisposable
         var labels = await LabelsAsync(Header(CalendarRef.Shifts(777, null)));
 
         labels.Calendar.Should().Be("ShiftsCalendar");
+    }
+
+    // ---- fix round 1, S-M1: a row that cannot be named says so (the same words for every reason) ----------------------------------
+
+    [Fact]
+    public async Task ARowOnAnInactiveTab_IsNotNamed_ButTheCellStillHasItsCalendarLevelAndDate()
+    {
+        var labels = await LabelsAsync(Person(CalendarRef.Shifts(W.Molecule1, W.Alhut, W.TabOldInactive), W.Alice));
+
+        labels.Row.Should().Be(Unavailable, "the validator refuses an inactive tab, so the person is not named");
+        labels.Calendar.Should().Be("ShiftsCalendar - M1 / Alhut");
+        labels.Level.Should().NotBeNullOrEmpty();
+        labels.Date.Should().NotBeNullOrEmpty();
+    }
+
+    [Theory]
+    [InlineData(1999, 12, 31)]                // before 2000-01-01
+    [InlineData(2030, 1, 1)]                  // more than two years after "today" (W.D = 2026-12-13)
+    public async Task ARowOnADateOutsideTheWindow_IsNotNamed(int year, int month, int day)
+    {
+        var anchor = new CellAnchor(CalendarRef.Shifts(W.Molecule1, W.Alhut), AnnotationAnchorKind.PersonDay, new DateOnly(year, month, day), W.Alice);
+
+        var labels = await LabelsAsync(anchor);
+
+        labels.Row.Should().Be(Unavailable);
+        labels.Date.Should().Be(new DateOnly(year, month, day).ToString("D", CultureInfo.GetCultureInfo("en-US")));
+    }
+
+    [Fact]
+    public async Task ADateHeader_IsStillTheDay_OnAnInactiveTab()
+    {
+        (await LabelsAsync(Header(CalendarRef.Shifts(W.Molecule1, W.Alhut, W.TabOldInactive)))).Row.Should().Be("Day");
+    }
+
+    // ---- fix round 1, S-I2: an Overview person row, and the Team projection ------------------------------------------------------
+
+    [Fact]
+    public async Task AnOverviewViewer_IsToldTheNameOfAnyStandardPersonOfTheDesk_ActiveOrNot()
+    {
+        var overview = CalendarRef.Overview(W.Desk1);
+
+        (await LabelsAsync(Person(overview, W.Alice))).Row.Should().Be("User 20");
+        (await LabelsAsync(Person(overview, W.Ina))).Row.Should().Be("User 26", "the Overview page lists inactive people on request");
+        (await LabelsAsync(Person(overview, W.Rina))).Row.Should().Be("User 35", "a person without a job type is still on the Overview roster");
+    }
+
+    [Theory]
+    [InlineData(W.Bob)]       // another desk
+    [InlineData(W.Mila)]      // a Mil account is not on the roster
+    [InlineData(W.Gus)]       // a group user is not on the roster
+    [InlineData(9999)]        // does not exist
+    public async Task AnOverviewPersonOffTheRoster_IsNeverNamed(int userId)
+    {
+        var labels = await LabelsAsync(Person(CalendarRef.Overview(W.Desk1), userId));
+
+        labels.Row.Should().Be(Unavailable);
+    }
+
+    /// <summary>The label of an Overview person row as a viewer who may open Desk1 only as a TEAM projection (their active
+    /// desk is Desk2): the context is the real resolver's, so the test cannot drift from what the endpoint passes.</summary>
+    private bool _personasSeeded;
+
+    private async Task<CellLabels> AsTeamViewerAsync(int targetUserId)
+    {
+        if (!_personasSeeded) { await _world.SeedPersonasAsync(); _personasSeeded = true; }     // the role personas (a Director of Desk2, ...)
+        var anchor = Person(CalendarRef.Overview(W.Desk1), targetUserId);
+        using var caller = _world.As(W.POtherDeskDirector);
+        var context = await W.Resolver(caller).ResolveAsync(anchor.Calendar.ScopeKey, W.POtherDeskDirector);
+        context.CanView.Should().BeTrue();
+        context.ReadOnlyReason.Should().Be(CalendarReadOnlyReason.TeamProjection, "the premise: this viewer sees Desk1 as a Team projection");
+        return await Service(caller).GetLabelsAsync(anchor, context);
+    }
+
+    [Theory]
+    [InlineData(W.Alice, "User 20")]    // active, Standard, Alhut
+    [InlineData(W.Carol, "User 22")]    // active, Standard, the Text job type of the same molecule: the Team page offers it
+    public async Task ATeamViewer_IsToldTheNameOfAPersonTheTeamPageShows(int userId, string expected)
+    {
+        (await AsTeamViewerAsync(userId)).Row.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(W.Ina)]       // inactive: the Team page lists active people only
+    [InlineData(W.Rina)]      // no job type: the Team page lists a desk by job type
+    [InlineData(W.Mila)]      // a Mil account
+    [InlineData(W.Bob)]       // another desk
+    public async Task ATeamViewer_IsNeverToldTheNameOfAPersonTheTeamPageWouldNotShow_AndGetsTheSameAnswerAsForAnUnknownId(int userId)
+    {
+        var unknown = await AsTeamViewerAsync(9999);
+
+        var labels = await AsTeamViewerAsync(userId);
+
+        labels.Row.Should().Be(Unavailable);
+        labels.Should().Be(unknown, "no field tells a hidden person from a person who does not exist");
+    }
+
+    [Fact]
+    public async Task ATeamViewer_IsNeverToldTheNameOfAPersonWhoseJobTypeIsNotOfTheDesksMolecule()
+    {
+        // The Team page lists the job types of the desk's molecule; Carol now holds one of another Project's molecule.
+        _world.Db.Users.IgnoreQueryFilters().Single(u => u.Id == W.Carol).JobTypeId = W.P2Job;
+        await _world.Db.SaveChangesAsync();
+
+        var labels = await AsTeamViewerAsync(W.Carol);
+
+        labels.Row.Should().Be(Unavailable);
+        labels.Should().Be(await AsTeamViewerAsync(9999));
+    }
+
+    [Fact]
+    public async Task TheTeamGate_IsIndependentOfTheValidator_AndTheValidatorIsAlwaysAskedFirstForAPersonRow()
+    {
+        // A validator that says "valid, on the roster" for an INACTIVE person: the Team gate still refuses to name them.
+        var validator = new Mock<ICalendarAnchorValidator>(MockBehavior.Strict);
+        validator.Setup(v => v.ValidateAsync(It.IsAny<CellAnchor>()))
+            .ReturnsAsync(AnchorValidationResult.Valid(new SubjectFacts(W.Ina, W.Desk1, true)));
+        if (!_personasSeeded) { await _world.SeedPersonasAsync(); _personasSeeded = true; }
+        var anchor = Person(CalendarRef.Overview(W.Desk1), W.Ina);
+        using var caller = _world.As(W.POtherDeskDirector);
+        var context = await W.Resolver(caller).ResolveAsync(anchor.Calendar.ScopeKey, W.POtherDeskDirector);
+        var localizer = new Mock<IStringLocalizer<SharedResources>>();
+        localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
+        var service = new CellLabelService(caller.Db, validator.Object, W.JobTypes(caller.Db), _names.Object, caller.Tenant, localizer.Object);
+
+        var labels = await service.GetLabelsAsync(anchor, context);
+
+        labels.Row.Should().Be(Unavailable);
+        validator.Verify(v => v.ValidateAsync(anchor), Times.Once);
+    }
+
+    [Fact]
+    public async Task APersonRefusedByTheValidator_IsNeverNamed_EvenWhenTheUserExists()
+    {
+        _world.Db.Users.IgnoreQueryFilters().Single(u => u.Id == W.Bob).DisplayName = "Bob the secret";
+        await _world.Db.SaveChangesAsync();
+        var validator = new Mock<ICalendarAnchorValidator>(MockBehavior.Strict);
+        validator.Setup(v => v.ValidateAsync(It.IsAny<CellAnchor>()))
+            .ReturnsAsync(AnchorValidationResult.Refused(AnchorValidationError.Forbidden, AnchorRejection.SubjectOtherDesk, new SubjectFacts(W.Bob, W.Desk2, false)));
+        using var caller = _world.As(W.Employee);
+        var localizer = new Mock<IStringLocalizer<SharedResources>>();
+        localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
+        var service = new CellLabelService(caller.Db, validator.Object, W.JobTypes(caller.Db), _names.Object, caller.Tenant, localizer.Object);
+        var anchor = Person(CalendarRef.Overview(W.Desk1), W.Bob);
+
+        var labels = await service.GetLabelsAsync(anchor, CalendarContext.Viewable(anchor.Calendar, W.Project1));
+
+        labels.Row.Should().Be(Unavailable);
+        (labels.Calendar + labels.Level + labels.Date + labels.Row).Should().NotContain("secret");
+        validator.Verify(v => v.ValidateAsync(anchor), Times.Once, "the validator is the one gate between a target id and a name");
+    }
+
+    [Fact]
+    public async Task ADateHeader_NeverAsksTheValidator()
+    {
+        var validator = new Mock<ICalendarAnchorValidator>(MockBehavior.Strict);
+        using var caller = _world.As(W.Employee);
+        var localizer = new Mock<IStringLocalizer<SharedResources>>();
+        localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
+        var service = new CellLabelService(caller.Db, validator.Object, W.JobTypes(caller.Db), _names.Object, caller.Tenant, localizer.Object);
+        var anchor = Header(CalendarRef.Overview(W.Desk1));
+
+        (await service.GetLabelsAsync(anchor, CalendarContext.Viewable(anchor.Calendar, W.Project1))).Row.Should().Be("Day");
     }
 }

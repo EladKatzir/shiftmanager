@@ -21,7 +21,11 @@ public sealed record CellLabels(string Calendar, string Level, string Date, stri
 /// </summary>
 public interface ICellLabelService
 {
-    Task<CellLabels> GetLabelsAsync(CellAnchor anchor);
+    /// <param name="anchor">The cell, already proven readable by the caller.</param>
+    /// <param name="context">The context <see cref="ICalendarScopeResolver"/> returned for the caller's own id — never one built
+    /// from client data. A Team projection (<see cref="CalendarReadOnlyReason.TeamProjection"/>) names a person only when the Team
+    /// page itself would show that person to the viewer.</param>
+    Task<CellLabels> GetLabelsAsync(CellAnchor anchor, CalendarContext context);
 }
 
 /// <inheritdoc cref="ICellLabelService"/>
@@ -45,14 +49,15 @@ public sealed class CellLabelService : ICellLabelService
         _localizer = localizer;
     }
 
-    public async Task<CellLabels> GetLabelsAsync(CellAnchor anchor)
+    public async Task<CellLabels> GetLabelsAsync(CellAnchor anchor, CalendarContext context)
     {
         ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(context);
         return new CellLabels(
             await CalendarLabelAsync(anchor.Calendar),
             await LevelLabelAsync(anchor.Calendar),
             anchor.Date.ToString("D", CultureInfo.CurrentCulture),
-            await RowLabelAsync(anchor));
+            await RowLabelAsync(anchor, context));
     }
 
     private static bool IsHebrew() =>
@@ -116,7 +121,7 @@ public sealed class CellLabelService : ICellLabelService
         return tab is null ? string.Empty : IsHebrew() ? First(tab.NameHe, tab.NameEn) : First(tab.NameEn, tab.NameHe);
     }
 
-    private async Task<string> RowLabelAsync(CellAnchor anchor)
+    private async Task<string> RowLabelAsync(CellAnchor anchor, CalendarContext context)
     {
         if (anchor.Kind == AnnotationAnchorKind.DateHeader)
             return _localizer["Day"].Value;

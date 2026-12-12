@@ -36,7 +36,7 @@ public class CellLabelsModel : AnnotationEndpointModel
         if (resolved is not { } read || !read.Permissions.CanRead(anchor))
             return NotFound();
 
-        var labels = await _labels.GetLabelsAsync(anchor);
+        var labels = await _labels.GetLabelsAsync(anchor, read.Context);
         return Json(new { calendar = labels.Calendar, level = labels.Level, date = labels.Date, row = labels.Row });
     }
 }
