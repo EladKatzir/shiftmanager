@@ -41,7 +41,7 @@ function makeServer() {
         }
         if (route === 'CellLabels' && method === 'GET') return { status: 200, body: state.labels };
         if (route === 'Note' && method === 'POST') {
-            if (String(body.text).length > 2000) return { status: 400, body: { error: 'ANNOTATION_TOO_LONG', message: 'too long' } };
+            if (core.normalizeText(body.text).length > 2000) return { status: 400, body: { error: 'ANNOTATION_TOO_LONG', message: 'too long' } };
             const n = { id: state.nextId++, authorId: viewer.id, authorName: viewer.name, text: body.text, version: 1, createdAt: stamp(), updatedAt: stamp(), deleted: false, revisions: [] };
             n.revisions.push({ version: 1, text: n.text, changeKind: 'created', editorName: viewer.name, editedAt: n.createdAt });
             state.notes.push(n);

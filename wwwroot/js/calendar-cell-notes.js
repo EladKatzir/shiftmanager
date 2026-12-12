@@ -38,6 +38,8 @@
 
     var KINDS = { header: true, person: true, slot: true, duty: true };
     var NARROW_MAX = 767;                // --breakpoint-md is 768: below it the grid is a phone / small tablet layout
+    var NOTE_MAX_LENGTH = 2000;          // AnnotationTextNormalizer.CellNoteMaxLength (a xUnit test pins the two together)
+    var COUNTER_FROM = 0.9;              // the live counter appears at 90 % of the limit (as UI-03b's Free Text editor)
     var NOTES_PATH = '/Calendar/Notes';
 
     function has(obj, name) {
@@ -310,6 +312,12 @@
             identity[name] = typeof body[name] === 'string' ? body[name] : '';
         });
         return identity;
+    }
+
+    /** The server's normalisation (AnnotationTextNormalizer.Normalize): CRLF and CR -> LF, C0 controls except LF and TAB removed, trimmed. */
+    function normalizeText(text) {
+        if (text === null || text === undefined) return '';
+        return String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim();
     }
 
     function noteIsDirty(editor) {
@@ -627,6 +635,11 @@
                 changed();
                 return Promise.resolve({ ok: true, noChange: true });
             }
+            if (normalizeText(editor.text).length > NOTE_MAX_LENGTH) {          // the server would answer 400: say so without a round trip
+                editor.error = { kind: 'tooLong' };
+                changed();
+                return Promise.resolve({ ok: false, reason: 'tooLong' });
+            }
             editor.busy = true; editor.error = null;
             changed();
             var running = doSave(editor).then(function (result) { if (saving === running) saving = null; return result; });
@@ -664,6 +677,8 @@
             } else if (result.status === 400) {
                 editor.error = { kind: 'invalid', message: body && typeof body.message === 'string' ? body.message : null, code: body && typeof body.error === 'string' ? body.error : null };
                 reason = 'invalid';
+            } else if (result.status === 413) {
+                editor.error = { kind: 'tooLong' }; reason = 'tooLong';          // a paste past the request size limit
             } else if (result.status === 401) {
                 editor.error = { kind: 'signedOut' }; reason = 'signedOut';
             } else if (result.status === 403) {
@@ -672,6 +687,13 @@
                 editor.error = { kind: 'failed', status: result.status }; reason = 'failed';
             }
             changed();
+            if (movedOn(result.status)) {
+                // The server's refusal may only mean the note is not what this list says any more: the real endpoints answer 403 for an
+                // edit of a note deleted meanwhile. Look again; if the note is gone, the typed text is offered as a new note.
+                await refresh();
+                if (state.editor === editor && !isNew && editor.gone) { editor.error = null; editor.conflict = null; reason = 'gone'; }
+                changed();
+            }
             return { ok: false, reason: reason };
         }
 
@@ -714,6 +736,11 @@
 
         // ---- note actions -------------------------------------------------------------------------------------------
 
+        /** Statuses that can mean "what the list shows is no longer what the server has": the cell is read again. 401, 5xx and a dead network say nothing about it. */
+        function movedOn(status) {
+            return status === 400 || status === 403 || status === 404 || status === 409;
+        }
+
         function failToast(status, key) {
             if (status === 401) toast('error', 'signedOut');
             else if (status === 403) toast('error', 'forbidden');
@@ -727,8 +754,12 @@
             if (!(await ask('delete', { mine: note.mine === true }))) return false;
             var result = await write('delete', { noteId: noteId });
             if (result.status !== 200) {
+                if (movedOn(result.status)) {
+                    await refresh();                                     // a stale delete just refreshes: the note may be gone already
+                    var now = findNote(noteId);
+                    if (!now || now.deleted === true) { toast('info', 'alreadyGone'); return false; }
+                }
                 failToast(result.status, 'deleteFailed');
-                if (result.status === 404) await refresh();
                 return false;
             }
             if (state.editor && state.editor.noteId === noteId) {
@@ -746,7 +777,7 @@
             var result = await write('restore', { noteId: noteId, version: note.version });
             if (result.status !== 200) {
                 failToast(result.status, 'restoreFailed');
-                if (result.status === 404 || result.status === 403) await refresh();
+                if (movedOn(result.status)) await refresh();
                 return false;
             }
             say('restored');
@@ -794,6 +825,7 @@
             var result = await write('restore', { noteId: noteId, version: version });
             if (result.status !== 200) {
                 failToast(result.status, 'restoreFailed');
+                if (movedOn(result.status)) await refresh();
                 return false;
             }
             say('restored');
@@ -1345,6 +1377,9 @@
         groupCell: groupCell,
         historyRows: historyRows,
         decideLeave: decideLeave,
+        NOTE_MAX_LENGTH: NOTE_MAX_LENGTH,
+        COUNTER_FROM: COUNTER_FROM,
+        normalizeText: normalizeText,
         escapeTarget: escapeTarget,
         chooseFocusReturn: chooseFocusReturn
     };
