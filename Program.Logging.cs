@@ -332,6 +332,10 @@ public partial class Program
         Message = "ShiftManager started. Version={Version}, Environment={Environment}, URLs={Urls}, Email={EmailEnabled}, Griffin={GriffinEnabled}, API={ApiEnabled}")]
     private static partial void LogStartupBanner(ILogger logger, string version, string environment, string urls, bool emailEnabled, bool griffinEnabled, bool apiEnabled);
 
+    [LoggerMessage(EventId = 91060, Level = LogLevel.Warning,
+        Message = "Input validator warm-up failed; the first requests will pay the regex first-use cost")]
+    private static partial void LogValidatorWarmUpFailed(ILogger logger, System.Exception ex);
+
     // ── 91100-91199: Feature flag startup logging ──
 
     [LoggerMessage(EventId = 91100, Level = LogLevel.Information,
