@@ -56,8 +56,11 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         // SECURITY-AUDITED: the annotation tables have no query filter; IgnoreQueryFilters only keeps the joined
         // ShiftTabs filter-free so tab state is read for every tab of the calendar. Scope = this CalendarKey, which the
         // caller resolved (Project bound + viewability) before calling.
+        // UI-02 fix round 1 (I-4): the VIEWED level's cleared rows (text "") are read too, for their version only; another
+        // level's cleared row is never read (it is nothing to show there, and never this level's version).
         var texts = await _db.CalendarFreeTexts.IgnoreQueryFilters().AsNoTracking()
-            .Where(f => f.CalendarKey == calendarKey && f.Date >= from && f.Date <= to && f.Text != ""
+            .Where(f => f.CalendarKey == calendarKey && f.Date >= from && f.Date <= to
+                        && (f.Text != "" || f.ScopeKey == scopeKey)
                         && (!onTab || f.ScopeKey == scopeKey || f.ScopeKey == calendarKey))
             .Select(f => new RangeRow(f.ScopeKey, f.TabId, f.TabNameEn, f.TabNameHe,
                 f.Tab != null, f.Tab != null ? f.Tab.NameEn : null, f.Tab != null ? f.Tab.NameHe : null,
@@ -84,8 +87,16 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             return level;
         }
 
+        // A cleared row keeps its version: recorded by cell, and put into the cell's summary below only when the cell
+        // exists for another reason (notes, another level) — a cleared-only cell stays out of Cells (W2).
+        var cleared = new Dictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), int>();
         foreach (var row in texts)
         {
+            if (row.Text!.Length == 0)
+            {
+                cleared[(row.Kind, row.Date, row.TargetId)] = row.Version;
+                continue;
+            }
             var level = Level(row);
             (level.Preview, level.HasMore) = AnnotationTextNormalizer.BuildPreview(row.Text!);
             level.Version = row.Version;
@@ -105,10 +116,13 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
                 .Select(l => new InheritedLevelSummary(l.Info.Level, l.Info.TabId, l.Info.TabNameEn, l.Info.TabNameHe,
                     l.Info.Removed, l.Preview, l.HasMore, l.NoteCount, l.Info.TabColor))
                 .ToList();
-            result[key] = new CellAnnotationSummary(own?.Preview, own?.HasMore ?? false, own?.Version ?? 0,
+            var ownVersion = own?.Version ?? 0;
+            if (ownVersion == 0 && cleared.TryGetValue(key, out var clearedVersion))
+                ownVersion = clearedVersion;
+            result[key] = new CellAnnotationSummary(own?.Preview, own?.HasMore ?? false, ownVersion,
                 own?.NoteCount ?? 0, inherited);
         }
-        return new AnnotationRange(result);
+        return new AnnotationRange(result, cleared);
     }
 
     public async Task<CellAnnotationDetail> GetCellAsync(CellAnchor a)

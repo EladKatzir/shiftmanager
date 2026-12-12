@@ -135,9 +135,10 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     }
 
     /// <summary>A cell the range read has nothing for, as the view the partial draws (a writer's empty anchor, or a
-    /// staged value on an otherwise empty cell).</summary>
-    public static CellAnnotationView Blank(bool canWrite, bool canAddNote, StagedFreeTextView? staged = null) =>
-        new() { CanWrite = canWrite, CanAddNote = canAddNote, Staged = staged };
+    /// staged value on an otherwise empty cell). <paramref name="version"/> is the stored version of the level's CLEARED
+    /// Free Text (<see cref="AnnotationRange.ClearedVersion"/>), 0 when the cell never had one.</summary>
+    public static CellAnnotationView Blank(bool canWrite, bool canAddNote, StagedFreeTextView? staged = null, int version = 0) =>
+        new() { CanWrite = canWrite, CanAddNote = canAddNote, Staged = staged, Version = version };
 
     private static string? Pick(bool hebrew, string? he, string? en) =>
         hebrew

@@ -48,7 +48,9 @@ public sealed class CellAnnotationView
     /// <summary>The text has more than the preview shows (cut, or more than two lines): the expand control renders.</summary>
     public bool HasMore { get; init; }
 
-    /// <summary>The viewed level's Free Text version (0 = none): the editor's base version, <c>data-annot-v</c>.</summary>
+    /// <summary>The viewed level's stored Free Text version (0 = it never had one) — also while the text is cleared (the row
+    /// and its version are kept), so a live clear reads as newer than the text it cleared (<c>data-annot-v</c>, the
+    /// patcher's drop rule). An editor takes its base version from <c>GET Cell</c>.</summary>
     public int Version { get; init; }
 
     /// <summary>Live Cell Notes of the viewed level only (inherited notes never count here; deleted ones never count — R106).</summary>

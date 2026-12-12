@@ -85,7 +85,8 @@ public class CellFragmentModel : AnnotationEndpointModel
         var culture = CultureInfo.CurrentUICulture;
         var summary = range.Cells.TryGetValue((anchor.Kind, anchor.Date, anchor.TargetId), out var found) ? found : null;
         var view = summary is null
-            ? CalendarAnnotationGridBuilder.Blank(canWrite, canAddNote, staged)
+            ? CalendarAnnotationGridBuilder.Blank(canWrite, canAddNote, staged,
+                range.ClearedVersion(anchor.Kind, anchor.Date, anchor.TargetId))
             : CalendarAnnotationGridBuilder.From(summary, canWrite, canAddNote, culture, staged);
 
         var variant = anchor.Kind == AnnotationAnchorKind.DateHeader
