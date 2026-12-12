@@ -49,8 +49,9 @@ function makeServer() {
         }
         const note = state.notes.find((n) => n.id === (body && body.noteId !== undefined ? body.noteId : Number(u.searchParams.get('noteId'))));
         if (route === 'NoteEdit') {
-            if (!note || note.deleted) return { status: 404, body: null };
-            if (note.authorId !== viewer.id) return { status: 403, body: null };
+            // NoteEdit.cshtml.cs: an unknown id is 404, but a DELETED note is 403 (CanEditNote needs a live note) - not 404.
+            if (!note) return { status: 404, body: null };
+            if (note.deleted || note.authorId !== viewer.id) return { status: 403, body: null };
             if (body.baseVersion !== note.version) return { status: 409, body: { server: view(note, viewer) } };
             if (body.text === note.text) return { status: 200, body: { noChange: true, note: view(note, viewer) } };
             note.text = body.text; note.version++; note.updatedAt = stamp();
@@ -58,13 +59,15 @@ function makeServer() {
             return { status: 200, body: { note: view(note, viewer) } };
         }
         if (route === 'NoteDelete') {
+            // NoteDelete.cshtml.cs: an unknown id is 404; deleting an already deleted note is 403 (CanDeleteNote is false for it).
             if (!note) return { status: 404, body: null };
-            if (!(note.authorId === viewer.id || viewer.moderator)) return { status: 403, body: null };
+            if (note.deleted || !(note.authorId === viewer.id || viewer.moderator)) return { status: 403, body: null };
             note.deleted = true; note.deletedBy = note.authorId === viewer.id ? 'author' : 'moderator'; note.version++;
             note.revisions.push({ version: note.version, text: note.text, changeKind: note.deletedBy === 'author' ? 'deleted' : 'moderatorDeleted', editorName: viewer.name, editedAt: stamp() });
             return { status: 200, body: { deletedAs: note.deletedBy, note: view(note, viewer) } };
         }
         if (route === 'NoteRestore') {
+            if (!note) return { status: 404, body: null };
             const v = view(note, viewer);
             if (!(v.canRestore || (!note.deleted && note.authorId === viewer.id))) return { status: 403, body: null };
             const rev = note.revisions.find((r) => r.version === body.version);
@@ -355,7 +358,7 @@ test('409 "use theirs": the editor takes the server text and base, no request is
     assert.equal(ann.controller.isDirty(), false);
 });
 
-test('the note was deleted while it was being edited: 404 keeps the text; "add as a new note" saves it as one', async () => {
+test('the note was deleted while it was being edited: the real server answers 403, the cell is refreshed, the text stays and "add as a new note" saves it as one (S-I1)', async () => {
     const server = makeServer();
     const ann = makeController(server, ANN);
     await ann.controller.open(ANCHOR);
@@ -364,10 +367,14 @@ test('the note was deleted while it was being edited: 404 keeps the text; "add a
     ann.controller.startEdit(id);
     ann.controller.setText('my long edit');
     server.handle(MOD, 'POST', '/Api/Calendar/Annotations/NoteDelete', { noteId: id });
+    const cellReads = requestsTo(server, 'Cell?').length;
     const result = await ann.controller.saveEditor();
     assert.equal(result.reason, 'gone');
     assert.equal(ann.controller.getState().editor.gone, true);
+    assert.equal(ann.controller.getState().editor.error, null, 'the "gone" notice replaces the generic "not allowed"');
     assert.equal(ann.controller.getState().editor.text, 'my long edit');
+    assert.equal(requestsTo(server, 'Cell?').length, cellReads + 1, 'the list was refreshed: it no longer shows the note as live');
+    assert.deepEqual(live(ann.controller), []);
     ann.controller.addAsNew();
     assert.equal(ann.controller.getState().editor.mode, 'new');
     assert.equal(ann.controller.getState().editor.text, 'my long edit');
@@ -708,4 +715,273 @@ test('without a hook nothing about drafts is sent', async () => {
     const { controller } = makeController(server, ANN);
     await controller.open(ANCHOR);
     assert.equal(requestsTo(server, 'Cell?')[0].url.indexOf('draft'), -1);
+});
+
+// ---- fix round 1, S-I1: what the real server answers when the note moved on ---------------------------------------------------
+
+async function withNote(server, viewer, text) {
+    const ann = makeController(server, viewer);
+    await ann.controller.open(ANCHOR);
+    ann.controller.startAdd(text || 'v1');
+    await ann.controller.saveEditor();
+    return ann;
+}
+
+test('S-I1: deleting a note somebody else already deleted (the real 403): the list is refreshed, the note is shown as deleted, and the toast says it was already changed', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN);
+    const id = live(ann.controller)[0].id;
+    const mod = makeController(server, MOD);
+    await mod.controller.open(ANCHOR);
+    assert.equal(live(mod.controller).length, 1);
+    server.handle(MOD, 'POST', '/Api/Calendar/Annotations/NoteDelete', { noteId: id });     // a second moderator deletes it first
+    const reads = requestsTo(server, 'Cell?').length;
+    assert.equal(await mod.controller.requestDelete(id), false);
+    assert.equal(requestsTo(server, 'Cell?').length, reads + 1, 'the stale list was refreshed');
+    assert.equal(live(mod.controller).length, 0, 'the note is no longer listed as live');
+    assert.equal(mod.controller.getState().groups.deleted.length, 1);
+    assert.deepEqual(mod.calls.toast, [['info', 'alreadyGone']], 'not "you are not allowed": the note simply moved on');
+});
+
+test('S-I1: a refused delete that leaves the note live is still a refusal (the toast says so)', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN);
+    const id = live(ann.controller)[0].id;
+    server.state.failNext = { match: 'NoteDelete', answer: { status: 403, body: null } };
+    assert.equal(await ann.controller.requestDelete(id), false);
+    assert.deepEqual(ann.calls.toast, [['error', 'forbidden']]);
+    assert.equal(live(ann.controller).length, 1);
+});
+
+// Every status that means "what you are acting on may not be what the server has any more" refreshes the cell; statuses that
+// say nothing about the cell (signed out, server error, network) do not.
+for (const [status, refreshes] of [[400, true], [403, true], [404, true], [409, true], [401, false], [500, false], [0, false]]) {
+    const answer = status === 0 ? null : { status, body: status === 400 ? { error: 'X', message: 'm' } : null };
+    const how = (server) => { server.state.failNext = status === 0 ? { match: 'NoteEdit', throws: true } : { match: 'NoteEdit', answer }; };
+    test('S-I1: an edit answered ' + status + (refreshes ? ' refreshes the cell' : ' does not refresh') + ' and always keeps the text', async () => {
+        const server = makeServer();
+        const ann = await withNote(server, ANN);
+        const id = live(ann.controller)[0].id;
+        ann.controller.startEdit(id); ann.controller.setText('typed, not lost');
+        how(server);
+        const reads = requestsTo(server, 'Cell?').length;
+        const result = await ann.controller.saveEditor();
+        assert.equal(result.ok, false);
+        assert.equal(requestsTo(server, 'Cell?').length, reads + (refreshes ? 1 : 0));
+        assert.equal(ann.controller.getState().editor.text, 'typed, not lost');
+        assert.equal(ann.controller.getState().editor.busy, false);
+    });
+}
+
+test('S-I1: a refused edit of a note that is still live (rights changed) keeps the editor and says "not allowed" - it is not mistaken for a deleted note', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN);
+    const id = live(ann.controller)[0].id;
+    ann.controller.startEdit(id); ann.controller.setText('typed');
+    server.state.failNext = { match: 'NoteEdit', answer: { status: 403, body: null } };
+    const result = await ann.controller.saveEditor();
+    assert.equal(result.reason, 'forbidden');
+    const e = ann.controller.getState().editor;
+    assert.equal(e.gone, false);
+    assert.equal(e.error.kind, 'forbidden');
+    assert.equal(e.text, 'typed');
+});
+
+test('S-I1: a note that no longer exists at all (404) is "gone" too, and the same text can be saved as a new note', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN);
+    const id = live(ann.controller)[0].id;
+    ann.controller.startEdit(id); ann.controller.setText('typed');
+    server.state.notes.length = 0;
+    const result = await ann.controller.saveEditor();
+    assert.equal(result.reason, 'gone');
+    assert.equal(ann.controller.addAsNew(), true);
+    assert.equal((await ann.controller.saveEditor()).ok, true);
+    assert.deepEqual(live(ann.controller).map((n) => n.text), ['typed']);
+});
+
+test('S-I1: a 409 without the server version still refreshes the list behind the editor', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN);
+    const id = live(ann.controller)[0].id;
+    ann.controller.startEdit(id); ann.controller.setText('typed');
+    server.handle(ANN, 'POST', '/Api/Calendar/Annotations/NoteEdit', { noteId: id, text: 'elsewhere', baseVersion: 1 });
+    const result = await ann.controller.saveEditor();                 // the real 409 carries the server note: the conflict choice is offered
+    assert.equal(result.reason, 'conflict');
+    assert.deepEqual(live(ann.controller).map((n) => n.text), ['elsewhere'], 'the list behind the editor shows the current text');
+    assert.equal(ann.controller.getState().editor.text, 'typed');
+    assert.ok(ann.controller.getState().editor.conflict);
+});
+
+for (const op of ['restore', 'restoreRevision']) {
+    for (const status of [400, 403, 404, 409]) {
+        test('S-I1: ' + op + ' answered ' + status + ' refreshes the cell', async () => {
+            const server = makeServer();
+            const ann = await withNote(server, ANN);
+            const id = live(ann.controller)[0].id;
+            await ann.controller.requestDelete(id);                              // the author deletes: it can be restored
+            if (op === 'restoreRevision') {                                        // restoring a revision needs a live note: restore, then use the history
+                await ann.controller.restore(id);
+                assert.equal(live(ann.controller).length, 1);
+            }
+            server.state.failNext = { match: 'NoteRestore', answer: { status, body: null } };
+            const reads = requestsTo(server, 'Cell?').length;
+            const ok = op === 'restore' ? await ann.controller.restore(id) : await ann.controller.restoreRevision(id, 1);
+            assert.equal(ok, false);
+            assert.equal(requestsTo(server, 'Cell?').length, reads + 1);
+        });
+    }
+}
+
+// ---- fix round 1, S-I3: the transitions that keep a user's text, one test each ---------------------------------------------
+
+test('S-I3 (JM1): a refresh that finds the cell gone (404) keeps a dirty editor and its text; a clean one is dropped', async () => {
+    const server = makeServer();
+    const dirty = makeController(server, ANN);
+    await dirty.controller.open(ANCHOR);
+    dirty.controller.startAdd('typed');
+    server.state.failNext = { match: 'Cell?', answer: { status: 404, body: null } };
+    await dirty.controller.refresh();
+    const s = dirty.controller.getState();
+    assert.ok(s.editor, 'the editor survives');
+    assert.equal(s.editor.text, 'typed');
+    assert.equal(s.notice, 'cellGone');
+    assert.equal(s.stale, true);
+    assert.equal(s.load, 'ready', 'the panel does not turn into "unavailable" over typed text');
+
+    const clean = makeController(server, ANN);
+    await clean.controller.open(ANCHOR);
+    clean.controller.startAdd();
+    server.state.failNext = { match: 'Cell?', answer: { status: 404, body: null } };
+    await clean.controller.refresh();
+    assert.equal(clean.controller.getState().editor, null);
+    assert.equal(clean.controller.getState().load, 'unavailable');
+});
+
+test('S-I3 (JM2): a refresh that was started for a cell the user has left is never applied to the cell they are on now', async () => {
+    const server = makeServer();
+    let hold = null;
+    const answers = { '2026-01-05': 'text of the 5th', '2026-01-06': 'text of the 6th' };
+    const notesFor = (url) => [{ id: 1, authorName: 'x', mine: false, text: answers[/date=([0-9-]+)/.exec(url)[1]], version: 1, deleted: false, canEdit: false, canDelete: false, canRestore: false }];
+    const body = (url) => ({ status: 200, body: { anchor: {}, level: 'calendar', freeText: null, notes: notesFor(url), inherited: [], permissions: { canAddNote: true, canOpenSource: false } } });
+    const { controller } = makeController(server, ANN, {
+        fetchJson: async (method, url, b) => {
+            if (url.indexOf('Cell?') < 0) return server.handle(ANN, method, url, b);
+            if (hold && url.indexOf('2026-01-05') >= 0) { const gate = hold; hold = null; await gate.promise; return body(url); }
+            return body(url);
+        }
+    });
+    await controller.open(ANCHOR);
+    let release;
+    hold = { promise: new Promise((r) => { release = r; }) };
+    const slowRefresh = controller.refresh();                               // reads the 5th, slowly
+    await settle();
+    await controller.open(OTHER);                                           // the user moves to the 6th
+    release();
+    await slowRefresh;
+    await settle();
+    const texts = controller.getState().cell.notes.map((n) => n.text);
+    assert.deepEqual(texts, ['text of the 6th'], 'the 5th\'s late answer was dropped');
+});
+
+test('S-I3 (JM5): Edit never replaces an editor that holds unsaved text (a new note or another note\'s edit)', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN, 'first');
+    ann.controller.startAdd('second'); await ann.controller.saveEditor();
+    const [a, b] = live(ann.controller).map((n) => n.id);
+    ann.controller.startAdd('unsaved new note');
+    assert.equal(ann.controller.startEdit(a), false);
+    assert.equal(ann.controller.getState().editor.mode, 'new');
+    assert.equal(ann.controller.getState().editor.text, 'unsaved new note');
+    await ann.controller.cancelEditor();                                       // asks, answered yes
+    ann.controller.startEdit(a); ann.controller.setText('edit of a, unsaved');
+    const blockedBefore = ann.calls.blocked;
+    assert.equal(ann.controller.startEdit(b), false);
+    assert.equal(ann.controller.getState().editor.noteId, a);
+    assert.equal(ann.controller.getState().editor.text, 'edit of a, unsaved');
+    assert.equal(ann.calls.blocked, blockedBefore + 1, 'the shell is told to point at the editor');
+});
+
+test('S-I3 (JM7): text arriving for a new note while another note\'s edit holds unsaved text is shown apart, never dropped, and the edit is untouched', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN, 'first');
+    const id = live(ann.controller)[0].id;
+    ann.controller.startEdit(id); ann.controller.setText('edit, unsaved');
+    assert.equal(ann.controller.startAdd('from quick entry'), false);
+    const s = ann.controller.getState();
+    assert.equal(s.leftoverText, 'from quick entry');
+    assert.equal(s.editor.mode, 'edit');
+    assert.equal(s.editor.text, 'edit, unsaved');
+    ann.controller.startAdd('and more');
+    assert.equal(ann.controller.getState().leftoverText, 'from quick entry\nand more');
+});
+
+test('S-I3 (JM6): a refresh that fails (500, or the network) keeps showing the last good list and says it may be out of date', async () => {
+    const server = makeServer();
+    const ann = await withNote(server, ANN, 'still here');
+    for (const failure of [{ status: 500, body: null }, null]) {
+        server.state.failNext = failure ? { match: 'Cell?', answer: failure } : { match: 'Cell?', throws: true };
+        await ann.controller.refresh();
+        const s = ann.controller.getState();
+        assert.equal(s.load, 'ready');
+        assert.equal(s.stale, true);
+        assert.deepEqual(live(ann.controller).map((n) => n.text), ['still here']);
+    }
+    await ann.controller.refresh();
+    assert.equal(ann.controller.getState().stale, false, 'the next good answer clears the notice');
+});
+
+test('S-I3 (JM8): an INACTIVE draft hook adds nothing to GET Cell and receives no write', async () => {
+    const server = makeServer();
+    const hook = { isActive() { return false; }, cellParams() { return { draftSessionId: 12 }; }, async write() { throw new Error('must not be called'); } };
+    const { controller } = makeController(server, ANN);
+    controller.setDraftHook(hook);
+    await controller.open(ANCHOR);
+    assert.equal(requestsTo(server, 'Cell?')[0].url.indexOf('draft'), -1);
+    controller.startAdd('live');
+    assert.equal((await controller.saveEditor()).ok, true);
+    assert.equal(requestsTo(server, 'Cell?').every((r) => r.url.indexOf('draft') === -1), true);
+});
+
+// ---- fix round 1, S-M4: the length limit is checked before the request ------------------------------------------------------
+
+test('S-M4: the client limit is the server\'s cell-note limit; a longer note is refused locally with the text kept, a note of exactly the limit is sent', async () => {
+    assert.equal(core.NOTE_MAX_LENGTH, 2000);
+    const server = makeServer();
+    const { controller } = makeController(server, ANN);
+    await controller.open(ANCHOR);
+    controller.startAdd('x'.repeat(2001));
+    const result = await controller.saveEditor();
+    assert.deepEqual([result.ok, result.reason], [false, 'tooLong']);
+    assert.equal(controller.getState().editor.error.kind, 'tooLong');
+    assert.equal(controller.getState().editor.text.length, 2001);
+    assert.equal(controller.getState().editor.busy, false);
+    assert.equal(requestsTo(server, 'Note').filter((r) => r.method === 'POST').length, 0, 'nothing was sent');
+    controller.setText('x'.repeat(2000));
+    assert.equal(controller.getState().editor.error, null, 'typing clears the notice');
+    assert.equal((await controller.saveEditor()).ok, true);
+});
+
+test('S-M4: the length is the one the server counts - normalised: CRLF is one character, controls count for nothing, the ends are trimmed', async () => {
+    const server = makeServer();
+    const { controller } = makeController(server, ANN);
+    await controller.open(ANCHOR);
+    controller.startAdd('  ' + 'a\r\n'.repeat(1000) + '\u0001\u0002  ');       // 1000 x (a + LF) = 2000 after normalisation (the last LF trimmed: 1999)
+    assert.equal((await controller.saveEditor()).ok, true);
+    controller.startAdd('b'.repeat(2000) + ' '.repeat(50));
+    assert.equal((await controller.saveEditor()).ok, true, 'trailing spaces are trimmed by the server');
+    controller.startAdd('c'.repeat(1999) + '\r\n' + 'd');
+    assert.equal((await controller.saveEditor()).reason, 'tooLong', 'CRLF is one character: 1999 + 1 + 1 = 2001');
+});
+
+test('S-M4: a 413 from the server (a paste far over the limit) is "too long", not a generic "try again"', async () => {
+    const server = makeServer();
+    const { controller } = makeController(server, ANN);
+    await controller.open(ANCHOR);
+    controller.startAdd('typed');
+    server.state.failNext = { match: '/Note', answer: { status: 413, body: null } };
+    const result = await controller.saveEditor();
+    assert.equal(result.reason, 'tooLong');
+    assert.equal(controller.getState().editor.error.kind, 'tooLong');
+    assert.equal(controller.getState().editor.text, 'typed');
 });
