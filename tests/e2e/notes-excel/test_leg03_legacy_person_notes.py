@@ -765,7 +765,9 @@ class Run(K.DetailsRun):
         self.case = "B"
         want_c = "C" in self.ev["casesRequested"]
         ev_views = self.ev["on"].setdefault("views", {})
-        for t in self.targets():
+        closed = set()                                   # the views whose four ways out were exercised: one that was not (no element to open, B stopped) is a C problem, not a pass
+        targets = self.targets()
+        for t in targets:
             nid = self.notes[t["note"]]
             key = t["key"]
             with Section(PB, f"B/{key}"):
@@ -799,6 +801,7 @@ class Run(K.DetailsRun):
                 if want_c:
                     self.case = "C"
                     self.closing_paths(PC, key, page, nid)
+                    closed.add(key)
                     self.case = "B"
                 else:
                     page.keyboard.press("Escape")
@@ -806,6 +809,9 @@ class Run(K.DetailsRun):
             if t["kind"] == "chip":
                 with Section(PB, f"B/{key}/x"):
                     self.x_without_popover(PB, key, t, page)
+        if want_c:
+            for t in targets:
+                check(PC, t["key"] in closed, f"C {t['key']}: the four ways out were not exercised (the view has no openable note, or B stopped before them)")
 
     def x_without_popover(self, P, key, t, page):
         """The chip's own x (a real pointer, the two-click confirmation) deletes the note and opens no details."""
