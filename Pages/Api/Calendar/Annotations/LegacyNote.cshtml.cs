@@ -51,8 +51,10 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// <para>The response is one caller's view of private data: <c>Cache-Control: no-store</c>. Every text field is the stored
 /// string, JSON-encoded and nothing more: the client renders it as text, never as markup. Covered by
 /// ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix, so no separate whitelist entry is needed. Nothing
-/// here writes: no row, no audit entry, no event. No new <c>IgnoreQueryFilters()</c> either — the day-note service's own
-/// SECURITY-AUDITED reads are the only access to the (company-filtered) table.</para>
+/// here writes: no row, no audit entry, no event. Type A reads its (company-filtered) table only through the day-note
+/// service's own SECURITY-AUDITED reads. Type B (LEG-03) has the audited reads of its own, each with its SECURITY-AUDITED
+/// comment where it is made: the note's two display names here, the subject's desk and live shift assignments in
+/// <see cref="LegacyTextEntryScope"/>, and the row users' desks in <see cref="LegacyTextEntryRemovability"/>.</para>
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
