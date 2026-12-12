@@ -99,6 +99,7 @@ public class CalendarAnnotationFxStylesTests
     private static int Px(string? value)
     {
         value.Should().NotBeNull();
+        if (value == "0") return 0;
         var m = Regex.Match(value!, @"^(?<n>-?\d+(?:\.\d+)?)px$");
         m.Success.Should().BeTrue($"'{value}' must be a px length");
         return (int)double.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture);
@@ -300,7 +301,7 @@ public class CalendarAnnotationFxStylesTests
     public void TheInheritedLineReserve_NeverChangesARowsHeight()
     {
         // Only inline margins: the line stays one nowrap line, so a column of any width gives the same row height.
-        var rules = Rules(Annotations).Where(r => r.Selector.Contains("> .cal-annot--inherited", StringComparison.Ordinal) && r.Selector.Contains(":has(", StringComparison.Ordinal)).ToList();
+        var rules = Rules(Annotations).Where(r => Regex.IsMatch(r.Selector, @"^\.cal-annot:not.*\) > \.cal-annot--inherited$")).ToList();
 
         rules.Should().NotBeEmpty();
         foreach (var rule in rules)
@@ -326,7 +327,7 @@ public class CalendarAnnotationFxStylesTests
         var markerWidth = Px(One(annotations, ".cal-notes-marker", "(pointer: coarse)").Declared("min-inline-size"));
 
         var plus = Px(One(calendar, ".excel-calendar__add-btn", "(pointer: coarse)").Declared("width"));
-        var plusInset = Px(One(annotations, ".excel-calendar--compact[data-annotations-enabled] .excel-calendar__add-btn", "(pointer: coarse)").Declared("inset-inline-end"));
+        var plusInset = Px(One(annotations, ".excel-calendar[data-annotations-enabled].excel-calendar--compact .excel-calendar__add-btn", "(pointer: coarse)").Declared("inset-inline-end"));
 
         var gap = box - (markerInset + markerWidth) - (plus + plusInset);
         gap.Should().BeGreaterThanOrEqualTo(0, $"marker [{markerInset}, {markerInset + markerWidth}] and + in a {box} px padding box: gap {gap} px");
