@@ -53,7 +53,6 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Lane,
     [string]$Build,
     [switch]$KeepDb,
     [switch]$CopyOnly,
@@ -61,7 +60,10 @@ param(
     [ValidateSet('Development', 'Production')][string]$Environment = 'Development',
     [switch]$Mail,
     [int]$MailPort,
-    [int]$StartupTimeoutSec = 420
+    [int]$StartupTimeoutSec = 420,
+    # HX-04: declared LAST so the positions of the parameters above are what they were before the lanes existed
+    # (`run_isolated.ps1 e02fd55` still means -Build e02fd55; -Lane is always given by name).
+    [string]$Lane
 )
 
 $ErrorActionPreference = 'Stop'
