@@ -11,8 +11,10 @@ comparison of the domain tables the run can touch.
 Nothing here prints a password or a token; the login password comes from ``SM_TEST_PWD`` inside ``ui.login``.
 """
 import datetime
-import json
+import hashlib
+import os
 import re
+import subprocess
 
 import common
 import db
@@ -24,9 +26,7 @@ from probe_kit import Section, check
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 WRITER = "moladmin_oren"            # MoleculeAdmin: writes header / slot / person-day on Shifts, may assign
 READER = "emp_tz_alhut"             # Employee: reads; writes only the own day
-TRAINEE = "trainee_alhut"           # Trainee: own person-day only (R102)
 OTHER_MOLECULE = "moladmin_ella"    # molecule 2: every annotation endpoint answers 404 for molecule 1's calendars
-PAGES = ("/Calendar/Shifts", "/Calendar/Chores", "/Calendar/OnCall", "/Calendar/Overview", "/Calendar/Team")
 
 # the tables a run can write to (the digest compares them before / after the whole run)
 TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "ShiftTabs", "ShiftInstances",
@@ -44,8 +44,6 @@ MIXED_TEXT = "משמרת לילה with a long token " + "x" * 70 + " ויש עו
 HE_FIRST = "הערה בעברית עם english words"
 NOTE_BIG = ("n" + "ote " * 600)[:2000]                                                 # 2000 characters: the popover must scroll
 HEADER_TEXT = "Header text for the whole day"
-TAB_TEXT = "Only on this tab"
-ALL_TEXT = "Only on All"
 
 
 def day_str(d):
@@ -75,6 +73,7 @@ GRID_JS = r"""() => {
     calAnnot: document.querySelectorAll('.cal-annot').length, markers: document.querySelectorAll('.cal-notes-marker').length,
     pencils: document.querySelectorAll('.cal-annot__edit').length, ctx: document.querySelectorAll('.cal-ctx-ind').length,
     ctxShown: Array.from(document.querySelectorAll('.cal-ctx-ind')).filter(e => !e.hidden).length,
+    ctxTotal: document.querySelectorAll('.cal-ctx-ind').length, assignmentChips: document.querySelectorAll('.excel-calendar__assignment').length,
     expands: document.querySelectorAll('.cal-annot__expand').length, inherited: document.querySelectorAll('.cal-annot--inherited').length,
     floating: floating.map(f => ({ hidden: f.hidden, parentIsRoot: f.parentElement === g, afterTable: !!table && table.nextElementSibling === f,
       label: f.getAttribute('aria-label'), text: f.textContent, type: f.getAttribute('type'), attrs: f.getAttributeNames().filter(n => n.startsWith('data-')) })),
@@ -140,7 +139,7 @@ CELL_JS = r"""([rowId, date, header]) => {
 
 FETCH_JS = r"""async ([url]) => {
   const r = await fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
-  return { status: r.status, ctype: r.headers.get('content-type') || '', text: await r.text() };
+  return { status: r.status, ctype: r.headers.get('content-type') || '', retryAfter: r.headers.get('retry-after'), text: await r.text() };
 }"""
 
 POPOVER_JS = r"""() => {
@@ -161,10 +160,99 @@ POPOVER_JS = r"""() => {
     gridScroll: (document.querySelector('.excel-calendar') || {}).scrollTop || 0 };
 }"""
 
+# One date header (th) of the grid with everything the F7 / N1 / names cases measure: boxes, the band's computed layout, the pencil, the day-note
+# chip row, the resizer, the thead height and the published ``--excel-calendar-header-height``.  ``Range`` rects are the TEXT's own extent.
+HEAD_JS = r"""([date]) => {
+  const th = document.querySelector('th.excel-calendar__header-day[data-date="' + date + '"]');
+  if (!th) return { exists: false };
+  const R = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+  const RR = e => { if (!e) return null; const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+  const grid = th.closest('.excel-calendar'), thead = th.closest('thead');
+  const band = th.querySelector(':scope > .cal-annot');
+  const q = s => band ? band.querySelector(s) : null;
+  const pencil = q('.cal-annot__edit'), marker = q('.cal-notes-marker'), expand = q('.cal-annot__expand'), inh = q('.cal-annot--inherited'), draft = q('.cal-annot__draft');
+  const name = th.querySelector('.excel-calendar__day-name'), dd = th.querySelector('.excel-calendar__day-date');
+  const bcs = band ? getComputedStyle(band) : null, tcs = getComputedStyle(th), pcs = pencil ? getComputedStyle(pencil) : null;
+  const chips = Array.from(th.querySelectorAll('.excel-calendar__day-note')).map(R);
+  const trigger = th.querySelector('.excel-calendar__day-notes-trigger');
+  const px = v => parseFloat(v) || 0;
+  const topAt = e => { if (!e) return null; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return t === e || (t && e.contains(t)) ? 'self' : (t ? (t.className || t.tagName) + '' : null); };
+  const clipChain = e => { const out = []; for (let n = e && e.parentElement; n && n !== document.documentElement; n = n.parentElement) { const cs = getComputedStyle(n);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') out.push({ tag: n.tagName, cls: (n.className + '').slice(0, 40), ox: cs.overflowX, oy: cs.overflowY, rect: R(n),
+        padding: { l: n.getBoundingClientRect().left + n.clientLeft, t: n.getBoundingClientRect().top + n.clientTop, r: n.getBoundingClientRect().left + n.clientLeft + n.clientWidth, b: n.getBoundingClientRect().top + n.clientTop + n.clientHeight } }); }
+    return out; };
+  return {
+    exists: true, cls: th.className, dir: getComputedStyle(grid).direction, compact: grid.classList.contains('excel-calendar--compact'),
+    th: R(th), thBorderStart: tcs.borderInlineStartWidth, thBorderLeft: tcs.borderLeftWidth, thBorderRight: tcs.borderRightWidth, thPaddingTop: tcs.paddingTop, thPaddingBottom: tcs.paddingBottom,
+    theadH: thead.getBoundingClientRect().height, theadOffsetH: thead.offsetHeight, varH: grid.style.getPropertyValue('--excel-calendar-header-height') || null,
+    varComputed: getComputedStyle(grid).getPropertyValue('--excel-calendar-header-height').trim() || null,
+    dayName: R(name), dayDate: R(dd), dayDateText: RR(dd), dayNameText: RR(name),
+    nameText: name ? name.textContent.trim() : null, dateText: dd ? dd.textContent.trim() : null,
+    band: band ? { cls: band.className, position: bcs.position, overflow: bcs.overflow, overflowX: bcs.overflowX, marginBlockStart: bcs.marginBlockStart, insetInlineEnd: bcs.insetInlineEnd,
+                   insetBlockStart: bcs.insetBlockStart, rect: R(band), empty: !band.querySelector(':scope > .cal-notes-marker, :scope > .cal-annot__expand, :scope > .cal-annot--inherited, :scope > .cal-annot__draft') } : null,
+    pencil: pencil ? { rect: R(pencil), opacity: parseFloat(pcs.opacity), tag: pencil.tagName, hiddenAttr: pencil.hidden, tabIndex: pencil.tabIndex, display: pcs.display, visibility: pcs.visibility,
+                       label: pencil.getAttribute('aria-label'), borderTop: pcs.borderTopWidth, bg: pcs.backgroundColor, bgClip: pcs.backgroundClip, top: topAt(pencil), clip: clipChain(pencil),
+                       outline: pcs.outlineStyle + ' ' + pcs.outlineWidth + ' ' + pcs.outlineOffset + ' ' + pcs.outlineColor, focused: document.activeElement === pencil,
+                       focusVisible: pencil.matches(':focus-visible') } : null,
+    marker: marker ? { rect: R(marker), text: marker.textContent.trim(), label: marker.getAttribute('aria-label'), tag: marker.tagName } : null,
+    expand: expand ? { rect: R(expand), label: expand.getAttribute('aria-label'), tag: expand.tagName, color: getComputedStyle(expand).color, bg: getComputedStyle(expand).backgroundColor } : null,
+    inherited: inh ? { rect: R(inh), text: inh.textContent.replace(/\s+/g, ' ').trim(), color: getComputedStyle(inh).color, bg: getComputedStyle(inh).backgroundColor } : null,
+    draft: draft ? { color: getComputedStyle(draft).color, bg: getComputedStyle(draft).backgroundColor } : null,
+    chips: chips, trigger: R(trigger), resizer: R(th.querySelector('.excel-calendar__col-resizer')),
+    todayEdge: th.classList.contains('excel-calendar__header-day--today'),
+    ctrlTags: band ? Array.from(band.querySelectorAll('button')).map(b => b.tagName + '.' + b.className) : [] };
+}"""
+
+# One cell (td) of the grid with every control's box and the preview's last visible line (``Range`` rects of the text node's lines), for the
+# pairwise-intersection / reserve cases (F2, R128, R131, C29, F5).
+CTRL_JS = r"""([rowId, date]) => {
+  const td = document.querySelector('.excel-calendar__cell[data-row-id="' + rowId + '"][data-date="' + date + '"]');
+  if (!td) return { exists: false };
+  const R = e => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+  const grid = td.closest('.excel-calendar'), band = td.querySelector(':scope > .cal-annot');
+  const q = s => band ? band.querySelector(s) : null;
+  const shown = e => !!e && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
+  const text = q('.cal-annot__text'), expand = q('.cal-annot__expand'), marker = q('.cal-notes-marker'), pencil = q('.cal-annot__edit'), inh = q('.cal-annot--inherited');
+  const plus = td.querySelector(':scope > .excel-calendar__add-btn'), badge = td.querySelector(':scope > .excel-calendar__capacity-badge');
+  const lines = el => { if (!el) return null; const box = el.getBoundingClientRect(); const g = document.createRange(); g.selectNodeContents(el);
+    const rs = Array.from(g.getClientRects()).filter(r => r.width > 0 && r.height > 0 && r.top < box.bottom - 1 && r.bottom > box.top + 1);
+    if (!rs.length) return null; const tops = Array.from(new Set(rs.map(r => Math.round(r.top)))).sort((a, b) => a - b); const last = rs.filter(r => Math.round(r.top) === tops[tops.length - 1]);
+    return { n: tops.length, last: { l: Math.min(...last.map(r => r.left)), r: Math.max(...last.map(r => r.right)), t: Math.min(...last.map(r => r.top)), b: Math.max(...last.map(r => r.bottom)) } }; };
+  const cs = e => e ? getComputedStyle(e) : null;
+  const tcs = cs(text), mcs = cs(marker), pcs = cs(pencil), icsx = cs(inh), tdcs = cs(td);
+  const topAt = e => { if (!e) return null; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return t === e || (t && e.contains(t)) ? 'self' : (t ? (t.className || t.tagName) + '' : null); };
+  const dotsOf = inh ? Array.from(inh.querySelectorAll('.cal-annot__dot')).map(R) : [];
+  const inhText = inh ? (() => { const g = document.createRange(); g.selectNodeContents(inh); const r = g.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; })() : null;
+  const chips = Array.from(td.querySelectorAll('.excel-calendar__assignment')).map(R);
+  const ctx = Array.from(td.querySelectorAll('.cal-ctx-ind')).map(e => ({ rect: R(e), hidden: e.hidden, top: topAt(e) }));
+  return {
+    exists: true, dir: tdcs.direction, compact: grid.classList.contains('excel-calendar--compact'), coarse: matchMedia('(pointer: coarse)').matches,
+    td: R(td), tdPad: { l: td.getBoundingClientRect().left + td.clientLeft, t: td.getBoundingClientRect().top + td.clientTop, r: td.getBoundingClientRect().left + td.clientLeft + td.clientWidth, b: td.getBoundingClientRect().top + td.clientTop + td.clientHeight },
+    band: band ? { cls: band.className, rect: R(band), position: cs(band).position } : null,
+    text: text ? { rect: R(text), padL: tcs.paddingLeft, padR: tcs.paddingRight, padStart: tcs.paddingInlineStart, padEnd: tcs.paddingInlineEnd, direction: tcs.direction,
+                   h: text.getBoundingClientRect().height, clientH: text.clientHeight, scrollH: text.scrollHeight, lineHeight: parseFloat(tcs.lineHeight) || parseFloat(tcs.fontSize) * 1.25,
+                   lines: lines(text), str: text.textContent.slice(0, 40), tag: text.tagName } : null,
+    expand: expand ? { rect: R(expand), shown: shown(expand), hidden: expand.hidden, label: expand.getAttribute('aria-label'), top: topAt(expand) } : null,
+    marker: marker ? { rect: R(marker), text: marker.textContent.trim(), label: marker.getAttribute('aria-label'), top: topAt(marker), borderTop: mcs.borderTopWidth, bgClip: mcs.backgroundClip,
+                       position: mcs.position, insetStart: mcs.insetInlineStart, direction: mcs.direction, unicodeBidi: mcs.unicodeBidi, minInline: mcs.minInlineSize, blockSize: mcs.blockSize,
+                       paddingInline: mcs.paddingInlineStart, scrollW: marker.scrollWidth, clientW: marker.clientWidth } : null,
+    pencil: pencil ? { rect: R(pencil), opacity: parseFloat(pcs.opacity), label: pencil.getAttribute('aria-label'), top: topAt(pencil) } : null,
+    inherited: inh ? { rect: R(inh), text: inhText, dots: dotsOf, marginStart: icsx.marginInlineStart, marginEnd: icsx.marginInlineEnd, marginLeft: icsx.marginLeft, marginRight: icsx.marginRight } : null,
+    plus: plus ? { rect: R(plus), opacity: parseFloat(cs(plus).opacity), top: topAt(plus), insetEnd: cs(plus).insetInlineEnd } : null,
+    badge: badge ? { rect: R(badge), text: badge.textContent.trim(), top: topAt(badge) } : null,
+    chips: chips, chipCount: chips.length, ctx: ctx };
+}"""
+
+# the browser's own accessible name of an element, from the accessibility tree (CDP), for the computed-name cases
+
 COMPARE_JS = r"""([rowId, date, header, html]) => {
   const norm = el => { const c = el.cloneNode(true);
     for (const n of ['data-anchor-kind', 'data-anchor-target', 'data-anchor-writable']) c.removeAttribute(n);
     c.querySelectorAll('[aria-haspopup]').forEach(e => e.removeAttribute('aria-haspopup'));
+    // calendar-annotation-expand.js composes the names in the grid (data-annot-label = the server's short label): put the server's label back
+    c.querySelectorAll('[data-annot-label]').forEach(e => { e.setAttribute('aria-label', e.getAttribute('data-annot-label')); e.removeAttribute('data-annot-label'); e.removeAttribute('data-annot-name'); });
     c.querySelectorAll('.cal-annot__expand').forEach(e => { e.removeAttribute('hidden'); e.removeAttribute('aria-label'); });
     return c.outerHTML.replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim(); };
   const sel = header ? 'th.excel-calendar__header-day[data-date="' + date + '"] .cal-annot'
@@ -191,18 +279,8 @@ def axe(page, selector=None, rules=None):
     return page.evaluate(AXE_JS, [selector, opts])
 
 
-def violation_nodes(result, rule):
-    return sum(len(v["nodes"]) for v in result["violations"] if v["id"] == rule)
 
 
-def new_violations(on, off):
-    """Rules (or node counts) that axe finds with the annotations drawn and did not find on the same page without them -> list of messages."""
-    off_map = {v["id"]: len(v["nodes"]) for v in off["violations"]}
-    out = []
-    for v in on["violations"]:
-        if len(v["nodes"]) > off_map.get(v["id"], 0):
-            out.append(f"{v['id']} ({v['impact']}): {len(v['nodes'])} node(s) with the annotations, {off_map.get(v['id'], 0)} without; first {ascii(v['nodes'][0]['target'])}")
-    return out
 
 
 # ------------------------------------------------------------------------------------------------------------------ small helpers
@@ -293,21 +371,72 @@ def bring_into_view(page, row, date):
     return page.evaluate(BRING_JS, [row, date])
 
 
-def parse_json(raw):
-    try:
-        return json.loads(raw["text"])
-    except ValueError:
-        return None
 
 
-def annot_url(path, **query):
-    q = "&".join(f"{k}={v}" for k, v in query.items())
-    return f"{path}?{q}" if q else path
 
 
 def need(problems, value, message):
     """Record ``message`` when ``value`` is falsy / None; returns whether the case may read ``value`` on."""
     return check(problems, value is not None and value is not False, message)
+
+
+
+# every annotation control carries its composed name (UI-02-FX F9): calendar-annotation-expand.js writes them from a rAF after the load, so a page
+# that is read straight after ``goto`` may still show the server's short labels.  An empty set passes (a reader on a clean week has no control).
+NAMED_JS = r"""() => { const c = Array.from(document.querySelectorAll('.excel-calendar .cal-annot button[aria-label], .excel-calendar .cal-ctx-ind')).filter(b => !b.classList.contains('cal-annot__edit--floating'));
+  return c.every(b => b.hasAttribute('data-annot-name')); }"""
+
+
+def wait_named(page, timeout=4000):
+    """Wait until the controls of the grid are named; -> whether they were (a build without F9 never gets there: the caller's assertions then say what is missing)."""
+    try:
+        page.wait_for_function(NAMED_JS, timeout=timeout)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ax_name(page, selector, nth=0):
+    """The ACCESSIBLE NAME the browser computes for the ``nth`` element matching ``selector`` (Chromium's accessibility tree through CDP; an
+    aria-label, a content name, the dialog label ...) -> ``(name, role)`` or ``(None, None)`` when the element is not in the tree."""
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send("DOM.enable")
+        doc = session.send("DOM.getDocument", {"depth": 0})
+        ids = session.send("DOM.querySelectorAll", {"nodeId": doc["root"]["nodeId"], "selector": selector})["nodeIds"]
+        if nth >= len(ids):
+            return None, None
+        tree = session.send("Accessibility.getPartialAXTree", {"nodeId": ids[nth], "fetchRelatives": False})["nodes"]
+        if not tree or tree[0].get("ignored"):
+            return None, None
+        node = tree[0]
+        return (node.get("name") or {}).get("value"), (node.get("role") or {}).get("value")
+    finally:
+        session.detach()
+
+
+def pairwise(rects, tol=0.5):
+    """``rects``: ``{name: {l,t,r,b} | None}`` -> ``[(a, b, px)]`` for every pair that intrudes into each other by more than ``tol`` px (the smaller of the
+    two overlaps); the pairs that were measured are returned by ``measured``."""
+    names = [n for n, r in rects.items() if r]
+    out = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            px = overlap_px(rects[a], rects[b])
+            if px > tol:
+                out.append((a, b, round(px, 2)))
+    return out
+
+
+def contrast(fg, bg):
+    """WCAG 2.x contrast ratio of two ``rgb(a)`` strings (an opaque background; the alpha of ``fg`` is ignored)."""
+    def lum(c):
+        nums = [float(x) for x in re.findall(r"[\d.]+", c)[:3]]
+        lin = [(v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4 for v in nums]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    a, b = lum(fg), lum(bg)
+    hi, lo = max(a, b), min(a, b)
+    return round((hi + 0.05) / (lo + 0.05), 2)
 
 
 def norm_html(html):
@@ -330,15 +459,33 @@ def set_switch_to(browser, on, log):
     return row
 
 
-def listening(port):
-    """Read-only: is anything listening on 127.0.0.1:``port`` (used to record whether the other lane was up during a run)?"""
-    import socket
-    s = socket.socket()
-    s.settimeout(0.5)
+def other_lane():
+    """-> ``{lane: [pids]}`` of the OTHER lane's listener(s), read from the socket table (``netstat -ano``, through the harness): never a connect to
+    its port.  ``{}`` = the other lane's port is free.  Recorded before and after every run (a timing result taken beside a busy lane is re-run)."""
+    return {str(k): v for k, v in common.other_lane_listeners().items()}
+
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+
+
+def _sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def identity(test_file):
+    """Who ran: the sha256 of the test file and of this kit, and the HEAD of the harness checkout, so that a green / red run is provable as one of
+    a given code state (``summary.json`` only names the app build).  ``harnessDirty`` = a tracked file differs from HEAD."""
+    out = {"testFile": os.path.basename(test_file), "testSha256": _sha256(test_file), "kitSha256": _sha256(os.path.abspath(__file__))}
     try:
-        return s.connect_ex(("127.0.0.1", port)) == 0
-    finally:
-        s.close()
+        head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
+        dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=30)
+        out["harnessHead"] = head.stdout.strip() or None
+        out["harnessDirty"] = bool(dirty.stdout.strip()) if dirty.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as ex:
+        out["harnessHead"] = None
+        out["harnessIdentityError"] = f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
+    return out
 
 
 # ------------------------------------------------------------------------------------------------------------------ fixtures
@@ -357,7 +504,7 @@ class Fixtures:
         self.versions = {}             # (scope, kind, date, target) -> last version the app answered
         self.written = []              # what the run wrote: {key, scope, kind, date, target, op, status}
         self.baseline = {t: (db.scalar(f'SELECT COALESCE(MAX(Id), 0) FROM "{t}"') or 0) for t in ANNOTATION_TABLES}
-        self.instances, self.assignments, self.chores = [], [], []
+        self.instances, self.assignments, self.chores, self.day_notes = [], [], [], []
         self.digest_before = None
 
     # ---- tabs (QA- rows through fixture_write, like the P0-01 probes) --------------------------------------------------
@@ -399,6 +546,32 @@ class Fixtures:
             raise AssertionError(f"fixture {key}: POST Note {self.scopes[scope]} {kind} {day_str(date)} target {target} -> {r['status']} {r['body'][:160]!r}")
         return r["json"]
 
+    NOTE_COLUMNS = ("ScopeKey, CalendarKey, TabId, TabNameEn, TabNameHe, CalendarKind, MoleculeId, JobTypeId, AreaId, DeskCompanyId, AnchorKind, Date, "
+                    "TargetId, SubjectUserId, ShiftTypeId, AuthorUserId, Version, CreatedAt, UpdatedAt, DeletedAt, DeletedByUserId, DeletionKind")
+
+    def bulk_notes(self, page, key, scope, kind, date, target, count):
+        """``count`` live notes on ONE anchor: the first through the app's endpoint, the rest cloned from that row straight in the DB (a ``QA-`` row each,
+        removed with the rest by id).  The marker's count is the number of live notes of the anchor, so this is what a busy day looks like; writing
+        1234 notes through the rate-limited endpoint would take a quarter of an hour."""
+        self.add_note(page, key, scope, kind, date, target, f"{self.label}-{key} note 1")
+        note_id = db.scalar("SELECT MAX(Id) FROM CalendarCellNotes")
+        if count > 1:
+            db.fixture_write(f"INSERT INTO CalendarCellNotes ({self.NOTE_COLUMNS}, Text) WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?) "
+                             f"SELECT {self.NOTE_COLUMNS}, ? || ' note ' || n.i FROM CalendarCellNotes, n WHERE CalendarCellNotes.Id = ?",
+                             (count, f"{self.label}-{key}", note_id), label=self.label)
+        live = db.scalar("SELECT COUNT(*) FROM CalendarCellNotes WHERE Id >= ? AND TargetId = ? AND Date = ? AND DeletedAt IS NULL", (note_id, target, day_str(date)))
+        if live != count:
+            raise AssertionError(f"fixture {key}: wanted {count} live notes on {scope} {kind} {day_str(date)} target {target}, the DB holds {live}")
+        return count
+
+    def add_day_note(self, page, key, date, text):
+        """A legacy day note (the chip in a date header) through the app's own endpoint; removed again by id in ``cleanup``."""
+        r = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": day_str(date), "text": f"{self.label}-{key} {text}", "moleculeId": self.mol, "jobTypeId": self.jt, "tabId": None})
+        if r["status"] != 200 or not r["json"] or not r["json"].get("success"):
+            raise AssertionError(f"fixture {key}: QuickAddDayNote {day_str(date)} -> {r['status']} {r['body'][:160]!r}")
+        self.day_notes.append(r["json"]["dayNoteId"])
+        return r["json"]["dayNoteId"]
+
     # ---- calendar rows for the chip cases -----------------------------------------------------------------------------
     def assign(self, page, key, shift_type, date, user):
         res = scn.post_override(page, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": shift_type, "date": day_str(date), "userId": user})
@@ -434,12 +607,16 @@ class Fixtures:
                 answers.append({"clear": a, **scn.brief(ui.api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": a}))})
             for c in self.chores:
                 answers.append({"delete": c, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": c}))})
+            for n in self.day_notes:
+                answers.append({"deleteDayNote": n, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": n}))})
         except Exception as ex:  # noqa: BLE001 - recorded: the labelled deletes below still run
             answers.append({"appCleanupFailed": f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:200]}"})
         for i in self.instances:
             db.fixture_write("DELETE FROM ShiftInstances WHERE Id = ?", (i,), label=self.label)
         for c in self.chores:
             db.fixture_write("DELETE FROM Chores WHERE Id = ?", (c,), label=self.label)
+        for n in self.day_notes:
+            db.fixture_write("DELETE FROM CalendarDayNotes WHERE Id = ?", (n,), label=self.label)
         b = self.baseline
         # children first: revisions, then notes / free texts (ids that appeared after the run started: every annotation row of this run)
         db.fixture_write('DELETE FROM CalendarFreeTextRevisions WHERE Id > ?', (b["CalendarFreeTextRevisions"],), label=self.label)
@@ -450,7 +627,8 @@ class Fixtures:
         left = {"annotationRows": sum(db.scalar(f'SELECT COUNT(*) FROM "{t}" WHERE Id > ?', (b[t],)) or 0 for t in ANNOTATION_TABLES),
                 "tabs": db.count("ShiftTabs", "NameEn LIKE ?", (self.label + "-%",)),
                 "instances": sum(db.count("ShiftInstances", "Id = ?", (i,)) for i in self.instances),
-                "chores": sum(db.count("Chores", "Id = ?", (c,)) for c in self.chores)}
+                "chores": sum(db.count("Chores", "Id = ?", (c,)) for c in self.chores),
+                "dayNotes": sum(db.count("CalendarDayNotes", "Id = ?", (n,)) for n in self.day_notes)}
         left["answers"] = answers
         return left
 
@@ -526,6 +704,55 @@ class Dataset:
         for key, day in (("chip_past", self.past), ("chip_quiet", self.quiet), ("chip_future", d(1))):
             fx.assign(page, key, st_m, day, ids.subject)
         return self
+
+
+COUNT_CELLS = (("c99", 99), ("c100", 100), ("c250", 250))      # morning / afternoon / night of d(0): the marker's cap
+CROWD_TEXT = "Hold the east gate and sign the log"
+# one text in EACH direction, long enough to fill two lines of a 100 px column and overflow, for the mixed-direction probe (the text's own direction
+# against the page's): a Hebrew text on the English page and an English one on the Hebrew page put the preview's reserve on the wrong side if it follows
+# the text instead of the page
+DIR_HE_LONG = "שלום וברוכים הבאים למשמרת הלילה, נא להעביר את המפתחות של השער המזרחי לקצין התורן לפני ההחלפה ולנעול את היומן"
+DIR_EN_LONG = "Bring the east gate keys to the duty officer before the evening handover and lock the log when the relief arrives"
+
+
+def build_fx(env):
+    """What only the fix-round test needs, on top of ``Dataset.build`` (the same writer, the same endpoints):
+
+    * d(0): three slot cells with 99 / 100 / 250 notes and the date header with 1234 (the marker shows at most ``99+``);
+    * d(2) header was cleared by the base dataset (version 2, an empty band); d(4) gets a legacy day-note chip above an EMPTY band; d(5) (a Friday in
+      the month view's weekend column) gets a header text; d(5) afternoon is the crowded cell (four chips, a capacity badge, a text, a note, an
+      inherited tab level, so the badge / marker / ``+`` / pencil / expand all sit in one cell);
+    * the inherited level of a header: d(1)'s header text is written on All, so the Geo tab's header shows it as an inherited line."""
+    fx, ds, ids, page = env.fx, env.ds, env.ids, env.writer
+    d = ds.d
+    for (key, count), (row, st) in zip(COUNT_CELLS, ((ds.morning, ids.st_morning), (ds.afternoon, ids.st_afternoon), (ds.night, ids.st_night))):
+        fx.bulk_notes(page, key, "all", "slot", d(0), st, count)
+        ds.cells[key] = (row, day_str(d(0)))
+    fx.bulk_notes(page, "hdr1234", "all", "header", d(0), 0, 1234)
+    ds.cells["hdr1234"] = (None, day_str(d(0)))
+    fx.add_day_note(page, "legacy", d(4), "legacy chip")
+    ds.cells["hdr_legacy"] = (None, day_str(d(4)))
+    fx.save_text(page, "hdr_fri", "all", "header", d(5), 0, "Friday header text")
+    ds.cells["hdr_fri"] = (None, day_str(d(5)))
+    # the mixed-direction probe: week c, two rows that hold nothing else, so each cell's content decides its row's height (the expand control sits at
+    # the cell's bottom edge, beside the preview's last line)
+    fx.save_text(page, "rtl_long", "all", "slot", d(14), ids.st_afternoon, DIR_HE_LONG)
+    fx.save_text(page, "ltr_long", "all", "slot", d(14), ids.st_night, DIR_EN_LONG)
+    ds.cells["rtl_long"], ds.cells["ltr_long"] = (ds.afternoon, day_str(d(14))), (ds.night, day_str(d(14)))
+    # the crowded cell
+    st_a = ids.st_afternoon
+    fx.save_text(page, "crowd", "all", "slot", d(5), st_a, CROWD_TEXT + " and then hand over the keys to the next shift")
+    fx.add_note(page, "crowd_note", "all", "slot", d(5), st_a, "Crowd note")
+    fx.save_text(page, "crowd_geo", "geo", "slot", d(5), st_a, "Geo level of the crowded cell")
+    users = [r["Id"] for r in db.q("SELECT Id FROM Users WHERE Email IN ('alhut1.tzafona@test', 'alhut2.tzafona@test', 'alhut3.tzafona@test', 'alhut4.tzafona@test') ORDER BY Email")]
+    if len(users) != 4:
+        raise AssertionError(f"the crowded cell needs four Alhut users of the Tzafona desk, found {users}")
+    for n, user in enumerate(users):
+        row = fx.assign(page, f"crowd{n}", st_a, d(5), user)
+        if n == 0:       # the slot's own staffing is one person: raise it on this QA instance (deleted with it) so that four chips fit and the badge reads 4/6
+            db.fixture_write("UPDATE ShiftInstances SET StaffingRequired = 6 WHERE Id = ?", (row["instance"],), label=fx.label)
+    ds.cells["crowd"] = (ds.afternoon, day_str(d(5)))
+    env.evidence["fxCells"] = {k: v for k, v in ds.cells.items() if k in ("c99", "c100", "c250", "hdr1234", "hdr_legacy", "hdr_fri", "crowd", "rtl_long", "ltr_long")}
 
 
 def shifts_url(ids, start, mode="shift", tab=0, view="week"):
@@ -616,11 +843,13 @@ class Env:
         self.ctx.close_context(context, where)
 
 
-def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES):
+def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES, test_file=None, extra=None):
     """The shared skeleton: switch off -> ``pre(env)`` -> switch on -> writer logs in, dataset built -> ``body(env)`` -> cleanup (always), switch back,
     digest equality, PreferredLanguage restored.  Returns the dict the runner stores; the caller asserts nothing else."""
     env = Env(ctx, label_name)
-    env.evidence.update({"build": ctx.cfg.build_sha, "window": env.w.record(), "label": env.label, "port5198ListeningAtStart": listening(5198)})
+    env.evidence.update({"build": ctx.cfg.build_sha, "window": env.w.record(), "label": env.label, "lane": common.LANE, "otherLaneAtStart": other_lane()})
+    if test_file:
+        env.evidence.update(identity(test_file))
     original = switch_row()
     env.evidence["switchAtStart"] = original
     digest_before = db.table_digests(list(tables))
@@ -634,6 +863,8 @@ def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES):
         context, env.writer = env.login(WRITER)
         ui.goto_actor_page(env.writer)
         env.ds.build(env.writer)
+        if extra is not None:
+            extra(env)
         env.evidence["written"] = env.fx.written
         env.evidence["tabs"] = env.fx.tabs
         body(env)
@@ -664,5 +895,5 @@ def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES):
             env.problems.append(f"cleanup: leftovers {left}")
         if diff:
             env.problems.append(f"the DB digest of the touched tables differs before / after the run: {diff}")
-        env.evidence["port5198ListeningAtEnd"] = listening(5198)
+        env.evidence["otherLaneAtEnd"] = other_lane()
     return env
