@@ -132,18 +132,128 @@ public class LegacyNoteDetailsStylesTests
         Declaration(body, "font-style").Should().Be("italic");
     }
 
+    // ---- UI-02-FX2 AF-4 (LEG-03 browser finding F1): the chip's box is the same with the switch on and off ----------------------------------
+    //
+    // The first LEG-03 design gave the chip a dashed edge by declaring `border-inline-start-style: dashed` ("only the STYLE and COLOUR of
+    // the accent edge it already has"). The premise is false: with the switch OFF a flagged chip has NO start edge at all (the browser read
+    // 0px), so the declared style gave it a 3px one (the initial `medium` width) - the chip grew by 3px in the line and moved its text. The
+    // tests below pin the premise (why there is no edge to restyle) and the rule that follows from it (the chip declares no border and no
+    // outline, anywhere in the stylesheet): a width cannot come back by a later "style only" declaration.
+
+    private static readonly Regex EdgeProperty = new(@"(?<![\w-])(?<p>(?:border|outline)[\w-]*)\s*:", RegexOptions.Compiled);
+
     [Fact]
-    public void TheChip_GetsTheDashedEdge_OfLeg01_WithoutChangingTheWidthOfItsAccentEdge()
+    public void TheChipRule_DeclaresNoBorderAndNoOutline_SoItsBoxIsTheSameWithTheSwitchOnAndOff()
     {
-        // the saved note chip is borderless except for its accent edge (3px, dotted, in calendar.css): only the edge's STYLE and
-        // COLOUR change, so the chip keeps its box. A `border` shorthand (or any width) would add 1px borders to three sides.
+        // any border-*-style / -color / -width, the shorthands, and outline (which does not take room but is a dashed edge by another
+        // name where the rule of LEG-03 is "a dashed edge only where an edge already has width")
         var body = Rule(Section, ChipSelector);
 
-        Declaration(body, "border-inline-start-style").Should().Be("dashed");
-        Declaration(body, "border-inline-start-color").Should().Be("var(--border-strong)");
-        Regex.IsMatch(body, @"(?<![\w-])border(-inline-start|-inline|-block|-top|-bottom|-left|-right)?-width\s*:").Should().BeFalse();
-        Regex.IsMatch(body, @"(?<![\w-])border\s*:").Should().BeFalse("the shorthand would reset the widths");
-        Regex.IsMatch(body, @"(?<![\w-])border-style\s*:").Should().BeFalse("on all four sides a border style gives the other edges the default 3px width");
+        EdgeProperty.Matches(body).Select(m => m.Groups["p"].Value).Should().BeEmpty(
+            "the chip has no start edge to restyle with the switch off: ANY border declaration gives it one (width medium = 3px) and changes its box");
+    }
+
+    [Fact]
+    public void NoRuleOfTheStylesheet_ThatReachesAFlaggedChip_DeclaresABorderOrAnOutline()
+    {
+        var css = CommentRegex.Replace(Raw, "");
+        var offenders = new List<string>();
+        foreach (Match m in Regex.Matches(css, @"(?<sel>[^{};]+?)\s*\{(?<body>[^{}]*)\}"))
+        {
+            if (m.Groups["sel"].Value.TrimStart().StartsWith('@')) continue;
+            var properties = EdgeProperty.Matches(m.Groups["body"].Value).Select(x => x.Groups["p"].Value).ToList();
+            if (properties.Count == 0) continue;
+            foreach (var selector in SplitTopLevel(m.Groups["sel"].Value))
+            {
+                // the subject is the last compound; a chip is `.excel-calendar__assignment` exactly (`__assignment-name` is another element)
+                if (Regex.IsMatch(Subject(selector), @"\.excel-calendar__assignment(?![\w-])"))
+                    offenders.Add(selector + " { " + string.Join(", ", properties) + " }");
+            }
+        }
+
+        offenders.Should().BeEmpty("a chip's border is calendar.css's: with the switch on the annotation stylesheet adds no edge, no width, no style");
+    }
+
+    [Fact]
+    public void ThePremise_AFlaggedChipHasNoStartEdgeWithTheSwitchOff_BecauseTheGenericRuleBeatsTheExplicitOneAndIsInvalidAtComputedValueTime()
+    {
+        var calendar = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "calendar.css"), "");
+        const string Generic = ".excel-calendar__assignment[data-role-color]:not([data-role-color=\"\"])";
+        const string Explicit = ".excel-calendar__assignment[data-role-color=\"text-entry\"]";
+
+        // 1. the generic rule draws the edge from the variable the chip's style attribute sets ...
+        Declaration(Rule(calendar, Generic), "border-inline-start").Should().Be("3px solid var(--_role-color, var(--border))");
+        // 2. ... the explicit text-entry rule (calendar.css:4521) would give a dotted edge, but it is LESS specific, so it loses the cascade
+        //    for border-inline-start, and an invalid-at-computed-value-time declaration does not fall back to a lower rule: it computes to none
+        Declaration(Rule(calendar, Explicit), "border-inline-start").Should().StartWith("3px dotted");
+        Specificity(Generic).Should().BeGreaterThan(Specificity(Explicit), "the generic rule outranks the explicit one (0,3,0 against 0,2,0)");
+        // 3. and the value of the variable on EVERY flagged chip is not a colour (a flagged chip is a text-entry chip: _CalendarRow.cshtml)
+        var style = ShiftManager.ViewComponents.ExcelCalendarChipStyle.SafeRoleColorStyle("text-entry");
+        style.Should().Be("--_role-color: text-entry");
+        Regex.IsMatch(style!, @"#[0-9A-Fa-f]{6}$").Should().BeFalse("a role token is not a colour, so var(--_role-color) is invalid there");
+        var row = CssTestHelpers.ReadRepoFile("Pages", "Shared", "Components", "ExcelCalendarTable", "_CalendarRow.cshtml");
+        row.Should().Contain("if (assignment.Role == \"text-entry\" && LegacyNoteAttributes(assignment.Id) is { } noteAttributes)",
+            "only a text-entry chip is ever flagged data-legacy-note=\"B\"");
+    }
+
+    /// <summary>The specificity of a selector as (ids, classes + attributes + pseudo-classes) packed in one number: the arguments of
+    /// :not() count, :where() does not. Enough for the compound selectors of these stylesheets.</summary>
+    private static int Specificity(string selector)
+    {
+        var s = Regex.Replace(selector, @":where\([^)]*\)", "");
+        var ids = Regex.Matches(s, @"#[\w-]+").Count;
+        var classes = Regex.Matches(s, @"\.[\w-]+").Count + Regex.Matches(s, @"\[[^\]]*\]").Count
+            + Regex.Matches(s, @":(?!not\b|is\b|has\b|where\b)[a-z-]+").Count;
+        return ids * 100 + classes;
+    }
+
+    /// <summary>The selectors of a list (split at the commas outside parentheses).</summary>
+    private static IEnumerable<string> SplitTopLevel(string list)
+    {
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < list.Length; i++)
+        {
+            if (list[i] == '(') depth++;
+            else if (list[i] == ')') depth--;
+            else if (list[i] == ',' && depth == 0)
+            {
+                yield return Regex.Replace(list[start..i].Trim(), @"\s+", " ");
+                start = i + 1;
+            }
+        }
+        yield return Regex.Replace(list[start..].Trim(), @"\s+", " ");
+    }
+
+    /// <summary>The last compound selector (after the last combinator that is outside parentheses and brackets).</summary>
+    private static string Subject(string selector)
+    {
+        var depth = 0;
+        var cut = 0;
+        for (var i = 0; i < selector.Length; i++)
+        {
+            var c = selector[i];
+            if (c is '(' or '[') depth++;
+            else if (c is ')' or ']') depth--;
+            else if (depth == 0 && (c is ' ' or '>' or '+' or '~')) cut = i + 1;
+        }
+        return selector[cut..];
+    }
+
+    [Fact]
+    public void TheChip_ReadsLegacyWithADashedUnderlineOfItsName_LikeTheBadge_AndSetsNoBoxMetric()
+    {
+        // the chip has no edge to dash (AF-4), so its dashed cue is the one the badge has: a text decoration, which takes no room
+        const string NameSelector = ChipSelector + " .excel-calendar__assignment-name";
+        var body = Rule(Section, NameSelector);
+
+        Declaration(body, "text-decoration-line").Should().Be("underline");
+        Declaration(body, "text-decoration-style").Should().Be("dashed");
+        Declaration(body, "text-decoration-color").Should().Be("var(--border-strong)");
+        Declaration(Rule(Section, NameSelector + ":hover"), "text-decoration-style").Should().Be("solid", "as the badge does");
+        foreach (var metric in new[] { "padding", "margin", "font-size", "font-weight", "line-height", "height", "width", "display", "letter-spacing", "gap" })
+            Regex.IsMatch(body, @"(?<![\w-])" + Regex.Escape(metric) + @"\s*:").Should().BeFalse($"'{metric}' would change the box of the chip");
+        EdgeProperty.Matches(body).Should().BeEmpty();
     }
 
     [Fact]
