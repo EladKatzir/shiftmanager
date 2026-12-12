@@ -281,7 +281,7 @@ describe('E. the guard swallows nothing, so it coexists with the handlers of ne/
     // the capture phase, which runs before every `document` listener:
     //   ui-04 calendar-cell-notes.js:1859   a click on `.cal-notes-marker`: preventDefault(), stopPropagation(), close the expand popover,
     //                                       open the notes panel.
-    //   ui-03b calendar-freetext-editor.js:2137 onWindowClick: a click on `.cal-annot__edit` (preventDefault + stopImmediatePropagation, open the
+    //   ui-03b calendar-freetext-editor.js:2161 onWindowClick (registered at :2338): a click on `.cal-annot__edit` (preventDefault + stopImmediatePropagation, open the
     //                                       editor) and on `.cal-ctx-ind` (the same when the linked anchor exists; `return` untouched when not).
     function wireUi04(p, log) {
         p.win.addEventListener('click', (e) => {
