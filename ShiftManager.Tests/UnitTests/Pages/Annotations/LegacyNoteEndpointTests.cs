@@ -150,6 +150,11 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
         { "A", "1", "shifts:1:1 ", "INVALID_SCOPE" },
         { "A", "1", "SHIFTS:1:1", "INVALID_SCOPE" },
         { "A", "1", "team:1", "INVALID_SCOPE" },
+        // On-Call "all areas" names the grid-level key onduty:all on its page (LEG-03); it is NOT a calendar scope: only digits follow onduty:
+        { "A", "1", "onduty:all", "INVALID_SCOPE" },
+        { "B", "1", "onduty:all", "INVALID_SCOPE" },
+        { "B", "1", "onduty:", "INVALID_SCOPE" },
+        { "B", "1", "onduty:01", "INVALID_SCOPE" },
         // the type: exactly A | B | C
         { null, "1", "shifts:1:1", "INVALID_REQUEST" },
         { "", "1", "shifts:1:1", "INVALID_REQUEST" },

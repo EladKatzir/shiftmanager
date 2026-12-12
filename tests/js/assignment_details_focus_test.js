@@ -1213,18 +1213,23 @@ describe('D. LEG-03 fix round 1', () => {
             assert.equal(p.api.lastFocusReturn(), 'chip');
         });
 
-        it('the follow-up is one-shot: a later refresh does not steal the focus from where the user went', async () => {
+        it('the follow-up is one-shot: a later refresh does not pull the focus back after it was lost again', async () => {
             const p = pageD();
             const s = deleteStub(p, 'ok');
             p.sandbox.deleteTextEntry = s.fn;
             await openNote(p, 501);
             await confirmDelete(p);
             p.refreshLikeInlineEdit(gridD(p, without(501)), s.noted);
-            p.textBox.focus();
+            assert.equal(p.active(), 'cell[user-7 2026-12-20]');
+            // The focus is lost again WITHOUT a key or a mouse press (those would disarm the net by themselves, N-1), so what
+            // is tested here is only that the first refresh used the follow-up up.
+            p.doc.clearFocus();
+            assert.equal(p.active(), 'BODY');
 
             p.refreshLikeInlineEdit(gridD(p, without(501)), null);
 
-            assert.equal(p.active(), 'textBox');
+            assert.equal(p.active(), 'BODY', 'a spent follow-up does not run again');
+            assert.equal(p.api.lastFocusReturn(), 'kept', 'and it did not rewrite what the first refresh answered');
         });
 
         it('opening another popover disarms the follow-up: that popover\'s own refresh handling answers, once', async () => {
@@ -1241,6 +1246,25 @@ describe('D. LEG-03 fix round 1', () => {
 
             assert.equal(p.api.lastFocusReturn(), 'chip', 'the open popover restored the focus; nothing ran over it afterwards');
             assert.equal(p.active(), 'note[503]');
+        });
+    });
+
+    describe('N-3: opening another popover from code disarms the follow-up (no press is there to do it)', () => {
+        it('a popover opened and closed by code, then a lost focus and a refresh: the old follow-up does not run', async () => {
+            const p = pageD();
+            const s = deleteStub(p, '403');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);                               // failed: the follow-up is armed, no refresh came
+            p.api.open(p.note('user-8', '2026-12-21', 503));      // from code: no mousedown, no keydown
+            await later();
+            assert.equal(p.api.isOpen(), true);
+            p.api.close();
+            p.doc.clearFocus();
+
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.active(), 'BODY', 'the follow-up of the earlier delete belongs to a popover that is long gone');
         });
     });
 
@@ -1518,6 +1542,179 @@ describe('D. LEG-03 fix round 1', () => {
 
             assert.equal(p.doc.activeElement, badge());
             assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
+    });
+
+    // ---- N-1: the safety net after a FAILED delete ends with the user's next key or mouse press -----------------------------------
+
+    describe('N-1: after a failed delete, the next key or mouse press ends the follow-up (it never pulls the focus back)', () => {
+        async function failedDelete(outcome) {
+            const p = pageD();
+            const s = deleteStub(p, outcome || '403');
+            p.sandbox.deleteTextEntry = s.fn;
+            const note = await openNote(p, 501);
+            await confirmDelete(p);
+            assert.equal(p.doc.activeElement, note);
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+            return p;
+        }
+
+        it('403, then a press on a heading that takes no focus, then a refresh: the focus stays on the body', async () => {
+            const p = await failedDelete('403');
+
+            p.press(p.heading);
+            assert.equal(p.active(), 'BODY');
+            p.refreshWith(gridD(p, ROWS));                        // someone else's edit, a SignalR echo
+
+            assert.equal(p.active(), 'BODY', 'where the user\'s own press put the focus');
+            assert.equal(p.api.lastFocusReturn(), 'opener', 'nothing moved the focus after the close, so nothing rewrote the answer');
+        });
+
+        it('403, then a key press, then a refresh: the focus is not pulled onto the note', async () => {
+            const p = await failedDelete('403');
+
+            p.key('Tab');
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.active(), 'BODY');
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+        });
+
+        it('the same for a 404 and for a network failure', async () => {
+            for (const outcome of ['404', 'network']) {
+                const p = await failedDelete(outcome);
+                p.press(p.heading);
+                p.refreshWith(gridD(p, ROWS));
+                assert.equal(p.active(), 'BODY', outcome);
+            }
+        });
+
+        it('with no key or press at all, a refresh still catches a focus that was lost: the net works until the user acts', async () => {
+            const p = await failedDelete('403');
+
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.active(), 'note[501]');
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
+
+        it('a held key (auto-repeat of the Enter that confirmed) is not the user acting: the net stays', async () => {
+            const p = await failedDelete('403');
+
+            p.note('user-7', '2026-12-20', 501).dispatchEvent(new FakeEvent('keydown', { key: 'Enter', repeat: true }));
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.active(), 'note[501]');
+        });
+
+        it('a successful delete: the press of the user before the refresh ends the net too, and the page\'s own refresh decides', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);
+            p.press(p.heading);                                   // the user clicked away before the refresh landed
+
+            p.refreshLikeInlineEdit(gridD(p, without(501)), null);
+
+            assert.equal(p.active(), 'BODY', 'not this module\'s business any more');
+        });
+    });
+
+    // ---- N-2: a double-click on the confirming Delete ---------------------------------------------------------------------------
+
+    describe('N-2: the second press of a double-click on the confirming Delete does not fall through to the grid', () => {
+        /** Date.now inside the page's context, set by the test: the guard lasts about half a second. */
+        function clock(p, start) {
+            p.sandbox.__now = start;
+            vm.runInContext('Date.now = function () { return __now; };', p.sandbox);
+            return { set(ms) { p.sandbox.__now = ms; } };
+        }
+
+        async function confirmed(opts) {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            const time = clock(p, 1000);
+            await openNote(p, 501);
+            p.press(buttonNamed(p, 'Delete note'));
+            p.press(buttonNamed(p, 'Delete'), { detail: 1 });     // the first click of the double-click: the popover leaves with it
+            await later();
+            assert.equal(p.api.isOpen(), false);
+            return Object.assign({ p, s, time }, opts || {});
+        }
+
+        it('the second press lands on the chip that was under the popover and is swallowed: one POST, nothing opens, the focus stays', async () => {
+            const { p, s } = await confirmed();
+            const under = p.note('user-8', '2026-12-21', 503);
+            const before = p.active();
+            const fetches = p.fetched.length;
+
+            p.press(under, { detail: 2 });
+            await later();
+
+            assert.deepEqual(s.calls, [501], 'exactly one POST');
+            assert.equal(p.api.isOpen(), false, 'the note underneath did not open');
+            assert.equal(p.fetched.length, fetches, 'and nothing was asked of the server');
+            assert.equal(p.active(), before, 'and the focus did not move');
+        });
+
+        it('every event of the echo is stopped: mousedown, mouseup, click and dblclick never reach the grid', async () => {
+            const { p } = await confirmed();
+            const under = p.note('user-8', '2026-12-21', 503);
+            const reached = [];
+            for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) under.addEventListener(type, () => reached.push(type));
+
+            for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) {
+                const event = new FakeEvent(type, { detail: 2 });
+                under.dispatchEvent(event);
+                assert.equal(event.defaultPrevented, true, type + ' is default-prevented (it cannot move the focus either)');
+            }
+
+            assert.deepEqual(reached, [], 'none of them reached the element underneath');
+        });
+
+        it('a later deliberate click is not blocked: the same double-click half a second later opens the note', async () => {
+            const { p, time } = await confirmed();
+            time.set(1000 + 700);
+
+            p.press(p.note('user-8', '2026-12-21', 503), { detail: 2 });
+
+            assert.equal(p.api.isOpen(), true);
+        });
+
+        it('a new single click inside the window is not swallowed (it is a new press, not the echo) and ends the guard', async () => {
+            const { p, time } = await confirmed();
+            time.set(1000 + 100);
+            const under = p.note('user-8', '2026-12-21', 503);
+
+            p.press(under, { detail: 1 });
+            await later();
+            assert.equal(p.api.isOpen(), true);
+            p.key('Escape');
+            p.press(under, { detail: 2 });                        // a double-click of the user's own, still inside the first window
+
+            assert.equal(p.api.isOpen(), true, 'the guard of the first confirmation is gone');
+        });
+
+        it('with no confirmation before it, a double-click on a note opens it as usual', async () => {
+            const p = pageD();
+            clock(p, 1000);
+
+            p.press(p.note('user-8', '2026-12-21', 503), { detail: 2 });
+
+            assert.equal(p.api.isOpen(), true);
+        });
+
+        it('the decision is a pure function: an echo is a press with detail above 1 within the window', () => {
+            const core = helpers();
+            assert.equal(core.isEchoOfDoubleClick(2, 0), true);
+            assert.equal(core.isEchoOfDoubleClick(3, core.ECHO_WINDOW_MS), true);
+            assert.equal(core.isEchoOfDoubleClick(2, core.ECHO_WINDOW_MS + 1), false);
+            assert.equal(core.isEchoOfDoubleClick(1, 10), false);
+            assert.equal(core.isEchoOfDoubleClick(0, 10), false);
+            assert.equal(core.isEchoOfDoubleClick(undefined, 10), false);
+            assert.equal(core.isEchoOfDoubleClick(2, -5), false, 'a clock that went backwards is never an echo');
         });
     });
 });
