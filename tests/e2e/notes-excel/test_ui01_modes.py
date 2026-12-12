@@ -917,6 +917,7 @@ def case_c8(r, fl):
 # ------------------------------------------------------------------------------------------------------------------ C9 - switch OFF
 NORMALIZERS = (
     (re.compile(r"(\?v=)[A-Za-z0-9_\-]{16,}"), r"\1<hash>"),                                             # asp-append-version hashes of static files
+    (re.compile(r"\(\d+(?:\.\d+)?% free\)"), "(<pct>% free)"),                                      # the host's disk-space system alert: HOST state, it moves between runs
     (re.compile(r'(name="__RequestVerificationToken"[^>]*?value=")[^"]*'), r"\1<token>"),
     (re.compile(r'(value=")[A-Za-z0-9_\-]{60,}(" name="__RequestVerificationToken")'), r"\1<token>\2"),
     (re.compile(r'(name="csrf-token"[^>]*?content=")[^"]*'), r"\1<token>"),
