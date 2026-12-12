@@ -127,14 +127,24 @@ public sealed class CalendarAnnotationGrid
 
     private readonly IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> _cells;
     private readonly IReadOnlyDictionary<string, AnnotationRowAnchor> _rows;
+    private readonly IReadOnlySet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)> _linkedAnnotated;
 
+    /// <param name="cells">Every displayed anchor that has something to draw.</param>
+    /// <param name="rows">Row id → the anchor its cells are.</param>
+    /// <param name="headerWritable">The caller may write a date header's Free Text.</param>
+    /// <param name="linkedAnnotated">UI-02 fix round 1 (I-1): the anchors a chip LINKS to that have Free Text or a live note on
+    /// the viewed level and that the caller may read — a person's day (from a By Shift chip) or a shift slot (from a By
+    /// Person chip). They are NOT the grid's own cells (a Shifts page draws shift rows or person rows, never both), so
+    /// they have no layer to draw; they only light the chips' contextual indicators. Null = none.</param>
     public CalendarAnnotationGrid(
         IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> cells,
         IReadOnlyDictionary<string, AnnotationRowAnchor> rows,
-        bool headerWritable)
+        bool headerWritable,
+        IReadOnlySet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>? linkedAnnotated = null)
     {
         _cells = cells ?? throw new ArgumentNullException(nameof(cells));
         _rows = rows ?? throw new ArgumentNullException(nameof(rows));
+        _linkedAnnotated = linkedAnnotated ?? new HashSet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>();
         HeaderWritable = headerWritable;
     }
 
@@ -153,7 +163,9 @@ public sealed class CalendarAnnotationGrid
     public AnnotationRowAnchor? Row(string rowId) =>
         rowId is not null && _rows.TryGetValue(rowId, out var row) ? row : null;
 
-    /// <summary>The anchor has Free Text or a live note on the viewed level — what a linked chip's indicator shows.</summary>
+    /// <summary>The anchor has Free Text or a live note on the viewed level — what a linked chip's indicator shows. True for
+    /// a displayed anchor (<see cref="Cells"/>) and for a linked anchor the grid does not display (a person's day on a By
+    /// Shift grid, a shift slot on a By Person grid).</summary>
     public bool HasAnnotations(AnnotationAnchorKind kind, DateOnly date, int targetId) =>
-        Cell(kind, date, targetId)?.HasOwnContent == true;
+        Cell(kind, date, targetId)?.HasOwnContent == true || _linkedAnnotated.Contains((kind, date, targetId));
 }

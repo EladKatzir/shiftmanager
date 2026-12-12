@@ -87,13 +87,29 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         var range = await _annotations.GetRangeAsync(calendar, firstDay, lastDay);
         var culture = CultureInfo.CurrentUICulture;
         var cells = new Dictionary<(AnnotationAnchorKind, DateOnly, int), CellAnnotationView>();
+        // UI-02 fix round 1 (I-1): what a Shifts chip LINKS to — a person's day (from a By Shift chip) or a shift slot (from a
+        // By Person chip) — is not one of this grid's own rows (a Shifts page draws shift rows or person rows, never both),
+        // so it has no layer; it only lights the chip's contextual indicator. The range read above already returns these
+        // cells: keeping the annotated ones (own content on the viewed level, readable by the caller) costs no query and no markup.
+        var linkedAnnotated = new HashSet<(AnnotationAnchorKind, DateOnly, int)>();
+        var chipsLink = calendar.Kind == AnnotationCalendarKind.Shifts;
         foreach (var ((kind, date, target), summary) in range.Cells)
         {
-            if (!shown.Contains((kind, target)) || date < firstDay || date > lastDay)
+            if (date < firstDay || date > lastDay)
+                continue;
+            var displayed = shown.Contains((kind, target));
+            var linked = chipsLink && !displayed && (kind is AnnotationAnchorKind.PersonDay or AnnotationAnchorKind.ShiftSlot);
+            if (!displayed && !linked)
                 continue;
             var anchor = new CellAnchor(calendar, kind, date, target);
             if (!permissions.CanRead(anchor))
                 continue;
+            if (linked)
+            {
+                if (!string.IsNullOrEmpty(summary.FreeTextPreview) || summary.NoteCount > 0)
+                    linkedAnnotated.Add((kind, date, target));
+                continue;
+            }
             var inWindow = date >= CalendarAnchorValidator.MinDate
                 && date <= today.AddYears(CalendarAnchorValidator.MaxYearsAhead);
             var view = From(summary,
@@ -104,7 +120,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
                 cells[(kind, date, target)] = view;
         }
 
-        return new CalendarAnnotationGrid(cells, rows, headerWritable);
+        return new CalendarAnnotationGrid(cells, rows, headerWritable, linkedAnnotated);
     }
 
     /// <summary>
