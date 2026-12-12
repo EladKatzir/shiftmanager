@@ -70,6 +70,24 @@ public sealed class ServedCellNotesScriptTests
         await NodeCheckAsync(served);
     }
 
+    /// <summary>Through the real pipeline, with the app's own boot: a visitor without a session is sent to the normal login (never
+    /// shown the page, never a 404 that would say the page exists only for some), for the page and for the endpoint the script
+    /// reads. The switch is the seeded one (off): authentication comes first either way.</summary>
+    [Theory]
+    [InlineData("/Calendar/Notes?scope=shifts:1:1&kind=header&date=2026-12-13&target=0")]
+    [InlineData("/Api/Calendar/Annotations/CellLabels?scope=shifts:1:1&kind=header&date=2026-12-13&target=0")]
+    public async Task AnAnonymousVisitor_IsSentToTheLogin_NotShownThePage(string url)
+    {
+        using var factory = new ScriptFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync(url);
+
+        ((int)response.StatusCode).Should().BeOneOf((int)HttpStatusCode.Redirect, (int)HttpStatusCode.Found, (int)HttpStatusCode.Unauthorized);
+        if (response.Headers.Location is { } location)
+            location.ToString().Should().Contain("Login", "the normal login page, with the way back");
+    }
+
     /// <summary>Syntax-checks the served text with <c>node --check</c> when Node is available (it is a dev-machine tool; the
     /// test host does not need it to pass the other assertions).</summary>
     private static async Task NodeCheckAsync(string served)
