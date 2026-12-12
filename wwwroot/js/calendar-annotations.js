@@ -8,7 +8,7 @@
  *      (`node --test tests/js/`), and is what the unit tests exercise.
  *   2. The browser wiring (bottom): real fetch / DOM adapters, and the globals
  *        window.CalendarEditGuard  = { register, unregister, shouldDeferRefresh, flushDeferred, saveAll, navigate, ... }
- *        window.CalendarAnnotations = { onAnnotationChanged, onBulkChanged, enqueueSave, setHooks, anchorKey, ... }
+ *        window.CalendarAnnotations = { onAnnotationChanged, onBulkChanged, readCell, setHooks, anchorKey, ... }
  *
  * Contract for the editor (UI-03b) and the notes panel (UI-04) — see task-UI-03a-report.md "Contract for UI-03b":
  *   ONE Free Text writer per anchor in a tab: register() returns null for a second one, and readCell() answers 'busy'
@@ -20,8 +20,10 @@
  *                                           an editor: it waits for this tab's own saves of the anchor, then reads text
  *                                           and version together from GET Cell (never from the cell's preview);
  *                                           `unsaved` is the handed-back text of a failed save, never hidden by the read
- *   CalendarAnnotations.enqueueSave(anchor, text, { baseVersion }) -> Promise<SaveResult>   (never rejects; a save
- *                                           without a known base is refused as 'baseUnknown', never sent with 0)
+ *   cell.opening.save(text) -> Promise<SaveResult>   the ONE way to save Free Text from an editor (never rejects). The
+ *                                           opening carries its own base and text and takes its own results, so an
+ *                                           editor that moved on to another cell can never receive the version of the
+ *                                           cell it left. The browser global has no bare enqueueSave.
  *   CalendarAnnotations.setHooks({ onSaveFailed(anchor, failure), onSaved(anchor, result) })   two arguments each
  *   Anchor = { scope, kind: 'header'|'person'|'slot'|'duty', date: 'yyyy-MM-dd', target }
  *
@@ -133,10 +135,12 @@
             for (var i = 0; i < listeners.length; i++) safeCall(listeners[i], [api], log);
         }
 
-        /** An input that saves Free Text: it has saveIfDirty and is not declared as another kind (e.g. kind: 'note'). */
+        /**
+         * An input that saves Free Text: anything with saveIfDirty, unless it declares kind: 'note' (the notes editor).
+         * Fails closed: any other `kind` (an input built by spreading its anchor has kind: 'slot') still counts.
+         */
         function isWriter(input) {
-            return !!input && typeof input.saveIfDirty === 'function'
-                && (input.kind === undefined || input.kind === null || input.kind === 'freeText');
+            return !!input && typeof input.saveIfDirty === 'function' && input.kind !== 'note';
         }
 
         /** The registered Free Text writers of an anchor key (at most one, by the rule below). */
@@ -470,8 +474,10 @@
      *       reads again if a save ran meanwhile, so a reopened editor starts on the stored text and its version;
      *     - a hand-back keeps the base its text was written on (failure.baseVersion / readCell().unsaved.baseVersion);
      *     - a timed-out save raises lastSaved only when the stored text IS the text sent.
-     *   NOT enforced, and still able to defeat it: a caller that takes a base from anywhere but readCell, a save result
-     *   or an onRemoteChange 'refresh', or that saves an anchor without ever registering its editor.
+     *     - an editor saves through the OPENING readCell gave it (createRuntime): the opening holds the base and takes
+     *       its own results, and a save through an opening that a later readCell of the anchor superseded is refused.
+     *   NOT enforced, and still able to defeat it: code that calls this queue's enqueueSave directly with a base of its
+     *   own (the browser global does not offer it), or that saves an anchor without ever registering its editor.
      *   - one save in flight per anchor; saves of different anchors never wait for each other;
      *   - the base sent is max(the editor's base, the version this tab last saved for the anchor): a save queued behind
      *     another on the same anchor chains from the previous response, and a reopened editor with a stale base never
@@ -609,6 +615,22 @@
             if (!state || !cell || !cell.ok || busyState(state)) return;
             if (state.uncertain) judgeUncertain(state, state.uncertain, cell);
             dropMootFailure(state, cell);
+        }
+
+        /**
+         * A text that was NOT sent and must not be lost quietly (a save through an opening that was superseded): it
+         * stands as the anchor's failure like any hand-back — onSaveFailed, saveAll false, unload warning, `unsaved` of
+         * the next readCell.
+         */
+        function handBack(anchor, text, baseVersion, reason) {
+            var state = stateOf(anchor, true);
+            var failure = { ok: false, reason: reason, status: 0, anchor: anchor, text: text, baseVersion: baseVersion };
+            state.failed = failure;
+            log('save refused: ' + reason, state.key);
+            safeCall(hooks.onSaveFailed, [anchor, failure], log);
+            settleIdle();
+            notifyChange();
+            return failure;
         }
 
         function enqueueSave(anchor, text, options) {
@@ -841,6 +863,7 @@
 
         return {
             enqueueSave: enqueueSave,
+            handBack: handBack,
             isBusy: isBusy,
             whenIdle: whenIdle,
             failures: failures,
@@ -940,12 +963,12 @@
         return aFrom <= bTo && bFrom <= aTo;
     }
 
-    /** here / fresh = { build, annotations } read from <meta name="sm-build"> and <meta name="sm-annotations">. */
     /** A fragment that draws nothing: no html, or whitespace only. */
     function isEmptyHtml(html) {
         return html === null || html === undefined || String(html).replace(/\s+/g, '') === '';
     }
 
+    /** here / fresh = { build, annotations } read from <meta name="sm-build"> and <meta name="sm-annotations">. */
     function buildChanged(here, fresh) {
         if (!here || !here.build) return false;        // this page never knew its build: nothing to compare
         fresh = fresh || {};
@@ -1310,11 +1333,85 @@
          *      ({ text, reason, baseVersion, outcomeUnknown, server } — or null). The read never hides it; it is also
          *      there when the read itself failed or was refused. A hand-back whose text is exactly what the read shows
          *      to be stored is dropped (nothing of it is unsaved).
+         *   4. Binds the answer to an OPENING (cell.opening, see bindOpening) whenever there is something to edit: the
+         *      editor saves through it and holds no version of its own. The opening before it on this anchor is
+         *      superseded.
          *   0. Before all that, and again after the read: ONE Free Text writer per anchor. While another registered
          *      input that saves Free Text sits on the anchor the answer is { ok: false, reason: 'busy' } and no GET is
          *      sent — no editable pair is handed out twice. options.input names the caller's own input, so an editor
          *      that already holds the anchor can read it again.
          */
+        var openings = {};         // anchorKey -> the current opening of the anchor (the last one readCell handed out)
+        var openingSeq = 0;
+
+        /**
+         * Binds what readCell read to an OPENING: the one object an editor saves through.
+         *   opening.version / opening.text   the base of the next save and the text the editor last knew as stored
+         *                                    (null when the cell could not be read). Reopened on an `unsaved` text, the
+         *                                    base is the one that text was written on.
+         *   opening.save(text, { overwrite }?) -> Promise<SaveResult>   sends on the opening's own base and takes its own
+         *                                    result (version + text advance together). The caller never holds a version,
+         *                                    so a result cannot land in an editor that has moved to another cell.
+         *                                    overwrite: <server.version of the conflict the user was SHOWN and chose to
+         *                                    overwrite> moves the base to that version — only to one this opening was
+         *                                    itself shown (its conflicts), never to anything newer; any other value
+         *                                    changes nothing and the save stays a conflict.
+         *   opening.adopt(state) -> boolean  takes an onRemoteChange 'refresh' (version together with text).
+         *   opening.isCurrent()              false once a later readCell of the SAME anchor handed out another opening.
+         * A save through an opening that is no longer current is not sent: its base and text predate the newer editor,
+         * and the queue's lift would let it overwrite. It comes back as 'staleOpening' and stands as a hand-back.
+         */
+        function bindOpening(anchor, cell) {
+            if (!cell.ok && !cell.unsaved) return cell;
+            var key = anchorKey(anchor);
+            var unsaved = cell.unsaved;
+            // The newest server version whose TEXT the user has been shown through this opening: the cell itself when
+            // it opens clean; for an `unsaved` text only the server text of its conflict (the editor shows that one).
+            var shown = !unsaved ? cell.version
+                : (unsaved.server && typeof unsaved.server.version === 'number' ? unsaved.server.version : null);
+            var opening = {
+                anchor: anchor,
+                key: key,
+                token: ++openingSeq,
+                version: unsaved ? unsaved.baseVersion : cell.version,
+                text: cell.ok ? cell.text : null,
+                isCurrent: function () { return openings[key] === opening; },
+                save: function (text, options) {
+                    var sent = text === null || text === undefined ? '' : String(text);
+                    if (openings[key] !== opening) {
+                        return Promise.resolve(queue.handBack(anchor, sent, opening.version, 'staleOpening'));
+                    }
+                    var over = options ? options.overwrite : undefined;
+                    if (typeof over === 'number' && typeof shown === 'number' && over <= shown && over > opening.version) {
+                        opening.version = over;
+                    }
+                    return queue.enqueueSave(anchor, sent, { baseVersion: opening.version }).then(function (result) {
+                        if (result.ok) {
+                            if (typeof result.version === 'number' && result.version >= opening.version) {
+                                opening.version = result.version;
+                                opening.text = sent;
+                            }
+                        } else if (result.server && typeof result.server.version === 'number') {
+                            shown = shown === null ? result.server.version : Math.max(shown, result.server.version);
+                        }
+                        return result;
+                    });
+                },
+                adopt: function (state) {
+                    if (openings[key] !== opening || !state) return false;
+                    if (typeof state.version !== 'number' || typeof state.text !== 'string') return false;
+                    if (state.version < opening.version) return false;
+                    opening.version = state.version;
+                    opening.text = state.text;
+                    shown = shown === null ? state.version : Math.max(shown, state.version);
+                    return true;
+                }
+            };
+            openings[key] = opening;
+            cell.opening = opening;
+            return cell;
+        }
+
         function heldByAnother(anchor, self) {
             var writers = guard.writersFor(anchorKey(anchor));
             for (var i = 0; i < writers.length; i++) {
@@ -1342,7 +1439,7 @@
                             return withUnsaved(anchor, { ok: false, reason: 'busy', status: 0 });
                         }
                         queue.noteRead(anchor, cell);
-                        return withUnsaved(anchor, cell);
+                        return bindOpening(anchor, withUnsaved(anchor, cell));
                     });
                 });
             }
@@ -1841,7 +1938,7 @@
         return runtime.patcher.onBulkChanged(evt);
     };
     api.readCell = function (anchor, options) { return runtime.readCell(anchor, options); };
-    api.enqueueSave = function (anchor, text, options) { return runtime.queue.enqueueSave(anchor, text, options); };
+    // No bare save here: an editor saves through the opening readCell gave it (cell.opening.save).
     api.setHooks = runtime.setHooks;
     api.isSaving = function (anchor) { return runtime.queue.isBusy(anchor); };
     api.lastSavedVersion = function (anchor) { return runtime.queue.lastSavedVersion(anchor); };

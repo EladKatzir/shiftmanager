@@ -161,7 +161,7 @@ test("the reviewer's sequence: the editor moved from A to B while A's save was i
     assert.equal(w.server['2026-01-05'].text, 'a1 + mine');
 });
 
-test('after a conflict the opening keeps its base; save(text, { overwrite: true }) goes out on the server version the conflict showed', async () => {
+test('after a conflict the opening keeps its base; save(text, { overwrite: conflict.server.version }) goes out on the version the user was shown', async () => {
     const w = world({ text: 'old', version: 1 });
     const o = (await w.runtime.readCell(A)).opening;
     w.write('theirs');                                // v2
@@ -170,9 +170,11 @@ test('after a conflict the opening keeps its base; save(text, { overwrite: true 
     assert.deepEqual([o.version, o.text], [1, 'old'], 'a conflict does not move the base');
     const again = await o.save('mine');
     assert.equal(again.reason, 'conflict', 'saving again without the user choosing is still a conflict');
-    const forced = await o.save('mine', { overwrite: true });
+    assert.equal((await o.save('mine', { overwrite: true })).reason, 'conflict', 'overwrite must name the version that was shown');
+    assert.equal((await o.save('mine', { overwrite: 7 })).reason, 'conflict', 'a version this opening was never shown moves nothing');
+    const forced = await o.save('mine', { overwrite: conflict.server.version });
     assert.equal(forced.ok, true);
-    assert.deepEqual(w.posts.map((p) => p.baseVersion), [1, 1, 2]);
+    assert.deepEqual(w.posts.map((p) => p.baseVersion), [1, 1, 1, 1, 2]);
     assert.deepEqual([o.version, o.text, w.server.text], [3, 'mine', 'mine']);
 });
 
@@ -180,15 +182,15 @@ test('overwrite never goes beyond what the opening was shown: a still newer fore
     const w = world({ text: 'old', version: 1 });
     const o = (await w.runtime.readCell(A)).opening;
     w.write('theirs');                                // v2 — shown by the conflict
-    await o.save('mine');
+    const shown = await o.save('mine');
     w.write('theirs again');                          // v3 — never shown
-    const forced = await o.save('mine', { overwrite: true });
+    const forced = await o.save('mine', { overwrite: shown.server.version });
     assert.equal(forced.reason, 'conflict');
     assert.equal(forced.server.text, 'theirs again');
     assert.equal(w.server.text, 'theirs again');
 });
 
-test('reopening an anchor with an unsaved text: the opening starts on the base the text was written on, and overwrite uses the stored version the read showed', async () => {
+test('reopening an anchor with an unsaved text: the opening starts on the base the text was written on, and overwrite uses the server version of its conflict', async () => {
     const w = world({ text: 'old', version: 1 });
     const first = (await w.runtime.readCell(A)).opening;
     w.write('theirs');                                // v2
@@ -200,7 +202,7 @@ test('reopening an anchor with an unsaved text: the opening starts on the base t
     assert.equal(first.isCurrent(), false);
     const plain = await o.save('mine');
     assert.equal(plain.reason, 'conflict');
-    const forced = await o.save('mine', { overwrite: true });
+    const forced = await o.save('mine', { overwrite: cell.unsaved.server.version });
     assert.equal(forced.ok, true);
     assert.equal(w.server.text, 'mine');
 });
@@ -322,4 +324,22 @@ test('the browser global does not offer a bare enqueueSave: an editor saves thro
     const source = readJs('calendar-annotations.js');
     assert.equal(/\.enqueueSave\s*=/.test(source), false);
     assert.equal(/\.readCell\s*=/.test(source), true);
+});
+
+test('reopened on an unsaved conflict while the cell moved on again: only the conflict that was shown can be overwritten, the newer text comes back as a conflict first', async () => {
+    const w = world({ text: 'old', version: 1 });
+    const first = (await w.runtime.readCell(A)).opening;
+    w.write('theirs');                                // v2 — the conflict the user is shown
+    await first.save('mine');
+    w.write('theirs, newer');                         // v3 — stored, but not what the conflict panel shows
+    const cell = await w.runtime.readCell(A);
+    assert.deepEqual([cell.version, cell.unsaved.server.version], [3, 2]);
+    const o = cell.opening;
+    assert.equal((await o.save('mine', { overwrite: cell.version })).reason, 'conflict', 'the read alone showed the user nothing');
+    const stale = await o.save('mine', { overwrite: cell.unsaved.server.version });
+    assert.equal(stale.reason, 'conflict');
+    assert.equal(stale.server.text, 'theirs, newer');
+    assert.equal(w.server.text, 'theirs, newer');
+    assert.equal((await o.save('mine', { overwrite: stale.server.version })).ok, true);
+    assert.equal(w.server.text, 'mine');
 });

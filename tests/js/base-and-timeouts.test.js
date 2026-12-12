@@ -92,10 +92,11 @@ test('I-1: onSaveFailed receives (anchor, failure) and onSaved receives (anchor,
 // ---- I-2: the base of an anchor whose version the page does not know ---------------------------------------------------
 
 test('I-2: readCell returns the text and the version together, also for a cleared cell and for a cell never written', async () => {
+    const plain = ({ opening, ...rest }) => rest;          // fix round 4: an editable answer also carries its opening
     const cleared = world({ text: '', version: 4 });
-    assert.deepEqual(await cleared.runtime.readCell(A), { ok: true, text: '', version: 4, updatedByName: 'Dana', updatedAt: 't', canWrite: true, unsaved: null });
+    assert.deepEqual(plain(await cleared.runtime.readCell(A)), { ok: true, text: '', version: 4, updatedByName: 'Dana', updatedAt: 't', canWrite: true, unsaved: null });
     const never = world(null);
-    assert.deepEqual(await never.runtime.readCell(A), { ok: true, text: '', version: 0, updatedByName: null, updatedAt: null, canWrite: true, unsaved: null });
+    assert.deepEqual(plain(await never.runtime.readCell(A)), { ok: true, text: '', version: 0, updatedByName: null, updatedAt: null, canWrite: true, unsaved: null });
     const written = world({ text: 'a long text the preview would clamp', version: 9 });
     const cell = await written.runtime.readCell(A);
     assert.equal(cell.text, 'a long text the preview would clamp');
