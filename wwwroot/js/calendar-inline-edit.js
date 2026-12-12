@@ -31,14 +31,43 @@ async function triggerCalendarRefresh() {
     }
 }
 
+// UI-03a (refresh survival): window.CalendarEditGuard exists only while the annotation switch is on (calendar-annotations.js,
+// looked up at call time). With it, a refresh never replaces the grid — and never reloads the page — while a registered input
+// (Free Text editor, note editor, Quick Entry input) is dirty or composing: the refresh is deferred and replayed once when the
+// input closes or turns clean. Without it (switch off) both helpers below are exactly today's code path.
+function _calendarEditGuard() {
+    const guard = window.CalendarEditGuard;
+    return (guard && typeof guard.shouldDeferRefresh === 'function' && typeof guard.deferRefresh === 'function') ? guard : null;
+}
+
+// The location.reload() fallbacks of _doCalendarRefresh. While the user is typing the page is not reloaded: the refresh is
+// deferred instead and tried again in place once the input closes (it reloads then if it still cannot refresh). Deferring the
+// refresh, not the reload itself, also keeps a reload from landing on the commit POST that Quick Entry sends right after it
+// closes its input.
+function _calendarReloadFallback() {
+    const guard = _calendarEditGuard();
+    if (guard && guard.shouldDeferRefresh()) {
+        guard.deferRefresh();
+        return;
+    }
+    location.reload();
+}
+
 async function _doCalendarRefresh() {
     const grid = document.querySelector('.excel-calendar');
 
     // Legacy Month/Week/Day calendars render .calendar-cell (not .excel-calendar) and have no
     // in-place swap target — fall back to a full reload there to preserve existing behavior.
     if (!grid) {
-        location.reload();
+        _calendarReloadFallback();
         return;
+    }
+
+    const editGuard = _calendarEditGuard();
+    if (editGuard) {
+        if (editGuard.shouldDeferRefresh()) { editGuard.deferRefresh(); return; }
+        // Annotation changes from here on may be missing from the page fetched below; the patcher re-fetches them after the swap.
+        if (typeof editGuard.refreshStarting === 'function') editGuard.refreshStarting();
     }
 
     // Capture scroll position + keyboard focus BEFORE the swap. This is the entire point of the
@@ -60,12 +89,17 @@ async function _doCalendarRefresh() {
             credentials: 'same-origin',
             cache: 'no-store'
         });
-        if (!response.ok) { location.reload(); return; }
+        if (!response.ok) { _calendarReloadFallback(); return; }
 
         const html = await response.text();
+        // The user may have started typing while the page was being fetched: check again, right before the swap (everything from
+        // here to replaceWith() is synchronous). The fetched HTML is dropped; the replay fetches a fresh page.
+        if (editGuard && editGuard.shouldDeferRefresh()) { editGuard.deferRefresh(); return; }
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const fresh = doc.querySelector('.excel-calendar');
-        if (!fresh) { location.reload(); return; }
+        if (!fresh) { _calendarReloadFallback(); return; }
+        // A page from another build, or with the annotation switch flipped, gets one reload prompt (the swap still happens).
+        if (editGuard && typeof editGuard.checkFreshDocument === 'function') editGuard.checkFreshDocument(doc);
 
         // Re-query the LIVE grid at swap time rather than trusting the node captured before the await:
         // if anything detached it meanwhile (a competing refresh, a re-render), replaceWith() on the
@@ -100,7 +134,7 @@ async function _doCalendarRefresh() {
     } catch (err) {
         // Network/parse failure → guarantee correctness by falling back to a full reload.
         if (window.console && console.warn) console.warn('[calendar] in-place refresh failed; reloading', err);
-        location.reload();
+        _calendarReloadFallback();
     }
 }
 

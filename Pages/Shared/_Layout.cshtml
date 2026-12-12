@@ -60,15 +60,26 @@
     // at init (no parse-order dependency on calendar-modes.js). Written as a constant only when on: Razor always writes a
     // data-* attribute, even for a null value, so a conditional attribute would leave data-calendar-modes="" when off
     // (pinned by LayoutCalendarModesSwitchTests).
-    var calendarModesAttr = await LayoutAnnotationFeature.IsEnabledAsync()
+    var layoutAnnotationsOn = await LayoutAnnotationFeature.IsEnabledAsync();
+    var calendarModesAttr = layoutAnnotationsOn
         ? new Microsoft.AspNetCore.Html.HtmlString(" data-calendar-modes=\"on\"")
+        : Microsoft.AspNetCore.Html.HtmlString.Empty;
+    // UI-03a (05 §9 DOM contract): the build and the switch state of THIS page, only while the switch is on.
+    // calendar-annotations.js compares them with the page an in-place refresh fetched and offers a reload when they
+    // differ (a deploy, or a switch flip while the tab stayed open; a page without the tags is the "off" state). Emitted
+    // as one constant glued to the end of the viewport line, so with the switch off the head is byte-identical
+    // (pinned by LayoutAnnotationMetaSwitchTests).
+    var annotationMeta = layoutAnnotationsOn
+        ? new Microsoft.AspNetCore.Html.HtmlString(
+            "\r\n    <meta name=\"sm-build\" content=\"" + ShiftManager.Services.Annotations.AnnotationBuildStamp.Value + "\">"
+            + "\r\n    <meta name=\"sm-annotations\" content=\"on\">")
         : Microsoft.AspNetCore.Html.HtmlString.Empty;
 }
 <!DOCTYPE html>
 <html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")"@calendarModesAttr>
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />@annotationMeta
     <title>@(string.IsNullOrEmpty(firstName) ? Localizer["PageTitle_NoName"].Value : string.Format(Localizer["PageTitle_WithName"].Value, firstName))</title>
 
     <!-- Favicon and App Icons (B-014) -->
