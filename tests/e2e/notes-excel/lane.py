@@ -3,7 +3,8 @@
 Two isolated ShiftManager instances can run side by side, one per agent. A LANE fixes everything that must not be shared between them:
 
     lane 1 = today's instance: 127.0.0.1:5199, mail sink 5299, the unsuffixed folders under %TEMP% (``sm-notes-db``, ``sm-notes-env.json``,
-             ``sm-notes-evid``, ``sm-notes-logs``, ``sm-notes-wt``, ``sm-notes-pub[-<sha>]``). Used when no lane is given: nothing changes.
+             ``sm-notes-evid``, ``sm-notes-logs``, ``sm-notes-wt``, ``sm-notes-pub[-<sha>]``, and the dense performance data files in
+             ``sm-notes-dense``). Used when no lane is given: nothing changes.
     lane 2 = 127.0.0.1:5198, mail sink 5298, the same folders with the suffix ``-l2`` (``sm-notes-db-l2``, ``sm-notes-env-l2.json``, ...,
              ``sm-notes-pub[-<sha>]-l2``).
 
@@ -35,7 +36,7 @@ _MAIL_PORT = {1: 5299, 2: 5298}
 _LANE2_PUB = re.compile(r"^sm-notes-pub(?:-[0-9a-f]{7})?-l2$", re.IGNORECASE)
 
 LaneSpec = collections.namedtuple("LaneSpec", [
-    "lane", "suffix", "host", "port", "mail_port", "base", "db_dir", "backup_dir", "env_file", "evid_root", "log_dir", "wt_root"])
+    "lane", "suffix", "host", "port", "mail_port", "base", "db_dir", "backup_dir", "env_file", "evid_root", "log_dir", "wt_root", "dense_dir"])
 
 
 class LaneError(ValueError):
@@ -94,7 +95,9 @@ def lane_spec(lane, temp):
         lane=lane, suffix=suffix, host=HOST, port=_PORT[lane], mail_port=_MAIL_PORT[lane], base=f"http://{HOST}:{_PORT[lane]}",
         db_dir=db_dir, backup_dir=os.path.join(db_dir, "backups"), env_file=os.path.join(temp, f"sm-notes-env{suffix}.json"),
         evid_root=os.path.join(temp, "sm-notes-evid" + suffix), log_dir=os.path.join(temp, "sm-notes-logs" + suffix),
-        wt_root=os.path.join(temp, "sm-notes-wt" + suffix))
+        wt_root=os.path.join(temp, "sm-notes-wt" + suffix),
+        # the dense performance data files (README, "Performance baseline"): files a lane writes with ``db.py backup`` and starts from with ``-SourceDb``
+        dense_dir=os.path.join(temp, "sm-notes-dense" + suffix))
 
 
 def publish_dir_name(lane, short_sha=None):
@@ -110,12 +113,29 @@ def publish_dir_name_ok(name, lane):
     return name.lower().startswith("sm-notes-pub") and not _LANE2_PUB.match(name)
 
 
+def foreign_dense_lane(path, lane, temp):
+    """The OTHER lane whose dense-data folder (``%TEMP%\\sm-notes-dense[-l2]``) holds ``path``, or ``None``. A lane starts only from its own dense files
+    (or from files outside both folders): the other lane may regenerate or delete its folder at any time. Pure; the path is compared as written
+    (real path, case-insensitive on Windows); a folder that merely starts like the other lane's name (``sm-notes-dense-l2x``) is not inside it."""
+    full = os.path.normcase(os.path.realpath(path))
+    for other in LANES:
+        if other == lane:
+            continue
+        folder = os.path.normcase(os.path.realpath(lane_spec(other, temp).dense_dir))
+        try:
+            if os.path.commonpath([full, folder]) == folder:
+                return other
+        except ValueError:          # another drive
+            continue
+    return None
+
+
 # --------------------------------------------------------------------------------------------------
 # Offline self-test
 # --------------------------------------------------------------------------------------------------
 # What lane 1 was before HX-04 (copied from the old common.py / run_isolated.ps1 literals; the test compares against THESE, not against the table).
 _TODAY = {"port": 5199, "mail_port": 5299, "base": "http://127.0.0.1:5199", "db": "sm-notes-db", "env": "sm-notes-env.json", "evid": "sm-notes-evid",
-          "logs": "sm-notes-logs", "wt": "sm-notes-wt"}
+          "logs": "sm-notes-logs", "wt": "sm-notes-wt", "dense": "sm-notes-dense"}
 
 
 def _expect_refused(fn, *needles, what):
@@ -138,18 +158,20 @@ def _check_table():
     assert one.db_dir == os.path.join(temp, _TODAY["db"]) and one.backup_dir == os.path.join(temp, _TODAY["db"], "backups"), one
     assert one.env_file == os.path.join(temp, _TODAY["env"]) and one.evid_root == os.path.join(temp, _TODAY["evid"]), one
     assert one.log_dir == os.path.join(temp, _TODAY["logs"]) and one.wt_root == os.path.join(temp, _TODAY["wt"]), one
+    assert one.dense_dir == os.path.join(temp, _TODAY["dense"]), one
     assert publish_dir_name(1) == "sm-notes-pub" and publish_dir_name(1, "f44e733") == "sm-notes-pub-f44e733"
     # (2) the lane-2 table
     assert (two.port, two.mail_port, two.base, two.suffix) == (5198, 5298, "http://127.0.0.1:5198", "-l2"), two
     assert os.path.basename(two.db_dir) == "sm-notes-db-l2" and os.path.basename(two.env_file) == "sm-notes-env-l2.json", two
     assert os.path.basename(two.evid_root) == "sm-notes-evid-l2" and os.path.basename(two.log_dir) == "sm-notes-logs-l2", two
     assert os.path.basename(two.wt_root) == "sm-notes-wt-l2" and os.path.basename(two.backup_dir) == "backups", two
+    assert os.path.basename(two.dense_dir) == "sm-notes-dense-l2" and os.path.dirname(two.dense_dir) == temp, two
     assert publish_dir_name(2) == "sm-notes-pub-l2" and publish_dir_name(2, "f44e733") == "sm-notes-pub-f44e733-l2"
     # (3) nothing is shared: no equal value, and no lane-2 folder inside a lane-1 folder (or the reverse): the DB guard (is_inside) tells them apart
     import common
-    for field in ("port", "mail_port", "base", "db_dir", "env_file", "evid_root", "log_dir", "wt_root"):
+    for field in ("port", "mail_port", "base", "db_dir", "env_file", "evid_root", "log_dir", "wt_root", "dense_dir"):
         assert getattr(one, field) != getattr(two, field), f"lane 1 and 2 share {field}"
-    for field in ("db_dir", "evid_root", "log_dir", "wt_root"):
+    for field in ("db_dir", "evid_root", "log_dir", "wt_root", "dense_dir"):
         assert not common.is_inside(getattr(two, field), getattr(one, field)), f"lane-2 {field} lies inside lane 1's"
         assert not common.is_inside(getattr(one, field), getattr(two, field)), f"lane-1 {field} lies inside lane 2's"
     assert not common.is_inside(os.path.join(two.db_dir, "app.db"), one.db_dir) and not common.is_inside(os.path.join(one.db_dir, "app.db"), two.db_dir)
@@ -418,6 +440,32 @@ def _check_perf_record_guard():
         common.LANE = saved
 
 
+def _dense_paths(temp):
+    """Paths whose owner folder is decided by ``foreign_dense_lane`` (both languages are run over the same list)."""
+    return [os.path.join(temp, "sm-notes-dense", "dense_M0.db"), os.path.join(temp, "sm-notes-dense-l2", "dense_M0.db"),
+            os.path.join(temp, "sm-notes-dense"), os.path.join(temp, "sm-notes-dense-l2"), os.path.join(temp, "SM-NOTES-DENSE-L2", "Dense_M1.DB"),
+            os.path.join(temp, "sm-notes-dense", "sub", "x.db"), os.path.join(temp, "sm-notes-dense-l2x", "x.db"), os.path.join(temp, "sm-notes-dense2", "x.db"),
+            os.path.join(temp, "sm-notes-dense-l3", "x.db"), os.path.join(temp, "sm-notes-db", "app.db"), os.path.join(temp, "sm-notes-db-l2", "app.db"),
+            os.path.join(temp, "other", "sm-notes-dense", "x.db"), os.path.join(temp, "sm-notes-src", "app.db"), os.path.join(temp, "dense_M0.db")]
+
+
+def _check_dense_guard(temp):
+    """A lane starts only from its own dense performance data files: the folder of the OTHER lane is refused (``common.foreign_dense_lane``)."""
+    import common
+    one, two = lane_spec(1, temp), lane_spec(2, temp)           # built on the real %TEMP%: the module-level helper of ``common`` uses it
+    own1, own2 = os.path.join(one.dense_dir, "dense_M0.db"), os.path.join(two.dense_dir, "dense_M0.db")
+    assert foreign_dense_lane(own1, 1, temp) is None and foreign_dense_lane(own2, 2, temp) is None, "a lane's own dense files are fine"
+    assert foreign_dense_lane(own2, 1, temp) == 2 and foreign_dense_lane(own1, 2, temp) == 1, "the other lane's dense files are refused"
+    assert foreign_dense_lane(two.dense_dir, 1, temp) == 2, "the other lane's dense folder itself"
+    for fine in (os.path.join(temp, "sm-notes-dense-l2x", "x.db"), os.path.join(temp, "sm-notes-dense2", "x.db"), os.path.join(temp, "sm-notes-db", "app.db"),
+                 os.path.join(temp, "elsewhere", "dense_M0.db"), os.path.join(temp, "sm-notes-src", "app.db")):
+        assert foreign_dense_lane(fine, 1, temp) is None and foreign_dense_lane(fine, 2, temp) is None, f"{fine} is in no lane's dense folder"
+    # the module-level helper of ``common`` is the lane of THIS process
+    assert common.DENSE_DIR == (one if common.LANE == 1 else two).dense_dir
+    mine, theirs = (own1, own2) if common.LANE == 1 else (own2, own1)
+    assert common.foreign_dense_lane(mine) is None and common.foreign_dense_lane(theirs) == (2 if common.LANE == 1 else 1)
+
+
 def _check_powershell_parity(temp):
     """``lane.ps1`` (used by run_isolated.ps1 / stop_isolated.ps1) must derive the SAME table and make the same ownership decisions as Python."""
     import json
@@ -436,7 +484,8 @@ def _check_powershell_parity(temp):
         os.path.join(temp, "ShiftManager.exe"), os.path.join(os.path.dirname(temp), "sm-notes-pub-f44e733", "ShiftManager.exe"),
         os.path.join("C:\\", "Users", "x", "Downloads", "ShiftManager", "bin", "Release", "ShiftManager.exe"), base)]
     resolve_cases = [[r, e] for r, e in (("", ""), ("1", ""), ("2", ""), ("", "2"), ("2", "2"), ("1", "2"), ("3", ""), ("", "3"), ("02", ""), ("0", ""), ("  2 ", ""))]
-    cases = {"temp": temp, "publish": publish_cases, "exe": exe_cases, "resolve": resolve_cases}
+    dense_cases = [[lane, p] for lane in (1, 2) for p in _dense_paths(temp)]
+    cases = {"temp": temp, "publish": publish_cases, "exe": exe_cases, "resolve": resolve_cases, "dense": dense_cases}
     cases_file = os.path.join(os.environ.get("TEMP") or "", "lane_selftest_cases.json")
     with open(cases_file, "w", encoding="ascii") as f:
         json.dump(cases, f)
@@ -464,6 +513,8 @@ def _check_powershell_parity(temp):
         except LaneError:
             want_resolve.append(None)
     assert got["resolve"] == want_resolve, f"lane resolution differs: ps={got['resolve']} py={want_resolve}"
+    want_dense = [foreign_dense_lane(p, lane, temp) or 0 for lane, p in dense_cases]
+    assert got["dense"] == want_dense, f"dense-folder decision differs: ps={got['dense']} py={want_dense}"
     # the decisions the stop script relies on, spelled out (so a wrong mirror cannot hide behind an equally wrong Python copy)
     named = {(lane, path): d for (lane, path), d in zip(exe_cases, got["exe"])}
     assert named[(1, os.path.join(temp, "sm-notes-pub-f44e733", "ShiftManager.exe"))] is True
@@ -472,7 +523,7 @@ def _check_powershell_parity(temp):
     assert named[(2, os.path.join(temp, "sm-notes-pub-f44e733-l2", "ShiftManager.exe"))] is True
     assert named[(1, os.path.join("C:\\", "Users", "x", "Downloads", "ShiftManager", "bin", "Release", "ShiftManager.exe"))] is False      # the owner's app
     assert named[(2, os.path.join("C:\\", "Users", "x", "Downloads", "ShiftManager", "bin", "Release", "ShiftManager.exe"))] is False
-    return len(publish_cases), len(exe_cases), len(resolve_cases)
+    return len(publish_cases), len(exe_cases), len(resolve_cases), len(dense_cases)
 
 
 def _check_scripts_parse():
@@ -543,9 +594,12 @@ def selftest():
     print("capture_baselines: the committed baseline files are written from lane 1 only (lane 2 needs --out)")
     _check_perf_record_guard()
     print("test_bv08_perf: --arg perf_record=default (or a path to baseline/perf_e02fd55.json) is refused up front on lane 2; lane 1 and a session file stay possible")
-    n_pub, n_exe, n_res = _check_powershell_parity(common.TEMP_DIR)
-    print(f"lane.ps1 == lane.py: both lane tables identical; {n_pub} publish-folder names, {n_exe} executable paths, {n_res} lane resolutions give the same decisions "
-          "(lane 1 never accepts lane 2's ShiftManager.exe, lane 2 never lane 1's, nobody the owner's app)")
+    _check_dense_guard(common.TEMP_DIR)
+    print("dense data files: lane 1 = %TEMP%\\sm-notes-dense (as the README always said), lane 2 = sm-notes-dense-l2; a lane refuses the other lane's folder, "
+          "lookalike names (-l2x, dense2, -l3) and other folders stay free")
+    n_pub, n_exe, n_res, n_dense = _check_powershell_parity(common.TEMP_DIR)
+    print(f"lane.ps1 == lane.py: both lane tables identical; {n_pub} publish-folder names, {n_exe} executable paths, {n_res} lane resolutions, {n_dense} dense-data paths give "
+          "the same decisions (lane 1 never accepts lane 2's ShiftManager.exe, lane 2 never lane 1's, nobody the owner's app)")
     n_scripts = _check_scripts_parse()
     print(f"PowerShell: {n_scripts} scripts parse without errors and are plain ASCII")
     _check_run_e2e_cli()

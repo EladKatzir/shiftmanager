@@ -40,7 +40,8 @@
 .PARAMETER CopyOnly
   Make the fresh copy and stop without starting an instance.
 .PARAMETER SourceDb
-  Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified).
+  Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified). A dense performance data file belongs to
+  a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2): a file inside the OTHER lane's folder is refused.
 .PARAMETER Environment
   Development (default; dev seeders run) or Production (release state: no dev seeders, personas come from the snapshot).
 .PARAMETER Mail
@@ -274,6 +275,10 @@ if (-not $KeepDb) {
         foreach ($n in 1, 2) {
             if ($SourceDb -ieq (Join-Path (Get-LaneConfig -Lane $n -Temp $Temp).db_dir 'app.db')) { throw "-SourceDb must not be the isolated instance database of lane $n." }
         }
+        # HX-04 fix round 1: the dense performance data files belong to a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2); the other lane
+        # may regenerate or delete its folder at any time, so a lane starts only from its own files (or from files outside both folders)
+        $foreignDense = Get-ForeignDenseLane -Path $SourceDb -Lane $LaneNo -Temp $Temp
+        if ($foreignDense -ne 0) { throw "-SourceDb $SourceDb lies in the dense data folder of lane $foreignDense; lane $LaneNo uses its own ($((Get-LaneConfig -Lane $LaneNo -Temp $Temp).dense_dir)) - make the file there with db.py backup." }
     } else {
         if (-not (Test-Path -LiteralPath $SnapshotJson)) { throw "No frozen snapshot recorded ($SnapshotJson). Run snapshot.ps1 first." }
         $rec = Get-Content -LiteralPath $SnapshotJson -Raw | ConvertFrom-Json

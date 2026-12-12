@@ -9,6 +9,7 @@
     Get-LaneConfig        -Lane <1|2> -Temp <%TEMP%>                           -> ordered table: ports, folders, env file (same keys as lane.py)
     Get-LanePublishName   -Lane <1|2> [-Short <sha7>]                          -> sm-notes-pub[-<sha>][-l2]
     Test-LanePublishDirName / Test-LanePublishExe                              -> "does this ShiftManager.exe belong to THIS lane?"
+    Get-ForeignDenseLane  -Path <file> -Lane <1|2> -Temp <%TEMP%>              -> the OTHER lane whose dense-data folder holds the file, else 0
     Invoke-LaneDump       -CasesFile <json>                                    -> JSON used by `python lane.py --selftest` to prove parity with lane.py
 
   Lane 1 = 127.0.0.1:5199 (mail 5299), unsuffixed %TEMP% folders: exactly what the scripts used before HX-04.
@@ -53,7 +54,22 @@ function Get-LaneConfig {
         evid_root  = (Join-Path $Temp ('sm-notes-evid' + $suffix))
         log_dir    = (Join-Path $Temp ('sm-notes-logs' + $suffix))
         wt_root    = (Join-Path $Temp ('sm-notes-wt' + $suffix))
+        dense_dir  = (Join-Path $Temp ('sm-notes-dense' + $suffix))
     }
+}
+
+function Get-ForeignDenseLane {
+    # 0 = the path is not inside the dense-data folder of ANOTHER lane; otherwise that lane's number. A lane starts only from its own dense data
+    # files (or from files outside both folders): the other lane may regenerate or delete its folder at any time. Mirror of lane.py foreign_dense_lane.
+    param([string]$Path, [int]$Lane, [string]$Temp)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return 0 }
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    foreach ($n in 1, 2) {
+        if ($n -eq $Lane) { continue }
+        $folder = (Get-LaneConfig -Lane $n -Temp $Temp).dense_dir.TrimEnd('\')
+        if (($full -ieq $folder) -or $full.StartsWith($folder + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $n }
+    }
+    return 0
 }
 
 function Get-LanePublishName {
@@ -100,6 +116,8 @@ function Invoke-LaneDump {
         try { $resolve.Add((Resolve-LaneNumber -Requested ([string]$c[0]) -FromEnv ([string]$c[1]))) }
         catch { $resolve.Add($null) }
     }
-    $out = [ordered]@{ lanes = $lanes; publish = $publish; exe = $exe; resolve = $resolve }
+    $dense = New-Object System.Collections.Generic.List[object]
+    foreach ($c in $cases.dense) { $dense.Add([int](Get-ForeignDenseLane -Path ([string]$c[1]) -Lane ([int]$c[0]) -Temp $temp)) }
+    $out = [ordered]@{ lanes = $lanes; publish = $publish; exe = $exe; resolve = $resolve; dense = $dense }
     Write-Output ($out | ConvertTo-Json -Depth 6 -Compress)
 }

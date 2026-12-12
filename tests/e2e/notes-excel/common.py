@@ -63,6 +63,7 @@ FORBIDDEN_PORTS = (5000, 5001)  # the developer's own app
 DB_DIR = SPEC.db_dir  # the only folder a test may write a DB file in (lane 1: sm-notes-db, lane 2: sm-notes-db-l2)
 ENV_FILE = os.environ.get("SM_ENV_FILE") or SPEC.env_file   # an override is still validated per lane (see validate_env_record)
 EVID_ROOT_DEFAULT = SPEC.evid_root
+DENSE_DIR = SPEC.dense_dir   # the dense performance data files of this lane (db.py backup ... / run_isolated.ps1 -SourceDb); lane 1: sm-notes-dense, lane 2: sm-notes-dense-l2
 SNAPSHOT_JSON = os.path.join(HARNESS_DIR, "baseline", "source_snapshot.json")
 
 # Seeded dev personas (emails only - the password always comes from SM_TEST_PWD).
@@ -172,6 +173,12 @@ def is_inside(path, folder):
         return os.path.commonpath([p, f]) == f
     except ValueError:  # different drives
         return False
+
+
+def foreign_dense_lane(path, lane=None):
+    """HX-04 fix round 1: the OTHER lane whose dense-data folder holds ``path`` (``None`` = not in one). A lane starts only from its own dense data files:
+    the other lane may regenerate or delete its folder while this one still reads it."""
+    return _lane.foreign_dense_lane(path, LANE if lane is None else lane, TEMP_DIR)
 
 
 def resolve_out_path(path, roots=None):
