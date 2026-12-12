@@ -5,12 +5,13 @@
 * text helpers (``resx`` reads the localized strings of the CHECKOUT's ``.resx`` files, ``norm`` strips antiforgery token values, ``now_text``, ``anonymous_get``);
 * ``DetailsRun``: the plumbing both tests build on - personas' pages with their error / dialog / request hooks, the switch (``FF_CALENDAR_ANNOTATIONS``) flipped through the Owner
   page and checked in the database, the views, a press on a chip body that waits for the details request, the popover reader, the closing mechanics (Escape / close button /
-  outside click / grid refresh; focus that does not return to the chip is RECORDED as a finding, ``--arg strict_focus=1`` makes it fail) and the three write-regression flows
-  (Quick Entry, the x, the trainee + / x) that must keep working next to the details.
+  outside press / grid refresh; the keyboard focus must be back on the chip that opened the popover - STRICT, there is no way to run this without that check) and the three
+  write-regression flows (Quick Entry, the x, the trainee + / x) that must keep working next to the details.
 
 A press is a REAL pointer press (hover first, so the hover-revealed controls have their room), aimed by a hit test at the chip body - never at a control.  The grid refreshes
 in place after a write of the app's own (and on realtime events); a press that meets such a refresh is repeated on the new chip and recorded (``clickMetRefresh``), a press that
-sends no details request is recorded with what the pointer hit (``noDetailsRequest``) and fails the case.  Nothing here writes to the database except through the tests that
+sends no details request is recorded with what the pointer hit (``noDetailsRequest``) and fails the case.  Every repeat is COUNTED per case (``pressRetries`` in the evidence and
+one line in the run notes) and a case that needed more than one repeat FAILS (EVT-04 phase B review M-1).  Nothing here writes to the database except through the tests that
 use it (``db.fixture_write`` with a run label); no shared state outside a ``DetailsRun`` instance.
 """
 import datetime
@@ -88,6 +89,40 @@ POINT_JS = r"""([sel, idx]) => {
   return { kind: 'none', nameWidth: nr ? Math.round(nr.width * 10) / 10 : 0, w: Math.round(r.width) };
 }"""
 
+# ---- focus (EVT-04-FX): where the keyboard focus is after the popover closed --------------------------------------------------------
+# A chip is addressed by (selector of the cell's chips, index), never by an attribute the test put on it, because a real grid refresh replaces the element.
+NORM_CHIP_JS = "const norm = (c) => { const k = c.cloneNode(true); k.removeAttribute('data-qa-opener'); k.removeAttribute('tabindex'); return k.outerHTML; };"
+
+OPENER_STATE_JS = "([sel, i]) => { " + NORM_CHIP_JS + r"""
+  const chip = document.querySelectorAll(sel)[i] || null, a = document.activeElement;
+  const desc = (e) => e ? (e.tagName + '.' + (e.className || '').toString().slice(0, 50) + (e.id ? '#' + e.id : '')) : null;
+  const api = window.CalendarAssignmentDetails;
+  return { chipFound: !!chip, onChip: !!chip && a === chip, active: desc(a), tabindex: chip ? chip.getAttribute('tabindex') : null,
+           popover: !!document.querySelector('.assignment-details'), lastReturn: api && api.lastFocusReturn ? api.lastFocusReturn() : 'no-api',
+           html: chip ? norm(chip) : null, htmlBefore: window.__qaOpenerHtml || null, hadTabindex: window.__qaOpenerHadTabindex === true }; }"""
+
+# Watches the focus for ``ms`` of the page's own clock, one look per animation frame: the first frame on which the chip does not hold it.
+FOCUS_HOLD_JS = r"""([sel, i, ms]) => new Promise((resolve) => {
+  const t0 = performance.now(); let frames = 0, lost = null;
+  const look = () => { frames++; const chip = document.querySelectorAll(sel)[i] || null, a = document.activeElement;
+    if (lost === null && (!chip || a !== chip)) lost = { atMs: Math.round(performance.now() - t0), active: a ? (a.tagName + '.' + (a.className || '').toString().slice(0, 40)) : null, chipThere: !!chip };
+    if (performance.now() - t0 >= ms) resolve({ frames, lost }); else requestAnimationFrame(look); };
+  requestAnimationFrame(look); })"""
+
+# A point on the page where a press leaves the focus NOWHERE: not inside the popover, the grid, a control, or anything that has a tabindex (``<main tabindex="-1">`` takes
+# the focus of a press anywhere in the content area, and the module rightly leaves it there).  Scanned from the top, the first hit wins.
+BLANK_POINT_JS = r"""() => {
+  const focusable = 'a[href], button, input, select, textarea, summary, iframe, label, [tabindex], [contenteditable], [role="button"], [role="menuitem"]';
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, scanned = [];
+  for (let y = 6; y < vh - 6; y += 18) for (let x = 6; x < vw - 6; x += 37) {
+    const el = document.elementFromPoint(x, y); if (!el) continue;
+    if (el.closest('.assignment-details, .excel-calendar') || el.closest(focusable)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.cursor === 'pointer' || cs.visibility === 'hidden') continue;
+    return { x, y, element: el.tagName + '.' + (el.className || '').toString().slice(0, 50) + (el.id ? '#' + el.id : ''), viewport: [vw, vh] };
+  }
+  return null; }"""
+
 GET_JS = r"""async (url) => {
   const r = await fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, cache: 'no-store' });
   return { status: r.status, cc: r.headers.get('cache-control'), ct: r.headers.get('content-type'), text: await r.text() };
@@ -162,6 +197,8 @@ class DetailsRun:
         self.pages, self.page_errors, self.dialogs, self.console_errors = {}, [], [], []
         self.switch_on = False
         self.requests = []                               # (persona, method, url) of every request to the details endpoint / any non-GET, newest last
+        self.case = None                                 # the case the test is in (set by the test): where a press retry is counted
+        self.retries = {}                                # case -> presses that had to be repeated (a grid refresh swallowed the first)
 
     # ---- urls -------------------------------------------------------------------------------------------------
     def check_served_script(self, cp, tag):
@@ -307,6 +344,7 @@ class DetailsRun:
                 self.evidence["observations"].append({"chipReplacedBeforePress": {"row": row_id, "date": date, "index": index, "attempt": attempt, "refreshes": page.evaluate("() => window.__qaRefreshes")}})
                 if attempt == 3:
                     raise AssertionError(f"the chip never settled: {ex}") from ex
+                self.count_retry()
                 self.settle_frames(page)
                 self.grid_quiet(page, 500)
                 continue
@@ -314,6 +352,7 @@ class DetailsRun:
                 lost = page.evaluate("() => !document.querySelector('[data-qa-opener]')")
                 self.record_no_request(page, row_id, date, index, attempt, lost)
                 if lost and attempt < 3:
+                    self.count_retry()
                     self.settle_frames(page)
                     self.grid_quiet(page, 500)
                     continue
@@ -330,6 +369,22 @@ class DetailsRun:
         pop = page.evaluate(POP_JS)
         return {"url": resp.url.replace(ui.base(), ""), "status": resp.status, "cc": resp.headers.get("cache-control"), "ct": resp.headers.get("content-type"),
                 "json": body, "pop": pop}
+
+    def count_retry(self):
+        """One press had to be repeated: counted for the current case (``retry_report`` fails a case with more than one)."""
+        self.retries[self.case] = self.retries.get(self.case, 0) + 1
+
+    def retry_report(self, problems):
+        """The retries of the run: into the evidence and the run notes (``summary.json``) - zero included, so a reader can tell "none" from "not counted" - and
+        a case that needed more than one repeat is a problem of that case (``problems``: case -> list)."""
+        total = sum(self.retries.values())
+        self.evidence["pressRetries"] = {"byCase": {str(k): v for k, v in self.retries.items()}, "total": total}
+        self.ctx.notes.append(f"{self.tag}: {total} press retr{'y' if total == 1 else 'ies'} (a press that met an in-place grid refresh and was repeated)"
+                              + (f": {self.evidence['pressRetries']['byCase']}" if total else ""))
+        for case, n in self.retries.items():
+            if n > 1:
+                problems.setdefault(str(case), []).append(f"{case}: {n} presses had to be repeated because a grid refresh swallowed them - more than one repeat is not accepted "
+                                                          f"(the click path or the grid's settling is unreliable): see observations clickMetRefresh / chipReplacedBeforePress / noDetailsRequest")
 
     def record_no_request(self, page, row_id, date, index, attempt, replaced):
         """Evidence for a press that sent no details request: what the pointer hit, the chip, the page's refresh count (at most the first three get a screenshot)."""
@@ -350,8 +405,10 @@ class DetailsRun:
             self.shot(page, f"noRequest_{row_id}_{date}_{attempt}")
 
     def mark_opener(self, page, row_id, date, index):
-        page.evaluate("""([sel, i]) => { document.querySelectorAll('[data-qa-opener]').forEach(e => e.removeAttribute('data-qa-opener'));
-            const c = document.querySelectorAll(sel)[i]; if (c) c.setAttribute('data-qa-opener', '1'); }""",
+        """Mark the chip about to be pressed (``data-qa-opener``; the focus checks themselves address the chip by position, so a refresh does not blind them) and keep its
+        markup as it is BEFORE the press: the chip must look the same once the popover is gone (apart from the temporary tabindex the focus return needs)."""
+        page.evaluate("([sel, i]) => { " + NORM_CHIP_JS + """ document.querySelectorAll('[data-qa-opener]').forEach(e => e.removeAttribute('data-qa-opener'));
+            const c = document.querySelectorAll(sel)[i]; if (c) { window.__qaOpenerHtml = norm(c); window.__qaOpenerHadTabindex = c.hasAttribute('tabindex'); c.setAttribute('data-qa-opener', '1'); } }""",
                       [ui.cell_selector(row_id, date) + " .excel-calendar__assignment", index])
 
     @staticmethod
@@ -388,41 +445,126 @@ class DetailsRun:
             raise AssertionError(f"SM_DB says {self.FLAG} IsEnabled={row} after the Owner page saved {on}")
         self.switch_on = on
 
+    # ---- focus: where the keyboard focus is after the popover is gone (EVT-04-FX, rulings R121 / R124) ------------------------------------
+    def chip_sel(self, row_id, date):
+        return ui.cell_selector(row_id, date) + " .excel-calendar__assignment"
+
+    def focus_state(self, page, sel, index):
+        return page.evaluate(OPENER_STATE_JS, [sel, index])
+
+    def focus_checks(self, cp, tag, page, sel, index, want_return="opener"):
+        """The focus contract right after a close, read after two animation frames: the chip that opened the popover holds the focus, with the TEMPORARY tabindex="-1"
+        and nothing else changed in its markup; it keeps the focus for another second (a browser focus fix-up would have dropped it by then); ``lastFocusReturn()`` names the
+        way back (``want_return``; ``None`` skips it).  -> the facts, for the evidence."""
+        st = self.focus_state(page, sel, index)
+        facts = {"afterFrames": {k: v for k, v in st.items() if k not in ("html", "htmlBefore")}}
+        if not check(cp, st["chipFound"], f"{tag}: the chip that opened the popover is not in the page after the close - the focus check has nothing to look at"):
+            return facts
+        check(cp, st["onChip"], f"{tag}: two animation frames after the close the focus is on {st['active']}, not on the chip that opened the popover")
+        check(cp, st["tabindex"] == "-1", f"{tag}: the chip carries tabindex={st['tabindex']!r}; the focus return needs the temporary tabindex=-1 for as long as the chip holds the focus")
+        check(cp, not st["hadTabindex"], f"{tag}: the chip had a tabindex of its own BEFORE the press ({st['hadTabindex']}) - the 'temporary tabindex' reading would be wrong")
+        check(cp, st["htmlBefore"] is None or st["html"] == st["htmlBefore"], f"{tag}: the chip's markup changed over open and close (tabindex aside): before {str(st['htmlBefore'])[:300]!r} / after {str(st['html'])[:300]!r}")
+        if want_return is not None:
+            check(cp, st["lastReturn"] == want_return, f"{tag}: lastFocusReturn() is {st['lastReturn']!r}, expected {want_return!r}")
+        hold = page.evaluate(FOCUS_HOLD_JS, [sel, index, 1000])
+        facts["hold"] = hold
+        check(cp, hold["lost"] is None, f"{tag}: the focus left the chip within a second of the close: {hold['lost']} ({hold['frames']} frames looked at)")
+        return facts
+
+    def leave_chip(self, cp, tag, page, sel, index, how, blank=None):
+        """The chip lets go of the focus (Tab, or a press on a point that takes none): the temporary tabindex is gone and the chip is not the active element."""
+        if how == "tab":
+            page.keyboard.press("Tab")
+        else:
+            page.mouse.click(blank["x"], blank["y"])
+        try:
+            page.wait_for_function("([sel, i]) => { const c = document.querySelectorAll(sel)[i]; return !c || (!c.hasAttribute('tabindex') && document.activeElement !== c); }", arg=[sel, index], timeout=5000)
+        except PlaywrightTimeout:
+            st = self.focus_state(page, sel, index)
+            cp.append(f"{tag}: after {how} the chip still has tabindex={st['tabindex']!r} / focus on {st['active']} - the temporary tabindex was not taken off when the focus left")
+
+    def keyboard_inert(self, cp, tag, page, sel, index):
+        """With the chip focused, Enter / Space / the arrows do nothing (no popover, no request, the focus stays): a chip is not a control."""
+        mark = len(self.requests)
+        stayed = []
+        for key in ("Enter", " ", "ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"):
+            page.keyboard.press(key)
+            stayed.append((key, self.focus_state(page, sel, index)["onChip"]))
+        check(cp, all(ok for _, ok in stayed), f"{tag}: a key moved the focus away from the focused chip: {stayed}")
+        check(cp, self.never_opens(page, ms=600), f"{tag}: a key on the focused chip opened a details popover")
+        check(cp, not self.details_requests_since(mark) and not self.writes_since(mark), f"{tag}: a key on the focused chip sent {self.details_requests_since(mark) + self.writes_since(mark)}")
+
+    def blank_point(self, cp, tag, page):
+        point = page.evaluate(BLANK_POINT_JS)
+        check(cp, point is not None, f"{tag}: the page has no point outside the content, the controls and the popover where a press takes no focus - the outside-press focus check cannot run")
+        return point
+
     def close_mechanics(self, cp, label, page, row_id, date, index, view):
-        """Escape, the close button, a click outside; focus returns to the chip on Escape and close; a second chip replaces the first."""
+        """Every way a popover goes away - Escape, the close button, a press outside, a grid refresh - and, after each, the focus contract (``focus_checks``): back on the chip
+        that opened it, whatever way it closed.  A press at a point that takes no focus is the 'opener' path (a press on a control keeps that control: ``test_evt_04`` B10)."""
+        sel = self.chip_sel(row_id, date)
         results = {}
+        tag = f"details {label}"
+        # 1. Escape (the popover was opened by the caller)
         page.keyboard.press("Escape")
         self.wait_closed(page)
         self.settle_frames(page)
-        results["escape"] = page.evaluate("() => { const a = document.activeElement; return { onChip: !!a && a.hasAttribute('data-qa-opener'), tag: a ? a.tagName + '.' + (a.className || '').toString().slice(0, 40) : null }; }")
-        self.mark_opener(page, row_id, date, index)
-        with page.expect_response(lambda r: ENDPOINT in r.url):
-            self.click_body(page, row_id, date, index)
-        page.wait_for_function("() => !!document.querySelector('.assignment-details .assignment-details__item, .assignment-details .assignment-details__status--error')")
+        results["escape"] = self.focus_checks(cp, f"{tag} / Escape", page, sel, index)
+        self.keyboard_inert(cp, f"{tag} / Escape", page, sel, index)
+        self.leave_chip(cp, f"{tag} / Escape", page, sel, index, "tab")
+        # 2. the close button
+        self.open_details(page, row_id, date, index)
         page.locator(".assignment-details__close").click()
         self.wait_closed(page)
         self.settle_frames(page)
-        results["closeButton"] = page.evaluate("() => { const a = document.activeElement; return { onChip: !!a && a.hasAttribute('data-qa-opener'), tag: a ? a.tagName + '.' + (a.className || '').toString().slice(0, 40) : null }; }")
-        with page.expect_response(lambda r: ENDPOINT in r.url):
-            self.click_body(page, row_id, date, index)
-        page.wait_for_function("() => !!document.querySelector('.assignment-details .assignment-details__item, .assignment-details .assignment-details__status--error')")
-        page.mouse.click(5, 5)                        # the page's top-left corner: outside the popover and outside any chip
-        self.wait_closed(page)
-        results["outside"] = True
-        with page.expect_response(lambda r: ENDPOINT in r.url):
-            self.click_body(page, row_id, date, index)
-        page.wait_for_function("() => !!document.querySelector('.assignment-details .assignment-details__item')")
+        results["closeButton"] = self.focus_checks(cp, f"{tag} / close button", page, sel, index)
+        blank = self.blank_point(cp, f"{tag} / close button", page)
+        if blank:
+            self.leave_chip(cp, f"{tag} / close button", page, sel, index, "press", blank)
+        # 3. a real press outside, at a point that takes no focus
+        results["outside"] = self.outside_press_check(cp, tag, page, row_id, date, index)
+        # 4. the grid refreshed while it was open (the synthetic event: the chip is still in the page, the real replacement is B10)
+        self.open_details(page, row_id, date, index)
         page.evaluate("() => document.dispatchEvent(new Event('calendar:grid-refreshed'))")
         self.wait_closed(page)
-        results["gridRefresh"] = True
+        self.settle_frames(page)
+        results["gridRefresh"] = self.focus_checks(cp, f"{tag} / grid refresh (event)", page, sel, index)
+        self.leave_chip(cp, f"{tag} / grid refresh (event)", page, sel, index, "tab")
         self.evidence["observations"].append({"closeMechanics": {label: results}})
-        lost = [(how, results[how]["tag"]) for how in ("escape", "closeButton") if not results[how]["onChip"]]
-        if lost:
-            self.evidence["findings"].append({"id": "FOCUS-RETURN", "where": label, "focusAfter": dict(lost),
-                                              "what": "closing the popover (Escape / close button) leaves the focus on the page body, not on the chip that opened it "
-                                                      "(EVT-04 review M-1: the temporary tabindex=-1 is removed again before the focus is kept)"})
-            if str(self.ctx.args.get("strict_focus", "")).lower() in ("1", "true", "yes"):
-                cp.append(f"details {label}: focus does not return to the chip that opened the popover: {dict(lost)}")
+
+    def outside_press_check(self, cp, tag, page, row_id, date, index):
+        """Open the popover, press (a real pointer press) at a point of the page that takes no focus, and check the focus contract: the chip that opened it holds the focus
+        and ``lastFocusReturn()`` is 'opener'.  The restore runs from a 0 ms timer after the browser's own press, so it is waited for (the API answers null until it ran)."""
+        sel = self.chip_sel(row_id, date)
+        self.open_details(page, row_id, date, index)
+        blank = self.blank_point(cp, f"{tag} / outside press", page)
+        if not blank:
+            return {"blankPoint": None}
+        page.mouse.click(blank["x"], blank["y"])
+        self.wait_closed(page)
+        page.wait_for_function("() => !window.CalendarAssignmentDetails || window.CalendarAssignmentDetails.lastFocusReturn() !== null", timeout=5000)
+        self.settle_frames(page)
+        facts = self.focus_checks(cp, f"{tag} / outside press", page, sel, index)
+        facts["blankPoint"] = blank
+        self.leave_chip(cp, f"{tag} / outside press", page, sel, index, "tab")
+        return facts
+
+    def escape_focus_check(self, cp, label, page, row_id, date, index):
+        """Escape on an open popover and the focus contract after it (the short form of ``close_mechanics``: for the RTL page)."""
+        sel = self.chip_sel(row_id, date)
+        page.keyboard.press("Escape")
+        self.wait_closed(page)
+        self.settle_frames(page)
+        facts = self.focus_checks(cp, f"details {label} / Escape", page, sel, index)
+        self.leave_chip(cp, f"details {label} / Escape", page, sel, index, "tab")
+        return facts
+
+    def record_placement(self, label, rtl, chip_rect, pop_rect, viewport_w, clamped):
+        """Did the edge-alignment check of the popover run, or was the popover clamped to the viewport (a clamped popover is not aligned to the chip by design)?
+        Recorded either way (EVT-04 phase B review M-6): a check that skips itself silently proves nothing."""
+        self.evidence["observations"].append({"placementCheck": {"where": label, "dir": "rtl" if rtl else "ltr", "ran": not clamped, "clamped": clamped,
+                                                                 "chip": {k: round(v, 1) for k, v in chip_rect.items()}, "popover": {k: round(pop_rect[k], 1) for k in ("left", "right", "width")},
+                                                                 "viewportW": viewport_w}})
 
     def qe_enter(self, page):
         """Quick Entry on: through the mode selector when the page has one (switch on, UI-01), else through the toggle.  -> 'selector' | 'toggle' | None."""
