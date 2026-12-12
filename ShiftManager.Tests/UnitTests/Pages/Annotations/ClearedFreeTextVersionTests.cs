@@ -128,9 +128,11 @@ public sealed class ClearedFreeTextVersionTests : IAsyncLifetime
         var json = H.JsonOf(await FragmentAsync(viewer, slot));
 
         json.GetProperty("version").GetInt32().Should().Be(2, "the cleared row keeps its version, so a live clear is newer than data-annot-v=1");
+        // UI-02-FX F3 (controller ruling): the grid draws NO container for a cleared-only cell (R116: nothing to show, no per-cell
+        // pencil), so the fragment answers an empty html and still the stored version above. It used to answer a pencil-only
+        // container with data-annot-v="2" (CellFragmentGridParityTests holds grid == fragment for every case).
         var html = json.GetProperty("html").GetString()!;
-        html.Should().Contain("data-annot-v=\"2\"");
-        html.Should().NotContain("cal-annot__text").And.NotContain("first", "no preview markup for an empty text");
+        html.Should().BeEmpty("a cleared-only cell has no layer in the grid, so none in the fragment");
     }
 
     [Fact]

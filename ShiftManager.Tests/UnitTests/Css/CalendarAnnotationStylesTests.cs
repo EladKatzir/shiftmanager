@@ -161,7 +161,11 @@ public class CalendarAnnotationStylesTests
         var restated = Rule(css, ".cal-annot--header .cal-annot__edit");
         Declaration(restated, "background").Should().Be("var(--surface)");
         Declaration(restated, "color").Should().Be("var(--text)");
-        Declaration(Rule(css, ".cal-annot--header .cal-annot__expand"), "background").Should().Be("transparent");
+        // UI-02-FX F1: the expand control's text (the preview) no longer borrows the band's colour: today's band is --accent with white
+        // text (2.96:1). It carries its own explicit pair, --primary-strong with --primary-contrast (CalendarAnnotationFxStylesTests
+        // proves the ratio per theme). This assertion pinned the defect ("transparent": the text sat on the band).
+        Declaration(Rule(css, ".cal-annot--header .cal-annot__expand"), "background").Should().Be("var(--primary-strong)");
+        Declaration(Rule(css, ".cal-annot--header .cal-annot__expand"), "color").Should().Be("var(--primary-contrast)");
     }
 
     // ---- !important ---------------------------------------------------------------------------------------------------------
