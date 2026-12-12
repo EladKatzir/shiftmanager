@@ -171,6 +171,10 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     font-weight: 700;
     line-height: 16px;
     text-align: center;
+    /* UI-02-FX-R2 N2: the count's own direction. "99+" has no strong character, so in a right-to-left grid the + would take the grid's
+       direction and read "+99"; plaintext orders the text by its own content (left-to-right here). NOT `direction`: that would also
+       flip this control's logical insets and its centring. */
+    unicode-bidi: plaintext;
 }
 
 .cal-notes-marker:focus-visible,
@@ -417,9 +421,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
      flow (below; the only place a header's pencil costs height, and the contract states how much).
    The pencil follows the pencil rule: hidden at rest, shown on hover / focus of the header cell, always shown on a coarse pointer.
    A header WITH content keeps its row (it may grow, as designed). The selector lists the band's children (the partial's header
-   branch; a test keeps the list complete). `:has(> :not(.cal-annot__edit))` would say the same, but :has() is above the supported
-   browsers' floor (BROWSER-SUPPORT.md: Chrome / Edge 88, Firefox ESR 78; :has is Chrome 105 / Firefox 121) and this stylesheet, like
-   calendar.css, uses it only as a progressive enhancement: an older browser drops these rules and keeps the in-flow band. */
+   branch). `:has(> :not(.cal-annot__edit))` would say the same and is exactly as :has()-dependent; the list stays because a test
+   (TheEmptyBandsWhitelist_...) pins it to the partial, which is what keeps it from going stale. :has() is Chrome 105 / Firefox 121;
+   F2, R128, R131 and these empty-band rules all rely on it (calendar.css uses it the same way): a browser without it drops them and
+   shows the pre-fix result (the in-flow, taller header band; the controls over the inherited line / preview text). Nothing breaks.
+   Columns the user resizes below about 80 px (fine) / 92 px (touch) can put the pencil over the date text: CSS cannot read a column's
+   width, so that is an accepted limit (R131b). The band is absolute and shrink-wraps to the pencil's box, while the pencil's focus
+   ring is drawn outside it (outline 2 px + offset 1 px), so the empty band must not clip (N1, WCAG 2.4.7); a band WITH content keeps
+   `overflow: hidden` from the base rule so its text never spills out of the cell. */
 .excel-calendar[data-annotations-enabled] .excel-calendar__header-day {
     position: relative;
 }
@@ -429,6 +438,7 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     inset-inline-end: 6px;
     z-index: 2;
     margin-block-start: 0;
+    overflow: visible;
 }
 
 .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
@@ -499,7 +509,8 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
        border), and the box [y0 - 20, y0 + 4] starts with the pill at the bottom of the day name's line (y0 - 18) and ends where the
        first legacy chip begins (y0 + 4); inline it is [inset 4, 28] from the edge, clear of the resizer's 4 px and, in a 100 px
        column, of the 36 px date (it fits from 92 px up). The month column keeps the band in flow: a 24 px box beside the date or
-       the short day name does not fit in 60 px, so on touch only a month header grows, by 2 px margin + 24 px box = 26 px. */
+       the short day name does not fit in 60 px, so on touch only a month header grows, by the 2 px margin + the 20 px pencil = 22 px
+       (the 24 px box below is for the out-of-flow week / day band only: in flow it would add 4 px more). */
     .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
         inset-inline-end: 4px;
         margin-block-start: -20px;
@@ -524,6 +535,15 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         padding-inline-start: 16px;
     }
 
+    /* R131: on a coarse pointer a writer's pencil is ALWAYS visible (nothing to hover): 20 px at [2, 22] from the inline-end edge, while
+       the preview ends at the cell's padding (8 px), so it would permanently cover ~14 px of a full last line. The preview ends
+       before it with an inline-END padding of the same arithmetic as R128 (2 + 20 + 2 - 8 = 16 px); an inline padding only, so the
+       two-line clamp still fixes the height. On a FINE pointer nothing is reserved: the pencil shows on hover / focus only (it is
+       the edit affordance) and the overlap is accepted; reserving 12 px there would narrow every writer's preview at all times. */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot__text {
+        padding-inline-end: 16px;
+    }
+
     .cal-notes-marker,
     .cal-annot__expand,
     .cal-annot__edit {
@@ -531,9 +551,9 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         block-size: 20px;
     }
 
-    /* F7 (fix round 1): the empty header pencil is a 24 px target. Kept AFTER the generic 20 px rule above on purpose:
-       CalendarAnnotationStylesTests reads the first coarse rule of that comma list for the month column's arithmetic. */
-    .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) .cal-annot__edit {
+    /* F7 (fix round 1): the out-of-flow (week / day) empty header pencil is a 24 px target. Kept AFTER the generic 20 px rule above on
+       purpose: CalendarAnnotationStylesTests reads the first coarse rule of that comma list for the month column's arithmetic. */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) .cal-annot__edit {
         min-inline-size: 24px;
         block-size: 24px;
         border: 2px solid transparent;
