@@ -24,10 +24,13 @@ public sealed class LegacyNoteLocalizationTests
 {
     private const string Partial = "~/Pages/Shared/_LocalizationScript.cshtml";
 
+    // The popover is titled with the EXISTING Annotation_LegacyNote string (R126: AC 20 says a person note is "styled as legacy"),
+    // so the earlier LegacyNote_Dialog ("Note details") is gone; LegacyNote_DeleteFailed is what the popover says when the page
+    // has no deleteTextEntry to call.
     private static readonly string[] Keys =
     {
-        "LegacyNote_Dialog", "LegacyNote_WrittenBy", "LegacyNote_AddedOn", "LegacyNote_Delete", "LegacyNote_DeleteConfirm",
-        "LegacyNote_LoadFailed"
+        "LegacyNote_WrittenBy", "LegacyNote_AddedOn", "LegacyNote_Delete", "LegacyNote_DeleteConfirm", "LegacyNote_LoadFailed",
+        "LegacyNote_DeleteFailed"
     };
 
     private readonly RazorPartialRenderer _renderer;
@@ -123,6 +126,37 @@ public sealed class LegacyNoteLocalizationTests
         foreach (var key in Keys)
             html.Should().Contain("\"" + key + "\": " + JsonSerializer.Serialize(values[key]),
                 $"'{key}' must reach window.AppLocalizer in {culture}");
+    }
+
+    [Fact]
+    public void TheEarlierDialogKey_IsGone_FromTheResxFilesTheScriptAndTheModule()
+    {
+        foreach (var file in new[] { "SharedResources.resx", "SharedResources.he-IL.resx" })
+            Resx(file).Should().NotContainKey("LegacyNote_Dialog");
+        CssTestHelpers.ReadRepoFile("Pages", "Shared", "_LocalizationScript.cshtml").Should().NotContain("LegacyNote_Dialog");
+        CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-assignment-details.js").Should().NotContain("LegacyNote_Dialog");
+    }
+
+    [Theory]
+    [InlineData("en-US", "SharedResources.resx")]
+    [InlineData("he-IL", "SharedResources.he-IL.resx")]
+    public async Task TheDialogTitle_IsTheExistingLegacyNoteString_WrittenForTheScriptOnlyWithTheSwitchOn(string culture, string resx)
+    {
+        var value = Resx(resx)["Annotation_LegacyNote"];
+
+        var on = await RenderAsync(true, culture);
+        var off = await RenderAsync(false, culture);
+
+        on.Should().Contain("\"Annotation_LegacyNote\": " + JsonSerializer.Serialize(value));
+        off.Should().NotContain("Annotation_LegacyNote", "the switch-off script keeps writing exactly its old bytes");
+    }
+
+    [Fact]
+    public void TheModule_TitlesAPersonNoteWithTheLegacyNoteString()
+    {
+        var js = CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-assignment-details.js");
+
+        js.Should().Contain("L.Annotation_LegacyNote");
     }
 
     [Fact]

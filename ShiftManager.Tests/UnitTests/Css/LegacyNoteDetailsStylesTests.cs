@@ -118,6 +118,71 @@ public class LegacyNoteDetailsStylesTests
         }
     }
 
+    // ---- R126 / AC 20: "styled as legacy" — the look LEG-01 gave a legacy day note, on a person note -----------------------------------
+
+    [Theory]
+    [InlineData(ChipSelector)]
+    [InlineData(BadgeSelector)]
+    public void ANote_WearsTheLegacyLookOfLeg01_SoftSurface_OwnTextColour_Italic(string selector)
+    {
+        var body = Rule(Section, selector);
+
+        Declaration(body, "background").Should().Be("var(--surface-soft)", "LEG-01's legacy surface");
+        Declaration(body, "color").Should().Be("var(--text)", "a coloured background states its own text colour");
+        Declaration(body, "font-style").Should().Be("italic");
+    }
+
+    [Fact]
+    public void TheChip_GetsTheDashedEdge_OfLeg01_WithoutChangingTheWidthOfItsAccentEdge()
+    {
+        // the saved note chip is borderless except for its accent edge (3px, dotted, in calendar.css): only the edge's STYLE and
+        // COLOUR change, so the chip keeps its box. A `border` shorthand (or any width) would add 1px borders to three sides.
+        var body = Rule(Section, ChipSelector);
+
+        Declaration(body, "border-inline-start-style").Should().Be("dashed");
+        Declaration(body, "border-inline-start-color").Should().Be("var(--border-strong)");
+        Regex.IsMatch(body, @"(?<![\w-])border(-inline-start|-inline|-block|-top|-bottom|-left|-right)?-width\s*:").Should().BeFalse();
+        Regex.IsMatch(body, @"(?<![\w-])border\s*:").Should().BeFalse("the shorthand would reset the widths");
+        Regex.IsMatch(body, @"(?<![\w-])border-style\s*:").Should().BeFalse("on all four sides a border style gives the other edges the default 3px width");
+    }
+
+    [Fact]
+    public void TheBadge_GetsADashedUnderline_NotABorder_SoItsBoxStaysTheSame()
+    {
+        // the 📝 text badge has no border at all: adding one would change the cell's height. A dashed underline is the same cue
+        var body = Rule(Section, BadgeSelector);
+
+        Declaration(body, "text-decoration-line").Should().Be("underline");
+        Declaration(body, "text-decoration-style").Should().Be("dashed");
+        Declaration(body, "text-decoration-color").Should().Be("var(--border-strong)");
+        Regex.IsMatch(body, @"(?<![\w-])(border|outline|box-shadow)[\w-]*\s*:").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(":root {", "light", ChipSelector)]
+    [InlineData(":root[data-theme=\"dark\"] {", "dark", ChipSelector)]
+    [InlineData(":root {", "light", BadgeSelector)]
+    [InlineData(":root[data-theme=\"dark\"] {", "dark", BadgeSelector)]
+    public void TheLegacyNote_TextOnItsSoftSurface_HasAnAaRatio_InBothThemes(string themeBlock, string theme, string selector)
+    {
+        var body = Rule(Section, selector);
+        var block = Block(themeBlock);
+
+        var background = VarName(Declaration(body, "background"));
+        var color = VarName(Declaration(body, "color"));
+        Contrast(Token(block, background), Token(block, color)).Should().BeGreaterThanOrEqualTo(4.5,
+            $"{color} on {background} in the {theme} theme (WCAG AA)");
+    }
+
+    [Fact]
+    public void TheChipRule_IsMoreSpecificThanTheDarkThemeRuleOfCalendarCss_SoItWinsWithoutImportant()
+    {
+        // calendar.css: [data-theme="dark"] .excel-calendar__assignment[data-role-color="text-entry"]  = 1 class + 2 attributes + ... (0,3,0)
+        // this rule: .excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"]  = (0,4,0)
+        ChipSelector.Split(' ').Sum(part => Regex.Matches(part, @"\.[\w-]+|\[[^\]]+\]").Count).Should().BeGreaterThan(3);
+        Section.Should().NotContain("!important");
+    }
+
     [Fact]
     public void TheSection_NeverStylesAnUnflaggedChip()
     {

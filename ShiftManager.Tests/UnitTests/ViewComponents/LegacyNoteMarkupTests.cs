@@ -127,6 +127,63 @@ public sealed class LegacyNoteMarkupTests
             .Should().OnlyContain(v => v == "B" || Regex.IsMatch(v, "^[0-9]+$"), "the only values are the kind and integers");
     }
 
+    // ---- a badge that names its own scope (On-Call "all areas", R126b) ----------------------------------------------------------
+
+    [Fact]
+    public async Task ABadgeThatNamesItsOwnScope_CarriesItAsTheLastAttributeOfItsTag()
+    {
+        var row = LegacyNoteSwitchOffPinTests.ByShiftRow();
+        row.Cells[Start].Overlay!.TextEntryIds = new List<int> { 701, 702 };
+        row.Cells[Start].Overlay!.TextEntryScopeKeys = new List<string?> { "onduty:2", null };
+
+        var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests_RowView, RowOf(row, "shifts", legacy: true));
+
+        var tags = BadgeTags(html);
+        tags[0].Should().Be("<span class=\"excel-calendar__text-entry\" title=\"Left early\" data-legacy-note=\"B\" data-legacy-id=\"701\" data-legacy-scope=\"onduty:2\">");
+        tags[1].Should().EndWith(" data-legacy-note=\"B\" data-legacy-id=\"702\">", "no scope of its own: the grid's applies");
+        tags[1].Should().NotContain("data-legacy-scope");
+    }
+
+    [Fact]
+    public async Task ABadgeWithoutAnId_NeverCarriesAScope()
+    {
+        var row = LegacyNoteSwitchOffPinTests.ByShiftRow();
+        row.Cells[Start].Overlay!.TextEntryIds = new List<int> { 0, 702 };           // the first holder's note cannot open
+        row.Cells[Start].Overlay!.TextEntryScopeKeys = new List<string?> { "onduty:2", "onduty:3" };
+
+        var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests_RowView, RowOf(row, "shifts", legacy: true));
+
+        var tags = BadgeTags(html);
+        tags[0].Should().NotContain("data-legacy", "no id, no scope: plain text");
+        tags[1].Should().EndWith(" data-legacy-note=\"B\" data-legacy-id=\"702\" data-legacy-scope=\"onduty:3\">");
+    }
+
+    [Fact]
+    public async Task TheOwnScope_IsEncoded_NeverRawMarkup()
+    {
+        var row = LegacyNoteSwitchOffPinTests.ByShiftRow();
+        row.Cells[Start].Overlay!.TextEntryIds = new List<int> { 701 };
+        row.Cells[Start].Overlay!.TextEntryScopeKeys = new List<string?> { "x\"><script>1</script>" };
+
+        var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests_RowView, RowOf(row, "shifts", legacy: true));
+
+        html.Should().NotContain("<script>1</script>");
+        BadgeTags(html)[0].Should().Contain("data-legacy-scope=\"x&quot;&gt;&lt;script&gt;1&lt;/script&gt;\"");
+    }
+
+    [Fact]
+    public async Task WithTheFlagOff_TheScopesOfTheBadges_ChangeNothing()
+    {
+        var withScopes = LegacyNoteSwitchOffPinTests.ByShiftRow();
+        withScopes.Cells[Start].Overlay!.TextEntryIds = new List<int> { 701, 702 };
+        withScopes.Cells[Start].Overlay!.TextEntryScopeKeys = new List<string?> { "onduty:2", "onduty:3" };
+
+        var plain = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests_RowView, RowOf(LegacyNoteSwitchOffPinTests.ByShiftRow(), "shifts", legacy: false));
+        var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests_RowView, RowOf(withScopes, "shifts", legacy: false));
+
+        html.Should().Be(plain);
+    }
+
     // ---- the flag off: ids or not, the bytes are the same -------------------------------------------------------------------
 
     [Fact]

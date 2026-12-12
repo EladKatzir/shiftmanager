@@ -35,6 +35,8 @@ public class OnCallModel : PageModel
     private readonly IDraftLifecycle _draftLifecycle;
     // FND-07: FF_CALENDAR_ANNOTATIONS — annotationResolutions on a draft commit are read only while it is on.
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+    // LEG-03 (R126b): "all areas" opens each holder's note under the holder's own area, where the viewer may open it.
+    private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
 
     public OnCallModel(
         AppDbContext db,
@@ -47,10 +49,12 @@ public class OnCallModel : PageModel
         IJusticeService justiceService,
         IDraftDutyService draftDutyService,
         IDraftLifecycle draftLifecycle,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
     {
         _db = db;
         _annotationFeature = annotationFeature;
+        _scopeResolver = scopeResolver;
         _onDutyService = onDutyService;
         _grantService = grantService;
         _companyContext = companyContext;
@@ -565,11 +569,16 @@ public class OnCallModel : PageModel
         return result;
     }
 
+    /// <summary>LEG-03 (R126b): RED stub.</summary>
+    internal Task<IReadOnlyDictionary<int, string>> ResolveHolderNoteScopesAsync(IEnumerable<OnDuty> duties) =>
+        Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
+
     internal Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForDutyType(
         int dutyTypeValue,
         List<OnDuty> onDuties,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        IReadOnlyDictionary<int, string>? noteScopeOfHolder = null)
     {
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 

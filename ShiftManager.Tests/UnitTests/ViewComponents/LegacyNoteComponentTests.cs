@@ -134,6 +134,36 @@ public sealed class LegacyNoteComponentTests
     }
 
     [Fact]
+    public async Task AConfigTheComponentCouldNotEnable_YetThePageNamedAScope_TurnsPersonNotesOn_OnCallAllAreas()
+    {
+        // R126b: On-Call "all areas" has no calendar of its own (its config comes back without a scope), but every holder's note
+        // opens under the holder's own area, which the badge carries; the page names a grid-level identity so the grid is on
+        await using var rig = await MakeAsync(true);
+        var model = GridWithNotes();
+        model.AnnotationConfig = new AnnotationConfig { ScopeKey = "", CalendarKey = "" };
+        model.LegacyNoteScopeKey = "onduty:all";
+
+        await rig.Component.InvokeAsync(model);
+
+        model.AnnotationConfig.Enabled.Should().BeFalse("the annotation surface stays off: there is no calendar to annotate");
+        model.LegacyNotesEnabled.Should().BeTrue();
+        model.LegacyNoteScopeKey.Should().Be("onduty:all");
+    }
+
+    [Fact]
+    public async Task AConfigTheComponentCouldNotEnable_AndNoScopeNamedByThePage_StillLeavesPersonNotesOff()
+    {
+        await using var rig = await MakeAsync(true);
+        var model = GridWithNotes();
+        model.AnnotationConfig = new AnnotationConfig { ScopeKey = "", CalendarKey = "" };
+        model.LegacyNoteScopeKey = null;
+
+        await rig.Component.InvokeAsync(model);
+
+        model.LegacyNotesEnabled.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task APageThatSetTheFlagItself_IsNotTrusted_WithTheSwitchOff()
     {
         await using var rig = await MakeAsync(false);

@@ -281,6 +281,13 @@ public class ExcelCalendarOverlay
     /// = those badges stay plain text. Never rendered while the switch is off.
     /// </summary>
     public List<int> TextEntryIds { get; set; } = new();
+
+    /// <summary>
+    /// LEG-03 (R126b): the scope a badge's note opens under when it is NOT the grid's own — On-Call "all areas" names no
+    /// calendar, so each holder's note opens under the holder's own area (<c>onduty:{area}</c>). Parallel to
+    /// <see cref="TextEntryTexts"/>; a null entry (or an empty list) = the grid's scope.
+    /// </summary>
+    public List<string?> TextEntryScopeKeys { get; set; } = new();
 }
 
 public static class CalendarOrderApplier

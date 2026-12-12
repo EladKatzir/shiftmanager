@@ -264,10 +264,17 @@ function buildCell(doc, rowId, date, chips) {
         chips.map(c => {
             // LEG-03: a person note: a text chip or a badge, flagged for the legacy details; it has no details type
             if (c.legacy) {
-                return node(doc, c.tag || 'div', {
+                const attrs = {
                     class: c.badge ? 'excel-calendar__text-entry' : 'excel-calendar__assignment',
                     'data-legacy-note': 'B', 'data-legacy-id': String(c.legacy)
-                });
+                };
+                // LEG-03 fix round 1: a badge may name its own scope (On-Call "all areas": each holder's own area)
+                if (c.scope) attrs['data-legacy-scope'] = c.scope;
+                // a chip with its own x (the grey remove button of a saved note chip)
+                const kids = c.remove
+                    ? [node(doc, 'button', { class: 'excel-calendar__remove-btn', type: 'button' })]
+                    : [];
+                return node(doc, c.tag || 'div', attrs, kids);
             }
             const attrs = { class: 'excel-calendar__assignment', 'data-details-type': c.type, 'data-user-id': String(c.userId) };
             if (c.id) attrs['data-details-id'] = String(c.id);
@@ -296,14 +303,20 @@ function makePage(opts) {
     const doc = new FakeDocument();
     const timers = [];
     const fetched = [];
+    const o = opts || {};
     const sandbox = {
         document: doc,
-        console,
+        console: o.console || console,
         URLSearchParams,
         AbortController,
         Promise,
-        AppLocalizer: {},
-        fetch: url => { fetched.push(String(url)); return new Promise(() => { }); },       // the details never arrive: only focus matters here
+        AppLocalizer: Object.assign({}, o.localizer || {}),
+        // By default the details never arrive: only the focus matters for most tests. A test that needs the popover's content
+        // names `respond(url)`, which answers like fetch does (a response-like object, see jsonResponse).
+        fetch: url => {
+            fetched.push(String(url));
+            return o.respond ? Promise.resolve(o.respond(String(url))) : new Promise(() => { });
+        },
         getComputedStyle: () => ({ direction: 'ltr' }),
         setTimeout: fn => { timers.push(fn); return timers.length; },
         addEventListener() { },
@@ -373,6 +386,22 @@ function makePage(opts) {
         refreshWith(freshGrid) {
             grid.replaceWith(freshGrid);
             grid = freshGrid;
+            doc.dispatchEvent(new FakeEvent('calendar:grid-refreshed'));
+            page.settle();
+            page.flush();
+        },
+        /**
+         * The in-place refresh of calendar-inline-edit.js (_doCalendarRefresh), in the order it does things: the grid root is
+         * replaced, the cell that held the focus when the refresh STARTED is focused again if it is still there, and only
+         * then does the event go out. `focusedCell` = [rowId, date] as noted at the start, or null (the focus was not in a cell).
+         */
+        refreshLikeInlineEdit(freshGrid, focusedCell) {
+            grid.replaceWith(freshGrid);
+            grid = freshGrid;
+            if (focusedCell) {
+                const cell = page.cell(focusedCell[0], focusedCell[1]);
+                if (cell) cell.focus();
+            }
             doc.dispatchEvent(new FakeEvent('calendar:grid-refreshed'));
             page.settle();
             page.flush();
@@ -1074,5 +1103,421 @@ describe('C. a legacy person note (a text chip or a badge, on every view) gets t
         assert.deepEqual(p.fetched, []);
         assert.equal(n.hasAttribute('tabindex'), false);
         assert.equal(p.active(), 'cell[user-7 2026-12-20]');
+    });
+});
+
+// ---- D. LEG-03 fix round 1: delete from the popover (focus, failure), the details the popover shows, per-badge scope ----------
+
+function jsonResponse(body, status) {
+    const code = status || 200;
+    return { ok: code >= 200 && code < 300, status: code, json: () => Promise.resolve(body) };
+}
+
+/** Lets every pending promise settle (the fetch -> json -> render chain of the popover): one macrotask drains the microtasks. */
+const later = () => new Promise(resolve => setImmediate(resolve));
+
+const noteBody = (extra) => Object.assign({
+    type: 'B', id: 501, scope: 'shifts:1:1', date: '2026-12-20', text: 'Left early', authorName: 'Carol', authorDeleted: false,
+    createdAt: '2026-12-12T09:30:00', subject: { id: 7, name: 'Alice' }, actions: { canDelete: true, canEdit: false }
+}, extra || {});
+
+describe('D. LEG-03 fix round 1', () => {
+    const ROWS = [
+        ['user-7', '2026-12-20', [{ legacy: 501 }, { legacy: 502, badge: true, tag: 'span' }]],
+        ['user-8', '2026-12-21', [{ legacy: 503 }]]
+    ];
+    const VIEW = { scope: 'shifts:1:1', legacyScope: 'shifts:1:1' };
+    const pageD = (extra) => makePage(Object.assign({ rows: ROWS, respond: () => jsonResponse(noteBody()) }, VIEW, extra || {}));
+    const gridD = (p, rows) => buildGrid(p.doc, Object.assign({}, VIEW, { rows }));
+    const without = (id) => ROWS.map(r => r[0] === 'user-7' ? [r[0], r[1], r[2].filter(c => c.legacy !== id)] : r);
+    const buttonNamed = (p, text) => p.popover().querySelectorAll('button').find(b => b.textContent === text);
+
+    async function openNote(p, id) {
+        const n = p.note('user-7', '2026-12-20', id);
+        p.press(n);
+        await later();
+        return n;
+    }
+
+    /** The two steps of Delete: the first button asks, the second one confirms. */
+    async function confirmDelete(p) {
+        p.press(buttonNamed(p, 'Delete note'));
+        p.press(buttonNamed(p, 'Delete'));
+        await later();
+    }
+
+    /**
+     * deleteTextEntry as calendar-inline-edit.js has it: an async function that POSTs and reports a failure with a toast and
+     * nothing more; on success it toasts and calls triggerCalendarRefresh() WITHOUT awaiting it. That refresh starts by noting
+     * the cell that holds the focus, right then (_doCalendarRefresh), and swaps the grid later (the test finishes it with
+     * refreshLikeInlineEdit). `outcome`: 'ok' | '403' | '404' | 'network'.
+     */
+    function deleteStub(p, outcome) {
+        const s = { calls: [], toasts: [], refreshStarted: false, noted: undefined };
+        s.fn = async function deleteTextEntry(id) {
+            s.calls.push(id);
+            await Promise.resolve();                         // the POST
+            if (outcome !== 'ok') { s.toasts.push('error:' + outcome); return; }
+            s.toasts.push('success');
+            const active = p.doc.activeElement;
+            const cell = active && active.closest ? active.closest('.excel-calendar__cell') : null;
+            s.refreshStarted = true;
+            s.noted = cell ? [cell.getAttribute('data-row-id'), cell.getAttribute('data-date')] : null;
+        };
+        return s;
+    }
+
+    // ---- I-1: the order of the delete flow ------------------------------------------------------------------------------
+
+    describe('Delete from the popover (the real order: the popover closes, THEN the delete runs)', () => {
+        it('the refresh the delete starts notes the opener\'s cell, so the swapped-in cell has the focus afterwards', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.deepEqual(s.calls, [501]);
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(s.refreshStarted, true);
+            assert.deepEqual(s.noted, ['user-7', '2026-12-20'], 'the focus was back on the note when the refresh noted it, not still in the popover');
+            p.refreshLikeInlineEdit(gridD(p, without(501)), s.noted);
+            assert.equal(p.active(), 'cell[user-7 2026-12-20]', 'the focus is not on the body');
+            assert.equal(p.api.lastFocusReturn(), 'kept', 'the refresh itself gave the cell the focus: the module says so, not "opener"');
+        });
+
+        it('the cell is gone after the refresh (the whole row left the grid): the grid root takes the focus, never the body', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);
+
+            p.refreshLikeInlineEdit(gridD(p, [ROWS[1]]), s.noted);
+
+            assert.equal(p.active(), 'grid');
+            assert.equal(p.api.lastFocusReturn(), 'grid');
+        });
+
+        it('the same note is still there after the refresh: it takes the focus', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);
+
+            p.refreshLikeInlineEdit(gridD(p, ROWS), null);       // a refresh that kept the note and could not refocus a cell
+
+            assert.equal(p.active(), 'note[501]');
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
+
+        it('the follow-up is one-shot: a later refresh does not steal the focus from where the user went', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);
+            p.refreshLikeInlineEdit(gridD(p, without(501)), s.noted);
+            p.textBox.focus();
+
+            p.refreshLikeInlineEdit(gridD(p, without(501)), null);
+
+            assert.equal(p.active(), 'textBox');
+        });
+
+        it('opening another popover disarms the follow-up: that popover\'s own refresh handling answers, once', async () => {
+            const p = pageD();
+            const s = deleteStub(p, '403');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+            await confirmDelete(p);                               // failed: the follow-up is armed, no refresh came
+            p.press(p.note('user-8', '2026-12-21', 503));
+            await later();
+            assert.equal(p.api.isOpen(), true);
+
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.api.lastFocusReturn(), 'chip', 'the open popover restored the focus; nothing ran over it afterwards');
+            assert.equal(p.active(), 'note[503]');
+        });
+    });
+
+    describe('Delete that fails: feedback and focus', () => {
+        for (const outcome of ['403', '404', 'network']) {
+            it('a ' + outcome + ' answer: the popover closes, the focus is on the note, the page\'s own toast is the feedback, no refresh', async () => {
+                const p = pageD();
+                const s = deleteStub(p, outcome);
+                p.sandbox.deleteTextEntry = s.fn;
+                const note = await openNote(p, 501);
+
+                await confirmDelete(p);
+
+                assert.deepEqual(s.toasts, ['error:' + outcome], 'deleteTextEntry reports a failure itself, once');
+                assert.equal(s.refreshStarted, false);
+                assert.equal(p.api.isOpen(), false);
+                assert.equal(p.doc.activeElement, note);
+                assert.equal(p.api.lastFocusReturn(), 'opener');
+            });
+        }
+
+        it('deleteTextEntry rejects (a bug, not a server answer): reported through handleApiError, popover closed, focus on the note', async () => {
+            const p = pageD();
+            const reported = [];
+            p.sandbox.deleteTextEntry = async () => { throw new Error('boom'); };
+            p.sandbox.handleApiError = (response, error) => reported.push([response, error && error.message]);
+            const note = await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.deepEqual(reported, [[null, 'boom']]);
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.doc.activeElement, note);
+        });
+
+        it('deleteTextEntry throws at once: the same, and nothing escapes the click handler', async () => {
+            const p = pageD();
+            const reported = [];
+            p.sandbox.deleteTextEntry = () => { throw new Error('sync'); };
+            p.sandbox.handleApiError = (response, error) => reported.push(error && error.message);
+            const note = await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.deepEqual(reported, ['sync']);
+            assert.equal(p.doc.activeElement, note);
+        });
+
+        it('a rejection with no handleApiError on the page: logged, popover closed, focus on the note, nothing thrown', async () => {
+            const warns = [];
+            const p = pageD({ console: { warn: (...a) => warns.push(a), log() { }, error() { } } });
+            p.sandbox.deleteTextEntry = async () => { throw new Error('boom'); };
+            const note = await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.equal(warns.length, 1);
+            assert.equal(p.doc.activeElement, note);
+        });
+
+        it('deleteTextEntry is not available: nothing closes, the popover says the note could not be deleted, the focus stays inside it', async () => {
+            const warns = [];
+            const p = pageD({ console: { warn: (...a) => warns.push(a), log() { }, error() { } }, localizer: { LegacyNote_DeleteFailed: 'Could not delete (localized)' } });
+            await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.equal(p.api.isOpen(), true);
+            assert.equal(p.popover().textContent.includes('Could not delete (localized)'), true);
+            assert.equal(p.popover().querySelectorAll('[role="alert"]').length > 0, true, 'announced to a screen reader');
+            assert.equal(p.popover().contains(p.doc.activeElement), true, 'the focus did not fall to the body');
+            assert.equal(warns.length, 1);
+        });
+
+        it('...with no localized string the message is the English default', async () => {
+            const p = pageD({ console: { warn() { }, log() { }, error() { } } });
+            await openNote(p, 501);
+
+            await confirmDelete(p);
+
+            assert.equal(p.popover().textContent.includes('The note could not be deleted.'), true);
+        });
+    });
+
+    // ---- M-4: what the popover offers, and in which steps -----------------------------------------------------------------
+
+    describe('Delete is offered by the server\'s verdict, behind a confirmation', () => {
+        const CASES = [
+            ['canDelete true', noteBody(), true],
+            ['canDelete false', noteBody({ actions: { canDelete: false, canEdit: false } }), false],
+            ['no actions at all', noteBody({ actions: undefined }), false],
+            ['canDelete the string "true"', noteBody({ actions: { canDelete: 'true' } }), false],
+            ['canDelete the number 1', noteBody({ actions: { canDelete: 1 } }), false]
+        ];
+        for (const [name, body, offered] of CASES) {
+            it(name + ': Delete is ' + (offered ? '' : 'not ') + 'offered', async () => {
+                const p = pageD({ respond: () => jsonResponse(body) });
+                await openNote(p, 501);
+
+                assert.equal(!!buttonNamed(p, 'Delete note'), offered);
+                assert.equal(p.popover().querySelectorAll('.assignment-details__actions').length, offered ? 1 : 0);
+            });
+        }
+
+        it('the first press only asks: nothing is deleted, the question is announced, the focus is on Cancel', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 501);
+
+            p.press(buttonNamed(p, 'Delete note'));
+            await later();
+
+            assert.deepEqual(s.calls, [], 'no request yet');
+            assert.equal(p.api.isOpen(), true);
+            assert.equal(p.popover().textContent.includes('Delete this note? This cannot be undone.'), true);
+            assert.equal(p.popover().querySelectorAll('[role="alert"]').length, 1);
+            assert.equal(p.doc.activeElement, buttonNamed(p, 'Cancel'), 'the safe choice has the focus');
+            assert.equal(!!buttonNamed(p, 'Delete'), true, 'the confirmation button is there');
+        });
+
+        it('Cancel deletes nothing, closes the popover and puts the focus back on the note', async () => {
+            const p = pageD();
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            const note = await openNote(p, 501);
+            p.press(buttonNamed(p, 'Delete note'));
+
+            p.press(buttonNamed(p, 'Cancel'));
+            await later();
+
+            assert.deepEqual(s.calls, []);
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.doc.activeElement, note);
+        });
+
+        it('only the confirmation deletes, and it deletes the note the popover is about', async () => {
+            const p = pageD({ respond: () => jsonResponse(noteBody({ id: 502 })) });
+            const s = deleteStub(p, 'ok');
+            p.sandbox.deleteTextEntry = s.fn;
+            await openNote(p, 502);
+
+            await confirmDelete(p);
+
+            assert.deepEqual(s.calls, [502]);
+        });
+    });
+
+    describe('A press on the chip\'s own x', () => {
+        const REMOVABLE = [['user-7', '2026-12-20', [{ legacy: 601, remove: true }]]];
+
+        it('does not open the details: the x keeps its own meaning (no popover, no request)', () => {
+            const p = makePage(Object.assign({ rows: REMOVABLE }, VIEW));
+            const x = p.cell('user-7', '2026-12-20').querySelectorAll('.excel-calendar__remove-btn')[0];
+
+            p.press(x);
+
+            assert.equal(p.api.isOpen(), false);
+            assert.deepEqual(p.fetched, []);
+        });
+
+        it('...while a press on the chip itself does', () => {
+            const p = makePage(Object.assign({ rows: REMOVABLE }, VIEW));
+
+            p.press(p.note('user-7', '2026-12-20', 601));
+
+            assert.equal(p.api.isOpen(), true);
+            assert.equal(p.fetched.length, 1);
+        });
+    });
+
+    // ---- M-3: the title -------------------------------------------------------------------------------------------------------
+
+    describe('The popover of a person note is titled "Legacy note" (R126)', () => {
+        it('with the Annotation_LegacyNote string of the page, as the dialog name and the header', async () => {
+            const p = pageD({ localizer: { Annotation_LegacyNote: 'Legacy note (localized)', AssignmentDetails_Dialog: 'Assignment (localized)' } });
+
+            await openNote(p, 501);
+
+            assert.equal(p.popover().getAttribute('aria-label'), 'Legacy note (localized)');
+            assert.equal(p.popover().querySelectorAll('.assignment-details__kind')[0].textContent, 'Legacy note (localized)');
+        });
+
+        it('with no localized string the English default is "Legacy note"', async () => {
+            const p = pageD();
+
+            await openNote(p, 501);
+
+            assert.equal(p.popover().getAttribute('aria-label'), 'Legacy note');
+        });
+
+        it('an assignment chip of the same page keeps its own title', () => {
+            const p = makePage({ rows: [['user-7', '2026-12-20', [{ legacy: 501 }, { type: 'shift', id: 55, userId: 7 }]]], scope: 'shifts:1:1', legacyScope: 'shifts:1:1' });
+
+            p.press(p.chip('user-7', '2026-12-20', 1));
+
+            assert.equal(p.popover().getAttribute('aria-label'), 'Assignment details');
+        });
+    });
+
+    describe('What the popover shows', () => {
+        it('the note is text: markup in the text or in the names is never parsed', async () => {
+            const body = noteBody({ text: '<img src=x onerror=alert(1)>', subject: { id: 7, name: '<b>Alice</b>' }, authorName: '<i>Carol</i>' });
+            const p = pageD({ respond: () => jsonResponse(body) });
+
+            await openNote(p, 501);
+
+            const popover = p.popover();
+            assert.equal(popover.querySelectorAll('img').length, 0);
+            assert.equal(popover.querySelectorAll('b').length + popover.querySelectorAll('i').length, 0);
+            assert.equal(popover.textContent.includes('<img src=x onerror=alert(1)>'), true);
+            assert.equal(popover.textContent.includes('<b>Alice</b>'), true);
+            assert.equal(popover.textContent.includes('Written by: <i>Carol</i>'), true);
+        });
+
+        it('a note that could not be loaded says so (404) and offers nothing', async () => {
+            const p = pageD({ respond: () => jsonResponse({}, 404), localizer: { LegacyNote_LoadFailed: 'Not loaded (localized)' } });
+
+            await openNote(p, 501);
+
+            assert.equal(p.popover().textContent.includes('Not loaded (localized)'), true);
+            assert.equal(p.popover().querySelectorAll('button').filter(b => b.textContent === 'Delete note').length, 0);
+        });
+    });
+
+    // ---- R126b: On-Call "all areas" -------------------------------------------------------------------------------------------
+
+    describe('A badge that names its own scope (On-Call "all areas": each holder\'s own area)', () => {
+        const ALL_AREAS = { annotated: false, legacyScope: 'onduty:all' };
+        const BADGES = [['dutytype-0', '2026-12-20', [
+            { legacy: 701, badge: true, tag: 'span', scope: 'onduty:2' },
+            { legacy: 702, badge: true, tag: 'span', scope: 'onduty:5' },
+            { legacy: 703, badge: true, tag: 'span' }
+        ]]];
+        const pageAll = (extra) => makePage(Object.assign({ rows: BADGES }, ALL_AREAS, extra || {}));
+        const scopeOf = (p) => new URLSearchParams(p.fetched[p.fetched.length - 1].split('?')[1]).get('scope');
+
+        it('opens under its own scope, whatever the grid names', () => {
+            const p = pageAll();
+
+            p.press(p.cell('dutytype-0', '2026-12-20').querySelectorAll('[data-legacy-id="701"]')[0]);
+            assert.equal(scopeOf(p), 'onduty:2');
+            p.key('Escape');
+            p.press(p.cell('dutytype-0', '2026-12-20').querySelectorAll('[data-legacy-id="702"]')[0]);
+            assert.equal(scopeOf(p), 'onduty:5');
+        });
+
+        it('a badge without one opens under the grid\'s scope (every other view)', () => {
+            const p = pageAll({ legacyScope: 'overview:5' });
+
+            p.press(p.cell('dutytype-0', '2026-12-20').querySelectorAll('[data-legacy-id="703"]')[0]);
+
+            assert.equal(scopeOf(p), 'overview:5');
+        });
+
+        it('a malformed own scope opens nothing: no popover, no request, and no fallback to the grid\'s scope', () => {
+            const p = makePage(Object.assign({ rows: [['dutytype-0', '2026-12-20', [{ legacy: 704, badge: true, tag: 'span', scope: 'onduty:2 x' }]]] }, ALL_AREAS));
+
+            p.press(p.cell('dutytype-0', '2026-12-20').querySelectorAll('[data-legacy-id="704"]')[0]);
+
+            assert.equal(p.api.isOpen(), false);
+            assert.deepEqual(p.fetched, []);
+        });
+
+        it('the focus goes back to that badge after Escape and after a refresh (the view is the grid, not the badge\'s scope)', () => {
+            const p = pageAll();
+            const badge = () => p.cell('dutytype-0', '2026-12-20').querySelectorAll('[data-legacy-id="701"]')[0];
+            p.press(badge());
+            p.key('Escape');
+            assert.equal(p.doc.activeElement, badge());
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+
+            p.press(badge());
+            p.refreshWith(buildGrid(p.doc, Object.assign({ rows: BADGES }, ALL_AREAS)));
+
+            assert.equal(p.doc.activeElement, badge());
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
     });
 });
