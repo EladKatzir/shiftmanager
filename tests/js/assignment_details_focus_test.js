@@ -1,0 +1,699 @@
+'use strict';
+/**
+ * EVT-04-FX: the read-only assignment details popover (wwwroot/js/calendar-assignment-details.js) must hand the keyboard
+ * focus back to the element that opened it - after Escape, after the close button, after an outside press, and when the
+ * grid was refreshed meanwhile.
+ *
+ * Run (Node 22, no packages):   node --test "tests/js/*.js"
+ *   (`node --test tests/js/` with a bare directory does NOT discover tests on Node 22: it tries to load the folder as a module.)
+ *
+ * Two layers, both against the REAL module file:
+ *   A. The DOM-free focus helpers the module exports for Node (`focusIsLost`, `giveFocus`, `returnFocus`), driven with
+ *      injected elements and a document.
+ *   B. The module's own wiring (open / Escape / close button / outside press / grid refresh) run inside a `vm` context with
+ *      a small fake DOM that follows the browser's focus rules that matter here:
+ *        - an element that is not focusable (no tabindex attribute, not a native control) cannot take focus;
+ *        - an element that STOPS being focusable while it holds the focus loses it (Chrome's "focus fixup", applied
+ *          at the next rendering update: `doc.settle()`);
+ *        - a mousedown moves the focus to the nearest focusable ancestor of the target, or clears it, AFTER its
+ *          listeners ran (so a restore done synchronously inside a mousedown listener is undone by the browser);
+ *        - while a `blur` event is dispatched because focus moves, `document.activeElement` is already the body; when the
+ *          WINDOW loses focus, the element keeps being `document.activeElement`.
+ *      What this cannot prove (real focus rings, real Chrome fixup timing, real pointer streams) is left to the
+ *      browser lane.
+ */
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const MODULE_PATH = path.join(__dirname, '..', '..', 'wwwroot', 'js', 'calendar-assignment-details.js');
+
+// ---- a tiny fake DOM ------------------------------------------------------------------------------------------------
+
+const NATIVE_FOCUSABLE = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA']);
+
+class FakeEvent {
+    constructor(type, init) {
+        this.type = type;
+        this.button = 0;
+        this.ctrlKey = false;
+        this.metaKey = false;
+        this.shiftKey = false;
+        this.altKey = false;
+        this.key = undefined;
+        this.target = null;
+        this.defaultPrevented = false;
+        this.cancelBubble = false;
+        Object.assign(this, init || {});
+    }
+    preventDefault() { this.defaultPrevented = true; }
+    stopPropagation() { this.cancelBubble = true; }
+}
+
+class ListenerList {
+    constructor() { this.items = []; }
+    add(type, fn, options) {
+        const capture = options === true || !!(options && options.capture);
+        if (!this.items.some(l => l.type === type && l.fn === fn && l.capture === capture)) this.items.push({ type, fn, capture });
+    }
+    remove(type, fn, options) {
+        const capture = options === true || !!(options && options.capture);
+        this.items = this.items.filter(l => !(l.type === type && l.fn === fn && l.capture === capture));
+    }
+    for(type, phase) {
+        return this.items.filter(l => l.type === type && (phase === 'any' || l.capture === (phase === 'capture')));
+    }
+}
+
+function runListeners(node, event, phase) {
+    for (const l of node.listeners.for(event.type, phase)) {
+        if (!node.listeners.items.includes(l)) continue;   // removed while dispatching
+        l.fn.call(node, event);
+    }
+}
+
+function dispatchEvent(target, event, bubbles) {
+    event.target = target;
+    if (bubbles === false) {
+        runListeners(target, event, 'any');
+        return !event.defaultPrevented;
+    }
+    const doc = target.ownerDocument || target;
+    const route = [];
+    for (let n = target; n; n = n.parentNode) route.push(n);
+    if (route[route.length - 1] === doc.documentElement) route.push(doc);
+    for (let i = route.length - 1; i >= 1 && !event.cancelBubble; i--) runListeners(route[i], event, 'capture');
+    if (!event.cancelBubble) runListeners(route[0], event, 'any');
+    for (let i = 1; i < route.length && !event.cancelBubble; i++) runListeners(route[i], event, 'bubble');
+    return !event.defaultPrevented;
+}
+
+function parseCompound(text) {
+    const out = { tag: null, classes: [], attrs: [] };
+    let rest = text.trim();
+    let m = /^[a-zA-Z][a-zA-Z0-9]*/.exec(rest);
+    if (m) { out.tag = m[0].toUpperCase(); rest = rest.slice(m[0].length); }
+    while (rest) {
+        if ((m = /^\.([\w-]+)/.exec(rest))) out.classes.push(m[1]);
+        else if ((m = /^\[([\w-]+)(?:="([^"]*)")?\]/.exec(rest))) out.attrs.push([m[1], m[2]]);
+        else throw new Error('selector not supported by the fake DOM: ' + text);
+        rest = rest.slice(m[0].length);
+    }
+    return out;
+}
+
+class FakeElement {
+    constructor(doc, tag) {
+        this.ownerDocument = doc;
+        this.tagName = tag.toUpperCase();
+        this.attrs = new Map();
+        this.children = [];
+        this.parentNode = null;
+        this.listeners = new ListenerList();
+        this.style = {};
+        this.notRendered = false;      // display:none - cannot take focus
+        this.text = '';
+    }
+    get className() { return this.attrs.get('class') || ''; }
+    set className(value) { this.attrs.set('class', String(value)); }
+    get classList() { return { contains: c => this.className.split(/\s+/).includes(c) }; }
+    get offsetWidth() { return 200; }
+    get offsetHeight() { return 100; }
+    set textContent(value) {
+        for (const child of this.children) child.parentNode = null;
+        this.children = [];
+        this.text = String(value);
+    }
+    get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+    getBoundingClientRect() { return { left: 100, right: 180, top: 100, bottom: 120, width: 80, height: 20 }; }
+
+    getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+    setAttribute(name, value) { this.attrs.set(name, String(value)); }
+    hasAttribute(name) { return this.attrs.has(name); }
+    removeAttribute(name) { this.attrs.delete(name); }
+    get tabIndex() {
+        if (this.attrs.has('tabindex')) { const n = parseInt(this.attrs.get('tabindex'), 10); return Number.isNaN(n) ? -1 : n; }
+        return NATIVE_FOCUSABLE.has(this.tagName) ? 0 : -1;
+    }
+
+    get isConnected() {
+        let n = this;
+        while (n.parentNode) n = n.parentNode;
+        return n === this.ownerDocument.documentElement;
+    }
+    contains(other) {
+        for (let n = other; n; n = n.parentNode) if (n === this) return true;
+        return false;
+    }
+    appendChild(child) {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        this.children.push(child);
+        child.parentNode = this;
+        return child;
+    }
+    removeChild(child) {
+        const i = this.children.indexOf(child);
+        if (i < 0) return child;
+        this.children.splice(i, 1);
+        child.parentNode = null;
+        this.ownerDocument.dropFocusIfInside(child);
+        return child;
+    }
+    replaceWith(other) {
+        const parent = this.parentNode;
+        if (other.parentNode) other.parentNode.removeChild(other);
+        parent.children.splice(parent.children.indexOf(this), 1, other);
+        other.parentNode = parent;
+        this.parentNode = null;
+        this.ownerDocument.dropFocusIfInside(this);
+    }
+
+    matches(selector) {
+        return selector.split(',').some(part => {
+            const c = parseCompound(part);
+            if (c.tag && c.tag !== this.tagName) return false;
+            if (!c.classes.every(k => this.classList.contains(k))) return false;
+            return c.attrs.every(([name, value]) => this.hasAttribute(name) && (value === undefined || this.getAttribute(name) === value));
+        });
+    }
+    closest(selector) {
+        for (let n = this; n && n.matches; n = n.parentNode) if (n.matches(selector)) return n;
+        return null;
+    }
+    querySelectorAll(selector) {
+        const out = [];
+        const walk = node => { for (const child of node.children) { if (child.matches(selector)) out.push(child); walk(child); } };
+        walk(this);
+        return out;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+
+    addEventListener(type, fn, options) { this.listeners.add(type, fn, options); }
+    removeEventListener(type, fn, options) { this.listeners.remove(type, fn, options); }
+    dispatchEvent(event) { return dispatchEvent(this, event); }
+
+    focus() {
+        const doc = this.ownerDocument;
+        if (!this.isConnected || !doc.isFocusable(this) || doc.active === this) return;
+        const previous = doc.active;
+        doc.active = null;                                  // while blur runs, document.activeElement is already the body
+        if (previous) dispatchEvent(previous, new FakeEvent('blur'), false);
+        doc.active = this;
+        dispatchEvent(this, new FakeEvent('focus'), false);
+    }
+}
+
+class FakeDocument {
+    constructor() {
+        this.parentNode = null;
+        this.listeners = new ListenerList();
+        this.active = null;
+        this.documentElement = new FakeElement(this, 'html');
+        this.documentElement.clientWidth = 1280;
+        this.documentElement.clientHeight = 800;
+        this.body = new FakeElement(this, 'body');
+        this.documentElement.appendChild(this.body);
+    }
+    createElement(tag) { return new FakeElement(this, tag); }
+    get activeElement() { return this.active && this.active.isConnected ? this.active : this.body; }
+    querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector); }
+    querySelector(selector) { return this.documentElement.querySelector(selector); }
+    addEventListener(type, fn, options) { this.listeners.add(type, fn, options); }
+    removeEventListener(type, fn, options) { this.listeners.remove(type, fn, options); }
+    dispatchEvent(event) { return dispatchEvent(this, event); }
+
+    isFocusable(el) {
+        if (!el.isConnected || el.notRendered) return false;
+        const own = el.getAttribute('tabindex');
+        return (own !== null && !Number.isNaN(parseInt(own, 10))) || NATIVE_FOCUSABLE.has(el.tagName);
+    }
+    dropFocusIfInside(removed) {
+        if (this.active && removed.contains(this.active)) this.active = null;
+    }
+    clearFocus() {
+        const previous = this.active;
+        this.active = null;
+        if (previous) dispatchEvent(previous, new FakeEvent('blur'), false);
+    }
+    /** Chrome's focus fixup: the focused element is no longer focusable -> the focus is dropped at the next rendering update. */
+    settle() {
+        if (this.active && !this.isFocusable(this.active)) this.clearFocus();
+    }
+}
+
+function node(doc, tag, attrs, children) {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    for (const c of children || []) e.appendChild(c);
+    return e;
+}
+
+// ---- the page: one annotated grid, a heading that is not focusable, a text box that is ------------------------------
+
+function buildCell(doc, rowId, date, chips) {
+    return node(doc, 'td', { class: 'excel-calendar__cell', 'data-row-id': rowId, 'data-date': date, tabindex: '0' },
+        chips.map(c => {
+            const attrs = { class: 'excel-calendar__assignment', 'data-details-type': c.type, 'data-user-id': String(c.userId) };
+            if (c.id) attrs['data-details-id'] = String(c.id);
+            if (c.tabindex !== undefined) attrs.tabindex = c.tabindex;
+            return node(doc, c.tag || 'div', attrs);
+        }));
+}
+
+function buildGrid(doc, opts) {
+    const o = Object.assign({ scope: 'shifts:1', enabled: true, rows: null }, opts || {});
+    const rows = o.rows || [
+        ['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7 }]],
+        ['user-8', '2026-12-21', [{ type: 'chore', id: 21, userId: 8 }]],
+        ['user-9', '2026-12-22', [{ type: 'duty', id: 0, userId: 9 }]]      // an overlay chip: no id of its own
+    ];
+    const attrs = { class: 'excel-calendar', 'data-annotation-scope': o.scope };
+    if (o.enabled) attrs['data-annotations-enabled'] = '';
+    const table = node(doc, 'table', {}, rows.map(r => node(doc, 'tr', {}, [buildCell(doc, r[0], r[1], r[2])])));
+    return node(doc, 'div', attrs, [table]);
+}
+
+function makePage(opts) {
+    const doc = new FakeDocument();
+    const timers = [];
+    const fetched = [];
+    const sandbox = {
+        document: doc,
+        console,
+        URLSearchParams,
+        AbortController,
+        Promise,
+        AppLocalizer: {},
+        fetch: url => { fetched.push(String(url)); return new Promise(() => { }); },       // the details never arrive: only focus matters here
+        getComputedStyle: () => ({ direction: 'ltr' }),
+        setTimeout: fn => { timers.push(fn); return timers.length; },
+        addEventListener() { },
+        removeEventListener() { }
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(MODULE_PATH, 'utf8'), sandbox, { filename: 'calendar-assignment-details.js' });
+
+    const heading = node(doc, 'h1', { class: 'page-heading' });
+    const textBox = node(doc, 'input', { id: 'search' });
+    let grid = buildGrid(doc, opts);
+    doc.body.appendChild(heading);
+    doc.body.appendChild(textBox);
+    doc.body.appendChild(grid);
+
+    const page = {
+        doc, sandbox, heading, textBox, fetched,
+        get grid() { return grid; },
+        api: sandbox.CalendarAssignmentDetails,
+        cell(rowId, date) { return doc.querySelectorAll('.excel-calendar__cell').find(c => c.getAttribute('data-row-id') === rowId && c.getAttribute('data-date') === date) || null; },
+        chip(rowId, date, index) { return page.cell(rowId, date).querySelectorAll('.excel-calendar__assignment')[index || 0]; },
+        popover() { return doc.querySelector('.assignment-details'); },
+        flush() { while (timers.length) timers.shift()(); },
+        settle() { doc.settle(); },
+        /** What the browser does for a press: mousedown listeners, then ITS focus change, then the 0 ms timers, then mouseup + click. */
+        press(target, init) {
+            const down = new FakeEvent('mousedown', init);
+            dispatchEvent(target, down);
+            if (!down.defaultPrevented) {
+                let focusable = target;
+                while (focusable && !(focusable.matches && doc.isFocusable(focusable))) focusable = focusable.parentNode;
+                if (focusable && focusable !== doc.documentElement && focusable !== doc.body) focusable.focus(); else doc.clearFocus();
+            }
+            page.settle();
+            page.flush();
+            dispatchEvent(target, new FakeEvent('mouseup', init));
+            dispatchEvent(target, new FakeEvent('click', init));
+            page.settle();
+            page.flush();
+        },
+        key(key) {
+            dispatchEvent(doc.activeElement, new FakeEvent('keydown', { key }));
+            page.settle();
+            page.flush();
+        },
+        /** The in-place grid refresh of calendar-inline-edit.js: the grid root is replaced, then the event goes out. */
+        refreshWith(freshGrid) {
+            grid.replaceWith(freshGrid);
+            grid = freshGrid;
+            doc.dispatchEvent(new FakeEvent('calendar:grid-refreshed'));
+            page.settle();
+            page.flush();
+        },
+        who(el) {
+            if (!el) return String(el);
+            if (el === doc.body) return 'BODY';
+            const known = { heading, textBox };
+            for (const [name, v] of Object.entries(known)) if (v === el) return name;
+            if (el.className.includes('assignment-details')) return 'popover';
+            if (el.className.includes('excel-calendar__assignment')) return 'chip[' + el.getAttribute('data-details-type') + ':' + (el.getAttribute('data-details-id') || 'overlay') + ']';
+            if (el.className.includes('excel-calendar__cell')) return 'cell[' + el.getAttribute('data-row-id') + ' ' + el.getAttribute('data-date') + ']';
+            if (el.className.includes('excel-calendar')) return 'grid';
+            return el.tagName;
+        },
+        active() { return page.who(doc.activeElement); }
+    };
+    return page;
+}
+
+// ---- A. the DOM-free helpers ----------------------------------------------------------------------------------------
+
+function helpers() { return require(MODULE_PATH); }
+
+function bareDoc() {
+    const doc = new FakeDocument();
+    const div = (attrs) => doc.body.appendChild(node(doc, 'div', attrs));
+    return { doc, div };
+}
+
+describe('A. focus helpers, exported for Node (no DOM of their own)', () => {
+    it('focusIsLost: nothing, the body, the root element or a detached element count as lost; a connected element does not', () => {
+        const { focusIsLost } = helpers();
+        const { doc, div } = bareDoc();
+        assert.equal(focusIsLost(doc), true, 'body is active');
+        assert.equal(focusIsLost({ activeElement: null, body: doc.body, documentElement: doc.documentElement }), true);
+        assert.equal(focusIsLost({ activeElement: doc.documentElement, body: doc.body, documentElement: doc.documentElement }), true);
+        const gone = node(doc, 'div', { tabindex: '0' });
+        assert.equal(focusIsLost({ activeElement: gone, body: doc.body, documentElement: doc.documentElement }), true, 'detached');
+        const live = div({ tabindex: '0' });
+        live.focus();
+        assert.equal(focusIsLost(doc), false);
+    });
+
+    it('giveFocus: a plain element gets tabindex=-1, keeps it while focused, and loses it only on blur', () => {
+        const { giveFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const a = div({}), b = div({ tabindex: '0' });
+        assert.equal(giveFocus(a, doc), true);
+        doc.settle();
+        assert.equal(doc.activeElement, a, 'focus is still on the element after the browser fixup');
+        assert.equal(a.getAttribute('tabindex'), '-1');
+        b.focus();
+        assert.equal(a.hasAttribute('tabindex'), false, 'removed when the focus left');
+    });
+
+    it('giveFocus: an element with a tabindex of its own keeps it, whatever it is', () => {
+        const { giveFocus } = helpers();
+        for (const own of ['0', '-1', '3']) {
+            const { doc, div } = bareDoc();
+            const a = div({ tabindex: own }), b = div({ tabindex: '0' });
+            giveFocus(a, doc);
+            b.focus();
+            assert.equal(a.getAttribute('tabindex'), own, 'tabindex=' + own);
+        }
+    });
+
+    it('giveFocus: a natively focusable element gets no tabindex', () => {
+        const { giveFocus } = helpers();
+        const { doc } = bareDoc();
+        const button = doc.body.appendChild(node(doc, 'button'));
+        assert.equal(giveFocus(button, doc), true);
+        assert.equal(button.hasAttribute('tabindex'), false);
+    });
+
+    it('giveFocus: an element that cannot take focus returns false and leaves no tabindex behind', () => {
+        const { giveFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const hidden = div({});
+        hidden.notRendered = true;
+        assert.equal(giveFocus(hidden, doc), false);
+        assert.equal(hidden.hasAttribute('tabindex'), false);
+    });
+
+    it('giveFocus: losing the WINDOW focus (a blur while the element is still the active one) does not strip the tabindex', () => {
+        const { giveFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const a = div({}), b = div({ tabindex: '0' });
+        giveFocus(a, doc);
+        a.dispatchEvent(new FakeEvent('blur'));            // the window lost focus: activeElement is still `a`
+        doc.settle();
+        assert.equal(a.getAttribute('tabindex'), '-1');
+        assert.equal(doc.activeElement, a, 'still focused after the window comes back');
+        b.focus();
+        assert.equal(a.hasAttribute('tabindex'), false, 'a real blur removes it');
+    });
+
+    it('returnFocus: the opener first; then the same chip, its cell, the grid root, in that order', () => {
+        const { returnFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const stage = () => ({ chip: div({}), cell: div({ tabindex: '0' }), grid: div({}) });
+        const call = (opener, e) => returnFocus({ doc, opener, refind: { chip: () => e.chip, cell: () => e.cell, grid: () => e.grid } });
+
+        let e = stage();
+        const live = div({});
+        assert.equal(call(live, e), 'opener');
+        assert.equal(doc.activeElement, live);
+
+        const detached = node(doc, 'div');
+        doc.clearFocus();
+        e = stage();
+        assert.equal(call(detached, e), 'chip');
+        assert.equal(doc.activeElement, e.chip);
+
+        doc.clearFocus();
+        e = stage(); e.chip = null;
+        assert.equal(call(detached, e), 'cell');
+        assert.equal(doc.activeElement, e.cell);
+
+        doc.clearFocus();
+        e = stage(); e.chip = null; e.cell = null;
+        assert.equal(call(detached, e), 'grid');
+        assert.equal(doc.activeElement, e.grid);
+        assert.equal(e.grid.getAttribute('tabindex'), '-1', 'a plain grid root gets the temporary tabindex');
+
+        doc.clearFocus();
+        e = stage(); e.chip = null; e.cell = null; e.grid = null;
+        assert.equal(call(detached, e), 'none');
+        assert.equal(doc.activeElement, doc.body, 'nothing to focus: the body, reported as none');
+    });
+
+    it('returnFocus: a candidate that does not accept focus is skipped for the next one, leaving no tabindex on it', () => {
+        const { returnFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const hiddenChip = div({});
+        hiddenChip.notRendered = true;
+        const cell = div({ tabindex: '0' });
+        const result = returnFocus({ doc, opener: hiddenChip, refind: { chip: () => null, cell: () => cell, grid: () => null } });
+        assert.equal(result, 'cell');
+        assert.equal(hiddenChip.hasAttribute('tabindex'), false);
+    });
+
+    it('returnFocus: when the focus is somewhere else already it moves nothing and asks no one', () => {
+        const { returnFocus } = helpers();
+        const { doc, div } = bareDoc();
+        const elsewhere = div({ tabindex: '0' }), opener = div({});
+        elsewhere.focus();
+        let asked = 0;
+        const ask = () => { asked++; return null; };
+        assert.equal(returnFocus({ doc, opener, refind: { chip: ask, cell: ask, grid: ask } }), 'kept');
+        assert.equal(doc.activeElement, elsewhere);
+        assert.equal(opener.hasAttribute('tabindex'), false);
+        assert.equal(asked, 0);
+    });
+
+    it('returnFocus: no opener and no refind functions is not an error', () => {
+        const { returnFocus } = helpers();
+        const { doc } = bareDoc();
+        assert.equal(returnFocus({ doc }), 'none');
+        assert.equal(returnFocus({ doc, opener: null, refind: {} }), 'none');
+    });
+});
+
+// ---- B. the module's own wiring ---------------------------------------------------------------------------------------
+
+describe('B. the popover returns the focus to the element that opened it', () => {
+    it('Escape: focus is on the chip (which has no tabindex of its own), and it stays there after the browser fixup', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        assert.equal(p.api.isOpen(), true);
+        assert.equal(p.active(), 'popover', 'while open, the focus is inside the popover');
+        p.key('Escape');
+        assert.equal(p.api.isOpen(), false);
+        assert.equal(p.active(), 'chip[shift:55]');
+    });
+
+    it('Escape: the chip keeps its temporary tabindex=-1 while it is focused and drops it when the focus leaves', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        p.key('Escape');
+        assert.equal(chip.getAttribute('tabindex'), '-1');
+        p.textBox.focus();
+        assert.equal(chip.hasAttribute('tabindex'), false, 'gone after the blur');
+        assert.equal(p.chip('user-8', '2026-12-21').hasAttribute('tabindex'), false);
+    });
+
+    it('close button: focus is on the chip', () => {
+        const p = makePage();
+        p.press(p.chip('user-8', '2026-12-21'));
+        const close = p.popover().querySelector('.assignment-details__close');
+        p.press(close);
+        assert.equal(p.api.isOpen(), false);
+        assert.equal(p.active(), 'chip[chore:21]');
+    });
+
+    it('outside press on something that cannot take focus: focus is on the chip, although the browser cleared it first', () => {
+        const p = makePage();
+        p.press(p.chip('user-7', '2026-12-20'));
+        p.press(p.heading);
+        assert.equal(p.api.isOpen(), false);
+        assert.equal(p.active(), 'chip[shift:55]');
+        assert.equal(p.api.lastFocusReturn(), 'opener');
+    });
+
+    it('outside press on a control that takes focus (a text box): the focus stays on that control', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        p.press(p.textBox);
+        assert.equal(p.api.isOpen(), false);
+        assert.equal(p.active(), 'textBox');
+        assert.equal(chip.hasAttribute('tabindex'), false, 'the chip was never touched');
+        assert.equal(p.api.lastFocusReturn(), 'kept');
+    });
+
+    it('a second popover opened from another chip while one is open: focus returns to the SECOND chip', () => {
+        const p = makePage();
+        const first = p.chip('user-7', '2026-12-20'), second = p.chip('user-8', '2026-12-21');
+        p.press(first);
+        p.press(second);                                  // a press on another chip: closes the first, opens the second
+        assert.equal(p.api.isOpen(), true);
+        assert.equal(p.active(), 'popover');
+        p.key('Escape');
+        assert.equal(p.active(), 'chip[chore:21]');
+        assert.equal(first.hasAttribute('tabindex'), false, 'the first opener was left alone');
+    });
+
+    it('a second popover opened through the API (no press): focus returns to the second opener', () => {
+        const p = makePage();
+        const first = p.chip('user-7', '2026-12-20'), second = p.chip('user-8', '2026-12-21');
+        p.press(first);
+        p.api.open(second);
+        p.key('Escape');
+        assert.equal(p.active(), 'chip[chore:21]');
+    });
+
+    it('Escape while the focus is on something else (not lost) moves nothing', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        p.textBox.focus();                                // the popover is non-modal: the user can be elsewhere
+        p.key('Escape');
+        assert.equal(p.api.isOpen(), false);
+        assert.equal(p.active(), 'textBox');
+        assert.equal(chip.hasAttribute('tabindex'), false);
+    });
+
+    it('a chip with a tabindex of its own, or a native control, keeps its markup', () => {
+        for (const own of ['0', '-1']) {
+            const p = makePage({ rows: [['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7, tabindex: own }]]] });
+            const chip = p.chip('user-7', '2026-12-20');
+            p.press(chip);
+            p.key('Escape');
+            assert.equal(p.active(), 'chip[shift:55]', 'tabindex=' + own);
+            p.textBox.focus();
+            assert.equal(chip.getAttribute('tabindex'), own);
+        }
+        const p = makePage({ rows: [['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7, tag: 'button' }]]] });
+        const button = p.chip('user-7', '2026-12-20');
+        p.api.open(button);
+        p.key('Escape');
+        assert.equal(p.doc.activeElement, button);
+        assert.equal(button.hasAttribute('tabindex'), false);
+    });
+
+    it('the window losing focus does not strip the temporary tabindex (the chip would lose the focus when the window returns)', () => {
+        const p = makePage();
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        p.key('Escape');
+        chip.dispatchEvent(new FakeEvent('blur'));       // window blur: chip is still document.activeElement
+        p.settle();
+        assert.equal(p.active(), 'chip[shift:55]');
+        assert.equal(chip.getAttribute('tabindex'), '-1');
+    });
+
+    describe('grid refreshed while the popover is open', () => {
+        const gridOf = (p, rows) => buildGrid(p.doc, { rows });
+        const rowA = ['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7 }]];
+        const rowB = ['user-8', '2026-12-21', [{ type: 'chore', id: 21, userId: 8 }]];
+
+        it('an event with the chip still in the document: back to the chip', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            p.doc.dispatchEvent(new FakeEvent('calendar:grid-refreshed'));
+            p.settle();
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.active(), 'chip[shift:55]');
+            assert.equal(p.api.lastFocusReturn(), 'opener');
+        });
+
+        it('the grid was replaced and the same chip is in its cell again: focus goes to the new chip', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            p.refreshWith(gridOf(p, [rowA, rowB]));
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.active(), 'chip[shift:55]');
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+            assert.equal(p.doc.activeElement, p.chip('user-7', '2026-12-20'), 'the NEW element, not the detached one');
+        });
+
+        it('an overlay chip (no id) is found again by its kind and person', () => {
+            const p = makePage();
+            p.press(p.chip('user-9', '2026-12-22'));
+            p.refreshWith(buildGrid(p.doc));
+            assert.equal(p.active(), 'chip[duty:overlay]');
+            assert.equal(p.api.lastFocusReturn(), 'chip');
+        });
+
+        it('the chip is gone but its cell is there: focus goes to the cell, which is already a tab stop', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            p.refreshWith(gridOf(p, [['user-7', '2026-12-20', []], rowB]));
+            assert.equal(p.active(), 'cell[user-7 2026-12-20]');
+            assert.equal(p.api.lastFocusReturn(), 'cell');
+            assert.equal(p.cell('user-7', '2026-12-20').getAttribute('tabindex'), '0', 'its own tabindex is untouched');
+        });
+
+        it('the row is gone: focus goes to the grid root of the same view, with a temporary tabindex that blur removes', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            p.refreshWith(gridOf(p, [rowB]));
+            assert.equal(p.active(), 'grid');
+            assert.equal(p.api.lastFocusReturn(), 'grid');
+            assert.equal(p.grid.getAttribute('tabindex'), '-1');
+            p.textBox.focus();
+            assert.equal(p.grid.hasAttribute('tabindex'), false);
+        });
+
+        it('the cell exists but cannot take focus (hidden): the grid root takes it', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            const next = buildGrid(p.doc, { rows: [['user-7', '2026-12-20', []]] });
+            next.querySelectorAll('.excel-calendar__cell')[0].notRendered = true;
+            p.refreshWith(next);
+            assert.equal(p.active(), 'grid');
+        });
+
+        it('nothing of the view is left: no error, the body, and the module says so', () => {
+            const p = makePage();
+            p.press(p.chip('user-7', '2026-12-20'));
+            p.refreshWith(node(p.doc, 'div', { class: 'not-a-calendar' }));
+            assert.equal(p.api.isOpen(), false);
+            assert.equal(p.active(), 'BODY');
+            assert.equal(p.api.lastFocusReturn(), 'none');
+        });
+    });
+
+    it('a grid without the switch attribute is not touched: no popover, no request, no focus change', () => {
+        const p = makePage({ enabled: false });
+        const chip = p.chip('user-7', '2026-12-20');
+        p.press(chip);
+        assert.equal(p.api.isOpen(), false);
+        assert.deepEqual(p.fetched, []);
+        assert.equal(chip.hasAttribute('tabindex'), false);
+        assert.equal(p.active(), 'cell[user-7 2026-12-20]', 'the press focused the cell, as before');
+    });
+});
