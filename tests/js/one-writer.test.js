@@ -87,7 +87,9 @@ test('I-A: the refusal is per anchor and only for Free Text writers', async () =
     const noteEditor = editor(A, { name: 'noteEditor', kind: 'note' });                         // saves notes, not Free Text
     assert.equal(w.runtime.guard.register(noteEditor), noteEditor);
     assert.deepEqual(w.runtime.guard.writersFor(w.core.anchorKey(A)), [onA]);
-    assert.equal((await w.runtime.readCell(B)).ok, true, 'reading another anchor is not blocked');
+    const C = { scope: VIEW.scopeKey, kind: 'slot', date: '2026-01-07', target: 7 };
+    assert.equal((await w.runtime.readCell(C)).ok, true, 'reading another anchor is not blocked');
+    assert.equal((await w.runtime.readCell(B)).reason, 'busy', 'B has its own writer');
 });
 
 test('I-A: the editor that holds the anchor can read it again by naming itself; anyone else is "busy"', async () => {

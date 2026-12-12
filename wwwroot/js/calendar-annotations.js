@@ -11,6 +11,8 @@
  *        window.CalendarAnnotations = { onAnnotationChanged, onBulkChanged, enqueueSave, setHooks, anchorKey, ... }
  *
  * Contract for the editor (UI-03b) and the notes panel (UI-04) — see task-UI-03a-report.md "Contract for UI-03b":
+ *   ONE Free Text writer per anchor in a tab: register() returns null for a second one, and readCell() answers 'busy'
+ *   while another one holds the anchor.
  *   CalendarEditGuard.register(input) with
  *     input = { isDirty(): boolean, isComposing?(): boolean, saveIfDirty?(): Promise<boolean>,
  *               anchor?: Anchor | (() => Anchor | null), onRemoteChange?(anchor, state) }
@@ -131,12 +133,36 @@
             for (var i = 0; i < listeners.length; i++) safeCall(listeners[i], [api], log);
         }
 
+        /** An input that saves Free Text: it has saveIfDirty and is not declared as another kind (e.g. kind: 'note'). */
+        function isWriter(input) {
+            return !!input && typeof input.saveIfDirty === 'function'
+                && (input.kind === undefined || input.kind === null || input.kind === 'freeText');
+        }
+
+        /** The registered Free Text writers of an anchor key (at most one, by the rule below). */
+        function writersFor(key) {
+            return inputsFor(key).filter(isWriter);
+        }
+
+        /**
+         * Registers an open input. Returns the input, or NULL when it is refused: an anchor has at most ONE Free Text
+         * writer in a tab. Two writers on one anchor would each hold a base read before the other's save, and the
+         * queue's lift of a base to the tab's last saved version would let the second save overwrite the first with no
+         * 409. The caller must handle null (close the other editor first — its last save is enqueued and readCell waits
+         * for it — or do not open). An anchor rendered in several cells is still one anchor: one editor serves it.
+         */
         function register(input) {
             if (!input) return input;
-            if (inputs.indexOf(input) === -1) {
-                inputs.push(input);
-                notifyChange();
+            if (inputs.indexOf(input) !== -1) return input;
+            if (isWriter(input)) {
+                var anchor = resolveAnchor(input);
+                if (anchor && writersFor(anchorKey(anchor)).length > 0) {
+                    log('register refused: the anchor already has a Free Text writer', anchorKey(anchor));
+                    return null;
+                }
             }
+            inputs.push(input);
+            notifyChange();
             return input;
         }
 
@@ -262,6 +288,7 @@
         var api = {
             register: register,
             unregister: unregister,
+            writersFor: writersFor,
             shouldDeferRefresh: shouldDeferRefresh,
             flushDeferred: flushDeferred,
             saveAll: saveAll,
@@ -434,11 +461,17 @@
      *   lastSaved rises only from this tab's own POST answer and from a re-read whose stored text is the text this tab
      *   sent — never from an event, a fragment or a hand-over read. So base < lastSaved means "this editor's base was
      *   read before this tab's own save of the anchor". That is legitimate in exactly one case: ONE editor that stayed
-     *   open and typed on (its text descends from what it saved). Every other way to hold such a base is closed at the
-     *   source: an editor opens only through readCell, which waits until the anchor has nothing in flight or queued and
-     *   reads again if a save ran meanwhile, so a reopened editor starts on the stored text and its version; a hand-back
-     *   keeps the base its text was written on (failure.baseVersion / readCell().unsaved.baseVersion); and a timed-out
-     *   save raises lastSaved only when the stored text IS the text sent.
+     *   open and typed on (its text descends from what it saved). The lift is safe only together with these rules, which
+     *   the runtime enforces where it can:
+     *     - one Free Text writer per anchor: the guard refuses to register a second one (register -> null) and readCell
+     *       answers 'busy' while another writer holds the anchor — two open editors would each hold a base from before
+     *       the other's save, and the lift would let one overwrite the other;
+     *     - an editor opens only through readCell, which waits until the anchor has nothing in flight or queued and
+     *       reads again if a save ran meanwhile, so a reopened editor starts on the stored text and its version;
+     *     - a hand-back keeps the base its text was written on (failure.baseVersion / readCell().unsaved.baseVersion);
+     *     - a timed-out save raises lastSaved only when the stored text IS the text sent.
+     *   NOT enforced, and still able to defeat it: a caller that takes a base from anywhere but readCell, a save result
+     *   or an onRemoteChange 'refresh', or that saves an anchor without ever registering its editor.
      *   - one save in flight per anchor; saves of different anchors never wait for each other;
      *   - the base sent is max(the editor's base, the version this tab last saved for the anchor): a save queued behind
      *     another on the same anchor chains from the previous response, and a reopened editor with a stale base never
@@ -553,23 +586,29 @@
             if (!asked || state.uncertain !== asked || !(cell.version > asked.base)) return;   // not stored (yet): stay uncertain
             // Something was stored after the base that was sent. If it is what the server stores for the text this tab
             // sent, the save landed.
-            if (cell.text === normalizeText(asked.text)) {
-                state.lastSaved = Math.max(state.lastSaved, cell.version);
-                // A hand-back of that very text is moot: it IS stored.
-                if (state.failed && state.failed.outcomeUnknown && normalizeText(state.failed.text) === cell.text) {
-                    state.failed = null;
-                }
-            }
+            if (cell.text === normalizeText(asked.text)) state.lastSaved = Math.max(state.lastSaved, cell.version);
             state.uncertain = null;
         }
 
-        /** readCell read the cell while the anchor was idle: let an unknown outcome be settled by what it saw. */
-        function noteRead(anchor, cell) {
-            var state = stateOf(anchor, false);
-            if (!state || !cell || !cell.ok || busyState(state) || !state.uncertain) return;
-            judgeUncertain(state, state.uncertain, cell);
+        /**
+         * A hand-back whose text is exactly what the server stores is moot — whoever stored it. Without this a failure
+         * on identical text would never clear: saveAll / navigate false and the unload warning armed for ever.
+         * Tells the idle waiters and the unload warning (its listener must come off: back-forward cache).
+         */
+        function dropMootFailure(state, cell) {
+            if (!state.failed || normalizeText(state.failed.text) !== cell.text) return false;
+            state.failed = null;
             settleIdle();
             notifyChange();
+            return true;
+        }
+
+        /** readCell read the cell while the anchor was idle: settle an unknown outcome and a moot hand-back by what it saw. */
+        function noteRead(anchor, cell) {
+            var state = stateOf(anchor, false);
+            if (!state || !cell || !cell.ok || busyState(state)) return;
+            if (state.uncertain) judgeUncertain(state, state.uncertain, cell);
+            dropMootFailure(state, cell);
         }
 
         function enqueueSave(anchor, text, options) {
@@ -608,6 +647,9 @@
                 state.resolving = null;
                 if (!cell || !cell.ok) return cell || { ok: false, reason: 'network', status: 0 };
                 judgeUncertain(state, asked, cell);
+                // Also on the event path (nobody calls readCell there). Not while a job of the anchor is being sent: its
+                // enqueue already cleared the failure.
+                if (!busyState(state)) dropMootFailure(state, cell);
                 return null;
             });
             return state.resolving;
@@ -668,6 +710,23 @@
                 return;
             }
 
+            if (status === 409 && body && body.server && typeof body.server.version === 'number'
+                && state.pending.length === 0 && normalizeText(job.text) === body.server.text) {
+                // A conflict on text that IS what the server stores (someone stored the same words, or this tab's own
+                // late commit): nothing of the user's is unsaved. Not this tab's save, so lastSaved does not move — the
+                // caller continues from result.version, the version it now holds the text of.
+                state.inFlight = null;
+                state.activity++;
+                state.uncertain = null;
+                var same = { ok: true, noChange: true, baseVersion: job.sentBase, version: body.server.version };
+                releaseHeld(state);
+                job.resolve(same);
+                safeCall(hooks.onSaved, [job.anchor, same], log);
+                pump(state);
+                settleIdle();
+                notifyChange();
+                return;
+            }
             if (response && status < 500) {
                 state.uncertain = null;            // the server answered and stored nothing: nothing is unknown
                 fail(state, job, { reason: status === 200 ? 'server' : failureReason(status), status: status }, body);
@@ -882,6 +941,11 @@
     }
 
     /** here / fresh = { build, annotations } read from <meta name="sm-build"> and <meta name="sm-annotations">. */
+    /** A fragment that draws nothing: no html, or whitespace only. */
+    function isEmptyHtml(html) {
+        return html === null || html === undefined || String(html).replace(/\s+/g, '') === '';
+    }
+
     function buildChanged(here, fresh) {
         if (!here || !here.build) return false;        // this page never knew its build: nothing to compare
         fresh = fresh || {};
@@ -916,6 +980,13 @@
      *   deps.setTimeout / clearTimeout / createAbort / fragmentTimeoutMs   (optional; without timers: no time-out, no retry)
      *   deps.dom.cells(anchor)         -> every cell showing the anchor (mirrored rows), each { version: number|null }
      *   deps.dom.applyTo(cell, fragment), deps.dom.applyIndicators(anchor, indicators)
+     *   deps.dom.clear(cell, fragment)   remove the cell's annotation container (optional; without it applyTo gets the
+     *                                    empty fragment). A cell handle may say { hasContainer: boolean }.
+     *
+     * A fragment with EMPTY html and a version (the server follows the grid's gate: a slot with no text, no notes and no
+     * inherited level draws nothing, cleared or never written) is a normal answer: the container is removed from every
+     * cell that has one, a cell without one is left alone, nothing else in the cell is touched, the version is kept for
+     * ordering, the indicators are applied, and it is never retried.
      *   deps.queue (offerEvent), deps.guard (inputsFor), deps.refreshGrid()
      *
      * Ordering: one fragment fetch per anchor at a time with one trailing fetch for whatever arrived meanwhile; a
@@ -1063,9 +1134,16 @@
             var floor = applied[key] || 0;
             if (fragment.version < floor) return;          // older than what this page already drew for the anchor
             var cells = safeCall(dom.cells, [anchor], log) || [];
+            var empty = isEmptyHtml(fragment.html);
             for (var i = 0; i < cells.length; i++) {
-                var shown = typeof cells[i].version === 'number' ? cells[i].version : floor;
-                if (shouldApplyFragment(fragment.version, shown)) safeCall(dom.applyTo, [cells[i], fragment, anchor], log);
+                var cell = cells[i];
+                var shown = typeof cell.version === 'number' ? cell.version : floor;
+                if (!shouldApplyFragment(fragment.version, shown)) continue;
+                if (!empty || typeof dom.clear !== 'function') {
+                    safeCall(dom.applyTo, [cell, fragment, anchor], log);
+                } else if (cell.hasContainer === true || (cell.hasContainer !== false && typeof cell.version === 'number')) {
+                    safeCall(dom.clear, [cell, fragment, anchor], log);     // nothing to draw: the container goes
+                }
             }
             applied[key] = fragment.version;
             safeCall(dom.applyIndicators, [anchor, fragment.indicators || []], log);
@@ -1230,16 +1308,35 @@
          *      reason: 'busy' }.
          *   3. Adds `unsaved`: the text of a failed save of this anchor that still waits for the user
          *      ({ text, reason, baseVersion, outcomeUnknown, server } — or null). The read never hides it; it is also
-         *      there when the read itself failed. A timed-out save that the read shows to have landed is no longer
-         *      unsaved (its hand-back is dropped).
+         *      there when the read itself failed or was refused. A hand-back whose text is exactly what the read shows
+         *      to be stored is dropped (nothing of it is unsaved).
+         *   0. Before all that, and again after the read: ONE Free Text writer per anchor. While another registered
+         *      input that saves Free Text sits on the anchor the answer is { ok: false, reason: 'busy' } and no GET is
+         *      sent — no editable pair is handed out twice. options.input names the caller's own input, so an editor
+         *      that already holds the anchor can read it again.
          */
-        function readCell(anchor) {
+        function heldByAnother(anchor, self) {
+            var writers = guard.writersFor(anchorKey(anchor));
+            for (var i = 0; i < writers.length; i++) {
+                if (writers[i] !== self) return true;
+            }
+            return false;
+        }
+
+        function readCell(anchor, options) {
+            var self = options && options.input ? options.input : null;
             var attempts = 0;
+            function refused() {
+                return withUnsaved(anchor, { ok: false, reason: 'busy', status: 0 });
+            }
             function attempt() {
                 attempts++;
+                if (heldByAnother(anchor, self)) return Promise.resolve(refused());
                 return queue.whenAnchorIdle(anchor).then(function () {
+                    if (heldByAnother(anchor, self)) return refused();
                     var before = queue.activityOf(anchor);
                     return readStored(anchor).then(function (cell) {
+                        if (heldByAnother(anchor, self)) return refused();
                         if (queue.isBusy(anchor) || queue.activityOf(anchor) !== before) {
                             if (attempts < 3) return attempt();
                             return withUnsaved(anchor, { ok: false, reason: 'busy', status: 0 });
@@ -1419,7 +1516,8 @@
     }
 
     function cellHandle(cell, header) {
-        return { element: cell, header: header, version: versionOf(containerOf(cell)) };
+        var container = containerOf(cell);
+        return { element: cell, header: header, version: versionOf(container), hasContainer: !!container };
     }
 
     /** Every cell that shows the anchor: the date header, or the day cell of each row carrying the anchor (mirrored rows). */
@@ -1506,6 +1604,19 @@
             if (!target && cell.hasAttribute('tabindex')) target = cell;
             if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
         }
+    }
+
+    // A fragment with empty html (nothing to draw for the anchor): only the annotation container goes; the cell's content,
+    // chips and attributes stay. Focus that sat on one of its controls goes to the cell.
+    function clearCell(handle, fragment) {
+        var cell = handle.element;
+        if (!cell || !cell.isConnected) return;
+        var existing = containerOf(cell);
+        var focused = focusedControl(existing);
+        if (existing) existing.remove();
+        handle.version = null;
+        handle.hasContainer = false;
+        if (focused !== null && cell.hasAttribute('tabindex') && typeof cell.focus === 'function') cell.focus({ preventScroll: true });
     }
 
     function applyIndicators(anchor, indicators) {
@@ -1600,7 +1711,7 @@
         fetchFragment: fetchFragment,
         fetchCell: fetchCell,
         createAbort: createAbort,
-        dom: { cells: cellsOf, applyTo: applyTo, applyIndicators: applyIndicators },
+        dom: { cells: cellsOf, applyTo: applyTo, clear: clearCell, applyIndicators: applyIndicators },
         getView: getView,
         refreshGrid: refreshGrid,
         refresh: refreshGrid,
@@ -1729,7 +1840,7 @@
         broadcast('calendar:annotations-bulk-changed', evt);
         return runtime.patcher.onBulkChanged(evt);
     };
-    api.readCell = function (anchor) { return runtime.readCell(anchor); };
+    api.readCell = function (anchor, options) { return runtime.readCell(anchor, options); };
     api.enqueueSave = function (anchor, text, options) { return runtime.queue.enqueueSave(anchor, text, options); };
     api.setHooks = runtime.setHooks;
     api.isSaving = function (anchor) { return runtime.queue.isBusy(anchor); };
