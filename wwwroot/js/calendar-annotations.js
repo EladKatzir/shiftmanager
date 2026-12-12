@@ -886,32 +886,371 @@
     }
 
     // =================================================================================================================
-    // 2. Browser wiring
+    // 2. Browser wiring (only with the switch on: <html data-calendar-modes="on">)
     // =================================================================================================================
 
     var api = window.CalendarAnnotations || {};
+    window.CalendarAnnotations = api;
 
     function broadcast(name, detail) {
         try {
             document.dispatchEvent(new CustomEvent(name, { detail: detail }));
         } catch (e) {
-            if (window.Logger && typeof window.Logger.warn === 'function') {
-                window.Logger.warn('CalendarAnnotations', name + ' dispatch failed:', e);
-            }
+            warn(name + ' dispatch failed', e);
         }
     }
 
-    if (typeof api.onAnnotationChanged !== 'function') {
-        api.onAnnotationChanged = function (evt) {
-            broadcast('calendar:annotation-changed', evt);
+    function warn(message, err) {
+        if (window.Logger && typeof window.Logger.warn === 'function') {
+            window.Logger.warn('CalendarAnnotations', message, err);
+        }
+    }
+
+    var switchOn = document.documentElement.getAttribute('data-calendar-modes') === 'on';
+    if (!switchOn || window.CalendarEditGuard) {
+        // Not expected (the script is linked only while the switch is on, once): keep FND-05's re-broadcast and stop.
+        if (typeof api.onAnnotationChanged !== 'function') {
+            api.onAnnotationChanged = function (evt) { broadcast('calendar:annotation-changed', evt); };
+        }
+        if (typeof api.onBulkChanged !== 'function') {
+            api.onBulkChanged = function (evt) { broadcast('calendar:annotations-bulk-changed', evt); };
+        }
+        return;
+    }
+
+    var API_BASE = '/Api/Calendar/Annotations/';
+
+    // ---- the displayed grid ------------------------------------------------------------------------------------------
+
+    // Looked up on every use: an in-place refresh REPLACES the grid root.
+    function gridRoot() {
+        return document.querySelector('.excel-calendar[data-annotations-enabled]');
+    }
+
+    function getView() {
+        var root = gridRoot();
+        if (!root) return null;
+        var scope = root.getAttribute('data-annotation-scope');
+        if (!scope) return null;
+        return {
+            scopeKey: scope,
+            calendarKey: root.getAttribute('data-annotation-calendar') || '',
+            tabId: root.getAttribute('data-annotation-tab'),
+            startDate: root.getAttribute('data-start-date') || '',
+            endDate: root.getAttribute('data-end-date') || '',
+            compact: root.classList.contains('excel-calendar--compact')
         };
     }
 
-    if (typeof api.onBulkChanged !== 'function') {
-        api.onBulkChanged = function (evt) {
-            broadcast('calendar:annotations-bulk-changed', evt);
+    function attrValue(value) {
+        return String(value).replace(/["\\]/g, '\\$&');
+    }
+
+    // The annotation layer of a cell is a DIRECT child (.cal-annot--inherited inside it is a different class).
+    function containerOf(cell) {
+        for (var child = cell.firstElementChild; child; child = child.nextElementSibling) {
+            if (child.classList.contains('cal-annot')) return child;
+        }
+        return null;
+    }
+
+    function versionOf(container) {
+        if (!container) return null;
+        var v = parseInt(container.getAttribute('data-annot-v'), 10);
+        return isFinite(v) ? v : null;
+    }
+
+    function cellHandle(cell, header) {
+        return { element: cell, header: header, version: versionOf(containerOf(cell)) };
+    }
+
+    /** Every cell that shows the anchor: the date header, or the day cell of each row carrying the anchor (mirrored rows). */
+    function cellsOf(anchor) {
+        var root = gridRoot();
+        var cells = [];
+        if (!root || !DATE_PATTERN.test(String(anchor.date))) return cells;
+        var i;
+        if (anchor.kind === 'header') {
+            var headers = root.querySelectorAll('th.excel-calendar__header-day[data-date="' + anchor.date + '"]');
+            for (i = 0; i < headers.length; i++) cells.push(cellHandle(headers[i], true));
+            return cells;
+        }
+        var rows = root.querySelectorAll('tr[data-anchor-kind="' + attrValue(anchor.kind) + '"][data-anchor-target="' + attrValue(anchor.target) + '"]');
+        for (i = 0; i < rows.length; i++) {
+            for (var td = rows[i].firstElementChild; td; td = td.nextElementSibling) {
+                if (td.getAttribute('data-date') === anchor.date) cells.push(cellHandle(td, false));
+            }
+        }
+        return cells;
+    }
+
+    // The server-rendered fragment (one .cal-annot container). Parsed, never assembled: JS builds no annotation markup.
+    function parseFragment(html) {
+        if (!html) return null;
+        var parsed = new DOMParser().parseFromString(String(html), 'text/html');
+        var node = parsed.body ? parsed.body.firstElementChild : null;
+        if (!node || !node.classList.contains('cal-annot')) return null;
+        return document.importNode(node, true);
+    }
+
+    // A full render draws no container for a day cell with nothing to show (the shared floating pencil serves an empty
+    // writable cell); a standalone fragment of such a cell holds at most the pencil. The date header keeps its container
+    // whenever the fragment has any control.
+    function hasSomethingToDraw(container, header) {
+        if (header) return container.children.length > 0;
+        for (var child = container.firstElementChild; child; child = child.nextElementSibling) {
+            if (!child.classList.contains('cal-annot__edit')) return true;
+        }
+        return false;
+    }
+
+    var FOCUSABLE_CONTROLS = ['cal-annot__edit', 'cal-annot__expand', 'cal-notes-marker'];
+
+    function focusedControl(container) {
+        var active = document.activeElement;
+        if (!container || !active || !container.contains(active)) return null;
+        for (var i = 0; i < FOCUSABLE_CONTROLS.length; i++) {
+            if (active.classList.contains(FOCUSABLE_CONTROLS[i])) return FOCUSABLE_CONTROLS[i];
+        }
+        return '';
+    }
+
+    function applyTo(handle, fragment) {
+        var cell = handle.element;
+        if (!cell || !cell.isConnected) return;
+        var existing = containerOf(cell);
+        var fresh = parseFragment(fragment.html);
+        var focused = focusedControl(existing);
+
+        if (!fresh || !hasSomethingToDraw(fresh, handle.header)) {
+            if (existing) existing.remove();
+        } else {
+            if (!handle.header) {
+                // In the grid the anchor identity lives on the <tr>; the per-cell container carries only its version.
+                fresh.removeAttribute('data-anchor-kind');
+                fresh.removeAttribute('data-anchor-target');
+                fresh.removeAttribute('data-anchor-writable');
+                if (!(fragment.version > 0)) fresh.removeAttribute('data-annot-v');
+            }
+            if (existing) {
+                existing.replaceWith(fresh);
+            } else {
+                var before = cell.querySelector(handle.header ? '.excel-calendar__day-date' : '.excel-calendar__cell-content');
+                if (before && before.parentNode === cell) before.after(fresh); else cell.appendChild(fresh);
+            }
+        }
+        handle.version = fragment.version;
+
+        // Keyboard focus that sat on a control of the replaced layer goes to the same control of the new one.
+        if (focused !== null) {
+            var next = containerOf(cell);
+            var target = next && focused ? next.querySelector('.' + focused) : null;
+            if (!target && cell.hasAttribute('tabindex')) target = cell;
+            if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+        }
+    }
+
+    function applyIndicators(anchor, indicators) {
+        var root = gridRoot();
+        if (root) {
+            for (var i = 0; i < indicators.length; i++) {
+                var selector = indicatorSelector(indicators[i], anchor.date);
+                if (!selector) continue;
+                var buttons = root.querySelectorAll(selector);
+                for (var j = 0; j < buttons.length; j++) {
+                    if (indicators[i].hasAnnotations) buttons[j].removeAttribute('hidden');
+                    else buttons[j].setAttribute('hidden', '');
+                }
+            }
+        }
+        // Lets the preview script re-measure the clamp, and later modules (notes panel) follow the patch.
+        broadcast('calendar:annotation-patched', { anchor: anchor });
+    }
+
+    // ---- transport ---------------------------------------------------------------------------------------------------
+
+    function readJson(response) {
+        var type = (response.headers && response.headers.get('content-type')) || '';
+        if (type.indexOf('json') === -1) return { status: response.status, body: null };
+        return response.json().then(
+            function (body) { return { status: response.status, body: body }; },
+            function () { return { status: response.status, body: null }; });
+    }
+
+    function postFreeText(anchor, text, baseVersion) {
+        return fetch(API_BASE + 'FreeText', {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            keepalive: true,       // a save in flight survives a navigation the guard allowed
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({
+                scope: anchor.scope, kind: anchor.kind, date: anchor.date, target: Number(anchor.target),
+                text: text, baseVersion: baseVersion
+            })
+        }).then(readJson);
+    }
+
+    function fetchFragment(anchor, view) {
+        var query = new URLSearchParams();
+        query.set('scope', anchor.scope);
+        query.set('kind', anchor.kind);
+        query.set('date', anchor.date);
+        query.set('target', String(anchor.target));
+        if (view && view.compact && anchor.kind !== 'header') query.set('compact', '1');
+        return fetch(API_BASE + 'CellFragment?' + query.toString(), {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(readJson).then(function (answer) {
+            return answer.status === 200 && answer.body && typeof answer.body.version === 'number' ? answer.body : null;
+        });
+    }
+
+    // ---- runtime -----------------------------------------------------------------------------------------------------
+
+    // The in-place grid refresh of calendar-inline-edit.js (a classic script: its top-level functions are globals),
+    // resolved at call time. It consults the guard itself, before and after its fetch.
+    function refreshGrid() {
+        if (typeof window.triggerCalendarRefresh === 'function') window.triggerCalendarRefresh();
+    }
+
+    var runtime = createRuntime({
+        post: postFreeText,
+        fetchFragment: fetchFragment,
+        dom: { cells: cellsOf, applyTo: applyTo, applyIndicators: applyIndicators },
+        getView: getView,
+        refreshGrid: refreshGrid,
+        refresh: refreshGrid,
+        reload: function () { window.location.reload(); },
+        navigateTo: function (url) { window.location.assign(url); },
+        setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
+        clearTimeout: function (id) { window.clearTimeout(id); },
+        log: warn
+    });
+    var guard = runtime.guard;
+
+    // ---- build / switch check (05 §9: <meta name="sm-build">, <meta name="sm-annotations">) ----------------------------
+
+    function metaContent(doc, name) {
+        var meta = doc && typeof doc.querySelector === 'function' ? doc.querySelector('meta[name="' + name + '"]') : null;
+        return meta ? meta.getAttribute('content') : null;
+    }
+
+    function pageBuild(doc) {
+        return { build: metaContent(doc, 'sm-build'), annotations: metaContent(doc, 'sm-annotations') };
+    }
+
+    var reloadPrompted = false;
+
+    /** Called by _doCalendarRefresh with the page it fetched: another build or switch state -> one reload prompt. */
+    function checkFreshDocument(doc) {
+        try {
+            if (reloadPrompted || !doc || !buildChanged(pageBuild(document), pageBuild(doc))) return false;
+            reloadPrompted = true;
+            showReloadPrompt();
+            return true;
+        } catch (e) {
+            warn('build check failed', e);
+            return false;
+        }
+    }
+
+    function showReloadPrompt() {
+        var L = window.AppLocalizer || {};
+        var modal = window.FeedbackModal;
+        if (!modal || typeof modal.confirm !== 'function') return;
+        modal.confirm('info', {
+            title: L.Annotation_ReloadPrompt_Title || 'The calendar was updated',
+            message: L.Annotation_ReloadPrompt_Message || 'This page is from an earlier version. Reload it to keep working with the calendar.',
+            okLabel: L.Annotation_ReloadPrompt_Reload || 'Reload now',
+            cancelLabel: L.Annotation_ReloadPrompt_Later || 'Later'
+        }).then(function (reloadNow) {
+            // Through the guard: anything unsaved is saved first, and a failed save keeps the page (and the text).
+            if (reloadNow) guard.navigate(function () { window.location.reload(); });
+        });
+    }
+
+    // ---- unload warning ----------------------------------------------------------------------------------------------
+
+    // Registered only while an input that can save is open (a permanent beforeunload listener costs the back-forward
+    // cache in some browsers). Quick Entry registers without saveIfDirty and never asks, exactly as today.
+    var unloadWarning = false;
+
+    function onBeforeUnload(e) {
+        if (!guard.hasUnsavedWork()) return undefined;
+        e.preventDefault();
+        e.returnValue = '';
+        return '';
+    }
+
+    guard.onChange(function () {
+        var needed = guard.inputs().some(function (input) { return typeof input.saveIfDirty === 'function'; });
+        if (needed === unloadWarning) return;
+        unloadWarning = needed;
+        if (needed) window.addEventListener('beforeunload', onBeforeUnload);
+        else window.removeEventListener('beforeunload', onBeforeUnload);
+    });
+
+    document.addEventListener('calendar:grid-refreshed', function () {
+        runtime.patcher.afterGridRefreshed();
+    });
+
+    // ---- anchor helper for the editor and the notes panel --------------------------------------------------------------
+
+    /**
+     * The anchor an element belongs to, read from the DOM contract of UI-02: a day cell takes kind / target / writable
+     * from its <tr>, the date header from its own .cal-annot--header. Null when the element is not on an anchor.
+     * { scope, kind, date, target, writable, version (version = data-annot-v or null), cell }
+     */
+    function anchorOf(element) {
+        var view = getView();
+        if (!view || !element || typeof element.closest !== 'function') return null;
+        var header = element.closest('th.excel-calendar__header-day[data-date]');
+        if (header) {
+            var band = containerOf(header);
+            if (!band) return null;
+            return {
+                scope: view.scopeKey, kind: 'header', date: header.getAttribute('data-date'),
+                target: nonNegativeInt(band.getAttribute('data-anchor-target')),
+                writable: band.getAttribute('data-anchor-writable') === 'true', version: versionOf(band), cell: header
+            };
+        }
+        var cell = element.closest('td[data-date]');
+        var row = cell ? cell.closest('tr[data-anchor-kind]') : null;
+        if (!row) return null;
+        return {
+            scope: view.scopeKey, kind: row.getAttribute('data-anchor-kind'), date: cell.getAttribute('data-date'),
+            target: nonNegativeInt(row.getAttribute('data-anchor-target')),
+            writable: row.getAttribute('data-anchor-writable') === 'true', version: versionOf(containerOf(cell)), cell: cell
         };
     }
 
-    window.CalendarAnnotations = api;
+    // ---- globals -----------------------------------------------------------------------------------------------------
+
+    // What calendar-inline-edit.js calls around its page fetch.
+    guard.refreshStarting = function () { runtime.patcher.noteRefreshStart(); };
+    guard.checkFreshDocument = checkFreshDocument;
+    window.CalendarEditGuard = guard;
+
+    // calendar-realtime.js dispatches the content-free events here (looked up at event time).
+    api.onAnnotationChanged = function (evt) {
+        broadcast('calendar:annotation-changed', evt);
+        return runtime.patcher.onAnnotationChanged(evt);
+    };
+    api.onBulkChanged = function (evt) {
+        broadcast('calendar:annotations-bulk-changed', evt);
+        return runtime.patcher.onBulkChanged(evt);
+    };
+    api.enqueueSave = function (anchor, text, options) { return runtime.queue.enqueueSave(anchor, text, options); };
+    api.setHooks = runtime.setHooks;
+    api.isSaving = function (anchor) { return runtime.queue.isBusy(anchor); };
+    api.lastSavedVersion = function (anchor) { return runtime.queue.lastSavedVersion(anchor); };
+    api.failures = function () { return runtime.queue.failures(); };
+    api.clearFailure = function (anchor) { return runtime.queue.clearFailure(anchor); };
+    api.refreshAnchor = function (anchor) { return runtime.patcher.refreshAnchor(anchor); };
+    api.onEvent = function (fn) { runtime.patcher.onEvent(fn); };
+    api.anchorKey = anchorKey;
+    api.anchorOf = anchorOf;
+    api.view = getView;
 })();
