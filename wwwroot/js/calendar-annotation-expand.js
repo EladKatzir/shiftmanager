@@ -22,9 +22,12 @@
  * being refreshed, scrolling or resizing; focus returns to the control that opened it. A second click on that same control
  * closes it (the press of the opener is not an "outside" press: UI-02-FX F6).
  *
- * Names (UI-02-FX F9): every marker, expand button and pencil of the grid gets its full accessible name here, at no server bytes:
- * the server's short label + the row header's text + the date header's text (see nameControl). It runs with measure(), so on the
- * page load, after calendar:grid-refreshed and after a cell patch (the live patcher's calendar:annotation-patched, once merged).
+ * Names (UI-02-FX F9): every marker, expand button, pencil and chip context indicator of the grid gets its full accessible name here,
+ * at no server bytes: the server's short label + the row header's text + the date header's text (see nameControl). It runs with
+ * measure(), so on the page load and after calendar:grid-refreshed. On THIS branch nothing listens for a cell patch yet: the live
+ * patcher's `calendar:annotation-patched` hook (a listener that calls measure) exists once ne/ui-03a merges, and until then a
+ * patched cell is named on the next refresh pass. UI-03b must call CalendarAnnotationExpand.nameControl(pencil, cell) for the
+ * shared floating pencil (it is not inside any cell, so the grid pass leaves it to its owner).
  *
  * Public API: window.CalendarAnnotationExpand = { open(buttonEl), close(), isOpen(), measure(rootEl), nameControl(control, hostCell?) }.
  */
@@ -106,7 +109,8 @@
     // control that is not inside one (UI-03's shared pencil, named for the cell it is shown over).
     function nameControl(control, host, cache) {
         var current = control.getAttribute('aria-label');
-        if (!current || !annotatedGridOf(control)) return;        // an unnamed hidden expand button is named when it is revealed
+        var grid = annotatedGridOf(control);
+        if (!current || !grid) return;        // an unnamed hidden expand button is named when it is revealed
         host = host || control.closest('td[data-date], th[data-date]');
         var composed = control.getAttribute('data-annot-name') === current && control.hasAttribute('data-annot-label');
         var base = composed ? control.getAttribute('data-annot-label') : current;
@@ -120,29 +124,40 @@
         }
         var date = host ? host.getAttribute('data-date') : null;
         if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            var cache2 = cache || {};
-            if (!(date in cache2)) {
-                var th = annotatedGridOf(control).querySelector('th.excel-calendar__header-day[data-date="' + date + '"]');
+            var names = dateNamesOf(cache || {}, grid);
+            if (!(date in names)) {
+                var th = grid.querySelector('th.excel-calendar__header-day[data-date="' + date + '"]');
                 var name = th ? th.querySelector('.excel-calendar__day-name') : null;
                 var day = th ? th.querySelector('.excel-calendar__day-date') : null;
-                cache2[date] = words((name ? name.textContent : '') + ' ' + (day ? day.textContent : ''));
+                names[date] = words((name ? name.textContent : '') + ' ' + (day ? day.textContent : ''));
             }
-            if (cache2[date]) parts.push(cache2[date]);
+            if (names[date]) parts.push(names[date]);
         }
         var full = parts.length ? base + ', ' + parts.join(', ') : base;
         if (full !== current) control.setAttribute('aria-label', full);
         if (parts.length) {
-            control.setAttribute('data-annot-label', base);
-            control.setAttribute('data-annot-name', full);
+            // written only when different: a resize frame or a refresh pass over a named grid changes nothing in the DOM
+            if (control.getAttribute('data-annot-label') !== base) control.setAttribute('data-annot-label', base);
+            if (control.getAttribute('data-annot-name') !== full) control.setAttribute('data-annot-name', full);
         } else if (composed) {
             control.removeAttribute('data-annot-label');
             control.removeAttribute('data-annot-name');
         }
     }
 
-    /** Every annotation control of the scope (the shared floating pencil is named by its owner, per cell, with nameControl). */
+    /** The date header texts of ONE grid, by date, from a per-pass cache: two grids on a page may share dates but not headers. */
+    function dateNamesOf(cache, grid) {
+        if (!cache.grids) { cache.grids = []; cache.dates = []; }
+        var at = cache.grids.indexOf(grid);
+        if (at < 0) { at = cache.grids.push(grid) - 1; cache.dates[at] = {}; }
+        return cache.dates[at];
+    }
+
+    /** Every annotation control of the scope, including a chip's context indicator (a button with a short label, hidden until the
+     *  linked anchor has annotations: named hidden too, so it is right the moment it is shown). The shared floating pencil is named
+     *  by its owner, per cell, with nameControl. */
     function nameControls(scope) {
-        var controls = scope.querySelectorAll('.cal-notes-marker, .cal-annot__expand, .cal-annot__edit');
+        var controls = scope.querySelectorAll('.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind');
         var cache = {};
         for (var i = 0; i < controls.length; i++) {
             if (!controls[i].classList.contains('cal-annot__edit--floating')) nameControl(controls[i], null, cache);
