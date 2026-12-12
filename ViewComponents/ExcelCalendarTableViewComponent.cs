@@ -32,6 +32,14 @@ public class ExcelCalendarTableViewModel
     /// </summary>
     public AnnotationConfig? AnnotationConfig { get; set; }
 
+    /// <summary>
+    /// UI-02 / 05 §9: the annotations this grid draws (Free Text previews, note counts, inherited levels, which rows the
+    /// caller may write). Filled by <see cref="ExcelCalendarTableViewComponent"/> — two annotation queries per render —
+    /// only when <see cref="AnnotationConfig"/> is enabled and the caller may view the level; a page may also set it
+    /// (tests do). Null renders no annotation markup at all.
+    /// </summary>
+    public CalendarAnnotationGrid? Annotations { get; set; }
+
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 
@@ -299,15 +307,23 @@ public class ExcelCalendarTableViewComponent : ViewComponent
     private readonly ShiftManager.Services.ICalendarRowOrderService _rowOrder;
     private readonly ShiftManager.Services.ICalendarColumnWidthService _columnWidths;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature _annotationFeature;
+    private readonly ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? _annotationGrid;
 
+    /// <param name="rowOrder">Per-user row order.</param>
+    /// <param name="columnWidths">Per-user column widths.</param>
+    /// <param name="annotationFeature">The annotation switch (FF_CALENDAR_ANNOTATIONS).</param>
+    /// <param name="annotationGrid">UI-02: loads the grid's annotations (always injected in the app; optional so the
+    /// EVT-04 constructions that predate it stay valid — without it the grid draws no previews or markers).</param>
     public ExcelCalendarTableViewComponent(
         ShiftManager.Services.ICalendarRowOrderService rowOrder,
         ShiftManager.Services.ICalendarColumnWidthService columnWidths,
-        ShiftManager.Services.Annotations.IAnnotationFeature annotationFeature)
+        ShiftManager.Services.Annotations.IAnnotationFeature annotationFeature,
+        ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? annotationGrid = null)
     {
         _rowOrder = rowOrder;
         _columnWidths = columnWidths;
         _annotationFeature = annotationFeature;
+        _annotationGrid = annotationGrid;
     }
 
     public async Task<IViewComponentResult> InvokeAsync(ExcelCalendarTableViewModel model)
@@ -333,6 +349,17 @@ public class ExcelCalendarTableViewComponent : ViewComponent
             annotations.Enabled = !string.IsNullOrEmpty(annotations.ScopeKey)
                 && !string.IsNullOrEmpty(annotations.CalendarKey)
                 && await _annotationFeature.IsEnabledAsync();
+
+            // UI-02: load the previews, counts and write rights ONCE for the whole grid (two annotation queries). A
+            // calendar the caller may not view comes back null: the surface is switched off for this render, so a grid
+            // never leaks the existence of a level the resolver would 404.
+            if (annotations.Enabled && model.Annotations is null && _annotationGrid is not null && hasUserId)
+            {
+                model.Annotations = await _annotationGrid.BuildAsync(annotations, userId, model.StartDate, model.EndDate,
+                    model.Rows.Select(r => r.Id));
+                if (model.Annotations is null)
+                    annotations.Enabled = false;
+            }
         }
 
         return View(model);

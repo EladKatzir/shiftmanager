@@ -1,9 +1,10 @@
 using System.Security.Claims;
+using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services.Annotations;
 
 /// <summary>
-/// UI-01: builds the <see cref="CalendarModeConfig"/> a calendar page renders into its three-mode selector. Every method
+/// UI-01: builds the <see cref="AnnotationConfig"/> a calendar page renders into its three-mode selector. Every method
 /// answers <b>null while the switch is off</b> (<see cref="IAnnotationFeature"/>) or when the principal carries no usable
 /// user id — the page then keeps today's Quick Entry toggle, byte for byte.
 /// <para>
@@ -19,22 +20,22 @@ public interface ICalendarModeConfigBuilder
 {
     /// <summary>A Shifts level: <c>shifts:{m}:{jt|tech}[:tab{id}]</c>. <paramref name="jobTypeId"/> null ⇔ a Tech
     /// molecule (the resolver enforces the two-sided rule); <paramref name="tabId"/> null = "All".</summary>
-    Task<CalendarModeConfig?> ForShiftsAsync(ClaimsPrincipal user, int? moleculeId, int? jobTypeId, int? tabId,
+    Task<AnnotationConfig?> ForShiftsAsync(ClaimsPrincipal user, int? moleculeId, int? jobTypeId, int? tabId,
         bool quickEntryToggleRendered, bool canAssign, int? activeDraftId);
 
     /// <summary>A Chores calendar: <c>chores:{m}</c>. Quick Entry only for a CanEdit caller (R112).</summary>
-    Task<CalendarModeConfig?> ForChoresAsync(ClaimsPrincipal user, int? moleculeId, bool quickEntryToggleRendered,
+    Task<AnnotationConfig?> ForChoresAsync(ClaimsPrincipal user, int? moleculeId, bool quickEntryToggleRendered,
         bool canAssign, int? activeDraftId);
 
     /// <summary>An On-Duty calendar: <c>onduty:{a}</c>; no area ("all areas") names no annotation calendar.</summary>
-    Task<CalendarModeConfig?> ForOnDutyAsync(ClaimsPrincipal user, int? areaId, bool quickEntryToggleRendered,
+    Task<AnnotationConfig?> ForOnDutyAsync(ClaimsPrincipal user, int? areaId, bool quickEntryToggleRendered,
         bool canAssign, int? activeDraftId);
 
     /// <summary>The Overview of the caller's ACTIVE desk: <c>overview:{desk}</c> (Overview has no Draft Mode and its
     /// toggle never assigns).</summary>
-    Task<CalendarModeConfig?> ForOverviewAsync(ClaimsPrincipal user, int deskCompanyId, bool quickEntryToggleRendered);
+    Task<AnnotationConfig?> ForOverviewAsync(ClaimsPrincipal user, int deskCompanyId, bool quickEntryToggleRendered);
 
     /// <summary>The Team page of the desk it shows: the mode-only key <c>team:{desk}</c> (Regular / Quick Entry; the
     /// page has already validated the desk against its picker).</summary>
-    Task<CalendarModeConfig?> ForTeamAsync(ClaimsPrincipal user, int? deskCompanyId, bool quickEntryToggleRendered);
+    Task<AnnotationConfig?> ForTeamAsync(ClaimsPrincipal user, int? deskCompanyId, bool quickEntryToggleRendered);
 }

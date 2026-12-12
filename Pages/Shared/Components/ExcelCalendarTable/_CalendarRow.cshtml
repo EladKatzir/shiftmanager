@@ -22,12 +22,40 @@
     // combination changes: colored+expanded ("--row-color: #hex "), uncolored+collapsed (" display: none;") and
     // uncolored+expanded (" ") keep their previous markup byte for byte.
     var rowStyle = isCollapsed && style.Length > 0 ? $"{style}; {hiddenStyle}" : $"{style} {hiddenStyle}";
+
+    // UI-02: what the row IS as an annotation anchor (kind, target, whether the caller may write it — the authorizer's
+    // verdict, never inferred from the readonly/past classes), written once on the <tr> so an empty cell costs no markup.
+    // Markup that is emitted or not, as the LAST thing in the tag; with the switch off (or no loaded annotations) nothing.
+    ShiftManager.ViewComponents.AnnotationRowAnchor? rowAnchor = null;
+    Microsoft.AspNetCore.Html.IHtmlContent? rowAnchorAttributes = null;
+    Microsoft.AspNetCore.Html.IHtmlContent? ctxIndicatorHidden = null;
+    Microsoft.AspNetCore.Html.IHtmlContent? ctxIndicatorShown = null;
+    if (Model.AnnotationsEnabled && Model.Annotations is { } rowGrid)
+    {
+        if (rowGrid.Row(row.Id) is { } anchorRow)
+        {
+            rowAnchor = anchorRow;
+            rowAnchorAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+                .AppendHtml(" data-anchor-kind=\"")
+                .Append(ShiftManager.Pages.Api.Calendar.Annotations.AnnotationWire.AnchorKindName(anchorRow.Kind))
+                .AppendHtml("\" data-anchor-target=\"").Append(anchorRow.TargetId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\" data-anchor-writable=\"").AppendHtml(anchorRow.Writable ? "true" : "false").AppendHtml("\"");
+        }
+        // The contextual indicator a chip carries for the anchor it links to (a person's day from a shift chip, a shift
+        // slot from a person's chip): always rendered hidden, shown by the server when that anchor has annotations.
+        var ctxLabel = Localizer["Annotation_ContextIndicator"].Value;
+        // HtmlString, not HtmlContentBuilder: Razor MOVES a builder's content out when it is written, so a builder shared by
+        // every chip of the row would draw only the first one.
+        var ctxLabelHtml = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(ctxLabel);
+        ctxIndicatorHidden = new Microsoft.AspNetCore.Html.HtmlString("<button type=\"button\" class=\"cal-ctx-ind\" hidden aria-label=\"" + ctxLabelHtml + "\"></button>");
+        ctxIndicatorShown = new Microsoft.AspNetCore.Html.HtmlString("<button type=\"button\" class=\"cal-ctx-ind\" aria-label=\"" + ctxLabelHtml + "\"></button>");
+    }
 }
 
 <tr data-row-id="@row.Id"
     data-group-id="@(row.GroupId ?? "")"
     aria-rowindex="@(Model.RowIndex >= 1 ? Model.RowIndex.ToString() : null)"
-    style="@rowStyle">
+    style="@rowStyle"@rowAnchorAttributes>
     <td class="excel-calendar__row-label">
         <div class="excel-calendar__row-label-content">
             <span class="excel-calendar__row-label-name">
@@ -65,6 +93,17 @@
         var cell = row.Cells.GetValueOrDefault(day);
         var isTodayCell = day == today;
         var isPastCell = day < today;
+
+        // UI-02: this anchor's annotation layer, a sibling of the cell content (the empty-slot hint depends on that
+        // element staying empty). Only a cell that has something to draw has one.
+        Microsoft.AspNetCore.Html.IHtmlContent? cellAnnotation = null;
+        if (rowAnchor is { } cellAnchor && Model.Annotations!.Cell(cellAnchor.Kind, day, cellAnchor.TargetId) is { } annotationView)
+        {
+            cellAnnotation = await Html.PartialAsync("~/Pages/Shared/Components/ExcelCalendarTable/_CellAnnotation.cshtml",
+                new ShiftManager.ViewComponents.CellAnnotationPartialModel(cellAnchor.Kind, day, cellAnchor.TargetId,
+                    Model.IsCompact ? ShiftManager.ViewComponents.CellAnnotationVariant.Compact : ShiftManager.ViewComponents.CellAnnotationVariant.Cell,
+                    annotationView, includeAnchor: false));
+        }
 
         // P0-04: the legacy overview note ("C"). It is shown on every cell that has one, behind chips too (below),
         // and — only when the page opts in (Overview) — mirrored onto the <td> so the note editor reads the stored
@@ -206,6 +245,24 @@
                             }
                             detailsAttributes = detailsBuilder;
                         }
+                        // UI-02: the chip's contextual indicator — the anchor it links to is a person's day (from a shift
+                        // chip of a By Shift row) or a shift slot (from a shift chip of a By Person row) of this cell's date.
+                        // Shifts only, and never on a "busy elsewhere" ghost; chores, duties and notes link nothing.
+                        Microsoft.AspNetCore.Html.IHtmlContent? chipIndicator = null;
+                        if (ctxIndicatorHidden is not null && Model.CalendarType == "shifts" && !assignment.IsBusyElsewhere)
+                        {
+                            var linked = rowKind == "shift" && assignment.UserId.HasValue
+                                ? (Kind: ShiftManager.Services.Annotations.AnnotationAnchorKind.PersonDay, Target: assignment.UserId.Value)
+                                : rowKind == "chore" && assignment.ShiftTypeId.HasValue
+                                    ? (Kind: ShiftManager.Services.Annotations.AnnotationAnchorKind.ShiftSlot, Target: assignment.ShiftTypeId.Value)
+                                    : (Kind: default(ShiftManager.Services.Annotations.AnnotationAnchorKind), Target: 0);
+                            if (linked.Target > 0)
+                            {
+                                chipIndicator = Model.Annotations!.HasAnnotations(linked.Kind, day, linked.Target)
+                                    ? ctxIndicatorShown
+                                    : ctxIndicatorHidden;
+                            }
+                        }
                         <div class="@chipClass"
                              data-assignment-id="@assignment.Id"
                              data-user-id="@assignment.UserId"
@@ -314,7 +371,7 @@
                                             title="@Localizer["Remove"]">×</button>
                                 }
                             }
-                        </div>
+                        @chipIndicator</div>
                     }
                 }
 
@@ -353,7 +410,7 @@
                         }
                     </div>
                 }
-            </div>
+            </div>@cellAnnotation
         </td>
     }
     @if (hasShiftCount)

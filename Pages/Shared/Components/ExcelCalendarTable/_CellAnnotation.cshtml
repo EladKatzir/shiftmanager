@@ -1,0 +1,158 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.Html
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@using ShiftManager.Services
+@using ShiftManager.Services.Annotations
+@using ShiftManager.ViewComponents
+@inject IStringLocalizer<SharedResources> Localizer
+@model ShiftManager.ViewComponents.CellAnnotationPartialModel
+@*
+    UI-02: ONE anchor's annotation layer — used by the full grid render (Default.cshtml header, _CalendarRow.cshtml cell)
+    AND by GET /Api/Calendar/Annotations/CellFragment, so the two can never drift; JS never builds this markup, it only
+    swaps it. It is a SIBLING of .excel-calendar__cell-content (the empty-slot hint depends on that element being empty).
+    Every string of user text is HTML-encoded by Razor; nothing here is Html.Raw except fixed markup. Written with no
+    indentation: this repeats once per annotated anchor and the markup budget (05 §14) counts every byte.
+*@
+@{
+    var a = Model.Annotation;
+    var variant = Model.Variant;
+    var isHeader = variant == CellAnnotationVariant.Header;
+    var isCompact = variant == CellAnnotationVariant.Compact;
+    var culture = CultureInfo.CurrentUICulture;
+
+    // The text shown is the viewed level's preview, or the viewer's own staged draft value (with a "draft" marker).
+    var staged = a.Staged;
+    var text = a.Preview;
+    var hasMore = a.HasMore;
+    if (staged is not null)
+    {
+        (text, hasMore) = AnnotationTextNormalizer.BuildPreview(staged.Text ?? string.Empty);
+    }
+    var hasText = !string.IsNullOrEmpty(text);
+    var notes = a.NoteCount;
+
+    // The expand control of a preview: named by the server when the text has more than the preview shows; otherwise it is
+    // rendered hidden and unnamed (nothing to say yet), and calendar-annotation-expand.js names and shows it only if the
+    // two-line clamp overflows. aria-haspopup is likewise set by that script — markup budget (05 §14), every byte counts.
+    // <bdi> isolates its text with dir=auto by default (HTML spec), so no dir attribute is written on it.
+    var showTextLabel = new HtmlContentBuilder().AppendHtml(" aria-label=\"").Append(Localizer["Annotation_ShowText"].Value).AppendHtml("\"");
+    var containerClass = "cal-annot"
+        + (isHeader ? " cal-annot--header" : isCompact ? " cal-annot--compact" : "")
+        + (staged is not null ? " cal-annot--draft" : "");
+
+    // data-anchor-*: the anchor's identity, kind in its wire spelling. A full grid render carries them on the row (and the
+    // header cell), so the per-cell container only has its version; a fragment is standalone and carries them all.
+    var containerAttributes = new HtmlContentBuilder();
+    if (Model.IncludeAnchor)
+    {
+        containerAttributes
+            .AppendHtml(" data-anchor-kind=\"").Append(ShiftManager.Pages.Api.Calendar.Annotations.AnnotationWire.AnchorKindName(Model.Kind))
+            .AppendHtml("\" data-anchor-target=\"").Append(Model.TargetId.ToString(CultureInfo.InvariantCulture))
+            .AppendHtml("\" data-anchor-writable=\"").AppendHtml(a.CanWrite ? "true" : "false")
+            .AppendHtml("\"");
+    }
+    if (a.Version > 0 || Model.IncludeAnchor)
+    {
+        containerAttributes.AppendHtml(" data-annot-v=\"").Append(a.Version.ToString(CultureInfo.InvariantCulture)).AppendHtml("\"");
+    }
+
+    // Inherited level(s): one compact line. Calendar level = "All" (what All shows, seen from a tab); a removed tab keeps
+    // its name and says so. Tab dots go through the one sanitiser: a stored colour that is not #RRGGBB renders no style.
+    var inheritedLines = a.Inherited.Where(i => !string.IsNullOrEmpty(i.Preview)).ToList();
+    var notesFromAll = a.Inherited.Where(i => i.IsCalendarLevel).Sum(i => i.NoteCount);
+    var notesFromTabs = a.Inherited.Where(i => !i.IsCalendarLevel).Sum(i => i.NoteCount);
+    var hasInherited = inheritedLines.Count > 0 || notesFromAll > 0 || notesFromTabs > 0;
+    string InheritedName(InheritedAnnotationView level)
+    {
+        var name = level.IsCalendarLevel ? Localizer["Calendar_Tab_All"].Value : (level.Name ?? string.Empty);
+        return level.Removed && !level.IsCalendarLevel
+            ? (name + " " + Localizer["Annotation_RemovedTab"].Value).Trim()
+            : name;
+    }
+    string? DotStyle(InheritedAnnotationView level)
+    {
+        var color = level.IsCalendarLevel ? null : ColorUtilities.SanitizeHexColor(level.TabColor);
+        return color is null ? null : "background:" + color;
+    }
+    var inheritedNotesLabel = notesFromAll > 0 && notesFromTabs > 0
+        ? Localizer["Annotation_FromAll"].Value + " · " + string.Format(culture, Localizer["Annotation_FromTabs"].Value, notesFromTabs)
+        : notesFromAll > 0 ? Localizer["Annotation_FromAll"].Value
+        : notesFromTabs > 0 ? string.Format(culture, Localizer["Annotation_FromTabs"].Value, notesFromTabs)
+        : null;
+}
+<div class="@containerClass"@containerAttributes>
+@if (isHeader)
+{
+@if (notes > 0)
+{
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+}
+@if (hasText || staged is not null)
+{
+<button type="button" class="cal-annot__expand" aria-label="@Localizer["Annotation_ShowText"]"><bdi class="cal-annot__text" aria-hidden="true">@text</bdi></button>
+}
+@if (staged is not null)
+{
+<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+}
+@if (a.CanWrite)
+{
+<button type="button" class="cal-annot__edit" aria-label="@Localizer["Annotation_EditText"]"></button>
+}
+@if (hasInherited)
+{
+<div class="cal-annot--inherited" aria-hidden="true">@foreach (var level in inheritedLines){@if (!ReferenceEquals(level, inheritedLines[0])){<text> · </text>}<span class="cal-annot__inh"><i class="cal-annot__dot" style="@DotStyle(level)"></i><bdi>@InheritedName(level): @level.Preview</bdi></span>}@if (inheritedNotesLabel is not null){<span class="cal-annot__inh-notes">@inheritedNotesLabel</span>}</div>
+}
+}
+else if (isCompact)
+{
+@if (hasText || staged is not null)
+{
+<button type="button" class="cal-annot__expand" aria-label="@Localizer["Annotation_ShowText"]"></button>
+}
+@if (notes > 0)
+{
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+}
+@if (staged is not null)
+{
+<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+}
+@if (a.CanWrite)
+{
+<button type="button" class="cal-annot__edit" aria-label="@Localizer["Annotation_EditText"]"></button>
+}
+@if (hasInherited)
+{
+<span class="cal-annot--inherited" role="img" aria-label="@(inheritedNotesLabel ?? string.Join(" · ", inheritedLines.Select(InheritedName)))"><i class="cal-annot__dot"></i></span>
+}
+}
+else
+{
+@if (notes > 0)
+{
+<button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notes</button>
+}
+@if (hasText)
+{
+<bdi class="cal-annot__text">@text</bdi>
+<button type="button" class="cal-annot__expand"@(hasMore ? showTextLabel : HiddenAttribute)></button>
+}
+@if (staged is not null)
+{
+<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+}
+@if (a.CanWrite)
+{
+<button type="button" class="cal-annot__edit" aria-label="@Localizer["Annotation_EditText"]"></button>
+}
+@if (hasInherited)
+{
+<div class="cal-annot--inherited">@foreach (var level in inheritedLines){@if (!ReferenceEquals(level, inheritedLines[0])){<text> · </text>}<span class="cal-annot__inh"><i class="cal-annot__dot" style="@DotStyle(level)"></i><bdi>@InheritedName(level): @level.Preview</bdi></span>}@if (inheritedNotesLabel is not null){<span class="cal-annot__inh-notes">@inheritedNotesLabel</span>}</div>
+}
+}
+</div>
+@functions {
+    private static readonly IHtmlContent HiddenAttribute = new HtmlString(" hidden");
+}

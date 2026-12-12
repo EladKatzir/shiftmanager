@@ -18,13 +18,30 @@
  *
  * Text only: every value from the server goes in through `textContent`; the note keeps its line breaks through CSS
  * (`white-space: pre-wrap`), never through markup. The popover is portaled to <body> (the grid's sticky layout and
- * overflow must not clip it), positioned with logical-direction awareness, closed by Escape, a click outside, the grid
- * being refreshed, scrolling the page or resizing it; focus returns to the chip that opened it.
+ * overflow must not clip it), positioned with logical-direction awareness, and closed by Escape, the close button, a
+ * press outside, or the grid being refreshed (the popover then shows stale text); scrolling or resizing only moves it.
+ *
+ * Focus (EVT-04-FX): whichever way it closes, the focus goes back to the chip / badge that opened it, even though a
+ * chip is not natively focusable: the module gives it a temporary tabindex="-1" and takes it off again only when the
+ * chip loses the focus (taking it off at once makes the browser drop the focus to the body). A chip that has a tabindex
+ * of its own, or is a native control, is left exactly as it is. Where the focus goes, in this order, first that accepts it:
+ *     opener   the chip that opened the popover, if it is still in the document;
+ *     chip     the same chip found again in the same cell (the grid refresh replaced the markup);
+ *     cell     that cell (a grid cell is a tab stop of its own);
+ *     grid     the grid root of the same view (temporary tabindex, as for a chip);
+ *     none     nothing of the view is left: the focus stays where the browser put it (the body).
+ * Nothing is moved ("kept") when the focus is already on something else when the popover closes: it is not modal, and a
+ * press on a text box or another control keeps what that control took. A press elsewhere on the page that takes no
+ * focus (the browser clears the focus for it AFTER this module's listener ran) is restored from a 0 ms timer.
+ * Opening a popover from another chip while one is open makes THAT chip the opener.
  *
  * Pointer only for now: a chip is not a tab stop (that is a markup change of the shared row partial, outside this
  * task), so there is no keyboard way to open it; once it is open, focus is inside the popover and Escape closes it.
  *
- * Public API: window.CalendarAssignmentDetails = { open(chipEl), close(), isOpen() }.
+ * Public API: window.CalendarAssignmentDetails = { open(chipEl), close(), isOpen(), lastFocusReturn() }
+ * (lastFocusReturn: where the close of the CURRENT popover put the focus: "opener" | "chip" | "cell" | "grid" | "kept" | "none";
+ * null while a popover is open, and for an outside press until its restore ran, and before any close).
+ * Node (tests/js) gets the DOM-free focus helpers through module.exports and nothing else: it has no page to wire.
  */
 (function () {
     'use strict';
@@ -32,6 +49,7 @@
     var ENDPOINT = '/Api/Calendar/Annotations/AssignmentDetails';
     var CHIP_SELECTOR = '.excel-calendar__assignment[data-details-type]';
     var GRID_SELECTOR = '.excel-calendar[data-annotation-scope]';
+    var CELL_SELECTOR = '.excel-calendar__cell';
     // Anything inside a chip that has an action of its own. The trainee picker is injected into the cell at run time.
     var OWN_ACTION_SELECTOR = [
         'button', 'a', 'select', 'input', 'textarea', 'label',
@@ -44,8 +62,75 @@
 
     var popover = null;      // the open popover element
     var openerChip = null;   // the chip that opened it (focus returns there)
+    var openerRef = null;    // what finds that chip again if a grid refresh replaced it (see describeOpener)
+    var lastReturn = null;   // where the last close put the focus (returnFocus' answer), for diagnostics and the browser checks
     var requestToken = 0;    // a newer open supersedes an older, slower response
     var inFlight = null;     // AbortController of the request in flight
+
+    // ---- focus return: DOM-free (the elements and the document are passed in, so tests/js drives it under Node) -----------
+
+    /** True when the focus is nowhere: no active element, the body or root element, or an element that has left the document. */
+    function focusIsLost(doc) {
+        var active = doc.activeElement;
+        return !active || active === doc.body || active === doc.documentElement || active.isConnected === false;
+    }
+
+    /**
+     * Focuses `el` and says whether it holds the focus now. A plain element (a chip) is not focusable by itself: it gets a
+     * temporary tabindex="-1", which stays until the element loses the focus; removing it right away makes the browser
+     * drop the focus again at the next rendering update (the focus fix-up for an element that stopped being focusable).
+     * An element with a tabindex of its own, or a native control, is left as it is. If the element cannot take the focus
+     * (not rendered), the temporary tabindex is taken off again.
+     */
+    function giveFocus(el, doc) {
+        if (!el || typeof el.focus !== 'function') return false;
+        var added = false;
+        if (!el.hasAttribute('tabindex') && !(el.tabIndex >= 0)) {
+            el.setAttribute('tabindex', '-1');
+            added = true;
+        }
+        el.focus({ preventScroll: true });
+        var took = doc.activeElement === el;
+        if (added) {
+            if (took) {
+                var onBlur = function () {
+                    // The window losing the focus blurs the element too, but it stays the active element: keep the tabindex
+                    // then, or the focus would be dropped when the window comes back.
+                    if (doc.activeElement === el) return;
+                    el.removeEventListener('blur', onBlur);
+                    if (el.getAttribute('tabindex') === '-1') el.removeAttribute('tabindex');
+                };
+                el.addEventListener('blur', onBlur);
+            } else {
+                el.removeAttribute('tabindex');
+            }
+        }
+        return took;
+    }
+
+    /**
+     * Puts the focus back after the popover went away. `env`: { doc, opener, refind: { chip(), cell(), grid() } }, where
+     * the refind functions look the element up in the live page NOW and return an element or null.
+     * Returns 'kept' (the focus was somewhere else already: nothing is moved), or where it went: 'opener' | 'chip' |
+     * 'cell' | 'grid', or 'none' when no candidate was left or none accepted the focus.
+     */
+    function returnFocus(env) {
+        var doc = env.doc;
+        if (!focusIsLost(doc)) return 'kept';
+        var refind = env.refind || {};
+        var steps = [
+            ['opener', function () { return env.opener; }],
+            ['chip', refind.chip],
+            ['cell', refind.cell],
+            ['grid', refind.grid]
+        ];
+        for (var i = 0; i < steps.length; i++) {
+            var find = steps[i][1];
+            var target = typeof find === 'function' ? find() : null;
+            if (target && target.isConnected && giveFocus(target, doc)) return steps[i][0];
+        }
+        return 'none';
+    }
 
     // ---- strings (looked up at call time: the localizer may arrive after this file) ----------------------------------
 
@@ -252,18 +337,68 @@
         window.removeEventListener('scroll', onViewportChange, true);
     }
 
+    /** What identifies the opener again after a grid refresh replaced its markup (a chip has no id of its own in the DOM). */
+    function describeOpener(chip, grid) {
+        var cell = chip.closest(CELL_SELECTOR);
+        return {
+            scope: grid.getAttribute('data-annotation-scope'),
+            rowId: cell ? cell.getAttribute('data-row-id') : null,
+            date: cell ? cell.getAttribute('data-date') : null,
+            type: chip.getAttribute('data-details-type'),
+            id: chip.getAttribute('data-details-id'),
+            userId: chip.getAttribute('data-user-id')
+        };
+    }
+
+    /** Look-ups into the live page for returnFocus: the same chip in the same cell, that cell, the grid root of the same view. */
+    function refindFor(ref) {
+        function cell() {
+            if (!ref || !ref.rowId || !ref.date) return null;
+            var cells = document.querySelectorAll(CELL_SELECTOR);
+            for (var i = 0; i < cells.length; i++) {
+                if (cells[i].getAttribute('data-row-id') !== ref.rowId || cells[i].getAttribute('data-date') !== ref.date) continue;
+                // Row ids and dates repeat across views: only a cell of the opener's own view (same grid scope) counts.
+                var gridOfCell = cells[i].closest(GRID_SELECTOR);
+                if (gridOfCell && gridOfCell.getAttribute('data-annotation-scope') === ref.scope) return cells[i];
+            }
+            return null;
+        }
+        return {
+            cell: cell,
+            chip: function () {
+                var c = cell();
+                if (!c) return null;
+                var chips = c.querySelectorAll(CHIP_SELECTOR);
+                for (var i = 0; i < chips.length; i++) {
+                    if (chips[i].getAttribute('data-details-type') !== ref.type) continue;
+                    var id = chips[i].getAttribute('data-details-id');
+                    // A chip with an id is the same chip by (kind, id); an overlay chip (no id) by (kind, person) in this cell.
+                    if (ref.id ? id === ref.id : (!id && chips[i].getAttribute('data-user-id') === ref.userId)) return chips[i];
+                }
+                return null;
+            },
+            grid: function () {
+                var grids = document.querySelectorAll(GRID_SELECTOR);
+                for (var i = 0; i < grids.length; i++) {
+                    if (ref && grids[i].getAttribute('data-annotation-scope') === ref.scope) return grids[i];
+                }
+                return null;
+            }
+        };
+    }
+
+    function restoreFocus(opener, ref) {
+        lastReturn = returnFocus({ doc: document, opener: opener, refind: refindFor(ref) });
+    }
+
     function close() {
         if (!popover) return;
-        var chip = openerChip;
+        var opener = openerChip, ref = openerRef;
         openerChip = null;
+        openerRef = null;
         removePopover();
-        // Back to where the user was; a chip the grid replaced meanwhile has nothing to focus.
-        if (chip && chip.isConnected && typeof chip.focus === 'function') {
-            var hadTabindex = chip.hasAttribute('tabindex');
-            if (!hadTabindex) chip.setAttribute('tabindex', '-1');
-            chip.focus({ preventScroll: true });
-            if (!hadTabindex) chip.removeAttribute('tabindex');
-        }
+        // Back to where the user was (removing the popover dropped the focus it held).
+        restoreFocus(opener, ref);
     }
 
     function isOpen() {
@@ -281,14 +416,26 @@
     function onOutsidePointer(e) {
         if (!popover || popover.contains(e.target)) return;
         // A click on another chip opens that chip's details (the click handler runs next); anything else just closes.
+        var opener = openerChip, ref = openerRef;
+        lastReturn = null;       // until the restore below has run (a late restore of an earlier press may have left an answer)
         removePopover();
         openerChip = null;
+        openerRef = null;
+        // The browser moves the focus for this very press (onto the control that was pressed, or nowhere) AFTER this
+        // listener returns, and that would undo a restore made here. So it is done once the press has had its effect, and
+        // only if the press left the focus nowhere; a control that took it (a text box) or the popover that the click on
+        // another chip opens keeps it (returnFocus: 'kept').
+        window.setTimeout(function () { restoreFocus(opener, ref); }, 0);
     }
 
     function onGridRefreshed() {
-        // The rows were replaced: the chip this popover is about may be gone, and its text may be stale.
+        // The rows were replaced: the chip this popover is about may be gone, and its text may be stale. The focus it
+        // held must not be lost with it: the chip is looked up again in the new markup (the old element is detached).
+        var opener = openerChip, ref = openerRef;
         removePopover();
         openerChip = null;
+        openerRef = null;
+        restoreFocus(opener, ref);
     }
 
     function onViewportChange() {
@@ -307,6 +454,8 @@
         var shell = buildShell(S);
         popover = shell.root;
         openerChip = chip;
+        openerRef = describeOpener(chip, grid);
+        lastReturn = null;       // it describes the close of THIS popover, never an earlier one
         setBodyMessage(shell.body, S.loading, false);
         document.body.appendChild(popover);
         position(chip);
@@ -350,6 +499,15 @@
         return true;
     }
 
+    // ---- Node (tests/js) --------------------------------------------------------------------------------------------
+
+    // A page never takes this branch (it has a window): the DOM-free focus helpers are handed to Node's test runner, and
+    // with no page there is nothing to wire.
+    if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') {
+        module.exports = { focusIsLost: focusIsLost, giveFocus: giveFocus, returnFocus: returnFocus };
+    }
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
     // ---- wiring -----------------------------------------------------------------------------------------------------
 
     // One delegated listener in the bubble phase: the controls inside a chip (x, trainee +) handle their own click
@@ -359,5 +517,10 @@
         if (chip) open(chip);
     });
 
-    window.CalendarAssignmentDetails = { open: open, close: close, isOpen: isOpen };
+    window.CalendarAssignmentDetails = {
+        open: open,
+        close: close,
+        isOpen: isOpen,
+        lastFocusReturn: function () { return lastReturn; }
+    };
 })();

@@ -3,7 +3,7 @@
 @using ShiftManager.Models.Annotations
 @using ShiftManager.Services.Annotations
 @inject IStringLocalizer<SharedResources> Localizer
-@model ShiftManager.Services.Annotations.CalendarModeConfig
+@model ShiftManager.ViewComponents.AnnotationConfig
 @* UI-01: the three-mode selector (Regular / Quick Entry / Free Text) and the page configuration that Quick Entry and
    calendar-modes.js read instead of the old toggle's attributes (05 §9 DOM contract). The model is null while
    FF_CALENDAR_ANNOTATIONS is off: this partial then writes NOTHING, so a calendar page stays byte-identical (pinned by
