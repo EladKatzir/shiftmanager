@@ -34,11 +34,21 @@
     Microsoft.AspNetCore.Html.IHtmlContent? annotationRootAttributes = null;
     if (annotationsEnabled)
     {
-        annotationRootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+        var rootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
             .AppendHtml(" data-annotation-scope=\"").Append(Model.AnnotationConfig!.ScopeKey)
             .AppendHtml("\" data-annotation-calendar=\"").Append(Model.AnnotationConfig.CalendarKey)
             .AppendHtml("\" data-annotation-tab=\"").Append(Model.AnnotationConfig.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")
             .AppendHtml("\" data-annotations-enabled");
+        // UI-02 fix round 2 (N3): the dates a writer may write on (the anchor validator's window, inclusive), next to the shared
+        // pencil whose script must not show it outside them. Emitted exactly where the shared pencil is rendered (below).
+        if (Model.Annotations is { HasWritableRow: true, WriteWindow: { } writeWindow })
+        {
+            rootAttributes
+                .AppendHtml(" data-annotation-write-from=\"").Append(writeWindow.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\" data-annotation-write-to=\"").Append(writeWindow.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\"");
+        }
+        annotationRootAttributes = rootAttributes;
     }
 
     // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
@@ -173,7 +183,8 @@
                                 new ShiftManager.ViewComponents.CellAnnotationPartialModel(
                                     ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0,
                                     ShiftManager.ViewComponents.CellAnnotationVariant.Header,
-                                    headerView ?? ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder.Blank(annotationGrid.HeaderWritable, false)));
+                                    headerView ?? ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder.Blank(annotationGrid.HeaderWritable, false,
+                                        version: annotationGrid.HeaderClearedVersion(day))));
                         }
                     }
 
