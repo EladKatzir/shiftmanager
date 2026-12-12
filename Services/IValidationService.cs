@@ -5,11 +5,14 @@ namespace ShiftManager.Services;
 /// </summary>
 public enum ValidationVerdict
 {
-    /// <summary>The input matched.</summary>
-    Valid,
+    // Invalid is declared first so it is the zero value: default(ValidationVerdict), an uninitialised field or a loose
+    // mock without a ValidateEmail setup means "refused", never "accepted" (C30 review M1). Do not reorder.
 
     /// <summary>The input was checked and refused.</summary>
     Invalid,
+
+    /// <summary>The input matched.</summary>
+    Valid,
 
     /// <summary>
     /// The check could not finish (the regex match timed out, twice). The input was NOT judged: callers must still

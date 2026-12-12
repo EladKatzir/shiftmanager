@@ -159,8 +159,9 @@ public partial class ValidationService : IValidationService
         {
             try
             {
-                Match(validator, regex, sample);
-                warmed++;
+                // Counted only when the sample actually matched: a timed-out or non-matching sample did not warm it.
+                if (Match(validator, regex, sample) == ValidationVerdict.Valid)
+                    warmed++;
             }
             catch (Exception ex)
             {
