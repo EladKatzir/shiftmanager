@@ -116,6 +116,9 @@ venv launchers) the listener is a different executable and the script aborts wit
 | `%TEMP%\sm-notes-evid\<run id>\` | Evidence of one run: `summary.json`, per-test JSON, screenshots, `fixture_writes.jsonl`. |
 | `%TEMP%\sm-notes-logs\` | `instance.out.log` / `instance.err.log`, publish logs, mail sink logs. |
 
+Lane 2 writes the same names with the suffix `-l2` (`sm-notes-env-l2.json`, `sm-notes-db-l2\`, ...): see [Two lanes](#two-lanes-hx-04). The dense performance
+data files live in `%TEMP%\sm-notes-dense\` (lane 2: `sm-notes-dense-l2\`), see "Performance baseline".
+
 ## Two lanes (HX-04)
 
 Two agents can each have a browser lane **at the same time**. A *lane* is a complete, separate copy of everything the harness creates; the
@@ -131,7 +134,13 @@ two lanes share nothing but the frozen source snapshot, which both only read.
 | Evidence root | `%TEMP%\sm-notes-evid` | `%TEMP%\sm-notes-evid-l2` |
 | `-Build <sha>` checkout | `%TEMP%\sm-notes-wt\<sha>` | `%TEMP%\sm-notes-wt-l2\<sha>` |
 | Publish folder | `%TEMP%\sm-notes-pub` / `sm-notes-pub-<sha>` | `%TEMP%\sm-notes-pub-l2` / `sm-notes-pub-<sha>-l2` |
+| Dense performance data files (`dense_M0.db`, `dense_M1.db`; see "Performance baseline") | `%TEMP%\sm-notes-dense` | `%TEMP%\sm-notes-dense-l2` |
 | **Shared, read-only** | `%TEMP%\sm-notes-src` (the frozen snapshot; each lane copies it with the SQLite online-backup API, `mode=ro`) | same |
+
+The dense data files are the only other folder a lane writes (`db.py backup <app.db> <file>`) and starts from (`run_isolated.ps1 -SourceDb <file>`,
+`perf_paired.py --m1 / --m0`). **Each lane has its own folder, and a lane starts only from its own** (decision: the other lane may regenerate or delete its
+files at any time, and a shared folder would make two agents overwrite each other's `dense_M0.db`): `run_isolated.ps1` refuses a `-SourceDb` inside the other
+lane's dense folder and `perf_paired.py` refuses such a `--m1` / `--m0`. A file outside both folders is fine.
 
 Lane 1 is exactly what the harness was before HX-04: no lane given = lane 1, same ports, same folders, same env file bytes (it does not gain a
 `lane` key), same messages. Only lanes 1 and 2 exist; every name above derives from the lane number - a port or folder is never given free-form
@@ -185,7 +194,11 @@ a publish folder that carries its own suffix (`run_isolated.ps1` proves it befor
   / `SM_DB` / `SM_EVID` environment variable may only confirm them. `verify_instance()` additionally needs the PID in the lane's env file to be
   the listener on the lane's port. A lane-2 test therefore cannot reach lane 1's instance, database or evidence folder - and the reverse - even
   with a hand-edited or swapped env file (`SM_ENV_FILE`). `db.fixture_write` / `fixture_insert_many` accept only files inside the lane's DB folder.
-* **`test_bv08_perf`** refuses to run (before any request) while the other lane's instance listens on its port, on any address.
+* **`test_bv08_perf`** refuses to run (before any request) while the other lane's instance listens on its port, on any address, and
+  `--arg perf_record=default` (or a path to the committed `baseline/perf_e02fd55.json`) is refused on any lane but 1, up front: the committed baseline
+  has one canonical writer (a session baseline in a file under `%TEMP%` stays possible on lane 2).
+* **`perf_paired.py`** refuses to start while the other lane's instance listens, and again before every instance it starts; every child it starts gets the
+  lane explicitly (`run_isolated.ps1 -Lane N`, `stop_isolated.ps1 -Lane N`, `SM_LANE=N`), and a failed start of a counted instance prints the exit code only.
 * **`capture_baselines.py`** writes the committed baseline files from lane 1 only (a lane-2 capture needs `--out`); `baselines.py` normalizes a
   lane-2 publish folder (`sm-notes-pub[-<sha>]-l2`) to the same `sm-notes-pub-<build>` placeholder as lane 1's.
 
@@ -269,7 +282,7 @@ All fixture scripts are idempotent, run against the isolated instance, create da
   generated users use `@qa-gen.example` - **not** `@test` (start-up runs `RepairUserGrantsAsync` for every `@test` user: 7+ minutes for
   ~1,100 users); approved vacations are generated **with** their materialised HOME / HOME_AM rows (otherwise start-up back-fills them one
   at a time, ~0.4 s each); cloned job types get unique names (start-up crashes on two molecule-less job types named `BR`); a run that
-  fails half-way leaves a partial copy - make a fresh one. It writes `%TEMP%\sm-notes-db\dense_manifest.json` (profile, the window it
+  fails half-way leaves a partial copy - make a fresh one. It writes `dense_manifest.json` into the lane's DB folder (`%TEMP%\sm-notes-db\`; lane 2: `sm-notes-db-l2\`; profile, the window it
   filled, counts); `test_bv08_perf --arg perf_window=manifest` measures that window. Start the generated copy with
   `run_isolated.ps1 -KeepDb` (`-Environment Production` skips the dev seeders). Measured on this machine: dense copy (1,124 users) starts in 88 s,
   rehearsal (3,000 users, 70k assignments) in 91 s in Production.
@@ -452,6 +465,10 @@ on purpose, and the split is what the file records:
   sub-check, so it fails by design until the last of them has an owner's test: see "Deferred checks and their owners" below). The service-level query count
   is asserted in xUnit (below); the page-level count is always listed as not evaluated.
 
+The commands below are lane 1's. On lane 2: `-Lane 2` on every PowerShell script, `--lane 2` on `run_e2e.py`, `$env:SM_LANE = '2';` in the SAME command line of
+every other Python command (see "Two lanes"), `sm-notes-db-l2` / `sm-notes-dense-l2` instead of `sm-notes-db` / `sm-notes-dense`. A performance run needs the OTHER lane
+idle, and `perf_record=default` (the committed baseline) is lane 1 only.
+
 ```powershell
 # data files (once; the dense data stays valid while the snapshot and the generator are unchanged). Needs SM_TEST_PWD only for the E2E steps.
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -CopyOnly
@@ -555,15 +572,19 @@ noise = the switch costs time; all three within the noise = no difference. The n
 output names its data file** (label, role, file name, sha256 prefix), and the evidence JSON (`perf_paired_result.json`) repeats it per instance.
 
 ```powershell
-# prerequisites: SM_TEST_PWD set, nothing listening on 127.0.0.1:5199 (the script refuses otherwise: each start replaces the isolated instance), a quiet machine,
-# the two data files and %TEMP%\sm-notes-db\dense_manifest.json of make_dense_data.py (see the data-file commands above; regenerate them if they were deleted)
+# prerequisites: SM_TEST_PWD set, nothing listening on THIS lane's port (127.0.0.1:5199; lane 2: 5198 - the script refuses otherwise: each start replaces the lane's isolated
+# instance) and the OTHER lane idle (also refused, at the start and before every instance), a quiet machine, the two data files of the lane's own dense folder and
+# dense_manifest.json (in the lane's DB folder) of make_dense_data.py (see the data-file commands above; regenerate them if they were deleted)
 python tests\e2e\notes-excel\perf_paired.py --m1 $env:TEMP\sm-notes-dense\dense_M1.db --m0 $env:TEMP\sm-notes-dense\dense_M0.db --head <head sha> [--commit c91899d] [--views oncall,shifts_byshift] [--rounds 3]
+# lane 2 (no --lane option: the lane goes in the same command line):
+$env:SM_LANE = '2'; python tests\e2e\notes-excel\perf_paired.py --m1 $env:TEMP\sm-notes-dense-l2\dense_M1.db --m0 $env:TEMP\sm-notes-dense-l2\dense_M0.db --head <head sha>
 python tests\e2e\notes-excel\perf_paired.py --selftest        # offline, no instance or browser: the pure logic (plan order, noise rule, exclusion, SQL counting)
 ```
 
 Cost: every instance is one publish + start-up (about 3-4 minutes); the default plan is 18 timed + 6 counted instances, roughly 1.5 hours. Exit 0 = every row
-conclusive, 4 = at least one inconclusive, 1 = a measurement failed (the partial evidence is saved), 3 = configuration. It publishes into `%TEMP%\sm-notes-pub-<sha>` folders and
-checks out `%TEMP%\sm-notes-wt\<sha>`: remove them afterwards (`stop_isolated.ps1 -RemoveWorktrees`, then delete the publish folders it created). It was **written but not run** in fix
+conclusive, 4 = at least one inconclusive, 1 = a measurement failed (the partial evidence is saved), 3 = configuration. It publishes into the lane's `%TEMP%\sm-notes-pub-<sha>` folders
+(lane 2: `sm-notes-pub-<sha>-l2`) and checks out `%TEMP%\sm-notes-wt\<sha>` (lane 2: `sm-notes-wt-l2`): remove them afterwards (`stop_isolated.ps1 [-Lane 2] -RemoveWorktrees`, then
+delete the publish folders it created, by exact name). It was **written but not run** in fix
 round 1 (the browser lane was held by another job); its pure logic is self-tested, the first live run is the first proof of the plumbing.
 
 *SQL command count per request (cross-check).* It is obtainable without any app change: the app logs through Serilog (console sink -> `instance.out.log`, the correlation id in
