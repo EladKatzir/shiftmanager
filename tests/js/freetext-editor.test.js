@@ -1021,3 +1021,98 @@ test('L-M6 a draft that differs from the stored text only by what the server nor
     await empty.editor.open(A);
     assert.equal(empty.view.model.panel, null, 'a whitespace-only draft of an empty cell is nothing to recover');
 });
+
+// ==== follow-up after re-review 1 ====================================================================================================
+
+async function recoveryDeclined() {
+    const storage = memoryStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    const w = makeWorld({ storage, tabId: 'B' });
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    assert.equal(w.view.model.changedElsewhere, true);
+    return w;
+}
+
+test('N3 "Discard draft" after a declined refresh: the clean editor reads again and shows the current text, the notice goes', async () => {
+    const w = await recoveryDeclined();
+    assert.equal(w.editor.discardRecovery(), true);
+    await w.tick();
+    assert.equal(w.view.text, 'v2 by Avi');
+    assert.equal(w.view.model.changedElsewhere, false);
+    assert.equal(w.view.model.panel, null);
+    w.type('v2 by Avi, and mine');
+    assert.equal(await w.editor.saveIfDirty(), true, 'written on the current version: stored, no conflict');
+    assert.equal(w.row(A).text, 'v2 by Avi, and mine');
+});
+
+test('N3 "Use draft" after a declined refresh keeps the notice: the next save must conflict', async () => {
+    const w = await recoveryDeclined();
+    w.editor.useRecovery();
+    await w.tick();
+    assert.equal(w.view.model.changedElsewhere, true);
+    assert.equal(w.view.text, 'my draft');
+    assert.equal(w.cellReads.filter((k) => k === keyOf(A)).length, 1, 'no re-read under the user\'s text');
+});
+
+test('N3 closing the TRAY panel after a declined refresh also reads again', async () => {
+    const w = await withTray();
+    await w.editor.restoreTray(w.editor.tray()[0].id);
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    assert.equal(w.editor.closePanel(), true);
+    await w.tick();
+    assert.equal(w.view.text, 'v2 by Avi');
+    assert.equal(w.view.model.changedElsewhere, false);
+    assert.equal(w.editor.tray().length, 1, 'the tray text is still in the tray');
+});
+
+test('N3 a refresh that IS adopted clears an older "changed elsewhere" notice', async () => {
+    const w = makeWorld();
+    w.write(A, 'base');
+    await w.editor.open(A);
+    remote(w, A, { state: 'changedElsewhere', kind: 'freeText', dirty: false });
+    assert.equal(w.view.model.changedElsewhere, true);
+    const version = w.write(A, 'theirs', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'theirs' });
+    assert.equal(w.view.text, 'theirs');
+    assert.equal(w.view.model.changedElsewhere, false, 'the text shown IS the current one');
+});
+
+test('R136 read-only view: Tab moves to the next cell (nothing to save)', async () => {
+    const w = makeWorld();
+    w.write(A, 'stored');
+    w.write(B, 'next');
+    w.canWrite = false;
+    w.nextOf['7:next'] = B;
+    await w.editor.open(A);
+    await w.editor.move('next');
+    assert.equal(w.posts.length, 0);
+    assert.equal(w.editor.isOpen(), true);
+    assert.equal(w.view.text, 'next');
+    assert.equal(keyOf(w.view.shown), keyOf(B));
+});
+
+test('R136 after "Use draft" only Save / Cancel show: Tab saves and moves to the next cell', async () => {
+    const storage = memoryStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    const w = makeWorld({ storage, tabId: 'B' });
+    w.nextOf['7:next'] = B;
+    await w.editor.open(A);
+    w.editor.useRecovery();
+    assert.equal(w.view.model.failure, null);
+    assert.equal(w.view.model.panel, null);
+    await w.editor.move('next');
+    await w.tick();
+    assert.equal(w.row(A).text, 'my draft');
+    assert.equal(keyOf(w.view.shown), keyOf(B));
+});

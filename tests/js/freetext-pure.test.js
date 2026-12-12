@@ -387,14 +387,14 @@ test('other-tab notice: a storage event of the same user and anchor from ANOTHER
 
 // ==== fix round 1 ====================================================================================================================
 
-test('U-I1 key table: with buttons in the editor (a panel, a failure notice, Save / Cancel) Tab moves the FOCUS, never the cell', () => {
+test('U-I1 key table: while a panel or a failure notice shows, Tab moves the FOCUS, never the cell', () => {
     const { keyAction } = editor();
-    assert.deepEqual(keyAction(key('Tab'), { buttons: true }), { action: 'focus', dir: 'next' });
-    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), { buttons: true }), { action: 'focus', dir: 'prev' });
-    assert.deepEqual(keyAction(key('Tab'), { buttons: false }), { action: 'move', dir: 'next' }, 'no buttons: Tab is the next cell');
-    assert.deepEqual(keyAction(key('Tab', { isComposing: true }), { buttons: true }), { action: 'none' });
-    assert.deepEqual(keyAction(key('Tab', { ctrlKey: true }), { buttons: true }), { action: 'none' });
-    assert.deepEqual(keyAction(key('Enter'), { buttons: true }), { action: 'move', dir: 'down' }, 'Enter keeps its meaning (save / retry in place)');
+    assert.deepEqual(keyAction(key('Tab'), { panel: true }), { action: 'focus', dir: 'next' });
+    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), { alert: true }), { action: 'focus', dir: 'prev' });
+    assert.deepEqual(keyAction(key('Tab'), { panel: false }), { action: 'move', dir: 'next' }, 'nothing to resolve: Tab is the next cell');
+    assert.deepEqual(keyAction(key('Tab', { isComposing: true }), { panel: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Tab', { ctrlKey: true }), { panel: true }), { action: 'none' });
+    assert.deepEqual(keyAction(key('Enter'), { alert: true }), { action: 'move', dir: 'down' }, 'Enter keeps its meaning (save / retry in place)');
 });
 
 test('U-m2 key table: the full-screen editor keeps the focus inside itself — Tab cycles its controls', () => {
@@ -578,4 +578,61 @@ test('U-I5 draft store: a page without a signed-in user id (error pages, public 
         assert.equal(createDraftStore({ storage, userId, tabId: 'A', now: () => now }).purge(), 0);
     }
     assert.equal(storage.keys().length, 2);
+});
+
+// ==== follow-up after re-review 1 ====================================================================================================
+
+test('R136 key table: Tab cycles inside the editor only while an alert or a panel shows, or full screen', () => {
+    const { keyAction } = editor();
+    for (const ctx of [{ alert: true }, { panel: true }, { fullscreen: true }]) {
+        assert.deepEqual(keyAction(key('Tab'), ctx), { action: 'focus', dir: 'next' }, JSON.stringify(ctx));
+        assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), ctx), { action: 'focus', dir: 'prev' });
+    }
+    // Only Save / Cancel showing (the unsaved state after Use draft / Use this text / Edit merged), or Close in the
+    // read-only view: Tab keeps its grid meaning. Save / Cancel stay reachable by Enter / Escape and by pointer.
+    assert.deepEqual(keyAction(key('Tab'), { alert: false, panel: false }), { action: 'move', dir: 'next' });
+    assert.deepEqual(keyAction(key('Tab', { shiftKey: true }), {}), { action: 'move', dir: 'prev' });
+    assert.deepEqual(keyAction(key('Tab'), { buttons: true }), { action: 'move', dir: 'next' }, 'buttons alone are no reason to cycle');
+});
+
+test('N1 a button that is locked while it has the focus hands the focus to the textarea first; after a keyboard Save the focus ends on the host cell', () => {
+    const { lockButtons, focusAfterClose } = editor();
+    let active = null;
+    const save = { disabled: false }, keep = { disabled: false };
+    active = save;                                              // the user tabbed to Save and pressed Enter
+    const rescued = lockButtons([keep, save], true, active, () => { assert.equal(save.disabled, false, 'focus moves BEFORE the button dies'); active = 'textarea'; });
+    assert.equal(rescued, true);
+    assert.equal(active, 'textarea');
+    assert.deepEqual([keep.disabled, save.disabled], [true, true]);
+    // the save is stored: the editor closes with the focus still inside it
+    assert.equal(focusAfterClose('commit', active === 'textarea'), 'host');
+
+    assert.equal(lockButtons([keep, save], false, 'textarea', () => assert.fail('nothing to rescue')), false);
+    assert.deepEqual([keep.disabled, save.disabled], [false, false]);
+    assert.equal(lockButtons([keep, save], true, 'textarea', () => assert.fail('focus is not on a button')), false);
+});
+
+test('R124 where the focus goes when the editor closes: back to the cell only when the user ended the edit from inside it', () => {
+    const { focusAfterClose } = editor();
+    for (const reason of ['escape', 'end', 'commit']) assert.equal(focusAfterClose(reason, true), 'host', reason);
+    for (const reason of ['escape', 'end', 'commit']) assert.equal(focusAfterClose(reason, false), null, 'focus was moved by the user: left there');
+    for (const reason of ['outside', 'move', 'close']) assert.equal(focusAfterClose(reason, true), null, reason);
+});
+
+test('N4 the normalisation trims as .NET does: U+0085 is white space, U+FEFF is not (the reviewer\'s two cases)', () => {
+    const { normalizeText, mergeTexts } = editor();
+    assert.equal(normalizeText('same\uFEFF'), 'same\uFEFF', 'the server keeps a trailing U+FEFF: "same" is another text');
+    assert.equal(normalizeText('same\u0085'), 'same', 'the server trims U+0085');
+    assert.equal(normalizeText('\u00A0\u2003same\u3000'), 'same');
+    assert.equal(mergeTexts('x\u0085', 'x'), 'x\u0085', 'the same text to the server: not repeated');
+    assert.equal(mergeTexts('x\uFEFF', 'x'), 'x\uFEFF\nx', 'different texts to the server: both kept');
+    assert.equal(normalizeText, require(jsPath('calendar-annotations.js')).normalizeText, 'the runtime\'s own mirror, not a copy');
+});
+
+test('N5 placement: a viewport is given, but an overlay that fits the visible grid stays inside the GRID', () => {
+    const { placeOverlay } = editor();
+    const clip = rect(100, 150, 1000, 400);                     // bottom 550
+    const p = placeOverlay(rect(300, 500, 120, 40), clip, { minWidth: 220, height: 90, viewport: { top: 0, bottom: 900 } }, false);
+    assert.equal(p.top, 460, 'pulled up to the grid\'s bottom edge, not left hanging below it in the viewport');
+    assert.equal(p.maxHeight, 90);
 });
