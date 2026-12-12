@@ -41,6 +41,7 @@
 @section Scripts {
 <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 <script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
-<script src="~/js/calendar-annotations.js" asp-append-version="true"></script>
-<script src="~/js/calendar-cell-notes.js" asp-append-version="true"></script>
+@* The annotation scripts (the edit guard, the live patcher and the Cell Notes panel) come only through the switch-guarded
+   partial, like on every calendar page; the page itself answers 404 while the switch is off. *@
+<partial name="_CalendarModeAssets" model="Model.AssetsConfig" />
 }

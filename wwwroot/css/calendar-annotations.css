@@ -617,10 +617,11 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
    Layering (z-index): the aside sits at calc(var(--z-fixed) - 1) = 1029 - above the sticky grid headers and corner
    (1019-1023), below the fixed chrome (1030), the Free Text editor and the expand popover (calc(var(--z-fixed) + 1) =
    1031), the bottom sheet (1040), modals (1050) and the FeedbackModal (1051/1052). An open dialog always covers it.
-   Text colours: every coloured surface states its own text colour for BOTH themes - cards and the panel use --surface /
-   --surface-elevated with --text (muted text only on those two, never on --surface-soft: --text-muted is 4.3:1 there);
-   banners use --surface-soft with --text and a coloured start edge; the primary button is --primary-strong with
-   --primary-contrast (~6.9:1 in both themes, as the marker); errors use --danger on --danger-soft (8:1 light, ~5.7:1 dark).
+   Text colours: every coloured surface states its own text colour for BOTH themes. The panel and the cards use
+   --surface-elevated / --surface with --text, and --text-muted only on those two (4.5:1 or better in both themes); the
+   soft surface (--surface-soft: banners, the history) always carries --text, because --text-muted is only 4.3:1 on it in
+   the light theme; the primary button is --primary-strong with --primary-contrast (~6.9:1 in both themes, as the marker);
+   errors are --danger on --danger-soft. CellNotesStylesTests computes every pair below.
    ========================================================================== */
 .cal-notes-panel {
     background: var(--surface-elevated);
@@ -662,10 +663,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     outline-offset: -2px;
 }
 
-.cal-notes-panel__content {
+.cal-notes-panel__content,
+.cal-notes-panel__body {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+}
+
+.cal-notes-panel__content {
     padding: var(--space-4);
 }
 
@@ -710,13 +715,12 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--text-muted);
 }
 
-.cal-notes-status {
-    min-block-size: 0;
-    font-weight: 600;
-}
-
 .cal-notes-status:empty {
     display: none;
+}
+
+.cal-notes-status {
+    font-weight: 600;
 }
 
 .cal-notes-banner {
@@ -754,12 +758,36 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
 .cal-notes-section__tab,
 .cal-notes-freetext__text,
-.cal-notes-leftover__text {
+.cal-notes-leftover p {
     margin: 0;
+}
+
+.cal-notes-freetext {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+}
+
+.cal-notes-freetext__text,
+.cal-notes-leftover__text {
     white-space: pre-wrap;
 }
 
+/* The text the user typed that could not be saved: kept on screen, selectable, never dropped. */
+.cal-notes-leftover {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
 .cal-notes-leftover__text {
+    margin: 0;
     padding: var(--space-2);
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-md);
@@ -864,6 +892,12 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--text);
 }
 
+/* The status lines inside the history sit on the soft surface: --text, not --text-muted (see the header comment). */
+.cal-notes-history__state {
+    margin: 0;
+    color: var(--text);
+}
+
 .cal-notes-btn {
     min-block-size: 2rem;
     padding: var(--space-1) var(--space-3);
@@ -961,6 +995,10 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     margin: 0;
 }
 
+.cal-note-conflict__title {
+    font-weight: 700;
+}
+
 .cal-note-conflict__text {
     padding: var(--space-2);
     border-radius: var(--radius-md);
@@ -977,12 +1015,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--text);
 }
 
-.cal-notes-source {
+.cal-notes-source,
+.cal-notes-page__back {
     align-self: flex-start;
     color: var(--primary-strong);
     font-weight: 600;
 }
 
+/* --primary-strong (#2A5A8F) is ~2.2:1 on the dark panel: the dark theme's own --primary carries the link. */
 [data-theme="dark"] .cal-notes-source,
 [data-theme="dark"] .cal-notes-page__back {
     color: var(--primary);
@@ -1005,12 +1045,6 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     gap: var(--space-2);
 }
 
-.cal-notes-page__back {
-    align-self: flex-start;
-    color: var(--primary-strong);
-    font-weight: 600;
-}
-
 .cal-notes-panel--page {
     padding: 0;
 }
@@ -1027,5 +1061,13 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
     .cal-notes-panel__close {
         min-inline-size: 2.75rem;
+    }
+
+    /* WCAG 2.5.8 (target size, 24 px): the count badge stays 20 px (the grid layout around it is UI-02's), its hit area
+       grows by 2 px on every side. A pseudo-element of the button is part of the button: the click lands on the marker. */
+    .cal-notes-marker::after {
+        content: "";
+        position: absolute;
+        inset: -2px;
     }
 }

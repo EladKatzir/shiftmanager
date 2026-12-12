@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using ShiftManager.Pages.Api.Calendar.Annotations;
 using ShiftManager.Services.Annotations;
+using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Pages.Calendar;
 
@@ -53,6 +54,10 @@ public class NotesModel : PageModel
 
     public bool AddRequested { get; private set; }
 
+    /// <summary>The configuration <c>_CalendarModeAssets</c> needs to link the annotation scripts (the page is only reachable
+    /// with the switch on, so it is always enabled here).</summary>
+    public AnnotationConfig AssetsConfig { get; private set; } = null!;
+
     /// <summary>Wire spelling of the anchor kind (<c>header|person|slot|duty</c>).</summary>
     public string KindText => AnnotationWire.AnchorKindName(Anchor.Kind);
 
@@ -96,6 +101,14 @@ public class NotesModel : PageModel
         };
         if (anchor.Calendar.Kind == AnnotationCalendarKind.Overview && context.ReadOnlyReason != CalendarReadOnlyReason.TeamProjection)
             SourceHref = "/Calendar/Overview";
+        AssetsConfig = new AnnotationConfig
+        {
+            ScopeKey = anchor.Calendar.ScopeKey,
+            CalendarKey = anchor.Calendar.CalendarKey,
+            TabId = anchor.Calendar.TabId,
+            Enabled = true,
+            UserId = userId
+        };
         OptionalAttributes = BuildOptionalAttributes(anchor);
         return Page();
     }

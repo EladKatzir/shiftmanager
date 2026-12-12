@@ -309,7 +309,7 @@ public sealed class CalendarNotesPageTests : IAsyncLifetime
         html.Body.Should().Contain("tabindex=\"-1\"", "the page and its root can take focus");
         html.Body.Should().NotContain("data-read-only", "an ordinary calendar has no read-only flag").And.NotContain("data-source-href");
         html.Body.Should().NotContain("=\"\"", "no attribute is written empty (Razor would write data-x=\"\" for a null)");
-        html.Scripts.Should().Contain("calendar-cell-notes.js").And.Contain("calendar-annotations.js")
+        html.Scripts.Should().Contain("calendar-cell-notes.js").And.Contain("calendar-annotations.js").And.Contain("calendar-annotation-expand.js")
             .And.Contain("calendar-realtime.js").And.Contain("signalr");
         html.Styles.Should().Contain("calendar-annotations.css");
     }
