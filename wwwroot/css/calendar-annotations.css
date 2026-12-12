@@ -858,6 +858,7 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 .cal-ft-editor__notices,
+.cal-ft-editor__alert,
 .cal-ft-editor__panel {
     display: flex;
     flex-direction: column;
@@ -909,7 +910,7 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 .cal-ft-editor__quote-label {
-    color: var(--text-muted);
+    color: var(--text);              /* on the panel's soft surface: the muted tone is under 4.5:1 there */
     font-size: var(--text-tiny);
 }
 

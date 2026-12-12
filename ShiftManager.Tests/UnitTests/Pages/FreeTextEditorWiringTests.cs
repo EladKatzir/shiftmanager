@@ -172,7 +172,9 @@ public sealed class FreeTextEditorWiringTests
     {
         var js = WithoutComments(EditorJs);
 
-        js.Should().Contain("typeof expand.nameControl === 'function'", "a parallel branch adds nameControl: call it if it exists");
+        js.Should().Contain("typeof o.expand.nameControl === 'function'", "the expand module names the shared pencil when it can (Node: 'limit 8')");
+        js.Should().Contain("expand: window.CalendarAnnotationExpand", "looked up when the pencil is shown, never at load");
+        Regex.Matches(js, @"placeSharedPencil\(\{").Should().HaveCount(1, "the wiring shows the pencil only through the tested rule");
         js.Should().Contain("typeof notes.addNote === 'function'", "Shift+F2 belongs to UI-04: absent until it is merged");
         js.Should().Contain("window.CalendarAnnotationDrafts || null");
         Regex.IsMatch(js, @"var\s+\w+\s*=\s*window\.CalendarModes\s*;\s*\n\s*var\s+\w+\s*=\s*window\.CalendarAnnotations").Should().BeFalse();
@@ -239,9 +241,56 @@ public sealed class FreeTextEditorWiringTests
         foreach (var (selector, body) in Rules(EditorBlock()))
         {
             if (!Regex.IsMatch(body, @"(?<![\w-])background(-color)?\s*:")) continue;
-            Regex.IsMatch(body, @"(?<![\w-])color\s*:\s*var\(--text").Should().BeTrue(
+            Regex.IsMatch(body, @"(?<![\w-])color\s*:\s*var\(--text\)").Should().BeTrue(
                 "{0} sets a background, so it states a readable text colour for it (light and dark)", selector);
         }
+    }
+
+    [Fact]
+    public void TextOnTheSoftPanelSurface_UsesTheFullTextColour()
+    {
+        // Fix round 1, U-m3: --text-muted on --surface-soft is under 4.5:1 in the light theme.
+        var label = Rules(EditorBlock()).Single(r => r.Selector == ".cal-ft-editor__quote-label");
+
+        Regex.Match(label.Body, @"(?<![\w-])color\s*:\s*([^;]+);").Groups[1].Value.Trim().Should().Be("var(--text)");
+    }
+
+    // ---- fix round 1: keyboard reach, announcements, click scope (the rules themselves are Node-tested) ---------
+
+    [Fact]
+    public void TheWiring_UsesTheTestedRules_ForKeys_Announcements_ClickScope_AndPlacement()
+    {
+        var js = WithoutComments(EditorJs);
+
+        js.Should().Contain("keyAction(e, { fullscreen: fullscreen, buttons: focusables().length > 1 })",
+            "U-I1: Tab is the next cell only while the editor has no button to tab to");
+        js.Should().Contain("else if (act.action === 'focus') focusStep(act.dir === 'prev');");
+        js.Should().Contain("nextFocusIndex(list.indexOf(document.activeElement), list.length, backwards)");
+        js.Should().Contain("var signature = renderSignatures(model);", "U-I2: a region is rebuilt only when its own content changes");
+        js.Should().Contain("if (ignoresCellClick(e.target, typeof window.getSelection === 'function' ? window.getSelection() : null)) return;",
+            "U-I3: chips, legacy notes and a text selection are left alone, before any preventDefault");
+        js.Should().Contain("overlay.style.maxHeight = place.maxHeight + 'px';", "U-I4");
+        js.Should().Contain("viewport: { top: 0, bottom: window.innerHeight }");
+    }
+
+    [Fact]
+    public void TheFailureNoticeAndThePanels_AreAlertRegions_AndTheEditorNeverClaimsToBeModal()
+    {
+        var js = WithoutComments(EditorJs);
+
+        Regex.Matches(js, @"\.setAttribute\('role', 'alert'\)").Should().HaveCount(2, "the failure notice and the conflict / recovery / tray panel");
+        js.Should().Contain("alertEl.setAttribute('role', 'alert')").And.Contain("panelEl.setAttribute('role', 'alert')");
+        js.Should().NotContain("aria-modal", "U-m2: the page behind is not inert, so the editor does not say it is modal");
+        js.Should().NotContain("counterEl.setAttribute('aria-live'", "the counter does not speak on every keystroke");
+    }
+
+    [Fact]
+    public void PageShortcuts_AreStoppedOnlyForTheEditorsOwnTextarea()
+    {
+        var js = WithoutComments(EditorJs);
+
+        js.Should().Contain("if (textarea && e.target === textarea && isPageShortcut(e)) {", "U-m4: other fields keep today's behaviour");
+        js.Should().NotContain("isPageShortcut(e) && isTyping(e.target)");
     }
 
     [Fact]

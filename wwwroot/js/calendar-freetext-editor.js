@@ -1320,7 +1320,7 @@
         var view = annotations().view ? annotations().view() : null;
         if (view && view.tabId) {
             var active = document.querySelector('.cal-tab.cal-tab--active');
-            return t('FreeText_Level_Tab', 'This tab: {0}').replace('{0}', textOf(active));
+            return fmt(t('FreeText_Level_Tab', 'This tab: {0}'), textOf(active));
         }
         return t('FreeText_Level_Calendar', 'Whole calendar');
     }
@@ -1332,12 +1332,12 @@
 
     // ---- the overlay -------------------------------------------------------------------------------------------------
 
-    var overlay = null, whereEl, levelEl, draftEl, unsavedEl, counterEl, noticesEl, textarea, panelEl, actionsEl;
+    var overlay = null, whereEl, levelEl, draftEl, unsavedEl, counterEl, noticesEl, alertEl, textarea, panelEl, actionsEl;
     var trayEl = null;
     var shown = null;             // { anchor, cell, rowId, viewOnly, cellFixed } while the overlay is open
     var fullscreen = false;
     var draftLabelOn = false;
-    var renderedSignature = '';
+    var rendered = { notices: '', alert: '', panel: '' };
     var positionQueued = false;
     var resizeObserver = null;
     var activatedListeners = [];
@@ -1357,8 +1357,8 @@
         unsavedEl = el('span', 'cal-ft-editor__unsaved', t('FreeText_Unsaved', 'Not saved'));
         unsavedEl.hidden = true;
         counterEl = el('span', 'cal-ft-editor__counter');
-        counterEl.hidden = true;
-        counterEl.setAttribute('aria-live', 'polite');
+        counterEl.hidden = true;             // no live region: a counter that speaks on every keystroke is noise; the
+                                             // "longer than 1000 characters" notice below is what gets announced
         head.appendChild(whereEl);
         head.appendChild(levelEl);
         head.appendChild(draftEl);
@@ -1369,6 +1369,12 @@
         noticesEl.setAttribute('role', 'status');
         noticesEl.setAttribute('aria-live', 'polite');
 
+        // A failed save and the conflict / recovery / tray panel are announced at once, and once: each is its own alert
+        // region, rebuilt only when what it shows changes (renderSignatures) — the focus stays in the textarea meanwhile.
+        alertEl = el('div', 'cal-ft-editor__alert');
+        alertEl.setAttribute('role', 'alert');
+        alertEl.hidden = true;
+
         textarea = el('textarea', 'cal-ft-editor__input');
         textarea.setAttribute('dir', 'auto');
         textarea.setAttribute('maxlength', String(MAX_LENGTH));
@@ -1376,6 +1382,7 @@
         textarea.setAttribute('aria-label', t('FreeText_Editor_Label', 'Free text'));
 
         panelEl = el('div', 'cal-ft-editor__panel');
+        panelEl.setAttribute('role', 'alert');
         panelEl.hidden = true;
 
         actionsEl = el('div', 'cal-ft-editor__actions');
@@ -1384,6 +1391,7 @@
 
         overlay.appendChild(head);
         overlay.appendChild(noticesEl);
+        overlay.appendChild(alertEl);
         overlay.appendChild(textarea);
         overlay.appendChild(panelEl);
         overlay.appendChild(actionsEl);
@@ -1394,8 +1402,11 @@
         textarea.addEventListener('compositionend', function () { controller.setComposing(false); });
         textarea.addEventListener('keydown', onEditorKeydown);
         overlay.addEventListener('keydown', function (e) {
-            // Escape on a button of the overlay (the textarea has its own handler): the editor is the top-most layer here.
-            if (e.target !== textarea && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); controller.escape().then(refocus); }
+            if (e.target === textarea) return;                  // the textarea has its own handler
+            // Escape on a button of the overlay: the editor is the top-most layer here.
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); controller.escape().then(refocus); return; }
+            // Tab on a button: on through the editor's controls and round again (never out to the page behind it).
+            if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); focusStep(e.shiftKey); }
         });
         overlay.addEventListener('click', onOwnClick);
     }
@@ -1415,6 +1426,22 @@
         textarea.style.height = 'auto';
         textarea.style.height = Math.min(textarea.scrollHeight + 2, 240) + 'px';
         queuePosition();
+    }
+
+    /** The editor's own controls in Tab order: the textarea, then every button that can be pressed now. */
+    function focusables() {
+        var list = [textarea];
+        var buttons = overlay.querySelectorAll('button');
+        for (var i = 0; i < buttons.length; i++) {
+            if (!buttons[i].disabled && buttons[i].getClientRects().length > 0) list.push(buttons[i]);
+        }
+        return list;
+    }
+
+    function focusStep(backwards) {
+        var list = focusables();
+        var next = nextFocusIndex(list.indexOf(document.activeElement), list.length, backwards);
+        if (next >= 0) list[next].focus({ preventScroll: false });
     }
 
     function refocus() {
@@ -1439,7 +1466,15 @@
         if (!header) {
             var thead = root.querySelector('thead');
             if (thead) clip.top = Math.max(clip.top, Math.min(thead.getBoundingClientRect().bottom, clip.bottom));
-            var label = root.querySelector('tbody .excel-calendar__row-label');
+            // The sticky label column: the first label that is displayed (a hidden first row has an empty box), else the
+            // head's corner cell.
+            var labels = root.querySelectorAll('tbody .excel-calendar__row-label');
+            var label = null;
+            for (var i = 0; i < labels.length && !label; i++) {
+                var box = labels[i].getBoundingClientRect();
+                if (box.width > 0 && box.height > 0) label = labels[i];
+            }
+            if (!label) label = root.querySelector('thead tr > :first-child');
             if (label) {
                 var l = label.getBoundingClientRect();
                 if (rtl) clip.right = Math.min(clip.right, Math.max(l.left, clip.left));
@@ -1460,6 +1495,7 @@
             // The on-screen keyboard shrinks the visual viewport: the editor (and its Save / Cancel) stays above it.
             overlay.style.top = vv ? Math.round(vv.offsetTop) + 'px' : '';
             overlay.style.height = vv ? Math.round(vv.height) + 'px' : '';
+            overlay.style.maxHeight = '';
             return;
         }
         overlay.style.height = '';
@@ -1473,11 +1509,15 @@
         if (!cell) return;                      // "row no longer displayed": the overlay stays where it was
         var root = closestOf(cell, '.excel-calendar');
         var rtl = isRtl(root || document.body);
+        overlay.style.maxHeight = '';                 // measured at its natural height, then capped to what is visible
         var place = placeOverlay(cell.getBoundingClientRect(), visibleGrid(root, shown.anchor.kind === 'header', rtl),
-            { minWidth: MIN_WIDTH, height: overlay.offsetHeight }, rtl);
+            { minWidth: MIN_WIDTH, height: overlay.offsetHeight, viewport: { top: 0, bottom: window.innerHeight } }, rtl);
         overlay.style.left = place.left + 'px';
         overlay.style.top = place.top + 'px';
         overlay.style.width = place.width + 'px';
+        // Never taller than the room below its top edge: a tall conflict panel scrolls inside the overlay and Save /
+        // Cancel stay on screen (zoom, a low window).
+        overlay.style.maxHeight = place.maxHeight + 'px';
         overlay.classList.toggle('cal-ft-editor--flipped', place.flipped);
         overlay.classList.toggle('cal-ft-editor--detached', place.detached);
     }
@@ -1534,21 +1574,28 @@
         return box;
     }
 
+    function lockable(b) {
+        b.setAttribute('data-ft-lock', '');          // disabled while a save or a re-read of this editor is out
+        return b;
+    }
+
+    function renderAlert(model) {
+        alertEl.textContent = '';
+        alertEl.hidden = !model.failure;
+        if (!model.failure) return;
+        var pair = FAILURE_TEXT[model.failure] || FAILURE_TEXT.failed;
+        var row = notice('error', t(pair[0], pair[1]));
+        row.appendChild(lockable(button('cal-ft-editor__btn', t('FreeText_Retry', 'Try again'), 'retry')));
+        row.appendChild(button('cal-ft-editor__btn', t('FreeText_Copy', 'Copy text'), 'copy'));
+        alertEl.appendChild(row);
+    }
+
     function renderNotices(model) {
         noticesEl.textContent = '';
         if (model.viewOnly) noticesEl.appendChild(notice('info', t('FreeText_ReadOnly', 'You can read this text but not change it.')));
         if (model.busy) noticesEl.appendChild(notice('info', t('FreeText_Loading', 'Loading the saved text...')));
-        if (model.failure) {
-            var pair = FAILURE_TEXT[model.failure] || FAILURE_TEXT.failed;
-            var row = notice('error', t(pair[0], pair[1]));
-            var retry = button('cal-ft-editor__btn', t('FreeText_Retry', 'Try again'), 'retry');
-            retry.disabled = model.saving || model.busy;
-            row.appendChild(retry);
-            row.appendChild(button('cal-ft-editor__btn', t('FreeText_Copy', 'Copy text'), 'copy'));
-            noticesEl.appendChild(row);
-        }
         if (model.tooLong) {
-            noticesEl.appendChild(notice('error', t('FreeText_TooLong', 'The text is longer than {0} characters. Shorten it to save.').replace('{0}', String(model.max))));
+            noticesEl.appendChild(notice('error', fmt(t('FreeText_TooLong', 'The text is longer than {0} characters. Shorten it to save.'), model.max)));
         }
         if (model.changedElsewhere) {
             noticesEl.appendChild(notice('warning', t('FreeText_ChangedElsewhere', 'Someone else changed this text. When you save, you will see both versions.')));
@@ -1563,16 +1610,14 @@
         var panel = model.panel;
         panelEl.hidden = !panel;
         if (!panel) return;
-        var off = model.saving || model.busy;
         var buttons = el('div', 'cal-ft-editor__panel-actions');
-        var b;
         if (panel.type === 'conflict') {
             var who = panel.server.updatedByName || t('FreeText_Conflict_Someone', 'someone else');
-            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', t('FreeText_Conflict_Title', 'This text was changed by {0}. Your text is above.').replace('{0}', who)));
+            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', fmt(t('FreeText_Conflict_Title', 'This text was changed by {0}. Your text is above.'), who)));
             panelEl.appendChild(quoted(t('FreeText_Conflict_Theirs', 'Their text'), panel.server.text, null, panel.server.updatedAt));
-            b = button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_KeepMine', 'Keep mine'), 'keepMine'); b.disabled = off; buttons.appendChild(b);
-            b = button('cal-ft-editor__btn', t('FreeText_UseTheirs', 'Use theirs'), 'useTheirs'); b.disabled = off; buttons.appendChild(b);
-            b = button('cal-ft-editor__btn', t('FreeText_EditMerged', 'Edit merged'), 'editMerged'); b.disabled = off; buttons.appendChild(b);
+            buttons.appendChild(lockable(button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_KeepMine', 'Keep mine'), 'keepMine')));
+            buttons.appendChild(lockable(button('cal-ft-editor__btn', t('FreeText_UseTheirs', 'Use theirs'), 'useTheirs')));
+            buttons.appendChild(lockable(button('cal-ft-editor__btn', t('FreeText_EditMerged', 'Edit merged'), 'editMerged')));
         } else if (panel.type === 'recovery') {
             panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', panel.older
                 ? t('FreeText_Recovery_Older', 'An unsaved draft of this text was found. It is older than the saved text.')
@@ -1607,16 +1652,28 @@
         var cancel = actionsEl.querySelector('.cal-ft-editor__cancel');
         if (cancel) cancel.textContent = model.viewOnly ? t('Close', 'Close') : t('Cancel', 'Cancel');
 
-        // Notices and the panel are rebuilt only when what they show changes (typing must not replace a focused button).
-        var signature = JSON.stringify([model.viewOnly, model.busy, model.saving, model.failure, model.tooLong, model.changedElsewhere,
-            model.otherTab, model.rowGone, model.panel ? [model.panel.type, model.panel.id || 0,
-                model.panel.server ? model.panel.server.version : 0, model.panel.draft ? model.panel.draft.savedAt : 0] : null]);
-        if (signature !== renderedSignature) {
-            renderedSignature = signature;
-            var hadFocus = overlay.contains(document.activeElement) && document.activeElement !== textarea;
-            renderNotices(model);
-            renderPanel(model);
-            if (hadFocus) textarea.focus({ preventScroll: true });
+        // Each region is rebuilt only when what IT shows changes: typing or a save going out must not replace a focused
+        // button, and an alert region that is rebuilt is announced again.
+        var signature = renderSignatures(model);
+        var lostFocus = false;
+        function rebuild(name, region, draw) {
+            if (signature[name] === rendered[name]) return;
+            rendered[name] = signature[name];
+            if (region.contains(document.activeElement)) lostFocus = true;
+            draw(model);
+        }
+        rebuild('notices', noticesEl, renderNotices);
+        rebuild('alert', alertEl, renderAlert);
+        rebuild('panel', panelEl, renderPanel);
+        if (lostFocus) textarea.focus({ preventScroll: true });
+
+        // The buttons that act on the editor's opening are dead while its save or re-read is out (§15 item 6) — switched
+        // in place, without rebuilding their region.
+        var locked = overlay.querySelectorAll('[data-ft-lock]');
+        for (var i = 0; i < locked.length; i++) {
+            var off = !!(model.saving || model.busy);
+            if (off && locked[i] === document.activeElement) textarea.focus({ preventScroll: true });
+            locked[i].disabled = off;
         }
         queuePosition();
     }
@@ -1782,8 +1839,9 @@
             levelEl.textContent = levelLabel();
             levelEl.hidden = !levelEl.textContent;
             overlay.setAttribute('aria-label', t('FreeText_Editor_Label', 'Free text') + (where ? ': ' + where : ''));
-            overlay.setAttribute('aria-modal', fullscreen ? 'true' : 'false');
-            renderedSignature = '';
+            // Never aria-modal, also not full screen: the page behind is not made inert, and saying so would hide it from
+            // a screen reader's browse mode while it is still there. Tab is kept inside the editor by its key handling.
+            rendered = { notices: '', alert: '', panel: '' };
             overlay.hidden = false;
             hidePencil();
             observe();
@@ -1849,7 +1907,7 @@
     }
 
     function onEditorKeydown(e) {
-        var act = keyAction(e, { fullscreen: fullscreen });
+        var act = keyAction(e, { fullscreen: fullscreen, buttons: focusables().length > 1 });
         if (act.action === 'none') return;
         e.stopPropagation();                        // the page's own Escape / Enter handlers must not act on this key too
         if (act.action === 'swallow') {
@@ -1858,17 +1916,19 @@
         }
         e.preventDefault();
         if (act.action === 'newline') insertNewline();
+        else if (act.action === 'focus') focusStep(act.dir === 'prev');
         else if (act.action === 'move') controller.move(act.dir);
         else if (act.action === 'commit') controller.commit();
         else if (act.action === 'escape') controller.escape().then(refocus);
     }
 
-    // Page shortcuts (Alt+Arrow period navigation, Ctrl+P) ignore events whose target is a textarea / input /
-    // contenteditable: stopped at the window before the pages' own document listeners see them.
+    // Page shortcuts (Alt+Arrow period navigation, Ctrl+P) must not fire while the user types in the editor: stopped at
+    // the window before the pages' own document listeners see them. Only for the editor's own textarea — every other
+    // field of the page keeps today's behaviour.
     function onWindowKeydown(e) {
-        if (isPageShortcut(e) && isTyping(e.target)) {
+        if (textarea && e.target === textarea && isPageShortcut(e)) {
             e.stopPropagation();
-            if (e.altKey && overlay && overlay.contains(e.target)) e.preventDefault();
+            if (e.altKey) e.preventDefault();
             return;
         }
         if (closestOf(e.target, OWN_SELECTOR) || isTyping(e.target)) return;
@@ -1950,7 +2010,9 @@
 
     function hidePencil() {
         var pencils = document.querySelectorAll('.cal-annot__edit--floating');
-        for (var i = 0; i < pencils.length; i++) pencils[i].hidden = true;
+        for (var i = 0; i < pencils.length; i++) {
+            if (pencils[i] !== document.activeElement) pencils[i].hidden = true;   // a focused pencil stays where it is
+        }
     }
 
     function hasOwnPencil(cell) {
@@ -1967,15 +2029,11 @@
         var pencil = floatingPencil(root);
         if (!pencil) return;
         if (pencil.parentNode === cell && !pencil.hidden) return;
-        var anchor = annotations().anchorOf(cell);
-        if (!anchor || !anchor.writable || !anchor.inWriteWindow || hasOwnPencil(cell) || (shown && shown.cell === cell)) {
-            pencil.hidden = true;
-            return;
-        }
-        cell.appendChild(pencil);                    // the cell is its positioned box; CSS puts it in the cell's corner
-        pencil.hidden = false;
-        var expand = window.CalendarAnnotationExpand;
-        if (expand && typeof expand.nameControl === 'function') expand.nameControl(pencil, cell);
+        placeSharedPencil({
+            pencil: pencil, cell: cell, anchor: annotations().anchorOf(cell), ownPencil: hasOwnPencil(cell),
+            editorOnCell: !!shown && shown.cell === cell, focusHeld: pencil === document.activeElement,
+            expand: window.CalendarAnnotationExpand          // looked up now: the module may not be loaded, or be older
+        });
     }
 
     function onPointerOver(e) {
@@ -2032,10 +2090,11 @@
         // 2. A chip's contextual indicator: the linked anchor (read-only when the user cannot write it).
         var indicator = closestOf(e.target, '.cal-ctx-ind');
         if (indicator && closestOf(indicator, GRID_SELECTOR)) {
+            var linked = linkedAnchor(indicator);
+            if (!linked) return;                     // nothing to open here: the click is left exactly as it was
             e.preventDefault();
             e.stopImmediatePropagation();
-            var linked = linkedAnchor(indicator);
-            if (linked) controller.open(linked, {});
+            controller.open(linked, {});
             return;
         }
 
@@ -2074,7 +2133,9 @@
         // 5. A cell body.
         var cell = closestOf(e.target, HOST_SELECTOR);
         if (!cell || !closestOf(cell, GRID_SELECTOR)) return;
-        if (closestOf(e.target, 'button, a, input, select, textarea, label, [data-assignment-id]')) return;
+        // Not the cell body: another control, a chip, a legacy note chip or panel, the contextual indicator — or the end
+        // of a text selection. Returned BEFORE any preventDefault: those clicks reach their own handlers untouched.
+        if (ignoresCellClick(e.target, typeof window.getSelection === 'function' ? window.getSelection() : null)) return;
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         if (cell.hasAttribute('data-ft-unsaved')) {
             // A text of this cell is waiting unsaved: activating the cell opens it, in any mode.
