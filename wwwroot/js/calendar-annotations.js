@@ -620,14 +620,16 @@
         /**
          * A text that was NOT sent and must not be lost quietly (a save through an opening that was superseded): it
          * stands as the anchor's failure like any hand-back — onSaveFailed, saveAll false, unload warning, `unsaved` of
-         * the next readCell.
+         * the next readCell — until the next save of the anchor or clearFailure drops it (the editor must keep the text
+         * itself). The hook runs from a microtask, never inside the save() that was refused: a handler that saves or
+         * closes would otherwise re-enter it.
          */
         function handBack(anchor, text, baseVersion, reason) {
             var state = stateOf(anchor, true);
             var failure = { ok: false, reason: reason, status: 0, anchor: anchor, text: text, baseVersion: baseVersion };
             state.failed = failure;
             log('save refused: ' + reason, state.key);
-            safeCall(hooks.onSaveFailed, [anchor, failure], log);
+            Promise.resolve().then(function () { safeCall(hooks.onSaveFailed, [anchor, failure], log); });
             settleIdle();
             notifyChange();
             return failure;
@@ -1339,7 +1341,8 @@
          *   0. Before all that, and again after the read: ONE Free Text writer per anchor. While another registered
          *      input that saves Free Text sits on the anchor the answer is { ok: false, reason: 'busy' } and no GET is
          *      sent — no editable pair is handed out twice. options.input names the caller's own input, so an editor
-         *      that already holds the anchor can read it again.
+         *      that already holds the anchor can read it again — only while clean ({ input, text }) or on the user's
+         *      discard ({ input, discard: true }); otherwise { ok: false, reason: 'dirty' }, nothing read.
          */
         var openings = {};         // anchorKey -> the current opening of the anchor (the last one readCell handed out)
         var openingSeq = 0;
@@ -1356,7 +1359,13 @@
          *                                    overwrite> moves the base to that version — only to one this opening was
          *                                    itself shown (its conflicts), never to anything newer; any other value
          *                                    changes nothing and the save stays a conflict.
-         *   opening.adopt(state) -> boolean  takes an onRemoteChange 'refresh' (version together with text).
+         *   opening.adopt(state, shows) -> boolean   moves the opening to state = { version, text } (an onRemoteChange
+         *                                    'refresh', or the `server` of a conflict). Only for an editor that is
+         *                                    CLEAN — shows = { text: what the textarea shows now }, equal to
+         *                                    opening.text or to state.text — or whose user chose to drop the text
+         *                                    (shows = { discard: true }). A dirty editor's base moves only through its
+         *                                    own save results or an overwrite of a conflict it was shown: adopting
+         *                                    would put a newer version under text that never saw it.
          *   opening.isCurrent()              false once a later readCell of the SAME anchor handed out another opening.
          * A save through an opening that is no longer current is not sent: its base and text predate the newer editor,
          * and the queue's lift would let it overwrite. It comes back as 'staleOpening' and stands as a hand-back.
@@ -1397,10 +1406,14 @@
                         return result;
                     });
                 },
-                adopt: function (state) {
+                adopt: function (state, shows) {
                     if (openings[key] !== opening || !state) return false;
                     if (typeof state.version !== 'number' || typeof state.text !== 'string') return false;
                     if (state.version < opening.version) return false;
+                    if (!shows || !(shows.discard === true
+                        || (typeof shows.text === 'string' && (shows.text === opening.text || shows.text === state.text)))) {
+                        return false;
+                    }
                     opening.version = state.version;
                     opening.text = state.text;
                     shown = shown === null ? state.version : Math.max(shown, state.version);
@@ -1425,6 +1438,12 @@
             var attempts = 0;
             function refused() {
                 return withUnsaved(anchor, { ok: false, reason: 'busy', status: 0 });
+            }
+            // The registered editor reading its own anchor again would trade its opening for one on a newer base: only
+            // when it is clean (options.text is what it shows, equal to its opening's text) or its user discards.
+            var held = self && guard.inputs().indexOf(self) !== -1 ? openings[anchorKey(anchor)] : null;
+            if (held && !(options.discard === true || (typeof options.text === 'string' && options.text === held.text))) {
+                return Promise.resolve(withUnsaved(anchor, { ok: false, reason: 'dirty', status: 0 }));
             }
             function attempt() {
                 attempts++;

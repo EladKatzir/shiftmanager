@@ -67,7 +67,7 @@ function movingEditor(runtime) {
         onRemoteChange(anchor, s) {
             e.notices.push(anchor.date + ':' + s.state);
             if (s.state === 'changedElsewhere') return;
-            if (!e.input.isDirty() && e.opening.adopt(s)) e.value = e.opening.text;
+            if (!e.input.isDirty() && e.opening.adopt(s, { text: e.value })) e.value = e.opening.text;
         }
     };
     e.save = () => {
@@ -222,18 +222,18 @@ test('a read that failed still gives an opening when a text is unsaved (the user
 test('adopt takes a version only together with its text, only when it is not older, and only while the opening is current', async () => {
     const w = world({ text: 'old', version: 1 });
     const o = (await w.runtime.readCell(A)).opening;
-    assert.equal(o.adopt({ state: 'changedElsewhere', kind: 'freeText' }), false);
-    assert.equal(o.adopt({ state: 'refresh', kind: 'note' }), false);
-    assert.equal(o.adopt({ state: 'refresh', version: 3 }), false, 'a version without its text');
-    assert.equal(o.adopt({ state: 'refresh', version: 3, text: 'three' }), true);
+    assert.equal(o.adopt({ state: 'changedElsewhere', kind: 'freeText' }, { text: 'old' }), false);
+    assert.equal(o.adopt({ state: 'refresh', kind: 'note' }, { text: 'old' }), false);
+    assert.equal(o.adopt({ state: 'refresh', version: 3 }, { text: 'old' }), false, 'a version without its text');
+    assert.equal(o.adopt({ state: 'refresh', version: 3, text: 'three' }, { text: 'old' }), true);
     assert.deepEqual([o.version, o.text], [3, 'three']);
-    assert.equal(o.adopt({ state: 'refresh', version: 2, text: 'two' }), false, 'older');
+    assert.equal(o.adopt({ state: 'refresh', version: 2, text: 'two' }, { text: 'three' }), false, 'older');
     assert.deepEqual([o.version, o.text], [3, 'three']);
 
     w.write('x'); w.write('y'); w.write('z');         // v4
     const next = (await w.runtime.readCell(A)).opening;
     assert.equal(o.isCurrent(), false);
-    assert.equal(o.adopt({ state: 'refresh', version: 9, text: 'nine' }), false, 'superseded');
+    assert.equal(o.adopt({ state: 'refresh', version: 9, text: 'nine' }, { discard: true }), false, 'superseded');
     assert.deepEqual([o.version, next.version], [3, 4]);
 });
 
