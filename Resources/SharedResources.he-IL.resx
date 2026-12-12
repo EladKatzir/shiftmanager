@@ -17212,4 +17212,22 @@
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>הערות יום ישנות ל־{0} ({1})</value>
   </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>נכתבה על ידי</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>נוספה</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>מחיקת הערה</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את ההערה.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>לא ניתן היה למחוק את ההערה.</value>
+  </data>
 </root>

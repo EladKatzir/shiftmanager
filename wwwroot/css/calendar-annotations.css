@@ -606,3 +606,102 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     border-inline-start-style: dashed;
     border-inline-start-color: var(--border-strong);
 }
+
+/* ==========================================================================
+   LEG-03: legacy person notes (type B: the text chips and the 📝 badges) that open their details
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A person note that opens its details looks
+   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed edge and a pointer. It takes no more
+   room than before: the chip changes only the STYLE and COLOUR of the accent edge it already has (no border width, no
+   shorthand: the other three edges stay borderless), and the badge, which has no border at all, gets a dashed underline
+   instead of one. Nothing here sets padding, margin, font size, line height, height or display (the cell is tight). The
+   details popover itself is the EVT-04 one; this adds what a note needs there: the author lines, and the Delete action with
+   its confirmation. Every coloured background states its own text colour: the soft surface takes the text colour in both
+   themes; the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
+   danger colour (the theme's white-on-danger pair is about 2.4:1 in the dark theme, so it is not used). The chip rule is
+   (0,4,0), above the dark theme's (0,3,0) override of calendar.css, so no priority override is needed. Only logical
+   properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    background: var(--surface-soft);
+    color: var(--text);
+    font-style: italic;
+    cursor: pointer;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"]:hover {
+    text-decoration-style: solid;
+}
+
+.assignment-details__author {
+    margin: 0;
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.assignment-details__confirm {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.assignment-details__button {
+    min-block-size: 28px;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.assignment-details__button:hover,
+.assignment-details__button:focus-visible {
+    border-color: var(--text-muted);
+}
+
+.assignment-details__button:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus);
+}
+
+.assignment-details__button:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.assignment-details__button--danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.assignment-details__button--danger:hover,
+.assignment-details__button--danger:focus-visible {
+    border-color: var(--danger);
+}

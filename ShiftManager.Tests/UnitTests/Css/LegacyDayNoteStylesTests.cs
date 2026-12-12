@@ -152,7 +152,11 @@ public class LegacyDayNoteStylesTests
         var label = raw.IndexOf("LEG-01: legacy day notes", StringComparison.Ordinal);
         label.Should().BeGreaterThan(-1, "the section is labelled");
         var start = raw.LastIndexOf("/*", label, StringComparison.Ordinal);
+        // The section ends where the next banner starts: a later task's section (LEG-03 appends one) is judged by that
+        // task's own tests, not by this one (LEG-01 review, Minor 1).
+        var next = raw.IndexOf("/* ====", label, StringComparison.Ordinal);
+        var section = next < 0 ? raw[start..] : raw[start..next];
 
-        CommentRegex.Replace(raw[start..], "").Should().NotContain("!important");
+        CommentRegex.Replace(section, "").Should().NotContain("!important");
     }
 }

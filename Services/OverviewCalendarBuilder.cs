@@ -82,7 +82,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             kvp => kvp.Key,
             kvp => kvp.Value
                 .Where(e => e.EntryType == CalendarTextEntryType.QuickEntry)
-                .Select(e => e.Text)
+                .Select(e => (e.Id, e.Text))
                 .ToList())
             .Where(kvp => kvp.Value.Count > 0)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
@@ -123,6 +123,13 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         calendarData.TotalRows = calendarData.Rows.Count + (calendarData.Groups?.Count ?? 0) + 1;
         calendarData.RowOrderContextKey = $"overview:{companyId}";
         calendarData.ColumnWidthContextKey = $"overview:{companyId}";
+
+        // LEG-03: with the annotations switch on, a person note (the 📝 badge) opens its details under this desk's Overview
+        // calendar. Overview and Team (which share this builder) carry no annotation configuration of their own yet
+        // (OV-01 / TM-01), so the grid component is told the scope here; the component, not this builder, decides per
+        // render whether the notes are enabled. Switch off: no scope, today's model.
+        if (crossDeskProjection && companyId > 0)
+            calendarData.LegacyNoteScopeKey = CalendarRef.Overview(companyId).ScopeKey;
 
         return calendarData;
     }
@@ -371,7 +378,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         Dictionary<(int UserId, DateOnly Date), List<string>> chores,
         Dictionary<(int UserId, DateOnly Date), List<string>> onDuties,
         Dictionary<(int UserId, DateOnly Date), string> notes,
-        Dictionary<(int UserId, DateOnly Date), List<string>> quickEntries)
+        Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> quickEntries)
     {
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 
@@ -452,7 +459,9 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                 if (hasTextEntries)
                 {
                     cell.Overlay.HasTextEntry = true;
-                    cell.Overlay.TextEntryTexts = entryTexts!;
+                    cell.Overlay.TextEntryTexts = entryTexts!.Select(e => e.Text).ToList();
+                    // LEG-03: which entry each badge is (parallel to the texts), so a badge can open its note's details.
+                    cell.Overlay.TextEntryIds = entryTexts!.Select(e => e.Id).ToList();
                 }
             }
 
