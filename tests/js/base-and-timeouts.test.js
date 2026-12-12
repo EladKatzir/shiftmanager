@@ -93,9 +93,9 @@ test('I-1: onSaveFailed receives (anchor, failure) and onSaved receives (anchor,
 
 test('I-2: readCell returns the text and the version together, also for a cleared cell and for a cell never written', async () => {
     const cleared = world({ text: '', version: 4 });
-    assert.deepEqual(await cleared.runtime.readCell(A), { ok: true, text: '', version: 4, updatedByName: 'Dana', updatedAt: 't', canWrite: true });
+    assert.deepEqual(await cleared.runtime.readCell(A), { ok: true, text: '', version: 4, updatedByName: 'Dana', updatedAt: 't', canWrite: true, unsaved: null });
     const never = world(null);
-    assert.deepEqual(await never.runtime.readCell(A), { ok: true, text: '', version: 0, updatedByName: null, updatedAt: null, canWrite: true });
+    assert.deepEqual(await never.runtime.readCell(A), { ok: true, text: '', version: 0, updatedByName: null, updatedAt: null, canWrite: true, unsaved: null });
     const written = world({ text: 'a long text the preview would clamp', version: 9 });
     const cell = await written.runtime.readCell(A);
     assert.equal(cell.text, 'a long text the preview would clamp');
@@ -105,7 +105,7 @@ test('I-2: readCell returns the text and the version together, also for a cleare
 test('I-2: readCell never rejects: 404, 403, a network error and an answer that is not the endpoint\'s are failures', async () => {
     const w = world(null);
     w.fetchCell = async () => ({ status: 404, body: null });
-    assert.deepEqual(await w.runtime.readCell(A), { ok: false, reason: 'notFound', status: 404 });
+    assert.deepEqual(await w.runtime.readCell(A), { ok: false, reason: 'notFound', status: 404, unsaved: null });
     w.fetchCell = async () => ({ status: 403, body: null });
     assert.equal((await w.runtime.readCell(A)).reason, 'forbidden');
     w.fetchCell = async () => { throw new Error('offline'); };
@@ -323,9 +323,9 @@ test('I-4: a network error is also an unknown outcome', async () => {
 
 test('I-4: an HTTP answer is a known outcome', async () => {
     const w = world({ text: 'opened', version: 1 });
-    w.post = async () => ({ status: 500, body: null });
+    w.post = async () => ({ status: 403, body: null });
     const result = await w.runtime.queue.enqueueSave(A, 'mine', { baseVersion: 1 });
-    assert.equal(result.reason, 'server');
+    assert.equal(result.reason, 'forbidden');
     assert.equal('outcomeUnknown' in result, false);
     w.post = async (anchor, text, base) => w.answerPost(anchor, text, base);
     await w.runtime.queue.enqueueSave(A, 'mine', { baseVersion: 1 });

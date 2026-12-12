@@ -76,3 +76,48 @@ function runScript(name, globals) {
 function readJs(name) { return fs.readFileSync(jsPath(name), 'utf8'); }
 
 module.exports = { loadCore, makeTimers, deferred, settle, makeEventTarget, runScript, readJs, jsPath };
+
+/**
+ * A runtime of calendar-annotations.js on manual timers over ONE anchor's server row with the real
+ * optimistic-concurrency rule. `w.post`, `w.fetchCell`, `w.fetchFragment` can each be replaced by a test.
+ */
+function makeWorld(row, view) {
+    const core = loadCore();
+    const timers = makeTimers();
+    const server = { text: row ? row.text : '', version: row ? row.version : 0, exists: !!row };
+    const w = { core, timers, server, posts: [], cellReads: 0, fragmentFetches: 0, aborts: 0, navigations: [], cell: { version: null, html: '' } };
+    w.answerPost = (anchor, text, baseVersion) => {
+        if (baseVersion !== server.version) {
+            return { status: 409, body: { server: { text: server.text, version: server.version, updatedByName: 'Dana', updatedAt: 't' } } };
+        }
+        if (server.text === text) return { status: 200, body: { noChange: true } };
+        server.text = text; server.version += 1; server.exists = true;
+        return { status: 200, body: { version: server.version, savedAt: 't' } };
+    };
+    w.cellBody = () => ({
+        freeText: server.exists ? { text: server.text, version: server.version, updatedByName: 'Dana', updatedAt: 't' } : null,
+        permissions: { canWriteFreeText: true }
+    });
+    w.post = async (anchor, text, baseVersion) => w.answerPost(anchor, text, baseVersion);
+    w.fetchCell = async () => ({ status: 200, body: w.cellBody() });
+    w.fetchFragment = async () => ({ version: server.version, html: 'v' + server.version, indicators: [] });
+    w.write = (text) => { server.text = text; server.version += 1; server.exists = true; return server.version; };   // another user
+    w.runtime = core.createRuntime({
+        post(anchor, text, baseVersion, signal) { w.posts.push({ text, baseVersion, signal }); return w.post(anchor, text, baseVersion, signal); },
+        fetchCell(anchor, signal) { w.cellReads++; return w.fetchCell(anchor, signal); },
+        fetchFragment(anchor, v, signal) { w.fragmentFetches++; return w.fetchFragment(anchor, v, signal); },
+        dom: {
+            cells: () => [w.cell],
+            applyTo(cell, fragment) { cell.version = fragment.version; cell.html = fragment.html; },
+            applyIndicators() {}
+        },
+        getView: () => view,
+        refreshGrid() {}, refresh() {}, reload() {},
+        navigateTo(url) { w.navigations.push(url); },
+        setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+        createAbort() { return { signal: { aborted: false }, abort() { this.signal.aborted = true; w.aborts++; } }; }
+    });
+    return w;
+}
+
+module.exports.makeWorld = makeWorld;
