@@ -14,8 +14,11 @@
  *   CalendarEditGuard.register(input) with
  *     input = { isDirty(): boolean, isComposing?(): boolean, saveIfDirty?(): Promise<boolean>,
  *               anchor?: Anchor | (() => Anchor | null), onRemoteChange?(anchor, state) }
- *   CalendarAnnotations.enqueueSave(anchor, text, { baseVersion }) -> Promise<SaveResult>   (never rejects)
- *   CalendarAnnotations.setHooks({ onSaveFailed(anchor, failure), onSaved(anchor, result) })
+ *   CalendarAnnotations.readCell(anchor) -> Promise<{ ok, text, version, canWrite, ... }>   the ONE way to open an editor:
+ *                                           text and version read together from GET Cell (never from the cell's preview)
+ *   CalendarAnnotations.enqueueSave(anchor, text, { baseVersion }) -> Promise<SaveResult>   (never rejects; a save
+ *                                           without a known base is refused as 'baseUnknown', never sent with 0)
+ *   CalendarAnnotations.setHooks({ onSaveFailed(anchor, failure), onSaved(anchor, result) })   two arguments each
  *   Anchor = { scope, kind: 'header'|'person'|'slot'|'duty', date: 'yyyy-MM-dd', target }
  *
  * JS never builds annotation markup: the patcher only swaps the server-rendered fragment of GET CellFragment.
@@ -285,6 +288,103 @@
         return 'server';
     }
 
+    // ---- Timeouts --------------------------------------------------------------------------------------------------------
+
+    // A request with no answer must not hold an anchor (and with it saveAll / navigate) forever. Values:
+    //   POST FreeText 20 s — a single-row write that answers in well under a second on the LAN this runs on; 20 s is far
+    //     beyond any slow answer, and still below the 30 s after which SignalR itself declares the connection dead, so the
+    //     user gets the text handed back before the page says "disconnected".
+    //   GET Cell / GET CellFragment 10 s — reads with a 100 ms budget (05 §14); nothing is lost by giving up early, and a
+    //     fragment is retried (2 s, then 5 s) and then left to the next event.
+    var POST_TIMEOUT_MS = 20000;
+    var READ_TIMEOUT_MS = 10000;
+    var FRAGMENT_RETRY_DELAYS_MS = [2000, 5000];
+
+    function timersOf(deps) {
+        if (!deps || typeof deps.setTimeout !== 'function') return null;       // no timers injected: no timeouts
+        return { set: deps.setTimeout, clear: typeof deps.clearTimeout === 'function' ? deps.clearTimeout : noop };
+    }
+
+    /**
+     * start(signal) -> Promise, raced against a timer. On time-out the request is aborted through createAbort()
+     * ({ signal, abort() } — an AbortController in the browser) and the promise rejects with { timeout: true }, whether
+     * or not the transport ever settles. start is called synchronously.
+     */
+    function withTimeout(start, ms, timers, createAbort) {
+        var control = null;
+        if (timers && ms > 0 && typeof createAbort === 'function') {
+            try { control = createAbort() || null; } catch (e) { control = null; }
+        }
+        var started;
+        try {
+            started = Promise.resolve(start(control ? control.signal : undefined));
+        } catch (e) {
+            started = Promise.reject(e);
+        }
+        if (!timers || !(ms > 0)) return started;
+        return new Promise(function (resolve, reject) {
+            var done = false;
+            var id = timers.set(function () {
+                if (done) return;
+                done = true;
+                if (control && typeof control.abort === 'function') {
+                    try { control.abort(); } catch (e) { /* nothing to do: the answer is ignored anyway */ }
+                }
+                reject({ name: 'TimeoutError', timeout: true, message: 'no answer within ' + ms + ' ms' });
+            }, ms);
+            started.then(
+                function (value) { if (done) return; done = true; timers.clear(id); resolve(value); },
+                function (error) { if (done) return; done = true; timers.clear(id); reject(error); });
+        });
+    }
+
+    /**
+     * readCell(anchor) over GET Cell: the stored Free Text of the viewed level, text and version TOGETHER.
+     *   deps.fetchCell(anchor, signal) -> Promise<{ status, body }>
+     * Resolves (never rejects) with
+     *   { ok: true, text, version, updatedByName, updatedAt, canWrite }   version 0 + '' = never written;
+     *                                                                     version N + '' = cleared (N is the base to send)
+     *   { ok: false, reason: 'notFound'|'forbidden'|'unauthorized'|'invalid'|'server'|'network'|'timeout'|'unavailable', status }
+     */
+    function createCellReader(deps) {
+        deps = deps || {};
+        var timers = timersOf(deps);
+        var timeoutMs = deps.timeoutMs > 0 ? deps.timeoutMs : READ_TIMEOUT_MS;
+        return function readCell(anchor) {
+            if (typeof deps.fetchCell !== 'function') return Promise.resolve({ ok: false, reason: 'unavailable', status: 0 });
+            return withTimeout(function (signal) { return deps.fetchCell(anchor, signal); }, timeoutMs, timers, deps.createAbort)
+                .then(function (response) {
+                    var status = response && typeof response.status === 'number' ? response.status : 0;
+                    var body = response ? response.body : null;
+                    if (status !== 200) return { ok: false, reason: failureReason(status), status: status };
+                    if (!body || typeof body !== 'object' || !('freeText' in body)) return { ok: false, reason: 'server', status: 200 };
+                    var canWrite = !!(body.permissions && body.permissions.canWriteFreeText);
+                    var stored = body.freeText;
+                    if (stored === null) {
+                        return { ok: true, text: '', version: 0, updatedByName: null, updatedAt: null, canWrite: canWrite };
+                    }
+                    if (typeof stored !== 'object' || typeof stored.version !== 'number' || !isFinite(stored.version)) {
+                        return { ok: false, reason: 'server', status: 200 };
+                    }
+                    return {
+                        ok: true,
+                        text: typeof stored.text === 'string' ? stored.text : '',
+                        version: stored.version,
+                        updatedByName: stored.updatedByName === undefined ? null : stored.updatedByName,
+                        updatedAt: stored.updatedAt === undefined ? null : stored.updatedAt,
+                        canWrite: canWrite
+                    };
+                }, function (error) {
+                    return { ok: false, reason: error && error.timeout ? 'timeout' : 'network', status: 0 };
+                });
+        };
+    }
+
+    /** A base version the caller KNOWS: a non-negative integer number. null / undefined / NaN / a string are "unknown". */
+    function isKnownBase(value) {
+        return typeof value === 'number' && isFinite(value) && value >= 0 && Math.floor(value) === value;
+    }
+
     function nonNegativeInt(value) {
         var n = typeof value === 'number' ? value : parseInt(value, 10);
         return isFinite(n) && n > 0 ? Math.floor(n) : 0;
@@ -292,10 +392,20 @@
 
     /**
      * Per-anchor save queue for POST FreeText.
-     *   deps.post(anchor, text, baseVersion) -> Promise<{ status, body }>   (rejects on a network error)
+     *   deps.post(anchor, text, baseVersion, signal) -> Promise<{ status, body }>   (rejects on a network error)
      *   deps.onSaved(anchor, result), deps.onSaveFailed(anchor, failure), deps.onEventsReleased(events[])
+     *   deps.readCell(anchor) -> Promise<{ ok, text, version }>   (optional; re-reads the base after an unknown outcome)
+     *   deps.setTimeout / clearTimeout / createAbort / postTimeoutMs   (optional; without timers there is no time-out)
      *
      * Rules:
+     *   - a save needs a KNOWN base ({ baseVersion: non-negative integer }); without one it is refused ('baseUnknown')
+     *     and nothing is sent — 0 would conflict on a cleared cell, and a base read without its text could overwrite;
+     *   - a POST with no answer within the time-out, or a network error, is a failure whose OUTCOME IS UNKNOWN (the
+     *     server may have committed): the anchor is handed back with the local text and `outcomeUnknown: true`, and the
+     *     next save of that anchor first re-reads the cell. If the stored text is the one this tab sent, the save did
+     *     land and its version becomes the tab's last saved version (no conflict with oneself, and its late echo is an
+     *     echo); otherwise the save goes out on the editor's own base and a foreign change is a real 409. When the
+     *     re-read fails nothing is sent and the anchor is handed back again;
      *   - one save in flight per anchor; saves of different anchors never wait for each other;
      *   - the base sent is max(the editor's base, the version this tab last saved for the anchor): a save queued behind
      *     another on the same anchor chains from the previous response, and a reopened editor with a stale base never
@@ -315,14 +425,27 @@
             onSaveFailed: deps.onSaveFailed,
             onEventsReleased: deps.onEventsReleased
         };
-        var states = {};           // anchorKey -> { anchor, inFlight, pending[], lastSaved, held[], failed }
+        var states = {};           // anchorKey -> { anchor, inFlight, pending[], lastSaved, held[], failed, uncertain }
         var idleWaiters = [];
+        var changeListeners = [];
+        var timers = timersOf(deps);
+        var postTimeoutMs = deps.postTimeoutMs > 0 ? deps.postTimeoutMs : POST_TIMEOUT_MS;
+        var canReadCell = typeof deps.readCell === 'function';
+
+        // Busy / failure state changed (the unload warning listens).
+        function notifyChange() {
+            for (var i = 0; i < changeListeners.length; i++) safeCall(changeListeners[i], [], log);
+        }
 
         function stateOf(anchor, create) {
             var key = typeof anchor === 'string' ? anchor : anchorKey(anchor);
             var state = states[key];
             if (!state && create) {
-                state = states[key] = { key: key, anchor: anchor, inFlight: null, pending: [], lastSaved: 0, held: [], failed: null };
+                state = states[key] = {
+                    key: key, anchor: anchor, inFlight: null, pending: [], lastSaved: 0, held: [], failed: null,
+                    uncertain: null,       // { text, base } of a sent save whose outcome is unknown
+                    resolving: null        // the re-read of the cell that settles `uncertain`, while it runs
+                };
             }
             return state || null;
         }
@@ -364,44 +487,87 @@
         }
 
         function enqueueSave(anchor, text, options) {
+            var localText = text === null || text === undefined ? '' : String(text);
+            var base = options ? options.baseVersion : undefined;
+            if (!isKnownBase(base)) {
+                // Nothing is attempted and nothing is pending: the caller still holds the text. It must read the cell
+                // (readCell) and decide with the user, not guess a base.
+                return Promise.resolve({ ok: false, reason: 'baseUnknown', status: 0, anchor: anchor, text: localText, baseVersion: null });
+            }
             var state = stateOf(anchor, true);
             state.anchor = anchor;
             state.failed = null;       // saving again is the retry of a handed-back anchor
             return new Promise(function (resolve) {
-                state.pending.push({
-                    anchor: anchor,
-                    text: text === null || text === undefined ? '' : String(text),
-                    baseVersion: nonNegativeInt(options && options.baseVersion),
-                    resolve: resolve
-                });
+                state.pending.push({ anchor: anchor, text: localText, baseVersion: base, resolve: resolve });
                 pump(state);
+                notifyChange();
             });
+        }
+
+        /**
+         * Settles `uncertain` by reading the cell. Resolves null when the base is known again (or still honestly the old
+         * one), or the failed read ({ ok: false, reason, status }) when the cell could not be read. One read at a time.
+         */
+        function resolveUncertain(state) {
+            if (state.resolving) return state.resolving;
+            var asked = state.uncertain;
+            var read;
+            try {
+                read = Promise.resolve(deps.readCell(state.anchor));
+            } catch (e) {
+                read = Promise.resolve(null);
+            }
+            state.resolving = read.then(function (cell) { return cell; }, function () { return null; }).then(function (cell) {
+                state.resolving = null;
+                if (!cell || !cell.ok) return cell || { ok: false, reason: 'network', status: 0 };
+                if (state.uncertain === asked && cell.version > asked.base) {
+                    // Something was stored after the base that was sent. If it is the text this tab sent, the save landed.
+                    if (cell.text === asked.text) state.lastSaved = Math.max(state.lastSaved, cell.version);
+                    state.uncertain = null;
+                }
+                // version <= base: not stored (yet) — stay uncertain; the next attempt reads again.
+                return null;
+            });
+            return state.resolving;
         }
 
         function pump(state) {
             if (state.inFlight !== null || state.pending.length === 0) return;
             var job = state.pending.shift();
             state.inFlight = job;
-            job.sentBase = Math.max(job.baseVersion, state.lastSaved);
-            var sent;
-            try {
-                sent = Promise.resolve(deps.post(job.anchor, job.text, job.sentBase));
-            } catch (e) {
-                sent = Promise.reject(e);
+            if (state.uncertain && canReadCell) {
+                resolveUncertain(state).then(function (unread) {
+                    if (unread) {
+                        fail(state, job, {
+                            reason: unread.reason === 'timeout' ? 'timeout' : (unread.reason || 'network'),
+                            status: unread.status || 0, outcomeUnknown: true
+                        }, null);
+                    } else {
+                        send(state, job);
+                    }
+                });
+                return;
             }
-            sent.then(
+            send(state, job);
+        }
+
+        function send(state, job) {
+            job.sentBase = Math.max(job.baseVersion, state.lastSaved);
+            withTimeout(function (signal) { return deps.post(job.anchor, job.text, job.sentBase, signal); },
+                postTimeoutMs, timers, deps.createAbort).then(
                 function (response) { complete(state, job, response, null); },
                 function (error) { complete(state, job, null, error); });
         }
 
         function complete(state, job, response, error) {
-            state.inFlight = null;
             var status = response && typeof response.status === 'number' ? response.status : 0;
             var body = response ? response.body : null;
             var saved = status === 200 && !!body && typeof body === 'object'
                 && (typeof body.version === 'number' || body.noChange === true);
 
             if (saved) {
+                state.inFlight = null;
+                state.uncertain = null;
                 var result = { ok: true, noChange: body.noChange === true, baseVersion: job.sentBase };
                 if (typeof body.version === 'number') {
                     state.lastSaved = Math.max(state.lastSaved, body.version);
@@ -415,23 +581,37 @@
                 safeCall(hooks.onSaved, [job.anchor, result], log);
                 pump(state);
                 settleIdle();
+                notifyChange();
                 return;
             }
 
+            if (response) {
+                state.uncertain = null;            // the server answered: nothing is unknown
+                fail(state, job, { reason: status === 200 ? 'server' : failureReason(status), status: status }, body);
+                return;
+            }
+            // No answer (time-out) or a network error: the request may or may not have been committed.
+            if (canReadCell) state.uncertain = { text: job.text, base: job.sentBase };
+            fail(state, job, { reason: error && error.timeout ? 'timeout' : 'network', status: 0, outcomeUnknown: true, cause: error }, null);
+        }
+
+        function fail(state, job, fields, body) {
+            state.inFlight = null;
             var failure = {
                 ok: false,
-                reason: response ? (status === 200 ? 'server' : failureReason(status)) : 'network',
-                status: status,
+                reason: fields.reason,
+                status: fields.status,
                 anchor: job.anchor,
                 text: job.text,
-                baseVersion: job.sentBase
+                baseVersion: typeof job.sentBase === 'number' ? job.sentBase : job.baseVersion
             };
+            if (fields.outcomeUnknown) failure.outcomeUnknown = true;
             if (body && typeof body === 'object') {
                 if (body.server) failure.server = body.server;
                 if (body.error) failure.error = body.error;
                 if (body.message) failure.message = body.message;
             }
-            if (error) failure.cause = error;
+            if (fields.cause) failure.cause = fields.cause;
 
             // The chain ends here: what was queued behind carries newer text for the same anchor, so the newest one is
             // what goes back to the user — once.
@@ -456,6 +636,7 @@
             }
             safeCall(hooks.onSaveFailed, [job.anchor, handBack], log);
             settleIdle();
+            notifyChange();
         }
 
         function releaseHeld(state) {
@@ -484,6 +665,14 @@
                 state.held.push(evt);
                 return 'held';
             }
+            if (state.uncertain && canReadCell && evt.version > state.lastSaved) {
+                // It may be the late echo of this tab's own save whose answer never came: ask the cell before judging.
+                state.held.push(evt);
+                resolveUncertain(state).then(function () {
+                    if (!busyState(state)) releaseHeld(state);       // a save started meanwhile releases them itself
+                });
+                return 'held';
+            }
             return evt.version <= state.lastSaved ? 'echo' : 'pass';
         }
 
@@ -497,6 +686,7 @@
             if (!state || !state.failed) return false;
             state.failed = null;
             settleIdle();
+            notifyChange();
             return true;
         }
 
@@ -508,6 +698,7 @@
             clearFailure: clearFailure,
             offerEvent: offerEvent,
             lastSavedVersion: lastSavedVersion,
+            onChange: function (fn) { if (typeof fn === 'function') changeListeners.push(fn); },
             setHooks: function (next) {
                 next = next || {};
                 if ('onSaved' in next) hooks.onSaved = next.onSaved;
@@ -626,14 +817,27 @@
     /**
      * Turns realtime events into in-place patches.
      *   deps.getView()                 -> { scopeKey, calendarKey, tabId, startDate, endDate, compact } | null
-     *   deps.fetchFragment(anchor, view) -> Promise<{ version, html, indicators } | null>   (null = not available)
+     *   deps.fetchFragment(anchor, view, signal) -> Promise<{ version, html, indicators } | null>   (null = not available)
+     *   deps.readCell(anchor)          -> Promise<{ ok, text, version }>   (what a clean open editor is handed)
+     *   deps.setTimeout / clearTimeout / createAbort / fragmentTimeoutMs   (optional; without timers: no time-out, no retry)
      *   deps.dom.cells(anchor)         -> every cell showing the anchor (mirrored rows), each { version: number|null }
      *   deps.dom.applyTo(cell, fragment), deps.dom.applyIndicators(anchor, indicators)
      *   deps.queue (offerEvent), deps.guard (inputsFor), deps.refreshGrid()
      *
      * Ordering: one fragment fetch per anchor at a time with one trailing fetch for whatever arrived meanwhile; a
      * fragment older than a cell's data-annot-v (or than what this page already applied to a cell that draws no
-     * container) is dropped; a fragment fetched before a full grid swap is discarded and fetched again.
+     * container) is dropped; a fragment fetched before a full grid swap is discarded and fetched again. A fetch that
+     * fails or does not answer in time is retried twice (2 s, 5 s) and then given up: the anchor stays retryable, the
+     * next event or grid refresh fetches again.
+     *
+     * An OPEN input on the changed anchor is told through input.onRemoteChange(anchor, state) — and is never given a
+     * version without the text that belongs to it:
+     *   someone else's Free Text on the edited level, input dirty   -> { state: 'changedElsewhere' }  nothing to adopt:
+     *       the editor keeps the base it opened with, so its next save is a real 409 carrying the server text;
+     *   the same, input clean -> the cell is read (readCell) and the input gets { state: 'refresh', version, text } read
+     *       TOGETHER; if the read fails, or the input turned dirty meanwhile, it gets 'changedElsewhere' instead;
+     *   a note event or another level's event -> { state: 'refresh' } without version or text (nothing of the editor's
+     *       own text changed).
      */
     function createPatcher(deps) {
         deps = deps || {};
@@ -645,6 +849,8 @@
         var listeners = [];
         var seq = 0;
         var epoch = 0;             // grows with every full grid swap
+        var timers = timersOf(deps);
+        var fragmentTimeoutMs = deps.fragmentTimeoutMs > 0 ? deps.fragmentTimeoutMs : READ_TIMEOUT_MS;
         var refreshStartSeq = null;
         var lastGridSeq = 0;
 
@@ -666,17 +872,44 @@
             for (var i = 0; i < open.length; i++) {
                 var input = open[i];
                 if (typeof input.onRemoteChange !== 'function') continue;
-                var dirty = false;
-                try { dirty = typeof input.isDirty === 'function' && !!input.isDirty(); } catch (e) { dirty = false; }
-                // Only someone else's Free Text on the level being edited can collide with what the user is typing.
-                var collides = dirty && ownLevel && evt.kind === 'freeText';
-                safeCall(function () {
-                    input.onRemoteChange(anchor, {
-                        state: collides ? 'changedElsewhere' : 'refresh',
-                        kind: evt.kind, version: evt.version, changeType: evt.changeType, ownLevel: ownLevel, dirty: dirty
-                    });
-                }, [], log);
+                // Only someone else's Free Text on the level being edited touches the text the editor holds.
+                if (!(ownLevel && evt.kind === 'freeText')) {
+                    tellInput(input, anchor, evt, ownLevel, 'refresh', null);
+                } else if (dirtyOf(input)) {
+                    tellInput(input, anchor, evt, true, 'changedElsewhere', null);
+                } else {
+                    handOver(input, key, anchor, evt);
+                }
             }
+        }
+
+        function dirtyOf(input) {
+            try { return typeof input.isDirty === 'function' && !!input.isDirty(); } catch (e) { return false; }
+        }
+
+        function tellInput(input, anchor, evt, ownLevel, state, cell) {
+            var payload = { state: state, kind: evt.kind, changeType: evt.changeType, ownLevel: ownLevel, dirty: dirtyOf(input) };
+            if (cell) {
+                payload.version = cell.version;     // only ever together
+                payload.text = cell.text;
+            }
+            safeCall(function () { input.onRemoteChange(anchor, payload); }, [], log);
+        }
+
+        // A clean open editor: read text + version together and hand both over — or nothing.
+        function handOver(input, key, anchor, evt) {
+            var read;
+            try {
+                read = typeof deps.readCell === 'function' ? Promise.resolve(deps.readCell(anchor)) : Promise.resolve(null);
+            } catch (e) {
+                read = Promise.resolve(null);
+            }
+            read.then(function (cell) { return cell; }, function () { return null; }).then(function (cell) {
+                var guard = deps.guard;
+                if (!guard || guard.inputsFor(key).indexOf(input) === -1) return;       // closed, or moved to another anchor
+                if (cell && cell.ok && !dirtyOf(input)) tellInput(input, anchor, evt, true, 'refresh', cell);
+                else tellInput(input, anchor, evt, true, 'changedElsewhere', null);
+            });
         }
 
         function process(evt, released) {
@@ -740,22 +973,30 @@
             var startedIn = epoch;
             var current = view();
             if (!current || state.anchor.scope !== current.scopeKey) return Promise.resolve(false);
-            var fetched;
-            try {
-                fetched = Promise.resolve(deps.fetchFragment(state.anchor, current));
-            } catch (e) {
-                fetched = Promise.reject(e);
-            }
+            var fetched = withTimeout(function (signal) { return deps.fetchFragment(state.anchor, current, signal); },
+                fragmentTimeoutMs, timers, deps.createAbort);
             return fetched.then(function (fragment) {
+                state.failures = 0;
                 if (startedIn !== epoch) {
                     state.again = true;                     // fetched before a grid swap: not trustworthy any more
                 } else if (fragment && typeof fragment.version === 'number') {
                     apply(state.anchor, fragment);
                 }
+                return true;
             }, function (e) {
                 log('fragment fetch failed', e);
-            }).then(function () {
-                return state.again ? run(state) : true;
+                if (state.again) return true;               // a newer event asks for a fetch anyway
+                var failures = state.failures || 0;
+                if (!timers || failures >= FRAGMENT_RETRY_DELAYS_MS.length) {
+                    state.failures = 0;
+                    return false;                           // given up; the next event or grid refresh fetches again
+                }
+                state.failures = failures + 1;
+                return new Promise(function (resolve) {
+                    timers.set(function () { state.again = true; resolve(true); }, FRAGMENT_RETRY_DELAYS_MS[failures]);
+                });
+            }).then(function (ok) {
+                return state.again ? run(state) : ok;
             });
         }
 
@@ -836,21 +1077,32 @@
     // ---- Runtime: guard + queue + patcher wired together --------------------------------------------------------------
 
     /**
-     * deps: post, fetchFragment, dom, getView, refreshGrid, refresh, reload, navigateTo, setTimeout, clearTimeout, log.
-     * Returns { guard, queue, patcher, setHooks({ onSaveFailed, onSaved }) }.
+     * deps: post, fetchFragment, fetchCell, dom, getView, refreshGrid, refresh, reload, navigateTo, setTimeout,
+     *       clearTimeout, createAbort, log.
+     * Returns { guard, queue, patcher, readCell, setHooks({ onSaveFailed(anchor, failure), onSaved(anchor, result) }) }.
      */
     function createRuntime(deps) {
         deps = deps || {};
         var log = typeof deps.log === 'function' ? deps.log : noop;
         var hooks = { onSaveFailed: null, onSaved: null };
 
-        var queue = createSaveQueue({ post: deps.post, log: log });
+        var canRead = typeof deps.fetchCell === 'function';
+        var readCell = createCellReader({
+            fetchCell: deps.fetchCell, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+            createAbort: deps.createAbort, timeoutMs: deps.readTimeoutMs
+        });
+        var queue = createSaveQueue({
+            post: deps.post, readCell: canRead ? readCell : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+            createAbort: deps.createAbort, postTimeoutMs: deps.postTimeoutMs, log: log
+        });
         var guard = createEditGuard({
             refresh: deps.refresh, reload: deps.reload, navigateTo: deps.navigateTo, queue: queue,
             setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, pollMs: deps.pollMs, log: log
         });
         var patcher = createPatcher({
             queue: queue, guard: guard, getView: deps.getView, fetchFragment: deps.fetchFragment, dom: deps.dom,
+            readCell: canRead ? readCell : null, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+            createAbort: deps.createAbort, fragmentTimeoutMs: deps.fragmentTimeoutMs,
             refreshGrid: deps.refreshGrid, log: log
         });
 
@@ -871,6 +1123,7 @@
             guard: guard,
             queue: queue,
             patcher: patcher,
+            readCell: readCell,
             setHooks: function (next) {
                 next = next || {};
                 if ('onSaveFailed' in next) hooks.onSaveFailed = next.onSaveFailed;
@@ -879,8 +1132,46 @@
         };
     }
 
+    // ---- Unload warning ---------------------------------------------------------------------------------------------------
+
+    /**
+     * Arms the page's `beforeunload` warning (deps.add / deps.remove) only while leaving could lose text: an input that
+     * can save is open, a save is in flight or queued (the editor may already have closed), or a failed save is waiting
+     * for the user. A permanent listener would cost the back-forward cache; a Quick Entry input never arms it.
+     */
+    function createUnloadWarning(deps) {
+        deps = deps || {};
+        var guard = deps.guard, queue = deps.queue;
+        var armed = false;
+
+        function needed() {
+            if (guard && typeof guard.inputs === 'function'
+                && guard.inputs().some(function (input) { return typeof input.saveIfDirty === 'function'; })) return true;
+            if (queue) {
+                if (typeof queue.isBusy === 'function' && queue.isBusy()) return true;
+                if (typeof queue.failures === 'function' && queue.failures().length > 0) return true;
+            }
+            return false;
+        }
+
+        function sync() {
+            var now = needed();
+            if (now === armed) return;
+            armed = now;
+            safeCall(now ? deps.add : deps.remove, [], deps.log);
+        }
+
+        if (guard && typeof guard.onChange === 'function') guard.onChange(sync);
+        if (queue && typeof queue.onChange === 'function') queue.onChange(sync);
+        sync();
+        return { sync: sync, armed: function () { return armed; } };
+    }
+
     var core = {
         anchorKey: anchorKey,
+        createCellReader: createCellReader,
+        createUnloadWarning: createUnloadWarning,
+        withTimeout: withTimeout,
         createEditGuard: createEditGuard,
         createSaveQueue: createSaveQueue,
         createPatcher: createPatcher,
@@ -1097,9 +1388,24 @@
             function () { return { status: response.status, body: null }; });
     }
 
-    function postFreeText(anchor, text, baseVersion) {
+    // Every transport takes the AbortSignal of the core's time-out (undefined when there is none).
+    function createAbort() {
+        return typeof AbortController === 'function' ? new AbortController() : null;
+    }
+
+    function anchorQuery(anchor) {
+        var query = new URLSearchParams();
+        query.set('scope', anchor.scope);
+        query.set('kind', anchor.kind);
+        query.set('date', anchor.date);
+        query.set('target', String(anchor.target));
+        return query;
+    }
+
+    function postFreeText(anchor, text, baseVersion, signal) {
         return fetch(API_BASE + 'FreeText', {
             method: 'POST',
+            signal: signal,
             credentials: 'same-origin',
             cache: 'no-store',
             keepalive: true,       // a save in flight survives a navigation the guard allowed
@@ -1111,14 +1417,21 @@
         }).then(readJson);
     }
 
-    function fetchFragment(anchor, view) {
-        var query = new URLSearchParams();
-        query.set('scope', anchor.scope);
-        query.set('kind', anchor.kind);
-        query.set('date', anchor.date);
-        query.set('target', String(anchor.target));
+    // GET Cell: the stored text and version of the viewed level (the core's readCell shapes the answer).
+    function fetchCell(anchor, signal) {
+        return fetch(API_BASE + 'Cell?' + anchorQuery(anchor).toString(), {
+            signal: signal,
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(readJson);
+    }
+
+    function fetchFragment(anchor, view, signal) {
+        var query = anchorQuery(anchor);
         if (view && view.compact && anchor.kind !== 'header') query.set('compact', '1');
         return fetch(API_BASE + 'CellFragment?' + query.toString(), {
+            signal: signal,
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
@@ -1138,6 +1451,8 @@
     var runtime = createRuntime({
         post: postFreeText,
         fetchFragment: fetchFragment,
+        fetchCell: fetchCell,
+        createAbort: createAbort,
         dom: { cells: cellsOf, applyTo: applyTo, applyIndicators: applyIndicators },
         getView: getView,
         refreshGrid: refreshGrid,
@@ -1193,9 +1508,9 @@
 
     // ---- unload warning ----------------------------------------------------------------------------------------------
 
-    // Registered only while an input that can save is open (a permanent beforeunload listener costs the back-forward
+    // Registered only while leaving could lose text — an input that can save is open, a save is in flight or queued, or
+    // a failed save waits for the user (createUnloadWarning; a permanent beforeunload listener costs the back-forward
     // cache in some browsers). Quick Entry registers without saveIfDirty and never asks, exactly as today.
-    var unloadWarning = false;
 
     function onBeforeUnload(e) {
         if (!guard.hasUnsavedWork()) return undefined;
@@ -1204,12 +1519,10 @@
         return '';
     }
 
-    guard.onChange(function () {
-        var needed = guard.inputs().some(function (input) { return typeof input.saveIfDirty === 'function'; });
-        if (needed === unloadWarning) return;
-        unloadWarning = needed;
-        if (needed) window.addEventListener('beforeunload', onBeforeUnload);
-        else window.removeEventListener('beforeunload', onBeforeUnload);
+    createUnloadWarning({
+        guard: guard, queue: runtime.queue, log: warn,
+        add: function () { window.addEventListener('beforeunload', onBeforeUnload); },
+        remove: function () { window.removeEventListener('beforeunload', onBeforeUnload); }
     });
 
     document.addEventListener('calendar:grid-refreshed', function () {
@@ -1222,6 +1535,9 @@
      * The anchor an element belongs to, read from the DOM contract of UI-02: a day cell takes kind / target / writable
      * from its <tr>, the date header from its own .cal-annot--header. Null when the element is not on an anchor.
      * { scope, kind, date, target, writable, inWriteWindow, version (version = data-annot-v or null), cell }
+     * version === null means UNKNOWN, not 0: a day cell with nothing to draw has no container, whether it was never
+     * written (stored version 0) or cleared (stored version N). An editor opens with readCell(anchor), never with
+     * `version || 0`.
      * writable = the row's (or header's) data-anchor-writable; inWriteWindow = the date is inside the grid root's write
      * window (true when the grid carries none). The shared floating pencil may open only when both are true.
      */
@@ -1266,6 +1582,7 @@
         broadcast('calendar:annotations-bulk-changed', evt);
         return runtime.patcher.onBulkChanged(evt);
     };
+    api.readCell = function (anchor) { return runtime.readCell(anchor); };
     api.enqueueSave = function (anchor, text, options) { return runtime.queue.enqueueSave(anchor, text, options); };
     api.setHooks = runtime.setHooks;
     api.isSaving = function (anchor) { return runtime.queue.isBusy(anchor); };
