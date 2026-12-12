@@ -59,7 +59,9 @@ public class CalendarAnnotationPastPlusTests
     {
         foreach (var (selector, body) in Rules(Annotations))
         {
-            if (!selector.Contains("excel-calendar__add-btn", StringComparison.Ordinal))
+            // a rule that EXCLUDES the button (":not(.excel-calendar__add-btn)") does not style it
+            var targets = Regex.Replace(selector, @":not\([^)]*\)", "");
+            if (!targets.Contains("excel-calendar__add-btn", StringComparison.Ordinal))
                 continue;
             Declared(body, "opacity").Should().BeNull("calendar.css keeps the + button's opacity ({0})", selector);
         }

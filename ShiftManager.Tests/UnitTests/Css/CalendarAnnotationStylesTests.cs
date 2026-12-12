@@ -201,8 +201,10 @@ public class CalendarAnnotationStylesTests
         var cell = Rule(css, ".excel-calendar[data-annotations-enabled] .excel-calendar__cell--past");
         Declaration(cell, "opacity").Should().Be("1");
         Declaration(cell, "filter").Should().Be("none");
-        // ... and applied to every child except the annotation layer, so a note keeps full contrast on a past day
-        var children = Rule(css, ".excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > :not(.cal-annot)");
+        // ... and applied to every child except the annotation layer, so a note keeps full contrast on a past day, and except
+        // the + button, which has its own opacity rules in calendar.css (UI-02 fix round 1, I-3: the selector was deliberately
+        // widened; CalendarAnnotationPastPlusTests pins the button's own share)
+        var children = Rule(css, ".excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > :not(.cal-annot):not(.excel-calendar__add-btn):not(.cal-annot__edit)");
         Declaration(children, "opacity").Should().Be("0.5");
         Declaration(Rule(css, ".excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past > :not(.cal-annot)"), "opacity")
             .Should().Be("0.45");

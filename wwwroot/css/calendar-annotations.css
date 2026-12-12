@@ -457,9 +457,17 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     background: color-mix(in srgb, var(--surface-soft) 50%, var(--surface));
 }
 
-.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > :not(.cal-annot) {
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > :not(.cal-annot):not(.excel-calendar__add-btn):not(.cal-annot__edit) {
     opacity: 0.5;
     filter: grayscale(40%);
+}
+
+/* The + button is a direct child of the cell and has its OWN opacity rules in calendar.css (0, .08 on a past cell, .7 on
+   hover). The rule above must not replace them (it did: a permanent half-visible + on every past cell). The share of the old
+   whole-cell dimming the button carried (cell .5 x .08 = .04; hover .5 x .7 = .35) is kept with filter: opacity(), which
+   MULTIPLIES with the button's own opacity instead of overriding it. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__add-btn {
+    filter: grayscale(40%) opacity(50%);
 }
 
 .excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past {
