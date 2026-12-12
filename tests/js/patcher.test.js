@@ -121,6 +121,7 @@ function world(view, options) {
     const runtime = core.createRuntime({
         post: opts.post || (async () => ({ status: 200, body: { version: 1, savedAt: 't' } })),
         fetchFragment, dom,
+        fetchCell: opts.fetchCell || (async () => ({ status: 200, body: { freeText: { text: 'their text', version: 2 }, permissions: { canWriteFreeText: true } } })),
         getView: () => view,
         refreshGrid() { gridRefreshes++; },
         refresh() {}, reload() {}, navigateTo() {}
@@ -291,7 +292,8 @@ test('someone else\'s change to the open anchor: dirty -> "changedElsewhere", cl
         assert.deepEqual(remote[0].a, SLOT_ON_TAB);
         assert.equal(remote[0].s.state, dirty ? 'changedElsewhere' : 'refresh');
         assert.equal(remote[0].s.kind, 'freeText');
-        assert.equal(remote[0].s.version, 2);
+        assert.equal(remote[0].s.version, dirty ? undefined : 2, 'a version is handed over only together with its text (fix round 1, I-3)');
+        assert.equal(remote[0].s.text, dirty ? undefined : 'their text');
         assert.equal(remote[0].s.ownLevel, true);
         assert.equal(cells[0].html, 'theirs');
     }
