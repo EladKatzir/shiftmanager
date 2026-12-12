@@ -64,6 +64,9 @@
      *   deps.queue            the save queue ({ whenIdle, isBusy, failures }) — optional, settable with setQueue
      *   deps.setTimeout / clearTimeout / pollMs   the watch that replays a deferred refresh when an input turns clean
      *                                             without closing (so deferral can never starve a refresh)
+     *   deps.replayDelayMs    how long after an input closes the deferred work is replayed. Never in the same tick:
+     *                         Quick Entry closes its input BEFORE it sends the commit POST, and a replayed reload
+     *                         must not cut that request off.
      */
     function createEditGuard(deps) {
         deps = deps || {};
@@ -71,6 +74,7 @@
         var setTimer = deps.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
         var clearTimer = deps.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : null);
         var pollMs = deps.pollMs > 0 ? deps.pollMs : 500;
+        var replayDelayMs = deps.replayDelayMs >= 0 ? deps.replayDelayMs : 300;
         var queue = deps.queue || null;
 
         var inputs = [];
@@ -110,12 +114,12 @@
             watch = null;
         }
 
-        function startWatch() {
+        function startWatch(delay) {
             if (watch !== null || !setTimer) return;
             watch = setTimer(function () {
                 watch = null;
                 flushDeferred();
-            }, pollMs);
+            }, delay === undefined ? pollMs : delay);
         }
 
         function notifyChange() {
@@ -136,7 +140,10 @@
             if (index === -1) return;
             inputs.splice(index, 1);
             notifyChange();
-            flushDeferred();
+            if (!hasDeferred()) return;
+            // Replay soon, not now (see replayDelayMs). Without timers the replay cannot be postponed: do it at once.
+            stopWatch();
+            if (setTimer) startWatch(replayDelayMs); else flushDeferred();
         }
 
         /** Replays what was deferred — once — unless an input is still dirty or composing. Returns true if it replayed. */
