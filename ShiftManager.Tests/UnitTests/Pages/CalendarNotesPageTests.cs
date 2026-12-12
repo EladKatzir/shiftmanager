@@ -315,6 +315,21 @@ public sealed class CalendarNotesPageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheRenderedPage_IsNotItsOwnMainLandmark_TheLayoutAlreadyHasOne()
+    {
+        // U-2: _Layout wraps every page in <main id="main-content">; a second <main> inside it is a nested, duplicate landmark
+        // (axe: landmark-no-duplicate-main / landmark-main-is-top-level). The page is a named region inside that one.
+        var visit = await VisitAsync(W.PEmployee, H.Header(H.ShiftsM1));
+
+        var html = await RenderAsync(visit.Model);
+
+        html.Body.Should().NotContain("<main", "the layout owns the one main landmark").And.NotContain("</main>");
+        html.Body.Should().Contain("<section id=\"calNotesPage\"", "a named region inside the layout's main")
+            .And.Contain("aria-labelledby=\"calNotesPageTitle\"");
+        html.Body.Should().Contain("id=\"calNotesPageTitle\"", "the region's name is the page's one h1");
+    }
+
+    [Fact]
     public async Task TheRenderedPage_OfATeamDesk_SaysReadOnly_AndOffersNoSource()
     {
         var visit = await VisitAsync(W.POtherDeskDirector, H.Header(H.OverviewDesk1));
