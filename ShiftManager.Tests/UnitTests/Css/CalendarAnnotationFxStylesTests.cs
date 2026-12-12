@@ -357,6 +357,11 @@ public class CalendarAnnotationFxStylesTests
     private const string EmptyHeader =
         ".cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft))";
 
+    // Fix round 1: where the empty band sits depends on the grid. Week / day grids (>= 100 px columns) put it in the date line;
+    // the month grid (a 60 px column) keeps the top corner on a fine pointer and the flow on a coarse one.
+    private const string WeekEmptyHeader = ".excel-calendar:not(.excel-calendar--compact) " + EmptyHeader;
+    private const string MonthEmptyHeader = ".excel-calendar--compact " + EmptyHeader;
+
     [Fact]
     public void TheCauseOfTheExtraHeaderHeight_IsTheInFlowBandAndItsPencil_NotTheOpacity()
     {
@@ -395,12 +400,19 @@ public class CalendarAnnotationFxStylesTests
     }
 
     [Fact]
-    public void OnACoarsePointer_TheEmptyHeaderBandStaysInFlow_AndThePencilIsVisible()
+    public void OnACoarsePointer_TheEmptyHeaderBandLeavesTheFlowToo_OnlyTheMonthColumnKeepsIt()
     {
         var rules = Rules(Annotations);
 
-        One(rules, EmptyHeader, "(pointer: coarse)").Declared("position").Should().Be("static", "reachable and clear of the day name on touch");
+        // Review round 1 (important 1): the ruling "an empty writable header adds NO height" is not pointer-qualified, and the
+        // pencil is already opaque on a coarse pointer (nothing to hover), so there is no reason to keep it in flow there.
         One(rules, ".cal-annot__edit", "(pointer: coarse)").Declared("opacity").Should().Be("1");
+        rules.Where(r => r.Media == "(pointer: coarse)" && r.Declared("position") == "static" && r.Selector.Contains("cal-annot--header", StringComparison.Ordinal))
+            .Should().OnlyContain(r => r.Selector.StartsWith(".excel-calendar--compact ", StringComparison.Ordinal),
+                "on touch only the 60 px month column keeps the band in flow; no rule may return a week / day header's band to the flow");
+        One(rules, MonthEmptyHeader, "(pointer: coarse)").Declared("position").Should().Be("static");
+        rules.Where(r => r.Media == "(pointer: coarse)" && r.Selector == WeekEmptyHeader)
+            .Should().OnlyContain(r => r.Declared("position") == null, "the week / day band stays absolute on coarse");
     }
 
     // ---- C29: a 24 x 24 hit area for the note marker, only where it moves nothing ------------------------------------------------
@@ -432,5 +444,213 @@ public class CalendarAnnotationFxStylesTests
         CellMarker.Should().Contain(":not(.excel-calendar--compact)").And.Contain(":not(.cal-annot--header)");
         rules.Where(r => r.Media == "(pointer: coarse)" && r.Selector.Contains("cal-notes-marker", StringComparison.Ordinal) && r.Selector != CellMarker)
             .Should().OnlyContain(r => r.Declared("min-inline-size") != "24px" && r.Declared("block-size") != "24px");
+    }
+
+    // ---- F7 (fix round 1): the geometry of the absolute pencil ---------------------------------------------------------------------
+    // The th is laid out from three numbers that the stylesheets give: a 12 px padding all round, a 14 px day name and a 12 px date, both
+    // at the body's line-height of 1.5 (a 21 px and an 18 px line), and a 1 px bottom border. y0 below is the BOTTOM of the date line,
+    // which is where an out-of-flow band with no top offset stays (its static position: the band follows the date in the markup).
+
+    private static double Rem(string token)
+    {
+        var m = Regex.Match(Tokens, @"(?<![\w-])" + Regex.Escape(token) + @":\s*(?<r>[\d.]+)rem");
+        m.Success.Should().BeTrue($"{token} must be a rem length in tokens.css");
+        return double.Parse(m.Groups["r"].Value, CultureInfo.InvariantCulture) * 16;
+    }
+
+    private sealed record HeaderModel(double Padding, double NameLine, double DateLine, double Border)
+    {
+        public double NameBottom => Padding + NameLine;
+        public double Y0 => NameBottom + DateLine;
+        public double Height => Y0 + Padding + Border;
+    }
+
+    private static HeaderModel Header()
+    {
+        var calendar = Rules(Calendar);
+        var th = One(calendar, ".excel-calendar__header th");
+        th.Declared("padding").Should().Be("var(--space-3)");
+        th.Declared("border-bottom").Should().StartWith("1px");
+        One(calendar, ".excel-calendar__table").Declared("font-size").Should().Be("var(--text-small)");
+        One(calendar, ".excel-calendar__day-date").Declared("font-size").Should().Be("var(--text-tiny)");
+        One(calendar, ".excel-calendar__day-name").Declared("font-size").Should().BeNull("the day name takes the table's 14 px");
+        One(calendar, ".excel-calendar__day-name").Declared("display").Should().Be("block");
+        One(calendar, ".excel-calendar__day-date").Declared("display").Should().Be("block");
+        var site = Rules(Strip(CssTestHelpers.ReadRepoFile("wwwroot", "css", "site.css")));
+        var lineHeight = double.Parse(One(site, "body").Declared("line-height")!, CultureInfo.InvariantCulture);
+        return new HeaderModel(Rem("--space-3"), Rem("--text-small") * lineHeight, Rem("--text-tiny") * lineHeight, 1);
+    }
+
+    [Fact]
+    public void TheHeaderModel_ReproducesTheMeasuredSwitchOffHeight()
+    {
+        // 12 + 21 + 18 + 12 + 1 = 64: the thead the E2E measured with the switch off (82 with the in-flow pencil band: +2 +16).
+        var h = Header();
+        h.NameLine.Should().Be(21);
+        h.DateLine.Should().Be(18);
+        h.Height.Should().Be(64);
+    }
+
+    private const int ResizerInner = 4;
+
+    [Fact]
+    public void TheWeekHeaderPencil_OnAFinePointer_SitsInTheDateLine_ClearOfTheNameTheChipsAndTheEdges()
+    {
+        var rules = Rules(Annotations);
+        var calendar = Rules(Calendar);
+        var h = Header();
+        var week = One(rules, WeekEmptyHeader);
+        var pencil = Px(One(rules, ".cal-annot__edit").Declared("block-size"));
+
+        // Vertical, relative to y0 (the bottom of the date line). No top / bottom offset: the band stays at its static position, so it
+        // follows the date line when the th grows (a legacy chip row below, a taller neighbour that centres this cell's content).
+        One(rules, EmptyHeader).Declared("inset-block-start").Should().BeNull();
+        week.Declared("inset-block-start").Should().BeNull();
+        week.Declared("inset-block-end").Should().BeNull();
+        double top = Px(week.Declared("margin-block-start"));
+        var bottom = top + pencil;
+        top.Should().BeGreaterThanOrEqualTo(-h.DateLine, "the box starts at or below the bottom of the day name's line (y0 - 18)");
+        bottom.Should().BeLessThanOrEqualTo(0, "and ends inside the date line: nothing of it reaches the chips below");
+        ((double)Px(One(calendar, ".excel-calendar__day-notes").Declared("margin-top")!.Replace("0.25rem", "4px"))).Should().BeGreaterThanOrEqualTo(bottom);
+
+        // Horizontal: the date is centred and "dd/MM" has 5 glyphs of at most 0.6 em (36 px at 12 px); the th is at least 100 px wide.
+        CssTestHelpers.ReadRepoFile("Pages", "Shared", "Components", "ExcelCalendarTable", "Default.cshtml").Should().Contain("day.ToString(\"dd/MM\")");
+        var minWidth = Px(One(calendar, ".excel-calendar__header-day").Declared("min-width"));
+        var dateWidth = 5 * 0.6 * Rem("--text-tiny");
+        var inset = Px(One(rules, EmptyHeader).Declared("inset-inline-end"));
+        var gap = minWidth / 2 - dateWidth / 2 - (inset + pencil);
+        gap.Should().BeGreaterThanOrEqualTo(0, $"100 px column: the pencil's footprint {inset + pencil} px against {(minWidth - dateWidth) / 2} px free beside the date (clear from {2 * (dateWidth / 2 + inset + pencil)} px up)");
+        inset.Should().BeGreaterThanOrEqualTo(ResizerInner, "clear of the column resizer's 4 px inside the th (8 px wide, straddling the edge)");
+    }
+
+    [Fact]
+    public void TheWeekHeaderPencil_OnACoarsePointer_HasA24PxBox_WithTheSameVisiblePill_AndTouchesNothing()
+    {
+        var rules = Rules(Annotations);
+        var calendar = Rules(Calendar);
+        var h = Header();
+        var week = One(rules, WeekEmptyHeader, "(pointer: coarse)");
+        var pencil = One(rules, EmptyHeader + " .cal-annot__edit", "(pointer: coarse)");
+        var box = Px(pencil.Declared("block-size"));
+
+        // The same technique as the cell marker (C29): a 2 px transparent border around the unchanged 20 px pill.
+        box.Should().Be(24);
+        Px(pencil.Declared("min-inline-size")).Should().Be(24);
+        pencil.Declared("border").Should().Be("2px solid transparent");
+        pencil.Declared("background-clip").Should().Be("padding-box");
+        var visible = box - 2 * 2;
+        visible.Should().Be(Px(One(rules, ".cal-annot__edit", "(pointer: coarse)").Declared("min-inline-size")), "the visible pencil is the coarse 20 px one");
+
+        // Vertical, relative to y0: the visible pill starts at the bottom of the day name's line, the 24 px box ends where the chips begin.
+        double top = Px(week.Declared("margin-block-start"));
+        (top + 2).Should().BeGreaterThanOrEqualTo(-h.DateLine, "the visible pill starts at or below the day name's line");
+        (top + box).Should().BeLessThanOrEqualTo(4, "the box ends at or before the first legacy chip (the day-notes stack's 0.25rem margin)");
+
+        // Horizontal: the box keeps the visible pill where the fine pencil is (inline-end 6), clear of the resizer; 100 px column.
+        var inset = Px(week.Declared("inset-inline-end"));
+        (inset + 2).Should().Be(Px(One(rules, EmptyHeader).Declared("inset-inline-end")), "the pill does not move");
+        inset.Should().BeGreaterThanOrEqualTo(ResizerInner);
+        var minWidth = Px(One(calendar, ".excel-calendar__header-day").Declared("min-width"));
+        var dateWidth = 5 * 0.6 * Rem("--text-tiny");
+        (minWidth / 2 - dateWidth / 2 - (inset + box)).Should().BeGreaterThanOrEqualTo(0, "the 24 px box clears the date in a 100 px column (from 92 px up)");
+    }
+
+    [Fact]
+    public void TheAbsolutePencil_SitsOnTheInlineEndEdge_TheTodayMarkerOnTheInlineStartEdge_InBothDirections()
+    {
+        var rules = Rules(Annotations);
+        var calendar = Rules(Calendar);
+
+        One(calendar, ".excel-calendar__header-day--today").Declared("border-inline-start").Should().Be("3px solid var(--accent)");
+        foreach (var (selector, media) in new[] { (EmptyHeader, ""), (WeekEmptyHeader, ""), (MonthEmptyHeader, ""), (WeekEmptyHeader, "(pointer: coarse)") })
+        {
+            var rule = One(rules, selector, media);
+            Regex.IsMatch(rule.Body, @"(?<![\w-])(left|right)\s*:").Should().BeFalse($"{selector}: logical properties only, so the pencil and the marker mirror together in RTL");
+        }
+        Px(One(rules, EmptyHeader).Declared("inset-inline-end")).Should().BeGreaterThan(3, "the pencil's start edge is on the other side of the th from the marker's 3 px");
+    }
+
+    [Fact]
+    public void TheMonthColumn_CannotHostThePencilBesideTheDate_SoItKeepsTheTopCornerOnAFinePointer_AndTheFlowOnTouch()
+    {
+        var rules = Rules(Annotations);
+        var calendar = Rules(Calendar);
+        var h = Header();
+        var minWidth = Px(One(calendar, ".excel-calendar--compact .excel-calendar__header-day").Declared("min-width"));
+        var dateWidth = 5 * 0.6 * Rem("--text-tiny");
+        var pencil = Px(One(rules, ".cal-annot__edit").Declared("block-size"));
+
+        // 60 px column: (60 - 36) / 2 = 12 px beside the date, the pencil needs 6 + 16: it does not fit beside the date (or the name)
+        ((minWidth - dateWidth) / 2).Should().BeLessThan(Px(One(rules, EmptyHeader).Declared("inset-inline-end")) + pencil);
+
+        // fine: the top corner [2, 18] ends above the date line (the day name's line is 12..33), so it never touches the date
+        var month = One(rules, MonthEmptyHeader);
+        Px(month.Declared("inset-block-start")).Should().Be(2);
+        ((double)(Px(month.Declared("inset-block-start")) + pencil)).Should().BeLessThanOrEqualTo(h.NameBottom);
+
+        // touch: in flow, and its cost is stated (the contract says +26 px in the month view only: 2 px margin + the 24 px box)
+        var coarse = One(rules, MonthEmptyHeader, "(pointer: coarse)");
+        coarse.Declared("position").Should().Be("static");
+        var cost = Px(coarse.Declared("margin-block-start")) + Px(One(rules, EmptyHeader + " .cal-annot__edit", "(pointer: coarse)").Declared("block-size"));
+        cost.Should().Be(26);
+    }
+
+    [Fact]
+    public void TheEmptyBandsWhitelist_NamesEveryDirectChildOfTheHeaderPartial_ExceptThePencil()
+    {
+        // `:has(> :not(.cal-annot__edit))` would be shorter, but :has() is below the supported browsers' floor (BROWSER-SUPPORT.md:
+        // Chrome / Edge 88, Firefox ESR 78; :has is Chrome 105 / Firefox 121) and the repo uses it only as a progressive
+        // enhancement; the explicit list stays, and this keeps it from going stale when the partial gains a child.
+        var list = Rules(Annotations).Select(r => Regex.Match(r.Selector, @"^\.cal-annot--header:not\(:has\((?<l>[^)]*)\)\)$")).First(m => m.Success).Groups["l"].Value;
+        var listed = Regex.Matches(list, @"> \.(?<c>[\w-]+)").Select(m => m.Groups["c"].Value).ToHashSet();
+
+        var partial = CssTestHelpers.ReadRepoFile("Pages", "Shared", "Components", "ExcelCalendarTable", "_CellAnnotation.cshtml").Replace("\r\n", "\n");
+        var branch = partial[partial.IndexOf("@if (isHeader)", StringComparison.Ordinal)..partial.IndexOf("else if (isCompact)", StringComparison.Ordinal)];
+        var children = Regex.Matches(branch, @"^<(?:button|span|div) [^>]*class=""(?<c>cal-[\w-]+)", RegexOptions.Multiline).Select(m => m.Groups["c"].Value).ToHashSet();
+
+        children.Should().Contain("cal-annot__edit");
+        children.Remove("cal-annot__edit");
+        listed.Should().BeEquivalentTo(children, "every direct child but the pencil makes the band non-empty, so it keeps its row");
+    }
+
+    // ---- R128 (fix round 1): the expand control does not cover the preview's text ----------------------------------------------------
+
+    private const string CellPreview =
+        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text";
+
+    [Fact]
+    public void ThePreviewOfACellWithAnExpandControl_StartsPastTheControl_OnEitherPointer()
+    {
+        var rules = Rules(Annotations);
+        var expand = One(rules, ".cal-annot__expand");
+        var inset = Px(expand.Declared("inset-inline-start"));
+
+        // The control is absolute at the cell's bottom inline-start corner: [inset, inset + size] from the padding edge; the preview
+        // is laid out from the cell's padding. Text starts at padding + reserve and must be >= control end + gap.
+        var fine = Px(One(rules, CellPreview).Declared("padding-inline-start"));
+        (CellPadding() + fine).Should().BeGreaterThanOrEqualTo(inset + Px(expand.Declared("min-inline-size")) + Gap, "fine pointer: the 16 px control");
+
+        var coarse = Px(One(rules, CellPreview, "(pointer: coarse)").Declared("padding-inline-start"));
+        (CellPadding() + coarse).Should().BeGreaterThanOrEqualTo(inset + Px(One(rules, ".cal-annot__expand", "(pointer: coarse)").Declared("min-inline-size")) + Gap, "coarse pointer: the 20 px control");
+    }
+
+    [Fact]
+    public void TheReserve_OnlyNarrowsTheLine_ItNeverChangesARowsHeight()
+    {
+        var rules = Rules(Annotations);
+        foreach (var media in new[] { "", "(pointer: coarse)" })
+            Regex.Matches(One(rules, CellPreview, media).Body, @"(?<![\w-])([a-z-]+)\s*:").Select(m => m.Groups[1].Value)
+                .Should().OnlyContain(p => p == "padding-inline-start", "an inline padding only: the clamp still fixes the line count at two");
+        One(rules, ".cal-annot__text").Declared("-webkit-line-clamp").Should().Be("2");
+    }
+
+    [Fact]
+    public void TheReserve_AppliesOnlyWhileTheExpandControlIsShownAndAbsolute()
+    {
+        // :not([hidden]) (the script reveals the control on overflow; a hidden control covers nothing), not the header band (its
+        // expand is a flex item) and not the month variant (its control is static, in flow).
+        CellPreview.Should().Contain(":has(> .cal-annot__expand:not([hidden]))").And.Contain(":not(.cal-annot--header)").And.Contain(":not(.cal-annot--compact)");
+        Rules(Annotations).Where(r => r.Selector.EndsWith("> .cal-annot__text", StringComparison.Ordinal) && r.Declared("padding-inline-start") != null)
+            .Select(r => r.Selector).Distinct().Should().BeEquivalentTo(new[] { CellPreview });
     }
 }
