@@ -838,6 +838,7 @@ class Run:
                     r = self.legacy(pg, n[name])
                     can = ((r["json"] or {}).get("actions") or {}).get("canDelete") if r["status"] == 200 else None
                     per[persona][name] = {"status": r["status"], "canDelete": can, "offered": n[name] in offered}
+                    check(P, r["status"] == 200, f"D3: {persona} {name}: LegacyNote answered {r['status']} for a note the persona can see on the calendar")
                     if r["status"] == 200:
                         check(P, can == (n[name] in offered), f"D3: {persona} {name}: canDelete={can} but the x is {'offered' if n[name] in offered else 'not offered'}")
             self.ev["matrix"]["canDelete"] = per
