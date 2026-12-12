@@ -93,7 +93,9 @@ public class CellNotesStylesTests
         layer.Should().BeLessThan(fixedChrome + 1, "below the Free Text editor and the expand popover (--z-fixed + 1)");
         layer.Should().BeLessThan(TokenNumber("--z-modal-backdrop"), "below the bottom sheet and modals");
         layer.Should().Be(1029, "the number the report states");
-        Raw.Should().Contain("calc(var(--z-fixed) + 1)", "the expand popover's layer, which the panel stays under");
+        // The expand popover's layer, read from ITS rule (not from a comment that happens to mention the number): the panel stays under it.
+        var popover = Rule(CommentRegex.Replace(Raw, ""), ".cal-annot-popover");
+        Declaration(popover, "z-index").Should().Be("calc(var(--z-fixed) + 1)", "the panel (--z-fixed - 1) stays under the expand popover");
     }
 
     [Fact]
@@ -178,6 +180,9 @@ public class CellNotesStylesTests
         (".cal-note-gone", "--danger-soft", "--danger", true),
         (".cal-note-conflict__text", "--surface", "--text", true),
         (".cal-notes-source", "--surface-elevated", "--primary-strong", false),
+        (".cal-notes-status", "--surface-elevated", "--text", false),
+        (".cal-note-editor__counter", "--surface-elevated", "--text-muted", false),
+        (".cal-note-editor__counter--over", "--surface-elevated", "--danger", false),
     };
 
     [Theory]
@@ -259,28 +264,97 @@ public class CellNotesStylesTests
     // ---- touch ---------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void OnACoarsePointer_TheMarkersHitArea_ReachesTheWcagMinimum()
+    public void TheBlock_NeverStylesTheGridsMarker_ItsHitAreaIsUi02Fx_C29s()
     {
-        var annotations = CommentRegex.Replace(Raw, "");
-        var visible = int.Parse(Regex.Match(annotations, @"@media \(pointer: coarse\)\s*\{.*?\.cal-notes-marker,[^{]*\{[^}]*?min-inline-size:\s*(\d+)px", RegexOptions.Singleline).Groups[1].Value,
-            CultureInfo.InvariantCulture);
-        var after = Rule(Block, ".cal-notes-marker::after");
-
-        Declaration(after, "position").Should().Be("absolute");
-        Declaration(after, "content").Should().Be("\"\"");
-        var grow = -int.Parse(Regex.Match(Declaration(after, "inset"), @"^-(\d+)px$").Groups[1].Value, CultureInfo.InvariantCulture);
-        grow.Should().BeLessThan(0);
-        (visible + 2 * -grow).Should().BeGreaterThanOrEqualTo(24, "WCAG 2.5.8: a 24 px target (the visible badge stays UI-02's 20 px)");
+        // U-1: the marker (.cal-notes-marker) is UI-02's element and UI-02-FX / C29 owns its hit area (a 24 x 24 px box through a
+        // transparent border). A second ::after rule here would sit on top of it: the marker has no positioned-box budget left for
+        // a pseudo-element (an ::after of an inline-flex pill grows the pill's own line box in a date header). The panel's block
+        // has no selector for it at all.
+        Regex.IsMatch(Block, @"\.cal-notes-marker").Should().BeFalse("the UI-04 block styles the panel, never the grid's marker");
     }
 
     [Fact]
-    public void TheCoarsePointerRule_IsInsideAMediaQuery_SoAMouseUserSeesNoChange()
+    public void OnACoarsePointer_ThePanelsOwnButtons_AreAtLeast44PxTall_AndTheCloseButtonAtLeast44PxWide()
     {
         var css = Block;
         var coarse = Regex.Match(css, @"@media \(pointer: coarse\)\s*\{(?<b>.*)\}\s*$", RegexOptions.Singleline);
 
-        coarse.Success.Should().BeTrue();
-        coarse.Groups["b"].Value.Should().Contain(".cal-notes-marker::after");
-        css[..coarse.Index].Should().NotContain(".cal-notes-marker::after");
+        coarse.Success.Should().BeTrue("the touch rules are inside a media query, so a mouse user sees no change");
+        var body = coarse.Groups["b"].Value;
+        Declaration(Rule(body, ".cal-notes-btn"), "min-block-size").Should().Be("2.75rem", "44 px at the 16 px root");
+        Declaration(Rule(body, ".cal-notes-panel__close"), "min-block-size").Should().Be("2.75rem");
+        Declaration(Rule(body, ".cal-notes-panel__close"), "min-inline-size").Should().Be("2.75rem");
+    }
+
+    // ---- fix round 1: the status line, the counter, print, hover, the page's height -----------------------------------------
+
+    [Fact]
+    public void TheEmptyStatusLine_IsVisuallyHidden_NotDisplayNone_SoItKeepsItsPlaceInTheAccessibilityTree()
+    {
+        // U-5: the status line is the panel's live region. display:none removes it from the accessibility tree, and an element
+        // that appears together with its text is announced unreliably; hidden by size, it stays in the tree while it is empty.
+        var empty = Rule(Block, ".cal-notes-status:empty");
+
+        Regex.IsMatch(empty, @"display\s*:").Should().BeFalse("never display:none: the live region must stay in the tree");
+        Declaration(empty, "position").Should().Be("absolute", "out of the flex flow, so it adds no gap");
+        Declaration(empty, "inline-size").Should().Be("1px");
+        Declaration(empty, "block-size").Should().Be("1px");
+        Declaration(empty, "overflow").Should().Be("hidden");
+    }
+
+    [Fact]
+    public void TheCharacterCounter_IsQuietUntilTheLimitIsExceeded_ThenCarriesTheDangerColour()
+    {
+        var css = Block;
+
+        Declaration(Rule(css, ".cal-note-editor__counter"), "color").Should().Be("var(--text-muted)");
+        Declaration(Rule(css, ".cal-note-editor__counter"), "font-size").Should().NotBeNullOrWhiteSpace();
+        Declaration(Rule(css, ".cal-note-editor__counter"), "text-align").Should().Be("end", "logical: the end edge in both directions");
+        Declaration(Rule(css, ".cal-note-editor__counter--over"), "color").Should().Be("var(--danger)");
+        Declaration(Rule(css, ".cal-note-editor__counter--over"), "font-weight").Should().Be("700", "colour alone never carries the state");
+    }
+
+    [Fact]
+    public void WhenPrinted_ThePinnedPanelAndItsRoom_AreGone()
+    {
+        var css = Block;
+        var print = Regex.Match(css, @"@media print\s*\{(?<b>(?:[^{}]*\{[^{}]*\}\s*)+)\}", RegexOptions.Singleline);
+
+        print.Success.Should().BeTrue("a print rule exists in the block");
+        Declaration(Rule(print.Groups["b"].Value, ".cal-notes-panel--aside"), "display").Should().Be("none");
+        Declaration(Rule(print.Groups["b"].Value, "body.cal-notes-open"), "padding-inline-end").Should().Be("0");
+    }
+
+    [Fact]
+    public void TheDangerButton_KeepsItsDangerBorderOnHover_AndStillShowsAHoverState()
+    {
+        // U-?: ".cal-notes-btn:hover:not([disabled])" (0,3,0) used to repaint the border of the Delete button primary on hover.
+        var css = Block;
+
+        Declaration(Rule(css, ".cal-notes-btn--danger:hover:not([disabled])"), "border-color").Should().Be("var(--danger)");
+        Declaration(Rule(css, ".cal-notes-btn:hover:not([disabled])"), "border-color").Should().Be("var(--primary)");
+        Declaration(Rule(css, ".cal-notes-btn--danger:hover:not([disabled])"), "background").Should().Be("var(--danger-soft)",
+            "a hover state that is not only a border colour (and AA: --danger on --danger-soft is the error pair)");
+    }
+
+    [Fact]
+    public void ThePage_IsNotForcedToTheViewportHeight_SoItAddsNoScrollbarBelowTheHeader()
+    {
+        var page = Rule(Block, ".cal-notes-page");
+
+        Regex.IsMatch(page, @"min-block-size\s*:\s*100d?vh").Should().BeFalse("100vh under the site header always overflows by the header's height");
+        Regex.IsMatch(page, @"(?<![\w-])(block-size|height|min-height)\s*:\s*[^;]*vh").Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheHeaderComment_IsNotStale_ItNamesTheDarkLinkRulesAndTheRealPopoverLayer()
+    {
+        var header = Raw[Raw.IndexOf(BlockStart, StringComparison.Ordinal)..];
+        header = header[..header.IndexOf("*/", StringComparison.Ordinal)];
+
+        header.Should().NotContain("dark mode needs no override", "two [data-theme=dark] link rules exist below");
+        header.Should().Contain("data-theme");
+        header.Should().NotContain("9000");
+        header.Should().Contain("1031");
     }
 }
