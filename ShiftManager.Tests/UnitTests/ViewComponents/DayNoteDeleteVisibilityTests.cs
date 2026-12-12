@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using ShiftManager.Services;
+using ShiftManager.Tests.Helpers;
 using ShiftManager.ViewComponents;
 using Xunit;
 
@@ -19,10 +21,19 @@ namespace ShiftManager.Tests.UnitTests.ViewComponents;
 /// can do. <see cref="TheViewRuleAndTheServerRuleAgree_ForEveryCombination"/> pins the truth table the
 /// endpoint implements (author OR assign-tier, gated behind the note-permission check) against the
 /// view's, so the two cannot drift apart silently.</para>
+///
+/// <para><b>LEG-01 (the rule is unchanged):</b> with the annotation switch ON the day notes are only labelled "legacy" —
+/// <see cref="TheDeleteButtons_AreTheSameWithTheSwitchOnAsOff_ForEveryPersona"/> renders the real grid per persona both
+/// ways and compares every delete × (the header chips' and the panel's) and the rule's own answer per note.</para>
 /// </summary>
+[Collection(RazorPartialRenderer.CollectionName)]
 public class DayNoteDeleteVisibilityTests
 {
     private const int Me = 7, SomeoneElse = 8;
+
+    private readonly RazorPartialRenderer _renderer;
+
+    public DayNoteDeleteVisibilityTests(RazorPartialRenderer renderer) => _renderer = renderer;
 
     /// <summary>IsReadOnly is !CanEdit, so an assigner has isReadOnly == false.</summary>
     private const bool Assigner = false, NotAssigner = true;
@@ -101,5 +112,48 @@ public class DayNoteDeleteVisibilityTests
                 $"view and server must agree (notePermission={hasNotePermission}, " +
                 $"assignShifts={hasAssignShifts}, author={authorId?.ToString() ?? "null"})");
         }
+    }
+
+    // ---- LEG-01: the switch labels the notes, it never changes who may delete them -----------------------------------------
+
+    /// <summary>Every delete × of a rendered grid, in document order: the header chip's and the panel row's.</summary>
+    private static List<(string Kind, int NoteId)> DeleteButtons(string html) =>
+        Regex.Matches(html, "<button type=\"button\"\\s+class=\"(?<k>excel-calendar__day-note-delete|cal-day-notes__delete)\"\\s+data-note-id=\"(?<id>\\d+)\"")
+            .Select(m => (m.Groups["k"].Value, int.Parse(m.Groups["id"].Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .ToList();
+
+    public static TheoryData<bool, bool, int, bool> Personas => new()
+    {
+        // canWriteNote, isReadOnly (= !AssignShifts), viewer, All view?
+        { true, Assigner, Me, true },          // an assigner who also wrote #101 and #104
+        { true, Assigner, SomeoneElse, false },  // an assigner on a real tab
+        { true, NotAssigner, Me, true },       // a notes-only writer: only their own notes
+        { true, NotAssigner, SomeoneElse, true },
+        { false, NotAssigner, Me, true },      // no note permission: nothing is deletable
+        { false, Assigner, SomeoneElse, false }
+    };
+
+    [Theory]
+    [MemberData(nameof(Personas))]
+    public async Task TheDeleteButtons_AreTheSameWithTheSwitchOnAsOff_ForEveryPersona(
+        bool canWriteNote, bool isReadOnly, int viewer, bool allTab)
+    {
+        var off = LegacyDayNoteGridKit.Grid(canWriteNote, isReadOnly, allTab, dayWidth: 150, currentUserId: viewer);
+        var on = LegacyDayNoteGridKit.Grid(canWriteNote, isReadOnly, allTab, dayWidth: 150, currentUserId: viewer,
+            annotationConfig: LegacyDayNoteGridKit.SwitchOn());
+
+        var offHtml = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests.GridView, off);
+        var onHtml = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests.GridView, on);
+
+        DeleteButtons(onHtml).Should().Equal(DeleteButtons(offHtml), "the × set follows the rule, not the switch");
+
+        // ... and that set IS the rule's answer, note by note: the panel renders every note of every day.
+        var expected = LegacyDayNoteGridKit.Notes().Values.SelectMany(l => l)
+            .Where(n => off.CanDeleteDayNote(n))
+            .Select(n => n.Id)
+            .OrderBy(id => id)
+            .ToList();
+        DeleteButtons(onHtml).Where(b => b.Kind == "cal-day-notes__delete").Select(b => b.NoteId).OrderBy(id => id)
+            .Should().Equal(expected);
     }
 }
