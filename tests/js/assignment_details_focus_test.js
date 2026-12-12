@@ -648,6 +648,21 @@ describe('B. the popover returns the focus to the element that opened it', () =>
             assert.equal(p.api.lastFocusReturn(), 'chip');
         });
 
+        it('two chips share the cell: the one that opened the popover is found again, not the first of its kind', () => {
+            const rows = [['user-7', '2026-12-20', [{ type: 'shift', id: 55, userId: 7 }, { type: 'shift', id: 56, userId: 7 }, { type: 'duty', id: 0, userId: 9 }, { type: 'duty', id: 0, userId: 10 }]]];
+            const byId = makePage({ rows });
+            byId.press(byId.chip('user-7', '2026-12-20', 1));
+            byId.refreshWith(gridOf(byId, rows));
+            assert.equal(byId.active(), 'chip[shift:56]');
+            assert.equal(byId.doc.activeElement, byId.chip('user-7', '2026-12-20', 1));
+
+            const overlay = makePage({ rows });
+            overlay.press(overlay.chip('user-7', '2026-12-20', 3));
+            overlay.refreshWith(gridOf(overlay, rows));
+            assert.equal(overlay.doc.activeElement, overlay.chip('user-7', '2026-12-20', 3));
+            assert.equal(overlay.doc.activeElement.getAttribute('data-user-id'), '10');
+        });
+
         it('the chip is gone but its cell is there: focus goes to the cell, which is already a tab stop', () => {
             const p = makePage();
             p.press(p.chip('user-7', '2026-12-20'));
