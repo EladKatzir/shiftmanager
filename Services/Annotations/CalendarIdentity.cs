@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace ShiftManager.Services.Annotations;
 
@@ -46,16 +45,18 @@ public enum AnnotationAnchorKind
 /// </summary>
 public sealed record CalendarRef
 {
-    // ASCII digits only ([0-9], not \d, which matches every Unicode digit), whole string only (\A…\z, not ^…$,
-    // because $ also matches before a trailing newline), no leading zero: one calendar, one spelling.
-    private const string Id = "[1-9][0-9]*";
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
-    private static readonly Regex ShiftsPattern = new(
-        $@"\Ashifts:(?<m>{Id}):(?:(?<tech>tech)|(?<jt>{Id}))(?::tab(?<tab>{Id}))?\z",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, MatchTimeout);
-    private static readonly Regex SingleIdPattern = new(
-        $@"\A(?<kind>chores|onduty|overview):(?<id>{Id})\z",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, MatchTimeout);
+    // The grammar (one calendar, one spelling), with Id = an ASCII digit 1-9 followed by ASCII digits 0-9 (not every
+    // Unicode digit), no leading zero, within int:
+    //   shifts:{Id}:{Id|tech}[:tab{Id}]  |  chores:{Id}  |  onduty:{Id}  |  overview:{Id}  — the whole string, nothing
+    //   before or after (no whitespace, no trailing newline).
+    // FLK-1: parsed by hand in one left-to-right pass, without a Regex. The former patterns carried a 100 ms match
+    // timeout read as "malformed"; a timeout is wall time, so a thread stalled by the scheduler or a GC refused VALID
+    // keys (400 INVALID_SCOPE, 404, "unparseable scope key"). This parse has no timeout and no backtracking, and any
+    // input longer than the longest canonical key is refused before it is read.
+
+    /// <summary>The longest canonical key: <c>shifts:</c> + three 10-digit ids + <c>:</c> + <c>:tab</c> = 42
+    /// characters. An id of 11 digits overflows <see cref="int"/>, so nothing longer can parse.</summary>
+    private const int MaxScopeKeyLength = 42;
 
     private CalendarRef(AnnotationCalendarKind kind, int? moleculeId, int? jobTypeId, int? areaId, int? deskCompanyId,
         int? tabId)
@@ -139,54 +140,57 @@ public sealed record CalendarRef
     }
 
     /// <summary>Parses a client ScopeKey strictly: exactly the canonical spelling, ASCII digits, no whitespace, no
-    /// leading zero, ids within <see cref="int"/>. Never throws.</summary>
+    /// leading zero, ids within <see cref="int"/>. Never throws; the answer depends on the input alone (no timeout).
+    /// </summary>
     public static bool TryParse([NotNullWhen(true)] string? scopeKey, [NotNullWhen(true)] out CalendarRef? calendar)
     {
         calendar = null;
-        if (string.IsNullOrEmpty(scopeKey))
+        if (string.IsNullOrEmpty(scopeKey) || scopeKey.Length > MaxScopeKeyLength)
             return false;
 
-        try
+        var rest = scopeKey.AsSpan();
+        if (TrySkip(ref rest, "shifts:"))
         {
-            var shifts = ShiftsPattern.Match(scopeKey);
-            if (shifts.Success)
-            {
-                if (!TryParseId(shifts.Groups["m"].Value, out var moleculeId))
-                    return false;
-                int? jobTypeId = null;
-                if (!shifts.Groups["tech"].Success)
-                {
-                    if (!TryParseId(shifts.Groups["jt"].Value, out var parsedJobType))
-                        return false;
-                    jobTypeId = parsedJobType;
-                }
-                int? tabId = null;
-                if (shifts.Groups["tab"].Success)
-                {
-                    if (!TryParseId(shifts.Groups["tab"].Value, out var parsedTab))
-                        return false;
-                    tabId = parsedTab;
-                }
-                calendar = Shifts(moleculeId, jobTypeId, tabId);
-                return true;
-            }
-
-            var single = SingleIdPattern.Match(scopeKey);
-            if (!single.Success || !TryParseId(single.Groups["id"].Value, out var id))
+            if (!TryReadId(ref rest, out var moleculeId) || !TrySkip(ref rest, ":"))
                 return false;
-            calendar = single.Groups["kind"].Value switch
+            int? jobTypeId = null;
+            if (!TrySkip(ref rest, "tech"))
             {
-                "chores" => Chores(id),
-                "onduty" => OnDuty(id),
-                _ => Overview(id)
-            };
+                if (!TryReadId(ref rest, out var parsedJobType))
+                    return false;
+                jobTypeId = parsedJobType;
+            }
+            int? tabId = null;
+            if (TrySkip(ref rest, ":tab"))
+            {
+                if (!TryReadId(ref rest, out var parsedTab))
+                    return false;
+                tabId = parsedTab;
+            }
+            if (!rest.IsEmpty)
+                return false;
+            calendar = Shifts(moleculeId, jobTypeId, tabId);
             return true;
         }
-        catch (RegexMatchTimeoutException)
-        {
-            // A pathological input is malformed by definition; the patterns are linear, so this is a safety net.
+
+        AnnotationCalendarKind kind;
+        if (TrySkip(ref rest, "chores:"))
+            kind = AnnotationCalendarKind.Chores;
+        else if (TrySkip(ref rest, "onduty:"))
+            kind = AnnotationCalendarKind.OnDuty;
+        else if (TrySkip(ref rest, "overview:"))
+            kind = AnnotationCalendarKind.Overview;
+        else
             return false;
-        }
+        if (!TryReadId(ref rest, out var id) || !rest.IsEmpty)
+            return false;
+        calendar = kind switch
+        {
+            AnnotationCalendarKind.Chores => Chores(id),
+            AnnotationCalendarKind.OnDuty => OnDuty(id),
+            _ => Overview(id)
+        };
+        return true;
     }
 
     /// <summary>The <see cref="ScopeKey"/>.</summary>
@@ -200,9 +204,31 @@ public sealed record CalendarRef
             : string.Create(CultureInfo.InvariantCulture, $"shifts:{moleculeId}:{jobType}");
     }
 
-    // The pattern admits only [1-9][0-9]*, so the one failure left is overflow.
-    private static bool TryParseId(string digits, out int id) =>
-        int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
+    /// <summary>Consumes <paramref name="literal"/> (ordinal, case-sensitive) when <paramref name="rest"/> starts with
+    /// it.</summary>
+    private static bool TrySkip(ref ReadOnlySpan<char> rest, string literal)
+    {
+        if (!rest.StartsWith(literal, StringComparison.Ordinal))
+            return false;
+        rest = rest[literal.Length..];
+        return true;
+    }
+
+    /// <summary>Consumes one Id — an ASCII digit 1-9, then ASCII digits 0-9, as many as follow — that fits a positive
+    /// <see cref="int"/>. False for no digit, a leading zero or an overflow (the caller then refuses the key).</summary>
+    private static bool TryReadId(ref ReadOnlySpan<char> rest, out int id)
+    {
+        id = 0;
+        var length = 0;
+        while (length < rest.Length && rest[length] is >= '0' and <= '9')
+            length++;
+        if (length == 0 || rest[0] == '0')
+            return false;
+        if (!int.TryParse(rest[..length], NumberStyles.None, CultureInfo.InvariantCulture, out id) || id <= 0)
+            return false;
+        rest = rest[length..];
+        return true;
+    }
 }
 
 /// <summary>
