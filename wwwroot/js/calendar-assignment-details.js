@@ -155,6 +155,7 @@
     var lastReturn = null;   // where the last close put the focus (returnFocus' answer), for diagnostics and the browser checks
     var requestToken = 0;    // a newer open supersedes an older, slower response
     var inFlight = null;     // AbortController of the request in flight
+    var deleteRef = null;    // after Delete: what finds the opener's place again (see followUpAfterDelete); null = nothing armed
 
     // ---- focus return: DOM-free (the elements and the document are passed in, so tests/js drives it under Node) -----------
 
@@ -239,12 +240,14 @@
             shift: L.Shift || 'Shift',
             chore: L.Chore || 'Chore',
             duty: L.OnDuty || 'On duty',
-            legacyDialog: L.LegacyNote_Dialog || 'Note details',
+            // R126: AC 20 says a person note is "styled as legacy": its popover carries the same name the legacy day notes have
+            legacyDialog: L.Annotation_LegacyNote || 'Legacy note',
             writtenBy: L.LegacyNote_WrittenBy || 'Written by',
             addedOn: L.LegacyNote_AddedOn || 'Added',
             deleteNote: L.LegacyNote_Delete || 'Delete note',
             deleteConfirm: L.LegacyNote_DeleteConfirm || 'Delete this note? This cannot be undone.',
             legacyLoadFailed: L.LegacyNote_LoadFailed || 'The note could not be loaded.',
+            deleteFailed: L.LegacyNote_DeleteFailed || 'The note could not be deleted.',
             del: L.Delete || 'Delete',
             cancel: L.Cancel || 'Cancel'
         };
@@ -570,6 +573,7 @@
      */
     function present(chip, S, dialogLabel, url, render, failedText) {
         if (popover) removePopover();
+        disarmFollowUp();         // this popover's own refresh handling answers from now on
         var shell = buildShell(S, dialogLabel);
         popover = shell.root;
         openerChip = chip;
@@ -642,9 +646,45 @@
     }
 
     /**
+     * After Delete the popover is already gone and the page's own refresh is under way, so nobody listens for the grid swap
+     * any more. This is the one listener that does, once: the refresh gives the focus back to the cell that held it when the
+     * refresh STARTED (that is why the popover closes first, see renderDeleteActions), and when that cell is gone, or the
+     * refresh could not refocus it, the focus is put back the way a refresh with an open popover does it (the same note by its
+     * entry id, its cell, the grid root), so it never ends up on the body. lastFocusReturn() then says where it ended up:
+     * 'kept' when the refresh itself had put it somewhere.
+     */
+    function followUpAfterDelete() {
+        var ref = deleteRef;
+        disarmFollowUp();
+        if (ref) lastReturn = returnFocus({ doc: document, opener: null, refind: refindFor(ref) });
+    }
+
+    function armFollowUp(ref) {
+        disarmFollowUp();
+        deleteRef = ref;
+        document.addEventListener('calendar:grid-refreshed', followUpAfterDelete);
+    }
+
+    function disarmFollowUp() {
+        if (deleteRef === null) return;
+        deleteRef = null;
+        document.removeEventListener('calendar:grid-refreshed', followUpAfterDelete);
+    }
+
+    /**
      * Delete, behind a second step (no native confirm): the first button only asks; the confirmation calls the page's own
-     * deleteTextEntry (the same POST, toast and grid refresh as the x on the chip) and closes the popover. Whether the
-     * server really deletes is still DeleteTextEntry's decision.
+     * deleteTextEntry (the same POST, toast and grid refresh as the x on the chip). Whether the server really deletes is still
+     * DeleteTextEntry's decision.
+     *
+     * Order matters: the popover is closed BEFORE the delete runs. deleteTextEntry starts the grid refresh without awaiting it,
+     * and that refresh notes the cell that holds the focus at that moment; closing afterwards would leave the focus inside the
+     * popover then and on a chip the swap detaches later (the focus ends on the body). Closed first, the focus is on the opener
+     * (back in its cell), so the refresh refocuses that cell in the new grid.
+     *
+     * A failure (403, 404, network) is reported by deleteTextEntry itself, with a toast: the popover is closed, the focus is on
+     * the note (no refresh came, so the chip is still there), and the toast is the feedback. If it rejects or throws instead (a
+     * bug, not a server answer) it goes to handleApiError (the same toast) or the console. If the page has no deleteTextEntry
+     * at all nothing is closed: the popover says so and keeps the focus.
      */
     function renderDeleteActions(view, S) {
         var actions = el('div', 'assignment-details__actions');
@@ -655,17 +695,25 @@
             actions.appendChild(question);
             var cancel = button('', S.cancel, function () { close(); });
             var confirm = button('assignment-details__button--danger', S.del, function () {
-                confirm.disabled = true;
-                cancel.disabled = true;
                 var run = window.deleteTextEntry;
-                var done = function () { close(); };
                 if (typeof run !== 'function') {
                     if (window.console && console.warn) console.warn('deleteTextEntry is not available on this page.');
-                    done();
+                    actions.textContent = '';
+                    var failed = el('p', 'assignment-details__confirm', S.deleteFailed);
+                    failed.setAttribute('role', 'alert');
+                    actions.appendChild(failed);
+                    var closeButton = popover ? popover.querySelector('.assignment-details__close') : null;
+                    if (closeButton) closeButton.focus({ preventScroll: true });
                     return;
                 }
-                // deleteTextEntry reports its own failures (a toast); either way the popover has done its part.
-                try { Promise.resolve(run(view.id)).then(done, done); } catch (e) { done(); }
+                var onFailure = function (error) {
+                    if (window.console && console.warn) console.warn('[calendar] deleting the note failed', error);
+                    if (typeof window.handleApiError === 'function') window.handleApiError(null, error);
+                };
+                var ref = openerRef;
+                close();                    // focus back on the opener first: the refresh below notes where the focus is
+                armFollowUp(ref);
+                try { Promise.resolve(run(view.id)).catch(onFailure); } catch (e) { onFailure(e); }
             });
             actions.appendChild(confirm);
             actions.appendChild(cancel);
@@ -708,7 +756,10 @@
     function openLegacy(chip) {
         var grid = legacyGridOf(chip);
         if (!grid) return false;
-        var query = legacyNoteQuery(chip.getAttribute('data-legacy-id'), grid.getAttribute('data-legacy-note-scope'));
+        // A badge may name its own scope (On-Call "all areas": the holder's own area); one that is malformed opens nothing,
+        // it never falls back to the grid's scope.
+        var ownScope = chip.getAttribute('data-legacy-scope');
+        var query = legacyNoteQuery(chip.getAttribute('data-legacy-id'), ownScope ? ownScope : grid.getAttribute('data-legacy-note-scope'));
         if (!query) return false;
         var S = labels();
         present(chip, S, S.legacyDialog, LEGACY_ENDPOINT + '?' + query,
