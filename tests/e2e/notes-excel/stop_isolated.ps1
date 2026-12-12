@@ -146,7 +146,9 @@ if (Test-Path -LiteralPath $EnvFile) {
                 Stop-Process -Id ([int]$sinkPid) -ErrorAction Stop
                 if (-not (Wait-ProcessGone ([int]$sinkPid))) { Write-Host "BLOCKED: mail sink PID $sinkPid did not exit."; exit 4 }
             } else {
-                Write-Host "NOTE: PID $sinkPid from $(Split-Path -Leaf $EnvFile) is not the mail sink of lane $LaneNo (port $MailPort) any more ($($si.ExecutablePath)); leaving it alone."
+                # lane 1: the exact text it always had; lane 2 names its lane and port
+                $sinkName = if ($LaneNo -eq 1) { 'the mail sink' } else { "the mail sink of lane $LaneNo (port $MailPort)" }
+                Write-Host "NOTE: PID $sinkPid from $(Split-Path -Leaf $EnvFile) is not $sinkName any more ($($si.ExecutablePath)); leaving it alone."
             }
         }
     }

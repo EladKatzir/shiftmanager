@@ -351,7 +351,8 @@ def verify_instance(cfg=None, timeout=20):
     cfg = cfg or load_config()
     pids = listening_pids()
     if not pids:
-        raise ConfigError(f"nothing is listening on {ISOLATED_HOST}:{ISOLATED_PORT}; run {_run_isolated_hint()}")
+        # lane 1: the text it always had; lane 2 names the full command (it needs -Lane 2)
+        raise ConfigError(f"nothing is listening on {ISOLATED_HOST}:{ISOLATED_PORT}; run {'run_isolated.ps1' if LANE == 1 else _run_isolated_hint()}")
     if cfg.pid not in pids:
         raise ConfigError(
             f"{ISOLATED_HOST}:{ISOLATED_PORT} is held by PID(s) {pids}, but {os.path.basename(SPEC.env_file)} records PID {cfg.pid} "
