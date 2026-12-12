@@ -25,7 +25,8 @@ const OBJECTS = {
     CalendarEditGuard: ['editGuard()', 'guard()', 'deps.guard()', 'window.CalendarEditGuard'],
     CalendarAnnotationDrafts: ['drafts()', 'deps.drafts()', 'window.CalendarAnnotationDrafts'],
     CalendarModes: ['window.CalendarModes'],
-    CalendarAnnotationExpand: ['window.CalendarAnnotationExpand']
+    CalendarAnnotationExpand: ['window.CalendarAnnotationExpand'],
+    CalendarCellNotes: ['window.CalendarCellNotes']
 };
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -48,7 +49,7 @@ function membersUsed(source, accessors) {
 
 function page() {
     const p = makePage();
-    for (const name of ['calendar-annotation-drafts.js', 'calendar-annotations.js', 'calendar-modes.js', 'calendar-annotation-expand.js']) p.load(name);
+    for (const name of ['calendar-annotation-drafts.js', 'calendar-annotations.js', 'calendar-modes.js', 'calendar-annotation-expand.js', 'calendar-cell-notes.js']) p.load(name);
     return p.window;
 }
 
@@ -74,6 +75,7 @@ test('every member the editor uses on another module\'s window object exists on 
     for (const member of ['register', 'unregister', 'saveAll', 'navigate']) assert.ok(report.CalendarEditGuard.used.includes(member), member);
     assert.ok(report.CalendarModes.used.includes('routeFor'));
     assert.ok(report.CalendarAnnotationExpand.used.includes('nameControl'));
+    assert.ok(report.CalendarCellNotes.used.includes('addNote'));
 });
 
 test('the drafts object of a page has every member of the DOM-free store the editor tests run on', () => {

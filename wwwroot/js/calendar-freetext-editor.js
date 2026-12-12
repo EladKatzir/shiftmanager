@@ -2024,12 +2024,15 @@
             return;
         }
         if (action === 'addNote') {
-            var notes = window.CalendarCellNotes;           // UI-04; absent until it is merged
+            // Shift+F2 on a grid cell is owned HERE (window capture): calendar-cell-notes.js keeps a bubbling document
+            // handler as the fallback for a page without this script, and it returns on a prevented event — so one key
+            // press opens one panel. CalendarCellNotes.addNote(anchor, { opener }): the opener gets the focus back.
+            var notes = window.CalendarCellNotes;
             var anchor = annotations().anchorOf(host);
             if (notes && typeof notes.addNote === 'function' && anchor) {
                 e.preventDefault();
                 e.stopPropagation();
-                notes.addNote(anchor);
+                notes.addNote(anchor, { opener: host });
             }
             return;
         }
