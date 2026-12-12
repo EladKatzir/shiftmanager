@@ -466,6 +466,23 @@ def _check_dense_guard(temp):
     assert common.foreign_dense_lane(mine) is None and common.foreign_dense_lane(theirs) == (2 if common.LANE == 1 else 1)
 
 
+def _check_lane1_messages():
+    """Lane 1 prints what it printed before HX-04 (review M3): ``common.verify_instance`` with nothing listening, and the stop script's mail-sink NOTE."""
+    code = ("import common\n"
+            "common.listening_pids = lambda port=None: []\n"
+            "try:\n    common.verify_instance(object())\n"
+            "except common.ConfigError as ex:\n    print(ex)\n")
+    rc, out, err = _run_python(code)
+    assert rc == 0 and out.strip() == "nothing is listening on 127.0.0.1:5199; run run_isolated.ps1", f"lane 1 message changed (exit {rc}): {out!r} {err[-200:]}"
+    rc, out, err = _run_python(code, SM_LANE="2")
+    assert rc == 0 and "127.0.0.1:5198" in out and "run_isolated.ps1 -Lane 2" in out, f"lane 2 message: {out!r} {err[-200:]}"
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "stop_isolated.ps1"), encoding="ascii") as f:
+        stop = f.read()
+    assert "$sinkName = if ($LaneNo -eq 1) { 'the mail sink' } else { \"the mail sink of lane $LaneNo (port $MailPort)\" }" in stop, "stop_isolated.ps1: the lane-1 NOTE text"
+    assert 'Write-Host "NOTE: PID $sinkPid from $(Split-Path -Leaf $EnvFile) is not $sinkName any more ($($si.ExecutablePath)); leaving it alone."' in stop, "stop_isolated.ps1: NOTE"
+
+
 def _check_powershell_parity(temp):
     """``lane.ps1`` (used by run_isolated.ps1 / stop_isolated.ps1) must derive the SAME table and make the same ownership decisions as Python."""
     import json
@@ -592,6 +609,8 @@ def selftest():
     print("warm profile marker (P0-04): lane 1 stays the bare build sha; a profile primed on the other lane is refused")
     _check_capture_guard()
     print("capture_baselines: the committed baseline files are written from lane 1 only (lane 2 needs --out)")
+    _check_lane1_messages()
+    print("lane 1 messages: common.verify_instance and the stop script's mail-sink NOTE print the exact pre-HX-04 text (lane 2 names its lane and port)")
     _check_perf_record_guard()
     print("test_bv08_perf: --arg perf_record=default (or a path to baseline/perf_e02fd55.json) is refused up front on lane 2; lane 1 and a session file stay possible")
     _check_dense_guard(common.TEMP_DIR)
