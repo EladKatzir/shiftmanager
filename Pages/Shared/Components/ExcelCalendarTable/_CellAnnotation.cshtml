@@ -32,7 +32,10 @@
     var hasText = !string.IsNullOrEmpty(text);
     var notes = a.NoteCount;
     // The marker DISPLAYS at most "99+" (a 3-digit count widened the 16-20 px pill and overlapped the + again in the month column);
-    // the full count stays in the accessible name below. Up to 99 the bytes are exactly the bare count, as before.
+    // the full count stays in the accessible name below. Up to 99 the bytes are exactly the bare count, as before. Over 99 Razor's
+    // encoder writes the + as &#x2B;, so the capped text is 8 bytes against the 3 or 4 of its digits (+5 / +4): no budget case reaches
+    // 100 notes, and the encoder stays on (the literal is not turned into a raw string to save them). The marker's CSS keeps the
+    // text in its own direction (unicode-bidi: plaintext), so it reads "99+" and not "+99" in a right-to-left grid.
     var notesShown = notes > 99 ? "99+" : notes.ToString(CultureInfo.InvariantCulture);
 
     // The expand control of a preview: named by the server when the text has more than the preview shows; otherwise it is
