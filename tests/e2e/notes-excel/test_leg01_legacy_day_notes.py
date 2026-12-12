@@ -1025,7 +1025,7 @@ class Run:
                                 check(P, c["rect"]["l"] >= h["th"]["l"] - 1 and c["rect"]["r"] <= h["th"]["r"] + 1, f"H {key}: a chip leaves its header cell")
                             # RTL: the chip's start border is on the right
                             if lang == "he-IL" and h["chips"]:
-                                sides = page.evaluate("""() => { const c = document.querySelector('.excel-calendar__day-note--legacy'); const s = getComputedStyle(c);
+                                sides = page.evaluate("""() => { const c = document.querySelector('.excel-calendar__day-note'); const s = getComputedStyle(c);
                                     return { l: s.borderLeftWidth, r: s.borderRightWidth }; }""")
                                 r["rtlBorders"] = sides
                                 check(P, float(sides["r"].replace("px", "")) >= float(sides["l"].replace("px", "")), f"H {key}: the RTL start border is not on the right: {sides}")
