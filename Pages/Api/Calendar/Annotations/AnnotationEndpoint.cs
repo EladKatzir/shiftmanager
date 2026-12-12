@@ -97,7 +97,11 @@ public abstract class AnnotationEndpointModel : PageModel
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
+        Converters =
+        {
+            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new UtcDateTimeJsonConverter()
+        }
     };
 
     protected AnnotationEndpointModel(AnnotationEndpointServices services)
