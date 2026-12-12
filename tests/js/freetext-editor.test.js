@@ -1133,3 +1133,104 @@ test('N3 closing a panel over TYPED text never reads again: the text and the not
     assert.equal(await w.editor.saveIfDirty(), false);
     assert.equal(w.view.model.panel.type, 'conflict');
 });
+
+// ==== follow-up 2: a draft the user did not explicitly discard is never removed by the editor ==========================================
+
+// The SAME tab id: a reload of the tab that typed the draft.
+async function sameTabRecovery() {
+    const storage = memoryStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    const w = makeWorld({ storage, tabId: 'A' });
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    return w;
+}
+const draftTexts = (w) => w.storage.keys().map((k) => JSON.parse(w.storage.getItem(k)).text).sort();
+
+test('I1 "Close" (decide later) on the recovery panel after a declined refresh re-reads and KEEPS the draft of the same tab', async () => {
+    const w = await sameTabRecovery();
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    assert.equal(w.editor.closePanel(), true);
+    await w.tick();
+    assert.equal(w.view.text, 'v2 by Avi');
+    assert.deepEqual(draftTexts(w), ['my draft'], 'not discarded by the user: still stored');
+    w.editor.escape();
+    await w.tick();
+    assert.deepEqual(draftTexts(w), ['my draft']);
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery', 'and offered again at the next open');
+    assert.equal(w.view.model.panel.draft.text, 'my draft');
+});
+
+test('I1 class: "Close" on the recovery panel, then leaving the clean editor (Escape, outside, close) keeps the draft', async () => {
+    for (const leave of ['escape', 'outside', 'close']) {
+        const w = await sameTabRecovery();
+        w.editor.closePanel();
+        w.editor[leave]();
+        await w.tick();
+        assert.equal(w.editor.isOpen(), false, leave);
+        assert.deepEqual(draftTexts(w), ['my draft'], leave);
+    }
+});
+
+test('I1 class: the page is hidden or left while the recovery panel is open — the offered draft is still there', async () => {
+    const w = await sameTabRecovery();
+    w.editor.flushDraft();
+    assert.deepEqual(draftTexts(w), ['my draft']);
+});
+
+test('I1 class: typing something else after "decide later" keeps BOTH texts as drafts; saving the typed text keeps the undecided draft', async () => {
+    const w = await sameTabRecovery();
+    w.editor.closePanel();
+    w.type('something else');
+    w.timers.advance(400);
+    assert.deepEqual(draftTexts(w), ['my draft', 'something else']);
+    assert.equal(await w.editor.saveIfDirty(), true);
+    assert.deepEqual(draftTexts(w), ['my draft'], 'the saved text\'s draft goes; the undecided one stays for the user to decide');
+});
+
+test('I1 class: "Use draft" and "Discard draft" are the explicit ends of an offered draft of the same tab', async () => {
+    const used = await sameTabRecovery();
+    used.editor.useRecovery();
+    assert.deepEqual(draftTexts(used), ['my draft'], 'one copy: the editor\'s own unsaved text');
+    assert.equal(await used.editor.saveIfDirty(), true);
+    assert.deepEqual(draftTexts(used), []);
+
+    const discarded = await sameTabRecovery();
+    discarded.editor.discardRecovery();
+    assert.deepEqual(draftTexts(discarded), []);
+});
+
+test('M2 closing a panel WITHOUT a declined refresh reads nothing', async () => {
+    const w = await sameTabRecovery();
+    const reads = w.cellReads.length;
+    w.editor.closePanel();
+    await w.tick();
+    assert.equal(w.cellReads.length, reads);
+    assert.equal(w.view.text, 'v1');
+    const tray = await withTray();
+    await tray.editor.restoreTray(tray.editor.tray()[0].id);
+    const before = tray.cellReads.length;
+    tray.editor.closePanel();
+    await tray.tick();
+    assert.equal(tray.cellReads.length, before);
+});
+
+test('M2 the re-read after a declining panel closed FAILS: the clean editor closes with the hint, and the draft is kept', async () => {
+    const w = await sameTabRecovery();
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    w.fetchCell = async () => ({ status: 500, body: null });
+    w.editor.closePanel();
+    await w.tick();
+    assert.equal(w.editor.isOpen(), false);
+    assert.ok(w.hints.includes('cannotOpen'));
+    assert.deepEqual(draftTexts(w), ['my draft']);
+    assert.equal(w.posts.length, 0);
+});

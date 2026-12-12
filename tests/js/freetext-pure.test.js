@@ -636,3 +636,40 @@ test('N5 placement: a viewport is given, but an overlay that fits the visible gr
     assert.equal(p.top, 460, 'pulled up to the grid\'s bottom edge, not left hanging below it in the viewport');
     assert.equal(p.maxHeight, 90);
 });
+
+// ==== follow-up 2 ====================================================================================================================
+
+test('draft store: park() moves this tab\'s draft out of the tab\'s own slot; the tab\'s later writes and removes never touch it', () => {
+    const { createDraftStore, parseDraftKey } = drafts();
+    let now = 1000;
+    const storage = memoryStorage();
+    const store = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => now });
+    store.save(ANCHOR_KEY, 'first', 1);
+    const offered = store.newest(ANCHOR_KEY);
+    const parked = store.park(offered.storageKey);
+    assert.notEqual(parked, offered.storageKey);
+    assert.equal(parseDraftKey(parked).anchorKey, ANCHOR_KEY);
+    assert.notEqual(parseDraftKey(parked).tabId, 'A');
+    assert.equal(storage.keys().length, 1);
+    assert.equal(store.newest(ANCHOR_KEY).text, 'first');
+    assert.equal(store.newest(ANCHOR_KEY).savedAt, 1000, 'its age is kept (the 14-day purge still applies)');
+    assert.equal(store.park(parked), parked, 'parking a parked draft, or another tab\'s, changes nothing');
+
+    now = 2000;
+    store.save(ANCHOR_KEY, 'second', 1);
+    store.remove(ANCHOR_KEY);
+    assert.deepEqual(storage.keys(), [parked]);
+    store.save(ANCHOR_KEY, 'second', 1);
+    const again = store.park(store.newest(ANCHOR_KEY).storageKey);
+    assert.equal(storage.keys().length, 2, 'two undecided drafts do not overwrite each other');
+    store.removeKey(again);
+    store.removeKey(parked);
+    assert.equal(storage.keys().length, 0);
+    assert.equal(store.park('not a draft key'), 'not a draft key');
+});
+
+test('M1 the Node-only require of the editor sits behind the same guard as its export (a browser global `module` cannot throw at load)', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'wwwroot', 'js', 'calendar-freetext-editor.js'), 'utf8');
+    const line = source.split('\n').find((l) => l.includes("require('./calendar-annotations.js')"));
+    assert.ok(line.includes("typeof module !== 'undefined' && module.exports && typeof window === 'undefined'"), line);
+});
