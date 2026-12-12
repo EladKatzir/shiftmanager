@@ -1877,6 +1877,21 @@ using (var scope = app.Services.CreateScope())
     await flagService.WarmCacheAsync();
 }
 
+// ============================================================
+// WARM INPUT VALIDATORS (C30)
+// The validators' compiled regexes pay their construction and first-use JIT cost on first use. Without this, the first
+// login POST of a cold process paid it inside a wall-clock regex timeout (a valid e-mail answered "Invalid email
+// format."). Takes milliseconds; a failure is logged and never stops the startup.
+// ============================================================
+try
+{
+    app.Services.GetRequiredService<IValidationService>().WarmUp();
+}
+catch (Exception ex)
+{
+    LogValidatorWarmUpFailed(app.Services.GetRequiredService<ILogger<Program>>(), ex);
+}
+
 // C-08: Log startup duration for diagnostics
 startupStopwatch.Stop();
 {
