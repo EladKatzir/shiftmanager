@@ -301,7 +301,7 @@ def run(ctx):
     problems, page_errors, dialogs = [], [], []
     horizon = op.snapshot_horizon(ctx.cfg)
     run_id = os.path.basename(common.evid_dir())
-    scratch = os.path.join(os.environ.get("TEMP") or tempfile.gettempdir(), "ud06-roundtrip", run_id)
+    scratch = os.path.join(os.environ.get("TEMP") or tempfile.gettempdir(), "ud06-roundtrip" + common.SPEC.suffix, run_id)   # HX-04: per lane (lane 1: unchanged)
     os.makedirs(scratch, exist_ok=True)
     ev = {"build": ctx.cfg.build_sha, "desk": DESK, "cutoff": horizon.isoformat(), "scratch": scratch}
     context, page = ctx.login(common.OWNER_PERSONA)

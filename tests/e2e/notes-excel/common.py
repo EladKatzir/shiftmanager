@@ -7,7 +7,11 @@ Everything a test needs to know about the ISOLATED instance comes from here:
 * Environment variables ``SM_BASE`` / ``SM_DB`` / ``SM_EVID`` may be set, but only to confirm what the
   instance was started with - a value that differs from the recorded start-up configuration aborts the
   run (``ConfigError``) before any test touches anything.
-* Nothing here has import-time side effects other than switching stdout to UTF-8 (no file or network I/O).
+* LANES (HX-04): ``SM_LANE`` (or ``run_e2e.py --lane N``) picks one of two isolated instances; no lane = lane 1 = the instance on
+  127.0.0.1:5199 with the folders named above. Lane 2 (127.0.0.1:5198) has its own ``sm-notes-env-l2.json``, ``sm-notes-db-l2``,
+  ``sm-notes-evid-l2`` ... - see ``lane.py``. Every guard in this module is per lane: a lane-2 process refuses lane 1's base URL, DB,
+  evidence root, publish folder and env file, and the reverse.
+* Nothing here has import-time side effects other than switching stdout to UTF-8 and reading ``SM_LANE`` (no file or network I/O).
 
 Nothing in this harness may ever point at the developer's own app (:5000) or its ``app.db``.
 """
@@ -24,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 
+import lane as _lane    # the pure lane table (HX-04): ports and folders of lane 1 / lane 2
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -34,13 +40,30 @@ HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMP_DIR = os.path.realpath(os.environ.get("TEMP") or tempfile.gettempdir())
 WORKTREE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(HARNESS_DIR)))   # tests/e2e/notes-excel -> the repository / worktree root
 
-ISOLATED_HOST = "127.0.0.1"
-ISOLATED_PORT = 5199
+
+
+class ConfigError(RuntimeError):
+    """The harness configuration is missing, stale or inconsistent - abort before any test runs."""
+
+
+# HX-04 - LANES. Two isolated instances can run side by side (lane 1 = today's, 127.0.0.1:5199; lane 2 = 127.0.0.1:5198 with its own DB copy,
+# env file, evidence root ...). The lane of THIS process is fixed here, at import, from SM_LANE (run_e2e.py maps ``--lane N`` to it before
+# importing this module); no lane = lane 1 = the values this module always had. Every guard below is per lane. See lane.py.
+try:
+    LANE = _lane.resolve_lane(None, os.environ.get("SM_LANE"))
+except _lane.LaneError as _ex:
+    raise ConfigError(f"SM_LANE: {_ex}") from _ex
+SPEC = _lane.lane_spec(LANE, TEMP_DIR)
+
+ISOLATED_HOST = SPEC.host
+ISOLATED_PORT = SPEC.port
+MAIL_PORT = SPEC.mail_port
 FORBIDDEN_PORTS = (5000, 5001)  # the developer's own app
 
-DB_DIR = os.path.join(TEMP_DIR, "sm-notes-db")  # the only folder a test may write a DB file in
-ENV_FILE = os.environ.get("SM_ENV_FILE") or os.path.join(TEMP_DIR, "sm-notes-env.json")
-EVID_ROOT_DEFAULT = os.path.join(TEMP_DIR, "sm-notes-evid")
+DB_DIR = SPEC.db_dir  # the only folder a test may write a DB file in (lane 1: sm-notes-db, lane 2: sm-notes-db-l2)
+ENV_FILE = os.environ.get("SM_ENV_FILE") or SPEC.env_file   # an override is still validated per lane (see validate_env_record)
+EVID_ROOT_DEFAULT = SPEC.evid_root
+DENSE_DIR = SPEC.dense_dir   # the dense performance data files of this lane (db.py backup ... / run_isolated.ps1 -SourceDb); lane 1: sm-notes-dense, lane 2: sm-notes-dense-l2
 SNAPSHOT_JSON = os.path.join(HARNESS_DIR, "baseline", "source_snapshot.json")
 
 # Seeded dev personas (emails only - the password always comes from SM_TEST_PWD).
@@ -74,12 +97,18 @@ DEFAULT_PERSONA = "moladmin_oren"
 OWNER_PERSONA = "owner2"
 
 
-class ConfigError(RuntimeError):
-    """The harness configuration is missing, stale or inconsistent - abort before any test runs."""
-
-
 class Skip(Exception):
     """Raised by a test (or ``ctx.skip``) to mark itself skipped, with the reason as the message."""
+
+
+class Inconclusive(Exception):
+    """Raised by a test that ran to the end but could not reach a verdict (a performance comparison whose timings sit inside the measured noise,
+    or were taken on a machine whose speed differs from the recording's). It is neither a pass nor a failure: ``run_e2e.py`` records the status
+    ``inconclusive`` and ends with exit code 4 unless something failed. ``result`` (optional) is the test's result dict, kept in ``summary.json``."""
+
+    def __init__(self, reason, result=None):
+        super().__init__(reason)
+        self.result = result
 
 
 # --------------------------------------------------------------------------------------------------
@@ -102,10 +131,12 @@ class Config:
         self.hmac_secret = raw.get("hmacSecret")
         self.source_sha256 = raw.get("sourceSha256")
         self.mail = raw.get("mail") or {}
+        self.lane = LANE        # validate_env_record has already proven the record belongs to this process's lane
 
     def public_summary(self):
         """Config subset that is safe to store in evidence (no secrets)."""
         return {
+            "lane": self.lane,
             "base": self.base,
             "db": self.db,
             "pid": self.pid,
@@ -144,6 +175,12 @@ def is_inside(path, folder):
         return False
 
 
+def foreign_dense_lane(path, lane=None):
+    """HX-04 fix round 1: the OTHER lane whose dense-data folder holds ``path`` (``None`` = not in one). A lane starts only from its own dense data files:
+    the other lane may regenerate or delete its folder while this one still reads it."""
+    return _lane.foreign_dense_lane(path, LANE if lane is None else lane, TEMP_DIR)
+
+
 def resolve_out_path(path, roots=None):
     """Validate the ``--out`` path of a capture and return its absolute form.
 
@@ -164,47 +201,58 @@ def resolve_out_path(path, roots=None):
     return os.path.abspath(path)
 
 
-def load_config(require_running=True, reload=False):
-    """Load and validate ``sm-notes-env.json``; cached per process.
+def _run_isolated_hint(spec=None):
+    """The command that starts this lane's instance (for error messages): lane 1 = the plain script, lane 2 adds ``-Lane 2``."""
+    spec = spec or SPEC
+    return "powershell -ExecutionPolicy Bypass -File tests\\e2e\\notes-excel\\run_isolated.ps1" + ("" if spec.lane == 1 else f" -Lane {spec.lane}")
 
-    Aborts (ConfigError) when:
-      * the file is missing or unreadable;
-      * SM_BASE is not http://127.0.0.1:5199 (and never :5000);
-      * SM_DB is not inside %TEMP%\\sm-notes-db, or differs from the 'Data Source' of the connection string
-        the instance was started with, or an SM_DB/SM_BASE/SM_EVID environment variable disagrees with it;
-      * ``require_running`` and the instance is not recorded as running.
+
+def validate_env_record(raw, spec, env_file, environ=None):
+    """Check a decoded env file against the lane ``spec``; returns the base URL (without a trailing slash). Pure: no I/O besides path resolution.
+
+    Aborts (ConfigError) when
+      * a required key is missing;
+      * the record belongs to ANOTHER lane (``lane`` key; absent = lane 1, the lane-1 record never carried it);
+      * SM_BASE is not ``http://127.0.0.1:<the lane's port>`` (and never :5000 / :5001);
+      * SM_DB is not inside the lane's DB folder, or differs from the 'Data Source' of the connection string the instance was started with;
+      * SM_EVID is not inside the lane's evidence root, ``publishDir`` is not a publish folder of the lane, or the mail sink is not on the lane's port;
+      * an SM_BASE / SM_DB / SM_EVID environment variable disagrees with the record (they may only CONFIRM it).
     """
-    global _CONFIG
-    if _CONFIG is not None and not reload:
-        if require_running and not _CONFIG.running:
-            raise ConfigError("the isolated instance is recorded as stopped; start it with run_isolated.ps1")
-        return _CONFIG
-
-    if not os.path.exists(ENV_FILE):
-        raise ConfigError(
-            f"{ENV_FILE} not found - start the isolated instance first: "
-            "powershell -ExecutionPolicy Bypass -File tests\\e2e\\notes-excel\\run_isolated.ps1")
-    try:
-        with open(ENV_FILE, "r", encoding="utf-8-sig") as f:
-            raw = json.load(f)
-    except (OSError, ValueError) as ex:
-        raise ConfigError(f"cannot read {ENV_FILE}: {ex}") from ex
+    environ = os.environ if environ is None else environ
     for key in ("SM_BASE", "SM_DB", "SM_EVID", "connectionString"):
         if not raw.get(key):
-            raise ConfigError(f"{ENV_FILE} lacks '{key}'")
+            raise ConfigError(f"{env_file} lacks '{key}'")
+
+    try:
+        recorded_lane = int(raw.get("lane", _lane.DEFAULT_LANE))
+    except (TypeError, ValueError) as ex:
+        raise ConfigError(f"{env_file}: 'lane' is {raw.get('lane')!r}, expected 1 or 2") from ex
+    if recorded_lane != spec.lane:
+        raise ConfigError(
+            f"{env_file} belongs to lane {recorded_lane}, but this process is lane {spec.lane} (SM_LANE / --lane); "
+            "a lane never talks to another lane's instance or database")
 
     base = raw["SM_BASE"].rstrip("/")
     m = re.fullmatch(r"http://([^:/]+):(\d+)", base)
-    if not m or m.group(1) != ISOLATED_HOST or int(m.group(2)) != ISOLATED_PORT or int(m.group(2)) in FORBIDDEN_PORTS:
-        raise ConfigError(f"SM_BASE must be http://{ISOLATED_HOST}:{ISOLATED_PORT}, got {base!r}")
+    if not m or m.group(1) != spec.host or int(m.group(2)) != spec.port or int(m.group(2)) in FORBIDDEN_PORTS:
+        raise ConfigError(f"SM_BASE must be http://{spec.host}:{spec.port}, got {base!r}")
 
     db = raw["SM_DB"]
-    if not is_inside(db, DB_DIR):
-        raise ConfigError(f"SM_DB {db!r} is outside {DB_DIR}")
+    if not is_inside(db, spec.db_dir):
+        raise ConfigError(f"SM_DB {db!r} is outside {spec.db_dir}")
     started_with = _data_source_of(raw["connectionString"])
     if _norm_path(started_with) != _norm_path(db):
         raise ConfigError(
             f"SM_DB {db!r} differs from the connection string the instance was started with ({started_with!r})")
+    if not is_inside(raw["SM_EVID"], spec.evid_root):
+        raise ConfigError(f"SM_EVID {raw['SM_EVID']!r} is outside {spec.evid_root}")
+    publish = raw.get("publishDir")
+    if publish and not _lane.publish_dir_name_ok(os.path.basename(str(publish).rstrip("\\/")), spec.lane):
+        raise ConfigError(f"publishDir {publish!r} is not a publish folder of lane {spec.lane} "
+                          f"(expected {_lane.publish_dir_name(spec.lane)} or {_lane.publish_dir_name(spec.lane, '<sha>')})")
+    mail = raw.get("mail")
+    if isinstance(mail, dict) and mail.get("port") is not None and str(mail["port"]) != str(spec.mail_port):
+        raise ConfigError(f"the mail sink is recorded on port {mail['port']}, but lane {spec.lane}'s mail sink port is {spec.mail_port}")
 
     # Environment overrides may only CONFIRM the recorded values.
     for var, recorded, cmp in (
@@ -212,12 +260,35 @@ def load_config(require_running=True, reload=False):
         ("SM_DB", db, lambda a, b: _norm_path(a) == _norm_path(b)),
         ("SM_EVID", raw["SM_EVID"], lambda a, b: _norm_path(a) == _norm_path(b)),
     ):
-        override = os.environ.get(var)
+        override = environ.get(var)
         if override and not cmp(override, recorded):
             raise ConfigError(
                 f"environment {var}={override!r} differs from what the instance was started with ({recorded!r}); "
                 "unset it or restart the instance with run_isolated.ps1")
+    return base
 
+
+def load_config(require_running=True, reload=False):
+    """Load and validate this lane's env file (``sm-notes-env.json``; lane 2: ``sm-notes-env-l2.json``); cached per process.
+
+    Aborts (ConfigError) when the file is missing or unreadable, when it fails ``validate_env_record`` for THIS process's lane
+    (another lane's file, port, DB folder, evidence root, publish folder or mail port), or when ``require_running`` and the instance
+    is not recorded as running."""
+    global _CONFIG
+    if _CONFIG is not None and not reload:
+        if require_running and not _CONFIG.running:
+            raise ConfigError("the isolated instance is recorded as stopped; start it with run_isolated.ps1")
+        return _CONFIG
+
+    if not os.path.exists(ENV_FILE):
+        raise ConfigError(f"{ENV_FILE} not found - start the isolated instance first: {_run_isolated_hint()}")
+    try:
+        with open(ENV_FILE, "r", encoding="utf-8-sig") as f:
+            raw = json.load(f)
+    except (OSError, ValueError) as ex:
+        raise ConfigError(f"cannot read {ENV_FILE}: {ex}") from ex
+
+    base = validate_env_record(raw, SPEC, ENV_FILE)
     raw["SM_BASE"] = base
     cfg = Config(raw, ENV_FILE)
     if require_running and not cfg.running:
@@ -226,34 +297,72 @@ def load_config(require_running=True, reload=False):
     return cfg
 
 
-def listening_pids(port=ISOLATED_PORT):
-    """PIDs that LISTEN on 127.0.0.1:<port> according to ``netstat -ano`` (raises if netstat fails)."""
-    out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=30)
-    if out.returncode != 0:
-        raise ConfigError(f"netstat failed: {out.stderr.strip()}")
+def parse_listeners(netstat_text, port, host=None):
+    """PIDs of the sockets that LISTEN on ``port`` in the text of ``netstat -ano``. A listening socket has the wildcard foreign address
+    (``0.0.0.0:0`` / ``[::]:0``): language-independent, the state column is localised on non-English Windows. ``host`` restricts the
+    LOCAL address (``127.0.0.1``); without it any address counts (``0.0.0.0``, ``[::]``, a LAN address ...)."""
     pids = []
-    for line in out.stdout.splitlines():
+    for line in netstat_text.splitlines():
         parts = line.split()
-        # A listening socket has the wildcard foreign address 0.0.0.0:0 (language-independent: the state column
-        # is localised on non-English Windows).
-        if len(parts) >= 5 and parts[0] == "TCP" and parts[1] == f"{ISOLATED_HOST}:{port}" and parts[2] == "0.0.0.0:0":
-            pids.append(int(parts[4]))
+        if len(parts) < 5 or parts[0] != "TCP" or parts[2] not in ("0.0.0.0:0", "[::]:0"):
+            continue
+        local_host, _, local_port = parts[1].rpartition(":")
+        if local_port != str(port) or (host is not None and local_host != host):
+            continue
+        pids.append(int(parts[4]))
     return pids
 
 
-def verify_instance(cfg=None, timeout=20):
-    """Prove the recorded instance is the one answering on :5199. Raises ConfigError otherwise.
+def _netstat(*extra):
+    out = subprocess.run(["netstat", "-ano", *extra], capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        raise ConfigError(f"netstat failed: {out.stderr.strip()}")
+    return out.stdout
 
-    * the PID in sm-notes-env.json is the process LISTENING on 127.0.0.1:5199;
+
+def listening_pids(port=ISOLATED_PORT):
+    """PIDs that LISTEN on 127.0.0.1:<port> according to ``netstat -ano`` (raises if netstat fails). Default: this lane's port."""
+    return parse_listeners(_netstat("-p", "TCP"), port, host=ISOLATED_HOST)
+
+
+def other_lane_listeners(netstat_text=None, lane=None):
+    """``{lane: [pids]}`` for every OTHER lane that has a listener on its port (any local address). ``netstat_text`` / ``lane`` are for the self-test."""
+    text = _netstat() if netstat_text is None else netstat_text
+    mine = LANE if lane is None else lane
+    busy = {}
+    for other in _lane.LANES:
+        if other == mine:
+            continue
+        pids = sorted(set(parse_listeners(text, _lane.lane_spec(other, TEMP_DIR).port)))
+        if pids:
+            busy[other] = pids
+    return busy
+
+
+def require_other_lane_idle(what, netstat_text=None, lane=None):
+    """Refuse (ConfigError) when the OTHER lane's instance is listening: a timing-sensitive run (performance) needs a quiet machine."""
+    busy = other_lane_listeners(netstat_text, lane)
+    if busy:
+        detail = "; ".join(f"lane {n} is listening on port {_lane.lane_spec(n, TEMP_DIR).port} (PID {', '.join(map(str, pids))}) - "
+                           f"stop it with stop_isolated.ps1 -Lane {n}" for n, pids in sorted(busy.items()))
+        raise ConfigError(f"{what} needs the machine quiet, but {detail}. Run it with the other lane idle, "
+                          "and re-run a result that was taken while both lanes were busy (README, 'Two lanes').")
+
+
+def verify_instance(cfg=None, timeout=20):
+    """Prove the recorded instance is the one answering on this lane's port (lane 1: :5199, lane 2: :5198). Raises ConfigError otherwise.
+
+    * the PID in the lane's env file is the process LISTENING on 127.0.0.1:<port>;
     * ``/Auth/Login`` answers 200.
     """
     cfg = cfg or load_config()
     pids = listening_pids()
     if not pids:
-        raise ConfigError(f"nothing is listening on {ISOLATED_HOST}:{ISOLATED_PORT}; run run_isolated.ps1")
+        # lane 1: the text it always had; lane 2 names the full command (it needs -Lane 2)
+        raise ConfigError(f"nothing is listening on {ISOLATED_HOST}:{ISOLATED_PORT}; run {'run_isolated.ps1' if LANE == 1 else _run_isolated_hint()}")
     if cfg.pid not in pids:
         raise ConfigError(
-            f"{ISOLATED_HOST}:{ISOLATED_PORT} is held by PID(s) {pids}, but sm-notes-env.json records PID {cfg.pid} "
+            f"{ISOLATED_HOST}:{ISOLATED_PORT} is held by PID(s) {pids}, but {os.path.basename(SPEC.env_file)} records PID {cfg.pid} "
             "- stale environment file or a foreign process; restart with run_isolated.ps1")
     status = http_status(cfg.base + "/Auth/Login", timeout=timeout)
     if status != 200:

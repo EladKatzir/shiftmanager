@@ -336,6 +336,10 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsS
 // FND-07 (PDR-05): annotation edits staged in Draft Mode; DraftLifecycle receives it (and IAnnotationFeature) through its
 // optional constructor parameters and runs the annotation pass inside the commit transaction.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IDraftAnnotationStaging, ShiftManager.Services.Annotations.DraftAnnotationStaging>();
+// UI-02: what a calendar grid draws as annotations (one range read per render) and the one partial that draws an anchor,
+// rendered to a string for GET CellFragment so a live patch is the same markup as a reload.
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder, ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder>();
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICellAnnotationHtmlRenderer, ShiftManager.Services.Annotations.CellAnnotationHtmlRenderer>();
 
 // Client Telemetry Service (B-019, B-020, B-021) - Local observability for air-gapped environments
 builder.Services.AddScoped<IClientTelemetryService, ClientTelemetryService>();

@@ -34,11 +34,36 @@
     Microsoft.AspNetCore.Html.IHtmlContent? annotationRootAttributes = null;
     if (annotationsEnabled)
     {
-        annotationRootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+        var rootAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
             .AppendHtml(" data-annotation-scope=\"").Append(Model.AnnotationConfig!.ScopeKey)
             .AppendHtml("\" data-annotation-calendar=\"").Append(Model.AnnotationConfig.CalendarKey)
             .AppendHtml("\" data-annotation-tab=\"").Append(Model.AnnotationConfig.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")
             .AppendHtml("\" data-annotations-enabled");
+        // UI-02 fix round 2 (N3): the dates a writer may write on (the anchor validator's window, inclusive), next to the shared
+        // pencil whose script must not show it outside them. Emitted exactly where the shared pencil is rendered (below).
+        if (Model.Annotations is { HasWritableRow: true, WriteWindow: { } writeWindow })
+        {
+            rootAttributes
+                .AppendHtml(" data-annotation-write-from=\"").Append(writeWindow.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\" data-annotation-write-to=\"").Append(writeWindow.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .AppendHtml("\"");
+        }
+        annotationRootAttributes = rootAttributes;
+    }
+
+    // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
+    // The grid renders ONE shared, hidden pencil instead — only with the switch on AND at least one writable row anchor —
+    // which the cell editor's script (UI-03) shows over the hovered / focused writable cell. It decides that a cell is
+    // writable from its row's data-anchor-writable="true" and its own data-date. A cell that already renders annotation
+    // markup keeps its own pencil. Built as markup that is emitted or not and written directly after </table> with no
+    // whitespace of its own, so with the switch off (null) not one byte of the grid changes.
+    Microsoft.AspNetCore.Html.IHtmlContent? sharedPencil = null;
+    if (annotationsEnabled && Model.Annotations is { HasWritableRow: true })
+    {
+        sharedPencil = new Microsoft.AspNetCore.Html.HtmlString(
+            "<button type=\"button\" class=\"cal-annot__edit cal-annot__edit--floating\" aria-label=\""
+            + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(Localizer["Annotation_EditText"].Value)
+            + "\" hidden></button>");
     }
 
     // How many day notes fit INLINE in a date header, derived from the day column's resolved width.
@@ -85,10 +110,20 @@
     string DayNoteDeleteLabel(ShiftManager.Services.DayNoteView n) =>
         string.Format(culture, Localizer["Calendar_DayNote_DeleteAriaLabel"].Value, DayNoteAuthor(n));
 
+    // LEG-01: the trigger's accessible name and tooltip. With the switch on it names the notes "legacy day notes" (the
+    // keyboard and screen-reader path to the labelled panel); switch off: the original name.
+    string DayNotesTriggerLabel(DateOnly d, int count) =>
+        string.Format(culture,
+            (annotationsEnabled ? Localizer["Annotation_LegacyDayNotes_TriggerAriaLabel"] : Localizer["Calendar_DayNotes_TriggerAriaLabel"]).Value,
+            d.ToString("dd/MM"), count);
+
     // Text first, because the visible chip text is truncated with an ellipsis.
     string DayNoteTooltip(ShiftManager.Services.DayNoteView n)
     {
-        var tip = n.Text + dayNoteLineBreak
+        // LEG-01: with the annotation switch on the day notes that exist today are the LEGACY notes; the label is the
+        // tooltip's first line (a 100px column leaves no room for a visible badge). Switch off: the tooltip is unchanged.
+        var tip = (annotationsEnabled ? Localizer["Annotation_LegacyNote"].Value + dayNoteLineBreak : "")
+                + n.Text + dayNoteLineBreak
                 + string.Format(culture, Localizer["Calendar_DayNote_WrittenBy"].Value, DayNoteAuthor(n));
         var tab = DayNoteTabName(n);
         if (Model.DayNotesScopeIsAllTab && !string.IsNullOrEmpty(tab))
@@ -145,11 +180,29 @@
                     var isPast = day < today;
                     var dayName = isCompact ? shortDayNames[dayIndex] : dayNames[dayIndex];
 
+                    // UI-02: the date header's annotation layer (Free Text preview, note marker, inherited line, and — for a
+                    // writer, even when the header is empty — the pencil). Null with the switch off or without loaded
+                    // annotations, and then nothing is written: the <th> is exactly what it was.
+                    Microsoft.AspNetCore.Html.IHtmlContent? headerAnnotation = null;
+                    if (annotationsEnabled && Model.Annotations is { } annotationGrid)
+                    {
+                        var headerView = annotationGrid.Cell(ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0);
+                        if (headerView is not null || annotationGrid.HeaderWritable)
+                        {
+                            headerAnnotation = await Html.PartialAsync("~/Pages/Shared/Components/ExcelCalendarTable/_CellAnnotation.cshtml",
+                                new ShiftManager.ViewComponents.CellAnnotationPartialModel(
+                                    ShiftManager.Services.Annotations.AnnotationAnchorKind.DateHeader, day, 0,
+                                    ShiftManager.ViewComponents.CellAnnotationVariant.Header,
+                                    headerView ?? ShiftManager.Services.Annotations.CalendarAnnotationGridBuilder.Blank(annotationGrid.HeaderWritable, false,
+                                        version: annotationGrid.HeaderClearedVersion(day))));
+                        }
+                    }
+
                     <th class="excel-calendar__header-day @(isToday ? "excel-calendar__header-day--today" : "") @(isPast ? "excel-calendar__header-day--past" : "") @(showWeekend ? "excel-calendar__header-day--weekend" : "")"
                         scope="col"
                         data-date="@day.ToString("yyyy-MM-dd")">
                         <span class="excel-calendar__day-name">@dayName</span>
-                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>
+                        <span class="excel-calendar__day-date">@day.ToString("dd/MM")</span>@headerAnnotation
                         @if (Model.DayNotes.TryGetValue(day, out var dayNotes) && dayNotes.Count > 0)
                         {
                             var noteDateKey = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -164,7 +217,7 @@
                                        the calendar unusable with a screen reader. The full, untruncated copy of
                                        every note lives in the panel behind the trigger below, which is the
                                        keyboard and screen-reader path. *@
-                                    <span class="excel-calendar__day-note" title="@DayNoteTooltip(dayNote)" aria-hidden="true">
+                                    <span class="@(annotationsEnabled ? "excel-calendar__day-note excel-calendar__day-note--legacy" : "excel-calendar__day-note")" title="@DayNoteTooltip(dayNote)" aria-hidden="true">
                                         <span class="excel-calendar__day-note-icon">📝</span>
                                         @if (Model.DayNotesScopeIsAllTab && dayNote.TabId.HasValue)
                                         {
@@ -203,8 +256,8 @@
                                         data-date="@noteDateKey"
                                         aria-haspopup="dialog"
                                         aria-expanded="false"
-                                        aria-label="@string.Format(culture, Localizer["Calendar_DayNotes_TriggerAriaLabel"].Value, day.ToString("dd/MM"), dayNotes.Count)"
-                                        title="@string.Format(culture, Localizer["Calendar_DayNotes_TriggerAriaLabel"].Value, day.ToString("dd/MM"), dayNotes.Count)">
+                                        aria-label="@DayNotesTriggerLabel(day, dayNotes.Count)"
+                                        title="@DayNotesTriggerLabel(day, dayNotes.Count)">
                                     @if (inlineNoteCap == 0)
                                     {
                                         @* Nothing is shown inline, so "+N more" would be wrong — there is no
@@ -325,6 +378,9 @@
                         DraftSessionId = Model.DraftSessionId,
                             RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                             IsCollapsed = group.IsCollapsed,
                             HasWeeklyHours = hasWeeklyHours,
                             HasShiftCount = hasShiftCount,
@@ -347,6 +403,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -369,6 +428,9 @@
                         DraftSessionId = Model.DraftSessionId,
                         RenderNoteAttribute = Model.RenderNoteAttribute,
                             AnnotationsEnabled = annotationsEnabled,
+                            Annotations = annotationsEnabled ? Model.Annotations : null,
+                            IsCompact = isCompact,
+                            CalendarType = Model.CalendarType,
                         IsCollapsed = false,
                         HasWeeklyHours = hasWeeklyHours,
                         HasShiftCount = hasShiftCount,
@@ -378,7 +440,7 @@
                 }
             }
         </tbody>
-    </table>
+    </table>@sharedPencil
 
     @if (hasAnyDayNote)
     {
@@ -396,11 +458,11 @@
            Being inside .excel-calendar means a grid refresh replaces it, which is exactly what the
            JS expects: it re-portals from the fresh copy and re-renders an open panel in place rather
            than leaving a stale dialog attached to body. *@
-        <div class="cal-day-notes modal modal--sm" id="calDayNotesPanel"
+        <div class="@(annotationsEnabled ? "cal-day-notes modal modal--sm cal-day-notes--legacy" : "cal-day-notes modal modal--sm")" id="calDayNotesPanel"
              role="dialog" aria-modal="true" tabindex="-1"
              aria-labelledby="calDayNotesTitle" hidden>
             <div class="modal__header">
-                <h2 class="modal__title" id="calDayNotesTitle">@Localizer["Calendar_DayNotes_PanelTitle"]</h2>
+                <h2 class="modal__title" id="calDayNotesTitle">@(annotationsEnabled ? Localizer["Annotation_LegacyDayNotes_PanelTitle"] : Localizer["Calendar_DayNotes_PanelTitle"])</h2>
                 <button type="button" class="modal__close" id="calDayNotesClose"
                         aria-label="@Localizer["Close"]">×</button>
             </div>

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Moq;
 using ShiftManager.Models;
 using ShiftManager.Models.Annotations;
+using ShiftManager.ViewComponents;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
 using Xunit;
@@ -13,7 +14,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
 /// UI-01: the page configuration of the three-mode selector (05 §9 <c>AnnotationConfig</c>, its mode part:
-/// <see cref="CalendarModeConfig"/>), built by <see cref="ICalendarModeConfigBuilder"/> for each calendar page.
+/// <see cref="AnnotationConfig"/>), built by <see cref="ICalendarModeConfigBuilder"/> for each calendar page.
 /// <list type="bullet">
 /// <item>Free Text is offered iff the caller has at least one writable anchor — decided by the FND-04 authorizer
 /// (the same pure rules as the endpoints), never by a page boolean;</item>
@@ -51,7 +52,7 @@ public sealed class AnnotationConfigTests : IAsyncLifetime
         new(Switch(switchOn).Object, W.Resolver(caller), W.Authorizer(caller), W.Validator(caller.Db),
             new CalendarModePreferenceService(caller.Db, new W.FixedTime(W.D)), caller.Db, new W.FixedTime(W.D));
 
-    private async Task<CalendarModeConfig?> ShiftsAsync(int userId, int moleculeId = W.Molecule1, int? jobTypeId = W.Alhut,
+    private async Task<AnnotationConfig?> ShiftsAsync(int userId, int moleculeId = W.Molecule1, int? jobTypeId = W.Alhut,
         int? tabId = null, bool quickEntry = true, bool canAssign = false, int? draftId = null, bool switchOn = true)
     {
         using var caller = _world.As(userId);
@@ -59,35 +60,35 @@ public sealed class AnnotationConfigTests : IAsyncLifetime
             canAssign, draftId);
     }
 
-    private async Task<CalendarModeConfig?> ChoresAsync(int userId, int? moleculeId = W.Molecule1, bool quickEntry = true,
+    private async Task<AnnotationConfig?> ChoresAsync(int userId, int? moleculeId = W.Molecule1, bool quickEntry = true,
         bool canAssign = false, int? draftId = null, bool switchOn = true)
     {
         using var caller = _world.As(userId);
         return await Builder(caller, switchOn).ForChoresAsync(caller.Http.User, moleculeId, quickEntry, canAssign, draftId);
     }
 
-    private async Task<CalendarModeConfig?> OnDutyAsync(int userId, int? areaId = W.Area1, bool quickEntry = true,
+    private async Task<AnnotationConfig?> OnDutyAsync(int userId, int? areaId = W.Area1, bool quickEntry = true,
         bool canAssign = false, int? draftId = null, bool switchOn = true)
     {
         using var caller = _world.As(userId);
         return await Builder(caller, switchOn).ForOnDutyAsync(caller.Http.User, areaId, quickEntry, canAssign, draftId);
     }
 
-    private async Task<CalendarModeConfig?> OverviewAsync(int userId, int deskId = W.Desk1, bool quickEntry = true,
+    private async Task<AnnotationConfig?> OverviewAsync(int userId, int deskId = W.Desk1, bool quickEntry = true,
         bool switchOn = true)
     {
         using var caller = _world.As(userId);
         return await Builder(caller, switchOn).ForOverviewAsync(caller.Http.User, deskId, quickEntry);
     }
 
-    private async Task<CalendarModeConfig?> TeamAsync(int userId, int? deskId = W.Desk1, bool quickEntry = true,
+    private async Task<AnnotationConfig?> TeamAsync(int userId, int? deskId = W.Desk1, bool quickEntry = true,
         bool switchOn = true)
     {
         using var caller = _world.As(userId);
         return await Builder(caller, switchOn).ForTeamAsync(caller.Http.User, deskId, quickEntry);
     }
 
-    private async Task<CalendarModeConfig?> ForAsync(string calendar, int userId, bool quickEntry = true,
+    private async Task<AnnotationConfig?> ForAsync(string calendar, int userId, bool quickEntry = true,
         bool canAssign = false) => calendar switch
         {
             "shifts" => await ShiftsAsync(userId, quickEntry: quickEntry, canAssign: canAssign),

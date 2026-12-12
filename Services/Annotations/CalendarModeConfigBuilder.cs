@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Annotations;
+using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services.Annotations;
 
@@ -42,7 +43,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     }
 
     /// <inheritdoc/>
-    public Task<CalendarModeConfig?> ForShiftsAsync(ClaimsPrincipal user, int? moleculeId, int? jobTypeId, int? tabId,
+    public Task<AnnotationConfig?> ForShiftsAsync(ClaimsPrincipal user, int? moleculeId, int? jobTypeId, int? tabId,
         bool quickEntryToggleRendered, bool canAssign, int? activeDraftId)
     {
         var calendar = moleculeId is > 0 && jobTypeId is null or > 0 && tabId is null or > 0
@@ -52,7 +53,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     }
 
     /// <inheritdoc/>
-    public Task<CalendarModeConfig?> ForChoresAsync(ClaimsPrincipal user, int? moleculeId, bool quickEntryToggleRendered,
+    public Task<AnnotationConfig?> ForChoresAsync(ClaimsPrincipal user, int? moleculeId, bool quickEntryToggleRendered,
         bool canAssign, int? activeDraftId)
     {
         var calendar = moleculeId is > 0 ? CalendarRef.Chores(moleculeId.Value) : null;
@@ -62,7 +63,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     }
 
     /// <inheritdoc/>
-    public Task<CalendarModeConfig?> ForOnDutyAsync(ClaimsPrincipal user, int? areaId, bool quickEntryToggleRendered,
+    public Task<AnnotationConfig?> ForOnDutyAsync(ClaimsPrincipal user, int? areaId, bool quickEntryToggleRendered,
         bool canAssign, int? activeDraftId)
     {
         var calendar = areaId is > 0 ? CalendarRef.OnDuty(areaId.Value) : null;
@@ -70,7 +71,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     }
 
     /// <inheritdoc/>
-    public Task<CalendarModeConfig?> ForOverviewAsync(ClaimsPrincipal user, int deskCompanyId, bool quickEntryToggleRendered)
+    public Task<AnnotationConfig?> ForOverviewAsync(ClaimsPrincipal user, int deskCompanyId, bool quickEntryToggleRendered)
     {
         var calendar = deskCompanyId > 0 ? CalendarRef.Overview(deskCompanyId) : null;
         // Today's Overview toggle carries data-can-assign="false"; Overview has no Draft Mode.
@@ -78,7 +79,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     }
 
     /// <inheritdoc/>
-    public async Task<CalendarModeConfig?> ForTeamAsync(ClaimsPrincipal user, int? deskCompanyId, bool quickEntryToggleRendered)
+    public async Task<AnnotationConfig?> ForTeamAsync(ClaimsPrincipal user, int? deskCompanyId, bool quickEntryToggleRendered)
     {
         if (!await _feature.IsEnabledAsync() || !TryGetUserId(user, out var userId))
             return null;
@@ -86,7 +87,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         var key = deskCompanyId is > 0
             ? string.Create(CultureInfo.InvariantCulture, $"team:{deskCompanyId.Value}")
             : string.Empty;
-        return new CalendarModeConfig
+        return new AnnotationConfig
         {
             ScopeKey = key,
             CalendarKey = key,
@@ -100,7 +101,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         };
     }
 
-    private async Task<CalendarModeConfig?> BuildCalendarAsync(ClaimsPrincipal user, CalendarRef? calendar,
+    private async Task<AnnotationConfig?> BuildCalendarAsync(ClaimsPrincipal user, CalendarRef? calendar,
         bool quickEntryToggleRendered, bool canAssign, int? activeDraftId)
     {
         if (!await _feature.IsEnabledAsync() || !TryGetUserId(user, out var userId))
@@ -111,7 +112,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         {
             // No calendar the caller may view: nothing can be stored for it (the Mode endpoint would answer 404) and no
             // annotation is writable. The selector still offers Regular / Quick Entry for this page.
-            return new CalendarModeConfig
+            return new AnnotationConfig
             {
                 Enabled = true,
                 UserId = userId,
@@ -123,7 +124,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         }
 
         var permissions = await _authorizer.GetPermissionsAsync(context, userId);
-        return new CalendarModeConfig
+        return new AnnotationConfig
         {
             ScopeKey = calendar.ScopeKey,
             CalendarKey = calendar.CalendarKey,

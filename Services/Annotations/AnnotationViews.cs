@@ -30,13 +30,25 @@ public static class AnnotationErrorKeys
 }
 
 /// <summary>The annotations of one calendar level over a date range, keyed by cell. A cell is present only when it has
-/// something to show: its own non-empty Free Text, live notes, or content on an inherited level.</summary>
+/// something to show: its own non-empty Free Text, live notes, or content on an inherited level.
+/// <para><paramref name="ClearedFreeTextVersions"/> (UI-02 fix round 1, I-4): the stored version of the VIEWED level's
+/// cleared Free Text rows (text ""), by cell — also for a cell that is not in <paramref name="Cells"/> because it has
+/// nothing to show. A cleared row is kept on purpose (an editor needs its version as a base, and a live clear must read as
+/// newer than the text it cleared), so a reader that reports a version (GET CellFragment, the grid's
+/// <c>data-annot-v</c>) takes it from here when the cell has no text. Never read for the wire of GET Range (W2).</para></summary>
 public sealed record AnnotationRange(
-    IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), CellAnnotationSummary> Cells);
+    IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), CellAnnotationSummary> Cells,
+    IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), int>? ClearedFreeTextVersions = null)
+{
+    /// <summary>The stored version of the viewed level's cleared Free Text of that cell; 0 when there is none.</summary>
+    public int ClearedVersion(AnnotationAnchorKind kind, DateOnly date, int target) =>
+        ClearedFreeTextVersions is not null && ClearedFreeTextVersions.TryGetValue((kind, date, target), out var version) ? version : 0;
+}
 
 /// <summary>One cell on the viewed level. <paramref name="FreeTextPreview"/> is null when the level has no (or cleared)
-/// Free Text, and <paramref name="FreeTextVersion"/> is then 0. <paramref name="NoteCount"/> counts live notes only.
-/// <paramref name="Inherited"/> holds the other level(s), read-only (PDR-01).</summary>
+/// Free Text; <paramref name="FreeTextVersion"/> is the stored version of the level's Free Text row — also when it was
+/// cleared (the preview is then null), 0 when the level never had one. <paramref name="NoteCount"/> counts live notes
+/// only. <paramref name="Inherited"/> holds the other level(s), read-only (PDR-01).</summary>
 public sealed record CellAnnotationSummary(
     string? FreeTextPreview,
     bool FreeTextHasMore,
@@ -55,7 +67,8 @@ public sealed record InheritedLevelSummary(
     bool Removed,
     string? Preview,
     bool HasMore,
-    int NoteCount);
+    int NoteCount,
+    string? TabColor = null);
 
 /// <summary>The stored Free Text of one level of a cell. <paramref name="Text"/> "" = cleared (the row and its version
 /// are kept, so an editor still has a base version).</summary>
