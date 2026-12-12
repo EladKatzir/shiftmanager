@@ -3,7 +3,7 @@
 
 With the switch ON a click on the BODY of a legacy person note - the grey text chip of Shifts By Person and Chores, the note badge of Shifts By Shift
 (also under a tab), On-Call (one area and "all areas"), Overview (also the "inactive" filter) and Team - opens the read-only details popover (titled "Legacy
-note" / "הערה ישנה"), from ``GET /Api/Calendar/Annotations/LegacyNote?type=B&id=&scope=`` with the grid's own scope (``data-legacy-note-scope``) or the badge's
+note", resx key Annotation_LegacyNote, in Hebrew too), from ``GET /Api/Calendar/Annotations/LegacyNote?type=B&id=&scope=`` with the grid's own scope (``data-legacy-note-scope``) or the badge's
 own (``data-legacy-scope``, On-Call "all areas").  The popover holds a Delete button (two steps) only when the server says ``actions.canDelete``, and the chip's
 own x is offered by the same per-viewer rule.  With the switch OFF nothing of this exists.
 
@@ -19,7 +19,7 @@ Cases (each is a ``Section`` list: a failure is recorded and the run continues, 
          other editor / panel opens next to it; a chip's own x deletes without opening it.
 * ``C``  the four ways out (Escape, close button, a press outside, a grid refresh - synthetic and a real in-place one) for a chip and a badge of every view:
          ``document.activeElement`` is the opener (``lastFocusReturn()`` only as an extra).
-* ``D``  delete parity per persona (Employee, Lead, BRDirector, Assigner as the "not offered" control, a switched GroupUser / Mil member, a Director of
+* ``D``  delete parity per persona (Employee, Lead, BRDirector, Assigner, a switched GroupUser / Mil member, a Director of
          another desk on Team): the chip x, the popover Delete and ``canDelete`` are offered exactly when the real ``DeleteTextEntry`` allows it (the verdict
          is probed on a twin note) and never answer 403 after an offered action.
 * ``E``  delete from a badge: confirmation step, toast, the note is gone, the focus after the refresh; a failed delete; a double click on the confirming
@@ -45,6 +45,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 
 import common
@@ -58,9 +59,21 @@ from probe_kit import Section as _Section
 from probe_kit import check, preferred_language, restore_preferred_language, set_culture
 
 
+def trace(msg):
+    """Development aid: ``LEG03_TRACE=<file>`` appends a timestamped line per step (where a run that stops answering is stuck)."""
+    path = os.environ.get("LEG03_TRACE")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+
+
 class Section(_Section):
     """``probe_kit.Section`` that also records an AttributeError / IndexError / OSError of a check (a RED build lacks the markup the check reads):
     the run continues and lists everything that is wrong.  A harness refusal (ConfigError) and a Skip / Inconclusive still abort."""
+
+    def __enter__(self):
+        trace(f"section {self.name}")
+        return super().__enter__()
 
     def __exit__(self, et, ev, tb):
         if et is not None and issubclass(et, Exception) and not issubclass(et, (common.ConfigError, common.Skip, common.Inconclusive)):
@@ -82,7 +95,7 @@ CASES = ("setup", "A", "B", "C", "D", "E", "F", "G", "H", "I")
 # the tables the run can write (digest before / after must be equal): notes, live assignments + their instances, duties, the deactivated tab, the Drafts
 TABLES = ["CalendarTextEntries", "ShiftAssignments", "ShiftInstances", "OnDuties", "ShiftTabs", "DraftSessions", "DraftCells", "DraftDutyCells",
           "DraftChoreCells", "CalendarDayNotes", "CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions",
-          "DraftAnnotationChanges", "Chores"]
+          "DraftAnnotationChanges", "Chores", "Projects", "Areas", "Molecules"]
 FLOOR_TABLES = ("CalendarTextEntries", "ShiftAssignments", "ShiftInstances", "OnDuties", "ShiftTabs", "DraftSessions", "DraftCells", "DraftDutyCells")
 AA = 4.5
 HOSTILE = "<img src=x onerror=\"window.__qaLeg03=1\"> <b>b</b> & \"dq\" 'sq' &amp; <script>window.__qaLeg03=2</script>"
@@ -123,7 +136,7 @@ LEGPOP_JS = r"""() => { const p = document.querySelector('.assignment-details');
     confirm: tx(p.querySelector('.assignment-details__confirm')), status: tx(p.querySelector('.assignment-details__status')), statusError: !!p.querySelector('.assignment-details__status--error'),
     kids: p.querySelectorAll('.assignment-details__note-text *').length, foreign: p.querySelectorAll('img, script, iframe, svg, a').length, inputs: p.querySelectorAll('input, select, textarea').length,
     rect: { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }, vw: document.documentElement.clientWidth, vh: document.documentElement.clientHeight,
-    focusInside: p.contains(document.activeElement), docOverflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth }; }"""
+    focusInside: p.contains(document.activeElement), docOverflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth, docScrollW: document.documentElement.scrollWidth }; }"""
 
 # what is open on the page besides the details popover: a descriptor list that must be the same before and after a press
 OTHER_OPEN_JS = r"""() => {
@@ -169,6 +182,18 @@ UNCOVER_JS = r"""(sel) => { const el = document.querySelector(sel); if (!el) ret
     const r = el.getBoundingClientRect(), hb = head ? head.getBoundingClientRect().bottom : 0, over = hb + 14 - r.top;
     if (over > 0) { if (g && g.scrollHeight > g.clientHeight) g.scrollTop -= over; window.scrollBy(0, -over); } else break; }
   const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }"""
+
+UNDER_JS = r"""([x, y]) => Array.from(document.elementsFromPoint(x, y)).filter(e => !e.closest('.assignment-details')).slice(0, 5).map(e => {
+  const c = e.closest('[data-legacy-note]'); return { tag: e.tagName.toLowerCase(), cls: String(e.className || '').slice(0, 60), legacy: !!c, x: e.classList.contains('excel-calendar__remove-btn'),
+    nid: c ? c.getAttribute('data-legacy-id') : null }; })"""
+
+LOOK_JS = "(sel) => {" + COLOR_JS + r"""
+  const e = document.querySelector(sel); if (!e) return null; const cs = getComputedStyle(e), r = e.getBoundingClientRect(), num = (v) => Math.round(parseFloat(v) * 100) / 100;
+  const bg = effBg(e), fg = fgOf(e, bg);
+  return { w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100, mt: num(cs.marginTop), mr: num(cs.marginRight), mb: num(cs.marginBottom), ml: num(cs.marginLeft),
+           pt: num(cs.paddingTop), pr: num(cs.paddingRight), pb: num(cs.paddingBottom), pl: num(cs.paddingLeft), bw: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(' '),
+           bs: [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle].join(' '), fs: cs.fontSize + '/' + cs.fontWeight, fst: cs.fontStyle, td: cs.textDecorationLine + ' ' + cs.textDecorationStyle, ff: cs.fontFamily.slice(0, 40),
+           disp: cs.display, pos: cs.position, dir: cs.direction, radius: cs.borderRadius, fg: fg.map(Math.round), bg: bg.map(Math.round) }; }"""
 
 RAWPOST_JS = r"""async ([url, body]) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
   credentials: 'same-origin', body: JSON.stringify(body) }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { }
@@ -271,6 +296,7 @@ class Run(K.DetailsRun):
         self.actors, self.contexts = {}, []
         self.page_errors = []
         self.qa_tab = None
+        self.qa = None
         self.owner_page = None
 
     @staticmethod
@@ -332,6 +358,7 @@ class Run(K.DetailsRun):
         return page
 
     def api(self, persona, url, body, override=False):
+        trace(f"api {persona} {url}")
         page = self.actor(persona)
         if override:
             return scn.post_override(page, url, body)
@@ -340,8 +367,9 @@ class Run(K.DetailsRun):
     def open_page(self, persona, key, page=None, expect_ok=True, url=None):
         """Navigate ``persona``'s view page to the view ``key``; -> (served html, facts).  ``expect_ok=False``: a persona without the page / grid gets ``facts['grid']`` False."""
         page = page or self.page(persona)
+        trace(f"open_page {persona} {key} {url or ''}")
         resp = ui.goto(page, url or self.view_url(key), expect_ok=expect_ok)
-        html = resp.text() if resp is not None else ""
+        html = resp.text() if resp is not None and resp.status == 200 else ""
         try:
             page.wait_for_selector(".excel-calendar__cell", state="attached", timeout=30000 if expect_ok else 12000)
         except PlaywrightTimeout:
@@ -356,7 +384,13 @@ class Run(K.DetailsRun):
     def add_note(self, name, author, user_id, date, text=None, hostile=False):
         body = f"{self.label} {name}" + (f" {text}" if text else "") + (f" {HOSTILE}" if hostile else "")
         assert len(body) <= 200, f"note text of '{name}' is {len(body)} characters (the endpoint's limit is 200)"
-        res = self.api(author, "/Api/Calendar/QuickAddTextEntry", {"userId": user_id, "date": date, "text": body})
+        for attempt in range(6):
+            res = self.api(author, "/Api/Calendar/QuickAddTextEntry", {"userId": user_id, "date": date, "text": body})
+            if res["status"] != 429:
+                break
+            retry = ((res.get("json") or {}).get("error") or {}).get("details", {}).get("retryAfterSeconds") or 1
+            self.ev["observations"].append({"what": "rate-limited", "name": name, "retryAfterSeconds": retry})
+            time.sleep(min(float(retry), 5.0) + 0.3)
         nid = (res.get("json") or {}).get("textEntryId")
         if res["status"] != 200 or not nid:
             raise AssertionError(f"QuickAddTextEntry '{name}' as {author} for user {user_id} answered {res}")
@@ -486,10 +520,12 @@ class Run(K.DetailsRun):
             break
         resp = info.value
         page.wait_for_function("() => { const p = document.querySelector('.assignment-details'); return !!p && !!p.querySelector('.assignment-details__item, .assignment-details__status--error'); }")
-        try:
-            body = resp.json()
-        except Exception:  # noqa: BLE001 - a non-JSON answer is a finding of the case that asks
-            body = None
+        body = None
+        if resp.status == 200:                       # Response.body()/text() of a 4xx fetch answer does not return here: the status is all that is read of those
+            try:
+                body = resp.json()
+            except Exception:  # noqa: BLE001 - a non-JSON answer is a finding of the case that asks
+                body = None
         return {"url": resp.url.replace(ui.base(), ""), "status": resp.status, "cc": resp.headers.get("cache-control"), "ct": resp.headers.get("content-type"),
                 "json": body, "pop": page.evaluate(LEGPOP_JS), "pick": pick}
 
@@ -574,8 +610,14 @@ class Run(K.DetailsRun):
             w("DELETE FROM ShiftInstances WHERE Id > ?", (fl["ShiftInstances"],))
         if self.qa_tab is not None:
             w("DELETE FROM ShiftTabs WHERE Id = ?", (self.qa_tab,))
+        if self.qa:
+            w("UPDATE Molecules SET AreaId = ? WHERE Id = 2", (self.qa["mol2Area"],))
+            w("DELETE FROM Molecules WHERE Id = ?", (self.qa["projectMolecule"],))
+            w("DELETE FROM Areas WHERE Id IN (?, ?)", (self.qa["area"], self.qa["projectArea"]))
+            w("DELETE FROM Projects WHERE Id = ?", (self.qa["project"],))
         self.ev["cleanupAnswers"] = answers
-        out = {"notes": db.count("CalendarTextEntries", "Text LIKE ?", (like,)), "tabs": db.count("ShiftTabs", "NameEn LIKE ?", (like,))}
+        out = {"notes": db.count("CalendarTextEntries", "Text LIKE ?", (like,)), "tabs": db.count("ShiftTabs", "NameEn LIKE ?", (like,)),
+               "qaAreas": db.count("Areas", "Name LIKE ?", (like,)), "qaProjects": db.count("Projects", "Name LIKE ?", (like,)), "qaMolecules": db.count("Molecules", "Name LIKE ?", (like,))}
         if fl:
             out.update({"assignments": db.count("ShiftAssignments", "Id > ?", (fl["ShiftAssignments"],)), "instances": db.count("ShiftInstances", "Id > ?", (fl["ShiftInstances"],)),
                         "duties": db.count("OnDuties", "Id > ?", (fl["OnDuties"],)), "drafts": db.count("DraftSessions", "Id > ?", (fl["DraftSessions"],))})
@@ -646,6 +688,8 @@ class Run(K.DetailsRun):
                 check(P, got["status"] == 404, f"A2 LegacyNote?{q}: HTTP {got['status']}, expected 404 with the switch OFF")
                 check(P, got["json"] is None, f"A2 LegacyNote?{q}: the answer is JSON: {got['text'][:100]!r}")
         self.ev["off"] = {"window": self.w.record(), "build": self.ctx.cfg.build_sha}
+        with Section(P, "A4/look-off"):
+            self.look_matrix("off")
         if compare:
             with Section(P, "A3/compare"):
                 self.compare_baseline(compare)
@@ -890,7 +934,10 @@ class Run(K.DetailsRun):
             check(P, page.locator(self.sel(nid)).count() == 0, f"{tag}: the note's chip / badge is still in the grid after the refresh")
             if focus_cell:
                 fs = page.evaluate(FOCUS_CELL_JS, list(focus_cell))
-                check(P, fs["onCell"], f"{tag}: after the refresh the focus is on {fs['active']} (cell present={fs['cellThere']}), expected the cell {focus_cell}")
+                if fs["cellThere"]:
+                    check(P, fs["onCell"], f"{tag}: after the refresh the focus is on {fs['active']}, expected the cell {focus_cell}")
+                else:
+                    check(P, fs["onGrid"], f"{tag}: the row is gone after the refresh, the focus is on {fs['active']}, expected the grid root")
                 self.ev["delete"].setdefault("focusAfter", {})[tag] = fs
         return status
 
@@ -999,14 +1046,749 @@ class Run(K.DetailsRun):
             check(P, unknown["status"] == 404, f"D team_cross_desk: an unknown id answered {unknown['status']}")
             check(P, real["status"] in (200, 404) and (real["status"] == 200 or real["text"] == unknown["text"]),
                   f"D team_cross_desk: the cross-desk viewer's request answered {real['status']} {real['text'][:80]!r}, expected 200 or the same 404 as an unknown id")
+    # ---- E: delete from a badge -----------------------------------------------------------------------------------------------
+    CANCEL = ".assignment-details__actions button:not(.assignment-details__button--danger)"
+
+    def cancel_path(self, P, tag, page, nid, lang):
+        """Delete -> Cancel: the popover closes, no request, the note stays, the focus is back on the opener."""
+        res = self.en if lang.startswith("en") else self.he
+        page.locator(self.DANGER).first.click()
+        page.wait_for_selector(".assignment-details__confirm")
+        mark = len(self.requests)
+        page.locator(self.CANCEL).first.click()
+        self.wait_closed(page)
+        self.settle_frames(page)
+        check(P, not self.writes_since(mark), f"{tag}: Cancel sent {self.writes_since(mark)}")
+        check(P, db.count("CalendarTextEntries", "Id = ?", (nid,)) == 1, f"{tag}: Cancel deleted note {nid}")
+        self.focus_on_opener(P, f"{tag} (after Cancel)", page, nid, want_last=("opener",))
+
+    def case_e(self):
+        P = self.problems["E"]
+        self.case = "E"
+        d, i = self.d, self.ids
+        out = self.ev["delete"].setdefault("badge", {})
+        with Section(P, "E/setup"):
+            self.assign(self.S2, d["d3"], i.st_morning)
+            self.duty(self.S2, d["d3"])
+        # E1: every badge view - the confirmation step, Cancel, the toast, the note gone, the focus on the cell of the refreshed grid
+        for key, row in (("shift", f"shift-{i.st_morning}"), ("oncall", "dutytype-0"), ("overview", f"user-{self.S2}"), ("team", f"user-{self.S2}")):
+            tag = f"E1 {key}"
+            with Section(P, tag):
+                persona = "kabar_hir" if key == "team" else "moladmin_oren"
+                nid = self.add_note(f"e_del_{key}", "moladmin_oren", self.S2, d["d3"])
+                page = self.page(persona)
+                html, facts = self.open_page(persona, key, page=page)
+                ui.reveal_row(page, row)
+                it = self.item(page, nid)
+                if not check(P, it is not None and it["kind"] == "B", f"{tag}: note {nid} has no badge in {row} {d['d3']}"):
+                    continue
+                got = self.open_note(page, nid, tag)
+                check(P, got["status"] == 200 and bool((got["pop"] or {}).get("del")), f"{tag}: the popover of {nid} answered {got['status']} / Delete={(got['pop'] or {}).get('del')}")
+                self.cancel_path(P, tag, page, nid, facts["lang"])
+                got = self.open_note(page, nid, tag)
+                out[key] = {"status": self.popover_delete(P, tag, page, nid, facts["lang"], expect=200, focus_cell=(row, d["d3"]))}
+        # E2: the row is gone after the delete (a deactivated person's row on the "inactive" Overview, its only note): the focus goes to the grid
+        with Section(P, "E2/row-gone"):
+            self.row_gone_case(P)
+        # E3: a delete that FAILS (the note was deleted by another session): the error toast, the focus stays on the note; after a press on empty space and a refresh
+        # triggered from another session the focus stays on the body
+        with Section(P, "E3/failed-delete"):
+            self.failed_delete_case(P)
+        # E4: a double click on the confirming Delete (over other chips): one POST, nothing underneath opens or changes
+        with Section(P, "E4/double-click"):
+            self.double_click_case(P)
+        # E5: the Enter key held on the confirming Delete: one POST
+        with Section(P, "E5/enter-hold"):
+            self.enter_hold_case(P)
+
+    def row_gone_case(self, P):
+        d = self.d
+        page = self.page("moladmin_oren")
+        # the fixture note of the deactivated person is the only one on its row: delete it (the case before made it the focus-cell test of B / C already)
+        nid = self.notes["inactive"]
+        html, facts = self.open_page("moladmin_oren", "overview_inactive", page=page)
+        row = f"user-{self.D}"
+        ui.reveal_row(page, row)
+        if not check(P, self.item(page, nid) is not None, f"E2: the deactivated person's note {nid} has no badge on the 'inactive' Overview"):
+            return
+        got = self.open_note(page, nid, "E2")
+        status = self.popover_delete(P, "E2 inactive-overview", page, nid, facts["lang"], expect=200)
+        fs = page.evaluate(FOCUS_CELL_JS, [row, d["d4"]])
+        self.ev["delete"]["rowGone"] = {"status": status, **fs}
+        if fs["cellThere"]:
+            check(P, fs["onCell"], f"E2: the row of the deactivated person is still in the grid, the focus is on {fs['active']}, expected the cell")
+        else:
+            check(P, fs["onGrid"], f"E2: the row is gone after the delete, the focus is on {fs['active']} (body={fs['onBody']}), expected the grid root")
+        self.add_inactive_note("inactive", d["d4"])           # the fixture the later cases read again
+
+    def failed_delete_case(self, P):
+        d, i = self.d, self.ids
+        res = self.en
+        page = self.page("moladmin_oren")
+        nid = self.add_note("e_fail", "moladmin_oren", self.S1, d["d1"])
+        row = f"shift-{i.st_morning}"
+        html, facts = self.open_page("moladmin_oren", "shift", page=page)
+        ui.reveal_row(page, row)
+        self.grid_quiet(page, 900)
+        if not check(P, self.item(page, nid) is not None, f"E3: note {nid} has no badge on By Shift"):
+            return
+        got = self.open_note(page, nid, "E3")
+        page.locator(self.DANGER).first.click()
+        page.wait_for_selector(".assignment-details__confirm")
+        # the other session deletes the note while the confirmation is open
+        other = self.actor("moladmin_oren")
+        gone = self.raw_post(other, "/Api/Calendar/DeleteTextEntry", {"id": nid})
+        check(P, gone["status"] == 200, f"E3: the other session's delete answered {gone}")
+        refreshes = page.evaluate("() => window.__qaRefreshes")
+        self.ev["delete"]["failed"] = {"popoverOpenBeforeConfirm": self.popover_open(page), "refreshesAfterOtherDelete": refreshes}
+        if not self.popover_open(page):
+            self.note("failed-delete-preempted", why="the other session's delete refreshed the grid and closed the popover before the confirmation")
+            raise AssertionError("E3: the popover was closed by a grid refresh before the confirming press (the failed-delete flow cannot be driven this way)")
+        mark = len(self.requests)
+        with page.expect_response(lambda r: "/Api/Calendar/DeleteTextEntry" in r.url, timeout=15000) as info:
+            page.locator(self.DANGER).first.click()
+        status = info.value.status
+        self.wait_closed(page)
+        self.settle_frames(page)
+        self.ev["delete"]["failed"].update({"status": status, "toasts": self.toasts(page)})
+        check(P, status == 404, f"E3: confirming the delete of a note another session deleted answered {status}, expected 404")
+        check(P, len(self.delete_posts_since(mark)) == 1, f"E3: {len(self.delete_posts_since(mark))} DeleteTextEntry POSTs")
+        toasts = self.ev["delete"]["failed"]["toasts"]
+        check(P, any(re.search(r"error|danger", t["cls"]) for t in toasts) and not any("success" in t["cls"] for t in toasts), f"E3: the failed delete shows no error toast (toasts: {toasts})")
+        check(P, page.evaluate("() => window.__qaRefreshes") == refreshes, "E3: a failed delete refreshed the grid")
+        self.focus_on_opener(P, "E3 (after the failed delete)", page, nid, want_last=("opener",))
+        # a press on empty space, then a refresh triggered from another session
+        blank = page.evaluate(K.BLANK_POINT_JS)
+        if not check(P, blank is not None, "E3: no blank point to press"):
+            return
+        page.mouse.click(blank["x"], blank["y"])
+        self.settle_frames(page)
+        st = page.evaluate("() => ({ body: document.activeElement === document.body, active: document.activeElement ? document.activeElement.tagName : null })")
+        check(P, st["body"], f"E3: after the press on empty space the focus is on {st['active']}, not the body")
+        before = page.evaluate("() => window.__qaRefreshes")
+        aid = self.assign(self.S2, d["d5"], i.st_morning)               # another session's write: the page is refreshed in place
+        try:
+            page.wait_for_function("(n) => window.__qaRefreshes > n", arg=before, timeout=15000)
+            source = "pushed refresh"
+        except PlaywrightTimeout:
+            page.evaluate("() => window.triggerCalendarRefresh()")
+            page.wait_for_function("(n) => window.__qaRefreshes > n", arg=before, timeout=15000)
+            source = "no push arrived: triggerCalendarRefresh() fallback"
+            self.note("failed-delete-refresh-source", source=source)
+        self.settle_frames(page)
+        fs = page.evaluate(FOCUS_CELL_JS, [row, d["d1"]])
+        self.ev["delete"]["failed"].update({"refreshSource": source, "afterRefresh": fs})
+        check(P, fs["onBody"], f"E3: after the refresh ({source}) the focus is on {fs['active']}, expected the body: a failed delete must not pull it back later")
+
+    def double_click_case(self, P):
+        """The popover's confirming Delete is double-clicked.  Notes on the first rows of the By Person grid on every day of the week put a chip under the Delete button (the popover
+        covers the cells around its opener): candidates are tried until the button's centre lies over another note's x, or over another note's chip when no x is ever under it
+        (recorded).  Without the echo guard the second click would land on that chip: it would open it (a LegacyNote request) or arm its x."""
+        d = self.d
+        page = self.page("moladmin_oren")
+        html, facts = self.open_page("moladmin_oren", "user", page=page)
+        rows = page.evaluate("() => Array.from(document.querySelectorAll('.excel-calendar tr[data-row-id^=\"user-\"]')).filter(t => t.style.display !== 'none').slice(0, 7).map(t => t.getAttribute('data-row-id'))")
+        if not check(P, len(rows) >= 5, f"E4: the By Person grid shows {len(rows)} rows"):
+            return
+        days = [d[f"d{n}"] for n in (1, 2, 3, 4)]
+        nids = {}
+        for dt in days:
+            for r in rows:
+                uid = int(r.split("-", 1)[1])
+                nids[(r, dt)] = self.add_note(f"e_dbl_{uid}_{dt}", "moladmin_oren", uid, dt)
+                time.sleep(0.3)                                    # the write endpoint is rate limited
+        html, facts = self.open_page("moladmin_oren", "user", page=page)       # the notes were written by another session: the page is loaded again
+        self.grid_quiet(page, 900)
+        rec = self.ev["delete"]["doubleClick"] = {"rows": rows, "notes": len(nids), "attempts": []}
+
+        def arm(cand):
+            r, dt = cand
+            nid = nids[cand]
+            ui.reveal_row(page, r)
+            self.grid_quiet(page, 700)
+            self.open_note(page, nid, "E4")
+            page.locator(self.DANGER).first.click()
+            page.wait_for_selector(".assignment-details__confirm")
+            btn = page.locator(self.DANGER).first.bounding_box()
+            x, y = btn["x"] + btn["width"] / 2, btn["y"] + btn["height"] / 2
+            return nid, x, y, page.evaluate(UNDER_JS, [x, y])
+
+        chosen, fallback = None, None
+        for cand in [(r, dt) for dt in days for r in rows[:-1]][:12]:
+            nid, x, y, under = arm(cand)
+            others = [u for u in under if u["legacy"] and u["nid"] != str(nid)]
+            rec["attempts"].append({"opener": nid, "button": [round(x), round(y)], "underChip": bool(others), "underX": any(u["x"] for u in others)})
+            page.locator(self.CANCEL).first.click()
+            self.wait_closed(page)
+            if any(u["x"] for u in others):
+                chosen = cand
+                break
+            if others and fallback is None:
+                fallback = cand
+        if chosen is None:
+            chosen = fallback
+            self.note("double-click-no-x-under-button", why="no candidate had another note's x under the confirming Delete: the chip body was under it", attempts=len(rec["attempts"]))
+        if not check(P, chosen is not None, f"E4: no candidate had another note's chip under the confirming Delete ({rec['attempts']}): the echo guard was not exercised"):
+            return
+        nid, x, y, under = arm(chosen)
+        over = [u for u in under if u["legacy"] and u["nid"] != str(nid)]
+        check(P, bool(over), f"E4: the chosen candidate has no chip under the Delete button on the second look: {under}")
+        before_notes = {n: db.count("CalendarTextEntries", "Id = ?", (n,)) for n in nids.values()}
+        mark, refreshes = len(self.requests), page.evaluate("() => window.__qaRefreshes")
+        page.mouse.move(x, y)
+        page.mouse.dblclick(x, y)
+        page.wait_for_function("(n) => window.__qaRefreshes > n", arg=refreshes, timeout=15000)
+        page.wait_for_timeout(900)
+        self.settle_frames(page)
+        posts = self.delete_posts_since(mark)
+        rec.update({"chosen": {"opener": nid, "button": [round(x), round(y)], "under": under, "overX": any(u["x"] for u in over)}, "posts": len(posts),
+                    "legacyGets": len(self.details_requests_since(mark))})
+        check(P, len(posts) == 1, f"E4: a double click on the confirming Delete sent {len(posts)} DeleteTextEntry POSTs, expected exactly one")
+        check(P, not self.details_requests_since(mark), f"E4: the chip under the Delete button was opened by the second click: {self.details_requests_since(mark)}")
+        check(P, not self.popover_open(page), "E4: a popover is open after the double click")
+        check(P, not page.evaluate("() => document.querySelectorAll('.excel-calendar__remove-btn[data-confirming=\"true\"]').length"), "E4: an x under the Delete button went into its confirming state")
+        after_notes = {n: db.count("CalendarTextEntries", "Id = ?", (n,)) for n in nids.values()}
+        lost = [n for n in nids.values() if before_notes[n] == 1 and after_notes[n] == 0]
+        check(P, lost == [nid], f"E4: the notes deleted by the double click are {lost}, expected only the opened note {nid}")
+
+    def enter_hold_case(self, P):
+        d = self.d
+        page = self.page("moladmin_oren")
+        nid = self.add_note("e_enter", "moladmin_oren", self.S2, d["d3"])
+        html, facts = self.open_page("moladmin_oren", "overview", page=page)
+        ui.reveal_row(page, f"user-{self.S2}")
+        self.grid_quiet(page, 900)
+        others_before = self.others(page)
+        got = self.open_note(page, nid, "E5")
+        page.locator(self.DANGER).first.click()
+        page.wait_for_selector(".assignment-details__confirm")
+        page.evaluate("() => { window.__qaKeys = []; document.addEventListener('keydown', e => window.__qaKeys.push({ key: e.key, repeat: e.repeat }), true); }")
+        page.locator(self.DANGER).first.focus()
+        mark, refreshes = len(self.requests), page.evaluate("() => window.__qaRefreshes")
+        for _ in range(8):
+            page.keyboard.down("Enter")
+            page.wait_for_timeout(40)
+        page.keyboard.up("Enter")
+        page.wait_for_function("(n) => window.__qaRefreshes > n", arg=refreshes, timeout=15000)
+        page.wait_for_timeout(700)
+        self.settle_frames(page)
+        keys = page.evaluate("() => window.__qaKeys")
+        posts = self.delete_posts_since(mark)
+        self.ev["delete"]["enterHold"] = {"keydowns": len(keys), "repeats": sum(1 for k in keys if k["repeat"]), "posts": len(posts), "legacyGets": len(self.details_requests_since(mark)),
+                                          "other": self.others(page)}
+        check(P, len(keys) >= 6 and any(k["repeat"] for k in keys), f"E5: the held key produced {len(keys)} keydowns, {sum(1 for k in keys if k['repeat'])} of them repeats: the auto-repeat is not emulated")
+        check(P, len(posts) == 1, f"E5: the held Enter sent {len(posts)} DeleteTextEntry POSTs, expected exactly one")
+        check(P, not self.details_requests_since(mark) and not self.popover_open(page), f"E5: the held Enter opened details: {self.details_requests_since(mark)}")
+        check(P, self.others(page) == others_before, f"E5: the held Enter opened something else: {others_before} -> {self.others(page)}")
+        check(P, db.count("CalendarTextEntries", "Id = ?", (nid,)) == 0, f"E5: note {nid} is still stored")
+    # ---- F: holders that are not live ---------------------------------------------------------------------------------------
+    def case_f(self):
+        P = self.problems["F"]
+        self.case = "F"
+        d, i = self.d, self.ids
+        oren = "moladmin_oren"
+        out = self.ev.setdefault("nonLive", {})
+        nid = self.add_note("f_note", oren, self.S2, d["d5"])
+        # F1: On-Call with an active Draft - the person who is staged (not on duty yet) has a plain badge; nothing opens
+        with Section(P, "F1/oncall-draft"):
+            draft = None
+            try:
+                res = self.api(oren, "/Calendar/OnCall?handler=EnterDraft", {"areaId": i.area, "weekStart": d["d0"], "weekEnd": d["d6"]})
+                draft = (res.get("json") or {}).get("draftSessionId")
+                if not check(P, res["status"] == 200 and draft, f"F1: EnterDraft (On-Call) answered {res}"):
+                    raise AssertionError("no On-Call draft")
+                st = self.api(oren, "/Calendar/OnCall?handler=DraftDutyAssign", {"draftSessionId": draft, "dutyTypeValue": 0, "date": d["d5"], "userId": self.S2})
+                check(P, st["status"] == 200, f"F1: DraftDutyAssign answered {st}")
+                page = self.page(oren)
+                html, facts = self.open_page(oren, "oncall", page=page, url=self.view_url("oncall") + "&DraftMode=true")
+                ui.reveal_row(page, "dutytype-0")
+                cell = ui.cell_selector("dutytype-0", d["d5"])
+                badges = page.evaluate("(sel) => Array.from(document.querySelectorAll(sel + ' .excel-calendar__text-entry')).map(e => ({ text: e.textContent.trim(), attrs: Array.from(e.attributes).map(a => a.name).filter(n => n.startsWith('data-legacy')) }))", cell)
+                out["oncallDraft"] = {"badges": badges, "draftOnPage": page.evaluate("() => !!document.querySelector('[data-draft-session-id], .draft-banner, .draft-mode-bar')")}
+                if check(P, any(self.note_info[nid]["text"][:30] in b["text"] for b in badges), f"F1: the staged holder's note is not shown in the On-Call draft cell: {badges}"):
+                    check(P, all(not b["attrs"] for b in badges), f"F1: the staged-only holder's badge carries data-legacy-*: {badges}")
+                    check(P, not page.locator(self.sel(nid)).count(), f"F1: note {nid} has a legacy-note element in the draft On-Call view")
+                    mark = self.press_plain(page, cell + " .excel-calendar__text-entry", "F1")
+                    check(P, self.never_opens(page, ms=900) and not self.details_requests_since(mark), f"F1: a press on the plain badge opened details / sent {self.details_requests_since(mark)}")
+                # the holder who IS on duty (the live duty of S1, day 1) is still a legacy badge in the same draft view
+                live = self.item(page, self.notes["main"])
+                out["oncallDraft"]["liveHolderBadge"] = live
+            finally:
+                if draft:
+                    out["oncallDraftDiscard"] = self.api(oren, "/Calendar/OnCall?handler=DiscardDraft", {"draftSessionId": draft})
+        # F2: By Shift with an active Draft - the staged person is on the roster, the badge is plain; By Person (same draft) opens the same note
+        with Section(P, "F2/shift-draft"):
+            draft = None
+            try:
+                res = self.api(oren, "/Calendar/Table?handler=EnterDraft", {"moleculeId": i.mol, "jobTypeId": i.jt, "weekStart": d["d0"], "weekEnd": d["d6"]})
+                draft = (res.get("json") or {}).get("draftSessionId")
+                if not check(P, res["status"] == 200 and draft, f"F2: EnterDraft (Shifts) answered {res}"):
+                    raise AssertionError("no Shifts draft")
+                st = self.api(oren, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": i.st_morning, "date": d["d5"], "userId": self.S2, "draftSessionId": draft}, override=True)
+                check(P, st["status"] == 200 and (st.get("json") or {}).get("success", True), f"F2: staging answered {st}")
+                page = self.page(oren)
+                html, facts = self.open_page(oren, "shift", page=page, url=self.view_url("shift") + "&DraftMode=true")
+                ui.reveal_row(page, f"shift-{i.st_morning}")
+                cell = ui.cell_selector(f"shift-{i.st_morning}", d["d5"])
+                badges = page.evaluate("(sel) => Array.from(document.querySelectorAll(sel + ' .excel-calendar__text-entry')).map(e => ({ text: e.textContent.trim(), attrs: Array.from(e.attributes).map(a => a.name).filter(n => n.startsWith('data-legacy')) }))", cell)
+                out["shiftDraft"] = {"byShiftBadges": badges}
+                if check(P, any(self.note_info[nid]["text"][:30] in b["text"] for b in badges), f"F2: the staged person's note is not shown on By Shift in the draft: {badges}"):
+                    check(P, all(not b["attrs"] for b in badges), f"F2: the staged-only person's By Shift badge carries data-legacy-*: {badges}")
+                    mark = self.press_plain(page, cell + " .excel-calendar__text-entry", "F2")
+                    check(P, self.never_opens(page, ms=900) and not self.details_requests_since(mark), f"F2: a press on the plain badge opened details / sent {self.details_requests_since(mark)}")
+                html, facts = self.open_page(oren, "user", page=page, url=self.view_url("user") + "&DraftMode=true")
+                ui.reveal_row(page, f"user-{self.S2}")
+                it = self.item(page, nid)
+                out["shiftDraft"]["byPersonChip"] = it
+                if check(P, it is not None, f"F2: By Person in the same draft has no legacy chip for note {nid}"):
+                    got = self.open_note(page, nid, "F2/by-person")
+                    check(P, got["status"] == 200 and (got["json"] or {}).get("id") == nid and (got["pop"] or {}).get("note") == self.note_info[nid]["text"],
+                          f"F2: By Person opened {got['status']} {(got['pop'] or {}).get('note')!r}, expected the same note {nid}")
+                    page.keyboard.press("Escape")
+                    self.wait_closed(page)
+            finally:
+                if draft:
+                    out["shiftDraftDiscard"] = self.api(oren, "/Calendar/Table?handler=DiscardDraft", {"draftSessionId": draft})
+        # F3: a note under a deactivated tab: readable through the endpoint, never written (the page does not draw such a badge)
+        with Section(P, "F3/inactive-tab"):
+            rc, tid = db.fixture_write(
+                "INSERT INTO ShiftTabs (Color, CreatedAt, CreatedByUserId, IsActive, JobTypeId, MoleculeId, NameEn, NameHe, PrioritizeCompanyUsers, SortOrder, UpdatedAt) "
+                "VALUES (NULL, ?, NULL, 0, ?, ?, ?, ?, 0, 99, NULL)", ("2026-12-12 00:00:00", i.jt, i.mol, f"{self.label}-tab", f"{self.label}-tab"), label=self.label)
+            self.qa_tab = tid
+            page = self.page(oren)
+            ui.goto(page, self.view_url("user"))
+            main = self.notes["main"]
+            digest_before = db.table_digests(["CalendarTextEntries", "ShiftTabs", "ShiftAssignments"])
+            ok = self.get(page, f"{ENDPOINT}?type=B&id={main}&scope=shifts:{i.mol}:{i.jt}:tab{tid}")
+            plain = self.get(page, f"{ENDPOINT}?type=B&id={main}&scope=shifts:{i.mol}:{i.jt}")
+            missing = self.get(page, f"{ENDPOINT}?type=B&id={main}&scope=shifts:{i.mol}:{i.jt}:tab9999999")
+            unknown = self.get(page, f"{ENDPOINT}?type=B&id=99999999&scope=shifts:{i.mol}:{i.jt}")
+            posted = self.raw_post(page, f"{ENDPOINT}?type=B&id={main}&scope=shifts:{i.mol}:{i.jt}:tab{tid}", {})
+            digest_after = db.table_digests(["CalendarTextEntries", "ShiftTabs", "ShiftAssignments"])
+            out["inactiveTab"] = {"tab": tid, "status": ok["status"], "json": ok["json"], "missingTab": missing["status"], "post": posted["status"]}
+            check(P, ok["status"] == 200 and (ok["json"] or {}).get("id") == main and (ok["json"] or {}).get("text") == self.note_info[main]["text"],
+                  f"F3: the note under the deactivated tab answered {ok['status']} {str(ok['json'])[:160]}")
+            check(P, (ok["json"] or {}).get("scope") == f"shifts:{i.mol}:{i.jt}:tab{tid}" and ((ok["json"] or {}).get("actions") or {}).get("canEdit") is False,
+                  f"F3: scope / canEdit of the answer: {(ok['json'] or {}).get('scope')} {(ok['json'] or {}).get('actions')}")
+            check(P, plain["status"] == 200, f"F3: the same note at the calendar level answered {plain['status']}")
+            check(P, missing["status"] == 404 and K.norm(missing["text"]) == K.norm(unknown["text"]), f"F3: a tab that does not exist answered {missing['status']}, expected the same 404 as an unknown id")
+            check(P, posted["status"] < 500 and "QA-leg03" not in posted["text"], f"F3: a POST to the read-only endpoint answered {posted['status']} {posted['text'][:80]!r}")
+            diff = db.diff_digests(digest_before, digest_after)
+            check(P, not diff, f"F3: reading through the deactivated tab (and a POST) changed the data: {diff}")
+            # the page itself draws no legacy element for a deactivated tab (the tab is not selectable: the page shows the calendar level)
+            html, facts = self.open_page(oren, "user", page=page, url=self.view_url("user").replace("Tab=0", f"Tab={tid}"), expect_ok=False)
+            out["inactiveTab"]["pageTabParam"] = {"legacyScope": facts["legacyScope"], "grid": facts["grid"]}
+
+    # ---- G: security probes ---------------------------------------------------------------------------------------------------
+    def make_areas(self):
+        """A second Area (the molecule of another desk is moved into it for the case) and, in another Project, an Area + Molecule: labelled inserts, restored / removed by the cleanup."""
+        now = "2026-12-12 00:00:00"
+        w = lambda sql, params: db.fixture_write(sql, params, label=self.label)[1]
+        qa = {"mol2Area": db.scalar("SELECT AreaId FROM Molecules WHERE Id = 2")}
+        qa["area"] = w("INSERT INTO Areas (ProjectId, Name, DisplayName, IsActive, CreatedAt, SortOrder) VALUES (1, ?, ?, 1, ?, 99)", (f"{self.label}-a", f"{self.label}-a", now))
+        qa["project"] = w("INSERT INTO Projects (Name, DisplayName, IsActive, CreatedAt) VALUES (?, ?, 1, ?)", (f"{self.label}-p", f"{self.label}-p", now))
+        qa["projectArea"] = w("INSERT INTO Areas (ProjectId, Name, DisplayName, IsActive, CreatedAt, SortOrder) VALUES (?, ?, ?, 1, ?, 99)", (qa["project"], f"{self.label}-pa", f"{self.label}-pa", now))
+        qa["projectMolecule"] = w("INSERT INTO Molecules (AreaId, Name, DisplayName, Type, IsActive, CreatedAt, SortOrder) VALUES (?, ?, ?, 0, 1, ?, 99)",
+                                  (qa["projectArea"], f"{self.label}-pm", f"{self.label}-pm", now))
+        self.qa = qa
+        return qa
+
+    def get(self, page, path):
+        """The kit's same-origin GET, waiting out the app's per-user /Api/Calendar budget (60 requests a minute, shared by the reads and the writes): a 429 is not an answer of the
+        endpoint under test.  The waits are counted (``rate429``) and every one is recorded."""
+        got = super().get(page, path)
+        for _ in range(8):
+            if got["status"] != 429:
+                break
+            retry = ((got.get("json") or {}).get("error") or {}).get("details", {}).get("retryAfterSeconds") or 5
+            self.ev["observations"].append({"what": "rate-limited-read", "path": path[:90], "retryAfterSeconds": retry})
+            time.sleep(min(float(retry), 12.0) + 0.5)
+            got = super().get(page, path)
+        return got
+
+    def probe(self, page, nid, scope, type_="B"):
+        got = self.get(page, f"{ENDPOINT}?type={type_}&id={nid}&scope={scope}")
+        return {"status": got["status"], "norm": K.norm(got["text"]), "ct": got["ct"], "json": got["json"]}
+
+    def case_g(self):
+        P = self.problems["G"]
+        self.case = "G"
+        d, i = self.d, self.ids
+        out = self.ev["security"]
+        main = self.notes["main"]
+        with Section(P, "G0/areas"):
+            self.make_areas()
+        # G1: the shape of the request: 400 (never a read), whatever the stored data is
+        with Section(P, "G1/shape"):
+            page = self.page("moladmin_oren")
+            ui.goto(page, self.view_url("user"))
+            ok_scope = self.scope_of("user")
+            bad = [("onduty:all hand-made", f"type=B&id={main}&scope=onduty:all"), ("onduty: empty id", f"type=B&id={main}&scope=onduty:"), ("onduty:01", f"type=B&id={main}&scope=onduty:01"),
+                   ("scope missing", f"type=B&id={main}"), ("scope empty", f"type=B&id={main}&scope="), ("scope junk", f"type=B&id={main}&scope=shifts:x:y"),
+                   ("type missing", f"id={main}&scope={ok_scope}"), ("type lower case", f"type=b&id={main}&scope={ok_scope}"), ("type Z", f"type=Z&id={main}&scope={ok_scope}"),
+                   ("id missing", f"type=B&scope={ok_scope}"), ("id abc", f"type=B&id=abc&scope={ok_scope}"), ("id 0", f"type=B&id=0&scope={ok_scope}"),
+                   ("id negative", f"type=B&id=-3&scope={ok_scope}"), ("id padded", f"type=B&id=%20{main}&scope={ok_scope}")]
+            out["shape"] = {}
+            for label, q in bad:
+                got = self.get(page, f"{ENDPOINT}?{q}")
+                out["shape"][label] = got["status"]
+                check(P, got["status"] == 400, f"G1 {label}: LegacyNote?{q} answered {got['status']}, expected 400")
+                check(P, "json" in (got["ct"] or "") or got["status"] != 400, f"G1 {label}: the 400 is not JSON ({got['ct']})")
+            # a kind without a branch is the same 404 as no such note
+            unknown = self.probe(page, 99999999, ok_scope)
+            check(P, self.probe(page, main, ok_scope, type_="C")["norm"] == unknown["norm"], "G1: type=C is not the same 404 as an unknown id")
+        # G2: the other calendars: another molecule / desk / Project -> the same 404 as an unknown id, never 403
+        with Section(P, "G2/other-calendars"):
+            page = self.page("moladmin_oren")
+            ui.goto(page, self.view_url("user"))
+            qa = self.qa
+            unknown = self.probe(page, 99999999, self.scope_of("user"))
+            check(P, unknown["status"] == 404, f"G2: an unknown id answered {unknown['status']}")
+            tests = [("molecule 2 of the same area", f"shifts:2:{i.jt}"), ("the molecule of another Project", f"shifts:{qa['projectMolecule']}:{i.jt}"),
+                     ("a molecule that does not exist", f"shifts:99999:{i.jt}"), ("desk 2 (same molecule, another desk)", "overview:2"), ("desk 6 (another molecule)", "overview:6"),
+                     ("a desk that does not exist", "overview:99999"), ("chores of molecule 2", "chores:2"), ("chores of the other Project's molecule", f"chores:{qa['projectMolecule']}"),
+                     ("an area of another Project", f"onduty:{qa['projectArea']}"), ("an area that does not exist", "onduty:99999"),
+                     ("a job type that does not exist", f"shifts:{i.mol}:99999"), ("a tab that does not exist", f"shifts:{i.mol}:{i.jt}:tab99999")]
+            out["otherCalendars"] = {}
+            for label, scope in tests:
+                got = self.probe(page, main, scope)
+                out["otherCalendars"][label] = got["status"]
+                check(P, got["status"] != 403, f"G2 {label}: answered 403 (a refusal that tells the note exists)")
+                check(P, got["status"] == 404 and got["norm"] == unknown["norm"], f"G2 {label}: scope {scope} answered {got['status']}, expected the same 404 as an unknown id")
+            # the same from the other side: a person of another molecule / another desk reading desk 1's note
+            for persona, scopes in (("moladmin_ella", (f"shifts:{i.mol}:{i.jt}", "overview:1", f"chores:{i.mol}", f"onduty:{i.area}", "shifts:2:1")),
+                                    ("kabar_hir", (f"shifts:{i.mol}:{i.jt}",))):
+                pg = self.page(persona)
+                ui.goto(pg, self.view_url("user"), expect_ok=False)
+                unk = self.probe(pg, 99999999, self.scope_of("user"))
+                for scope in scopes:
+                    got = self.probe(pg, main, scope)
+                    out["otherCalendars"][f"{persona} {scope}"] = got["status"]
+                    check(P, got["status"] != 403, f"G2 {persona} {scope}: answered 403")
+                    check(P, got["status"] in (200, 404) and (got["status"] == 200 or got["norm"] == unk["norm"]), f"G2 {persona} {scope}: answered {got['status']}")
+                    if persona == "moladmin_ella":
+                        # On-Call is the one AREA-wide calendar (R91): a person who may open Area 1's On-Call (ViewAllAreas, EditOnCallCalendar on Area 1) reads its holders whatever their desk - 200 by design
+                        want = 200 if scope == f"onduty:{i.area}" else 404
+                        check(P, got["status"] == want and (want == 200 or got["norm"] == unk["norm"]),
+                              f"G2 {persona} (another molecule) reading desk 1's note under {scope} answered {got['status']}, expected {want}" + ("" if want == 200 else " (the same 404 as an unknown id)"))
+        # G3: an edited data-legacy-scope / data-legacy-note-scope: the request carries the edited scope and is answered like an unknown id
+        with Section(P, "G3/edited-scope"):
+            page = self.view_page("owner_all")
+            html, facts = self.open_page("owner_all", "oncall_all", page=page)
+            it = self.item(page, main)
+            if check(P, it is not None and it["own"], f"G3: the all-areas On-Call badge of note {main} has no data-legacy-scope ({it})"):
+                for label, edited in (("an area that does not exist", "onduty:99999"), ("onduty:all", "onduty:all")):
+                    page.evaluate("([n, v]) => document.querySelector('[data-legacy-note][data-legacy-id=\"' + n + '\"]').setAttribute('data-legacy-scope', v)", [main, edited])
+                    mark = len(self.requests)
+                    trace(f"G3 {label}: aim")
+                    pick = self.aim(page, self.sel(main))
+                    trace(f"G3 {label}: click")
+                    with page.expect_response(lambda r: ENDPOINT in r.url, timeout=12000) as info:
+                        page.mouse.click(pick["x"], pick["y"])
+                    trace(f"G3 {label}: settle")
+                    self.settle_frames(page)
+                    q = urllib.parse.parse_qs(urllib.parse.urlparse(info.value.url).query)
+                    want = 404 if edited != "onduty:all" else 400
+                    unk = self.probe(page, 99999999, "onduty:1")
+                    same = self.probe(page, main, edited)                      # the same request again, read in the page (Response.text() of a 4xx does not return)
+                    out.setdefault("editedScope", {})[label] = info.value.status
+                    check(P, q.get("scope") == [edited], f"G3 {label}: the request carried scope {q.get('scope')}, expected the edited {edited}")
+                    check(P, info.value.status == want, f"G3 {label}: answered {info.value.status}, expected {want}")
+                    if want == 404:
+                        check(P, same["status"] == 404 and same["norm"] == unk["norm"], f"G3 {label}: the 404 differs from the answer to an unknown id")
+                    trace(f"G3 {label}: popover read")
+                    pop = page.evaluate(LEGPOP_JS)
+                    check(P, pop is not None and pop["statusError"] and pop["items"] == 0, f"G3 {label}: the popover after the refused read: {pop and (pop['statusError'], pop['items'], pop['status'])}")
+                    page.keyboard.press("Escape")
+                    self.wait_closed(page)
+            # a grid whose root scope is edited (By Person of molecule 1 -> molecule 2): the same refusal
+            page = self.page("moladmin_oren")
+            html, facts = self.open_page("moladmin_oren", "user", page=page)
+            ui.reveal_row(page, f"user-{self.S1}")
+            page.evaluate("() => document.querySelector('.excel-calendar').setAttribute('data-legacy-note-scope', 'shifts:2:1')")
+            pick = self.aim(page, self.sel(main))
+            with page.expect_response(lambda r: ENDPOINT in r.url, timeout=12000) as info:
+                page.mouse.click(pick["x"], pick["y"])
+            unk = self.probe(page, 99999999, "shifts:1:1")
+            out.setdefault("editedScope", {})["grid root shifts:2:1"] = info.value.status
+            same = self.probe(page, main, "shifts:2:1")
+            check(P, info.value.status == 404 and same["status"] == 404 and same["norm"] == unk["norm"], f"G3 grid root edited to shifts:2:1: answered {info.value.status}, probe {same['status']}")
+            page.keyboard.press("Escape")
+            self.wait_closed(page)
+        # G4: a viewer of ONE area gets scopes only for that area's holders (the molecule of desk 6 is moved to a second Area for the probes, restored at once)
+        with Section(P, "G4/one-area-viewer"):
+            self.area_viewer_case(P, out)
+        # G5: anonymous
+        with Section(P, "G5/anonymous"):
+            for label, q in (("valid", f"type=B&id={main}&scope={self.scope_of('user')}"), ("malformed", "type=B&id=x&scope=onduty:all"), ("no query", "")):
+                status, text = K.anonymous_get(ui.base() + ENDPOINT + ("?" + q if q else ""))
+                out.setdefault("anonymous", {})[label] = status
+                check(P, status == 401, f"G5 {label}: an anonymous request answered {status}, expected 401")
+                check(P, "QA-leg03" not in text and "hostile" not in text.lower(), f"G5 {label}: the answer leaks note text")
+
+    def area_viewer_case(self, P, out):
+        d, i, qa = self.d, self.ids, self.qa
+        day = d["d4"]
+        ella = "moladmin_ella"                       # ViewAllAreas + EditOnCallCalendar(Area 1): reads every Area of the Project
+        viewer = "mgr_alhut_tz"                      # Lead of desk 1: EditOnCallCalendar(Area 1) and his home Area only - NOT ViewAllAreas
+        res = self.api(ella, "/Api/Calendar/QuickAddOnDuty", {"date": day, "assigneeId": self.H, "onDutyType": 0}, override=True)
+        did = (res.get("json") or {}).get("onDutyId")
+        if not check(P, res["status"] == 200 and did, f"G4: {ella} could not put the person of desk 6 on duty: {res}"):
+            return
+        self.duties.append(did)
+        nid = self.add_note("g_holder", ella, self.H, day)
+        viewer_page, ella_page = self.page(viewer), self.page(ella)
+        for pg in (viewer_page, ella_page):
+            ui.goto(pg, self.view_url("user"), expect_ok=False)
+        unknown = {"viewer": self.probe(viewer_page, 99999999, f"onduty:{i.area}"), "ella": self.probe(ella_page, 99999999, f"onduty:{i.area}")}
+        before = {"viewer area1": self.probe(viewer_page, nid, f"onduty:{i.area}")["status"], "ella area1": self.probe(ella_page, nid, f"onduty:{i.area}")["status"]}
+        out["areaViewer"] = {"before": before}
+        moved = False
+        try:
+            db.fixture_write("UPDATE Molecules SET AreaId = ? WHERE Id = 2", (qa["area"],), label=self.label)
+            moved = True
+            after = {"viewer area1": self.probe(viewer_page, nid, f"onduty:{i.area}"), "viewer qa-area": self.probe(viewer_page, nid, f"onduty:{qa['area']}"),
+                     "ella qa-area": self.probe(ella_page, nid, f"onduty:{qa['area']}"), "ella area1": self.probe(ella_page, nid, f"onduty:{i.area}")}
+            out["areaViewer"]["after"] = {k: v["status"] for k, v in after.items()}
+            check(P, after["viewer area1"]["status"] == 404 and after["viewer area1"]["norm"] == unknown["viewer"]["norm"],
+                  f"G4: after the holder's molecule moved to another Area, a viewer of Area {i.area} still reads its note under onduty:{i.area} ({after['viewer area1']['status']})")
+            check(P, after["viewer qa-area"]["status"] == 404 and after["viewer qa-area"]["norm"] == unknown["viewer"]["norm"],
+                  f"G4: a viewer of Area {i.area} reads under another Area's scope onduty:{qa['area']} ({after['viewer qa-area']['status']})")
+            check(P, after["ella area1"]["status"] == 404, f"G4: the holder's own molecule's admin reads the note under the OLD area's scope ({after['ella area1']['status']})")
+            check(P, after["ella qa-area"]["status"] == 200, f"G4: the holder's molecule admin cannot read it under the holder's own Area onduty:{qa['area']} ({after['ella qa-area']['status']})")
+            check(P, all(v["status"] != 403 for v in after.values()), "G4: a 403 was answered")
+            # the page of the viewer: no openable badge for that holder
+            html, facts = self.open_page(viewer, "oncall", page=viewer_page)
+            plain = viewer_page.evaluate(PLAIN_BADGES_JS)
+            out["areaViewer"]["viewerPage"] = {"legacyForHolder": viewer_page.locator(self.sel(nid)).count(), "plainBadgesOnDay": [b for b in plain if b["date"] == day]}
+            check(P, viewer_page.locator(self.sel(nid)).count() == 0, f"G4: the viewer of Area {i.area} sees an openable badge of a holder of another Area")
+        finally:
+            if moved:
+                db.fixture_write("UPDATE Molecules SET AreaId = ? WHERE Id = 2", (qa["mol2Area"],), label=self.label)
+        again = self.probe(viewer_page, nid, f"onduty:{i.area}")["status"]
+        out["areaViewer"]["restored"] = again
+        check(P, again == before["viewer area1"], f"G4: after the molecule went back to Area {i.area} the read answers {again}, it answered {before['viewer area1']} before")
+        check(P, before["viewer area1"] == 200 and before["ella area1"] == 200, f"G4: before the move the holder's note is not readable under onduty:{i.area}: {before}")
+
+    # ---- I: the served script -------------------------------------------------------------------------------------------------------
+    def case_i(self):
+        P = self.problems["I"]
+        self.case = "I"
+        found = {lit: K.served_has(SCRIPT, lit) for lit in SCRIPT_LITERALS}
+        self.ev["servedCode"] = {SCRIPT: found}
+        check(P, all(found.values()), f"I: the served {SCRIPT} lacks the string literals {[k for k, v in found.items() if not v]}")
+    # ---- H: the legacy look, contrast, axe, touch -----------------------------------------------------------------------------------
+    LOOK_VIEWS = ("user", "chores", "overview", "shift", "oncall", "team")
+
+    def look_selector(self, t):
+        cell = ui.cell_selector(t["row"], t["date"])
+        return cell + (' .excel-calendar__assignment[data-entry-type="text"]' if t["kind"] == "chip" else " .excel-calendar__text-entry")
+
+    def look_matrix(self, state):
+        """The computed box of the B chip / badge of every view that has one, in English LTR and Hebrew RTL, light and dark (``state`` = off | on; the case compares them)."""
+        P = self.problems["H" if state == "on" else "A"]
+        uid = self.uid["moladmin_oren"]
+        context, page = self.ctx.login("moladmin_oren")
+        self.contexts.append(context)
+        self.hook(page, f"look-{state}")
+        initial = preferred_language(uid) or "en-US"
+        cells = self.ev["look"].setdefault(state, {})
+        targets = {t["key"]: t for t in self.targets() if t["key"] in self.LOOK_VIEWS}
+        try:
+            for lang in ("en-US", "he-IL"):
+                set_culture(context, lang)
+                for theme in ("light", "dark"):
+                    ui.goto(page, self.view_url("user"), expect_ok=False)
+                    page.evaluate("(t) => localStorage.setItem('theme', t)", theme)
+                    for key in self.LOOK_VIEWS:
+                        t = targets[key]
+                        tag = f"{lang}/{theme}/{key}"
+                        with Section(P, f"look {state} {tag}"):
+                            ui.goto(page, self.view_url(t["view"]), expect_ok=False)
+                            page.wait_for_selector(".excel-calendar__cell", state="attached")
+                            ui.reveal_row(page, t["row"])
+                            sel = self.look_selector(t)
+                            m = page.evaluate(LOOK_JS, sel)
+                            if not check(P, m is not None, f"look {state} {tag}: no {t['kind']} at {t['row']} {t['date']}"):
+                                continue
+                            m["lang"], m["theme"] = lang, theme
+                            cells[tag] = m
+        finally:
+            try:
+                page.evaluate("() => localStorage.removeItem('theme')")
+                stored = restore_preferred_language(page, uid, initial)
+                self.ev["look"][f"{state}RestoredLanguage"] = stored
+                check(P, stored == initial, f"look {state}: PreferredLanguage of moladmin_oren is '{stored}', it was '{initial}'")
+            except Exception as ex:  # noqa: BLE001 - recorded
+                P.append(f"look {state}: PreferredLanguage restore failed: {err1(ex)}")
+
+    def case_h(self):
+        P = self.problems["H"]
+        self.case = "H"
+        with Section(P, "H1/box"):
+            self.look_matrix("on")
+            on, off = self.ev["look"].get("on", {}), self.ev["look"].get("off", {})
+            check(P, bool(off), "H1: there is no switch-OFF look measurement (case A did not run in this run): the comparison is not possible")
+            # The BOX: size, margins, padding, border WIDTHS, font size and weight, display, position, direction, radius.  What the new CSS is meant to change - the surface and text
+            # colour, the italic style, the dashed edge / underline style - is not part of the box: it is recorded (bs, fst, td, fg, bg) and its contrast is checked below.
+            fields = ("w", "h", "mt", "mr", "mb", "ml", "pt", "pr", "pb", "pl", "bw", "fs", "ff", "disp", "pos", "dir", "radius")
+            compared = 0
+            for tag, m in on.items():
+                o = off.get(tag)
+                if o is None:
+                    continue
+                compared += 1
+                diff = {f: (o.get(f), m.get(f)) for f in fields if o.get(f) != m.get(f)}
+                check(P, not diff, f"H1 {tag}: the box differs between the switch OFF and ON: {diff}")
+                r_on = ratio({"fg": m["fg"], "bg": m["bg"]})
+                m["ratio"] = r_on
+                m["ratioOff"] = ratio({"fg": o["fg"], "bg": o["bg"]})
+                if r_on is not None and r_on < AA:
+                    if o.get("fg") == m.get("fg") and o.get("bg") == m.get("bg"):
+                        self.note("contrast-preexisting", tag=tag, ratio=r_on, why="the legacy chip/badge colours are unchanged by the switch: a pre-existing contrast, recorded")
+                    else:
+                        P.append(f"H1 {tag}: contrast {r_on} < {AA} on a colour the switch changed")
+            check(P, compared >= 20, f"H1: only {compared} of {len(on)} ON measurements could be compared with the OFF ones")
+            for tag, m in on.items():
+                if tag.startswith("he-IL/"):
+                    check(P, m.get("dir") == "rtl", f"H1 {tag}: the element's direction is {m.get('dir')!r}")
+        with Section(P, "H2/popover-axe-contrast"):
+            self.popover_a11y(P)
+        with Section(P, "H3/touch"):
+            self.touch_case(P)
+
+    def popover_a11y(self, P):
+        uid = self.uid["moladmin_oren"]
+        context, page = self.ctx.login("moladmin_oren", bypass_csp=True)
+        self.contexts.append(context)
+        self.hook(page, "axe")
+        initial = preferred_language(uid) or "en-US"
+        main = self.notes["main"]
+        results = self.ev["look"].setdefault("a11y", {})
+        try:
+            for lang, res in (("en-US", self.en), ("he-IL", self.he)):
+                set_culture(context, lang)
+                for vp_name, vp in (("desktop", (1440, 900)), ("mobile", (412, 915))):
+                    for theme in ("light", "dark"):
+                        key = f"{lang}/{vp_name}/{theme}"
+                        with Section(P, f"H2 {key}"):
+                            page.set_viewport_size({"width": vp[0], "height": vp[1]})
+                            ui.goto(page, self.view_url("user"), expect_ok=False)
+                            page.evaluate("(t) => localStorage.setItem('theme', t)", theme)
+                            page.reload(wait_until="domcontentloaded")
+                            page.wait_for_selector(".excel-calendar__cell", state="attached")
+                            ui.reveal_row(page, f"user-{self.S1}")
+                            self.grid_quiet(page, 900)
+                            base_w = page.evaluate("() => document.documentElement.scrollWidth")      # the page may be wider than the phone before any popover (the grid): the popover must not widen it
+                            got = self.open_note(page, main, f"H2 {key}")
+                            pop = got["pop"] or {}
+                            r = {"status": got["status"], "rect": pop.get("rect"), "vw": pop.get("vw"), "docOverflowX": pop.get("docOverflowX")}
+                            check(P, got["status"] == 200 and pop.get("label") == res["Annotation_LegacyNote"], f"H2 {key}: popover titled {pop.get('label')!r}, expected {res['Annotation_LegacyNote']!r}")
+                            rect = pop.get("rect") or {}
+                            check(P, rect.get("l", 0) >= -1 and rect.get("r", 0) <= pop.get("vw", 0) + 1 and rect.get("t", 0) >= -1 and rect.get("b", 0) <= pop.get("vh", 0) + 1,
+                                  f"H2 {key}: the popover is outside the viewport {rect} in {pop.get('vw')}x{pop.get('vh')}")
+                            r["docScrollBefore"], r["docScrollWith"] = base_w, pop.get("docScrollW")
+                            check(P, (pop.get("docScrollW") or 0) <= base_w + 1, f"H2 {key}: the popover widens the page from {base_w}px to {pop.get('docScrollW')}px")
+                            colors = page.evaluate("() => {" + COLOR_JS + """
+                                const q = (s) => pair(document.querySelector(s));
+                                return { title: q('.assignment-details__title'), note: q('.assignment-details__note-text'), author: q('.assignment-details__author'),
+                                         kind: q('.assignment-details__kind'), button: q('.assignment-details__button--danger') }; }""")
+                            ratios = {k: ratio(v) for k, v in colors.items()}
+                            r["contrast"] = ratios
+                            check(P, all(v is not None and v >= AA for v in ratios.values()), f"H2 {key}: popover text contrast {ratios} < {AA}")
+                            ax = ui.run_axe(page, ".assignment-details")
+                            r["axePopover"] = ax["violations"]
+                            serious = [v for v in ax["violations"] if v["impact"] in ("serious", "critical")]
+                            check(P, not serious, f"H2 {key}: axe serious/critical violations on the popover: {serious}")
+                            ui.shot(page, f"leg03_{lang}_{vp_name}_{theme}_popover")
+                            page.keyboard.press("Escape")
+                            self.wait_closed(page)
+                            ax2 = ui.run_axe(page, ui.cell_selector(f"user-{self.S1}", self.d["d1"]))
+                            r["axeCell"] = ax2["violations"]
+                            serious = [v for v in ax2["violations"] if v["impact"] in ("serious", "critical")]
+                            check(P, not serious, f"H2 {key}: axe serious/critical violations on the cell with the chip: {serious}")
+                            results[key] = r
+        finally:
+            try:
+                page.evaluate("() => localStorage.removeItem('theme')")
+                page.set_viewport_size({"width": 1600, "height": 1000})
+                stored = restore_preferred_language(page, uid, initial)
+                check(P, stored == initial, f"H2: PreferredLanguage of moladmin_oren is '{stored}', it was '{initial}'")
+            except Exception as ex:  # noqa: BLE001 - recorded
+                P.append(f"H2: PreferredLanguage restore failed: {err1(ex)}")
+
+    SHEET_JS = """() => ({ removes: document.querySelectorAll('.bottom-sheet--open .bottom-sheet__remove-btn').length, items: document.querySelectorAll('.bottom-sheet--open .bottom-sheet__assignment-item').length,
+        names: Array.from(document.querySelectorAll('.bottom-sheet--open .bottom-sheet__assignment-name')).map(e => e.textContent.trim()) })"""
+
+    def tap_sheet(self, page, selector):
+        """A real touch tap on the body of ``selector``; -> what the bottom sheet that opens offers (None when none opens), and the sheet is closed again."""
+        self.grid_quiet(page, 700)
+        pick = self.aim(page, selector)                              # a point of the chip's body, measured just before the tap (lazy rows move the cells)
+        page.touchscreen.tap(pick["x"], pick["y"])
+        try:
+            page.wait_for_selector(".bottom-sheet--open", state="attached", timeout=5000)     # the sheet element itself has no box (its content is fixed): not "visible" for Playwright
+            sheet = page.evaluate(self.SHEET_JS)
+        except PlaywrightTimeout:
+            sheet = None
+        page.evaluate("() => { const b = document.querySelector('.bottom-sheet--open .bottom-sheet__close-btn'); if (b) b.click(); }")
+        page.wait_for_timeout(500)
+        return sheet
+
+    def touch_case(self, P):
+        """Touch emulation: a tap on a cell opens the bottom sheet, and its delete x follows the chip's data-removable (an explicit false wins; a read-only cell never has one).
+        The details popover is not what a tap opens there - recorded as the documented limit, not a failure."""
+        d = self.d
+        out = self.ev["look"].setdefault("touch", {})
+        foreign = self.add_note("h_touch_foreign", "moladmin_oren", self.S1, d["d4"])
+        own = self.add_note("h_touch_own", "emp_tz_alhut", self.S2, d["d4"])
+        context, page = self.ctx.login("emp_tz_alhut", has_touch=True, is_mobile=True, viewport={"width": 412, "height": 915})
+        self.contexts.append(context)
+        self.hook(page, "touch-emp")
+        ui.goto(page, self.view_url("user"))
+        page.wait_for_selector(".excel-calendar__cell", state="attached")
+        for label, nid, row, want_removable in (("employee, foreign note", foreign, f"user-{self.S1}", False), ("employee, own note", own, f"user-{self.S2}", True)):
+            ui.reveal_row(page, row)
+            it = self.item(page, nid)
+            if not check(P, it is not None, f"H3 {label}: no legacy chip for note {nid} on the touch page"):
+                continue
+            check(P, (it["removable"] == "true") == want_removable, f"H3 {label}: data-removable={it['removable']!r}, expected {want_removable}")
+            mark = len(self.requests)
+            sheet = self.tap_sheet(page, self.sel(nid))
+            out[label] = {"sheet": sheet, "popover": self.popover_open(page), "legacyGets": len(self.details_requests_since(mark))}
+            if check(P, sheet is not None, f"H3 {label}: tapping the cell opened no bottom sheet"):
+                check(P, sheet["items"] >= 1, f"H3 {label}: the bottom sheet lists no entry")
+                if not want_removable:
+                    check(P, sheet["removes"] == 0, f"H3 {label}: the chip says data-removable=false but the bottom sheet offers {sheet['removes']} x button(s)")
+                else:
+                    self.note("touch-readonly-cell", label=label, removes=sheet["removes"], why="a read-only cell's bottom sheet never offers a delete x (the sheet's own rule, unchanged by LEG-03), whatever the chip says")
+            self.note("touch-details", label=label, popoverOpened=self.popover_open(page), why="a tap on a cell opens the bottom sheet; the details popover on touch is the documented limit")
+        # An EDITABLE cell (molecule admin): its sheet is the add-assignment sheet, which does not list a type B note at all - with the switch OFF as well (measured here, both ways).
+        context, page = self.ctx.login("moladmin_oren", has_touch=True, is_mobile=True, viewport={"width": 412, "height": 915})
+        self.contexts.append(context)
+        self.hook(page, "touch-oren")
+        row = f"user-{self.S1}"
+        chip = ui.cell_selector(row, d["d4"]) + ' .excel-calendar__assignment[data-entry-type="text"]'
+        seen = {}
+        try:
+            for state in ("on", "off"):
+                if state == "off":
+                    self.set_switch(False)
+                ui.goto(page, self.view_url("user"))
+                page.wait_for_selector(".excel-calendar__cell", state="attached")
+                ui.reveal_row(page, row)
+                seen[state] = {"removableAttr": page.evaluate("(s) => { const e = document.querySelector(s); return e ? e.getAttribute('data-removable') : null; }", chip), "sheet": self.tap_sheet(page, chip)}
+        finally:
+            self.set_switch(True)
+        out["editableCell"] = seen
+        if check(P, all(v["sheet"] is not None for v in seen.values()), f"H3 molecule admin: tapping an editable cell opened no bottom sheet {seen}"):
+            check(P, seen["on"]["sheet"] == seen["off"]["sheet"] or seen["on"]["sheet"]["removes"] == seen["off"]["sheet"]["removes"] and seen["on"]["sheet"]["items"] == seen["off"]["sheet"]["items"],
+                  f"H3 molecule admin: the switch changes what the editable cell's sheet offers: {seen}")
+            self.note("touch-editable-sheet", sheetItems=seen["on"]["sheet"]["items"], removes=seen["on"]["sheet"]["removes"], removableAttr=seen["on"]["removableAttr"],
+                      why="the editable cell's sheet is the add-assignment sheet: it offers the same with the switch off; a type B note is not listed in it, so the x rule cannot be exercised on an editable cell")
     # ==== NEXT: more fixtures / cases are added below this line ====
 
     # ---- switch ----------------------------------------------------------------------------------------------------
     # (set_switch / switch_row come from the kit: they flip the flag through the Owner page and read the FeatureFlags row)
-
-
-def counts():
-    return {t: db.count(t) for t in TABLES}
 
 
 def run(ctx):
@@ -1020,6 +1802,8 @@ def run(ctx):
         raise common.ConfigError(f"--arg compare={compare}: no such file")
     initial = r.switch_row()
     ev["initialSwitch"] = initial
+    tables = [t for t in TABLES if K.has_table(t)]           # a build before the annotation tables lacks some of them
+    ev["digestTables"] = tables
     ev["port5198ListeningAtStart"] = bool(common.listening_pids(5198))
     before = after = None
     leftovers = None
@@ -1027,7 +1811,7 @@ def run(ctx):
         with Section(r.problems["setup"], "setup"):
             if initial:
                 r.set_switch(False)
-            before = db.table_digests(TABLES)
+            before = db.table_digests(tables)
             r.make_fixtures()
         r.switch_on = False
         if "A" in wanted:
@@ -1049,7 +1833,7 @@ def run(ctx):
             leftovers = r.remove_fixtures()
         except Exception as ex:  # noqa: BLE001 - recorded; the run fails below
             leftovers = {"cleanupFailed": err1(ex)}
-        after = db.table_digests(TABLES) if before is not None else None
+        after = db.table_digests(tables) if before is not None else None
         for context in r.contexts:
             ctx.close_context(context, "leg03 context")
         ev["finalSwitch"] = r.switch_row()
