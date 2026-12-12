@@ -86,7 +86,7 @@ TABLES = ["CalendarTextEntries", "ShiftAssignments", "ShiftInstances", "OnDuties
 FLOOR_TABLES = ("CalendarTextEntries", "ShiftAssignments", "ShiftInstances", "OnDuties", "ShiftTabs", "DraftSessions", "DraftCells", "DraftDutyCells")
 AA = 4.5
 HOSTILE = "<img src=x onerror=\"window.__qaLeg03=1\"> <b>b</b> & \"dq\" 'sq' &amp; <script>window.__qaLeg03=2</script>"
-TOAST_TEXT_JS = r"""() => Array.from(document.querySelectorAll('.toast')).map(t => (t.innerText || t.textContent || '').trim().replace(/\s+/g, ' '))"""
+TOAST_JS = r"""() => Array.from(document.querySelectorAll('.toast')).map(t => ({ cls: t.className, text: (t.textContent || '').trim().replace(/\s+/g, ' ') }))"""
 
 
 # ------------------------------------------------------------------------------------------------------ page scripts
@@ -148,6 +148,11 @@ FOCUS_JS = r"""(nid) => { const a = document.activeElement, el = document.queryS
   return { onOpener: !!el && a === el, openerFound: !!el, active: desc(a), tabindex: el ? el.getAttribute('tabindex') : null, onCell: !!cell && a === cell, onGrid: !!g && a === g,
            onBody: a === document.body, last: api && api.lastFocusReturn ? api.lastFocusReturn() : 'no-api' }; }"""
 
+FOCUS_CELL_JS = r"""([row, date]) => { const a = document.activeElement, g = document.querySelector('.excel-calendar'), api = window.CalendarAssignmentDetails,
+  cell = document.querySelector('.excel-calendar__cell[data-row-id="' + CSS.escape(row) + '"][data-date="' + date + '"]');
+  const d = (e) => e ? e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 50) : null;
+  return { cellThere: !!cell, onCell: !!cell && a === cell, onGrid: !!g && a === g, onBody: a === document.body, active: d(a), last: api && api.lastFocusReturn ? api.lastFocusReturn() : 'no-api' }; }"""
+
 COLOR_JS = r"""
 const parseColor = (s) => { const m = (s || '').match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
   return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
@@ -157,6 +162,21 @@ const effBg = (el) => { const layers = []; for (let e = el; e; e = e.parentEleme
 const fgOf = (el, bg) => { const c = parseColor(getComputedStyle(el).color) || [0, 0, 0, 1]; return [0, 1, 2].map(k => c[k] * c[3] + bg[k] * (1 - c[3])); };
 const pair = (el) => { if (!el) return null; const bg = effBg(el); return { fg: fgOf(el, bg), bg: bg }; };
 """
+
+UNCOVER_JS = r"""(sel) => { const el = document.querySelector(sel); if (!el) return null;
+  const head = document.querySelector('.excel-calendar__header'), g = document.querySelector('.excel-calendar');
+  for (let i = 0; i < 4; i++) { el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const r = el.getBoundingClientRect(), hb = head ? head.getBoundingClientRect().bottom : 0, over = hb + 14 - r.top;
+    if (over > 0) { if (g && g.scrollHeight > g.clientHeight) g.scrollTop -= over; window.scrollBy(0, -over); } else break; }
+  const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, w: r.width, h: r.height }; }"""
+
+RAWPOST_JS = r"""async ([url, body]) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+  credentials: 'same-origin', body: JSON.stringify(body) }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { }
+  return { status: r.status, json: j, text: text.slice(0, 300) }; }"""
+
+CONFIRM_JS = r"""() => { const p = document.querySelector('.assignment-details'); if (!p) return null; const c = p.querySelector('.assignment-details__confirm'), a = document.activeElement;
+  return { text: c ? c.textContent : null, role: c ? c.getAttribute('role') : null, buttons: Array.from(p.querySelectorAll('.assignment-details__actions button')).map(b => b.textContent.trim()),
+           active: a ? (a.tagName.toLowerCase() + ':' + (a.textContent || '').trim().slice(0, 24)) : null, activeText: a ? (a.textContent || '').trim() : null, activeInside: p.contains(a) }; }"""
 
 MARKERS_JS = r"""() => ({ grid: !!document.querySelector('.excel-calendar'), legacy: document.querySelectorAll('[data-legacy-note], [data-legacy-id], [data-legacy-scope], [data-legacy-note-scope]').length,
   enabled: !!document.querySelector('[data-annotations-enabled]'), html: (document.querySelector('.excel-calendar') || document.querySelector('main') || document.body).outerHTML })"""
@@ -242,7 +262,7 @@ class Run(K.DetailsRun):
         self.ev = self.evidence
         self.ev.update({"lane": common.LANE, "cases": {}, "fixtures": {}, "offBaseline": {}, "on": {}, "delete": {}, "closing": {}, "security": {}, "look": {},
                         "cleanup": {}})
-        self.label = db.qa_label("leg03")
+        self.ev["window"] = self.w.record()
         self.en = {k: K.resx(k, "en-US") for k in self.resx_keys()}
         self.he = {k: K.resx(k, "he-IL") for k in self.resx_keys()}
         self.notes, self.note_info = {}, {}           # name -> note id, id -> {user, date, author, text}
@@ -317,12 +337,16 @@ class Run(K.DetailsRun):
             return scn.post_override(page, url, body)
         return scn.brief(ui.api_post(page, url, body))
 
-    def open_page(self, persona, key, page=None, expect_ok=True):
-        """Navigate ``persona``'s view page to the view ``key``; -> (served html, facts)."""
+    def open_page(self, persona, key, page=None, expect_ok=True, url=None):
+        """Navigate ``persona``'s view page to the view ``key``; -> (served html, facts).  ``expect_ok=False``: a persona without the page / grid gets ``facts['grid']`` False."""
         page = page or self.page(persona)
-        resp = ui.goto(page, self.view_url(key), expect_ok=expect_ok)
+        resp = ui.goto(page, url or self.view_url(key), expect_ok=expect_ok)
         html = resp.text() if resp is not None else ""
-        page.wait_for_selector(".excel-calendar__cell", state="attached")
+        try:
+            page.wait_for_selector(".excel-calendar__cell", state="attached", timeout=30000 if expect_ok else 12000)
+        except PlaywrightTimeout:
+            if expect_ok:
+                raise
         return html, page.evaluate(FACTS_JS)
 
     def items(self, page):
@@ -745,18 +769,9 @@ class Run(K.DetailsRun):
         it = self.item(page, nid)
         if not check(P, it is not None and it["x"], f"B {key}/x: the chip of note {nid} has no x ({it})"):
             return
-        ui.reveal_row(page, it["row"])
-        self.grid_quiet(page, 700)
-        chip = page.locator(self.sel(nid)).first
-        chip.evaluate("e => e.scrollIntoView({ block: 'center', inline: 'nearest' })")
-        chip.hover(position={"x": 10, "y": 10})
-        btn = chip.locator(".excel-calendar__remove-btn")
         mark = len(self.requests)
-        with page.expect_response(lambda r: "/Api/Calendar/DeleteTextEntry" in r.url, timeout=15000) as info:
-            btn.click()
-            page.wait_for_function("(el) => el.dataset.confirming === 'true'", arg=btn.element_handle())
-            btn.click()
-        check(P, info.value.status == 200, f"B {key}/x: DeleteTextEntry answered {info.value.status}")
+        resp = self.press_x(page, nid)
+        check(P, resp.status == 200, f"B {key}/x: DeleteTextEntry answered {resp.status}")
         check(P, not self.details_requests_since(mark), f"B {key}/x: the x sent {self.details_requests_since(mark)}")
         check(P, self.never_opens(page, ms=900), f"B {key}/x: a popover opened on the x")
         check(P, db.count("CalendarTextEntries", "Id = ?", (nid,)) == 0, f"B {key}/x: note {nid} is still stored after the x")
@@ -774,6 +789,216 @@ class Run(K.DetailsRun):
             res[how] = self.focus_on_opener(P, tag, page, nid, want_last=want)
             check(P, not self.popover_open(page), f"{tag}: the popover is still open")
         self.ev["closing"][key] = res
+    # ---- more fixtures + the shared delete mechanics ---------------------------------------------------------------------------
+    def insert_note(self, name, user_id, date, author_id, text=None):
+        """A note the app would not let that author write (no note permission): a labelled insert, recorded in the evidence."""
+        body = f"{self.label} {name}" + (f" {text}" if text else "")
+        company = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (user_id,))
+        rc, nid = db.fixture_write(
+            "INSERT INTO CalendarTextEntries (UserId, Date, Text, CompanyId, CreatedByUserId, CreatedAt, EntryType, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, NULL)",
+            (user_id, date, body, company, author_id, "2026-12-12 00:00:00"), label=self.label)
+        self.notes[name] = nid
+        author = next((k for k, v in self.uid.items() if v == author_id), str(author_id))
+        self.note_info[nid] = {"name": name, "user": user_id, "date": date, "author": author, "text": body}
+        return nid
+
+    def make_note(self, name, author, user_id, date):
+        """Through the app (QuickAddTextEntry as ``author``); when the app refuses the author, a labelled insert with that author.  -> (id, 'api' | 'insert')."""
+        try:
+            return self.add_note(name, author, user_id, date), "api"
+        except AssertionError as ex:
+            self.ev["fixtures"].setdefault("inserted", []).append({"name": name, "author": author, "why": err1(ex)})
+            return self.insert_note(name, user_id, date, self.uid[author]), "insert"
+
+    def raw_post(self, page, url, body):
+        return page.evaluate(RAWPOST_JS, [url, body])
+
+    def select_desk(self, page, company_id):
+        res = page.evaluate(DESK_JS, [company_id, "/My"])
+        cookies = {c["name"]: c["value"] for c in page.context.cookies()}
+        return res, cookies.get("member_selected_company")
+
+    DANGER = ".assignment-details__actions .assignment-details__button--danger"
+
+    def click_el(self, page, selector, tag):
+        """A real pointer press at the centre of ``selector`` once nothing (the sticky header) covers it: the pointer must hit the element or one of its children."""
+        box = page.evaluate(UNCOVER_JS, selector)
+        if box is None:
+            raise AssertionError(f"{tag}: {selector} is not in the page")
+        self.settle_frames(page)
+        loc = page.locator(selector).first
+        bb = loc.bounding_box()
+        x, y = bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+        hit = page.evaluate("([sel, x, y]) => { const e = document.querySelector(sel), h = document.elementFromPoint(x, y); return !!e && !!h && (e === h || e.contains(h)); }", [selector, x, y])
+        if not hit:
+            under = page.evaluate("([x, y]) => { const h = document.elementFromPoint(x, y); return h ? h.tagName + '.' + h.className : null; }", [x, y])
+            raise AssertionError(f"{tag}: the pointer at ({x:.0f},{y:.0f}) does not hit {selector}: it hits {under}")
+        page.mouse.move(x, y)
+        page.mouse.click(x, y)
+
+    def press_x(self, page, nid):
+        """The chip's own x with a real pointer and the two-click confirmation -> the DeleteTextEntry response."""
+        it = self.item(page, nid)
+        if it is None or not it["x"]:
+            raise AssertionError(f"the chip of note {nid} has no x ({it})")
+        ui.reveal_row(page, it["row"])
+        self.grid_quiet(page, 700)
+        chip = page.locator(self.sel(nid)).first
+        chip.evaluate("e => e.scrollIntoView({ block: 'center', inline: 'nearest' })")
+        chip.hover(position={"x": 10, "y": 10})
+        xsel = self.sel(nid) + " .excel-calendar__remove-btn"
+        with page.expect_response(lambda r: "/Api/Calendar/DeleteTextEntry" in r.url, timeout=15000) as info:
+            self.click_el(page, xsel, f"x of note {nid}")
+            page.wait_for_function("(sel) => { const b = document.querySelector(sel); return !!b && b.dataset.confirming === 'true'; }", arg=xsel)
+            self.click_el(page, xsel, f"confirming x of note {nid}")
+        return info.value
+
+    def toasts(self, page, wait=True):
+        if wait:
+            try:
+                page.wait_for_function("() => !!document.querySelector('.toast')", timeout=5000)
+            except PlaywrightTimeout:
+                pass
+        return page.evaluate(TOAST_JS)
+
+    def popover_delete(self, P, tag, page, nid, lang, expect=200, focus_cell=None):
+        """The popover's Delete: the first press only asks (confirmation text, Cancel focused), the second deletes: ONE DeleteTextEntry POST, the answer, the toast,
+        the grid refresh and (``focus_cell`` = (row, date)) where the focus is after it.  -> the status."""
+        res = self.en if lang.startswith("en") else self.he
+        page.locator(self.DANGER).first.click()
+        page.wait_for_selector(".assignment-details__confirm")
+        st = page.evaluate(CONFIRM_JS)
+        check(P, st["text"] == res["LegacyNote_DeleteConfirm"] and st["role"] == "alert", f"{tag}: the confirmation says {st['text']!r} role={st['role']!r}")
+        check(P, st["buttons"] == [res["Delete"], res["Cancel"]], f"{tag}: the confirmation offers {st['buttons']}, expected {[res['Delete'], res['Cancel']]}")
+        check(P, st["activeInside"] and st["activeText"] == res["Cancel"], f"{tag}: the focus on the confirmation is on {st['active']!r}, expected the Cancel button")
+        check(P, db.count("CalendarTextEntries", "Id = ?", (nid,)) == 1, f"{tag}: the first press on Delete (only asking) already deleted note {nid}")
+        mark, refreshes = len(self.requests), page.evaluate("() => window.__qaRefreshes")
+        with page.expect_response(lambda r: "/Api/Calendar/DeleteTextEntry" in r.url, timeout=15000) as info:
+            page.locator(self.DANGER).first.click()
+        status = info.value.status
+        self.wait_closed(page)
+        check(P, len(self.delete_posts_since(mark)) == 1, f"{tag}: {len(self.delete_posts_since(mark))} DeleteTextEntry POSTs for one confirmed delete")
+        if expect is not None:
+            check(P, status == expect, f"{tag}: DeleteTextEntry answered {status} after an OFFERED action, expected {expect}")
+        if status == 200:
+            toasts = self.toasts(page)
+            check(P, any(t["text"].startswith(res["QuickEntry_TextDeleted"]) and "success" in t["cls"] for t in toasts),
+                  f"{tag}: no success toast {res['QuickEntry_TextDeleted']!r} (toasts: {toasts})")
+            page.wait_for_function("(n) => window.__qaRefreshes > n", arg=refreshes, timeout=15000)
+            self.settle_frames(page)
+            check(P, db.count("CalendarTextEntries", "Id = ?", (nid,)) == 0, f"{tag}: note {nid} is still stored after the delete")
+            check(P, page.locator(self.sel(nid)).count() == 0, f"{tag}: the note's chip / badge is still in the grid after the refresh")
+            if focus_cell:
+                fs = page.evaluate(FOCUS_CELL_JS, list(focus_cell))
+                check(P, fs["onCell"], f"{tag}: after the refresh the focus is on {fs['active']} (cell present={fs['cellThere']}), expected the cell {focus_cell}")
+                self.ev["delete"].setdefault("focusAfter", {})[tag] = fs
+        return status
+
+    # ---- D: delete parity ------------------------------------------------------------------------------------------------------
+    def parity_kind(self, P, tag, persona, row_user, author, date, expect, chip=True, badge_key="overview", badge_url=None, switched_desk=None):
+        """One (persona, note kind): the verdict of the real handler (a twin note deleted by the persona) against what the page offers: chip x + data-removable,
+        popover Delete, canDelete.  An offered action is performed for real (never 403); a refused one is refused when sent directly and the note stays."""
+        page = self.page(persona)
+        na, _ = self.make_note(f"{tag}_a", author, row_user, date)
+        na2, _ = self.make_note(f"{tag}_b", author, row_user, date)
+        nb, _ = self.make_note(f"{tag}_oracle", author, row_user, date)
+        orc = self.raw_post(page, "/Api/Calendar/DeleteTextEntry", {"id": nb})
+        rec = {"oracle": orc["status"], "notes": {"a": na, "b": na2, "oracle": nb}}
+        check(P, orc["status"] in (200, 403), f"{tag}: the verdict probe (DeleteTextEntry of a twin note) answered {orc['status']} {orc['text'][:80]!r}, expected 200 or 403")
+        allowed = orc["status"] == 200
+        rec["allowed"] = allowed
+        check(P, (db.count("CalendarTextEntries", "Id = ?", (nb,)) == 0) == allowed, f"{tag}: the probe answered {orc['status']} but the twin note is {'gone' if not db.count('CalendarTextEntries', 'Id = ?', (nb,)) else 'still stored'}")
+        if expect is not None:
+            check(P, allowed == expect, f"{tag}: the server's rule gave {allowed} for {persona}, the documented rule says {expect}")
+        if chip:
+            html, facts = self.open_page(persona, "user", page=page, expect_ok=False)
+            if not check(P, facts["grid"], f"{tag}: {persona} has no By Person grid"):
+                pass
+            elif not page.locator(f'tr[data-row-id="user-{row_user}"]').count():
+                self.note("chip-skipped", tag=tag, why=f"the row user-{row_user} is not on {persona}'s By Person roster (e.g. the persona's own row of a director who does no shifts)")
+            else:
+                ui.reveal_row(page, f"user-{row_user}")
+                it = self.item(page, na)
+                if check(P, it is not None, f"{tag}: no legacy chip for note {na} in {persona}'s By Person view"):
+                    rec["chip"] = {"x": it["x"], "removable": it["removable"]}
+                    check(P, it["x"] == allowed and (it["removable"] == "true") == allowed, f"{tag}: chip x={it['x']} data-removable={it['removable']!r}, the real rule says allowed={allowed}")
+                    got = self.open_note(page, na, f"{tag}/chip")
+                    j = got["json"] or {}
+                    rec["chipPopover"] = {"status": got["status"], "canDelete": (j.get("actions") or {}).get("canDelete"), "delete": (got["pop"] or {}).get("del")}
+                    check(P, got["status"] == 200, f"{tag}: LegacyNote for the chip answered {got['status']}")
+                    check(P, bool((j.get("actions") or {}).get("canDelete")) == allowed and bool((got["pop"] or {}).get("del")) == allowed,
+                          f"{tag}: chip popover canDelete={(j.get('actions') or {}).get('canDelete')} Delete={(got['pop'] or {}).get('del')}, the real rule says allowed={allowed}")
+                    page.keyboard.press("Escape")
+                    self.wait_closed(page)
+                    if allowed:
+                        resp = self.press_x(page, na)
+                        rec["chipDelete"] = resp.status
+                        check(P, resp.status == 200, f"{tag}: the chip x (offered) answered {resp.status}, expected 200")
+                        check(P, db.count("CalendarTextEntries", "Id = ?", (na,)) == 0, f"{tag}: the chip x answered {resp.status} but note {na} is still stored")
+                    else:
+                        direct = self.raw_post(page, "/Api/Calendar/DeleteTextEntry", {"id": na})
+                        rec["chipDirect"] = direct["status"]
+                        check(P, direct["status"] == 403, f"{tag}: a direct delete of the not-offered note answered {direct['status']}, expected 403")
+                        check(P, db.count("CalendarTextEntries", "Id = ?", (na,)) == 1, f"{tag}: the refused delete removed note {na}")
+        if switched_desk:
+            res, cookie = self.select_desk(page, switched_desk)
+            rec["desk"] = {"post": res, "cookie": cookie}
+            check(P, res["status"] in (200, 302, 0), f"{tag}: selecting desk {switched_desk} answered {res}")
+        html, facts = self.open_page(persona, badge_key, page=page, expect_ok=False, url=badge_url)
+        rec["badgeGrid"] = {"scope": facts["legacyScope"], "lang": facts["lang"]}
+        if check(P, facts["grid"], f"{tag}: {persona} has no {badge_key} grid"):
+            ui.reveal_row(page, f"user-{row_user}")
+            it = self.item(page, na2)
+            if check(P, it is not None, f"{tag}: no legacy badge for note {na2} in {persona}'s {badge_key} (scope {facts['legacyScope']})"):
+                got = self.open_note(page, na2, f"{tag}/badge")
+                j = got["json"] or {}
+                rec["badgePopover"] = {"status": got["status"], "canDelete": (j.get("actions") or {}).get("canDelete"), "delete": (got["pop"] or {}).get("del")}
+                check(P, got["status"] == 200, f"{tag}: LegacyNote for the badge answered {got['status']}")
+                check(P, bool((j.get("actions") or {}).get("canDelete")) == allowed and bool((got["pop"] or {}).get("del")) == allowed,
+                      f"{tag}: badge popover canDelete={(j.get('actions') or {}).get('canDelete')} Delete={(got['pop'] or {}).get('del')}, the real rule says allowed={allowed}")
+                if allowed:
+                    status = self.popover_delete(P, f"{tag}/badge-delete", page, na2, facts["lang"], expect=200, focus_cell=(it["row"], it["date"]))
+                    rec["badgeDelete"] = status
+                else:
+                    page.keyboard.press("Escape")
+                    self.wait_closed(page)
+                    direct = self.raw_post(page, "/Api/Calendar/DeleteTextEntry", {"id": na2})
+                    rec["badgeDirect"] = direct["status"]
+                    check(P, direct["status"] == 403, f"{tag}: a direct delete of the not-offered badge note answered {direct['status']}, expected 403")
+                    check(P, db.count("CalendarTextEntries", "Id = ?", (na2,)) == 1, f"{tag}: the refused delete removed note {na2}")
+        self.ev["delete"].setdefault("parity", {})[tag] = rec
+        return rec
+
+    def case_d(self):
+        P = self.problems["D"]
+        self.case = "D"
+        d = self.d
+        plan = [("employee", "emp_tz_alhut", d["d3"], {"foreign": False, "own_note": True, "own_row": True}),
+                ("lead", "mgr_alhut_tz", d["d5"], {"foreign": True, "own_note": True, "own_row": True}),
+                ("brdirector", "kabar_tzafona", d["d6"], {"foreign": True, "own_note": True, "own_row": True}),
+                ("assigner_template", "assigner_oren", d["d0"], {"foreign": None, "own_note": None, "own_row": None})]
+        for key, persona, date, expect in plan:
+            own = self.uid[persona]
+            for kind, row_user, author in (("foreign", self.S1, "moladmin_oren"), ("own_note", self.S2, persona), ("own_row", own, "moladmin_oren")):
+                with Section(P, f"D/{key}/{kind}"):
+                    self.parity_kind(P, f"D {key}/{kind}", persona, row_user, author, date, expect[kind])
+        # a persona on a switched desk: Overview of the active desk (group user home desk 1 -> 6, Mil member 1 -> 2)
+        for key, persona, desk, subject, author, date in (("group_user_desk6", "group1", 6, self.H, "moladmin_ella", d["d3"]),
+                                                          ("mil_member_desk2", "mil1", 2, db.user_id("emp.hir.hakam@test"), "moladmin_oren", d["d5"])):
+            with Section(P, f"D/{key}"):
+                self.parity_kind(P, f"D {key}", persona, subject, author, date, None, chip=False, switched_desk=desk,
+                                 badge_url=self.view_url("overview"))
+        # a Director of another desk on Team (cross-desk): the endpoint answers 200 or the same 404 as an unknown id, and an offered delete works
+        with Section(P, "D/team_cross_desk"):
+            self.parity_kind(P, "D team_cross_desk", "kabar_hir", self.S1, "moladmin_oren", d["d6"], None, chip=False, badge_key="team")
+            page = self.page("kabar_hir")
+            nid = self.notes["D team_cross_desk_oracle"]
+            unknown = self.get(page, f"{ENDPOINT}?type=B&id=99999999&scope={self.scope_of('team')}")
+            real = self.get(page, f"{ENDPOINT}?type=B&id={self.notes['D team_cross_desk_a']}&scope={self.scope_of('team')}")
+            self.ev["delete"]["teamCrossDesk"] = {"unknown": {"status": unknown["status"], "text": unknown["text"][:80]}, "real": {"status": real["status"]}}
+            check(P, unknown["status"] == 404, f"D team_cross_desk: an unknown id answered {unknown['status']}")
+            check(P, real["status"] in (200, 404) and (real["status"] == 200 or real["text"] == unknown["text"]),
+                  f"D team_cross_desk: the cross-desk viewer's request answered {real['status']} {real['text'][:80]!r}, expected 200 or the same 404 as an unknown id")
     # ==== NEXT: more fixtures / cases are added below this line ====
 
     # ---- switch ----------------------------------------------------------------------------------------------------
