@@ -40,6 +40,22 @@ public class ExcelCalendarTableViewModel
     /// </summary>
     public CalendarAnnotationGrid? Annotations { get; set; }
 
+    /// <summary>
+    /// LEG-03: the scope (<c>CalendarRef.ScopeKey</c>) a legacy person note (type B) is opened under, for the calendars
+    /// whose grid carries no <see cref="AnnotationConfig"/> of its own: Overview and Team name the desk
+    /// (<c>overview:{companyId}</c>). When the grid has an enabled <see cref="AnnotationConfig"/> its scope wins and this
+    /// stays unused. Only a page or builder sets it; the grid component decides (switch on AND a scope) whether it takes effect.
+    /// </summary>
+    public string? LegacyNoteScopeKey { get; set; }
+
+    /// <summary>
+    /// LEG-03: decided ONCE per render by <see cref="ExcelCalendarTableViewComponent"/> — the switch is on and the grid has
+    /// a scope to open legacy person notes under. True → the grid root carries <c>data-legacy-note-scope</c> and every
+    /// text-entry chip / badge that knows its entry id carries <c>data-legacy-note="B"</c> + <c>data-legacy-id</c>. Not
+    /// something a page sets: false renders exactly the markup of before the feature.
+    /// </summary>
+    public bool LegacyNotesEnabled { get; set; }
+
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 
@@ -257,6 +273,21 @@ public class ExcelCalendarOverlay
     public string? OverviewNoteText { get; set; }
     public List<string> OtherItems { get; set; } = new();
     public List<string> TextEntryTexts { get; set; } = new();
+
+    /// <summary>
+    /// LEG-03: the ids of the entries behind <see cref="TextEntryTexts"/>, in the SAME order (<c>TextEntryIds[i]</c> is the
+    /// <c>CalendarTextEntry</c> that <c>TextEntryTexts[i]</c> shows). A page builder that knows the ids fills it; with the
+    /// annotation switch on, a badge whose id is known opens the legacy note's details. Empty (or shorter than the texts)
+    /// = those badges stay plain text. Never rendered while the switch is off.
+    /// </summary>
+    public List<int> TextEntryIds { get; set; } = new();
+
+    /// <summary>
+    /// LEG-03 (R126b): the scope a badge's note opens under when it is NOT the grid's own — On-Call "all areas" names no
+    /// calendar, so each holder's note opens under the holder's own area (<c>onduty:{area}</c>). Parallel to
+    /// <see cref="TextEntryTexts"/>; a null entry (or an empty list) = the grid's scope.
+    /// </summary>
+    public List<string?> TextEntryScopeKeys { get; set; } = new();
 }
 
 public static class CalendarOrderApplier
@@ -308,22 +339,35 @@ public class ExcelCalendarTableViewComponent : ViewComponent
     private readonly ShiftManager.Services.ICalendarColumnWidthService _columnWidths;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature _annotationFeature;
     private readonly ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? _annotationGrid;
+    private readonly ShiftManager.Services.IGrantService? _grantService;
+    private readonly ShiftManager.Services.ICalendarTextEntryService? _textEntryService;
+    private readonly ShiftManager.Data.AppDbContext? _db;
 
     /// <param name="rowOrder">Per-user row order.</param>
     /// <param name="columnWidths">Per-user column widths.</param>
     /// <param name="annotationFeature">The annotation switch (FF_CALENDAR_ANNOTATIONS).</param>
     /// <param name="annotationGrid">UI-02: loads the grid's annotations (always injected in the app; optional so the
     /// EVT-04 constructions that predate it stay valid — without it the grid draws no previews or markers).</param>
+    /// <param name="grantService">LEG-03: the viewer's grants, for the removability of person notes (always injected in the
+    /// app; optional like <paramref name="annotationGrid"/> — without the three the grid computes no verdict).</param>
+    /// <param name="textEntryService">LEG-03: the authors of the person notes the grid draws.</param>
+    /// <param name="db">LEG-03: the desks of the people the notes are about.</param>
     public ExcelCalendarTableViewComponent(
         ShiftManager.Services.ICalendarRowOrderService rowOrder,
         ShiftManager.Services.ICalendarColumnWidthService columnWidths,
         ShiftManager.Services.Annotations.IAnnotationFeature annotationFeature,
-        ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? annotationGrid = null)
+        ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? annotationGrid = null,
+        ShiftManager.Services.IGrantService? grantService = null,
+        ShiftManager.Services.ICalendarTextEntryService? textEntryService = null,
+        ShiftManager.Data.AppDbContext? db = null)
     {
         _rowOrder = rowOrder;
         _columnWidths = columnWidths;
         _annotationFeature = annotationFeature;
         _annotationGrid = annotationGrid;
+        _grantService = grantService;
+        _textEntryService = textEntryService;
+        _db = db;
     }
 
     public async Task<IViewComponentResult> InvokeAsync(ExcelCalendarTableViewModel model)
@@ -362,6 +406,71 @@ public class ExcelCalendarTableViewComponent : ViewComponent
             }
         }
 
+        // LEG-03 (D13, D40; AC 20): person notes (type B) open their details — decided ONCE per render, here, like the
+        // annotation config above. The switch must be on AND the grid must have a scope to open them under: the enabled
+        // annotation config's scope when the page has one (so a grid the caller may not view stays plain), else the one
+        // the page or its builder named (Overview and Team have no config of their own yet). The page can name the scope
+        // and set nothing else: the flag is the component's, so a page cannot turn the surface on with the switch off.
+        var switchOn = await _annotationFeature.IsEnabledAsync();
+        string? legacyScope = null;
+        if (switchOn)
+        {
+            // An annotation config that the component could enable names its own scope and wins over the page's key. One it could
+            // not enable (On-Call "all areas": no calendar to annotate, an empty scope) leaves the page's own key standing, so
+            // the notes there open under the scope each badge carries (R126b); a page that names none keeps them plain.
+            legacyScope = model.AnnotationConfig is { Enabled: true } config
+                ? config.ScopeKey
+                : model.LegacyNoteScopeKey;
+        }
+        model.LegacyNotesEnabled = !string.IsNullOrEmpty(legacyScope);
+        if (model.LegacyNotesEnabled)
+            model.LegacyNoteScopeKey = legacyScope;
+
+        // With the switch on, a note chip no page has judged yet (the Shifts By Person grid; Chores computes its own) gets
+        // the viewer's verdict from the shared rule, so the × is drawn exactly when DeleteTextEntry would allow it. With
+        // the switch off the page's legacy rule stands, byte for byte.
+        if (switchOn && hasUserId)
+            await ApplyPersonNoteRemovabilityAsync(model, userId);
+
         return View(model);
     }
+
+    /// <summary>
+    /// LEG-03: sets <see cref="ExcelCalendarAssignment.IsRemovableByViewer"/> on the note chips of a person's row that
+    /// carry no verdict yet, from <see cref="LegacyTextEntryRemovability"/> (the one copy of DeleteTextEntry's rule). A
+    /// chip that already has a verdict (Chores) is left alone, and so is everything that is not a saved note chip.
+    /// </summary>
+    private async Task ApplyPersonNoteRemovabilityAsync(ExcelCalendarTableViewModel model, int viewerId)
+    {
+        if (_grantService is null || _textEntryService is null)
+            return;
+
+        var chips = model.Rows
+            .SelectMany(r => r.Cells.Values
+                .SelectMany(c => c.Assignments)
+                .Where(a => a.Role == "text-entry" && a.Id > 0 && !a.IsRemovableByViewer.HasValue)
+                .Select(a => (Row: r, Chip: a)))
+            .ToList();
+        if (chips.Count == 0)
+            return;
+
+        var facts = chips.Select(c => new ShiftManager.Services.LegacyTextEntryFact(c.Chip.Id, PersonOfRow(c.Row.Id))).ToList();
+        var companies = _db is null
+            ? new Dictionary<int, int>()
+            : await ShiftManager.Services.LegacyTextEntryRemovability.LoadRowCompaniesAsync(
+                _db, facts.Where(f => f.RowUserId.HasValue).Select(f => f.RowUserId!.Value));
+
+        var verdicts = await ShiftManager.Services.LegacyTextEntryRemovability.ComputeAsync(
+            _grantService, _textEntryService, viewerId, facts, companies);
+        for (var i = 0; i < chips.Count; i++)
+            chips[i].Chip.IsRemovableByViewer = verdicts[i];
+    }
+
+    /// <summary>The user of a By Person / Chores row id ("user-42"); null for any other row.</summary>
+    private static int? PersonOfRow(string? rowId) =>
+        rowId is not null && rowId.StartsWith("user-", StringComparison.Ordinal)
+        && int.TryParse(rowId.AsSpan("user-".Length), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : null;
 }

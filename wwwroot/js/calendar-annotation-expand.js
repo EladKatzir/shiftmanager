@@ -19,9 +19,17 @@
  *
  * Text only: every value from the server goes in through `textContent` (with `dir="auto"` for mixed Hebrew/English text),
  * line breaks stay through CSS (`white-space: pre-wrap`), never through markup. Closed by Escape, a click outside, the grid
- * being refreshed, scrolling or resizing; focus returns to the control that opened it.
+ * being refreshed, scrolling or resizing; focus returns to the control that opened it. A second click on that same control
+ * closes it (the press of the opener is not an "outside" press: UI-02-FX F6).
  *
- * Public API: window.CalendarAnnotationExpand = { open(buttonEl), close(), isOpen(), measure(rootEl) }.
+ * Names (UI-02-FX F9): every marker, expand button, pencil and chip context indicator of the grid gets its full accessible name here,
+ * at no server bytes: the server's short label + the row header's text + the date header's text (see nameControl). It runs with
+ * measure(), so on the page load and after calendar:grid-refreshed. On THIS branch nothing listens for a cell patch yet: the live
+ * patcher's `calendar:annotation-patched` hook (a listener that calls measure) exists once ne/ui-03a merges, and until then a
+ * patched cell is named on the next refresh pass. UI-03b must call CalendarAnnotationExpand.nameControl(pencil, cell) for the
+ * shared floating pencil (it is not inside any cell, so the grid pass leaves it to its owner).
+ *
+ * Public API: window.CalendarAnnotationExpand = { open(buttonEl), close(), isOpen(), measure(rootEl), nameControl(control, hostCell?) }.
  */
 (function () {
     'use strict';
@@ -91,6 +99,71 @@
         }
     }
 
+    // ---- accessible names: the context of a control, composed here (UI-02-FX F9, ruling R127) -----------------------------
+    // NT-38: a control's name carries WHAT it is (the server's short label: "Notes: 2", "Show full text", "Edit free text"), WHICH
+    // ROW (the row header's text) and WHICH DAY (the column's date header text). The server writes only the short label (the
+    // markup budget, 05 section 14: every byte repeats once per anchor); the rest is read from the grid's own header cells, so it is
+    // already localised and right-to-left correct. Idempotent: the server's label is kept once in data-annot-label and the composed
+    // name in data-annot-name; an aria-label that is NOT the composed one (a fresh server label from a patch, a refresh) is the new
+    // short label. No row or date to read: the short label stays. `host` = the cell or date header to take the context from, for a
+    // control that is not inside one (UI-03's shared pencil, named for the cell it is shown over).
+    function nameControl(control, host, cache) {
+        var current = control.getAttribute('aria-label');
+        var grid = annotatedGridOf(control);
+        if (!current || !grid) return;        // an unnamed hidden expand button is named when it is revealed
+        host = host || control.closest('td[data-date], th[data-date]');
+        var composed = control.getAttribute('data-annot-name') === current && control.hasAttribute('data-annot-label');
+        var base = composed ? control.getAttribute('data-annot-label') : current;
+        var words = function (text) { return (text || '').replace(/\s+/g, ' ').trim(); };
+        var parts = [];
+        if (host && host.tagName === 'TD') {
+            var rowLabel = host.closest('tr') ? host.closest('tr').querySelector('.excel-calendar__row-label-name') : null;
+            var own = '';       // the row label's own text: its company badge and icon are not part of the row's name
+            for (var n = 0; rowLabel && n < rowLabel.childNodes.length; n++) if (rowLabel.childNodes[n].nodeType === 3) own += rowLabel.childNodes[n].nodeValue;
+            if (words(own)) parts.push(words(own));
+        }
+        var date = host ? host.getAttribute('data-date') : null;
+        if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            var names = dateNamesOf(cache || {}, grid);
+            if (!(date in names)) {
+                var th = grid.querySelector('th.excel-calendar__header-day[data-date="' + date + '"]');
+                var name = th ? th.querySelector('.excel-calendar__day-name') : null;
+                var day = th ? th.querySelector('.excel-calendar__day-date') : null;
+                names[date] = words((name ? name.textContent : '') + ' ' + (day ? day.textContent : ''));
+            }
+            if (names[date]) parts.push(names[date]);
+        }
+        var full = parts.length ? base + ', ' + parts.join(', ') : base;
+        if (full !== current) control.setAttribute('aria-label', full);
+        if (parts.length) {
+            // written only when different: a resize frame or a refresh pass over a named grid changes nothing in the DOM
+            if (control.getAttribute('data-annot-label') !== base) control.setAttribute('data-annot-label', base);
+            if (control.getAttribute('data-annot-name') !== full) control.setAttribute('data-annot-name', full);
+        } else if (composed) {
+            control.removeAttribute('data-annot-label');
+            control.removeAttribute('data-annot-name');
+        }
+    }
+
+    /** The date header texts of ONE grid, by date, from a per-pass cache: two grids on a page may share dates but not headers. */
+    function dateNamesOf(cache, grid) {
+        if (!cache.grids) { cache.grids = []; cache.dates = []; }
+        var at = cache.grids.indexOf(grid);
+        if (at < 0) { at = cache.grids.push(grid) - 1; cache.dates[at] = {}; }
+        return cache.dates[at];
+    }
+
+    /** Every annotation control of the scope, including a chip's context indicator (a button with a short label, hidden until the
+     *  linked anchor has annotations: named hidden too, so it is right the moment it is shown). The shared floating pencil is named
+     *  by its owner, per cell, with nameControl. */
+    function nameControls(scope) {
+        var controls = scope.querySelectorAll('.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind');
+        var cache = {};
+        for (var i = 0; i < controls.length; i++) {
+            if (!controls[i].classList.contains('cal-annot__edit--floating')) nameControl(controls[i], null, cache);
+        }
+    }
+
     /** Reveals the hidden expand button of every preview that overflows its two-line clamp (one read pass, one write pass). */
     function measure(root) {
         var scope = root && root.querySelectorAll ? root : document;
@@ -107,6 +180,7 @@
             if (!reveal[j].hasAttribute('aria-label')) reveal[j].setAttribute('aria-label', showText);
             reveal[j].hidden = false;
         }
+        nameControls(scope);
     }
 
     function queueMeasure() {
@@ -223,8 +297,18 @@
         }
     }
 
+    // UI-02-FX F6: a press on the control that OPENED the popover is not an outside press. Its click toggles the popover off (the
+    // branch in open() below); closing it here on the mousedown made that click open it again, so the mouse could not close it.
+    // Any other press outside the popover still closes it. Pure (no globals), so Node's test runner can drive it.
+    function isOutsidePress(pop, opener, target) {
+        if (!pop) return false;
+        if (pop.contains(target)) return false;
+        if (opener && opener.contains(target)) return false;
+        return true;
+    }
+
     function onOutsidePointer(event) {
-        if (popover && !popover.contains(event.target)) close();
+        if (isOutsidePress(popover, openerEl, event.target)) close();
     }
 
     function open(trigger) {
@@ -235,6 +319,7 @@
         if (!anchor) return;
         if (popover && openerEl === trigger) { close(); return; }
         if (popover) close();
+        nameControl(trigger);      // the dialog takes the control's full name, also when a patch landed just before this click
 
         var t = labels();
         openerEl = trigger;
@@ -289,6 +374,12 @@
         });
     }
 
+    // A page never takes this branch (it has a window): the DOM-free helper is handed to Node's test runner (tests/js).
+    if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') {
+        module.exports = { isOutsidePress: isOutsidePress };
+    }
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
     // ---- wiring ------------------------------------------------------------------------------------------------------
 
     document.addEventListener('click', function (event) {
@@ -302,6 +393,8 @@
     }, true);
 
     document.addEventListener('calendar:grid-refreshed', queueMeasure);
+    // UI-03a: a live patch swaps one cell's annotation layer in place (calendar-annotations.js); its clamp is measured again.
+    document.addEventListener('calendar:annotation-patched', queueMeasure);
     window.addEventListener('resize', queueMeasure);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', queueMeasure);
     else queueMeasure();
@@ -310,6 +403,7 @@
         open: open,
         close: close,
         isOpen: function () { return !!popover; },
-        measure: measure
+        measure: measure,
+        nameControl: function (control, host) { nameControl(control, host, null); }
     };
 })();

@@ -17191,6 +17191,18 @@
   <data name="Annotation_PopoverFailed" xml:space="preserve">
     <value>לא ניתן לטעון את הטקסט.</value>
   </data>
+  <data name="Annotation_ReloadPrompt_Title" xml:space="preserve">
+    <value>לוח השנה עודכן</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Message" xml:space="preserve">
+    <value>העמוד הזה שייך לגרסה קודמת של לוח השנה. יש לטעון אותו מחדש כדי להמשיך לעבוד; טקסט שנמצא בהקלדה יישמר קודם.</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Reload" xml:space="preserve">
+    <value>טעינה מחדש</value>
+  </data>
+  <data name="Annotation_ReloadPrompt_Later" xml:space="preserve">
+    <value>מאוחר יותר</value>
+  </data>
   <data name="Annotation_LegacyNote" xml:space="preserve">
     <value>הערה ישנה</value>
   </data>
@@ -17199,5 +17211,23 @@
   </data>
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>הערות יום ישנות ל־{0} ({1})</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>נכתבה על ידי</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>נוספה</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>מחיקת הערה</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את ההערה.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
 </root>

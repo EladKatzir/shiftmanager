@@ -24,6 +24,9 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// Without it a staged value is never drawn.</para>
 /// <para><c>compact=1</c> (additive): the month-view variant (glyph and count only). A date header is always the header
 /// variant.</para>
+/// <para><b>html is empty</b> (with the stored <c>version</c>) for a cell the grid would draw no layer for: nothing to show (R116:
+/// a writer's empty or cleared-only slot / person day has no per-cell controls). A date header keeps its container for a
+/// writer, whatever it holds — exactly the grid's gate (UI-02-FX F3).</para>
 /// <para><b>indicators</b> are the chip indicators this anchor drives: a shift slot lights the By Person chips of that
 /// shift type on the date (<c>{ rowId:"shift-{type}", shiftTypeId }</c>), a person's day lights the By Shift chips of that
 /// person (<c>{ rowId:"user-{id}" }</c>); a header or duty slot drives none. <c>hasAnnotations</c> = the viewed level has
@@ -89,10 +92,25 @@ public class CellFragmentModel : AnnotationEndpointModel
                 range.ClearedVersion(anchor.Kind, anchor.Date, anchor.TargetId))
             : CalendarAnnotationGridBuilder.From(summary, canWrite, canAddNote, culture, staged);
 
+        // UI-02-FX F3: the grid's own gate (Default.cshtml for a header, _CalendarRow.cshtml for a cell). A cell has a layer only when
+        // there is something to show (own text, a live note, an inherited level, a staged value): a writer's EMPTY or cleared-only
+        // cell has none (R116), so the fragment answers an empty html (and still the stored version). A date header is drawn when
+        // it has something OR the caller writes headers (the grid's HeaderWritable: permissions alone, no date window), as a blank
+        // view with the stored cleared version, built exactly as the grid builds it.
+        var drawn = view.HasAnything;
+        if (!drawn && anchor.Kind == AnnotationAnchorKind.DateHeader
+            && permissions.CanWriteFreeText(new CellAnchor(anchor.Calendar, AnnotationAnchorKind.DateHeader, anchor.Date, 0), SubjectFacts.None))
+        {
+            view = CalendarAnnotationGridBuilder.Blank(canWrite: true, canAddNote: false, version: view.Version);
+            drawn = true;
+        }
+
         var variant = anchor.Kind == AnnotationAnchorKind.DateHeader
             ? CellAnnotationVariant.Header
             : Query("compact") == "1" ? CellAnnotationVariant.Compact : CellAnnotationVariant.Cell;
-        var html = await _renderer.RenderAsync(new CellAnnotationPartialModel(anchor.Kind, anchor.Date, anchor.TargetId, variant, view));
+        var html = drawn
+            ? await _renderer.RenderAsync(new CellAnnotationPartialModel(anchor.Kind, anchor.Date, anchor.TargetId, variant, view))
+            : string.Empty;
 
         var hasAnnotations = view.HasOwnContent;
         var indicators = new List<object>();

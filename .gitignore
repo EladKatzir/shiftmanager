@@ -93,6 +93,8 @@ TestResults/
 # Temporary development/testing files
 *.development.*
 *.test.*
+# ...but the Node unit tests of the client scripts are source (R119: tests/js/<module>.test.js)
+!tests/js/*.test.js
 nul
 TempScaffold/
 TempModels/

@@ -565,6 +565,8 @@ public class ChoresModel : PageModel
     /// have authored the note, or hold an assign-tier grant for the row user's company.
     /// Without this, an ordinary user's grid (read-only) hides the × from the very people who can delete,
     /// and an editor's grid shows an × that 403s. The endpoint still enforces all of it.
+    /// LEG-03: the rule itself moved, unchanged, to <see cref="LegacyTextEntryRemovability"/> so every calendar (and the
+    /// note details of every view) asks the same question the same way; this method only reads the chips and the rows.
     /// </summary>
     internal async Task ApplyTextEntryRemovabilityAsync(List<ExcelCalendarRow> rows, List<AppUser> users)
     {
@@ -576,40 +578,17 @@ public class ChoresModel : PageModel
             .ToList();
         if (noteChips.Count == 0) return;
 
-        // DeleteTextEntry requires note permission before it looks at ownership; mirror that first gate so the
-        // × is never shown to someone the endpoint would refuse outright.
-        if (!await _grantService.HasCalendarNotePermissionAsync(CurrentUserId))
-        {
-            foreach (var (_, chip) in noteChips) chip.IsRemovableByViewer = false;
-            return;
-        }
-
-        var authors = await _textEntryService.GetAuthorIdsAsync(noteChips.Select(n => n.Chip.Id).Distinct());
-        var companyByUser = users.ToDictionary(u => u.Id, u => u.CompanyId);
-        var assignTierByCompany = new Dictionary<int, bool>();
-
+        var facts = new List<LegacyTextEntryFact>(noteChips.Count);
         foreach (var (row, chip) in noteChips)
         {
-            if (!TryParseRowId(row.Id, "user", out var rowUserId))
-            {
-                chip.IsRemovableByViewer = false;
-                continue;
-            }
+            facts.Add(new LegacyTextEntryFact(chip.Id, TryParseRowId(row.Id, "user", out var rowUserId) ? rowUserId : null));
+        }
 
-            var removable = rowUserId == CurrentUserId
-                            || (authors.TryGetValue(chip.Id, out var authorId) && authorId == CurrentUserId);
-
-            if (!removable && companyByUser.TryGetValue(rowUserId, out var companyId))
-            {
-                if (!assignTierByCompany.TryGetValue(companyId, out var hasTier))
-                {
-                    hasTier = await _grantService.HasCalendarAssignPermissionForCompanyAsync(CurrentUserId, companyId);
-                    assignTierByCompany[companyId] = hasTier;
-                }
-                removable = hasTier;
-            }
-
-            chip.IsRemovableByViewer = removable;
+        var verdicts = await LegacyTextEntryRemovability.ComputeAsync(
+            _grantService, _textEntryService, CurrentUserId, facts, users.ToDictionary(u => u.Id, u => u.CompanyId));
+        for (var i = 0; i < noteChips.Count; i++)
+        {
+            noteChips[i].Chip.IsRemovableByViewer = verdicts[i];
         }
     }
 

@@ -1,10 +1,14 @@
 @model ShiftManager.ViewComponents.AnnotationConfig
-@* UI-01 / UI-02: the scripts of the three-mode selector and of the annotation previews, linked with asp-append-version
+@* UI-03a: calendar-annotations.js FIRST (05 §9 script order) — the edit guard, the save queue and the live patcher; the
+   other scripts and the page's own (calendar-inline-edit.js, calendar-quick-entry.js, calendar-realtime.js) look its globals
+   up at call time.
+   UI-01 / UI-02: the scripts of the three-mode selector and of the annotation previews, linked with asp-append-version
    (never through site.css @import — DEF-STALE). The STYLESHEET is linked from each page's Styles section
    (_CalendarAnnotationStyles), so it is in the head and a late <link> cannot flash unstyled markers.
    Null model (switch off) → writes NOTHING, so the page stays byte-identical. *@
 @if (Model is not null)
 {
+<script src="~/js/calendar-annotations.js" asp-append-version="true"></script>
 <script src="~/js/calendar-modes.js" asp-append-version="true"></script>
 <script src="~/js/calendar-annotation-expand.js" asp-append-version="true"></script>
 }

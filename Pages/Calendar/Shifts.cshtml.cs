@@ -1287,16 +1287,29 @@ public class ShiftsModel : PageModel
                     .Select(a => a.UserId!.Value)
                     .Distinct();
                 var cellTextEntryTexts = new List<string>();
+                var cellTextEntryIds = new List<int>();
+                // LEG-03 (review M-1): the note endpoint answers for a holder with a LIVE assignment on this shift. One who is
+                // only staged in the viewer's Draft (a synthetic row with a non-positive id) would open a badge that can only
+                // 404, so that holder's notes stay plain text (id 0 = no details), as they were before the feature.
+                var liveUserIds = instanceAssignments
+                    .Where(a => a.UserId != null && a.Id > 0)
+                    .Select(a => a.UserId!.Value)
+                    .ToHashSet();
                 foreach (var uid in assignedUserIds)
                 {
                     if (textEntries.TryGetValue((uid, date), out var entries))
+                    {
                         cellTextEntryTexts.AddRange(entries.Select(e => e.Text));
+                        cellTextEntryIds.AddRange(entries.Select(e => liveUserIds.Contains(uid) ? e.Id : 0));
+                    }
                 }
                 if (cellTextEntryTexts.Count > 0)
                 {
                     cell.Overlay ??= new ExcelCalendarOverlay();
                     cell.Overlay.HasTextEntry = true;
                     cell.Overlay.TextEntryTexts = cellTextEntryTexts;
+                    // LEG-03: which entry each badge is (parallel to the texts), so a badge can open its note's details.
+                    cell.Overlay.TextEntryIds = cellTextEntryIds;
                 }
 
                 // Check if any assigned user has overview notes (📋 badge with aggregated tooltip)
