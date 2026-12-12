@@ -405,7 +405,8 @@
      * The editor's state machine. Everything it touches is injected:
      *   deps.api()      -> window.CalendarAnnotations  ({ readCell, clearFailure, setHooks })
      *   deps.guard()    -> window.CalendarEditGuard    ({ register, unregister })
-     *   deps.drafts()   -> window.CalendarAnnotationDrafts | null   ({ save, remove, removeKey, newest })
+     *   deps.drafts()   -> window.CalendarAnnotationDrafts | null   ({ tabId, save, remove, removeKey, newest, park })
+     *                      (tests/js/freetext-contract.test.js checks every member used here against the real page objects)
      *   deps.view       the overlay:
      *       open(anchor, { text, viewOnly })   show the overlay over the anchor's cell with this text
      *       close(reason, anchor)              hide it. reason: 'move' | 'end' | 'escape' | 'outside' | 'commit' | 'close'
@@ -544,17 +545,25 @@
             if (draftTimer !== null) { clearTimer(draftTimer); draftTimer = null; }
         }
 
+        // Anchors whose OFFERED, still undecided draft sits in this tab's own slot because it could not be parked (storage
+        // full, or a store without park). While an anchor is here the editor neither writes nor clears that slot: what
+        // the user types meanwhile is not drafted (the storage is full anyway), and the offered draft stays until
+        // "Use draft" / "Discard draft", or until a later open can park it.
+        var heldInOwnSlot = {};
+
         function writeDraft(session) {
             var store = drafts();
             if (!store || !session || session.viewOnly) return;
+            if (heldInOwnSlot[session.key]) return;
             var text = view.getText();
             if (session.forcedDirty || text !== session.opening.text) store.save(session.key, text, session.opening.version);
             else store.remove(session.key);
         }
 
+        /** Clears this tab's own draft slot of the anchor — never an offered draft the user has not decided on. */
         function dropDraft(key) {
             var store = drafts();
-            if (store) store.remove(key);
+            if (store && !heldInOwnSlot[key]) store.remove(key);
         }
 
         // ---- opening ----
@@ -669,6 +678,7 @@
         function offerDraft(session) {
             var store = drafts();
             if (!store) return;
+            delete heldInOwnSlot[session.key];
             var draft = store.newest(session.key);
             if (!draft || typeof draft.text !== 'string') return;
             // Compared as the server compares (its "no change" rule): a draft that is the stored text but for a
@@ -687,6 +697,7 @@
                 var parkedKey = store.park(draft.storageKey);
                 if (parkedKey !== draft.storageKey) { draft.storageKey = parkedKey; draft.tabId = null; }
             }
+            if (draft.tabId === store.tabId) heldInOwnSlot[session.key] = true;      // not parked: protected in place
             session.panel = {
                 type: 'recovery', draft: draft, stored: session.stored,
                 older: typeof draft.baseVersion === 'number' && draft.baseVersion < session.opening.version
@@ -997,12 +1008,21 @@
         function useRecovery() {
             if (!s || !s.panel || s.panel.type !== 'recovery') return false;
             var draft = s.panel.draft;
-            view.setText(draft.text);
+            // Onto typed or unsaved text the draft is added below, as the tray's "Use this text" does: never instead of it.
+            var text = isDirty() ? mergeTexts(view.getText(), draft.text) : draft.text;
+            view.setText(text);
             s.forcedDirty = true;
             s.mustConfirm = true;
             s.panel = null;
+            delete heldInOwnSlot[s.key];
             var store = drafts();
-            if (store) { store.save(s.key, draft.text, s.opening.version); if (draft.tabId !== store.tabId) store.removeKey(draft.storageKey); }
+            if (store) {
+                // The text is in the editor; its copy in the store moves to the editor's own slot. The offered draft goes
+                // only once that write succeeded — with the storage full it stays until the save lands (then it equals
+                // the stored text and the next open removes it).
+                var written = store.save(s.key, text, s.opening.version);
+                if (written && draft.tabId !== store.tabId) store.removeKey(draft.storageKey);
+            }
             render();
             return true;
         }
@@ -1011,6 +1031,7 @@
             if (!s || !s.panel || s.panel.type !== 'recovery') return false;
             var store = drafts();
             if (store) store.removeKey(s.panel.draft.storageKey);
+            delete heldInOwnSlot[s.key];
             s.panel = null;
             render();
             showCurrent(s);

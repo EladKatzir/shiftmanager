@@ -287,6 +287,7 @@
         remove: store.remove,
         removeKey: store.removeKey,
         newest: store.newest,
+        park: store.park,
         clearUser: function () { return store.clearUser(); },
         clearAll: store.clearAll,
         onOtherTab: function (fn) { if (typeof fn === 'function') otherTabListeners.push(fn); }
