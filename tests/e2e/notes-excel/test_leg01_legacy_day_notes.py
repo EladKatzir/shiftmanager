@@ -30,7 +30,10 @@ Fixtures: every day note is created through the app's own endpoint ``POST /Api/C
 text is rejected, deletion is ``POST /Api/Calendar/DeleteDayNote``).  Raw ``db.fixture_write`` only where no product path exists:
 the deactivated tab (a ``QA-`` tab inserted with IsActive = 0), the deleted author (``CreatedByUserId`` set to NULL) and removing the
 Free Text rows (the app only clears the text and keeps the row).  Cleanup: the app's delete endpoint, then labelled deletes; a
-before/after digest of the touched tables must show no difference.
+before/after digest of the seven annotation tables in ``TABLES`` (CalendarDayNotes, ShiftTabs, CalendarFreeTexts, CalendarFreeTextRevisions,
+CalendarCellNotes, CalendarCellNoteRevisions, DraftAnnotationChanges) must show no difference.  What the digest does not cover and the run does
+not remove: the shared second-tenant fixture of case ``C6`` (``fixtures/make_second_tenant.py``: Project / Area / Molecule / desk / manager;
+idempotent, shared with BV-13d and P0-07) - it stays in the throw-away DB copy, like every other row the app itself writes (audit, notifications).
 
 Run: ``run_e2e.py [--lane N] --only "leg01*"`` (opt-in; needs the switch row to be flippable through the Owner page).
 Messages hold ASCII only (the console is not UTF-8).
