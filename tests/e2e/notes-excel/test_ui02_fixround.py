@@ -866,7 +866,7 @@ def observe_click(page, do_click):
     seen = []
 
     def handler(req):
-        if not STATIC_RE.search(req.url):
+        if not STATIC_RE.search(req.url) and "/Api/Telemetry" not in req.url:       # the app's own performance beacon fires on its own schedule: not an answer to the click
             seen.append((req.method, req.url.replace(ui.base(), "")[:120]))
 
     before = page.evaluate(STATE_JS)
