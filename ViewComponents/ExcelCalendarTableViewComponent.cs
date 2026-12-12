@@ -40,6 +40,22 @@ public class ExcelCalendarTableViewModel
     /// </summary>
     public CalendarAnnotationGrid? Annotations { get; set; }
 
+    /// <summary>
+    /// LEG-03: the scope (<c>CalendarRef.ScopeKey</c>) a legacy person note (type B) is opened under, for the calendars
+    /// whose grid carries no <see cref="AnnotationConfig"/> of its own: Overview and Team name the desk
+    /// (<c>overview:{companyId}</c>). When the grid has an enabled <see cref="AnnotationConfig"/> its scope wins and this
+    /// stays unused. Only a page or builder sets it; the grid component decides (switch on AND a scope) whether it takes effect.
+    /// </summary>
+    public string? LegacyNoteScopeKey { get; set; }
+
+    /// <summary>
+    /// LEG-03: decided ONCE per render by <see cref="ExcelCalendarTableViewComponent"/> — the switch is on and the grid has
+    /// a scope to open legacy person notes under. True → the grid root carries <c>data-legacy-note-scope</c> and every
+    /// text-entry chip / badge that knows its entry id carries <c>data-legacy-note="B"</c> + <c>data-legacy-id</c>. Not
+    /// something a page sets: false renders exactly the markup of before the feature.
+    /// </summary>
+    public bool LegacyNotesEnabled { get; set; }
+
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 
@@ -257,6 +273,14 @@ public class ExcelCalendarOverlay
     public string? OverviewNoteText { get; set; }
     public List<string> OtherItems { get; set; } = new();
     public List<string> TextEntryTexts { get; set; } = new();
+
+    /// <summary>
+    /// LEG-03: the ids of the entries behind <see cref="TextEntryTexts"/>, in the SAME order (<c>TextEntryIds[i]</c> is the
+    /// <c>CalendarTextEntry</c> that <c>TextEntryTexts[i]</c> shows). A page builder that knows the ids fills it; with the
+    /// annotation switch on, a badge whose id is known opens the legacy note's details. Empty (or shorter than the texts)
+    /// = those badges stay plain text. Never rendered while the switch is off.
+    /// </summary>
+    public List<int> TextEntryIds { get; set; } = new();
 }
 
 public static class CalendarOrderApplier
@@ -308,22 +332,35 @@ public class ExcelCalendarTableViewComponent : ViewComponent
     private readonly ShiftManager.Services.ICalendarColumnWidthService _columnWidths;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature _annotationFeature;
     private readonly ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? _annotationGrid;
+    private readonly ShiftManager.Services.IGrantService? _grantService;
+    private readonly ShiftManager.Services.ICalendarTextEntryService? _textEntryService;
+    private readonly ShiftManager.Data.AppDbContext? _db;
 
     /// <param name="rowOrder">Per-user row order.</param>
     /// <param name="columnWidths">Per-user column widths.</param>
     /// <param name="annotationFeature">The annotation switch (FF_CALENDAR_ANNOTATIONS).</param>
     /// <param name="annotationGrid">UI-02: loads the grid's annotations (always injected in the app; optional so the
     /// EVT-04 constructions that predate it stay valid — without it the grid draws no previews or markers).</param>
+    /// <param name="grantService">LEG-03: the viewer's grants, for the removability of person notes (always injected in the
+    /// app; optional like <paramref name="annotationGrid"/> — without the three the grid computes no verdict).</param>
+    /// <param name="textEntryService">LEG-03: the authors of the person notes the grid draws.</param>
+    /// <param name="db">LEG-03: the desks of the people the notes are about.</param>
     public ExcelCalendarTableViewComponent(
         ShiftManager.Services.ICalendarRowOrderService rowOrder,
         ShiftManager.Services.ICalendarColumnWidthService columnWidths,
         ShiftManager.Services.Annotations.IAnnotationFeature annotationFeature,
-        ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? annotationGrid = null)
+        ShiftManager.Services.Annotations.ICalendarAnnotationGridBuilder? annotationGrid = null,
+        ShiftManager.Services.IGrantService? grantService = null,
+        ShiftManager.Services.ICalendarTextEntryService? textEntryService = null,
+        ShiftManager.Data.AppDbContext? db = null)
     {
         _rowOrder = rowOrder;
         _columnWidths = columnWidths;
         _annotationFeature = annotationFeature;
         _annotationGrid = annotationGrid;
+        _grantService = grantService;
+        _textEntryService = textEntryService;
+        _db = db;
     }
 
     public async Task<IViewComponentResult> InvokeAsync(ExcelCalendarTableViewModel model)

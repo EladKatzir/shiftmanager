@@ -49,12 +49,15 @@ public class LegacyNoteModel : AnnotationEndpointModel
 {
     private readonly ICalendarDayNoteService _dayNotes;
     private readonly IGrantService _grants;
+    private readonly ICalendarTextEntryService _textEntries;
 
-    public LegacyNoteModel(AnnotationEndpointServices services, ICalendarDayNoteService dayNotes, IGrantService grants)
+    public LegacyNoteModel(AnnotationEndpointServices services, ICalendarDayNoteService dayNotes, IGrantService grants,
+        ICalendarTextEntryService textEntries)
         : base(services)
     {
         _dayNotes = dayNotes ?? throw new ArgumentNullException(nameof(dayNotes));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _textEntries = textEntries ?? throw new ArgumentNullException(nameof(textEntries));
     }
 
     /// <summary>The legacy note kinds the endpoint knows by name; a kind with no branch yet answers 404.</summary>
