@@ -24,6 +24,11 @@ public class ExcelCalendarRowViewModel
     /// <c>data-details-type</c> / <c>data-details-id</c>. False renders exactly the markup of before the feature.</summary>
     public bool AnnotationsEnabled { get; set; }
 
+    /// <summary>LEG-03: passed down from <see cref="ExcelCalendarTableViewModel.LegacyNotesEnabled"/>: only then does a
+    /// text-entry chip or badge that knows its entry id carry <c>data-legacy-note="B"</c> / <c>data-legacy-id</c>. False
+    /// renders exactly the markup of before the feature.</summary>
+    public bool LegacyNotesEnabled { get; set; }
+
     /// <summary>UI-02: the grid's annotations (null = none loaded: no previews, markers or row anchor attributes).</summary>
     public CalendarAnnotationGrid? Annotations { get; set; }
 

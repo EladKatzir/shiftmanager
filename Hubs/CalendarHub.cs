@@ -5,7 +5,6 @@ using ShiftManager.Data;
 using ShiftManager.Services;
 using ShiftManager.Services.Annotations;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace ShiftManager.Hubs;
 
@@ -31,12 +30,6 @@ public class CalendarHub : Hub
 
     private const int HubRateLimitMaxAttempts = 30;
     private const int HubRateLimitWindowMinutes = 1;
-
-    // The canonical spelling of each group name (CalendarGroups below): ASCII digits, no leading zero, whole string.
-    // Only the job type of a Shifts group may be 0 (CalendarGroups.Shifts writes "no job type" as 0).
-    private static readonly Regex CanonicalGroup = new(
-        @"\A(?:(?<kind>overview|chores|oncall)-(?<id>[1-9][0-9]{0,9})|shifts-(?<m>[1-9][0-9]{0,9})-(?<jt>0|[1-9][0-9]{0,9}))\z",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(100));
 
     public CalendarHub(ILogger<CalendarHub> logger, AppDbContext db, IRateLimitingService rateLimiter, IGrantService grantService,
         IAnnotationFeature annotationFeature, ICalendarScopeResolver scopeResolver, ITenantResolver tenantResolver,
@@ -232,16 +225,7 @@ public class CalendarHub : Hub
         if (!int.TryParse(GetUserId(), NumberStyles.None, CultureInfo.InvariantCulture, out var userId) || userId <= 0)
             return false;
 
-        Match match;
-        try
-        {
-            match = CanonicalGroup.Match(groupName);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return false;
-        }
-        if (!match.Success)
+        if (!TryParseCanonicalGroup(groupName, out var group))
         {
             _logger.LogWarning("Non-canonical group name '{GroupName}' refused", groupName);
             return false;
@@ -254,14 +238,14 @@ public class CalendarHub : Hub
         if (_httpContextAccessor.HttpContext is null && Context.GetHttpContext() is { } connectionHttp)
             _httpContextAccessor.HttpContext = connectionHttp;
 
-        if (match.Groups["m"].Success)
+        if (group.Kind == ShiftsGroupKind)
         {
-            var moleculeId = int.Parse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture);
+            var moleculeId = int.Parse(group.Id, NumberStyles.None, CultureInfo.InvariantCulture);
             return await CanViewShiftsMoleculeAsync(userId, moleculeId);
         }
 
-        var id = match.Groups["id"].Value;
-        var scopeKey = match.Groups["kind"].Value switch
+        var id = group.Id;
+        var scopeKey = group.Kind switch
         {
             "overview" => "overview:" + id,
             "chores" => "chores:" + id,
@@ -272,6 +256,83 @@ public class CalendarHub : Hub
             return false;
         // Overview: the active desk only (a Team projection is read-only and has no live page).
         return context.Ref.Kind != AnnotationCalendarKind.Overview || context.ReadOnlyReason is null;
+    }
+
+    private const string ShiftsGroupKind = "shifts";
+
+    /// <summary>A canonical group name's parts: <see cref="Kind"/> "shifts" | "overview" | "chores" | "oncall";
+    /// <see cref="Id"/> the molecule (shifts) or the single id, as written (1-10 ASCII digits, no leading zero, not
+    /// range-checked); <see cref="JobType"/> the Shifts job-type part ("0" or digits), null for the other kinds.</summary>
+    internal readonly record struct CanonicalGroupName(string Kind, string Id, string? JobType);
+
+    /// <summary>The longest canonical name: <c>shifts-{10 digits}-{10 digits}</c>.</summary>
+    private const int MaxGroupNameLength = 28;
+
+    /// <summary>FND-05 (switch ON): parses a group name in its canonical spelling (<see cref="CalendarGroups"/>) — ASCII
+    /// digits, no leading zero, the whole string; only a Shifts job type may be 0. False for anything else.
+    /// <para>FLK-1: one bounded, ordinal pass — a pure function of the input. It replaces a Regex with a 100 ms match
+    /// timeout whose timeout (wall time: a stalled thread) silently refused a canonical join. The accepted names and
+    /// their parts are exactly the original pattern's (pinned by <c>CalendarHubGroupNameParseTests</c> against a copy of
+    /// it): <c>(overview|chores|oncall)-{id}</c> | <c>shifts-{id}-(0|{id})</c>, id = <c>[1-9][0-9]{0,9}</c>.</para>
+    /// </summary>
+    internal static bool TryParseCanonicalGroup(string? groupName, out CanonicalGroupName group)
+    {
+        group = default;
+        if (string.IsNullOrEmpty(groupName) || groupName.Length > MaxGroupNameLength)
+            return false;
+
+        var rest = groupName.AsSpan();
+        if (TrySkip(ref rest, "shifts-"))
+        {
+            if (!TryReadId(ref rest, out var moleculeId) || !TrySkip(ref rest, "-"))
+                return false;
+            string jobType;
+            if (TrySkip(ref rest, "0"))
+                jobType = "0";
+            else if (!TryReadId(ref rest, out jobType))
+                return false;
+            if (!rest.IsEmpty)
+                return false;
+            group = new CanonicalGroupName(ShiftsGroupKind, moleculeId, jobType);
+            return true;
+        }
+
+        string kind;
+        if (TrySkip(ref rest, "overview-"))
+            kind = "overview";
+        else if (TrySkip(ref rest, "chores-"))
+            kind = "chores";
+        else if (TrySkip(ref rest, "oncall-"))
+            kind = "oncall";
+        else
+            return false;
+        if (!TryReadId(ref rest, out var id) || !rest.IsEmpty)
+            return false;
+        group = new CanonicalGroupName(kind, id, null);
+        return true;
+    }
+
+    private static bool TrySkip(ref ReadOnlySpan<char> rest, string literal)
+    {
+        if (!rest.StartsWith(literal, StringComparison.Ordinal))
+            return false;
+        rest = rest[literal.Length..];
+        return true;
+    }
+
+    /// <summary><c>[1-9][0-9]{0,9}</c> as the whole run of ASCII digits at the start (a longer run cannot be followed
+    /// by the "-" or end the grammar needs, so the pattern refused it too); the digits as written, not range-checked.</summary>
+    private static bool TryReadId(ref ReadOnlySpan<char> rest, out string id)
+    {
+        id = string.Empty;
+        var length = 0;
+        while (length < rest.Length && rest[length] is >= '0' and <= '9')
+            length++;
+        if (length is 0 or > 10 || rest[0] == '0')
+            return false;
+        id = rest[..length].ToString();
+        rest = rest[length..];
+        return true;
     }
 
     /// <summary>The Shifts page's molecule rule, Project-bounded like every annotation read (PDR-09).</summary>
