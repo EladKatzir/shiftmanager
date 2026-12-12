@@ -76,7 +76,7 @@ public sealed class CalendarAnnotationProtocolWiringTests
         var scripts = Regex.Matches(html, "<script src=\"/js/([a-z-]+)\\.js\\?v=[^\"]+\"></script>")
             .Select(m => m.Groups[1].Value)
             .ToList();
-        scripts.Should().Equal(new[] { "calendar-annotations", "calendar-modes", "calendar-annotation-expand" },
+        scripts.Should().Equal(new[] { "calendar-annotations", "calendar-modes", "calendar-freetext-editor", "calendar-annotation-expand" },
             "05 §9 script order: calendar-annotations.js first; each linked once, with asp-append-version");
     }
 

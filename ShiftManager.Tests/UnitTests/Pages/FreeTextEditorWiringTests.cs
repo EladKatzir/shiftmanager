@@ -1,0 +1,282 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using ShiftManager.Data.SeedData;
+using ShiftManager.Models.Annotations;
+using ShiftManager.Services;
+using ShiftManager.Tests.Helpers;
+using ShiftManager.ViewComponents;
+using Xunit;
+
+namespace ShiftManager.Tests.UnitTests.Pages;
+
+/// <summary>
+/// UI-03b: how the Free Text editor (<c>wwwroot/js/calendar-freetext-editor.js</c>) and its draft store
+/// (<c>wwwroot/js/calendar-annotation-drafts.js</c>) reach the pages, the strings they show and the static rules their
+/// sources keep.
+/// <list type="bullet">
+/// <item>The editor is linked by <c>_CalendarModeAssets.cshtml</c> right after the mode router (05 §9 script order); the
+/// partial still writes nothing for a null model (switch off).</item>
+/// <item>Every string exists in both languages and reaches the client only while the switch is on.</item>
+/// <item>Z-order table (05 §9): the overlay, the tray and the expand popover sit on <c>calc(var(--z-fixed) + 1)</c> —
+/// above the page chrome, below every dialog; never a literal.</item>
+/// </list>
+/// The behaviour is unit-tested in Node (<c>node --test tests/js/</c>: freetext-pure, freetext-editor).
+/// </summary>
+[Collection(RazorPartialRenderer.CollectionName)]
+public sealed class FreeTextEditorWiringTests
+{
+    private const string Assets = "~/Pages/Shared/_CalendarModeAssets.cshtml";
+    private const string LocalizationScript = "~/Pages/Shared/_LocalizationScript.cshtml";
+
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+    private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
+
+    private readonly RazorPartialRenderer _renderer;
+
+    public FreeTextEditorWiringTests(RazorPartialRenderer renderer) => _renderer = renderer;
+
+    private static string EditorJs => CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-freetext-editor.js");
+    private static string DraftsJs => CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-annotation-drafts.js");
+    private static string Css => CssTestHelpers.ReadRepoFile("wwwroot", "css", "calendar-annotations.css");
+
+    private static string WithoutComments(string js) =>
+        Regex.Replace(js, @"/\*.*?\*/|//[^\r\n]*", "", RegexOptions.Singleline);
+
+    /// <summary>Every AppLocalizer key the editor script reads: t('Key', ...) and the [key, fallback] tables.</summary>
+    private static IReadOnlyList<string> KeysUsedByTheEditor() =>
+        Regex.Matches(EditorJs, @"'(FreeText_[A-Za-z_]+)'").Select(m => m.Groups[1].Value).Distinct().OrderBy(k => k).ToList();
+
+    private static Dictionary<string, string> Resx(string file) =>
+        XDocument.Load(Path.Combine(CssTestHelpers.LocateRepoRoot(), "Resources", file))
+            .Root!.Elements("data")
+            .ToDictionary(d => d.Attribute("name")!.Value, d => d.Element("value")!.Value);
+
+    // ---- script inclusion ----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task SwitchOff_TheAssetsPartialStillWritesNothing()
+    {
+        (await _renderer.RenderAsync<AnnotationConfig?>(Assets, null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SwitchOn_TheEditorIsLinkedOnce_CacheBusted_AfterTheProtocolAndTheRouter()
+    {
+        var html = await _renderer.RenderAsync(Assets, new AnnotationConfig
+        {
+            ScopeKey = "shifts:1:1", CalendarKey = "shifts:1:1", TabId = null, Enabled = true, UserId = 51,
+            QuickEntryAvailable = true, CanAssign = true, LegacyChoreNoteMode = false, DraftSessionId = null
+        });
+
+        var scripts = Regex.Matches(html, "<script src=\"/js/([a-z-]+)\\.js\\?v=[^\"]+\"></script>")
+            .Select(m => m.Groups[1].Value).ToList();
+        scripts.Should().ContainSingle(s => s == "calendar-freetext-editor");
+        scripts.IndexOf("calendar-freetext-editor").Should().BeGreaterThan(scripts.IndexOf("calendar-annotations"),
+            "the editor is built on the protocol's readCell / openings");
+        scripts.IndexOf("calendar-freetext-editor").Should().BeGreaterThan(scripts.IndexOf("calendar-modes"),
+            "it registers its activation with the router");
+    }
+
+    // ---- strings -------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void EveryStringOfTheEditor_ExistsInBothLanguages_AndIsTranslated()
+    {
+        var keys = KeysUsedByTheEditor();
+        keys.Count.Should().BeGreaterThan(40);
+        var english = Resx("SharedResources.resx");
+        var hebrew = Resx("SharedResources.he-IL.resx");
+
+        foreach (var key in keys)
+        {
+            english.Should().ContainKey(key);
+            hebrew.Should().ContainKey(key);
+            english[key].Should().NotBeNullOrWhiteSpace();
+            Regex.IsMatch(hebrew[key], "[֐-׿]").Should().BeTrue("{0} must be Hebrew in he-IL", key);
+            Regex.Matches(hebrew[key], @"\{\d\}").Select(m => m.Value).Should()
+                .BeEquivalentTo(Regex.Matches(english[key], @"\{\d\}").Select(m => m.Value), "{0}: the same placeholders", key);
+        }
+    }
+
+    [Fact]
+    public void TheEnglishFallbacksInTheScript_AreTheEnglishResources()
+    {
+        var english = Resx("SharedResources.resx");
+        var pairs = Regex.Matches(EditorJs, @"'(FreeText_[A-Za-z_]+)',\s*'((?:[^'\\]|\\.)*)'");
+        pairs.Count.Should().BeGreaterThan(40);
+
+        foreach (Match pair in pairs)
+        {
+            english[pair.Groups[1].Value].Should().Be(pair.Groups[2].Value.Replace("\\'", "'"),
+                "the fallback of {0} is shown only when the allowlist is missing: it must not say something else", pair.Groups[1].Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("he-IL")]
+    public async Task WithTheSwitchOff_NoEditorStringReachesTheClient(string culture)
+    {
+        var html = await RenderLocalizationAsync(switchOn: false, CultureInfo.GetCultureInfo(culture));
+
+        html.Should().NotContain("FreeText_").And.NotContain("UI-03b");
+    }
+
+    [Fact]
+    public async Task WithTheSwitchOn_EveryEditorStringReachesTheClient_Once_InTheRequestLanguage()
+    {
+        var english = await RenderLocalizationAsync(switchOn: true, English);
+        var hebrew = await RenderLocalizationAsync(switchOn: true, Hebrew);
+
+        foreach (var key in KeysUsedByTheEditor())
+        {
+            Regex.Matches(english, "\"" + key + "\":").Should().HaveCount(1, key);
+            Regex.Matches(hebrew, "\"" + key + "\":").Should().HaveCount(1, key);
+        }
+        english.Should().Contain("\"FreeText_KeepMine\": \"Keep mine\"");
+        hebrew.Should().NotContain("\"FreeText_KeepMine\": \"Keep mine\"");
+        foreach (var shared in new[] { "Save", "Cancel", "Close" })
+            Regex.IsMatch(english, "\"" + shared + "\":").Should().BeTrue("the editor reuses the existing {0} string", shared);
+    }
+
+    // ---- the scripts (static rules; behaviour is covered by the Node tests) --------------------------------------
+
+    [Fact]
+    public void TheScripts_UseNoNativeDialog_BuildNoMarkup_AndKeepNoGlobalCounter()
+    {
+        foreach (var js in new[] { WithoutComments(EditorJs), WithoutComments(DraftsJs) })
+        {
+            Regex.IsMatch(js, @"(?<![.\w])(alert|confirm|prompt)\s*\(").Should().BeFalse("no native dialog: FeedbackModal / Toast only");
+            js.Should().NotContain("innerHTML").And.NotContain("insertAdjacentHTML").And.NotContain("outerHTML")
+                .And.NotContain("document.write").And.NotContain("eval(", "user text reaches the DOM through textContent / value only");
+            js.Should().NotContain("__calendarRefreshCount", "R123");
+            js.Should().NotContain("beforeunload", "the protocol script arms the unload warning itself: no second listener");
+            js.Should().NotContain("enqueueSave", "the editor saves only through the opening readCell gave it");
+        }
+        WithoutComments(EditorJs).Should().Contain("modal.confirm('warning'", "discarding recovered text asks through a FeedbackModal");
+    }
+
+    [Fact]
+    public void TheScripts_AreExportedForNode_ThroughAGuard_AndTheEditorIsInertWithoutTheSwitch()
+    {
+        EditorJs.Should().Contain("typeof module !== 'undefined' && module.exports");
+        DraftsJs.Should().Contain("typeof module !== 'undefined' && module.exports");
+        EditorJs.Should().Contain("getAttribute('data-calendar-modes') !== 'on'");
+    }
+
+    [Fact]
+    public void TheEditor_LooksUpOtherModulesAtCallTime_AndCallsTheOptionalOnesOnlyWhenPresent()
+    {
+        var js = WithoutComments(EditorJs);
+
+        js.Should().Contain("typeof expand.nameControl === 'function'", "a parallel branch adds nameControl: call it if it exists");
+        js.Should().Contain("typeof notes.addNote === 'function'", "Shift+F2 belongs to UI-04: absent until it is merged");
+        js.Should().Contain("window.CalendarAnnotationDrafts || null");
+        Regex.IsMatch(js, @"var\s+\w+\s*=\s*window\.CalendarModes\s*;\s*\n\s*var\s+\w+\s*=\s*window\.CalendarAnnotations").Should().BeFalse();
+    }
+
+    [Fact]
+    public void KeyboardPeriodNavigation_GoesThroughTheGuard_AndIsUnchangedWithoutIt()
+    {
+        var js = CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-keyboard-nav.js");
+
+        js.Should().Contain("if (guard && typeof guard.navigate === 'function') guard.navigate(anchor.href);");
+        js.Should().Contain("else window.location.assign(anchor.href);");
+    }
+
+    // ---- z-order table and colours -------------------------------------------------------------------------------
+
+    private static string EditorBlock()
+    {
+        var css = Css;
+        var begin = css.IndexOf("UI-03b: the Free Text editor (calendar-freetext-editor.js) — BEGIN", StringComparison.Ordinal);
+        var end = css.IndexOf("UI-03b: the Free Text editor — END", StringComparison.Ordinal);
+        begin.Should().BeGreaterThan(0, "the editor's styles are one delimited block");
+        end.Should().BeGreaterThan(begin);
+        return Regex.Replace(css[begin..end], @"/\*.*?\*/", "", RegexOptions.Singleline);
+    }
+
+    private static IEnumerable<(string Selector, string Body)> Rules(string css)
+    {
+        foreach (Match m in Regex.Matches(css, @"(?<sel>[^{};]+?)\s*\{(?<body>[^{}]*)\}"))
+        {
+            foreach (var selector in m.Groups["sel"].Value.Split(','))
+                yield return (Regex.Replace(selector.Trim(), @"\s+", " "), m.Groups["body"].Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(".cal-ft-editor")]
+    [InlineData(".cal-ft-tray")]
+    [InlineData(".cal-annot-popover")]
+    public void TheOverlayTier_IsOneStepAboveThePageChrome_BelowEveryDialog_NeverALiteral(string selector)
+    {
+        var css = Regex.Replace(Css, @"/\*.*?\*/", "", RegexOptions.Singleline);
+        var rule = Rules(css).First(r => r.Selector == selector);
+
+        Regex.Match(rule.Body, @"z-index\s*:\s*([^;]+);").Groups[1].Value.Trim().Should().Be("calc(var(--z-fixed) + 1)");
+    }
+
+    [Fact]
+    public void TheEditorBlock_UsesNoLiteralZIndex_NoPhysicalSides_AndNoHardCodedColour()
+    {
+        var block = EditorBlock();
+
+        foreach (Match z in Regex.Matches(block, @"z-index\s*:\s*([^;]+);"))
+            z.Groups[1].Value.Trim().Should().Be("calc(var(--z-fixed) + 1)");
+        Regex.IsMatch(block, @"(?<![\w-])(left|right|margin-left|margin-right|padding-left|padding-right|border-left|border-right)\s*:")
+            .Should().BeFalse("logical properties only (RTL)");
+        Regex.IsMatch(block, @"text-align\s*:\s*(left|right)").Should().BeFalse();
+        Regex.IsMatch(block, @"#[0-9a-fA-F]{3,8}\b|rgba?\(").Should().BeFalse("theme tokens only: they hold in light and dark");
+    }
+
+    [Fact]
+    public void EverySurfaceOfTheEditor_ThatSetsABackground_AlsoSetsItsTextColour()
+    {
+        foreach (var (selector, body) in Rules(EditorBlock()))
+        {
+            if (!Regex.IsMatch(body, @"(?<![\w-])background(-color)?\s*:")) continue;
+            Regex.IsMatch(body, @"(?<![\w-])color\s*:\s*var\(--text").Should().BeTrue(
+                "{0} sets a background, so it states a readable text colour for it (light and dark)", selector);
+        }
+    }
+
+    [Fact]
+    public void TheSharedDialogStyles_WereNotTouched_ByTheEditorsTier()
+    {
+        // C2 decision (task-UI-03b-report.md): the z-order table is met by placing the editor's own surfaces BELOW the
+        // dialogs, so components.css keeps its rules. This pins the tokens the table relies on.
+        var tokens = CssTestHelpers.ReadRepoFile("wwwroot", "css", "tokens.css");
+
+        int Token(string name) => int.Parse(Regex.Match(tokens, name + @"\s*:\s*(\d+)\s*;").Groups[1].Value, CultureInfo.InvariantCulture);
+        (Token("--z-fixed") + 1).Should().BeLessThan(Token("--z-modal-backdrop"), "every dialog covers the editor");
+        (Token("--z-fixed") + 1).Should().BeGreaterThan(Token("--z-sticky-corner"), "the editor covers the sticky grid chrome");
+        Token("--z-toast").Should().BeGreaterThan(Token("--z-modal"));
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------------
+
+    private async Task<string> RenderLocalizationAsync(bool switchOn, CultureInfo culture)
+    {
+        await SetSwitchAsync(switchOn);
+        try
+        {
+            return await _renderer.RenderAsync<object?>(LocalizationScript, null, culture);
+        }
+        finally
+        {
+            if (switchOn)
+                await SetSwitchAsync(false);
+        }
+    }
+
+    private async Task SetSwitchAsync(bool on)
+    {
+        using var scope = _renderer.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IFeatureFlagService>()
+            .SetFlagAsync(FeatureFlagSeed.Flags.CalendarAnnotations, on);
+    }
+}

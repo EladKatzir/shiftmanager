@@ -17252,4 +17252,142 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>Legacy day notes for {0} ({1})</value>
   </data>
+  <data name="FreeText_Editor_Label" xml:space="preserve">
+    <value>Free text</value>
+  </data>
+  <data name="FreeText_Level_Tab" xml:space="preserve">
+    <value>This tab: {0}</value>
+  </data>
+  <data name="FreeText_Level_Calendar" xml:space="preserve">
+    <value>Whole calendar</value>
+  </data>
+  <data name="FreeText_DraftLabel" xml:space="preserve">
+    <value>draft</value>
+  </data>
+  <data name="FreeText_Unsaved" xml:space="preserve">
+    <value>Not saved</value>
+  </data>
+  <data name="FreeText_Empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="FreeText_ReadOnly" xml:space="preserve">
+    <value>You can read this text but not change it.</value>
+  </data>
+  <data name="FreeText_ReadOnlyHint" xml:space="preserve">
+    <value>You cannot write free text here.</value>
+  </data>
+  <data name="FreeText_Loading" xml:space="preserve">
+    <value>Loading the saved text...</value>
+  </data>
+  <data name="FreeText_CannotOpen" xml:space="preserve">
+    <value>The text could not be opened. Try again.</value>
+  </data>
+  <data name="FreeText_Busy" xml:space="preserve">
+    <value>This text is being saved or edited. Try again in a moment.</value>
+  </data>
+  <data name="FreeText_Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="FreeText_Copy" xml:space="preserve">
+    <value>Copy text</value>
+  </data>
+  <data name="FreeText_Copied" xml:space="preserve">
+    <value>The text was copied.</value>
+  </data>
+  <data name="FreeText_TooLong" xml:space="preserve">
+    <value>The text is longer than {0} characters. Shorten it to save.</value>
+  </data>
+  <data name="FreeText_SaveFailed" xml:space="preserve">
+    <value>The text was not saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SaveUnknown" xml:space="preserve">
+    <value>The connection failed, so the text may or may not have been saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SwitchedOff" xml:space="preserve">
+    <value>Notes are switched off, or this calendar is no longer available to you. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Forbidden" xml:space="preserve">
+    <value>You no longer have permission to write here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Invalid" xml:space="preserve">
+    <value>This text cannot be saved here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_ChangedElsewhere" xml:space="preserve">
+    <value>Someone else changed this text. When you save, you will see both versions.</value>
+  </data>
+  <data name="FreeText_OtherTab" xml:space="preserve">
+    <value>This text is being edited in another tab.</value>
+  </data>
+  <data name="FreeText_RowGone" xml:space="preserve">
+    <value>This row is no longer displayed. You can still save or cancel.</value>
+  </data>
+  <data name="FreeText_Conflict_Title" xml:space="preserve">
+    <value>This text was changed by {0}. Your text is above.</value>
+  </data>
+  <data name="FreeText_Conflict_Someone" xml:space="preserve">
+    <value>someone else</value>
+  </data>
+  <data name="FreeText_Conflict_Theirs" xml:space="preserve">
+    <value>Their text</value>
+  </data>
+  <data name="FreeText_KeepMine" xml:space="preserve">
+    <value>Keep mine</value>
+  </data>
+  <data name="FreeText_UseTheirs" xml:space="preserve">
+    <value>Use theirs</value>
+  </data>
+  <data name="FreeText_EditMerged" xml:space="preserve">
+    <value>Edit merged</value>
+  </data>
+  <data name="FreeText_StoredNow" xml:space="preserve">
+    <value>Saved now</value>
+  </data>
+  <data name="FreeText_Recovery_Offer" xml:space="preserve">
+    <value>An unsaved draft of this text was found.</value>
+  </data>
+  <data name="FreeText_Recovery_Older" xml:space="preserve">
+    <value>An unsaved draft of this text was found. It is older than the saved text.</value>
+  </data>
+  <data name="FreeText_Recovery_Draft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="FreeText_Recovery_Use" xml:space="preserve">
+    <value>Use draft</value>
+  </data>
+  <data name="FreeText_Recovery_Discard" xml:space="preserve">
+    <value>Discard draft</value>
+  </data>
+  <data name="FreeText_Tray_Title" xml:space="preserve">
+    <value>Texts that were not saved</value>
+  </data>
+  <data name="FreeText_Tray_Blocked" xml:space="preserve">
+    <value>Texts that were not saved are waiting. Restore or discard them first.</value>
+  </data>
+  <data name="FreeText_Tray_Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="FreeText_Tray_Discard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_Tray_Compare" xml:space="preserve">
+    <value>This text was not saved. Compare it with what is saved now before you use it.</value>
+  </data>
+  <data name="FreeText_Tray_Text" xml:space="preserve">
+    <value>Text that was not saved</value>
+  </data>
+  <data name="FreeText_Tray_Use" xml:space="preserve">
+    <value>Use this text</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Title" xml:space="preserve">
+    <value>Discard this text?</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Message" xml:space="preserve">
+    <value>This text was not saved. If you discard it, it is gone.</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Ok" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Cancel" xml:space="preserve">
+    <value>Keep editing</value>
+  </data>
 </root>
