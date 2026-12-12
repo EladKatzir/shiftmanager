@@ -504,6 +504,7 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     max-inline-size: min(360px, calc(100vw - 16px));
     max-block-size: min(70vh, 480px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--space-3);
     background: var(--surface-elevated, var(--surface));
     color: var(--text);

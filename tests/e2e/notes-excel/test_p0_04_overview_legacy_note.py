@@ -725,25 +725,39 @@ def warm_cache_checks(problems, ctx, page, ids, start, day_note, evidence):
 
 
 def write_warm_marker(profile, build_sha):
-    """``prime``: record, inside the browser profile folder, which build filled its HTTP cache."""
+    """``prime``: record, inside the browser profile folder, which build filled its HTTP cache. HX-04: a profile holds cookies and a cache keyed by
+    ORIGIN (host and port), so it belongs to one lane; lane 1 writes the bare build sha (as ever), any other lane adds a ``lane=N`` line."""
     path = os.path.join(profile, WARM_MARKER_FILE)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(build_sha)
+        f.write(build_sha if common.LANE == 1 else f"{build_sha}\nlane={common.LANE}")
     return path
 
 
 def read_warm_marker(profile, build_sha):
     """``check``: -> (primed_build or None, problem or None).  The cross-build claim needs a profile primed by ANOTHER build, so a missing
-    marker (the profile was not primed by ``--arg warm=prime``), an empty one, or one naming the build under test is a problem."""
+    marker (the profile was not primed by ``--arg warm=prime``), an empty one, or one naming the build under test is a problem. HX-04: a
+    profile primed on the OTHER lane is a problem too (its cache is for another port, its cookies for the same host)."""
     path = os.path.join(profile, WARM_MARKER_FILE)
     if not build_sha:
         return None, "warm-check: the build under test is unknown (no buildSha in the instance configuration), so the cross-build claim cannot be proven"
     if not os.path.isfile(path):
         return None, f"warm-check: {WARM_MARKER_FILE} is missing in the profile folder - the profile was not primed by '--arg warm=prime' on another build"
     with open(path, encoding="utf-8") as f:
-        primed = f.read().strip()
+        text = f.read()
+    lines = text.strip().splitlines()
+    primed = lines[0].strip() if lines else ""
+    primed_lane = 1                                  # no ``lane=`` line = a lane-1 profile (the marker as it was before HX-04)
+    for extra in lines[1:]:
+        if extra.strip().startswith("lane="):
+            try:
+                primed_lane = int(extra.strip()[len("lane="):])
+            except ValueError:
+                return primed or None, f"warm-check: {WARM_MARKER_FILE} in the profile folder has an unreadable lane line {extra.strip()!r}"
     if not primed:
         return None, f"warm-check: {WARM_MARKER_FILE} in the profile folder is empty"
+    if primed_lane != common.LANE:
+        return primed, (f"warm-check: the profile was primed on lane {primed_lane}, this run is lane {common.LANE}: its HTTP cache belongs to another "
+                        "origin (port) and its cookies to the same host - prime a profile on this lane's base build")
     if primed == build_sha:
         return primed, (f"warm-check: the profile was primed by the SAME build ({build_sha[:7]}) - a warm cache filled by the build under test "
                         "says nothing about a cache filled by another build; prime it on the base build")

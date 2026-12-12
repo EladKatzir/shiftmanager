@@ -12,8 +12,8 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// (05 §6, UI-02): the server-rendered annotation layer of ONE anchor — <c>{ version, html, indicators:[{ rowId,
 /// shiftTypeId?, hasAnnotations }] }</c>. <c>html</c> is exactly the <c>_CellAnnotation</c> partial the full grid render
 /// uses, for both levels (the viewed level's text and notes, the other level read-only), so a live patch can never differ
-/// from a reload; JS only swaps it in. <c>version</c> is the viewed level's Free Text version (0 = none): the patcher drops
-/// answers older than the element's <c>data-annot-v</c>.
+/// from a reload; JS only swaps it in. <c>version</c> is the viewed level's Free Text version, kept while the text is
+/// cleared (0 only when the level never had one): the patcher drops answers older than the element's <c>data-annot-v</c>.
 /// <para>Same pipeline as <see cref="CellModel"/> (FND-05): switch 404 → caller 401 → anchor 400 → the draft gate (below)
 /// → the Project-bounded resolver 404 (a calendar the caller may not view, another Project, another molecule — never a
 /// 403). The write flags in the markup are the authorizer's pure members fed with the validator's facts, exactly as
