@@ -582,38 +582,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* ==========================================================================
-   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
-   --------------------------------------------------------------------------
-   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
-   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
-   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
-   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
-   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
-   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
-   Only logical properties and existing tokens (RTL and dark mode need no override).
-   ========================================================================== */
-.excel-calendar__day-note.excel-calendar__day-note--legacy {
-    background: var(--surface-soft);
-    color: var(--text);
-    border: 1px dashed var(--border-strong);
-    border-inline-start: 2px dashed var(--border-strong);
-    font-style: italic;
-    cursor: pointer;
-}
-
-/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
-.cal-day-notes--legacy .cal-day-notes__item {
-    border-inline-start-style: dashed;
-    border-inline-start-color: var(--border-strong);
-}
-
-/* ==========================================================================
    UI-03b: the Free Text editor (calendar-freetext-editor.js) — BEGIN
    --------------------------------------------------------------------------
    The overlay and the tray are portaled to <body>. They sit one step above the fixed page chrome and BELOW every
    dialog (--z-modal and the FeedbackModal above it), so a confirmation or an error dialog always covers the editor.
    Every surface states its own background AND text colour from the theme tokens (--surface / --text hold in light and
    dark); the coloured states are borders and edges, never a coloured fill behind text. Logical properties only.
+   No priority override is used: the [hidden] rule below is more specific than every display rule of the elements the
+   script hides, and the print rule comes last.
    ========================================================================== */
 
 .cal-ft-editor {
@@ -642,7 +618,7 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 .cal-ft-editor[hidden],
 .cal-ft-editor [hidden],
 .cal-ft-tray[hidden] {
-    display: none !important;
+    display: none;
 }
 
 .cal-ft-editor--unsaved {
@@ -993,8 +969,34 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     .cal-ft-tray,
     .excel-calendar__cell[data-ft-unsaved]::after,
     .excel-calendar__header-day[data-ft-unsaved]::after {
-        display: none !important;
+        display: none;
     }
 }
 
 /* UI-03b: the Free Text editor — END */
+
+/* ==========================================================================
+   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
+   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
+   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
+   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
+   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
+   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
+   Only logical properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar__day-note.excel-calendar__day-note--legacy {
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px dashed var(--border-strong);
+    border-inline-start: 2px dashed var(--border-strong);
+    font-style: italic;
+    cursor: pointer;
+}
+
+/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
+.cal-day-notes--legacy .cal-day-notes__item {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
