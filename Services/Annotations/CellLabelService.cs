@@ -113,6 +113,22 @@ public sealed class CellLabelService : ICellLabelService
         }
     }
 
+    /// <summary>True when the Team page of <paramref name="deskId"/> would list the user under one of the job types it offers
+    /// (<see cref="CalendarRosterQueries.UsersForTeam"/>, over the job types of the desk's molecule — the page's own list).</summary>
+    private async Task<bool> IsListedOnTeamAsync(int deskId, int userId)
+    {
+        // Company has no tenant query filter (see CalendarLookup).
+        var moleculeId = await _db.Companies.AsNoTracking().Where(c => c.Id == deskId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
+        if (moleculeId is not int molecule)
+            return false;
+        var jobTypeIds = (await _jobTypes.GetJobTypesForMoleculeAsync(molecule)).Select(j => j.Id).ToList();
+        if (jobTypeIds.Count == 0)
+            return false;
+        // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the desk and the molecule's job types by the Team roster
+        // predicate; the request's desk filter would hide a desk other than its own, which is the very case (a Team projection).
+        return await CalendarRosterQueries.UsersForTeam(_db.Users.IgnoreQueryFilters(), deskId, jobTypeIds).AnyAsync(u => u.Id == userId);
+    }
+
     private async Task<string> LevelLabelAsync(CalendarRef calendar)
     {
         if (calendar.TabId is not int tabId)
@@ -126,6 +142,15 @@ public sealed class CellLabelService : ICellLabelService
         if (anchor.Kind == AnnotationAnchorKind.DateHeader)
             return _localizer["Day"].Value;
 
+        // A row that cannot be named says so, in the same words whatever the reason (a stale target, an inactive tab, a date outside
+        // the window, a person the viewer's calendar does not show): the fallback depends on nothing but the request, so it can
+        // never tell one reason from another.
+        var name = await NamedRowAsync(anchor, context);
+        return string.IsNullOrWhiteSpace(name) ? _localizer["CellNotes_RowUnavailable"].Value : name;
+    }
+
+    private async Task<string> NamedRowAsync(CellAnchor anchor, CalendarContext context)
+    {
         // Name nothing the validator does not accept: this is the one gate between a target id in a query string and a name.
         var validation = await _validator.ValidateAsync(anchor);
         if (!validation.Ok)
@@ -135,6 +160,14 @@ public sealed class CellLabelService : ICellLabelService
         {
             case AnnotationAnchorKind.PersonDay:
             {
+                // A Team projection (an Overview of another desk, opened from Team) shows the viewer only what the Team page lists:
+                // the Overview roster also holds inactive people and people without a job type, and naming them here would let a
+                // Team-only viewer walk the ids of a desk and read the names of people they cannot see anywhere.
+                if (context.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
+                    && anchor.Calendar.Kind == AnnotationCalendarKind.Overview
+                    && !await IsListedOnTeamAsync(anchor.Calendar.DeskCompanyId!.Value, anchor.TargetId))
+                    return string.Empty;
+
                 // SECURITY-AUDITED: SAFE — the validator has just confirmed this user is on the calendar's roster (a roster
                 // spans desks, so the request's desk filter must not hide the subject); one explicit id, DisplayName only.
                 var name = await _db.Users.IgnoreQueryFilters().AsNoTracking()

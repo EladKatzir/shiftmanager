@@ -17493,4 +17493,26 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>The note could not be deleted.</value>
   </data>
+  <!-- UI-04 fix round 1: a row that cannot be named, the note length limit, and the Free Text history labels (masculine in Hebrew: a text, not a note) -->
+  <data name="CellNotes_RowUnavailable" xml:space="preserve">
+    <value>Row details are not available.</value>
+  </data>
+  <data name="CellNotes_ErrTooLong" xml:space="preserve">
+    <value>The note is longer than {0} characters. Shorten it to save.</value>
+  </data>
+  <data name="CellNotes_FtRevCreated" xml:space="preserve">
+    <value>Created</value>
+  </data>
+  <data name="CellNotes_FtRevEdited" xml:space="preserve">
+    <value>Edited</value>
+  </data>
+  <data name="CellNotes_FtRevCleared" xml:space="preserve">
+    <value>Cleared</value>
+  </data>
+  <data name="CellNotes_FtRevRestored" xml:space="preserve">
+    <value>Restored</value>
+  </data>
+  <data name="CellNotes_FtRevUnknown" xml:space="preserve">
+    <value>Changed</value>
+  </data>
 </root>

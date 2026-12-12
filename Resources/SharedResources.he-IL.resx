@@ -17453,4 +17453,26 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <!-- UI-04 fix round 1: a row that cannot be named, the note length limit, and the Free Text history labels (masculine in Hebrew: a text, not a note) -->
+  <data name="CellNotes_RowUnavailable" xml:space="preserve">
+    <value>פרטי השורה אינם זמינים.</value>
+  </data>
+  <data name="CellNotes_ErrTooLong" xml:space="preserve">
+    <value>ההערה ארוכה מ־{0} תווים. קצרו אותה כדי לשמור.</value>
+  </data>
+  <data name="CellNotes_FtRevCreated" xml:space="preserve">
+    <value>נוצר</value>
+  </data>
+  <data name="CellNotes_FtRevEdited" xml:space="preserve">
+    <value>נערך</value>
+  </data>
+  <data name="CellNotes_FtRevCleared" xml:space="preserve">
+    <value>נוקה</value>
+  </data>
+  <data name="CellNotes_FtRevRestored" xml:space="preserve">
+    <value>שוחזר</value>
+  </data>
+  <data name="CellNotes_FtRevUnknown" xml:space="preserve">
+    <value>שונה</value>
+  </data>
 </root>
