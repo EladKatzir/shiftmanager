@@ -41,6 +41,7 @@
     var MAX_LENGTH = 1000;
     var COUNTER_FROM = 0.9;        // the live counter appears at 90 % of the limit
     var MIN_WIDTH = 220;
+    var VIEWPORT_MARGIN = 4;       // kept free at the top and bottom when the overlay takes the viewport's height
 
     // =================================================================================================================
     // 1. DOM-free core
@@ -73,9 +74,13 @@
      *   { action: 'commit' }     Ctrl/Cmd+Enter: save and close
      *   { action: 'escape' }     discard unsaved changes (the top-most layer rule is the caller's)
      *   { action: 'swallow' }    a page shortcut: must not reach the page
+     *   { action: 'focus', dir: 'next' | 'prev' }   Tab moves the focus through the editor's own controls
      *   { action: 'none' }       the key is the textarea's own (also: everything during IME composition)
-     * ctx = { composing, fullscreen }. The full-screen (mobile) editor keeps Enter and Tab native: Enter is a newline,
-     * and Save / Cancel are explicit buttons.
+     * ctx = { composing, fullscreen, buttons }.
+     *   buttons    = the editor shows buttons (a conflict / recovery / tray panel, a failure notice, Save / Cancel). Tab
+     *                then goes textarea -> buttons -> textarea (WCAG 2.1.1: every button is reachable by keyboard); it is
+     *                the next cell only while there is nothing in the editor to tab to.
+     *   fullscreen = the mobile editor: Enter is a newline, Save / Cancel are explicit buttons, and Tab stays inside it.
      */
     function keyAction(e, ctx) {
         ctx = ctx || {};
@@ -92,11 +97,22 @@
             return { action: 'move', dir: e.shiftKey ? 'up' : 'down' };
         }
         if (e.key === 'Tab') {
-            if (ctx.fullscreen || e.ctrlKey || e.metaKey || e.altKey) return none;
+            if (e.ctrlKey || e.metaKey || e.altKey) return none;
+            if (ctx.fullscreen || ctx.buttons) return { action: 'focus', dir: e.shiftKey ? 'prev' : 'next' };
             return { action: 'move', dir: e.shiftKey ? 'prev' : 'next' };
         }
         if (isPageShortcut(e)) return { action: 'swallow' };
         return none;
+    }
+
+    /**
+     * Where Tab puts the focus among the editor's `count` controls (0 = the textarea, then its enabled buttons in order):
+     * the next one, wrapping at both ends. current = -1 when the focus is on none of them. -1 when there is nothing.
+     */
+    function nextFocusIndex(current, count, backwards) {
+        if (!(count > 0)) return -1;
+        if (current < 0 || current >= count) return backwards ? count - 1 : 0;
+        return (current + (backwards ? count - 1 : 1)) % count;
     }
 
     /** A key pressed on a grid cell or header (outside the editor): 'edit' (F2), 'addNote' (Shift+F2) or 'none'. */
@@ -182,6 +198,10 @@
      * It starts on the cell's inline-start edge and is at least minWidth wide; when that would leave the visible grid it
      * flips and keeps the cell's inline-end edge instead; it is never wider than the visible grid and never outside it.
      * detached = the cell itself is scrolled out of the visible grid (the overlay waits at the nearest edge).
+     * maxHeight = how tall the overlay may be from its top edge without leaving the visible area (the caller sets it as
+     * the overlay's max block size; the overlay scrolls inside). An overlay taller than the visible grid (a conflict
+     * panel, browser zoom, a low window) gets the viewport instead — size.viewport = { top, bottom } — so its buttons are
+     * never off screen; it may then cover the grid's sticky head.
      */
     function placeOverlay(cell, clip, size, rtl) {
         var width = Math.max(size.minWidth || 0, cell.width);
@@ -199,12 +219,21 @@
         if (left < clip.left) left = clip.left;
 
         var height = size.height || 0;
+        var areaTop = clip.top, areaBottom = clip.bottom;
+        if (height > clip.height && size.viewport) {
+            areaTop = size.viewport.top + VIEWPORT_MARGIN;
+            areaBottom = size.viewport.bottom - VIEWPORT_MARGIN;
+        }
         var top = cell.top;
-        if (top + height > clip.bottom) top = clip.bottom - height;
-        if (top < clip.top) top = clip.top;
+        if (top + height > areaBottom) top = areaBottom - height;
+        if (top < areaTop) top = areaTop;
+        var maxHeight = Math.max(0, areaBottom - top);
 
         var detached = cell.bottom <= clip.top || cell.top >= clip.bottom || cell.right <= clip.left || cell.left >= clip.right;
-        return { left: Math.round(left), top: Math.round(top), width: Math.round(width), flipped: flipped, detached: detached };
+        return {
+            left: Math.round(left), top: Math.round(top), width: Math.round(width), maxHeight: Math.floor(maxHeight),
+            flipped: flipped, detached: detached
+        };
     }
 
     // ---- small rules ---------------------------------------------------------------------------------------------------
@@ -213,13 +242,81 @@
         return { visible: length >= Math.floor(max * COUNTER_FROM), over: length > max, text: length + ' / ' + max };
     }
 
-    /** "Edit merged": the user's text, then the stored one; a side that is empty or identical is not repeated. */
+    /**
+     * The server's normalisation of a text (Services/Annotations/AnnotationTextNormalizer.Normalize, which the save's
+     * "no change" rule compares with): CRLF and CR -> LF, C0 controls removed except LF and TAB, then trimmed.
+     * Used only to decide whether two texts are the same text; what the user typed is always sent as typed.
+     */
+    function normalizeText(text) {
+        if (text === null || text === undefined) return '';
+        return String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim();
+    }
+
+    /** Puts a value in a string's {0} — as it is: `$&` and `$1` in a name are text, not replacement patterns. */
+    function fmt(template, value) {
+        var text = value === null || value === undefined ? '' : String(value);
+        return String(template).replace('{0}', function () { return text; });
+    }
+
+    /**
+     * "Edit merged": the user's text, then the stored one; a side that is empty or the same text (as the server compares
+     * them) is not repeated.
+     */
     function mergeTexts(mine, theirs) {
         mine = mine || '';
         theirs = theirs || '';
-        if (!theirs || mine === theirs) return mine;
-        if (!mine) return theirs;
+        var a = normalizeText(mine), b = normalizeText(theirs);
+        if (!b || a === b) return mine;
+        if (!a) return theirs;
         return mine + '\n' + theirs;
+    }
+
+    /**
+     * What each live region of the editor shows, as one string per region: a region is rebuilt (and so announced) only
+     * when its own string changes. A save going out or coming back (`saving`) is in none of them.
+     */
+    function renderSignatures(model) {
+        var panel = model.panel;
+        return {
+            notices: JSON.stringify([!!model.viewOnly, !!model.busy, !!model.tooLong, !!model.changedElsewhere, !!model.otherTab, !!model.rowGone]),
+            alert: JSON.stringify([model.failure || null]),
+            panel: JSON.stringify(panel ? [panel.type, panel.id || 0, panel.server ? panel.server.version : 0,
+                panel.draft ? panel.draft.savedAt : 0, !!panel.older] : null)
+        };
+    }
+
+    // What a click inside a cell may land on that is NOT the cell body: other controls, and the things other modules open
+    // on a click — the legacy day-note chips and their panel (calendar-day-notes-panel.js), the legacy person-note chips
+    // and badges and the assignment chips (calendar-assignment-details.js, which bails on a prevented click), the
+    // contextual indicator. The editor neither opens on such a click nor prevents it.
+    var CELL_BODY_IGNORE = ['button', 'a', 'input', 'select', 'textarea', 'label', '[data-assignment-id]',
+        '.excel-calendar__assignment', '[data-legacy-note]', '.excel-calendar__day-notes', '.excel-calendar__day-note',
+        '.cal-ctx-ind', '.cal-notes-marker'];
+
+    /** True when a click on `target` is not an activation of the cell body (see above), or ends a text selection. */
+    function ignoresCellClick(target, selection) {
+        if (target && typeof target.closest === 'function' && target.closest(CELL_BODY_IGNORE.join(', '))) return true;
+        return !!selection && selection.isCollapsed === false && String(selection.toString()).length > 0;
+    }
+
+    /**
+     * Shows the grid's one shared pencil (R116) in a cell. o = { pencil, cell, anchor (CalendarAnnotations.anchorOf),
+     * ownPencil (the cell has a pencil of its own), editorOnCell, focusHeld (the pencil has the keyboard focus),
+     * expand (window.CalendarAnnotationExpand, looked up by the caller at call time) }.
+     * Only in a writable cell inside the write window; a pencil that holds the keyboard focus is neither moved nor hidden.
+     * Once it is in its cell the expand module names it (nameControl, when that module has it). Returns true when shown.
+     */
+    function placeSharedPencil(o) {
+        if (!o || !o.pencil || !o.cell) return false;
+        if (o.focusHeld) return false;
+        if (!o.anchor || !o.anchor.writable || !o.anchor.inWriteWindow || o.ownPencil || o.editorOnCell) {
+            o.pencil.hidden = true;
+            return false;
+        }
+        o.cell.appendChild(o.pencil);                // the cell is its positioned box; CSS puts it in the cell's corner
+        o.pencil.hidden = false;
+        if (o.expand && typeof o.expand.nameControl === 'function') o.expand.nameControl(o.pencil, o.cell);
+        return true;
     }
 
     /** Which notice a failed save shows: 'switchedOff' (404, NT-57) | 'forbidden' | 'invalid' | 'unknown' | 'failed'. */
@@ -542,8 +639,12 @@
             if (!store) return;
             var draft = store.newest(session.key);
             if (!draft || typeof draft.text !== 'string') return;
-            if (draft.text === session.opening.text || draft.text === view.getText()) {
-                if (draft.text === session.opening.text) store.removeKey(draft.storageKey);
+            // Compared as the server compares (its "no change" rule): a draft that is the stored text but for a
+            // trailing line break or outer spaces is nothing to recover.
+            var drafted = normalizeText(draft.text);
+            var storedNow = normalizeText(session.opening.text);
+            if (drafted === storedNow || drafted === normalizeText(view.getText())) {
+                if (drafted === storedNow) store.removeKey(draft.storageKey);
                 return;
             }
             session.panel = {
@@ -567,7 +668,14 @@
                 if (!cur.busy && isDirty()) {
                     writeDraft(cur);                                   // the draft stays until the save is known to be stored
                     var text = view.getText();
-                    pending = cur.overwrite !== null ? cur.opening.save(text, { overwrite: cur.overwrite }) : cur.opening.save(text);
+                    if (text.length > max) {
+                        // Every caller keeps an over-long editor open (close, outside, move, open). Should one ever get
+                        // here, the text is not sent to be refused: it goes to the tray, visible and blocking.
+                        tray.add(cur.anchor, text);
+                        syncTray();
+                    } else {
+                        pending = cur.overwrite !== null ? cur.opening.save(text, { overwrite: cur.overwrite }) : cur.opening.save(text);
+                    }
                 } else {
                     dropDraft(cur.key);
                 }
@@ -599,6 +707,9 @@
             if (!s) return Promise.resolve(false);
             var cur = s;
             if (cur.busy) return Promise.resolve(false);
+            // The editor's own save is out: a discard now could not stop it (it would be stored anyway, or come back as a
+            // failure of a text the user had thrown away). Escape works again when the answer is in.
+            if (cur.saving > 0) return Promise.resolve(false);
             if (cur.viewOnly || !isDirty()) {
                 release('escape');
                 scheduleReopen();
@@ -625,8 +736,10 @@
             return true;
         }
 
+        /** Saves a dirty text through the queue and closes. A text over the limit is not sent: the editor stays and says so. */
         function close() {
             if (!s) return null;
+            if (tooLong()) { render(); return null; }
             var pending = release('close');
             scheduleReopen();
             return pending;
@@ -810,6 +923,9 @@
                 if (cell.ok && cell.opening) {
                     cur.opening = cell.opening;
                     view.setText(cell.unsaved ? cell.unsaved.text : cell.text);
+                    // Not reachable in practice (review L-M8): clearFailure ran before this read and the editor holds the
+                    // anchor, so no save of it can fail in between. Kept as the no-loss answer should it ever happen: the
+                    // unsaved text is shown as unsaved (the old conflict panel stays until the next save replaces it).
                     if (cell.unsaved) { cur.forcedDirty = true; cur.mustConfirm = true; render(); return false; }
                     settleClean(cur, { updatedByName: cell.updatedByName, updatedAt: cell.updatedAt });
                     return true;
@@ -869,13 +985,16 @@
             });
         }
 
-        /** The explicit choice: the tray text replaces what the textarea shows. Nothing is saved yet. */
+        /**
+         * The explicit choice: the tray text goes into the textarea. Nothing is saved yet. It replaces a clean text (the
+         * stored one, shown beside it in the panel); onto typed or unsaved text it is added below — never instead of it.
+         */
         function useTray() {
             if (!s || !s.panel || s.panel.type !== 'tray') return false;
             var entry = tray.get(s.panel.id);
             s.panel = null;
             if (entry) {
-                view.setText(entry.text);
+                view.setText(isDirty() ? mergeTexts(view.getText(), entry.text) : entry.text);
                 s.forcedDirty = true;
                 s.mustConfirm = true;
                 tray.remove(entry.id);
@@ -912,6 +1031,14 @@
             }
             if (typeof state.version !== 'number' || typeof state.text !== 'string') return;   // a note or another level
             if (s.busy || isDirty()) return;
+            if (s.panel && (s.panel.type === 'recovery' || s.panel.type === 'tray')) {
+                // The panel shows "Saved now" beside the draft / tray text, and the user is choosing against THAT text.
+                // Adopting the newer one underneath would let "Use draft" overwrite a text they never saw. The opening
+                // keeps its base: their choice then saves into a 409 and the conflict panel shows both texts.
+                s.changedElsewhere = true;
+                render();
+                return;
+            }
             if (s.opening.adopt(state, { text: view.getText() })) {
                 view.setText(s.opening.text);
                 s.stored = { text: s.opening.text, by: null, at: null };
@@ -936,6 +1063,9 @@
         function onSaved(anchor) {
             var key = anchorKey(anchor);
             if (s && s.key === key && !s.viewOnly) return;             // the open editor handles its own result
+            var runtime = api();
+            // A newer text of this anchor is still queued behind the save that landed: its draft stays until IT is stored.
+            if (typeof runtime.isSaving === 'function' && runtime.isSaving(anchor)) return;
             clearMark(key);
             dropDraft(key);
         }
@@ -1038,6 +1168,13 @@
         MAX_LENGTH: MAX_LENGTH,
         anchorKey: anchorKey,
         keyAction: keyAction,
+        nextFocusIndex: nextFocusIndex,
+        normalizeText: normalizeText,
+        fmt: fmt,
+        renderSignatures: renderSignatures,
+        CELL_BODY_IGNORE: CELL_BODY_IGNORE,
+        ignoresCellClick: ignoresCellClick,
+        placeSharedPencil: placeSharedPencil,
         gridKeyAction: gridKeyAction,
         isPageShortcut: isPageShortcut,
         nextAnchor: nextAnchor,

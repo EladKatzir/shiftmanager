@@ -480,8 +480,11 @@ test('U-I4 placement: an overlay taller than the visible grid is capped to it an
 test('U-I4 placement: a grid too low for the panel gives the overlay the viewport instead (150 % zoom, 768 px)', () => {
     const { placeOverlay } = editor();
     const p = placeOverlay(rect(300, 300, 120, 40), rect(100, 260, 1000, 120), { minWidth: 220, height: 420, viewport: { top: 0, bottom: 512 } }, false);
-    assert.equal(p.maxHeight, 512 - 8, 'the whole viewport, less a margin');
-    assert.ok(p.top >= 4 && p.top + 420 <= 512 - 4, 'fully visible');
+    assert.ok(p.top >= 4 && p.top + 420 <= 512 - 4, 'fully visible inside the viewport, less a margin');
+    assert.equal(p.top + p.maxHeight, 512 - 4, 'it may grow to the bottom margin of the viewport, not further');
+    const taller = placeOverlay(rect(300, 300, 120, 40), rect(100, 260, 1000, 120), { minWidth: 220, height: 900, viewport: { top: 0, bottom: 512 } }, false);
+    assert.equal(taller.top, 4);
+    assert.equal(taller.maxHeight, 512 - 8, 'taller than the viewport: capped to it, and it scrolls inside');
 });
 
 test('U-I4 placement: an overlay that fits keeps its place; the cap is still the room below its top edge', () => {

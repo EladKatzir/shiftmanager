@@ -72,7 +72,8 @@
     function createDraftStore(deps) {
         deps = deps || {};
         var storage = deps.storage;
-        var userId = deps.userId === null || deps.userId === undefined || deps.userId === '' ? null : String(deps.userId);
+        // Only a numeric id is a user: anything else (an anonymous page, a malformed attribute) is "nobody".
+        var userId = /^\d+$/.test(String(deps.userId)) ? String(deps.userId) : null;
         var tabId = String(deps.tabId || '0');
         var now = typeof deps.now === 'function' ? deps.now : function () { return Date.now(); };
 
@@ -143,6 +144,9 @@
 
         /** Page load: entries of other user ids, older than 14 days, or unreadable go. Returns how many were removed. */
         function purge() {
+            // A page without a signed-in user (error pages, public pages) knows nobody's drafts: to it every entry would
+            // be "another user's". It removes nothing.
+            if (userId === null) return 0;
             var stale = [];
             var keys = allKeys();
             var limit = now() - MAX_AGE_MS;

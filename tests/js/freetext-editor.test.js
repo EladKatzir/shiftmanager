@@ -923,22 +923,27 @@ test('L-I2 (limit 5) a CLEAN editor told "changed elsewhere" (its read failed) s
     assert.equal(w.row(A).text, 'theirs');
 });
 
-test('mutant C8: an editor opened on an unsaved text is dirty although that text equals what is stored now', async () => {
+test('mutant C8: an editor opened on an unsaved text stays unsaved even when the user types the stored text back — only a save or a discard ends it', async () => {
+    // (The runtime drops a hand-back whose text is exactly what is stored, so "reopened text equals stored text" cannot
+    // arrive from readCell; what forcedDirty protects is the state after the reopen.)
     const w = makeWorld();
     w.autoReopen = false;
     w.write(A, 'base');
     await w.editor.open(A);
-    w.type('the same words');
+    w.type('my words');
     w.post = async () => ({ status: 403, body: null });
     w.editor.close();
     await w.tick();
-    w.write(A, 'the same words', 'Avi');                        // someone else stored exactly this text meanwhile
     w.post = async (a, text, base) => w.answerPost(a, text, base);
     assert.equal(await w.editor.open(A), true);
-    assert.equal(w.view.text, 'the same words');
-    assert.equal(w.editor.isDirty(), true, 'it came back from a failed save: it is unsaved until the user saves or discards it');
+    assert.equal(w.view.text, 'my words');
+    w.type('base');                                             // exactly what is stored
+    assert.equal(w.editor.isDirty(), true, 'it came back from a failed save: unsaved until the user saves or discards it');
     assert.equal(w.view.model.unsaved, true);
-    assert.equal(w.editor.outside(), false, 'and it is not closed by a press outside');
+    assert.equal(await w.runtime.guard.saveAll(), true, 'saving it resolves it (the server answers "no change")');
+    assert.equal(w.runtime.queue.failureOf(A), null);
+    assert.equal(w.editor.isDirty(), false);
+    assert.equal(w.marks[w.marks.length - 1], '-7', 'the "not saved" mark is gone');
 });
 
 test('L-M1 a save that lands does not remove the draft of a NEWER text of that anchor that is still queued', async () => {
