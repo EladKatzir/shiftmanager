@@ -608,20 +608,26 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* ==========================================================================
-   EVT-02-FX: a chip's shift name keeps a readable minimum, and a chip's user text is cut at ITS end
+   EVT-02-FX: a chip's shift name keeps a readable start, and a chip's user text is cut at ITS end
    --------------------------------------------------------------------------
-   NAME-COLLAPSED. A chip is a row flex box (calendar.css: .excel-calendar__assignment). The name is `flex: 1` (basis 0, it only
+   NAME-COLLAPSED. A chip is a row flex box (calendar.css: .excel-calendar__assignment). The name is `flex: 1` (basis 0%, it only
    gets what is left over); the assignment note is `display: block; max-width: 100%` with the default `flex: 0 1 auto`, so its
    basis is its own text width. A note longer than the chip therefore takes the whole row and the name is left with 0 px (measured
    on a 110 px By Person chip, in the builds before EVT-02 and EVT-04 too: the markup and both rules are switch-independent).
-   calendar.css is protected; the fix is this override, scoped under the switch-on grid attribute (specificity 0,6,0 beats
-   calendar.css's 0,1,0 without `!important`):
-     - the note is capped at half of the chip (the rest of the row is the name's), so a long note ellipsizes first;
-     - the name has a floor of three characters, so a fixed-size control (the context indicator, the trainee badge) cannot
-       squeeze it to nothing either;
-     - while a fine pointer is over the chip the floor is lifted: calendar.css then shows the hover x and + (18 px each) and in the
-       60 px month column they already fill the content box on their own, so a floor would push them out of the chip. That is
-       today's behaviour for the hover state and the lift mirrors the media condition calendar.css uses for those buttons.
+   calendar.css is protected; the fix is this override, scoped under the switch-on grid attribute (specificity 0,6,0 against
+   calendar.css's 0,1,0, so no `!important`):
+     - the note is capped at half of the chip (the rest of the row is the name's) and has a flex-shrink weight of 1000, so it
+       gives way first: the flex algorithm scales each shrink factor by the item's base size, so the name's share of any squeeze
+       is about 1 in 5000 until the note is gone;
+     - the name starts from `flex-basis: 3ch` (about 20 px at the chip's 12 px font: one letter and the ellipsis) instead of 0.
+       That is a SOFT floor, on purpose. A hard `min-inline-size: 3ch` (the first version) also holds while the chip's fixed-size
+       controls (the context indicator 14 px / 24 px on touch, the trainee badge 22 px, the hover x and + 18 px each) need the
+       room, and pushes them out of the chip in the 100 px default column and in the 60 px month column. The soft floor keeps
+       the three characters as long as the note can still give way, and only then yields to the controls, so the fix never adds
+       a spill: where the controls alone do not fit, the name is 0 px as it is today (the accepted case).
+   The name keeps calendar.css's grow 1 / shrink 1: with the room to spare it fills the row exactly as today, and with a shrink
+   factor of 1 it can absorb a squeeze alone once the note is gone (the flex algorithm distributes only the fraction of the free
+   space that the unfrozen shrink factors sum to, when that sum is below one).
    The commitment chip (a column: name over time) and the HOME chip (icons + time range, its own composition) keep their own
    layout and are left out; the note of a commitment chip is a time range that calendar.css isolates as LTR.
    Full texts stay in the chip's details popover (EVT-04) and, where the chip has one, its tooltip.
@@ -629,22 +635,18 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
    RTL-BADGE-HEAD-CLIP. A Latin name on the RTL page is an LTR run inside an RTL block: the block is start-aligned at the right
    edge, so the run overflows to the left and the ellipsis cuts its HEAD ("...t cleanup"). `unicode-bidi: plaintext` resolves the
    direction of each user-text element from its own first strong character: a Latin name starts at the left and loses its tail, a
-   Hebrew name starts at the right and loses its tail. Short texts keep their place (rtl.css's inherited `text-align: right` is
-   physical and untouched). No markup attribute is added, so the chip markup budget and the switch-off bytes do not change.
-   Logical properties only; no !important.
+   Hebrew name starts at the right and loses its tail. Short texts keep their place on the RTL page (rtl.css's inherited
+   `text-align: right` is physical and untouched); a short Hebrew name on the English page now aligns to its own start (the right).
+   No markup attribute is added, so the chip markup budget and the switch-off bytes do not change.
+   Logical properties only; no !important; no media query and no :hover (the soft floor needs neither).
    ========================================================================== */
 .excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-name {
-    min-inline-size: 3ch;
+    flex-basis: 3ch;
 }
 
 .excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-note {
+    flex-shrink: 1000;
     max-inline-size: 50%;
-}
-
-@media (pointer: fine) {
-    .excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home):hover .excel-calendar__assignment-name {
-        min-inline-size: 0;
-    }
 }
 
 .excel-calendar[data-annotations-enabled] .excel-calendar__assignment-name,
@@ -652,3 +654,4 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 .excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
     unicode-bidi: plaintext;
 }
+/* end EVT-02-FX */

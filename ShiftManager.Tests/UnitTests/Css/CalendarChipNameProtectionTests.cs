@@ -397,6 +397,23 @@ public class CalendarChipNameProtectionTests
         badge[0].Should().BeApproximately(0, 0.01);
     }
 
+    [Theory]
+    [InlineData("week 66 (100 px column): hover + and x, indicator")]
+    [InlineData("month coarse 44: +, indicator")]
+    [InlineData("month 44: trainee badge, indicator")]
+    [InlineData("week coarse 58 (100 px column): +, indicator")]
+    public void TheFirstVersionsHardFloor_WouldHaveSpilled_Where_TheReviewNamedIt(string scenarioName)
+    {
+        // documents WHY the floor is soft: the same model with min-inline-size: 3ch (a hard floor, the first version of the fix) pushes
+        // the chip's own controls out of the content box beyond what the controls force by themselves
+        var scenario = All.Single(a => a.Name == scenarioName);
+        var hardName = new Item(1, 1, 0, Min: 3 * 6.7);
+        var sizes = Resolve(scenario.Content, Gap, new[] { hardName, new Item(0, 1000, 101, 0, scenario.Content * 0.5) }.Concat(scenario.Controls).ToArray());
+
+        var forced = Math.Max(0, scenario.FixedAndGaps - scenario.Content);
+        (Math.Max(0, TotalOf(sizes) - scenario.Content) - forced).Should().BeGreaterThan(10, "the hard floor adds a spill of its own; the soft floor adds none (the theory above)");
+    }
+
     // ---- RTL-BADGE-HEAD-CLIP --------------------------------------------------------------------------------------------------
 
     [Theory]
