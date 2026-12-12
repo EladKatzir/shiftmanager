@@ -201,6 +201,50 @@ public sealed class CalendarNotesPageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheLabelsAreNeverRead_WhenTheCallerMayNotReadTheCell()
+    {
+        // S-M2: resolver (viewable) -> permissions -> CanRead(anchor) -> only then the labels. A caller who can view the calendar but
+        // may not read the anchor's kind gets the plain 404 and the label service is never asked (a strict mock throws if it is).
+        var resolver = new Mock<ICalendarScopeResolver>(MockBehavior.Strict);
+        resolver.Setup(r => r.ResolveAsync("shifts:1:1", W.PEmployee)).ReturnsAsync(CalendarContext.Viewable(H.ShiftsM1, W.Project1));
+        var authorizer = new Mock<ICalendarAnnotationAuthorizer>(MockBehavior.Strict);
+        authorizer.Setup(a => a.GetPermissionsAsync(It.IsAny<CalendarContext>(), W.PEmployee))
+            .ReturnsAsync(CalendarAnnotationPermissions.None(W.PEmployee));
+        var labels = new Mock<ICellLabelService>(MockBehavior.Strict);
+        using var caller = _h.World.As(W.PEmployee);
+        caller.Http.Request.QueryString = new QueryString(H.CellQuery(H.Header(H.ShiftsM1)));
+        var model = new NotesModel(Feature().Object, resolver.Object, authorizer.Object, labels.Object)
+        {
+            PageContext = new PageContext { HttpContext = caller.Http }
+        };
+
+        (await model.OnGetAsync()).Should().BeOfType<NotFoundResult>();
+
+        authorizer.Verify(a => a.GetPermissionsAsync(It.IsAny<CalendarContext>(), W.PEmployee), Times.Once);
+        labels.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ATeamOnlyViewer_IsNotTold_WhoAHiddenPersonIs_OnTheNotesPage()
+    {
+        // S-I2 at the page: the same row text for a person the Team page would not list as for a person who does not exist.
+        var unknown = await VisitAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, 9999));
+        IsPage(unknown);
+
+        foreach (var hidden in new[] { W.Ina, W.Rina, W.Mila, W.Bob })
+        {
+            var visit = await VisitAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, hidden));
+
+            IsPage(visit);
+            visit.Model.Labels.Should().Be(unknown.Model.Labels, "user " + hidden + " is not told apart from nobody");
+            visit.Model.Labels.Row.Should().Be("CellNotes_RowUnavailable");
+        }
+
+        var listed = await VisitAsync(W.POtherDeskDirector, H.Person(H.OverviewDesk1, W.Alice));
+        listed.Model.Labels.Row.Should().Be("User 20", "the Team page lists this person");
+    }
+
+    [Fact]
     public async Task AGet_WritesNothing()
     {
         var note = await _h.CreateNoteAsync(H.Header(H.ShiftsM1), "a note", W.PEmployee);
