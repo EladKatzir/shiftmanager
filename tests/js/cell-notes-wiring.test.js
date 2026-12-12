@@ -327,7 +327,7 @@ test('the Notes page runs the same panel in page mode: no head, no identity bloc
     } });
     await settle();
     const root = doc.getElementById('calNotesPageRoot');
-    assert.equal(root.querySelectorAll('h2').length, 0);
+    assert.equal(root.querySelector('.cal-notes-panel__head'), null, 'the server rendered the h1 and the back link');
     assert.equal(root.querySelector('.cal-notes-panel__identity'), null);
     assert.equal(requests.some((r) => /CellLabels/.test(r.url)), false, 'the page rendered the labels itself');
     assert.equal(root.querySelector('textarea').value, 'carried text');

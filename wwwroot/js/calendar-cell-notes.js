@@ -37,7 +37,8 @@
     // =================================================================================================================
 
     var KINDS = { header: true, person: true, slot: true, duty: true };
-    var NARROW_MAX = 767;                // --breakpoint-md is 768: below it the grid is a phone / small tablet layout
+    var NARROW_MAX = 768;                // the grid's compact layout is max-width: 768px (calendar-annotations.css, --breakpoint-md): up to and including it
+                                         // the viewport is "narrow" here too - ONE boundary for the grid and the panel (a test reads both)
     var NOTE_MAX_LENGTH = 2000;          // AnnotationTextNormalizer.CellNoteMaxLength (a xUnit test pins the two together)
     var COUNTER_FROM = 0.9;              // the live counter appears at 90 % of the limit (as UI-03b's Free Text editor)
     var NOTES_PATH = '/Calendar/Notes';
@@ -142,6 +143,24 @@
         var url = NOTES_PATH + '?scope=' + encodeURIComponent(anchor.scope) + '&kind=' + anchor.kind + '&date=' + anchor.date
             + '&target=' + targetNumber(anchor.target);
         return opts && opts.add ? url + '&add=1' : url;
+    }
+
+    /**
+     * An ISO timestamp with a zone designator: the server stores UTC, and a value that reaches the browser without a Z or an
+     * offset (a DateTime of Kind Unspecified, however it was serialised) is UTC - new Date() would read it as LOCAL time.
+     * Anything that is not a string is ''; a string that is not an ISO timestamp is returned as it came.
+     */
+    function utcIso(value) {
+        if (typeof value !== 'string') return '';
+        return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value) ? value + 'Z' : value;
+    }
+
+    /** The Date of a server timestamp (zone-less = UTC), or null when it is not a time. */
+    function parseTimestamp(value) {
+        var text = utcIso(value);
+        if (text === '') return null;
+        var date = new Date(text);
+        return isNaN(date.getTime()) ? null : date;
     }
 
     /** 'page' (the full-screen Notes page) on a narrow screen, else 'aside'. An unknown width is not narrow. */
@@ -898,6 +917,11 @@
             revRestored: L.CellNotes_RevRestored || 'Restored',
             revCleared: L.CellNotes_RevCleared || 'Cleared',
             revUnknown: L.CellNotes_RevUnknown || 'Changed',
+            ftRevCreated: L.CellNotes_FtRevCreated || 'Created',
+            ftRevEdited: L.CellNotes_FtRevEdited || 'Edited',
+            ftRevCleared: L.CellNotes_FtRevCleared || 'Cleared',
+            ftRevRestored: L.CellNotes_FtRevRestored || 'Restored',
+            ftRevUnknown: L.CellNotes_FtRevUnknown || 'Changed',
             textHidden: L.CellNotes_TextHidden || 'Text hidden',
             restoreVersion: L.CellNotes_RestoreVersion || 'Restore this version',
             errEmpty: L.CellNotes_ErrEmpty || 'A note cannot be empty.',
@@ -906,6 +930,7 @@
             errForbidden: L.CellNotes_ErrForbidden || 'You are not allowed to save this note. Your text is kept.',
             errFailed: L.CellNotes_ErrFailed || 'The note could not be saved. Your text is kept; try again.',
             errUnavailable: L.CellNotes_ErrUnavailable || 'This cell is no longer available. Your text is kept.',
+            errTooLong: L.CellNotes_ErrTooLong || 'The note is longer than {0} characters. Shorten it to save.',
             conflictTitle: L.CellNotes_ConflictTitle || 'This note was changed by someone else.',
             conflictTheirs: L.CellNotes_ConflictTheirs || 'Their version:',
             overwrite: L.CellNotes_Overwrite || 'Overwrite with mine',
@@ -934,7 +959,8 @@
     }
 
     function fmt(template, value) {
-        return String(template).replace('{0}', String(value));
+        var text = String(value);
+        return String(template).replace('{0}', function () { return text; });      // a function: $&, $' and $$ in a name are text, not patterns
     }
 
     // ---- actions -----------------------------------------------------------------------------------------------
@@ -995,7 +1021,17 @@
         return typeof iso === 'string' ? iso.replace('T', ' ').slice(0, 16) : '';
     }
 
-    function revisionLabel(t, kind) {
+    /** The label of a revision. A Free Text is not a note: in Hebrew its verbs agree with "text" (masculine), a note's with "note". */
+    function revisionLabel(t, kind, freeText) {
+        if (freeText) {
+            switch (kind) {
+                case 'created': return t.ftRevCreated;
+                case 'edited': return t.ftRevEdited;
+                case 'cleared': return t.ftRevCleared;
+                case 'restored': return t.ftRevRestored;
+                default: return t.ftRevUnknown;
+            }
+        }
         switch (kind) {
             case 'created': return t.revCreated;
             case 'edited': return t.revEdited;
@@ -1020,7 +1056,7 @@
         var when = c.formatTime;
         var parts = [h('bdi', { class: 'cal-note__author' }, typeof note.authorName === 'string' ? note.authorName : '')];
         if (note.mine === true) parts.push(h('span', { class: 'cal-note__you' }, t.you));
-        parts.push(h('time', { class: 'cal-note__time', datetime: typeof note.createdAt === 'string' ? note.createdAt : false }, when(note.createdAt)));
+        parts.push(h('time', { class: 'cal-note__time', datetime: typeof note.createdAt === 'string' ? utcIso(note.createdAt) : false }, when(note.createdAt)));
         if (typeof note.updatedAt === 'string' && note.updatedAt !== note.createdAt && note.deleted !== true) {
             parts.push(h('span', { class: 'cal-note__edited' }, t.edited + ' ' + when(note.updatedAt)));
         }
@@ -1033,12 +1069,16 @@
         var messageId = 'calNoteMessage';
         var parts = [];
         parts.push(h('label', { class: 'cal-note-editor__label', for: 'calNoteText' }, e.mode === 'edit' ? t.editNote : t.newNote));
-        var invalid = !!e.error && (e.error.kind === 'empty' || e.error.kind === 'invalid');
+        var invalid = !!e.error && (e.error.kind === 'empty' || e.error.kind === 'invalid' || e.error.kind === 'tooLong');
         parts.push(h('textarea', {
             key: 'composer-text', id: 'calNoteText', class: 'cal-note-editor__text', rows: '5', dir: 'auto', 'data-fk': 'composer',
             'aria-invalid': invalid ? 'true' : false, 'aria-describedby': e.error ? messageId : false, readonly: e.busy ? true : false,
-            value: e.text, composing: e.composing === true
+            maxlength: String(NOTE_MAX_LENGTH), value: e.text, composing: e.composing === true
         }, []));
+        var length = normalizeText(e.text).length;                 // the server's count; a quiet counter until the limit is near (no live region: it would speak on every key)
+        if (length >= Math.floor(NOTE_MAX_LENGTH * COUNTER_FROM)) {
+            parts.push(h('span', { class: 'cal-note-editor__counter' + (length > NOTE_MAX_LENGTH ? ' cal-note-editor__counter--over' : ''), dir: 'ltr' }, length + ' / ' + NOTE_MAX_LENGTH));
+        }
         if (e.error) {
             var message;
             switch (e.error.kind) {
@@ -1047,6 +1087,7 @@
                 case 'signedOut': message = t.errSignedOut; break;
                 case 'forbidden': message = t.errForbidden; break;
                 case 'unavailable': message = t.errUnavailable; break;
+                case 'tooLong': message = fmt(t.errTooLong, NOTE_MAX_LENGTH); break;
                 default: message = t.errFailed;
             }
             parts.push(h('p', { class: 'cal-note-editor__error', id: messageId, role: 'alert' }, message));
@@ -1109,7 +1150,7 @@
         var hs = state.history;
         var title = hs.kind === 'freeText' ? t.freeText + ' - ' + t.historyTitle : t.historyTitle;
         var kids = [h('div', { class: 'cal-notes-history__head' }, [
-            h('h3', { id: 'calNotesHistoryTitle', class: 'cal-notes-history__title' }, title),
+            h('h' + (c.hl + 1), { id: 'calNotesHistoryTitle', class: 'cal-notes-history__title' }, title),
             actionButton(t, 'closeHistory', t.hideHistory, false, { 'data-fk': 'history-close' })
         ])];
         if (hs.load === 'loading') {
@@ -1121,9 +1162,9 @@
         } else {
             kids.push(h('ol', { class: 'cal-notes-history__list' }, hs.rows.map(function (row) {
                 var rowKids = [h('div', { class: 'cal-rev__meta' }, [
-                    h('span', { class: 'cal-rev__kind' }, revisionLabel(t, row.kind)),
+                    h('span', { class: 'cal-rev__kind' }, revisionLabel(t, row.kind, hs.kind === 'freeText')),
                     h('bdi', { class: 'cal-rev__editor' }, row.editorName || ''),
-                    h('time', { class: 'cal-rev__time', datetime: row.editedAt || false }, c.formatTime(row.editedAt))
+                    h('time', { class: 'cal-rev__time', datetime: row.editedAt ? utcIso(row.editedAt) : false }, c.formatTime(row.editedAt))
                 ])];
                 if (row.textHidden) rowKids.push(h('p', { class: 'cal-rev__hidden' }, t.textHidden));
                 else if (row.text !== '') rowKids.push(h('p', { class: 'cal-rev__text', dir: 'auto' }, row.text));
@@ -1136,10 +1177,10 @@
         return h('section', { key: 'history', class: 'cal-notes-history', 'aria-labelledby': 'calNotesHistoryTitle' }, kids);
     }
 
-    function freeTextBlock(freeText, t, withHistory, idSuffix) {
+    function freeTextBlock(freeText, t, withHistory, idSuffix, level) {
         var titleId = 'calNotesFreeText' + idSuffix;
         var kids = [
-            h('h4', { class: 'cal-notes-freetext__title', id: titleId }, t.freeText),
+            h('h' + level, { class: 'cal-notes-freetext__title', id: titleId }, t.freeText),
             h('p', { class: 'cal-notes-freetext__text', dir: 'auto' }, freeText.text)
         ];
         if (withHistory) kids.push(actionButton(t, 'freeTextHistory', t.history, titleId));
@@ -1150,15 +1191,15 @@
         var t = c.t;
         var g = state.groups;
         var e = state.editor;
-        var kids = [h('h3', { class: 'cal-notes-section__title' }, g.level === 'tab' ? t.thisTab : t.thisAll)];
-        if (g.freeText) kids.push(freeTextBlock(g.freeText, t, true, 'Own'));
+        var kids = [h('h' + c.hl, { class: 'cal-notes-section__title' }, g.level === 'tab' ? t.thisTab : t.thisAll)];
+        if (g.freeText) kids.push(freeTextBlock(g.freeText, t, true, 'Own', c.hl + 1));
         var editInPlace = !!e && e.mode === 'edit' && g.live.some(function (n) { return n.id === e.noteId; });
         if (e && !editInPlace) kids.push(editorBlock(state, c));
         else if (!e && g.canAddNote) kids.push(h('div', { class: 'cal-notes-addrow' }, [actionButton(t, 'add', t.addNote, false, { class: 'cal-notes-btn cal-notes-btn--primary' })]));
         if (g.live.length > 0) kids.push(h('ul', { class: 'cal-notes-list' }, g.live.map(function (n) { return noteItem(n, c, {}); })));
         else if (!e) kids.push(h('p', { class: 'cal-notes-empty' }, t.noNotes));
         if (g.deleted.length > 0) {
-            kids.push(h('h4', { class: 'cal-notes-section__subtitle' }, t.deletedNotes));
+            kids.push(h('h' + (c.hl + 1), { class: 'cal-notes-section__subtitle' }, t.deletedNotes));
             kids.push(h('ul', { class: 'cal-notes-list cal-notes-list--deleted' }, g.deleted.map(function (n) { return noteItem(n, c, {}); })));
         }
         if (state.history) kids.push(historyBlock(state, c));
@@ -1170,15 +1211,15 @@
         var heading;
         var extra = [];
         if (level.kind === 'calendar') {
-            heading = h('h3', { class: 'cal-notes-section__title' }, t.fromAll);
+            heading = h('h' + c.hl, { class: 'cal-notes-section__title' }, t.fromAll);
         } else if (level.removed) {
-            heading = h('h3', { class: 'cal-notes-section__title' }, t.fromRemovedTab);
+            heading = h('h' + c.hl, { class: 'cal-notes-section__title' }, t.fromRemovedTab);
             if (level.tabName) extra.push(h('p', { class: 'cal-notes-section__tab', dir: 'auto' }, level.tabName));
         } else {
-            heading = h('h3', { class: 'cal-notes-section__title', dir: 'auto' }, fmt(t.fromTab, level.tabName || ''));
+            heading = h('h' + c.hl, { class: 'cal-notes-section__title', dir: 'auto' }, fmt(t.fromTab, level.tabName || ''));
         }
         var kids = [heading].concat(extra);
-        if (level.freeText) kids.push(freeTextBlock(level.freeText, t, false, 'Other' + index));
+        if (level.freeText) kids.push(freeTextBlock(level.freeText, t, false, 'Other' + index, c.hl + 1));
         if (level.notes.length > 0) kids.push(h('ul', { class: 'cal-notes-list' }, level.notes.map(function (n) { return noteItem(n, c, { readOnlyLevel: true }); })));
         return h('section', { key: 'other-' + index, class: 'cal-notes-section cal-notes-section--other' }, kids);
     }
@@ -1196,7 +1237,8 @@
      * attribute VALUE (see the whitelist test in tests/js/cell-notes-view.test.js).
      */
     function buildPanel(state, ctx) {
-        var c = { t: (ctx && ctx.t) || labels(), surface: ctx && ctx.surface, formatTime: (ctx && ctx.formatTime) || defaultFormatTime, state: state };
+        // Heading levels: the aside has its own h2 (the title), the page has the server's h1 and no h2 - so the sections are h3 / h2.
+        var c = { t: (ctx && ctx.t) || labels(), surface: ctx && ctx.surface, formatTime: (ctx && ctx.formatTime) || defaultFormatTime, state: state, hl: ctx && ctx.surface === 'page' ? 2 : 3 };
         var t = c.t;
         var kids = [];
         if (!ctx || ctx.head !== false) {
@@ -1213,10 +1255,11 @@
             var cellLine = identity && identity.date ? identity.date : (state.anchor ? state.anchor.date : '');
             idKids.push(h('p', { class: 'cal-notes-panel__date', dir: 'auto' }, cellLine));
             if (identity && identity.row) idKids.push(h('p', { class: 'cal-notes-panel__row', dir: 'auto' }, identity.row));
-            kids.push(h('div', { class: 'cal-notes-panel__identity' }, idKids));
+            kids.push(h('div', { key: 'identity', id: 'calCellNotesIdentity', class: 'cal-notes-panel__identity' }, idKids));
         }
         var status = announceText(state.announce, t);
-        kids.push(h('div', { class: 'cal-notes-status', role: 'status', 'aria-live': 'polite' }, status));
+        // Always in the tree and keyed (a live region that is added together with its message is often not announced); empty = visually hidden, not display:none.
+        kids.push(h('div', { key: 'status', class: 'cal-notes-status', role: 'status', 'aria-live': 'polite' }, status));
 
         var body = [];
         if (state.load === 'loading' || state.load === 'idle') {
@@ -1244,7 +1287,7 @@
                 body.push(h('a', { class: 'cal-notes-source', href: ctx.sourceHref }, t.openInOverview));
             }
         }
-        kids.push(h('div', { class: 'cal-notes-panel__body' }, body));
+        kids.push(h('div', { key: 'body', class: 'cal-notes-panel__body' }, body));
         return h('section', { key: 'content', class: 'cal-notes-panel__content', 'data-surface': c.surface === 'page' ? 'page' : 'aside' }, kids);
     }
 
@@ -1377,6 +1420,9 @@
         groupCell: groupCell,
         historyRows: historyRows,
         decideLeave: decideLeave,
+        NARROW_MAX: NARROW_MAX,
+        utcIso: utcIso,
+        parseTimestamp: parseTimestamp,
         NOTE_MAX_LENGTH: NOTE_MAX_LENGTH,
         COUNTER_FROM: COUNTER_FROM,
         normalizeText: normalizeText,
@@ -1486,8 +1532,8 @@
     function formatTime(iso) {
         if (typeof iso !== 'string' || iso === '') return '';
         try {
-            var date = new Date(iso);
-            if (isNaN(date.getTime())) return defaultFormatTime(iso);
+            var date = parseTimestamp(iso);
+            if (!date) return defaultFormatTime(iso);
             return new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
         } catch (e) {
             return defaultFormatTime(iso);
@@ -1594,6 +1640,7 @@
         aside.id = ASIDE_ID;
         aside.className = 'cal-notes-panel cal-notes-panel--aside';
         aside.setAttribute('aria-labelledby', 'calCellNotesTitle');
+        aside.setAttribute('aria-describedby', 'calCellNotesIdentity');      // the cell label (calendar, level, date, row) is the description
         aside.setAttribute('tabindex', '-1');
         aside.hidden = true;
         document.body.appendChild(aside);
@@ -1670,21 +1717,22 @@
 
     function wireShell(s) {
         var controller = s.controller;
-        s.mount.onAction(function (action) {
+        s.mount.onAction(function (action, el) {
+            s.lastAction = el || null;
             switch (action.type) {
                 case 'close': closePanel(); break;
                 case 'retry': controller.refresh(); break;
                 case 'add': s.wantComposer = true; controller.startAdd(); break;
                 case 'edit': s.wantComposer = true; if (!controller.startEdit(action.id)) s.wantComposer = false; break;
                 case 'save': controller.saveEditor().then(afterWrite); break;
-                case 'cancel': controller.cancelEditor().then(afterWrite); break;
+                case 'cancel': controller.cancelEditor().then(function (ok) { if (ok) afterWrite(); else refocusEditor(s); }); break;
                 case 'addAsNew': s.wantComposer = true; controller.addAsNew(); break;
                 case 'conflict': controller.resolveConflict(action.choice).then(afterWrite); break;
                 case 'delete': controller.requestDelete(action.id).then(afterWrite); break;
                 case 'restore': controller.restore(action.id).then(afterWrite); break;
                 case 'history': controller.showHistory(action.id).then(function () { s.mount.focusKey('history-close'); }); break;
                 case 'freeTextHistory': controller.showFreeTextHistory().then(function () { s.mount.focusKey('history-close'); }); break;
-                case 'closeHistory': controller.hideHistory(); break;
+                case 'closeHistory': closeHistoryAndFocus(s); break;
                 case 'restoreRev': controller.restoreRevision(action.id, action.version).then(afterWrite); break;
                 default: break;
             }
@@ -1711,17 +1759,39 @@
             event.preventDefault();
             event.stopPropagation();
             if (what === 'keepEditing') { controller.resolveConflict('keepEditing'); s.mount.focusKey('composer'); }
-            else if (what === 'closeHistory') { controller.hideHistory(); }
-            else if (what === 'cancelEditor') { controller.cancelEditor(); }
+            else if (what === 'closeHistory') { closeHistoryAndFocus(s); }
+            else if (what === 'cancelEditor') { controller.cancelEditor().then(function (ok) { if (!ok) refocusEditor(s); }); }
             else if (what === 'closePanel' && s.surface === 'aside') { closePanel(); }
         });
     }
 
-    /** After a write the control that was pressed is usually gone: the mount moves focus; this only handles "nothing has it". */
+    function focusLost() {
+        return !document.activeElement || document.activeElement === document.body;
+    }
+
+    /** The FeedbackModal gives the focus back to nobody: after "Keep editing" the text the user was typing in gets it. */
+    function refocusEditor(s) {
+        if (s && s.root.hidden !== true && focusLost() && s.controller.getState().editor) s.mount.focusKey('composer');
+    }
+
+    /**
+     * After a write the control that was pressed is usually gone and the mount has moved the focus; this handles "nothing has it"
+     * (a dialog was answered "no"): the control that was pressed if it is still there, else the editor, else the panel itself.
+     */
     function afterWrite() {
-        if (shell && shell.root.hidden !== true && (!document.activeElement || document.activeElement === document.body)) {
-            shell.root.focus();
-        }
+        if (!shell || shell.root.hidden === true || !focusLost()) return;
+        var last = shell.lastAction;
+        if (last && shell.root.contains(last) && connected(last)) { giveFocus(last); return; }
+        if (shell.controller.getState().editor && shell.mount.focusKey('composer')) return;
+        shell.root.focus();
+    }
+
+    /** Closing the history puts the focus back on the History button that opened it (it is still in the list). */
+    function closeHistoryAndFocus(s) {
+        var history = s.controller.getState().history;
+        var key = history ? (history.kind === 'freeText' ? 'freeTextHistory' : 'history:' + history.noteId) : null;
+        s.controller.hideHistory();
+        if (key) s.mount.focusKey(key);
     }
 
     // ---- public API ------------------------------------------------------------------------------------------------
@@ -1734,7 +1804,10 @@
             try { window.sessionStorage.setItem(PENDING_KEY, pending); } catch (e) { warn('pending text could not be stored', e); return Promise.resolve(false); }
         }
         var guard = editGuard();
-        var go = function () { window.location.assign(url); };
+        var go = function () {
+            if (opts && opts.replace === true) window.location.replace(url);   // a deep link: the Notes page's Back must not return to a URL that redirects again
+            else window.location.assign(url);
+        };
         if (guard && typeof guard.navigate === 'function') return Promise.resolve(guard.navigate(go));
         go();
         return Promise.resolve(true);
@@ -1750,14 +1823,21 @@
         if (candidate && candidate !== document.body && !s.root.contains(candidate)) opener = candidate;
         s.wantComposer = opts.startAdd === true || (typeof opts.pendingText === 'string' && opts.pendingText !== '');
         return s.controller.open(a, { startAdd: opts.startAdd, pendingText: opts.pendingText, identity: opts.identity }).then(function (ok) {
-            if (ok && s.surface === 'aside' && !s.wantComposer && !focusInside(s.root)) s.root.focus();
+            // A viewer who may not add notes gets no editor: stop waiting for one, and put the focus into the panel instead.
+            if (s.wantComposer && !s.controller.getState().editor) s.wantComposer = false;
+            if (!ok) { refocusEditor(s); return ok; }                     // "keep editing" was answered: the dialog gave the focus back to nobody
+            if (s.surface === 'aside' && !s.wantComposer && !focusInside(s.root)) s.root.focus();
             return ok;
         });
     }
 
     function closePanel() {
         if (!shell) return Promise.resolve(true);
-        return shell.controller.close();
+        var s = shell;
+        return s.controller.close().then(function (closed) {
+            if (!closed) refocusEditor(s);                                // "keep editing"
+            return closed;
+        });
     }
 
     var api = window.CalendarCellNotes || {};
@@ -1790,8 +1870,14 @@
         openPanel(anchor, { opener: marker });
     }, true);
 
+    // Shift+F2 (Add note). KEY OWNERSHIP: once UI-03b is merged its window-capture handler (calendar-freetext-editor.js) owns the key on
+    // a grid cell - it calls CalendarCellNotes.addNote(anchor), prevents the default and stops the event, so this bubbling listener
+    // never sees it. This listener is the fallback for a page without that module, and it does nothing for an event somebody
+    // already handled (defaultPrevented): at most one handler ever opens the panel for a key press, and addNote() on the cell that
+    // is already open adds no second panel (the same anchor is not opened twice).
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'F2' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+        if (event.defaultPrevented) return;
         var textEditor = window.CalendarFreeTextEditor;
         if (textEditor && typeof textEditor.isOpen === 'function' && textEditor.isOpen()) return;   // the editor owns its keys
         var service = annotations();
@@ -1816,7 +1902,7 @@
         var service = annotations();
         var view = service && typeof service.view === 'function' ? service.view() : null;
         if (!link || !view || typeof view.scopeKey !== 'string') return;
-        openPanel({ scope: view.scopeKey, kind: link.kind, date: link.date, target: link.target }, {});
+        openPanel({ scope: view.scopeKey, kind: link.kind, date: link.date, target: link.target }, { replace: true });
     }
 
     // ---- the full-screen page (/Calendar/Notes) --------------------------------------------------------------------
@@ -1839,7 +1925,9 @@
         } catch (e) { pendingText = ''; }
         var wantAdd = pageEl.getAttribute('data-add') === '1' || pendingText !== '';
         s.wantComposer = wantAdd;
-        s.controller.open(anchor, { identity: identity, startAdd: wantAdd, pendingText: pendingText });
+        s.controller.open(anchor, { identity: identity, startAdd: wantAdd, pendingText: pendingText }).then(function () {
+            if (s.wantComposer && !s.controller.getState().editor) s.wantComposer = false;
+        });
         var back = document.getElementById('calNotesBack');
         if (back) {
             back.addEventListener('click', function (event) {

@@ -54,7 +54,7 @@ test('hostile text only ever reaches `text` and attribute VALUES; no tag, attrib
     walk(tree, (n) => {
         assert.ok(TAGS.has(n.tag), 'tag ' + n.tag);
         for (const [name, value] of Object.entries(n.attrs || {})) {
-            assert.match(name, /^(class|id|type|rows|dir|href|role|for|disabled|hidden|tabindex|datetime|lang|rel|readonly|autocomplete|aria-[a-z]+|data-[a-z-]+)$/, 'attribute ' + name);
+            assert.match(name, /^(class|id|type|rows|dir|href|role|for|disabled|hidden|tabindex|datetime|lang|rel|readonly|autocomplete|maxlength|aria-[a-z]+|data-[a-z-]+)$/, 'attribute ' + name);
             if (name === 'href') assert.match(value, /^\/[A-Za-z]/, 'only a server-given local path');
         }
         assert.ok(!(n.text && n.children && n.children.length), 'a node has text OR children');
@@ -95,7 +95,7 @@ test('the head: title, the identity lines from the server, and Close (the full-s
     assert.equal(byAct(tree, 'close')[0].attrs['aria-label'], T.close);
     const page = core.buildPanel(stateOf(), ctx({ surface: 'page', head: false }));
     assert.equal(byAct(page, 'close').length, 0);
-    assert.equal(all(page, (n) => n.tag === 'h2').length, 0, 'the page has its own h1');
+    assert.equal(all(page, (n) => n.tag === 'header').length, 0, 'the page has its own h1 and header: the panel prints no head');
     const noIdentity = core.buildPanel(stateOf({ identity: null }), ctx());
     assert.ok(textOf(noIdentity).indexOf('2026-01-05') >= 0, 'without labels the date is still said');
 });
