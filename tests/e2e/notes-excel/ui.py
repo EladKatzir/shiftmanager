@@ -100,7 +100,7 @@ def login(context, persona, password=None):
         page.evaluate("() => document.querySelector('form.auth-form').submit()")
     page.wait_for_load_state("networkidle")
     if "/Auth/Login" in page.url:
-        msg = page.evaluate("() => { const e = document.querySelector('.alert, .validation-summary-errors, .field-validation-error, [role=alert]'); return e ? e.textContent.trim().slice(0, 200) : ''; }")
+        msg = page.evaluate("() => { const e = document.querySelector('.alert, .validation-summary-errors, .field-validation-error, [role=alert], .auth-alert__content'); return e ? e.textContent.trim().slice(0, 200) : ''; }")
         raise RuntimeError(f"login failed for {email}: still on {path_of(page.url)}" + (f" ({common.redact(msg)})" if msg else ""))
     return page
 
