@@ -23,6 +23,14 @@ Cases (each is a ``Section`` list: a failure is recorded and the run continues, 
   action (``LegacyNote`` ``canDelete``) equals the real ``DeleteDayNote`` verdict.
 * ``F`` - review Minor 2: a date header with BOTH a new Free Text band (created through ``POST /Api/Calendar/Annotations/FreeText``)
   and legacy chips: the band comes before the chips, both readable, no overlap.
+* ``T`` - the Tech calendar (owner decision: a day note WITHOUT a job type is the Tech calendar's note, NULL is a value, not "unkeyed"):
+  molecule 6 "Shikma" (Type Tech), notes written through the app by ``lead.pm.yekev`` (AssignShifts on the molecule) and ``emp.tech.pie``
+  (note permission only, another desk of the molecule).  Switch OFF: today's chips / panel / 404 / refused delete, the Tech page hashed into
+  ``offBaseline`` for ``--arg compare=``.  Switch ON: chips and panel legacy, the grid scope is ``shifts:6:tech``, every desk of the
+  molecule sees every note, ``LegacyNote`` answers 200 through the Tech scope only (404 through a job-typed scope of the same molecule, another
+  molecule's scope, a tab scope, a viewer who cannot see the molecule, and a job-typed note through a Tech scope), the offered x ON == OFF ==
+  the rule (author / AssignShifts holder), ``canDelete`` == offered, refusals (403, note kept), real x clicks as the author and as a non-author
+  AssignShifts holder, and ``QuickAddDayNote`` refuses a job type on a Tech molecule and none on a job-typed molecule (400, nothing stored).
 * ``H`` - English and Hebrew (RTL), 1440 and 412 px, light and dark: chip look, contrast, panel, axe on the header cell and on the open
   panel, screenshots.
 
@@ -67,16 +75,23 @@ class Section(_Section):
             return True
         return super().__exit__(et, ev, tb)
 
-TAGS = ("leg-01", "legacy-notes", "day-notes", "annotations", "axe")
+TAGS = ("leg-01", "legacy-notes", "day-notes", "annotations", "axe", "tech-calendar")
 DEFAULT = False
 
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 TABLES = ["CalendarDayNotes", "ShiftTabs", "CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes",
           "CalendarCellNoteRevisions", "DraftAnnotationChanges"]
-CASES = ("setup", "A", "B", "C", "D", "E", "F", "H")
+CASES = ("setup", "A", "B", "C", "D", "E", "F", "T", "H")
 PERSONAS_D = ("moladmin_oren", "emp_tz_alhut", "alhut1_tzafona", "mgr_alhut_tz", "assigner_oren", "kabar_tzafona", "group1", "nogrants")
 ENDPOINT = "/Api/Calendar/Annotations/LegacyNote"
+# the Tech calendar (molecule 6): seeded personas, each addressed by its e-mail
+TECH_LEAD = "lead.pm.yekev@test"          # Manager, desk Yekev: WriteOverviewNotes + AssignShifts on molecule 6
+TECH_EMP = "emp.tech.pie@test"            # Employee, desk Pie: WriteOverviewNotes on molecule 6, no AssignShifts
+TECH_KABAR = "kabar.yekev@test"           # BRDirector, desk Yekev: AssignShifts on molecule 6
+TECH_ASSIGNER = "assigner.pie@test"       # Assigner, desk Pie: WriteOverviewNotes on molecule 6, no AssignShifts there
+PERSONAS_T = (TECH_LEAD, TECH_EMP, TECH_KABAR, TECH_ASSIGNER)
+TECH_NOTES = ("T1", "T2", "TD1", "TD2")
 AA = 4.5      # WCAG AA for normal text
 
 
@@ -238,6 +253,13 @@ class Run:
         if self.tab_tacti is None:
             raise RuntimeError("the snapshot has no 'Tacti' tab in Oren / Alhut")
         self.uid = {a: db.user_id(a) for a in ("moladmin_oren", "emp_tz_alhut", "moladmin_ella", "group1", "mil1")}
+        self.tech_mol = db.scalar("SELECT Id FROM Molecules WHERE Name = 'Shikma' AND Type = 1")
+        self.tech_jt = db.scalar("SELECT Id FROM JobTypes WHERE Name = 'ProjectManager' AND MoleculeId = ?", (self.tech_mol,))
+        if self.tech_mol is None or self.tech_jt is None:
+            raise RuntimeError("the snapshot has no Tech molecule 'Shikma' with its 'ProjectManager' job type")
+        absent = [p for p in PERSONAS_T if db.user_id(p) is None]
+        if absent:
+            raise RuntimeError(f"the snapshot lacks the Tech personas {absent}")
         self.problems = {c: [] for c in CASES}
         self.ev = {"build": ctx.cfg.build_sha, "window": self.w.record(), "label": self.label, "lane": common.LANE,
                    "otherLaneListening": bool(common.other_lane_listeners()) if hasattr(common, "other_lane_listeners") else None,
@@ -245,6 +267,7 @@ class Run:
                    "offBaseline": {}, "cleanup": {}}
         self.notes = {}              # name -> note id (created through the app's endpoint)
         self.extra_notes = []        # ids to remove in cleanup
+        self.cleaner = {}            # note id -> the persona whose delete the cleanup uses (default moladmin_oren)
         self.tab_qa = None
         self.free_text_ids = []
         self.pages, self.page_errors, self.dialogs = {}, [], []
@@ -265,6 +288,10 @@ class Run:
         i = self.ids
         return f"/Calendar/Shifts?Start={start or self.start}&Mode={mode}&MoleculeId={mol or i.mol}&JobTypeId={jt or i.jt}&Tab={tab}"
 
+    def tech_url(self, mode="user", start=None, tab=0):
+        """The Tech calendar (molecule 6): no JobTypeId - a Tech molecule resolves none."""
+        return f"/Calendar/Shifts?Start={start or self.start}&Mode={mode}&MoleculeId={self.tech_mol}&Tab={tab}"
+
     def page(self, persona, **ctx_kw):
         key = (persona, tuple(sorted(ctx_kw.items())))
         if key not in self.pages:
@@ -278,7 +305,7 @@ class Run:
         """The persona's page parked on the (reload-free) Shifts calendar, for API calls."""
         page = self.page(persona)
         if ui.path_of(page.url) != "/Calendar/Shifts":
-            ui.goto(page, self.url())
+            ui.goto(page, self.tech_url() if persona in PERSONAS_T else self.url())
         return page
 
     def api(self, persona, url, body):
@@ -297,9 +324,10 @@ class Run:
         scope = scope if scope is not None else f"shifts:{self.ids.mol}:{self.ids.jt}"
         return self.get(page, f"{ENDPOINT}?type={type_}&id={nid}&scope={scope}")
 
-    def read(self, persona, tab=0, mol=None, start=None, mode="user"):
+    def read(self, persona, tab=0, mol=None, start=None, mode="user", tech=False):
         page = self.page(persona)
-        resp = ui.goto(page, self.url(tab=tab, mol=mol, start=start, mode=mode), expect_ok=False)
+        path = self.tech_url(mode=mode, start=start, tab=tab) if tech else self.url(tab=tab, mol=mol, start=start, mode=mode)
+        resp = ui.goto(page, path, expect_ok=False)
         data = page.evaluate(ROWS_JS)
         data["status"] = resp.status if resp is not None else None
         return page, data
@@ -333,6 +361,7 @@ class Run:
             raise AssertionError(f"QuickAddDayNote '{name}' as {persona} answered {res['status']}: {res['body'][:160]}")
         self.notes[name] = nid
         self.extra_notes.append(nid)
+        self.cleaner[nid] = TECH_LEAD if (mol or i.mol) == self.tech_mol else "moladmin_oren"
         return nid
 
     def make_fixtures(self):
@@ -366,7 +395,7 @@ class Run:
         if mine:
             try:
                 for nid in mine:
-                    r = self.api("moladmin_oren", "/Api/Calendar/DeleteDayNote", {"noteId": nid})
+                    r = self.api(self.cleaner.get(nid, "moladmin_oren"), "/Api/Calendar/DeleteDayNote", {"noteId": nid})
                     answers.append({"delete": nid, "status": r["status"]})
             except Exception as ex:  # noqa: BLE001 - recorded: the labelled deletes below still run
                 answers.append({"appCleanupFailed": err1(ex)})
@@ -870,15 +899,16 @@ class Run:
         with Section(P, "D7/real-click-assign-shifts"):
             self.click_delete("moladmin_oren", "D2", via="panel", P=P)
 
-    def click_delete(self, persona, name, via, P):
+    def click_delete(self, persona, name, via, P, tech=False):
         d, nid = self.d["d6"], self.notes[name]
-        page, data = self.read(persona)
+        tag = "T" if tech else "D6"
+        page, data = self.read(persona, tech=tech)
         before = db.count("CalendarDayNotes", "Id = ?", (nid,))
-        check(P, before == 1, f"D6: {name} does not exist before the click")
+        check(P, before == 1, f"{tag}: {name} does not exist before the click")
         if via == "chip":
             sel = f'.excel-calendar__day-note--legacy .excel-calendar__day-note-delete[data-note-id="{nid}"]'
             if not page.locator(f'th[data-date="{d}"] .excel-calendar__day-note--legacy').count():
-                raise AssertionError(f"D6: no legacy chip on {d} to hover and click the x of {name}")
+                raise AssertionError(f"{tag}: no legacy chip on {d} to hover and click the x of {name}")
             page.hover(f'th[data-date="{d}"] .excel-calendar__day-note--legacy')
             with page.expect_response(lambda r: "/Api/Calendar/DeleteDayNote" in r.url, timeout=10000) as ri:
                 page.click(sel, force=True)
@@ -889,7 +919,7 @@ class Run:
             with page.expect_response(lambda r: "/Api/Calendar/DeleteDayNote" in r.url, timeout=10000) as ri:
                 page.click(f'#calDayNotesList .cal-day-notes__delete[data-note-id="{nid}"]')
             status = ri.value.status
-        check(P, status == 200, f"D6: the x click ({via}) by {persona} answered {status}")
+        check(P, status == 200, f"{tag}: the x click ({via}) by {persona} answered {status}")
         db.wait_for(lambda: db.count("CalendarDayNotes", "Id = ?", (nid,)) == 0, timeout=8, what=f"{name} deleted by the click")
         if nid in self.extra_notes:
             self.extra_notes.remove(nid)
@@ -993,6 +1023,206 @@ class Run:
             check(P, "cal-day-notes--legacy" in pn["cls"] and len(pn["rows"]) == 3, f"F2: panel with a band: {pn['cls']} / {len(pn['rows'])} rows")
             page.keyboard.press("Escape")
             ui.wait_fn(page, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
+
+    # ---- T: the Tech calendar (owner decision C6: ``JobTypeId IS NULL`` is a VALUE - the Tech calendar's notes) ---------------------
+    @property
+    def tech_scope(self):
+        return f"shifts:{self.tech_mol}:tech"
+
+    def need_tech(self):
+        missing = [k for k in TECH_NOTES if k not in self.notes]
+        if missing:
+            raise AssertionError(f"the Tech fixtures are missing: {missing}")
+
+    def make_tech_fixtures(self):
+        """Day notes of the Tech calendar (molecule 6, job type NULL), written through the app by the Tech personas themselves: the author is
+        a desk-Yekev lead (AssignShifts on the molecule) and a desk-Pie employee (note permission only) - two desks of the same molecule."""
+        d = self.d
+        for name, persona, date, text in (
+                ("T1", TECH_LEAD, d["d1"], "T1 Tech note by the lead"),
+                ("T2", TECH_EMP, d["d1"], "T2 Tech note by an employee of another desk"),
+                ("TD1", TECH_EMP, d["d6"], "TD1 Tech note, deleted by its author"),
+                ("TD2", TECH_EMP, d["d6"], "TD2 Tech note, deleted by an AssignShifts holder")):
+            self.add_note(name, persona, date, text, mol=self.tech_mol, jt=None)
+        self.ev.setdefault("fixtures", {}).update({k: self.notes[k] for k in TECH_NOTES})
+
+    def read_tech_matrix(self, state):
+        out = {}
+        for persona in PERSONAS_T:
+            try:
+                page, data = self.read(persona, tech=True)
+                out[persona] = {"status": data["status"], "grid": data["grid"], "offered": self.offered(data),
+                                "listed": sorted({r["id"] for rows in data["rows"].values() for r in rows})}
+            except Exception as ex:  # noqa: BLE001 - recorded in the evidence, the checks below name it
+                out[persona] = {"error": err1(ex)}
+        self.ev["matrix"]["tech" + state] = out
+        return out
+
+    def refused_tech(self, state, P):
+        """The Tech calendar's refusals: a note-only author and an assigner-less Tech persona may not delete the lead's note T1 (403, note kept)."""
+        t1 = self.notes["T1"]
+        out = {}
+        for persona in (TECH_EMP, TECH_ASSIGNER):
+            r = self.api(persona, "/Api/Calendar/DeleteDayNote", {"noteId": t1})
+            still = db.count("CalendarDayNotes", "Id = ?", (t1,))
+            out[persona] = {"status": r["status"], "stillThere": still}
+            check(P, r["status"] == 403, f"T-{state}: DeleteDayNote of T1 by {persona} answered {r['status']} (expected 403)")
+            check(P, still == 1, f"T-{state}: T1 was deleted by {persona}")
+        self.ev.setdefault("refusedDelete", {})["tech" + state] = out
+
+    def case_t_off(self):
+        """Switch OFF: the Tech calendar is today's (no legacy class, plain labels, ``LegacyNote`` 404, markup hashed for ``--arg compare=``)."""
+        P = self.problems["T"]
+        d, n, en = self.d, self.notes, self.en
+        with Section(P, "T1/tech-header-off"):
+            self.need_tech()
+            page, data = self.read(TECH_LEAD, tech=True)
+            check(P, data["status"] == 200 and data["grid"], f"T1: the Tech Shifts grid did not load with the switch OFF ({data['status']})")
+            h = page.evaluate(HEADER_JS, d["d1"])
+            self.ev["off"]["techHeader"] = h
+            check(P, h is not None and bool(h["chips"]), "T1: the Tech calendar shows no day-note chip on d1 (OFF)")
+            check(P, not any(c["legacy"] for c in h["chips"]) and not h["legacyClassAnywhere"], "T1: a legacy class on the Tech calendar with the switch OFF")
+            check(P, not (h["root"] or {}).get("enabled"), "T1: data-annotations-enabled on the Tech grid with the switch OFF")
+            check(P, all(not (c["title"] or "").startswith(en["Annotation_LegacyNote"]) for c in h["chips"]), "T1: a Tech chip tooltip starts with 'Legacy note' with the switch OFF")
+            tr = h["trigger"]
+            check(P, tr is not None and bool(_fmt_re(en["Calendar_DayNotes_TriggerAriaLabel"]).match(tr["aria"] or "")) and "(2)" in (tr["aria"] or ""),
+                  f"T1: the Tech trigger aria-label is not the plain one with (2): {tr and tr['aria']}")
+            check(P, h["band"] is None, "T1: a Free Text band is rendered on the Tech calendar with the switch OFF")
+        with Section(P, "T2/tech-panel-off"):
+            page = self.page(TECH_LEAD)
+            page.click(f'.excel-calendar__day-notes-trigger[data-date="{d["d1"]}"]')
+            page.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
+            pn = page.evaluate(PANEL_JS)
+            check(P, pn["title"] == en["Calendar_DayNotes_PanelTitle"] and "cal-day-notes--legacy" not in pn["cls"], f"T2: Tech panel OFF: '{pn['title']}' / '{pn['cls']}'")
+            check(P, all(r["dash"] != "dashed" for r in pn["rows"]), "T2: a Tech panel row is dashed with the switch OFF")
+            check(P, sorted(r["id"] for r in pn["rows"]) == sorted([n["T1"], n["T2"]]), f"T2: the Tech panel lists {sorted(r['id'] for r in pn['rows'])}, expected T1 and T2")
+            page.keyboard.press("Escape")
+            ui.wait_fn(page, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
+        with Section(P, "T3/tech-endpoint-off"):
+            r = self.legacy(self.actor(TECH_LEAD), n["T1"], scope=self.tech_scope)
+            check(P, r["status"] == 404, f"T3: LegacyNote of a Tech note answered {r['status']} with the switch OFF (expected 404)")
+        with Section(P, "T4/tech-matrix-off"):
+            self.read_tech_matrix("OFF")
+        with Section(P, "T5/tech-refused-delete-off"):
+            self.refused_tech("OFF", P)
+        with Section(P, "T6/tech-page-baseline-off"):
+            page = self.page(TECH_LEAD)
+            r = self.digest_page(page, self.tech_url())
+            self.ev["offBaseline"].setdefault("pages", {})["shifts_tech"] = r
+            check(P, r.get("status") == 200 and not r.get("enabled") and not r.get("legacy"), f"T6: the Tech page OFF: {r}")
+
+    def case_t(self):
+        """Switch ON: the Tech calendar's (JobTypeId NULL) notes are labelled legacy, listed in the panel, readable through the Tech scope only,
+        and the delete rule is the one of the switch OFF."""
+        P = self.problems["T"]
+        i, d, n, en = self.ids, self.d, self.notes, self.en
+        tm, pm = self.tech_mol, self.tech_jt
+        tx = {n[k] for k in TECH_NOTES}
+        by_construction = {TECH_LEAD: tx, TECH_KABAR: tx, TECH_EMP: {n["T2"], n["TD1"], n["TD2"]}, TECH_ASSIGNER: set()}
+        with Section(P, "T7/tech-labels-on"):
+            self.need_tech()
+            page, data = self.read(TECH_LEAD, tech=True)
+            h = page.evaluate(HEADER_JS, d["d1"])
+            self.ev["on"]["techHeader"] = h
+            root = h["root"] or {}
+            check(P, bool(root.get("enabled")) and root.get("scope") == self.tech_scope, f"T7: the Tech grid root is {root}, expected enabled with scope {self.tech_scope}")
+            check(P, bool(h["chips"]) and all(c["legacy"] for c in h["chips"]), "T7: a Tech header chip lacks the legacy class with the switch ON")
+            check(P, all((c["title"] or "").split("\n")[0].strip() == en["Annotation_LegacyNote"] for c in h["chips"]), f"T7: a Tech chip tooltip's first line is not '{en['Annotation_LegacyNote']}'")
+            check(P, all(c["border"] == "dashed" and c["fontStyle"] == "italic" for c in h["chips"]), f"T7: Tech chip style: {[(c['border'], c['fontStyle']) for c in h['chips']][:2]}")
+            tr = h["trigger"]
+            check(P, tr is not None and bool(_fmt_re(en["Annotation_LegacyDayNotes_TriggerAriaLabel"]).match(tr["aria"] or "")) and "(2)" in (tr["aria"] or ""),
+                  f"T7: the Tech trigger aria-label '{tr and tr['aria']}' is not the legacy one with (2)")
+            for c in h["chips"]:
+                r = ratio(c["colors"])
+                check(P, r is not None and r >= AA, f"T7: Tech chip text contrast {r} < {AA}")
+            ui.shot(page, "leg01_tech_header")
+        with Section(P, "T8/tech-panel-on"):
+            page = self.page(TECH_LEAD)
+            page.click(f'.excel-calendar__day-notes-trigger[data-date="{d["d1"]}"]')
+            page.wait_for_selector("#calDayNotesPanel.is-open", timeout=5000)
+            pn = page.evaluate(PANEL_JS)
+            self.ev["on"]["techPanel"] = pn
+            check(P, pn["title"] == en["Annotation_LegacyDayNotes_PanelTitle"] and "cal-day-notes--legacy" in pn["cls"], f"T8: Tech panel: '{pn['title']}' / '{pn['cls']}'")
+            check(P, sorted(r["id"] for r in pn["rows"]) == sorted([n["T1"], n["T2"]]), f"T8: the Tech panel lists {sorted(r['id'] for r in pn['rows'])}, expected T1 and T2")
+            check(P, all(r["dash"] == "dashed" and r["tab"] is None and r["meta"].startswith("Written by") and bool(r["text"]) for r in pn["rows"]), f"T8: Tech panel rows: {[(r['id'], r['dash'], r['tab'], r['meta']) for r in pn['rows']]}")
+            for key in ("textColors", "metaColors"):
+                rr = ratio(pn[key])
+                check(P, rr is not None and rr >= AA, f"T8: Tech panel {key} contrast {rr} < {AA}")
+            ax = ui.run_axe(page, "#calDayNotesPanel")
+            serious = [v for v in ax["violations"] if v["impact"] in ("serious", "critical")]
+            check(P, not serious, f"T8: axe serious/critical violations on the Tech panel: {serious}")
+            ui.shot(page, "leg01_tech_panel")
+            page.keyboard.press("Escape")
+            ui.wait_fn(page, "() => !document.getElementById('calDayNotesPanel').classList.contains('is-open')", timeout=4000)
+            hax = ui.run_axe(page, f'th.excel-calendar__header-day[data-date="{d["d1"]}"]')
+            serious = [v for v in hax["violations"] if v["impact"] in ("serious", "critical")]
+            check(P, not serious, f"T8: axe serious/critical violations on the Tech header cell: {serious}")
+        with Section(P, "T9/tech-matrix-on"):
+            on = self.read_tech_matrix("ON")
+            off = self.ev["matrix"].get("techOFF", {})
+            for persona in PERSONAS_T:
+                m, o = on.get(persona, {}), off.get(persona, {})
+                check(P, "error" not in m and m.get("status") == 200, f"T9: {persona}: the Tech calendar did not load with the switch ON: {m}")
+                check(P, tx <= set(m.get("listed", [])), f"T9: {persona} lists {sorted(set(m.get('listed', [])) & tx)} of the Tech notes {sorted(tx)} (molecule-scoped: every desk of the molecule sees them all)")
+                check(P, sorted(set(m.get("offered", [])) & tx) == sorted(set(o.get("offered", [])) & tx), f"T9: {persona}: the offered x differs ON {sorted(set(m.get('offered', [])) & tx)} vs OFF {sorted(set(o.get('offered', [])) & tx)}")
+                check(P, set(m.get("offered", [])) & tx == by_construction[persona], f"T9: {persona} is offered x on {sorted(set(m.get('offered', [])) & tx)}, expected {sorted(by_construction[persona])}")
+        with Section(P, "T10/tech-endpoint-200"):
+            on = self.ev["matrix"].get("techON", {})
+            per, res = {}, {}
+            for persona in PERSONAS_T:
+                pg = self.actor(persona)
+                offered = set(on.get(persona, {}).get("offered", []))
+                per[persona] = {}
+                for name in TECH_NOTES:
+                    r = self.legacy(pg, n[name], scope=self.tech_scope)
+                    can = ((r["json"] or {}).get("actions") or {}).get("canDelete") if r["status"] == 200 else None
+                    per[persona][name] = {"status": r["status"], "canDelete": can, "offered": n[name] in offered}
+                    check(P, r["status"] == 200, f"T10: {persona} {name}: LegacyNote through the Tech scope answered {r['status']}")
+                    if r["status"] == 200:
+                        check(P, can == (n[name] in offered), f"T10: {persona} {name}: canDelete={can} but the x is {'offered' if n[name] in offered else 'not offered'}")
+            self.ev["tech"] = {"scope": self.tech_scope, "molecule": tm, "canDelete": per}
+            r = self.legacy(self.actor(TECH_LEAD), n["T1"], scope=self.tech_scope)
+            j = r["json"] or {}
+            check(P, "no-store" in (r["cc"] or "") and "application/json" in (r["ct"] or ""), f"T10: T1 headers: {r['cc']} / {r['ct']}")
+            check(P, j.get("type") == "A" and j.get("id") == n["T1"] and j.get("scope") == self.tech_scope and j.get("date") == d["d1"], f"T10: T1 identity fields: {j}")
+            check(P, j.get("text", "").endswith("T1 Tech note by the lead"), f"T10: T1 text: {j.get('text')}")
+            check(P, isinstance(j.get("authorName"), str) and bool(j.get("authorName")) and j.get("authorDeleted") is False and j.get("tab") is None, f"T10: T1 author/tab: {j.get('authorName')} {j.get('authorDeleted')} {j.get('tab')}")
+            check(P, j.get("actions") == {"canDelete": True, "canEdit": False}, f"T10: T1 actions: {j.get('actions')}")
+        with Section(P, "T11/tech-endpoint-404"):
+            lead = self.actor(TECH_LEAD)
+            oren = self.actor("moladmin_oren")
+            probes = (
+                ("404-job-typed-scope-of-the-tech-molecule", lead, n["T1"], f"shifts:{tm}:{pm}"),
+                ("404-oren-job-typed-scope", lead, n["T1"], f"shifts:{i.mol}:{i.jt}"),
+                ("404-other-molecule-tech-spelling", lead, n["T1"], f"shifts:{i.mol}:tech"),
+                ("404-tech-scope-with-a-tab", lead, n["T1"], f"{self.tech_scope}:tab{self.tab_geo}"),
+                ("404-viewer-cannot-see-the-tech-molecule", oren, n["T1"], self.tech_scope),
+                ("404-job-typed-note-through-its-molecules-tech-spelling", oren, n["N1"], f"shifts:{i.mol}:tech"),
+                ("404-job-typed-note-through-the-tech-molecule", lead, n["N1"], self.tech_scope))
+            res = {}
+            for name, pg, nid, scope in probes:
+                r = self.legacy(pg, nid, scope=scope)
+                res[name] = r["status"]
+                check(P, r["status"] == 404, f"T11: {name}: answered {r['status']}, expected 404")
+            emp = self.actor(TECH_EMP)
+            r = self.legacy(emp, n["T2"], scope=self.tech_scope)
+            res["200-other-desk-same-molecule"] = r["status"]
+            check(P, r["status"] == 200, f"T11: an employee of another desk of the Tech molecule reading T2 answered {r['status']}, expected 200")
+            self.ev.setdefault("tech", {})["notFound"] = res
+        with Section(P, "T12/tech-refused-delete-on"):
+            self.refused_tech("ON", P)
+        with Section(P, "T13/tech-real-click-author"):
+            self.click_delete(TECH_EMP, "TD1", via="chip", P=P, tech=True)
+        with Section(P, "T14/tech-real-click-assign-shifts"):
+            self.click_delete(TECH_KABAR, "TD2", via="panel", P=P, tech=True)
+        with Section(P, "T15/tech-job-type-rule"):
+            # the structure that makes NULL a value: a Tech molecule names no job type, any other molecule must (both answer 400, nothing is stored)
+            before = db.count("CalendarDayNotes", "Text LIKE ?", (f"{self.label}%",))
+            r1 = self.api(TECH_LEAD, "/Api/Calendar/QuickAddDayNote", {"date": d["d2"], "text": f"{self.label} T-bad1 job type on a Tech molecule", "moleculeId": tm, "jobTypeId": pm, "tabId": None})
+            r2 = self.api("moladmin_oren", "/Api/Calendar/QuickAddDayNote", {"date": d["d2"], "text": f"{self.label} T-bad2 no job type on a job-typed molecule", "moleculeId": i.mol, "jobTypeId": None, "tabId": None})
+            check(P, r1["status"] == 400, f"T15: QuickAddDayNote with a job type on the Tech molecule answered {r1['status']}, expected 400")
+            check(P, r2["status"] == 400, f"T15: QuickAddDayNote without a job type on a job-typed molecule answered {r2['status']}, expected 400")
+            check(P, db.count("CalendarDayNotes", "Text LIKE ?", (f"{self.label}%",)) == before, "T15: a refused QuickAddDayNote stored a row")
 
     # ---- H: language x viewport x theme --------------------------------------------------------------------------------
     def case_h(self):
@@ -1121,9 +1351,12 @@ def run(ctx):
             r.make_fixtures()
         if "N1" not in r.notes or "M2" not in r.notes:
             raise AssertionError(f"the fixtures were not completed: {sorted(r.notes)}")
+        with Section(r.problems["T"], "T0/fixtures"):
+            r.make_tech_fixtures()
         # ---- switch OFF
         r.switch_on = False
         r.case_a()
+        r.case_t_off()
         r.case_d_off()
         if compare:
             with Section(r.problems["A"], "A7/compare"):
@@ -1135,6 +1368,7 @@ def run(ctx):
         r.case_d()
         r.case_e()
         r.case_f()
+        r.case_t()
         r.case_h()
         after_probe = True
     finally:
