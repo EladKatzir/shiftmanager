@@ -25,7 +25,8 @@ namespace ShiftManager.Services.Annotations;
 ///
 /// <para>Everything but the On-Call rule reuses <see cref="ICalendarAnchorValidator"/>, the one definition of "this
 /// person / shift slot is on this calendar level", so the grid and the endpoint cannot drift apart. Its documented limits
-/// carry over: a day outside 2000-01-01 … today + 2 years, or an inactive tab, is "not displayed" (a 404). Not covered, by
+/// carry over: a day outside 2000-01-01 … today + 2 years is "not displayed" (a 404). A deactivated tab of the Shifts
+/// calendar is judged by the calendar level it belongs to: its notes stay readable, like the legacy day notes. Not covered, by
 /// design: the duty-holder staged only in someone's private Draft, and On-Call with no area (the "all areas" view names no
 /// calendar scope).</para>
 /// </summary>
@@ -47,8 +48,7 @@ public static class LegacyTextEntryScope
         switch (calendar.Kind)
         {
             case AnnotationCalendarKind.Shifts:
-                return await IsOnPersonRowAsync(validator, note, calendar)
-                    || await IsOnShownShiftAsync(db, validator, note, calendar);
+                return await IsOnShiftsLevelAsync(db, validator, note, calendar);
 
             case AnnotationCalendarKind.Chores:
             case AnnotationCalendarKind.Overview:
@@ -60,6 +60,30 @@ public static class LegacyTextEntryScope
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// The Shifts rule: the person's row, or a shift the level shows. A DEACTIVATED tab is "readable, never written" (the
+    /// resolver says so, and the legacy day notes of type A stay readable on one), so a person note is judged there by the
+    /// tab's calendar level (the molecule and job type without the tab) when the validator refuses the tab as inactive: what
+    /// the calendar shows of the person is what its deactivated tab shows. Only an inactive tab falls back: an active one is
+    /// judged by its own roster, and a tab that does not exist or belongs to another calendar stays unreadable. (The page never
+    /// draws the badge of a deactivated tab; this is for a client that still holds one.)
+    /// </summary>
+    private static async Task<bool> IsOnShiftsLevelAsync(AppDbContext db, ICalendarAnchorValidator validator, CalendarTextEntry note,
+        CalendarRef calendar)
+    {
+        var onRow = await validator.ValidateAsync(new CellAnchor(calendar, AnnotationAnchorKind.PersonDay, note.Date, note.UserId));
+        if (onRow.Ok)
+            return true;
+
+        if (calendar.TabId.HasValue && onRow.Reason == AnchorRejection.TabInactive)
+        {
+            var level = calendar.CalendarLevel;
+            return await IsOnPersonRowAsync(validator, note, level) || await IsOnShownShiftAsync(db, validator, note, level);
+        }
+
+        return await IsOnShownShiftAsync(db, validator, note, calendar);
     }
 
     private static async Task<bool> IsOnPersonRowAsync(ICalendarAnchorValidator validator, CalendarTextEntry note,
