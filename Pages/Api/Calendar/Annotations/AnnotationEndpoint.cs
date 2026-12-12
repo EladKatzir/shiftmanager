@@ -76,9 +76,10 @@ public sealed class AnnotationEndpointServices
 /// <para>Context provenance (FND-04 review M-6): a <see cref="CalendarContext"/> is only ever obtained from
 /// <see cref="ICalendarScopeResolver.ResolveAsync"/> for the caller's own id — in <see cref="ResolveForReadAsync"/> or
 /// inside <c>AuthorizeWriteAsync</c> — never built from client data, and no client permission flag is read.</para>
-/// <para>Wire format: this endpoint family's own <see cref="JsonOptions"/> (camelCase names, camelCase string enums);
-/// no global converter is involved. Covered by ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix
-/// (CSRF = the X-Requested-With check), so no separate whitelist entry is needed.</para>
+/// <para>Wire format: this endpoint family's own <see cref="JsonOptions"/> (camelCase names, camelCase string enums, every
+/// DateTime as UTC with a trailing Z - <see cref="UtcDateTimeJsonConverter"/>); no global converter is involved.
+/// Covered by ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix (CSRF = the X-Requested-With check), so no
+/// separate whitelist entry is needed.</para>
 /// </summary>
 public abstract class AnnotationEndpointModel : PageModel
 {
@@ -97,7 +98,11 @@ public abstract class AnnotationEndpointModel : PageModel
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
+        Converters =
+        {
+            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new UtcDateTimeJsonConverter()
+        }
     };
 
     protected AnnotationEndpointModel(AnnotationEndpointServices services)
