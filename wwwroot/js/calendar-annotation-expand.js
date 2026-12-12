@@ -388,7 +388,10 @@
         var trigger = target && target.closest ? target.closest(TRIGGER_SELECTOR) : null;
         if (!trigger || !annotatedGridOf(trigger)) return;
         event.preventDefault();
-        event.stopPropagation();   // the cell / chip handlers below do not see a click on an annotation control
+        // Later document-level listeners of the BUBBLE phase do not see a click on an annotation control. stopPropagation() does NOT
+        // reach the other capture listeners of `document` (UI-02-FX2 AF-3: calendar-bottom-sheet.js is one): that one ignores the
+        // annotation controls by selector, as the other consumers of a cell click do.
+        event.stopPropagation();
         open(trigger);
     }, true);
 

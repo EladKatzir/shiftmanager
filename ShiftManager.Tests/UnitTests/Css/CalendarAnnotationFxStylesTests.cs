@@ -272,15 +272,16 @@ public class CalendarAnnotationFxStylesTests
     {
         var rules = Rules(Annotations);
         var expand = One(rules, ".cal-annot__expand");
-        var selector = CellInheritedSelector(".cal-annot__expand:not([hidden])");
 
         // The expand control is absolute at the cell's bottom inline-start corner: [inset, inset + size] from the padding edge.
-        // The inherited line is the cell's last line, laid out from the cell's padding: its margin has to cover the difference.
+        // The inherited line is the cell's last line, laid out from the cell's padding. UI-02-FX2 AF-1: the line sits inside the
+        // container, whose inline-start padding covers the difference (the line adds no margin of its own: that would reserve twice).
         var fine = Px(expand.Declared("inset-inline-start")) + Px(expand.Declared("min-inline-size")) + Gap - CellPadding();
-        Px(One(rules, selector).Declared("margin-inline-start")).Should().BeGreaterThanOrEqualTo(fine, "fine pointer: 16 px control");
+        Px(One(rules, CellPreview).Declared("padding-inline-start")).Should().BeGreaterThanOrEqualTo(fine, "fine pointer: 16 px control");
 
         var coarse = Px(expand.Declared("inset-inline-start")) + Px(One(rules, ".cal-annot__expand", "(pointer: coarse)").Declared("min-inline-size")) + Gap - CellPadding();
-        Px(One(rules, selector, "(pointer: coarse)").Declared("margin-inline-start")).Should().BeGreaterThanOrEqualTo(coarse, "coarse pointer: 20 px control");
+        Px(One(rules, CellPreview, "(pointer: coarse)").Declared("padding-inline-start")).Should().BeGreaterThanOrEqualTo(coarse, "coarse pointer: 20 px control");
+        rules.Where(r => r.Selector == CellInheritedSelector(".cal-annot__expand:not([hidden])")).Should().BeEmpty("no second reserve on the line itself");
     }
 
     [Fact]
@@ -293,8 +294,11 @@ public class CalendarAnnotationFxStylesTests
         var fine = Px(edit.Declared("inset-inline-end")) + Px(edit.Declared("min-inline-size")) + Gap - CellPadding();
         Px(One(rules, selector).Declared("margin-inline-end")).Should().BeGreaterThanOrEqualTo(fine);
 
+        // coarse (UI-02-FX2 AF-1): the line's end offset is the container's end padding plus the line's own margin (reset to 0 there)
         var coarse = Px(edit.Declared("inset-inline-end")) + Px(One(rules, ".cal-annot__edit", "(pointer: coarse)").Declared("min-inline-size")) + Gap - CellPadding();
-        Px(One(rules, selector, "(pointer: coarse)").Declared("margin-inline-end")).Should().BeGreaterThanOrEqualTo(coarse);
+        var ownMargin = rules.Where(r => r.Selector == selector && r.Media == "(pointer: coarse)").Select(r => r.Declared("margin-inline-end")).LastOrDefault(v => v != null)
+                        ?? One(rules, selector).Declared("margin-inline-end");
+        (Px(One(rules, CellPencilPreview, "(pointer: coarse)").Declared("padding-inline-end")) + Px(ownMargin)).Should().BeGreaterThanOrEqualTo(coarse);
     }
 
     [Fact]
@@ -631,8 +635,11 @@ public class CalendarAnnotationFxStylesTests
 
     // ---- R128 (fix round 1): the expand control does not cover the preview's text ----------------------------------------------------
 
+    // UI-02-FX2 AF-1: the reserve moved from the preview (a <bdi>, whose inline sides follow the text's direction) to the container
+    // (a div that takes the grid's direction, like the controls); CalendarAnnotationFx2StylesTests pins the direction model and the
+    // exact arithmetic. The constants keep their names; what they select is the container of a cell whose expand control is shown.
     private const string CellPreview =
-        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text";
+        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden]))";
 
     [Fact]
     public void ThePreviewOfACellWithAnExpandControl_StartsPastTheControl_OnEitherPointer()
@@ -666,8 +673,10 @@ public class CalendarAnnotationFxStylesTests
         // :not([hidden]) (the script reveals the control on overflow; a hidden control covers nothing), not the header band (its
         // expand is a flex item) and not the month variant (its control is static, in flow).
         CellPreview.Should().Contain(":has(> .cal-annot__expand:not([hidden]))").And.Contain(":not(.cal-annot--header)").And.Contain(":not(.cal-annot--compact)");
-        Rules(Annotations).Where(r => r.Selector.EndsWith("> .cal-annot__text", StringComparison.Ordinal) && r.Declared("padding-inline-start") != null)
+        Rules(Annotations).Where(r => r.Selector.Contains("cal-annot__expand", StringComparison.Ordinal) && r.Declared("padding-inline-start") != null)
             .Select(r => r.Selector).Distinct().Should().BeEquivalentTo(new[] { CellPreview });
+        Rules(Annotations).Where(r => r.Selector.EndsWith("> .cal-annot__text", StringComparison.Ordinal))
+            .Should().BeEmpty("nothing reserves on the preview any more (AF-1)");
     }
 
     // ---- fix round 2 -------------------------------------------------------------------------------------------------------------
@@ -691,7 +700,7 @@ public class CalendarAnnotationFxStylesTests
     }
 
     private const string CellPencilPreview =
-        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot__text";
+        ".cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit)";   // the container (AF-1), no longer the preview
 
     [Fact]
     public void OnACoarsePointer_ThePreviewEndsBeforeTheAlwaysVisibleWritersPencil()
