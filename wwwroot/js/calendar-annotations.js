@@ -267,11 +267,255 @@
         return api;
     }
 
+    // ---- Save queue ---------------------------------------------------------------------------------------------------
+
+    function failureReason(status) {
+        if (status === 409) return 'conflict';
+        if (status === 400) return 'invalid';
+        if (status === 401) return 'unauthorized';
+        if (status === 403) return 'forbidden';
+        if (status === 404) return 'notFound';
+        return 'server';
+    }
+
+    function nonNegativeInt(value) {
+        var n = typeof value === 'number' ? value : parseInt(value, 10);
+        return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+
+    /**
+     * Per-anchor save queue for POST FreeText.
+     *   deps.post(anchor, text, baseVersion) -> Promise<{ status, body }>   (rejects on a network error)
+     *   deps.onSaved(anchor, result), deps.onSaveFailed(anchor, failure), deps.onEventsReleased(events[])
+     *
+     * Rules:
+     *   - one save in flight per anchor; saves of different anchors never wait for each other;
+     *   - the base sent is max(the editor's base, the version this tab last saved for the anchor): a save queued behind
+     *     another on the same anchor chains from the previous response, and a reopened editor with a stale base never
+     *     conflicts with the tab's own earlier save. Only the tab's OWN saves raise it — a version learned from someone
+     *     else's event never does, so a foreign change in between is still a real 409;
+     *   - a failure (409 / 4xx / 5xx / network / an answer that is not the endpoint's) ends that anchor's chain: the saves
+     *     queued behind it are dropped ('superseded') and the anchor is handed back ONCE with the newest text typed;
+     *   - Free Text events for an anchor with a save in flight or queued are held and judged when the save resolves:
+     *     version <= last saved by this tab = own echo (dropped), otherwise released to the patcher. Events are never
+     *     filtered by user: the same user's other tab has a higher version and passes.
+     */
+    function createSaveQueue(deps) {
+        deps = deps || {};
+        var log = typeof deps.log === 'function' ? deps.log : noop;
+        var hooks = {
+            onSaved: deps.onSaved,
+            onSaveFailed: deps.onSaveFailed,
+            onEventsReleased: deps.onEventsReleased
+        };
+        var states = {};           // anchorKey -> { anchor, inFlight, pending[], lastSaved, held[], failed }
+        var idleWaiters = [];
+
+        function stateOf(anchor, create) {
+            var key = typeof anchor === 'string' ? anchor : anchorKey(anchor);
+            var state = states[key];
+            if (!state && create) {
+                state = states[key] = { key: key, anchor: anchor, inFlight: null, pending: [], lastSaved: 0, held: [], failed: null };
+            }
+            return state || null;
+        }
+
+        function busyState(state) {
+            return !!state && (state.inFlight !== null || state.pending.length > 0);
+        }
+
+        function isBusy(anchor) {
+            if (anchor !== undefined && anchor !== null) return busyState(stateOf(anchor, false));
+            for (var key in states) {
+                if (Object.prototype.hasOwnProperty.call(states, key) && busyState(states[key])) return true;
+            }
+            return false;
+        }
+
+        function failures() {
+            var list = [];
+            for (var key in states) {
+                if (Object.prototype.hasOwnProperty.call(states, key) && states[key].failed) list.push(states[key].failed);
+            }
+            return list;
+        }
+
+        function settleIdle() {
+            if (idleWaiters.length === 0 || isBusy()) return;
+            var waiters = idleWaiters;
+            idleWaiters = [];
+            var clean = failures().length === 0;
+            for (var i = 0; i < waiters.length; i++) waiters[i](clean);
+        }
+
+        /** Resolves when nothing is in flight or queued: true when no failed save is waiting for the user. */
+        function whenIdle() {
+            return new Promise(function (resolve) {
+                idleWaiters.push(resolve);
+                settleIdle();
+            });
+        }
+
+        function enqueueSave(anchor, text, options) {
+            var state = stateOf(anchor, true);
+            state.anchor = anchor;
+            state.failed = null;       // saving again is the retry of a handed-back anchor
+            return new Promise(function (resolve) {
+                state.pending.push({
+                    anchor: anchor,
+                    text: text === null || text === undefined ? '' : String(text),
+                    baseVersion: nonNegativeInt(options && options.baseVersion),
+                    resolve: resolve
+                });
+                pump(state);
+            });
+        }
+
+        function pump(state) {
+            if (state.inFlight !== null || state.pending.length === 0) return;
+            var job = state.pending.shift();
+            state.inFlight = job;
+            job.sentBase = Math.max(job.baseVersion, state.lastSaved);
+            var sent;
+            try {
+                sent = Promise.resolve(deps.post(job.anchor, job.text, job.sentBase));
+            } catch (e) {
+                sent = Promise.reject(e);
+            }
+            sent.then(
+                function (response) { complete(state, job, response, null); },
+                function (error) { complete(state, job, null, error); });
+        }
+
+        function complete(state, job, response, error) {
+            state.inFlight = null;
+            var status = response && typeof response.status === 'number' ? response.status : 0;
+            var body = response ? response.body : null;
+            var saved = status === 200 && !!body && typeof body === 'object'
+                && (typeof body.version === 'number' || body.noChange === true);
+
+            if (saved) {
+                var result = { ok: true, noChange: body.noChange === true, baseVersion: job.sentBase };
+                if (typeof body.version === 'number') {
+                    state.lastSaved = Math.max(state.lastSaved, body.version);
+                    result.version = body.version;
+                    result.savedAt = body.savedAt;
+                } else {
+                    result.version = job.sentBase;
+                }
+                releaseHeld(state);
+                job.resolve(result);
+                safeCall(hooks.onSaved, [job.anchor, result], log);
+                pump(state);
+                settleIdle();
+                return;
+            }
+
+            var failure = {
+                ok: false,
+                reason: response ? (status === 200 ? 'server' : failureReason(status)) : 'network',
+                status: status,
+                anchor: job.anchor,
+                text: job.text,
+                baseVersion: job.sentBase
+            };
+            if (body && typeof body === 'object') {
+                if (body.server) failure.server = body.server;
+                if (body.error) failure.error = body.error;
+                if (body.message) failure.message = body.message;
+            }
+            if (error) failure.cause = error;
+
+            // The chain ends here: what was queued behind carries newer text for the same anchor, so the newest one is
+            // what goes back to the user — once.
+            var dropped = state.pending;
+            state.pending = [];
+            var handBack = failure;
+            if (dropped.length > 0) {
+                handBack = {};
+                for (var name in failure) {
+                    if (Object.prototype.hasOwnProperty.call(failure, name)) handBack[name] = failure[name];
+                }
+                handBack.text = dropped[dropped.length - 1].text;
+            }
+            state.failed = handBack;
+            releaseHeld(state);
+            job.resolve(failure);
+            for (var i = 0; i < dropped.length; i++) {
+                dropped[i].resolve({
+                    ok: false, reason: 'superseded', status: 0, anchor: dropped[i].anchor, text: dropped[i].text,
+                    baseVersion: dropped[i].baseVersion, causedBy: failure
+                });
+            }
+            safeCall(hooks.onSaveFailed, [job.anchor, handBack], log);
+            settleIdle();
+        }
+
+        function releaseHeld(state) {
+            if (state.held.length === 0) return;
+            var held = state.held;
+            state.held = [];
+            var released = [];
+            for (var i = 0; i < held.length; i++) {
+                if (held[i].version <= state.lastSaved) continue;     // own echo
+                released.push(held[i]);
+            }
+            if (released.length > 0) safeCall(hooks.onEventsReleased, [released], log);
+        }
+
+        /**
+         * A realtime event for an anchor: evt = { key, kind, version, ... }.
+         * 'held'  — a save of this anchor is in flight or queued; the event is judged when it resolves;
+         * 'echo'  — a version this tab saved itself: ignore;
+         * 'pass'  — someone else's change (or a note event): handle it now.
+         */
+        function offerEvent(evt) {
+            if (!evt || evt.kind !== 'freeText') return 'pass';
+            var state = stateOf(evt.key, false);
+            if (!state) return 'pass';
+            if (busyState(state)) {
+                state.held.push(evt);
+                return 'held';
+            }
+            return evt.version <= state.lastSaved ? 'echo' : 'pass';
+        }
+
+        function lastSavedVersion(anchor) {
+            var state = stateOf(anchor, false);
+            return state ? state.lastSaved : 0;
+        }
+
+        function clearFailure(anchor) {
+            var state = stateOf(anchor, false);
+            if (!state || !state.failed) return false;
+            state.failed = null;
+            settleIdle();
+            return true;
+        }
+
+        return {
+            enqueueSave: enqueueSave,
+            isBusy: isBusy,
+            whenIdle: whenIdle,
+            failures: failures,
+            clearFailure: clearFailure,
+            offerEvent: offerEvent,
+            lastSavedVersion: lastSavedVersion,
+            setHooks: function (next) {
+                next = next || {};
+                if ('onSaved' in next) hooks.onSaved = next.onSaved;
+                if ('onSaveFailed' in next) hooks.onSaveFailed = next.onSaveFailed;
+                if ('onEventsReleased' in next) hooks.onEventsReleased = next.onEventsReleased;
+            }
+        };
+    }
+
     // ---- core:more ----
 
     var core = {
         anchorKey: anchorKey,
-        createEditGuard: createEditGuard
+        createEditGuard: createEditGuard,
+        createSaveQueue: createSaveQueue
     };
 
     // ---- Node guard (unit tests); the browser part below never runs there -------------------------------------------
