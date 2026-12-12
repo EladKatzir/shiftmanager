@@ -510,12 +510,371 @@
         };
     }
 
-    // ---- core:more ----
+    // ---- Pure rules of the patcher --------------------------------------------------------------------------------------
+
+    // SignalR's JSON protocol sends camelCase; nothing pins that, so both spellings are read.
+    function pick(obj, name) {
+        if (obj[name] !== undefined) return obj[name];
+        return obj[name.charAt(0).toUpperCase() + name.slice(1)];
+    }
+
+    function tabIdOf(value) {
+        if (value === null || value === undefined || value === '') return null;
+        var n = typeof value === 'number' ? value : parseInt(value, 10);
+        return isFinite(n) ? n : null;
+    }
+
+    function dateOf(value) {
+        return typeof value === 'string' ? value.slice(0, 10) : '';
+    }
+
+    /** AnnotationChanged payload -> { scopeKey, calendarKey, tabId, anchorKind, date, targetId, kind, version, changeType }. */
+    function normalizeEvent(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        return {
+            scopeKey: String(pick(raw, 'scopeKey') || ''),
+            calendarKey: String(pick(raw, 'calendarKey') || ''),
+            tabId: tabIdOf(pick(raw, 'tabId')),
+            anchorKind: String(pick(raw, 'anchorKind') || ''),
+            date: dateOf(pick(raw, 'date')),
+            targetId: nonNegativeInt(pick(raw, 'targetId')),
+            kind: String(pick(raw, 'kind') || ''),
+            version: nonNegativeInt(pick(raw, 'version')),
+            changeType: String(pick(raw, 'changeType') || '')
+        };
+    }
+
+    /**
+     * 05 §10 client level filter. view = { scopeKey, calendarKey, tabId } of the displayed grid.
+     * On a tab: calendar-level events (no tab) and that tab's events. On All: calendar-level events and every tab's
+     * events (they feed the inherited lines). Another calendar sharing the hub group is not relevant.
+     * ownLevel: the event is about the level this page edits (its version is comparable with data-annot-v).
+     */
+    function levelFilter(rawEvent, view) {
+        var evt = normalizeEvent(rawEvent);
+        var none = { relevant: false, ownLevel: false };
+        if (!evt || !view || !view.calendarKey || !view.scopeKey) return none;
+        if (evt.calendarKey !== view.calendarKey) return none;
+        var viewTab = tabIdOf(view.tabId);
+        if (viewTab !== null && evt.tabId !== null && evt.tabId !== viewTab) return none;
+        return { relevant: true, ownLevel: evt.scopeKey === view.scopeKey };
+    }
+
+    /** A fragment replaces what a cell shows only when it is not older than the cell's data-annot-v. */
+    function shouldApplyFragment(fragmentVersion, domVersion) {
+        if (typeof fragmentVersion !== 'number' || !isFinite(fragmentVersion)) return false;
+        var shown = typeof domVersion === 'number' && isFinite(domVersion) ? domVersion : 0;
+        return fragmentVersion >= shown;
+    }
+
+    // yyyy-MM-dd strings compare as dates. An unknown range never filters.
+    function dateInRange(date, from, to) {
+        if (!date) return false;
+        if (!from || !to) return true;
+        return date >= from && date <= to;
+    }
+
+    function rangesOverlap(aFrom, aTo, bFrom, bTo) {
+        if (!aFrom || !aTo || !bFrom || !bTo) return true;
+        return aFrom <= bTo && bFrom <= aTo;
+    }
+
+    /** here / fresh = { build, annotations } read from <meta name="sm-build"> and <meta name="sm-annotations">. */
+    function buildChanged(here, fresh) {
+        if (!here || !here.build) return false;        // this page never knew its build: nothing to compare
+        fresh = fresh || {};
+        return (fresh.build || '') !== here.build || (fresh.annotations || '') !== (here.annotations || '');
+    }
+
+    var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+    var ROW_ID_PATTERN = /^(shift|user)-(\d+)$/;
+
+    /**
+     * Where the pre-rendered chip indicators of a CellFragment `indicators` entry live (JS only toggles `hidden`):
+     * a shift slot's indicator sits on that shift type's chips in the By Person rows of the date; a person-day's on
+     * that person's chips in the By Shift rows. Null for anything else.
+     */
+    function indicatorSelector(indicator, date) {
+        if (!indicator || !DATE_PATTERN.test(String(date))) return null;
+        var match = ROW_ID_PATTERN.exec(String(indicator.rowId || ''));
+        if (!match) return null;
+        var cell = ' td[data-date="' + date + '"] ';
+        return match[1] === 'shift'
+            ? 'tr[data-row-id^="user-"]' + cell + '[data-shift-type-id="' + match[2] + '"] .cal-ctx-ind'
+            : 'tr[data-row-id^="shift-"]' + cell + '[data-user-id="' + match[2] + '"] .cal-ctx-ind';
+    }
+
+    // ---- Patcher ------------------------------------------------------------------------------------------------------
+
+    /**
+     * Turns realtime events into in-place patches.
+     *   deps.getView()                 -> { scopeKey, calendarKey, tabId, startDate, endDate, compact } | null
+     *   deps.fetchFragment(anchor, view) -> Promise<{ version, html, indicators } | null>   (null = not available)
+     *   deps.dom.cells(anchor)         -> every cell showing the anchor (mirrored rows), each { version: number|null }
+     *   deps.dom.applyTo(cell, fragment), deps.dom.applyIndicators(anchor, indicators)
+     *   deps.queue (offerEvent), deps.guard (inputsFor), deps.refreshGrid()
+     *
+     * Ordering: one fragment fetch per anchor at a time with one trailing fetch for whatever arrived meanwhile; a
+     * fragment older than a cell's data-annot-v (or than what this page already applied to a cell that draws no
+     * container) is dropped; a fragment fetched before a full grid swap is discarded and fetched again.
+     */
+    function createPatcher(deps) {
+        deps = deps || {};
+        var log = typeof deps.log === 'function' ? deps.log : noop;
+        var dom = deps.dom || {};
+        var fetches = {};          // anchorKey -> { anchor, running, again, promise }
+        var known = {};            // anchorKey -> { anchor, version, seq }: what events and own saves told this page
+        var applied = {};          // anchorKey -> highest fragment version applied
+        var listeners = [];
+        var seq = 0;
+        var epoch = 0;             // grows with every full grid swap
+        var refreshStartSeq = null;
+        var lastGridSeq = 0;
+
+        function view() {
+            return safeCall(deps.getView, [], log) || null;
+        }
+
+        function touch(key, anchor, version) {
+            var entry = known[key] || (known[key] = { anchor: anchor, version: 0, seq: 0 });
+            entry.anchor = anchor;
+            entry.seq = ++seq;
+            if (version > entry.version) entry.version = version;
+        }
+
+        function notifyInputs(key, anchor, evt, ownLevel) {
+            var guard = deps.guard;
+            if (!guard || typeof guard.inputsFor !== 'function') return;
+            var open = guard.inputsFor(key);
+            for (var i = 0; i < open.length; i++) {
+                var input = open[i];
+                if (typeof input.onRemoteChange !== 'function') continue;
+                var dirty = false;
+                try { dirty = typeof input.isDirty === 'function' && !!input.isDirty(); } catch (e) { dirty = false; }
+                // Only someone else's Free Text on the level being edited can collide with what the user is typing.
+                var collides = dirty && ownLevel && evt.kind === 'freeText';
+                safeCall(function () {
+                    input.onRemoteChange(anchor, {
+                        state: collides ? 'changedElsewhere' : 'refresh',
+                        kind: evt.kind, version: evt.version, changeType: evt.changeType, ownLevel: ownLevel, dirty: dirty
+                    });
+                }, [], log);
+            }
+        }
+
+        function process(evt, released) {
+            var current = view();
+            var level = levelFilter(evt, current);
+            if (!level.relevant) return 'ignored';
+            if (!evt.anchorKind || !dateInRange(evt.date, current.startDate, current.endDate)) return 'ignored';
+
+            // Whatever level changed, the cell to redraw is the VIEWED level's (its fragment renders both levels).
+            var anchor = { scope: current.scopeKey, kind: evt.anchorKind, date: evt.date, target: evt.targetId };
+            var key = anchorKey(anchor);
+            var versioned = level.ownLevel && evt.kind === 'freeText';
+
+            if (versioned && !released && deps.queue && typeof deps.queue.offerEvent === 'function') {
+                var verdict = deps.queue.offerEvent({ key: key, kind: 'freeText', version: evt.version, event: evt });
+                if (verdict === 'held' || verdict === 'echo') return verdict;
+            }
+
+            touch(key, anchor, versioned ? evt.version : 0);
+            for (var i = 0; i < listeners.length; i++) safeCall(listeners[i], [evt, anchor, level], log);
+            notifyInputs(key, anchor, evt, level.ownLevel);
+            refreshAnchor(anchor);
+            return 'patched';
+        }
+
+        function onAnnotationChanged(raw) {
+            var evt = normalizeEvent(raw);
+            return evt ? process(evt, false) : 'ignored';
+        }
+
+        /** An event the queue held while a save of its anchor was in flight, now known not to be this tab's echo. */
+        function deliverReleased(heldEvent) {
+            return heldEvent && heldEvent.event ? process(heldEvent.event, true) : 'ignored';
+        }
+
+        function onBulkChanged(raw) {
+            if (!raw || typeof raw !== 'object') return false;
+            var current = view();
+            if (!current || !current.calendarKey) return false;
+            if (String(pick(raw, 'calendarKey') || '') !== current.calendarKey) return false;
+            if (!rangesOverlap(dateOf(pick(raw, 'from')), dateOf(pick(raw, 'to')), current.startDate, current.endDate)) return false;
+            safeCall(deps.refreshGrid, [], log);
+            return true;
+        }
+
+        function apply(anchor, fragment) {
+            var key = anchorKey(anchor);
+            var floor = applied[key] || 0;
+            if (fragment.version < floor) return;          // older than what this page already drew for the anchor
+            var cells = safeCall(dom.cells, [anchor], log) || [];
+            for (var i = 0; i < cells.length; i++) {
+                var shown = typeof cells[i].version === 'number' ? cells[i].version : floor;
+                if (shouldApplyFragment(fragment.version, shown)) safeCall(dom.applyTo, [cells[i], fragment, anchor], log);
+            }
+            applied[key] = fragment.version;
+            safeCall(dom.applyIndicators, [anchor, fragment.indicators || []], log);
+        }
+
+        function run(state) {
+            state.again = false;
+            var startedIn = epoch;
+            var current = view();
+            if (!current || state.anchor.scope !== current.scopeKey) return Promise.resolve(false);
+            var fetched;
+            try {
+                fetched = Promise.resolve(deps.fetchFragment(state.anchor, current));
+            } catch (e) {
+                fetched = Promise.reject(e);
+            }
+            return fetched.then(function (fragment) {
+                if (startedIn !== epoch) {
+                    state.again = true;                     // fetched before a grid swap: not trustworthy any more
+                } else if (fragment && typeof fragment.version === 'number') {
+                    apply(state.anchor, fragment);
+                }
+            }, function (e) {
+                log('fragment fetch failed', e);
+            }).then(function () {
+                return state.again ? run(state) : true;
+            });
+        }
+
+        /** Fetch the anchor's fragment and patch every cell showing it. One fetch at a time per anchor. */
+        function refreshAnchor(anchor) {
+            var key = anchorKey(anchor);
+            var state = fetches[key] || (fetches[key] = { anchor: anchor, running: false, again: false, promise: null });
+            state.anchor = anchor;
+            if (state.running) {
+                state.again = true;
+                return state.promise;
+            }
+            state.running = true;
+            state.promise = run(state).then(
+                function (result) { state.running = false; return result; },
+                function (e) { state.running = false; log('patch failed', e); return false; });
+            return state.promise;
+        }
+
+        /** The tab's own save answered: the cell shows the new text (the echo that follows is ignored by the queue). */
+        function noteOwnSave(anchor, version) {
+            var current = view();
+            if (!current || !anchor || anchor.scope !== current.scopeKey) return;
+            touch(anchorKey(anchor), anchor, nonNegativeInt(version));
+            refreshAnchor(anchor);
+        }
+
+        /** _doCalendarRefresh is about to fetch the page: changes from now on may be missing from what it swaps in. */
+        function noteRefreshStart() {
+            refreshStartSeq = seq;
+        }
+
+        /**
+         * The whole grid was replaced. Fragment fetches still in flight are void; anchors that changed while the page
+         * was being fetched, and anchors whose data-annot-v went backwards, are fetched again.
+         */
+        function afterGridRefreshed() {
+            epoch++;
+            var since = refreshStartSeq === null ? lastGridSeq : refreshStartSeq;
+            refreshStartSeq = null;
+            lastGridSeq = seq;
+            var current = view();
+            if (!current) return;
+            var again = [];
+            for (var key in known) {
+                if (!Object.prototype.hasOwnProperty.call(known, key)) continue;
+                var entry = known[key];
+                if (entry.anchor.scope !== current.scopeKey) continue;
+                if (entry.seq > since || wentBackwards(entry)) again.push(entry.anchor);
+            }
+            for (var k in fetches) {
+                if (Object.prototype.hasOwnProperty.call(fetches, k) && fetches[k].running) fetches[k].again = true;
+            }
+            for (var i = 0; i < again.length; i++) refreshAnchor(again[i]);
+        }
+
+        function wentBackwards(entry) {
+            if (entry.version <= 0) return false;
+            var cells = safeCall(dom.cells, [entry.anchor], log) || [];
+            for (var i = 0; i < cells.length; i++) {
+                if (typeof cells[i].version === 'number' && cells[i].version < entry.version) return true;
+            }
+            return false;
+        }
+
+        return {
+            onAnnotationChanged: onAnnotationChanged,
+            onBulkChanged: onBulkChanged,
+            deliverReleased: deliverReleased,
+            refreshAnchor: refreshAnchor,
+            noteOwnSave: noteOwnSave,
+            noteRefreshStart: noteRefreshStart,
+            afterGridRefreshed: afterGridRefreshed,
+            onEvent: function (fn) { if (typeof fn === 'function') listeners.push(fn); }
+        };
+    }
+
+    // ---- Runtime: guard + queue + patcher wired together --------------------------------------------------------------
+
+    /**
+     * deps: post, fetchFragment, dom, getView, refreshGrid, refresh, reload, navigateTo, setTimeout, clearTimeout, log.
+     * Returns { guard, queue, patcher, setHooks({ onSaveFailed, onSaved }) }.
+     */
+    function createRuntime(deps) {
+        deps = deps || {};
+        var log = typeof deps.log === 'function' ? deps.log : noop;
+        var hooks = { onSaveFailed: null, onSaved: null };
+
+        var queue = createSaveQueue({ post: deps.post, log: log });
+        var guard = createEditGuard({
+            refresh: deps.refresh, reload: deps.reload, navigateTo: deps.navigateTo, queue: queue,
+            setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, pollMs: deps.pollMs, log: log
+        });
+        var patcher = createPatcher({
+            queue: queue, guard: guard, getView: deps.getView, fetchFragment: deps.fetchFragment, dom: deps.dom,
+            refreshGrid: deps.refreshGrid, log: log
+        });
+
+        queue.setHooks({
+            onSaved: function (anchor, result) {
+                if (!result.noChange) patcher.noteOwnSave(anchor, result.version);
+                safeCall(hooks.onSaved, [anchor, result], log);
+            },
+            onSaveFailed: function (anchor, failure) {
+                safeCall(hooks.onSaveFailed, [anchor, failure], log);
+            },
+            onEventsReleased: function (events) {
+                for (var i = 0; i < events.length; i++) patcher.deliverReleased(events[i]);
+            }
+        });
+
+        return {
+            guard: guard,
+            queue: queue,
+            patcher: patcher,
+            setHooks: function (next) {
+                next = next || {};
+                if ('onSaveFailed' in next) hooks.onSaveFailed = next.onSaveFailed;
+                if ('onSaved' in next) hooks.onSaved = next.onSaved;
+            }
+        };
+    }
 
     var core = {
         anchorKey: anchorKey,
         createEditGuard: createEditGuard,
-        createSaveQueue: createSaveQueue
+        createSaveQueue: createSaveQueue,
+        createPatcher: createPatcher,
+        createRuntime: createRuntime,
+        normalizeEvent: normalizeEvent,
+        levelFilter: levelFilter,
+        shouldApplyFragment: shouldApplyFragment,
+        dateInRange: dateInRange,
+        rangesOverlap: rangesOverlap,
+        buildChanged: buildChanged,
+        indicatorSelector: indicatorSelector
     };
 
     // ---- Node guard (unit tests); the browser part below never runs there -------------------------------------------
