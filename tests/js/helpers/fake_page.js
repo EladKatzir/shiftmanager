@@ -7,6 +7,7 @@
  */
 const fs = require('node:fs');
 const vm = require('node:vm');
+const path = require('node:path');
 const { jsPath } = require('../helpers');
 
 function eventTarget() {
@@ -62,7 +63,12 @@ function makePage(options) {
     });
     return {
         window: win, document: doc, context,
-        load(name) { vm.runInContext(fs.readFileSync(jsPath(name), 'utf8'), context, { filename: name }); return win; }
+        load(name) {
+            // SM_TEST_JS_DIR (the served, minified copies) holds only some of the scripts: the others come from the sources.
+            const file = fs.existsSync(jsPath(name)) ? jsPath(name) : path.join(__dirname, '..', '..', '..', 'wwwroot', 'js', name);
+            vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: name });
+            return win;
+        }
     };
 }
 
