@@ -415,8 +415,11 @@ public class ExcelCalendarTableViewComponent : ViewComponent
         string? legacyScope = null;
         if (switchOn)
         {
-            legacyScope = model.AnnotationConfig is { } config
-                ? (config.Enabled ? config.ScopeKey : null)
+            // An annotation config that the component could enable names its own scope and wins over the page's key. One it could
+            // not enable (On-Call "all areas": no calendar to annotate, an empty scope) leaves the page's own key standing, so
+            // the notes there open under the scope each badge carries (R126b); a page that names none keeps them plain.
+            legacyScope = model.AnnotationConfig is { Enabled: true } config
+                ? config.ScopeKey
                 : model.LegacyNoteScopeKey;
         }
         model.LegacyNotesEnabled = !string.IsNullOrEmpty(legacyScope);

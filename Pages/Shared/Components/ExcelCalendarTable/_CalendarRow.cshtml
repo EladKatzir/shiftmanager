@@ -29,19 +29,27 @@
     // attribute is always written, even for null), inserted as the LAST thing of the tag with no whitespace of its own:
     // Razor stops treating the attributes AFTER a dynamic piece as conditional, so anything placed before an omitted-when-null
     // title would turn it into title="" and change the switch-off markup. The builder encodes the value.
-    Microsoft.AspNetCore.Html.IHtmlContent? LegacyNoteAttributes(int entryId)
+    //
+    // A badge may also name the scope it opens under (data-legacy-scope, directly after the id): On-Call "all areas" has no calendar of its
+    // own, so each holder's note opens under the holder's own area (R126b); everywhere else the grid's scope applies.
+    Microsoft.AspNetCore.Html.IHtmlContent? LegacyNoteAttributes(int entryId, string? ownScope = null)
     {
         if (!Model.LegacyNotesEnabled || entryId <= 0) return null;
-        return new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+        var attributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
             .AppendHtml(" data-legacy-note=\"B\" data-legacy-id=\"")
             .Append(entryId.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .AppendHtml("\"");
+        if (!string.IsNullOrEmpty(ownScope))
+            attributes.AppendHtml(" data-legacy-scope=\"").Append(ownScope).AppendHtml("\"");
+        return attributes;
     }
 
     // The badge i of a cell's overlay is the entry TextEntryIds[i] (parallel lists); a badge whose id the builder did not
-    // name stays plain text.
+    // name stays plain text, and so does the scope: no id, no scope.
     Microsoft.AspNetCore.Html.IHtmlContent? LegacyBadgeAttributes(ShiftManager.ViewComponents.ExcelCalendarOverlay overlay, int index) =>
-        LegacyNoteAttributes(index >= 0 && index < overlay.TextEntryIds.Count ? overlay.TextEntryIds[index] : 0);
+        LegacyNoteAttributes(
+            index >= 0 && index < overlay.TextEntryIds.Count ? overlay.TextEntryIds[index] : 0,
+            index >= 0 && index < overlay.TextEntryScopeKeys.Count ? overlay.TextEntryScopeKeys[index] : null);
 
     // UI-02: what the row IS as an annotation anchor (kind, target, whether the caller may write it — the authorizer's
     // verdict, never inferred from the readonly/past classes), written once on the <tr> so an empty cell costs no markup.
