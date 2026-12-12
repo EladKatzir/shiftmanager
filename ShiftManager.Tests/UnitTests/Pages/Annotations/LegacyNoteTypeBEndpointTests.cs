@@ -275,12 +275,25 @@ public sealed class LegacyNoteTypeBEndpointTests : IAsyncLifetime
     [Fact]
     public async Task TheScopeIsResolvedForTheSwitchedDesk_NotTheHomeDesk()
     {
-        // PMil: home Desk1 (Molecule 1), member of Desk3 (Molecule 2). From Desk3 the Molecule 1 calendar is not theirs to open.
-        var id = Entry(W.Alice);
+        // PMil: home Desk1 (Molecule 1), member of Desk3 (Molecule 2). Molecule 2's Shifts calendar is theirs to open only while
+        // switched to Desk3 (CalendarHubJoinTests pins the same rule): the claim's desk alone would answer 404.
+        var onDan = Entry(W.Dan);
 
-        StatusOf(await GetBAsync(W.PMil, id, "shifts:1:1")).Should().Be(200, "at home, Desk1");
-        StatusOf(await GetBAsync(W.PMil, id, "shifts:1:1", switchedDesk: W.Desk3)).Should().Be(404, "switched to Desk3 (Molecule 2)");
-        StatusOf(await GetBAsync(W.PMil, id, "overview:1", switchedDesk: W.Desk3)).Should().Be(404);
+        StatusOf(await GetBAsync(W.PMil, onDan, "shifts:2:1")).Should().Be(404, "at home, Desk1: Molecule 2's calendar is not theirs");
+        StatusOf(await GetBAsync(W.PMil, onDan, "shifts:2:1", switchedDesk: W.Desk3)).Should().Be(200, "switched to Desk3 (Molecule 2)");
+    }
+
+    [Fact]
+    public async Task ASwitchedMembers_HomeDesk_OpensAsTheTeamProjection_NotAs404()
+    {
+        // switched to Desk3, Desk1 is a Team-visible desk: its people's notes are readable (read-only), never a 404
+        var onAlice = Entry(W.Alice, author: W.Carol);
+
+        var result = await GetBAsync(W.PMil, onAlice, "overview:1", switchedDesk: W.Desk3);
+
+        StatusOf(result).Should().Be(200);
+        BodyOf(result).GetProperty("actions").GetProperty("canDelete").GetBoolean()
+            .Should().BeFalse("an Employee holds no assign-tier grant for Desk1, and the note is neither theirs nor on their row");
     }
 
     [Fact]
@@ -406,13 +419,19 @@ public sealed class LegacyNoteTypeBEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ACrossDeskViewer_ReadsButDeletesOnlyByTheRules()
     {
-        // the Desk2 director sees Desk1's Overview as a projection: reading is open, deleting is the assign tier of Desk1
+        // Desk2 and Desk1 are two desks of Molecule 1. The Director of Desk2 opens Desk1's Overview as a projection: reading is
+        // open, and deleting is the assign tier of Desk1's molecule, which the Director template holds (the equivalence tests
+        // pin this against DeleteTextEntry for every persona). A switched Employee holds none.
         var id = Entry(W.Alice, author: W.Carol);
 
-        var result = await GetBAsync(W.POtherDeskDirector, id, "overview:1");
+        var director = await GetBAsync(W.POtherDeskDirector, id, "overview:1");
+        StatusOf(director).Should().Be(200);
+        BodyOf(director).GetProperty("actions").GetProperty("canDelete").GetBoolean()
+            .Should().BeTrue("the Director template's assign-tier grant spans the molecule, Desk1 included");
 
-        StatusOf(result).Should().Be(200);
-        BodyOf(result).GetProperty("actions").GetProperty("canDelete").GetBoolean()
-            .Should().BeFalse("a Director of another desk holds no assign-tier grant for Desk1");
+        var employee = await GetBAsync(W.PMil, id, "overview:1", switchedDesk: W.Desk3);
+        StatusOf(employee).Should().Be(200);
+        BodyOf(employee).GetProperty("actions").GetProperty("canDelete").GetBoolean()
+            .Should().BeFalse("a switched Employee holds no assign-tier grant for Desk1");
     }
 }

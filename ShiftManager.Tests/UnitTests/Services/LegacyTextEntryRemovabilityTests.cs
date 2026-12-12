@@ -177,8 +177,8 @@ public sealed class LegacyTextEntryRemovabilityTests
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         f.Db.Users.AddRange(
-            new AppUser { Id = 21, DisplayName = "Active", CompanyId = 1, IsActive = true },
-            new AppUser { Id = 22, DisplayName = "Gone", CompanyId = 2, IsActive = false });
+            new AppUser { Id = 21, DisplayName = "Active", Email = "active@leg03.test", CompanyId = 1, IsActive = true },
+            new AppUser { Id = 22, DisplayName = "Gone", Email = "gone@leg03.test", CompanyId = 2, IsActive = false });
         await f.Db.SaveChangesAsync();
 
         var result = await LegacyTextEntryRemovability.LoadRowCompaniesAsync(f.Db, new[] { 21, 22, 22, 99 });
