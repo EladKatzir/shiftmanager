@@ -174,6 +174,7 @@ public class CellNotesStylesTests
         (".cal-notes-btn--primary", "--primary-strong", "--primary-contrast", true),
         (".cal-notes-btn--primary[disabled]", "--surface-soft", "--text", true),
         (".cal-notes-btn--danger", "--surface", "--danger", false),
+        (".cal-notes-btn--danger:hover:not([disabled])", "--danger-soft", "--danger", true),
         (".cal-notes-panel__close", "--surface", "--text", true),
         (".cal-note-editor__error", "--danger-soft", "--danger", true),
         (".cal-note-conflict", "--danger-soft", "--danger", true),

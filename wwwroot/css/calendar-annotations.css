@@ -742,10 +742,13 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
    Everything below belongs to ONE feature and ships behind FF_CALENDAR_ANNOTATIONS: the aside is created by the script
    (which is only linked with the switch on) and the page answers 404 with the switch off, so with it off nothing here
    ever matches. Only logical properties (the aside docks on the inline-end side: the right edge in LTR, the left in RTL)
-   and existing tokens (dark mode needs no override). No priority override anywhere in this block.
+   and existing tokens, which carry both themes: the one exception is the two links, which have a [data-theme="dark"]
+   rule of their own (--primary-strong is ~2.2:1 on the dark panel). No priority override anywhere in this block. The grid's
+   marker is not styled here at all: its look and its 24 px hit area belong to the UI-02 / UI-02-FX rules above.
    Layering (z-index): the aside sits at calc(var(--z-fixed) - 1) = 1029 - above the sticky grid headers and corner
    (1019-1023), below the fixed chrome (1030), the Free Text editor and the expand popover (calc(var(--z-fixed) + 1) =
-   1031), the bottom sheet (1040), modals (1050) and the FeedbackModal (1051/1052). An open dialog always covers it.
+   1031, set by UI-02-FX F8), the bottom sheet (1040), modals (1050) and the FeedbackModal (1051/1052). An open dialog
+   always covers it.
    Text colours: every coloured surface states its own text colour for BOTH themes. The panel and the cards use
    --surface-elevated / --surface with --text, and --text-muted only on those two (4.5:1 or better in both themes); the
    soft surface (--surface-soft: banners, the history) always carries --text, because --text-muted is only 4.3:1 on it in
@@ -844,12 +847,22 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--text-muted);
 }
 
+/* The status line is the panel's live region: empty, it is hidden by SIZE (out of the flex flow, so it adds no gap), never by
+   display:none - an element removed from the accessibility tree and added back together with its text is announced unreliably. */
 .cal-notes-status:empty {
-    display: none;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 .cal-notes-status {
     font-weight: 600;
+    color: var(--text);
 }
 
 .cal-notes-banner {
@@ -1064,6 +1077,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--danger);
 }
 
+/* After the generic hover rule, same specificity (0,3,0): the Delete button keeps its danger border on hover and says "hovered"
+   with the soft danger surface (the pair of the error messages: --danger on --danger-soft, AA in both themes). */
+.cal-notes-btn--danger:hover:not([disabled]) {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
 .cal-notes-btn:focus-visible,
 .cal-notes-panel__close:focus-visible,
 .cal-note-editor__text:focus-visible,
@@ -1100,6 +1121,20 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 
 .cal-note-editor__text[aria-invalid="true"] {
     border-color: var(--danger);
+}
+
+/* "n / 2000": quiet from 1800 characters on, and the danger colour (plus weight: the colour is never the only carrier) once the
+   limit is passed; the text next to it says what to do. dir=ltr on the element keeps the digits in order in RTL. */
+.cal-note-editor__counter {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    text-align: end;
+}
+
+.cal-note-editor__counter--over {
+    color: var(--danger);
+    font-weight: 700;
 }
 
 .cal-note-editor__error,
@@ -1162,7 +1197,6 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    min-block-size: 100vh;
     padding: var(--space-4);
     background: var(--surface-elevated);
     color: var(--text);
@@ -1191,13 +1225,16 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     .cal-notes-panel__close {
         min-inline-size: 2.75rem;
     }
+}
 
-    /* WCAG 2.5.8 (target size, 24 px): the count badge stays 20 px (the grid layout around it is UI-02's), its hit area
-       grows by 2 px on every side. A pseudo-element of the button is part of the button: the click lands on the marker. */
-    .cal-notes-marker::after {
-        content: "";
-        position: absolute;
-        inset: -2px;
+/* Paper has no use for a docked side panel, and the room it made on screen would only narrow the printout. */
+@media print {
+    .cal-notes-panel--aside {
+        display: none;
+    }
+
+    body.cal-notes-open {
+        padding-inline-end: 0;
     }
 }
 
