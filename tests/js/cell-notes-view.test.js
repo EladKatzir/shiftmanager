@@ -390,3 +390,95 @@ test('mount: a click on a data-act control (or inside it) reports the parsed act
     findAll(root, (n) => n.tagName === 'P')[0].dispatch(new FakeEvent('click'));
     assert.deepEqual(seen, [[{ type: 'edit', id: 1 }, 'edit:1']]);
 });
+
+// ---- fix round 1 -------------------------------------------------------------------------------------------------------------
+
+test('S-M3: a tab name is put into "From tab {0}" as it is - $&, $\', $`, $$ and $1 are text, not replacement patterns', () => {
+    for (const name of ['$&', "$'", '$`', '$$', '$1', 'a$&b']) {
+        const state = stateOf({ cell: { level: 'calendar', freeText: null, notes: [], inherited: [{ level: 'tab', tabId: 5, tabName: name, removed: false, freeText: null, notes: [note(3)] }], permissions: { canAddNote: true, canOpenSource: false } } });
+        const heading = all(core.buildPanel(state, ctx()), (n) => /cal-notes-section__title/.test((n.attrs && n.attrs.class) || '') && n.attrs.dir === 'auto')[0];
+        assert.equal(heading.text, T.fromTab.replace('{0}', () => name), name);
+    }
+});
+
+test('S-M4: the editor carries maxlength, a counter from 90 percent of the limit (red over it), and a "too long" message that names the limit', () => {
+    const max = core.NOTE_MAX_LENGTH;
+    const counterOf = (tree) => all(tree, (n) => /cal-note-editor__counter/.test((n.attrs && n.attrs.class) || ''))[0];
+    const at = (length, extra) => core.buildPanel(stateOf({ editor: editorOf(Object.assign({ text: 'x'.repeat(length) }, extra || {})) }), ctx());
+    assert.equal(all(at(5), (n) => n.tag === 'textarea')[0].attrs.maxlength, String(max));
+    assert.equal(counterOf(at(1799)), undefined, 'quiet while there is room');
+    assert.equal(counterOf(at(1800)).text, '1800 / 2000');
+    assert.equal(counterOf(at(1800)).attrs.dir, 'ltr');
+    assert.ok(!/--over/.test(counterOf(at(2000)).attrs.class));
+    assert.match(counterOf(at(2001)).attrs.class, /cal-note-editor__counter--over/);
+    assert.equal(counterOf(at(3000, { text: '  ' + 'y'.repeat(1700) + '  ' })), undefined, 'the length is the normalised one (trimmed), as the server counts');
+    const tooLong = at(2001, { error: { kind: 'tooLong' } });
+    const alert = all(tooLong, (n) => n.attrs && n.attrs.role === 'alert')[0];
+    assert.equal(alert.text, T.errTooLong.replace('{0}', () => String(max)));
+    assert.equal(alert.text.indexOf('{0}'), -1);
+    assert.equal(all(tooLong, (n) => n.tag === 'textarea')[0].attrs['aria-invalid'], 'true');
+});
+
+test('U-5: the polite region, the identity block and the body are KEYED, so a patch never re-purposes the live region when the identity block disappears', () => {
+    const keyed = (tree, key) => all(tree, (n) => n.key === key);
+    for (const load of ['ready', 'loading']) {
+        const tree = core.buildPanel(stateOf({ load }), ctx());
+        assert.equal(keyed(tree, 'status').length, 1);
+        assert.equal(keyed(tree, 'identity').length, 1);
+        assert.equal(keyed(tree, 'body').length, 1);
+    }
+    const unavailable = core.buildPanel(stateOf({ load: 'unavailable', cell: null }), ctx());
+    assert.equal(keyed(unavailable, 'identity').length, 0);
+    assert.equal(keyed(unavailable, 'status').length, 1, 'the region stays when the identity block goes');
+    assert.equal(keyed(unavailable, 'status')[0].attrs.role, 'status');
+    assert.equal(keyed(core.buildPanel(stateOf(), ctx()), 'identity')[0].attrs.id, 'calCellNotesIdentity', 'the aside is described by it (U-8)');
+});
+
+test('U-5 (mount): when the identity block goes away the live region keeps the SAME element', () => {
+    const doc = new FakeDocument();
+    const root = doc.createElement('div'); doc.body.appendChild(root);
+    const mount = core.createMount(root, doc);
+    mount.render(core.buildPanel(stateOf(), ctx()));
+    const region = root.querySelector('[role="status"]');
+    assert.ok(region);
+    mount.render(core.buildPanel(stateOf({ load: 'unavailable', cell: null }), ctx()));
+    assert.equal(root.querySelector('[role="status"]'), region);
+    assert.equal(root.querySelector('.cal-notes-panel__identity'), null);
+});
+
+test('U-8: the headings never skip a level - aside: h2 title, h3 sections, h4 below them; page (the server has the h1): h2 sections, h3 below them', () => {
+    const rich = (extra) => stateOf(Object.assign({
+        cell: {
+            level: 'tab', freeText: { text: 'plan', version: 1, updatedByName: 'D' },
+            notes: [note(1, { mine: true, canEdit: true, canDelete: true }), note(2, { deleted: true, text: '' })],
+            inherited: [{ level: 'calendar', freeText: { text: 'all', version: 1 }, notes: [note(3)] }],
+            permissions: { canAddNote: true, canOpenSource: false }
+        },
+        history: { kind: 'note', noteId: 1, load: 'ready', canRestore: false, currentVersion: 1, rows: [] }
+    }, extra || {}));
+    const levels = (tree) => all(tree, (n) => /^h[1-6]$/.test(n.tag)).map((n) => Number(n.tag[1]));
+    const asideLevels = levels(core.buildPanel(rich(), ctx()));
+    assert.equal(asideLevels[0], 2);
+    assert.ok(asideLevels.includes(3) && asideLevels.includes(4));
+    asideLevels.reduce((prev, level) => { assert.ok(level <= prev + 1, 'aside: h' + level + ' after h' + prev); return level; }, 1);
+    const pageLevels = levels(core.buildPanel(rich(), ctx({ surface: 'page', head: false })));
+    assert.equal(pageLevels[0], 2, 'the page has the server\'s h1, so the first section is an h2');
+    assert.ok(pageLevels.includes(3));
+    assert.equal(pageLevels.includes(4), false);
+    pageLevels.reduce((prev, level) => { assert.ok(level <= prev + 1, 'page: h' + level + ' after h' + prev); return level; }, 1);
+});
+
+test('U-9: the Free Text history says created / edited / cleared / restored with its OWN (masculine in Hebrew) labels; the notes\' history keeps the note labels', () => {
+    const T2 = Object.assign({}, T, { revCreated: 'N-created', revEdited: 'N-edited', revCleared: 'N-cleared', revRestored: 'N-restored', revUnknown: 'N-changed',
+        ftRevCreated: 'F-created', ftRevEdited: 'F-edited', ftRevCleared: 'F-cleared', ftRevRestored: 'F-restored', ftRevUnknown: 'F-changed' });
+    const rows = core.historyRows(['created', 'edited', 'cleared', 'restored', 'surprise'].map((kind, i) => ({ version: i + 1, text: 'x', changeKind: kind, editorName: 'Ann', editedAt: '2026-01-05T09:00:00Z' })));
+    const labelsOf = (history) => all(core.buildPanel(stateOf({ history }), ctx({ t: T2 })), (n) => /cal-rev__kind/.test((n.attrs && n.attrs.class) || '')).map((n) => n.text);
+    assert.deepEqual(labelsOf({ kind: 'freeText', noteId: null, load: 'ready', rows, canRestore: false, currentVersion: null }), ['F-created', 'F-edited', 'F-cleared', 'F-restored', 'F-changed']);
+    assert.deepEqual(labelsOf({ kind: 'note', noteId: 1, load: 'ready', rows, canRestore: false, currentVersion: 9 }), ['N-created', 'N-edited', 'N-cleared', 'N-restored', 'N-changed']);
+});
+
+test('U-3: a <time> element carries a datetime that has a zone, even when the server\'s timestamp had none', () => {
+    const tree = core.buildPanel(withNotes([note(1, { createdAt: '2026-01-05T08:10:00', updatedAt: '2026-01-05T08:10:00' })]), ctx());
+    const time = all(tree, (n) => n.tag === 'time')[0];
+    assert.equal(time.attrs.datetime, '2026-01-05T08:10:00Z');
+});

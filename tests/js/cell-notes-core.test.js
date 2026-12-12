@@ -80,7 +80,9 @@ test('notesPageUrl builds the full-screen page address from the anchor, with the
 test('surfaceFor: narrow screens use the full-screen page, the rest the pinned aside', () => {
     assert.equal(core.surfaceFor(412), 'page');
     assert.equal(core.surfaceFor(767), 'page');
-    assert.equal(core.surfaceFor(768), 'aside');
+    assert.equal(core.surfaceFor(768), 'page', 'the grid\'s compact layout is max-width: 768px: the same width gets the full-screen page (one constant, U-minor)');
+    assert.equal(core.surfaceFor(769), 'aside');
+    assert.equal(core.NARROW_MAX, 768);
     assert.equal(core.surfaceFor(1440), 'aside');
     assert.equal(core.surfaceFor(0), 'aside', 'an unknown width is not narrow');
     assert.equal(core.surfaceFor(undefined), 'aside');
@@ -235,4 +237,28 @@ test('chooseFocusReturn: opener, then the same control, the cell, the grid - and
     assert.equal(core.chooseFocusReturn({ activeLost: true }), 'none');
     assert.equal(core.chooseFocusReturn(Object.assign({}, all, { activeLost: false })), 'kept', 'focus the user moved elsewhere stays there');
     assert.equal(core.chooseFocusReturn(null), 'none');
+});
+
+// ---- fix round 1, U-3: a timestamp without a zone is UTC (the server stores UTC) ----------------------------------------------------
+
+test('utcIso: a timestamp without a zone designator is read as UTC; one with a zone is left alone; anything else is not a time', () => {
+    assert.equal(core.utcIso('2026-01-05T08:10:00'), '2026-01-05T08:10:00Z');
+    assert.equal(core.utcIso('2026-01-05T08:10:00.1234567'), '2026-01-05T08:10:00.1234567Z');
+    assert.equal(core.utcIso('2026-01-05T08:10'), '2026-01-05T08:10Z');
+    assert.equal(core.utcIso('2026-01-05T08:10:00Z'), '2026-01-05T08:10:00Z');
+    assert.equal(core.utcIso('2026-01-05T08:10:00+02:00'), '2026-01-05T08:10:00+02:00');
+    assert.equal(core.utcIso('2026-01-05T08:10:00-0500'), '2026-01-05T08:10:00-0500');
+    assert.equal(core.utcIso(''), '');
+    assert.equal(core.utcIso(null), '');
+    assert.equal(core.utcIso(42), '');
+    assert.equal(core.utcIso('yesterday'), 'yesterday', 'not ours to guess: shown as it came');
+});
+
+test('parseTimestamp: the same instant with or without the Z - never the viewer\'s local reading of a zone-less string', () => {
+    const z = core.parseTimestamp('2026-01-05T08:10:00Z');
+    assert.equal(z.getTime(), Date.UTC(2026, 0, 5, 8, 10, 0));
+    assert.equal(core.parseTimestamp('2026-01-05T08:10:00').getTime(), z.getTime());
+    assert.equal(core.parseTimestamp('2026-01-05T10:10:00+02:00').getTime(), z.getTime());
+    assert.equal(core.parseTimestamp('nonsense'), null);
+    assert.equal(core.parseTimestamp(undefined), null);
 });

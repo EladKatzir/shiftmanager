@@ -28,7 +28,7 @@ function boot(options) {
     const windowListeners = [];
     const win = {
         innerWidth: options.width || 1280,
-        location: { pathname: '/Calendar/Shifts', search: options.search || '', hash: '', origin: 'http://x', assigned: [], assign(url) { this.assigned.push(url); } },
+        location: { pathname: '/Calendar/Shifts', search: options.search || '', hash: '', origin: 'http://x', assigned: [], replaced: [], assign(url) { this.assigned.push(url); }, replace(url) { this.replaced.push(url); } },
         history: { state: null, length: 2, replaced: [], replaceState(st, t, url) { this.replaced.push(url); const q = url.indexOf('?'); win.location.search = q >= 0 ? url.slice(q) : ''; win.location.pathname = q >= 0 ? url.slice(0, q) : url; } },
         sessionStorage: { data: {}, getItem(k) { return k in this.data ? this.data[k] : null; }, setItem(k, v) { this.data[k] = String(v); }, removeItem(k) { delete this.data[k]; } },
         addEventListener(type, fn, capture) { windowListeners.push({ type, fn, capture: capture === true }); },
@@ -351,4 +351,143 @@ test('the Notes page of a read-only calendar: the server prints the banner (data
     }
     assert.equal(await readOnlyPage(true), 0, 'the page already says it');
     assert.equal(await readOnlyPage(false), 1, 'a calendar that turned read-only after the page loaded still gets the panel banner');
+});
+
+// ---- fix round 1 -------------------------------------------------------------------------------------------------------------
+
+const ownNote = { id: 1, authorName: 'Me', mine: true, text: 'mine', version: 1, createdAt: '2026-01-05T08:00:00Z', updatedAt: '2026-01-05T08:00:00Z', deleted: false, canEdit: true, canDelete: true, canRestore: false };
+const f2 = () => new FakeEvent('keydown', { key: 'F2', shiftKey: true });
+
+test('Shift+F2: a second press (or a second module handling the same key) never opens a second panel; an event somebody else already handled is left alone', async () => {
+    const { doc, win, requests } = boot();
+    const { cell } = gridWithMarker(doc, win);
+    const opened = [];
+    doc.addEventListener('calendar:cell-notes-opened', (e) => opened.push(e.detail.anchor));
+    cell.dispatch(f2()); await settle();
+    cell.dispatch(f2()); await settle();
+    assert.equal(opened.length, 1, 'one open, not two');
+    assert.equal(doc.body.children.filter((c) => c.id === 'calCellNotesAside').length, 1);
+    assert.equal(asideOf(doc).querySelectorAll('textarea').length, 1, 'still one composer');
+
+    // another handler (UI-03b's window-capture handler, which calls addNote(anchor) and prevents the default) got there first
+    const taken = boot();
+    const g = gridWithMarker(taken.doc, taken.win);
+    const prevented = f2();
+    prevented.preventDefault();
+    g.cell.dispatch(prevented); await settle();
+    assert.equal(asideOf(taken.doc), null, 'a handled key is not handled twice');
+    assert.equal(taken.requests.length, 0);
+});
+
+test('Shift+F2 by a viewer who cannot add notes: the panel opens and the focus moves INTO it (never stays on the cell, never falls to the body)', async () => {
+    const { doc, win, answers } = boot({ cell: cellBody([], { permissions: { canAddNote: false, canOpenSource: false } }) });
+    const { cell } = gridWithMarker(doc, win);
+    cell.focus();
+    cell.dispatch(f2()); await settle();
+    const aside = asideOf(doc);
+    assert.equal(aside.hidden, false);
+    assert.equal(aside.querySelector('textarea'), null, 'no editor for a read-only viewer');
+    assert.equal(doc.activeElement, aside, 'focus is in the panel');
+    assert.ok(answers.cell);
+});
+
+test('U-8: the aside is described by the server\'s cell label (calendar, level, date, row), not named by the word Notes alone', async () => {
+    const { doc, win, click } = boot();
+    const { marker } = gridWithMarker(doc, win);
+    click(marker); await settle();
+    const aside = asideOf(doc);
+    assert.equal(aside.getAttribute('aria-labelledby'), 'calCellNotesTitle');
+    const describedBy = aside.getAttribute('aria-describedby');
+    assert.ok(describedBy, 'a description');
+    const target = aside.querySelector('.cal-notes-panel__identity');
+    assert.equal(target.getAttribute('id'), describedBy);
+    assert.match(target.textContent, /Alhut/);
+    assert.match(target.textContent, /Morning/);
+});
+
+test('U-4: the deep-link hand-off on a narrow screen REPLACES the entry (the Back button of the Notes page cannot loop); a marker click on a narrow screen keeps the entry', async () => {
+    const link = boot({ width: 400, search: '?notes=slot:2026-01-05:7', before: (w) => { w.CalendarAnnotations = { view: () => ({ scopeKey: 'shifts:1:2' }), anchorOf: () => null }; } });
+    await settle();
+    assert.deepEqual(link.win.location.replaced, ['/Calendar/Notes?scope=shifts%3A1%3A2&kind=slot&date=2026-01-05&target=7']);
+    assert.deepEqual(link.win.location.assigned, []);
+    const click = boot({ width: 400 });
+    const { marker } = gridWithMarker(click.doc, click.win);
+    click.click(marker); await settle();
+    assert.equal(click.win.location.assigned.length, 1);
+    assert.deepEqual(click.win.location.replaced, []);
+});
+
+test('one narrow breakpoint for the grid and the panel: 768 px wide is still the full-screen page, 769 the pinned aside', async () => {
+    const narrow = boot({ width: 768 });
+    gridWithMarker(narrow.doc, narrow.win);
+    narrow.click(narrow.doc.querySelector('.cal-notes-marker')); await settle();
+    assert.equal(narrow.win.location.assigned.length, 1);
+    const wide = boot({ width: 769 });
+    gridWithMarker(wide.doc, wide.win);
+    wide.click(wide.doc.querySelector('.cal-notes-marker')); await settle();
+    assert.equal(wide.win.location.assigned.length, 0);
+    assert.ok(asideOf(wide.doc));
+});
+
+test('U-6: "Keep editing" in the discard dialog puts the focus back in the editor - after Escape, after the close button, and after clicking another cell\'s marker', async () => {
+    const { doc, win, click } = boot();
+    const { marker } = gridWithMarker(doc, win);
+    win.FeedbackModal = { confirm: async () => { if (doc.activeElement) doc.activeElement.blur(); return false; } };   // the dialog took the focus and gives none back
+    click(marker); await settle();
+    const aside = asideOf(doc);
+    click(aside.querySelector('[data-act="add"]')); await settle();
+    const area = () => aside.querySelector('textarea');
+    area().value = 'unsaved words'; area().dispatch(new FakeEvent('input'));
+
+    area().dispatch(new FakeEvent('keydown', { key: 'Escape' })); await settle();
+    assert.equal(doc.activeElement, area(), 'after Escape');
+
+    doc.body.focus && doc.body.focus();
+    click(aside.querySelector('[data-act="close"]')); await settle();
+    assert.equal(win.CalendarCellNotes.isOpen(), true);
+    assert.equal(doc.activeElement, area(), 'after the close button');
+
+    win.CalendarCellNotes.openPanel({ scope: 'shifts:1:2', kind: 'slot', date: '2026-01-06', target: 7 }); await settle();
+    assert.equal(win.CalendarCellNotes.isOpen(), true);
+    assert.equal(doc.activeElement, area(), 'after another cell was asked for');
+    assert.equal(area().value, 'unsaved words');
+});
+
+test('U-6: cancelling with a clean or dirty editor, or answering "no" to a delete, never leaves the focus on the body', async () => {
+    const { doc, win, answers, click } = boot();
+    const { marker } = gridWithMarker(doc, win);
+    answers.cell = cellBody([ownNote]);
+    let answer = false;
+    win.FeedbackModal = { confirm: async () => { if (doc.activeElement) doc.activeElement.blur(); return answer; } };
+    click(marker); await settle();
+    const aside = asideOf(doc);
+    click(aside.querySelector('[data-act="delete:1"]')); await settle();     // "no": nothing is deleted
+    assert.notEqual(doc.activeElement, doc.body);
+    assert.equal(doc.activeElement, aside.querySelector('[data-act="delete:1"]'), 'the control that was pressed gets the focus back');
+});
+
+test('U-14: closing the history puts the focus back on the History button that opened it', async () => {
+    const { doc, win, answers, click } = boot();
+    const { marker } = gridWithMarker(doc, win);
+    answers.cell = cellBody([ownNote]);
+    click(marker); await settle();
+    const aside = asideOf(doc);
+    const button = () => aside.querySelector('[data-act="history:1"]');
+    click(button()); await settle();
+    click(aside.querySelector('[data-act="closeHistory"]')); await settle();
+    assert.equal(doc.activeElement, button());
+});
+
+test('U-3: a note time the server sent without a zone is shown as the UTC instant it is (the same text as with the Z)', async () => {
+    const times = {};
+    for (const stamp of ['2026-01-05T08:10:00', '2026-01-05T08:10:00Z']) {
+        const { doc, win, answers, click } = boot();
+        const { marker } = gridWithMarker(doc, win);
+        answers.cell = cellBody([Object.assign({}, ownNote, { createdAt: stamp, updatedAt: stamp })]);
+        click(marker); await settle();
+        const time = asideOf(doc).querySelector('time');
+        times[stamp] = [time.textContent, time.getAttribute('datetime')];
+    }
+    assert.deepEqual(times['2026-01-05T08:10:00'][0], times['2026-01-05T08:10:00Z'][0]);
+    assert.equal(times['2026-01-05T08:10:00'][1], '2026-01-05T08:10:00Z');
 });
