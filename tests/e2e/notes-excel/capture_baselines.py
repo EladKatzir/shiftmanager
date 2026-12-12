@@ -59,6 +59,9 @@ def _destination(kind, out, cfg, many, allow_dirty=False):
         return out
     if allow_dirty:
         raise ConfigError("--allow-dirty needs --out: a capture on a copy that is not fresh must never become a committed baseline")
+    if common.LANE != 1:
+        raise ConfigError(f"refusing to overwrite the committed baselines from lane {common.LANE}: they are captured on lane 1 (the protocol of the golden build and "
+                          "the fresh copy is a lane-1 protocol, and two lanes must not write the same files). A lane-2 capture needs --out.")
     if not baselines.is_golden_build(cfg.build_sha, cfg.raw.get("buildDirty")):
         raise ConfigError(
             f"refusing to overwrite the committed baselines: the running build is "

@@ -360,6 +360,28 @@ def _check_warm_marker(tmp_root):
         common.LANE = saved
 
 
+def _check_capture_guard():
+    """The committed baselines are lane 1's: ``capture_baselines`` refuses to write them from another lane (``--out`` stays possible)."""
+    import baselines
+    import capture_baselines
+    import common
+
+    class _GoldenCfg:
+        build_sha = baselines.GOLDEN_BUILD_SHA
+        raw = {"buildDirty": False, "keepDb": False}
+
+    saved = common.LANE
+    try:
+        common.LANE = 1
+        assert capture_baselines._destination("golden", None, _GoldenCfg(), False) == baselines.default_path("golden"), "lane 1 must still reach the committed file"
+        common.LANE = 2
+        _expect_refused(lambda: capture_baselines._destination("golden", None, _GoldenCfg(), False), "lane 2", "--out", what="committed baseline write from lane 2")
+        out = os.path.join(common.TEMP_DIR, "lane_selftest_capture.json")
+        assert capture_baselines._destination("golden", out, _GoldenCfg(), False) == out, "a lane-2 capture with --out is allowed"
+    finally:
+        common.LANE = saved
+
+
 def _check_powershell_parity(temp):
     """``lane.ps1`` (used by run_isolated.ps1 / stop_isolated.ps1) must derive the SAME table and make the same ownership decisions as Python."""
     import json
@@ -481,6 +503,8 @@ def selftest():
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
     print("warm profile marker (P0-04): lane 1 stays the bare build sha; a profile primed on the other lane is refused")
+    _check_capture_guard()
+    print("capture_baselines: the committed baseline files are written from lane 1 only (lane 2 needs --out)")
     n_pub, n_exe, n_res = _check_powershell_parity(common.TEMP_DIR)
     print(f"lane.ps1 == lane.py: both lane tables identical; {n_pub} publish-folder names, {n_exe} executable paths, {n_res} lane resolutions give the same decisions "
           "(lane 1 never accepts lane 2's ShiftManager.exe, lane 2 never lane 1's, nobody the owner's app)")
@@ -488,7 +512,7 @@ def selftest():
     print(f"PowerShell: {n_scripts} scripts parse without errors and are plain ASCII")
     _check_run_e2e_cli()
     print("run_e2e.py: --lane 2 / --lane=2 / SM_LANE=2 select the lane; --lane 3, a missing value, --lane against a different SM_LANE and an abbreviation are refused (exit 3)")
-    print("selftest ok: lanes (table, defaults, resolution, guards, listeners, perf guard, warm marker, PowerShell parity, CLI)")
+    print("selftest ok: lanes (table, defaults, resolution, guards, listeners, perf guard, warm marker, capture guard, PowerShell parity, CLI)")
     return 0
 
 
