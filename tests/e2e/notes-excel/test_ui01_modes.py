@@ -26,7 +26,8 @@ marked "en only":
                 caller has a writable anchor (en only: persona x six views, ``data-can-assign`` = the toggle's, Team never Free Text, a viewer sees
                 no Free Text); a stored Quick Entry on a coarse-pointer context (touch, no fine pointer) is effective Regular, the option is hidden and
                 the stored value is unchanged - the same page on a fine pointer is Quick Entry again.
-  C3  R112      with modes on a Chores note writer WITHOUT CanEdit is offered no Quick Entry (and a body click opens no legacy note box); a CanEdit
+  C3  R112      with modes on a Chores note writer WITHOUT CanEdit is offered no Quick Entry (and a body click opens no legacy note box); one who is on
+                the Chores roster writes through Free Text (stored, effective), one who is not has only Regular; a CanEdit
                 assigner keeps the ``/`` palette and "Create chore" in Quick Entry; Overview / Team Quick Entry never offers assign commands.
   C4  Just Mine a stored Quick Entry under ``JustMine=True`` loads as effective Regular with NO toast; clicking Quick Entry gives ONE toast and changes
                 nothing (no request, stored value kept); other modes still work.
@@ -78,7 +79,8 @@ CULTURES = {"en": "en-US", "he": "he-IL"}
 MODES = ("regular", "quickEntry", "freeText")
 
 MAIN, SECOND, NOTE_WRITER, VIEWER, TRAINEE = "moladmin_oren", "assigner_oren", "emp_tz_text", "group1", "trainee_alhut"
-PERSONAS = (MAIN, SECOND, NOTE_WRITER, VIEWER, TRAINEE)
+CHORE_DOER = "alhut1_tzafona"       # DoesChores employee, no CanEdit: on the Chores roster, so Free Text (own person-day) is his write path
+PERSONAS = (MAIN, SECOND, NOTE_WRITER, VIEWER, TRAINEE, CHORE_DOER)
 CASES = ("setup", "C1", "C2", "C3", "C4", "C5", "C7", "C8", "C9")
 
 FACTS_JS = r"""() => {
@@ -592,6 +594,29 @@ def case_c3(r, fl):
                 check(cp, ("quickEntry" in present(f)) == f["toggle"], f"{tag}/C3: on Shifts the note writer's Quick Entry option does not follow today's toggle ({present(f)}, toggle {f['toggle']})")
         finally:
             fl.close(context)
+
+    with Section(cp, f"{tag}/C3/chore-doer-free-text"):
+        # R112's other half: a Chores note writer WITHOUT CanEdit who is on the roster has no Quick Entry but writes through Free Text mode
+        context, page, log = fl.open(CHORE_DOER)
+        try:
+            goto_ready(page, r.urls["chores"])
+            f = facts(page)
+            ev["choreDoer"] = {"present": present(f), "toggle": f["toggle"], "toggleCanAssign": f["toggleCanAssign"], "data": f["data"]}
+            if expect_selector(cp, f"{tag}/C3/chore-doer", f):
+                check(cp, f["toggle"] and f["toggleCanAssign"] == "false",
+                      f"{tag}/C3: the precondition is gone - {CHORE_DOER} must see today's Chores toggle WITHOUT CanEdit (toggle {f['toggle']}, data-can-assign {f['toggleCanAssign']!r})")
+                check(cp, present(f) == ["regular", "freeText"], f"{tag}/C3 (R112): a roster Chores note writer without CanEdit is offered {present(f)}, expected ['regular', 'freeText'] (no Quick Entry)")
+                check(cp, (f["data"] or {}).get("quickEntryAvailable") == "false" and (f["data"] or {}).get("legacyChoreNoteMode") == "false",
+                      f"{tag}/C3: quick-entry-available={(f['data'] or {}).get('quickEntryAvailable')!r}, legacy-chore-note-mode={(f['data'] or {}).get('legacyChoreNoteMode')!r}")
+                if "freeText" in present(f):
+                    resp = pick(page, "freeText")
+                    key = (f["data"] or {}).get("calendarKey")
+                    check(cp, resp.status == 204 and r.prefs(CHORE_DOER) == {key: 2}, f"{tag}/C3: Free Text on Chores answered {resp.status}, stored {r.prefs(CHORE_DOER)} (calendar {key!r})")
+                    g = facts(page)
+                    check(cp, checked_of(g) == "freeText" and g["eff"] == "freeText" and not g["qeWin"], f"{tag}/C3: Free Text on Chores is not the effective mode: {checked_of(g)} / {g['eff']} / QE {g['qeWin']}")
+        finally:
+            fl.close(context)
+        r.reset_prefs()
 
     with Section(cp, f"{tag}/C3/assigner-quick-entry"):
         context, page, log = fl.open(MAIN)
