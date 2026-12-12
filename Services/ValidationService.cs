@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ShiftManager.Services;
 
@@ -35,24 +37,51 @@ public class ValidationService : IValidationService
         RegexOptions.Compiled | RegexOptions.IgnoreCase,
         TimeSpan.FromMilliseconds(100));
 
-    public bool IsValidEmail(string? email)
+    private readonly ILogger<ValidationService> _logger;
+
+    // The single place a regex is run. A seam so tests can force a RegexMatchTimeoutException deterministically
+    // (a real timeout needs a wall-clock stall, which no test may depend on).
+    private readonly Func<Regex, string, bool> _isMatch;
+
+    public ValidationService() : this(NullLogger<ValidationService>.Instance)
+    {
+    }
+
+    public ValidationService(ILogger<ValidationService> logger)
+        : this(logger, static (regex, input) => regex.IsMatch(input))
+    {
+    }
+
+    internal ValidationService(ILogger<ValidationService> logger, Func<Regex, string, bool> isMatch)
+    {
+        _logger = logger;
+        _isMatch = isMatch;
+    }
+
+    public bool IsValidEmail(string? email) => ValidateEmail(email) == ValidationVerdict.Valid;
+
+    public ValidationVerdict ValidateEmail(string? email)
     {
         if (string.IsNullOrWhiteSpace(email))
-            return false;
+            return ValidationVerdict.Invalid;
 
         // Length check (RFC 5321: max 254 chars for email address)
         if (email.Length > 254)
-            return false;
+            return ValidationVerdict.Invalid;
 
         try
         {
-            return EmailRegex.IsMatch(email);
+            return _isMatch(EmailRegex, email) ? ValidationVerdict.Valid : ValidationVerdict.Invalid;
         }
         catch (RegexMatchTimeoutException)
         {
             // Regex timeout - likely a ReDoS attack attempt
-            return false;
+            return ValidationVerdict.Invalid;
         }
+    }
+
+    public void WarmUp()
+    {
     }
 
     public bool IsValidPhone(string? phone)
@@ -66,7 +95,7 @@ public class ValidationService : IValidationService
 
         try
         {
-            return PhoneRegex.IsMatch(phone);
+            return _isMatch(PhoneRegex, phone);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -81,7 +110,7 @@ public class ValidationService : IValidationService
 
         try
         {
-            return SafeStringRegex.IsMatch(input);
+            return _isMatch(SafeStringRegex, input);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -113,7 +142,7 @@ public class ValidationService : IValidationService
 
         try
         {
-            return UrlRegex.IsMatch(url);
+            return _isMatch(UrlRegex, url);
         }
         catch (RegexMatchTimeoutException)
         {
