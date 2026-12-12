@@ -77,7 +77,10 @@ public sealed class OnCallSwitchOffPinTests
     {
         var output = await RenderAsync(rich: true);
 
-        output.Body.Should().Contain("cal-toolbar", "the rich model renders the toolbar branches");
+        output.Body.Should().Contain("cal-toolbar", "the rich model renders the toolbar branches")
+            .And.Contain("commitDraftBtn", "draft mode with an active draft")
+            .And.Contain("excel-calendar", "a populated grid goes through the ExcelCalendarTable component")
+            .And.Contain("quickEntryToggle", "a note writer gets Quick Entry");
         Assert(output.Body, PinRichBody, "body");
     }
 
