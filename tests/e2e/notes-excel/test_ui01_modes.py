@@ -1095,11 +1095,19 @@ def compare_with(r, cp, tag, digests, ev):
         t = theirs.get(key)
         if t is None:
             diffs[key] = "missing in the other run"
-        elif t["sha256"] != mine["sha256"]:
-            a = open(os.path.join(folder, t["file"]), encoding="utf-8").read() if os.path.exists(os.path.join(folder, t["file"])) else ""
-            b = open(os.path.join(common.evid_dir(), mine["file"]), encoding="utf-8").read()
+            continue
+        other_file = os.path.join(folder, t["file"])
+        if not os.path.exists(other_file):
+            diffs[key] = f"the other run's page {t['file']} is not next to its evidence JSON"
+            continue
+        # the other run's page is normalized AGAIN with THIS version of the masks (the other run may come from an older version of the test)
+        with open(other_file, "r", encoding="utf-8", newline="") as f:
+            a = normalize_html(f.read())
+        with open(os.path.join(common.evid_dir(), mine["file"]), "r", encoding="utf-8", newline="") as f:
+            b = f.read()
+        if a != b:
             at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
-            diffs[key] = {"otherLength": t["length"], "length": mine["length"], "firstDifference": at,
+            diffs[key] = {"otherLength": len(a), "length": len(b), "firstDifference": at,
                           "other": a[max(0, at - 60):at + 100], "this": b[max(0, at - 60):at + 100]}
     ev["htmlCompare"] = {"otherBuild": other_build, "compared": len(digests), "differences": diffs, "strict": strict}
     msg = f"{tag}/C9: the normalized HTML (switch off) of {len(diffs)} of {len(digests)} views differs from build {other_build}: {json.dumps(diffs, ensure_ascii=True)[:900]}"
