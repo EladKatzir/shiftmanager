@@ -19,7 +19,7 @@ import ui
 import ui02_kit as K
 
 NAME = "UI-02 phase B interaction (popover, dimming, print, axe)"
-TAGS = ("ui-02", "popover", "a11y", "browser")
+TAGS = ("ui-02", "popover", "ui02-a11y", "browser")      # not "a11y": that tag would pull this switch-flipping test into the a11y suite
 DEFAULT = False
 
 DESKTOP = {"width": 1440, "height": 900}

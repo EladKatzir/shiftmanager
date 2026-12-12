@@ -25,7 +25,7 @@ import ui
 import ui02_kit as K
 
 NAME = "UI-02 phase B fix round 1 (header band, cell controls, names, 99+, contrast, focus ring)"
-TAGS = ("ui-02", "fix-round", "a11y", "browser")
+TAGS = ("ui-02", "fix-round", "ui02-a11y", "browser")      # not "a11y": that tag would pull this switch-flipping test into the a11y suite
 DEFAULT = False
 
 DESKTOP = {"width": 1440, "height": 900}
