@@ -85,7 +85,8 @@ function makeWorld(options) {
     const storage = options.storage || memoryStorage();
     w.storage = storage;
     w.now = 1000;
-    w.drafts = options.noDrafts ? null : draftsCore().createDraftStore({ storage, userId: 51, tabId: options.tabId || 'A', now: () => w.now });
+    w.drafts = options.noDrafts ? null : options.drafts ? options.drafts(storage)
+        : draftsCore().createDraftStore({ storage, userId: 51, tabId: options.tabId || 'A', now: () => w.now });
     const view = {
         open(a, state) { w.view.shown = a; w.view.text = state.text; w.view.opened.push({ key: keyOf(a), text: state.text, viewOnly: !!state.viewOnly, retarget: !!state.retarget }); },
         close(reason, a) { w.view.shown = null; w.view.closed.push(reason + ':' + a.target); },
@@ -1233,4 +1234,210 @@ test('M2 the re-read after a declining panel closed FAILS: the clean editor clos
     assert.ok(w.hints.includes('cannotOpen'));
     assert.deepEqual(draftTexts(w), ['my draft']);
     assert.equal(w.posts.length, 0);
+});
+
+// ==== fix round 4: the store the BROWSER really gets ===================================================================================
+
+const { runScript } = require('./helpers');
+
+/** Runs the REAL calendar-annotation-drafts.js as a page would (fake window, localStorage, data-user-id) and returns window.CalendarAnnotationDrafts. */
+function browserDrafts(storage, tabId) {
+    const session = memoryStorage();
+    session.setItem('sm.annot.tab', tabId || 'tababc1');       // the same tab id on every load: a reload of the tab
+    const listeners = [];
+    const win = { localStorage: storage, sessionStorage: session, addEventListener(type, fn) { listeners.push({ type, fn }); } };
+    const doc = {
+        currentScript: { hasAttribute: (n) => n === 'data-user-id', getAttribute: (n) => (n === 'data-user-id' ? '51' : null) },
+        addEventListener(type, fn) { listeners.push({ type, fn }); }
+    };
+    win.window = win; win.document = doc;
+    runScript('calendar-annotation-drafts.js', { window: win, document: doc, Date, JSON, Math, String });
+    assert.ok(win.CalendarAnnotationDrafts, 'the script published its object');
+    assert.equal(win.CalendarAnnotationDrafts.tabId, tabId || 'tababc1');
+    return win.CalendarAnnotationDrafts;
+}
+
+async function browserRecovery(storage) {
+    storage = storage || memoryStorage();
+    const first = makeWorld({ storage, drafts: (st) => browserDrafts(st) });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    assert.deepEqual(draftTexts(first), ['my draft']);
+    const w = makeWorld({ storage, drafts: (st) => browserDrafts(st) });      // the same tab id: a reload
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    return w;
+}
+
+test('B1 through window.CalendarAnnotationDrafts (the real script): "Close" after a declined refresh keeps the draft of the same tab', async () => {
+    const w = await browserRecovery();
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    w.editor.closePanel();
+    await w.tick();
+    assert.equal(w.view.text, 'v2 by Avi');
+    assert.deepEqual(draftTexts(w), ['my draft']);
+});
+
+test('B1 through window.CalendarAnnotationDrafts: a clean close after "Close" keeps the draft', async () => {
+    const w = await browserRecovery();
+    w.editor.closePanel();
+    w.editor.escape();
+    await w.tick();
+    assert.deepEqual(draftTexts(w), ['my draft']);
+});
+
+test('B1 through window.CalendarAnnotationDrafts: pagehide with the recovery panel open keeps the draft', async () => {
+    const w = await browserRecovery();
+    w.editor.flushDraft();
+    assert.deepEqual(draftTexts(w), ['my draft']);
+});
+
+test('B1 through window.CalendarAnnotationDrafts: typing after "decide later" keeps both texts', async () => {
+    const w = await browserRecovery();
+    w.editor.closePanel();
+    w.type('something else');
+    w.timers.advance(400);
+    assert.deepEqual(draftTexts(w), ['my draft', 'something else']);
+});
+
+// ---- storage full: the draft cannot be parked -------------------------------------------------------------------------------------
+
+function quotaStorage() {
+    const storage = memoryStorage();
+    const set = storage.setItem;
+    storage.full = false;
+    storage.setItem = function (k, v) { if (storage.full) throw new Error('QuotaExceededError'); return set.call(storage, k, v); };
+    return storage;
+}
+
+async function unparkedRecovery() {
+    const storage = quotaStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    storage.full = true;
+    const w = makeWorld({ storage, tabId: 'A' });
+    w.write(A, 'v1');
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.storage.keys().length, 1);
+    assert.ok(!/\.held\./.test(w.storage.keys()[0]), 'it could not be parked: it is still in the tab\'s own slot');
+    return w;
+}
+
+test('storage full: an offered draft that could not be parked survives Close + leaving, and pagehide', async () => {
+    for (const leave of ['escape', 'outside', 'close', 'flushDraft']) {
+        const w = await unparkedRecovery();
+        if (leave !== 'flushDraft') w.editor.closePanel();
+        w.editor[leave]();
+        await w.tick();
+        assert.deepEqual(draftTexts(w), ['my draft'], leave);
+    }
+});
+
+test('storage full: typing and saving something else never overwrites or clears the undecided draft; it is offered again', async () => {
+    const w = await unparkedRecovery();
+    w.editor.closePanel();
+    w.storage.full = false;                                     // room again: an overwrite of the slot would now succeed
+    w.type('something else');
+    w.timers.advance(400);
+    assert.deepEqual(draftTexts(w), ['my draft'], 'the slot holds the undecided draft: the typed text is not drafted over it');
+    w.nextOf['7:next'] = B;
+    await w.editor.move('next');                               // saved through the queue after the editor left: onSaved
+    await w.tick();
+    assert.equal(w.row(A).text, 'something else');
+    assert.deepEqual(draftTexts(w), ['my draft']);
+    w.editor.escape();
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.view.model.panel.draft.text, 'my draft');
+    assert.ok(/\.held\./.test(w.storage.keys()[0]), 'and now it is parked');
+});
+
+test('storage full: the re-read after a declining panel closed keeps the unparked draft too', async () => {
+    const w = await unparkedRecovery();
+    const version = w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'refresh', kind: 'freeText', dirty: false, version, text: 'v2 by Avi' });
+    w.editor.closePanel();
+    await w.tick();
+    assert.equal(w.view.text, 'v2 by Avi');
+    assert.deepEqual(draftTexts(w), ['my draft']);
+});
+
+test('storage full: "Discard draft" still removes the unparked draft, and "Use draft" keeps the text in the editor and in the slot', async () => {
+    const discarded = await unparkedRecovery();
+    discarded.editor.discardRecovery();
+    assert.deepEqual(draftTexts(discarded), []);
+    const used = await unparkedRecovery();
+    used.editor.useRecovery();
+    assert.equal(used.view.text, 'my draft');
+    assert.deepEqual(draftTexts(used), ['my draft']);
+    used.storage.full = false;
+    assert.equal(await used.editor.saveIfDirty(), true);
+    assert.deepEqual(draftTexts(used), [], 'saved: the draft goes');
+});
+
+// ---- Use draft / onSaved ------------------------------------------------------------------------------------------------------------
+
+test('"Use draft" removes the parked draft only once the text is in the editor AND stored as the editor\'s own draft', async () => {
+    const w = await sameTabRecovery();
+    const remove = w.storage.removeItem;
+    let checked = 0;
+    w.storage.removeItem = function (k) {
+        if (/\.held\./.test(k)) {
+            checked++;
+            assert.equal(w.view.text, 'my draft', 'the text is in the editor before the parked draft goes');
+            assert.ok(w.storage.keys().some((key) => !/\.held\./.test(key) && JSON.parse(w.storage.getItem(key)).text === 'my draft'), 'and in the own slot');
+        }
+        return remove.call(w.storage, k);
+    };
+    w.editor.useRecovery();
+    assert.equal(checked, 1);
+});
+
+test('"Use draft" when the own-slot write fails (storage full) keeps the parked draft', async () => {
+    const storage = quotaStorage();
+    const first = makeWorld({ storage, tabId: 'A' });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    const w = makeWorld({ storage, tabId: 'A' });
+    w.write(A, 'v1');
+    await w.editor.open(A);                                     // parked
+    storage.full = true;
+    w.editor.useRecovery();
+    assert.equal(w.view.text, 'my draft');
+    assert.deepEqual(draftTexts(w), ['my draft'], 'still stored somewhere until the save lands');
+});
+
+test('"Use draft" onto text typed while the panel was open never replaces it: the draft is added below', async () => {
+    const w = await sameTabRecovery();
+    w.type('typed now');
+    assert.equal(w.view.model.panel.type, 'recovery');
+    w.editor.useRecovery();
+    assert.equal(w.view.text, 'typed now\nmy draft');
+    assert.equal(w.editor.isDirty(), true);
+    assert.deepEqual(draftTexts(w), ['typed now\nmy draft']);
+});
+
+test('pinned: a save of another text that lands after the editor left (onSaved) keeps an undecided draft; it is offered again as OLDER', async () => {
+    const w = await sameTabRecovery();
+    w.editor.closePanel();
+    w.type('something else');
+    w.nextOf['7:next'] = B;
+    await w.editor.move('next');
+    await w.tick();
+    assert.equal(w.row(A).text, 'something else');
+    assert.deepEqual(draftTexts(w), ['my draft']);
+    w.editor.escape();
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.view.model.panel.older, true);
 });

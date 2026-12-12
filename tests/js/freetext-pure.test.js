@@ -673,3 +673,31 @@ test('M1 the Node-only require of the editor sits behind the same guard as its e
     const line = source.split('\n').find((l) => l.includes("require('./calendar-annotations.js')"));
     assert.ok(line.includes("typeof module !== 'undefined' && module.exports && typeof window === 'undefined'"), line);
 });
+
+// ==== fix round 4 ====================================================================================================================
+
+test('draft store: park() keeps the draft\'s AGE — the 14-day purge counts from when it was typed, not from when it was offered', () => {
+    const { createDraftStore } = drafts();
+    let now = 100 * DAY;
+    const storage = memoryStorage();
+    const store = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => now });
+    store.save(ANCHOR_KEY, 'typed on day 100', 1);
+    now = 110 * DAY;
+    const parked = store.park(store.newest(ANCHOR_KEY).storageKey);
+    assert.equal(store.newest(ANCHOR_KEY).savedAt, 100 * DAY);
+    now = 114 * DAY + 1;
+    assert.equal(store.purge(), 1, 'fourteen days after it was typed it goes');
+    assert.equal(storage.getItem(parked), null);
+});
+
+test('draft store: park() that cannot write the new key (storage full) leaves the draft where it was', () => {
+    const { createDraftStore } = drafts();
+    const storage = memoryStorage();
+    const store = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => 1000 });
+    store.save(ANCHOR_KEY, 'kept', 1);
+    const original = store.newest(ANCHOR_KEY).storageKey;
+    storage.setItem = () => { throw new Error('QuotaExceededError'); };
+    assert.equal(store.park(original), original);
+    assert.deepEqual(storage.keys(), [original]);
+    assert.equal(store.newest(ANCHOR_KEY).text, 'kept');
+});
