@@ -18,6 +18,7 @@
 Exit codes: 0 no unlisted difference and no unused entry, 1 otherwise, 3 refused / bad input.
 """
 import argparse
+import contextlib
 import datetime
 import os
 import sys
@@ -90,6 +91,17 @@ def _fake_capture(today, session_offset_weeks=3):
         },
     }
     return raw, baselines.NormCtx(w, anchor, run_start, frozen_end=FROZEN_LAST_DATA_DAY)
+
+
+@contextlib.contextmanager
+def _lane_pinned(lane):
+    """HX-04: run a block as ``lane`` whatever ``SM_LANE`` the self-test was started under (``common.LANE`` is fixed at import; the capture destination reads it)."""
+    saved = common.LANE
+    common.LANE = lane
+    try:
+        yield
+    finally:
+        common.LANE = saved
 
 
 def selftest():
@@ -185,6 +197,13 @@ def selftest():
             ("C:\\Temp\\sm-notes-pub\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),                   # the current-checkout folder
             ("C:/Temp/sm-notes-pub-e02fd55/Archives", f"C:/Temp/{pub}/Archives"),                              # forward slashes
             ("C:\\Temp\\sm-notes-pub-e02fd55", f"C:\\Temp\\{pub}"),                                            # at the end of the string
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l2\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),   # HX-04: lane 2's publish folder (-Build)
+            ("C:\\Temp\\sm-notes-pub-l2\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),           # HX-04: lane 2, current checkout
+            ("C:/Temp/sm-notes-pub-edcbe6d-l2/Archives", f"C:/Temp/{pub}/Archives"),                          # HX-04: lane 2, forward slashes
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l2x\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l2x\\a"),                 # HX-04: not a lane suffix
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l3\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l3\\a"),                   # HX-04: only lane 2 exists
+            ("C:\\Temp\\sm-notes-db-l2\\app.db", "C:\\Temp\\sm-notes-db-l2\\app.db"),                           # HX-04: other lane-2 folders stay untouched
+            ("C:\\Temp\\sm-notes-evid-l2\\run1", "C:\\Temp\\sm-notes-evid-l2\\run1"),
             # NOT the publish folder: other harness folders, longer names, a non-hex suffix, no separator before the name
             ("C:\\Temp\\sm-notes-db\\app.db", "C:\\Temp\\sm-notes-db\\app.db"),
             ("C:\\Temp\\sm-notes-evid\\run1", "C:\\Temp\\sm-notes-evid\\run1"),
@@ -231,24 +250,35 @@ def selftest():
     earlier_golden_tip = baselines.GOLDEN_PATCHES[0]["commits"][1]
     assert earlier_golden_tip.startswith("52d33ab") and earlier_golden_tip != baselines.GOLDEN_BUILD_SHA, earlier_golden_tip
     out_file = os.path.join(common.TEMP_DIR, "p006b_selftest_out.json")
-    assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
-    assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
-    for call, why in (
-            (lambda: capture_baselines._destination("golden", None, golden_cfg, False, allow_dirty=True), "--allow-dirty without --out"),
-            (lambda: capture_baselines._destination("golden", baselines.default_path("golden"), golden_cfg, False), "--out = a committed file"),
-            (lambda: capture_baselines._destination("golden", baselines.BASELINE_DIR, golden_cfg, True, allow_dirty=True), "--out = the committed folder"),
-            (lambda: capture_baselines._destination("golden", os.path.join(common.TEMP_DIR, "no_such_p006b", "x.json"), golden_cfg, False), "missing parent"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha="1234567" + "0" * 33, raw={}), False), "another build"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BASE, raw={}), False), "plain e02fd55 (its archive creation fails)"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=earlier_golden_tip, raw={}), False), "the earlier golden tip 52d33ab (the downloads answer 404)"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA[:7], raw={}), False), "a short prefix of the golden sha"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"buildDirty": True}), False), "a dirty golden build"),
-            (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"keepDb": True}), False), "-KeepDb")):
+    # HX-04: the committed files are written from lane 1 only (capture_baselines refuses any other lane), so these assertions are made AS lane 1
+    # whatever SM_LANE this self-test runs under; the lane-2 rows below prove the refusal itself.
+    with _lane_pinned(1):
+        assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file)
+        assert capture_baselines._destination("golden", None, golden_cfg, False) == baselines.default_path("golden")
+        for call, why in (
+                (lambda: capture_baselines._destination("golden", None, golden_cfg, False, allow_dirty=True), "--allow-dirty without --out"),
+                (lambda: capture_baselines._destination("golden", baselines.default_path("golden"), golden_cfg, False), "--out = a committed file"),
+                (lambda: capture_baselines._destination("golden", baselines.BASELINE_DIR, golden_cfg, True, allow_dirty=True), "--out = the committed folder"),
+                (lambda: capture_baselines._destination("golden", os.path.join(common.TEMP_DIR, "no_such_p006b", "x.json"), golden_cfg, False), "missing parent"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha="1234567" + "0" * 33, raw={}), False), "another build"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BASE, raw={}), False), "plain e02fd55 (its archive creation fails)"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=earlier_golden_tip, raw={}), False), "the earlier golden tip 52d33ab (the downloads answer 404)"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=baselines.GOLDEN_BUILD_SHA[:7], raw={}), False), "a short prefix of the golden sha"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"buildDirty": True}), False), "a dirty golden build"),
+                (lambda: capture_baselines._destination("golden", None, types.SimpleNamespace(build_sha=golden_cfg.build_sha, raw={"keepDb": True}), False), "-KeepDb")):
+            try:
+                call()
+            except ConfigError:
+                continue
+            raise AssertionError(f"the capture destination must be refused: {why}")
+    with _lane_pinned(2):
         try:
-            call()
-        except ConfigError:
-            continue
-        raise AssertionError(f"the capture destination must be refused: {why}")
+            capture_baselines._destination("golden", None, golden_cfg, False)
+        except ConfigError as ex:
+            assert "lane 2" in str(ex) and "--out" in str(ex), ex
+        else:
+            raise AssertionError("the committed baselines must not be written from lane 2")
+        assert capture_baselines._destination("golden", out_file, golden_cfg, False) == os.path.abspath(out_file), "a lane-2 capture with --out stays possible"
 
     # 5b2. the golden build is described in ONE place (baselines.GOLDEN_*): consistent, and only a capture of exactly that build records it in ``meta``
     assert len(baselines.GOLDEN_BASE) == 40 and baselines.GOLDEN_BASE.startswith(baselines.GOLDEN_BUILD), "GOLDEN_BASE must be the full e02fd55 sha"

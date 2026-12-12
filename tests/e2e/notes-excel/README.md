@@ -7,6 +7,10 @@ developer's app (`:5000`) or the dev `app.db` (the snapshot reads it once, `mode
 Plain Python + Playwright (no pytest) and Windows PowerShell 5.1 (`pwsh` is not installed). All commands below run from the
 repository root.
 
+**Two agents, two lanes (HX-04).** Everything on this page describes **lane 1**, which is what you get when you give no lane. A second,
+fully separate instance - **lane 2**, `127.0.0.1:5198` - can run at the same time for another agent: see [Two lanes](#two-lanes-hx-04)
+(`-Lane 2` / `--lane 2` on every command; **a command without a lane acts on lane 1**).
+
 ## One-time prerequisites
 
 * .NET 8 SDK, `git`, Python 3.11 with `playwright` and its Chromium (`python -m playwright install chromium`).
@@ -32,7 +36,7 @@ python tests\e2e\notes-excel\run_e2e.py --only "smoke*"        # glob on the tes
 python tests\e2e\notes-excel\run_e2e.py --tag smoke            # tests carrying a tag
 python tests\e2e\notes-excel\run_e2e.py --tag persona --tag security   # opt-in tests (see "Which tests run when")
 python tests\e2e\notes-excel\run_e2e.py --list
-python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_baseline=C:\path\perf_e02fd55.json   # --arg KEY=VALUE -> ctx.args
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_baseline=default   # --arg KEY=VALUE -> ctx.args ("Performance baseline")
 
 # 3. when done
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1
@@ -53,7 +57,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 | `harness` | `test_harness_ui` - self-check of the `ui.py` helpers. **The canary for the harness itself**: run it after changing `ui.py` / `common.py` / `db.py` or when the app markup the helpers rely on may have moved | no |
 | `persona`, `probe` | `test_bv11_persona` - persona capability matrix + probes vs `baseline/personas_e02fd55.json` (NT-73) | no |
 | `security`, `probe` | `test_bv12_aes_probe` (`--arg aes=fixed\|baseline`), `test_bv13d_isolation` (`--arg iso=fixed\|baseline`) | no |
-| `perf` | `test_bv08_perf` - 05 section 14 procedure; comparison baseline = `--arg perf_baseline=<file>` | no |
+| `perf` | `test_bv08_perf` - 05 section 14 procedure on the dense data of `make_dense_data.py`; `--arg perf_window=manifest --arg perf_baseline=default` compares with `baseline/perf_e02fd55.json`, `--arg perf_record=default` records it (plain e02fd55 only), `--arg perf_strict=1` fails on any sub-check that could not be evaluated, on any caveat and on an INCONCLUSIVE comparison. A comparison ends `pass`, `fail` or **`inconclusive`** (own runner state, exit 4: a growth inside the measured noise, or a machine whose speed differs from the recording's). The committed `perf_e02fd55.json` is procedure revision 1 and is REFUSED until it is re-recorded (fix round 1). The paired experiment is `perf_paired.py`. See "Performance baseline". **Refuses to run (before any request) while the other lane's instance is listening** (HX-04: a timing run needs the machine quiet), and `--arg perf_record=default` is refused on any lane but 1 (the committed baseline has one canonical writer; record from lane 2 only with another `--arg perf_record=<file>`) | no |
 | `a11y` | `test_bv21_a11y` - local axe-core on the six views + accessible names; "no new violations" vs `baseline/axe_e02fd55.json` | no |
 | `p0-01`, `security`, `css` | `test_p0_01_css_injection` - an on-duty note and a stored tab colour never reach inline CSS (Shifts tab strip, On-Call chips, `/Admin/Organization/Tabs`); RED on a build without P0-01, GREEN with it. No silent no-op: the `--row-color` check fails when it compared no duty-type row, and the tab LINK's own inline style is checked as well as its descendants'. Writes QA- fixtures (on-duty rows, QA tabs) and removes them again | no |
 | `p0-01`, `appearance` | `test_p0_01_appearance` - computed styles + row screenshots of every chip kind and tab dot; run FIRST on a fresh copy of the base build, then on the P0-01 build with `--arg compare=<the first run's test_p0_01_appearance_appearance.json>` (must show no difference). `--arg compare=` REFUSES (before anything is written) a file that cannot be read, is not an evidence JSON of this test, records no build, or comes from the SAME build; a run fails unless a chip of each of the five role tokens (`chore`, `duty`, `text-entry`, `overview-note`, `shift`) exists on BOTH builds. The QA tabs are named `QA-appearance-valid` / `QA-appearance-nocolor` on every build (the strip is compared), so the run's label (`QA-appearance-<run id>`) is NOT in the rows: it rides only in the SQL comment of the INSERT (what `db.fixture_write` requires) and in `fixture_writes.jsonl`; leftovers are found by the name pattern `QA-appearance-%`. The cleanup checks every endpoint answer and counts the live rows left (any > 0 fails the run; `test_p0_01_appearance_appearance_cleanup.json`) | no |
@@ -70,6 +74,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 
 | Option | Meaning |
 |---|---|
+| `-Lane 1\|2` | Which instance (default 1 = everything on this page; 2 = the second lane, see [Two lanes](#two-lanes-hx-04)). `SM_LANE` does the same when `-Lane` is not given - set it in the SAME command line, never "once per shell" (an agent's tool calls do not keep environment variables; a command without a lane acts on lane 1); the two must agree; anything else is refused (exit 64). Ports are never free-form: `-MailPort` is accepted only when it equals the lane's mail port. |
 | *(none)* | Build the current checkout (uncommitted changes included, recorded as `buildDirty`) -> `%TEMP%\sm-notes-pub`. |
 | `-Build <sha>` | Check the commit out with `git worktree add --detach %TEMP%\sm-notes-wt\<sha>` (your working tree is never touched) and publish to `%TEMP%\sm-notes-pub-<sha>`. |
 | `-KeepDb` | Restart on the existing copy (no new copy). The HMAC secret is reused so API keys created earlier still work. |
@@ -111,15 +116,131 @@ venv launchers) the listener is a different executable and the script aborts wit
 | `%TEMP%\sm-notes-evid\<run id>\` | Evidence of one run: `summary.json`, per-test JSON, screenshots, `fixture_writes.jsonl`. |
 | `%TEMP%\sm-notes-logs\` | `instance.out.log` / `instance.err.log`, publish logs, mail sink logs. |
 
+Lane 2 writes the same names with the suffix `-l2` (`sm-notes-env-l2.json`, `sm-notes-db-l2\`, ...): see [Two lanes](#two-lanes-hx-04). The dense performance
+data files live in `%TEMP%\sm-notes-dense\` (lane 2: `sm-notes-dense-l2\`), see "Performance baseline".
+
+## Two lanes (HX-04)
+
+Two agents can each have a browser lane **at the same time**. A *lane* is a complete, separate copy of everything the harness creates; the
+two lanes share nothing but the frozen source snapshot, which both only read.
+
+| | **Lane 1** (default - no lane given) | **Lane 2** |
+|---|---|---|
+| App | `127.0.0.1:5199` | `127.0.0.1:5198` |
+| Mail sink (`-Mail`) | `127.0.0.1:5299` | `127.0.0.1:5298` |
+| DB copy | `%TEMP%\sm-notes-db\app.db` | `%TEMP%\sm-notes-db-l2\app.db` |
+| Env file (read by `common.py`) | `%TEMP%\sm-notes-env.json` | `%TEMP%\sm-notes-env-l2.json` (also records `"lane": 2`) |
+| Logs | `%TEMP%\sm-notes-logs` | `%TEMP%\sm-notes-logs-l2` |
+| Evidence root | `%TEMP%\sm-notes-evid` | `%TEMP%\sm-notes-evid-l2` |
+| `-Build <sha>` checkout | `%TEMP%\sm-notes-wt\<sha>` | `%TEMP%\sm-notes-wt-l2\<sha>` |
+| Publish folder | `%TEMP%\sm-notes-pub` / `sm-notes-pub-<sha>` | `%TEMP%\sm-notes-pub-l2` / `sm-notes-pub-<sha>-l2` |
+| Dense performance data files (`dense_M0.db`, `dense_M1.db`; see "Performance baseline") | `%TEMP%\sm-notes-dense` | `%TEMP%\sm-notes-dense-l2` |
+| **Shared, read-only** | `%TEMP%\sm-notes-src` (the frozen snapshot; each lane copies it with the SQLite online-backup API, `mode=ro`) | same |
+
+The dense data files are the only other folder a lane writes (`db.py backup <app.db> <file>`) and starts from (`run_isolated.ps1 -SourceDb <file>`,
+`perf_paired.py --m1 / --m0`). **Each lane has its own folder, and a lane starts only from its own** (decision: the other lane may regenerate or delete its
+files at any time, and a shared folder would make two agents overwrite each other's `dense_M0.db`): `run_isolated.ps1` refuses a `-SourceDb` inside the other
+lane's dense folder and `perf_paired.py` refuses such a `--m1` / `--m0`. A file outside both folders is fine.
+
+Lane 1 is exactly what the harness was before HX-04: no lane given = lane 1, same ports, same folders, same env file bytes (it does not gain a
+`lane` key), same messages. Only lanes 1 and 2 exist; every name above derives from the lane number - a port or folder is never given free-form
+(`-MailPort` is only accepted when it equals the lane's own, and `SM_ENV_FILE`, which has always been there, is still validated against the lane).
+
+### Start, test, stop
+
+```powershell
+# lane 2: write the lane on EVERY command (a PowerShell / Bash tool call of an agent does not keep environment variables from the call before)
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Lane 2 -Build <sha>
+python tests\e2e\notes-excel\run_e2e.py --lane 2 --only "smoke*"
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 -Lane 2 -RemoveWorktrees
+# a Python entry point without a --lane option (set_switch.py, capture_baselines.py, perf_paired.py, fixtures\*.py ...): SM_LANE in the SAME command line
+$env:SM_LANE = '2'; python tests\e2e\notes-excel\set_switch.py on --no-probe
+```
+
+* **A command without a lane acts on lane 1.** That default is what keeps lane 1 exactly as it was, and it is the one dangerous mistake of a lane-2 agent:
+  `stop_isolated.ps1` without `-Lane 2` stops the OTHER agent's instance; `run_isolated.ps1` without `-Lane 2` stops it, deletes and republishes lane 1's
+  publish folder and replaces lane 1's DB copy; `run_e2e.py` without `--lane 2` tests lane 1.
+* **Never rely on `SM_LANE` "once per shell".** The Bash / PowerShell tool calls of an agent do not keep environment variables from one call to the next, so a
+  lane set earlier is gone when the next command runs and that command silently acts on lane 1. Pass `-Lane 2` (the PowerShell scripts) or `--lane 2`
+  (`run_e2e.py`) on **every** command, or set `SM_LANE` in the same command line (`$env:SM_LANE = '2'; python ...` in PowerShell, `SM_LANE=2 python ...` in
+  Bash). The Python entry points other than `run_e2e.py` (`set_switch.py`, `capture_baselines.py`, `perf_paired.py`, `fixtures\*.py`, ...) have no `--lane`
+  option and take the lane from `SM_LANE` only, so for them the same command line is the only way. `-Lane` / `--lane` and `SM_LANE` must agree; `run_e2e.py`
+  and `perf_paired.py` pass their lane on to the processes they start.
+* The first `-Build` of a lane takes a full publish (about 150 MB under `%TEMP%`, a checkout of the repository under `sm-notes-wt-l2`):
+  delete them when you are done (`stop_isolated.ps1 -Lane 2 -RemoveWorktrees` removes the checkouts of THAT lane only; remove the publish folder
+  and the lane's DB / log / evidence folders yourself, by exact name - see Rules, 5).
+
+### Why every lane publishes its own copy of a build
+
+`run_isolated.ps1` deletes and rebuilds its publish folder on every start (a running instance's folder is never published into, because the
+previous instance is stopped first), and the app WRITES into its own publish folder (the owner archives land in `<publish folder>\Archives`;
+`output_probes.py` reads them there). A publish folder shared by two running instances would therefore be rebuilt under the other lane, and
+two apps would share archives. The safest choice is **no sharing**: lane 2 builds from its own checkout (`dotnet publish` also writes `obj\` /
+`bin\` into the checkout it runs in, so two lanes cannot share a checkout either) into `sm-notes-pub[-<sha>]-l2`. A lane can only ever delete
+a publish folder that carries its own suffix (`run_isolated.ps1` proves it before it removes anything); the price is one extra publish per lane.
+
+### Guards (per lane)
+
+* **`stop_isolated.ps1`** considers only the listener on its OWN lane's `127.0.0.1` port, by PID, and only when the executable is
+  `ShiftManager.exe` in that lane's publish folder: lane 1 = `sm-notes-pub*` but never a `...-l2` folder, lane 2 = `sm-notes-pub[-<7 hex>]-l2`
+  exactly. The other lane's instance, the owner's app on `:5000` and anything else are reported (PID + path) and never killed; the mail sink is
+  stopped only when it is the PID in this lane's env file, runs `mail_sink.py` and was started with this lane's `--port`. `-RemoveWorktrees`
+  removes only the checkouts under this lane's `sm-notes-wt[-l2]`.
+* **`run_isolated.ps1`** takes its start-up stop from the same script with the same lane, refuses `-SourceDb` = either lane's instance DB, and
+  proves that the publish folder it is about to delete is a publish folder of its lane.
+* **Python (`common.py`)** fixes the lane at import (`SM_LANE`, default 1) and `load_config()` aborts unless the env file belongs to that lane:
+  its `lane` key (absent = 1), `SM_BASE` = the lane's URL, `SM_DB` inside the lane's DB folder and equal to the connection string the instance
+  started with, `SM_EVID` inside the lane's evidence root, `publishDir` a publish folder of the lane, the mail sink on the lane's port; an `SM_BASE`
+  / `SM_DB` / `SM_EVID` environment variable may only confirm them. `verify_instance()` additionally needs the PID in the lane's env file to be
+  the listener on the lane's port. A lane-2 test therefore cannot reach lane 1's instance, database or evidence folder - and the reverse - even
+  with a hand-edited or swapped env file (`SM_ENV_FILE`). `db.fixture_write` / `fixture_insert_many` accept only files inside the lane's DB folder.
+* **`test_bv08_perf`** refuses to run (before any request) while the other lane's instance listens on its port, on any address, and
+  `--arg perf_record=default` (or a path to the committed `baseline/perf_e02fd55.json`) is refused on any lane but 1, up front: the committed baseline
+  has one canonical writer (a session baseline in a file under `%TEMP%` stays possible on lane 2).
+* **`perf_paired.py`** refuses to start while the other lane's instance listens, and again before every instance it starts; every child it starts gets the
+  lane explicitly (`run_isolated.ps1 -Lane N`, `stop_isolated.ps1 -Lane N`, `SM_LANE=N`), and a failed start of a counted instance prints the exit code only.
+* **`capture_baselines.py`** writes the committed baseline files from lane 1 only (a lane-2 capture needs `--out`); `baselines.py` normalizes a
+  lane-2 publish folder (`sm-notes-pub[-<sha>]-l2`) to the same `sm-notes-pub-<build>` placeholder as lane 1's.
+
+### Browser state
+
+Cookies belong to a *host*, not to a port: two instances on `127.0.0.1` would share (and overwrite) the auth cookie in ONE browser profile.
+The harness never shares a profile: each `run_e2e.py` process launches its own Chromium and every context comes from `ui.new_context()` =
+`browser.new_context()` (a fresh, in-memory cookie jar; no `storage_state`, cookie file or user-data folder is written anywhere), so two
+concurrent runs - one per lane - cannot see each other's cookies. The one on-disk profile, P0-04's `--arg warm_profile=<dir>` (HTTP cache +
+cookies), is keyed by lane: its marker file records the lane (lane 1 keeps the bare build sha as ever) and `--arg warm=check` refuses a profile
+primed on the other lane. **Do not drive both lanes from one hand-opened browser** (your own Chrome, a Playwright MCP session): use one profile
+per lane, or the second login replaces the first.
+
+### Rules
+
+1. **One agent per lane.** Never start, stop or test on a lane you were not given; never delete the other lane's folders.
+2. **Performance only with the other lane idle** (no instance, and no build or test run next to it): `test_bv08_perf` checks the listener, the
+   rest is on you.
+3. **A timing-sensitive result obtained while both lanes ran is re-run alone before it counts** (perf numbers, TTFB, anything with a
+   threshold on milliseconds, a flaky wait that passed only on the second try). Say in the report which lane was busy.
+4. Committed baselines (`capture_baselines.py` without `--out`, `test_bv08_perf --arg perf_record=default`) are written from lane 1 only, on a fresh copy of the golden build, as before.
+5. Clean up what your lane created (publish folder, `-Build` checkout, DB copy, logs, evidence you do not need, dense data files): disk is tight.
+   **Never clean up with a `sm-notes-*` wildcard** (nor `sm-notes-pub*`, `sm-notes-db*`, `sm-notes-evid*`, `sm-notes-dense*`): lane 1's names are
+   PREFIXES of lane 2's, so a wildcard run from lane 1 deletes lane 2's folders (and `sm-notes-src`, the snapshot both lanes share). Lane 1 removes
+   exact names it created (`sm-notes-pub-<sha>`, `sm-notes-db`, ...); lane 2 touches only names that carry `-l2` (`sm-notes-pub-<sha>-l2`,
+   `sm-notes-db-l2`, `sm-notes-env-l2.json`, ...), which no lane-1 name does. List what a pattern would match before deleting anything.
+
+`python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (no instance, no browser; runs a few PowerShell and Python
+sub-processes): the lane table, "no lane = today's constants", the PowerShell mirror giving the same decisions as Python (including which
+`ShiftManager.exe` each lane's stop script may stop), cross-lane refusals of base URL / DB / evidence / publish folder / mail port / env file,
+the perf, perf-record and baseline guards, the dense-data folder rule, the warm-profile marker and the `--lane` option.
+
 ## Modules
 
 | File | Purpose |
 |---|---|
-| `common.py` | Reads `sm-notes-env.json`; **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
+| `lane.py`, `lane.ps1` | HX-04: the lane table (ports, folder names, env file) - `lane.py` for Python (`common.py` applies it at import from `SM_LANE`), `lane.ps1` for `run_isolated.ps1` / `stop_isolated.ps1`. `python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (see [Two lanes](#two-lanes-hx-04)). |
+| `common.py` | Reads the lane's env file (`sm-notes-env.json`; lane 2: `sm-notes-env-l2.json`); **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
 | `db.py` | Read helpers (`q`, `scalar`, `count`, ... always `mode=ro`); `clean_window()` / `first_clean_week()` (the first future weeks without calendar data); `table_digests` / `diff_digests` (DB diff); `fixture_write(sql, params, label="QA-...")` and `fixture_insert_many` - the only write paths, refuse any file outside `%TEMP%\sm-notes-db`, require the `QA-` label and audit every write; `backup_db`. |
 | `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `confirm_remove` (two-click chip removal), `served_literal`, `poll_until`, `observe` (bounded wait for something that may NOT happen), `wait_realtime`, `doc_origin` / `wait_new_document` (page reload detection), `NetLog`, `ReloadWatch`, `GridRefreshHold` (keeps the in-place grid refresh pending while a probe reads the grid before it), `api_post`, axe helpers. |
 | `probe_kit.py` | Shared probe building blocks (R76): `Section` (a failed wait or assertion is recorded and the run continues; `ConfigError` aborts), `check`, `has_hebrew`, and the culture helpers `set_culture` (the cookie, set after the login), `preferred_language` and `restore_preferred_language` (one request in the stored culture; close the user's pages in other cultures first). New probes import these; the older P0 probes still carry local copies (a separate harness chore). |
-| `run_e2e.py` | Preflight, discovery (`test_*.py` exposing `run(ctx)`), `--only/--tag/--arg/--list/--headed`, `summary.json`. Exit 0 green, 1 failure/error/nothing passed, 2 preflight failed (any login / Playwright timeout / API / DB error during the proof is reported as a preflight failure), 3 configuration problem. |
+| `run_e2e.py` | Preflight, discovery (`test_*.py` exposing `run(ctx)`), `--only/--tag/--arg/--list/--headed`, `summary.json`. Exit 0 green, 1 failure/error/nothing passed, 2 preflight failed (any login / Playwright timeout / API / DB error during the proof is reported as a preflight failure), 3 configuration problem, 4 nothing failed but a test was **inconclusive** (status `inconclusive`: the test ran to the end and could not reach a verdict; raised as `common.Inconclusive`; today only `test_bv08_perf` does). |
 | `set_switch.py` | Flips a flag through Owner -> Feature Flags without a restart and measures the time until `<html data-calendar-modes>` shows it. See *Status*. |
 | `mail_sink.py` | Local mail API sink (`read_mail()` to assert). |
 | `scn.py` | `Ids` (every entity id the research scripts hard-coded, resolved by name / e-mail from the DB), `brief`, `post_override`, DOM probes. |
@@ -127,6 +248,7 @@ venv launchers) the listener is a different executable and the script aborts wit
 | `capture_baselines.py` | Captures the baselines (`golden`, `personas`, `axe`, `outputs`, or `all`). |
 | `compare_baseline.py` | Prints only the differences that `baseline/always_on_delta.json` does not list. |
 | `host_alerts.py` | HX-03 / R74: drops the host's two disk-space system alerts from every page of a baseline capture (see "The host's disk-space alert"); `--selftest`. |
+| `perf_paired.py` | Paired, interleaved performance experiment (P0-06c fix round 1): fresh instances of e02fd55 / head switch OFF / head switch ON (optionally a named commit and its parent) on the M1 and M0 data files, with a per-request SQL command count. Not run by `run_e2e.py`; see "Performance baseline", "Paired experiment". `--selftest` is offline. |
 | `golden_scenarios*.py` | The BV-01..BV-08-equivalent scenarios behind `golden_e02fd55.json`. |
 | `persona_matrix.py` | The BV-11 persona matrix behind `personas_e02fd55.json`. |
 | `axe_views.py` | BV-21 axe + accessible names behind `axe_e02fd55.json`. |
@@ -155,15 +277,36 @@ All fixture scripts are idempotent, run against the isolated instance, create da
   **`dense`** = 1 molecule x 3 job types, 200 person rows per job-type calendar, 2 weeks; **`rehearsal`** = totals of 1 Project, 3 areas,
   12 molecules, 60 desks, 3,000 users, 26 weeks of shifts / chores / duties, time off for 10 % of the users per week, 2,000 A + 5,000 B +
   5,000 C legacy notes, 100 API keys (20 without a request row), 50 open drafts. The numbers are TOTALS counting what the snapshot
-  already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations; sizes recorded in `sizes.json`) is
-  built in P0-06c and exits 64. Things the app's start-up code taught the generator (all documented in `make_dense_data.py`):
+  already holds; override them with the counts of `site_counts.sql`. `--stage post` (annotations, revisions, staged draft changes) is described under
+  "Synthetic data, stage post" below. Things the app's start-up code taught the generator (all documented in `make_dense_data.py`):
   generated users use `@qa-gen.example` - **not** `@test` (start-up runs `RepairUserGrantsAsync` for every `@test` user: 7+ minutes for
   ~1,100 users); approved vacations are generated **with** their materialised HOME / HOME_AM rows (otherwise start-up back-fills them one
   at a time, ~0.4 s each); cloned job types get unique names (start-up crashes on two molecule-less job types named `BR`); a run that
-  fails half-way leaves a partial copy - make a fresh one. It writes `%TEMP%\sm-notes-db\dense_manifest.json` (profile, the window it
+  fails half-way leaves a partial copy - make a fresh one. It writes `dense_manifest.json` into the lane's DB folder (`%TEMP%\sm-notes-db\`; lane 2: `sm-notes-db-l2\`; profile, the window it
   filled, counts); `test_bv08_perf --arg perf_window=manifest` measures that window. Start the generated copy with
   `run_isolated.ps1 -KeepDb` (`-Environment Production` skips the dev seeders). Measured on this machine: dense copy (1,124 users) starts in 88 s,
   rehearsal (3,000 users, 70k assignments) in 91 s in Production.
+* **`make_dense_data.py --stage post --profile dense|rehearsal`** (P0-06c) - the annotation rows, written on the **same stopped copy** after
+  `--stage pre`, in the shapes `CalendarAnnotationService` / the draft staging write them (`Models/Annotations`, migration
+  `AddCalendarAnnotations`; revisions with their versions, soft-deleted notes with the text kept, staged `DraftAnnotationChanges` under the partial
+  unique indexes). Order: `run_isolated.ps1 -CopyOnly` -> `--stage pre` -> **one start of a build that carries the migration on that copy**
+  (`run_isolated.ps1 -KeepDb`: the app migrates at start-up; the copy made for `-Build e02fd55` has no annotation tables, so the stage refuses it)
+  -> `stop_isolated.ps1` -> `python db.py backup <app.db> <file>` (file **M0**: zero annotation rows) -> `--stage post` -> `python db.py backup
+  <app.db> <file>` (file **M1**). It refuses unless the instance is stopped, the tables exist, `dense_manifest.json` belongs to this copy and the
+  copy holds no annotation rows yet; it ends with `PRAGMA foreign_key_check` / `integrity_check` and fails the run on any finding. What it writes
+  (`sizes.json` -> `post`): cells = every header, person-day, shift-slot (MORNING / AFTERNOON / NIGHT) and duty-slot cell of the data window
+  of every calendar (Shifts per job type, Chores, On-Call per area, Overview per desk). A Free Text on `freeTextPctOfCells` of the cells (dense
+  50 %, mean 131 characters, 12 % of them 200-440 characters so previews are cut; 3 % saved empty = `Cleared`; 25 % with edit history, 3 versions at
+  most), Cell Notes on `cellNotesPctOfCells` of the cells, `cellNotesPerCell` each (dense 30 % x 3; 5 % author-deleted, 1 % moderator-deleted, 10 %
+  edited), tab-level Free Texts on `tabHeaderPct` of the days for every active tab of a Shifts calendar (what the All level shows as inherited
+  lines), and `stagedPerDraft` staged changes (FreeTextSet, NoteAdd, NoteEdit, NoteDelete in turn) per open Shifts draft. Text is
+  `<QA label> <words>`: English and Hebrew words, Basic Multilingual Plane, no HTML-special characters, so the UTF-8 length of a preview is what the
+  page must contain. `legacyMigratedPctOfCells` is read as "at least this share of the Free Text cells lies on a cell that also carries a legacy
+  A / B / C text" (there is no legacy-to-annotation conversion: 05 section 12 leaves the legacy notes where they are; the realised share is in the manifest). The
+  manifest gets a `post` section: row counts, site counts, the window, and per calendar and anchor kind inside the 14-day perf window
+  `cells` (annotated anchors), `previewBytes` (UTF-8 bytes of the Free Text previews, `build_preview` = `AnnotationTextNormalizer.BuildPreview`) and
+  `inheritedPreviewBytes` (tab-level lines). Measured here: dense, 2.8 s, 11,868 Free Texts (+15,468 revisions), 21,345 Cell Notes (+24,708
+  revisions), 20 staged changes; M0 9.4 MB, M1 33.5 MB.
 * **`site_counts.sql`** - the one-SELECT, no-semicolon query for the Owner Database Console (QA-03).
 
 ## Baselines at `e02fd55` (`baseline/`)
@@ -227,9 +370,8 @@ python tests\e2e\notes-excel\compare_baseline.py tests\e2e\notes-excel\baseline\
 ```
 
 `compare_baseline.py` **refuses** (exit 3) to compare files captured from different snapshot hashes, of different kinds or with
-`freshCopy: false`; it
-prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a delta entry matched
-nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
+`freshCopy: false`; it prints only the differences not covered by `always_on_delta.json`; it exits 1 when there are any **or** when a
+delta entry matched nothing (`--allow-unused` for exploratory runs). A capture that contains a `_harnessError` marker (a step of the harness itself failed:
 login, a missing element ...; the marker cannot collide with an application `error` field) is refused.
 
 **The host's disk-space alert is not part of a capture (HX-03, R74).** For a user with the `ViewSystemAlerts` grant the layout shows a
@@ -307,6 +449,165 @@ DB diff is taken immediately before and after the import. The archive-creation m
 the content of both zips is recorded in full. The first login of some personas changes their data (`nogrants`: template
 NULL -> Employee), so `RoleTemplateId` is not part of the persona payload.
 
+## Performance baseline (`baseline/perf_e02fd55.json`, P0-06c)
+
+05 section 14 measures the new build against `e02fd55` **on the same data**. `e02fd55` predates the annotation schema, so the baseline is split
+on purpose, and the split is what the file records:
+
+* the baseline measures the **pre-release** build: plain `e02fd55` (not the P0-ARC golden tip: perf is unaffected by its archive-only picks) on a copy
+  of two **post-migration** data files made from the frozen snapshot - **M0** (the dense pre stage, zero annotation rows) and **M1** (M0 plus
+  `--stage post`). The old build ignores the annotation tables, which the recording proves: M0 and M1 give byte-identical HTML for all six views
+  (`data.sets.overhead` and `data.sets.annotated`);
+* a head build is then measured on a copy of the same file with `FF_CALENDAR_ANNOTATIONS` ON: **M0 = phase `overhead`** (05 section 14 (a): HTML
+  <= +10 %, median TTFB <= +15 %), **M1 = phase `annotated`** (b: median TTFB <= +25 %, markup <= 250 bytes per annotated anchor excluding the text);
+* the annotation sub-checks that need the UI or the endpoints (markup per anchor, `GET Range` / `GET CellFragment`, 2 queries per render) run only against a
+  head build and are reported **not evaluated** - never as a pass - until the page / endpoint exists (`--arg perf_strict=1` fails on any such
+  sub-check, so it fails by design until the last of them has an owner's test: see "Deferred checks and their owners" below). The service-level query count
+  is asserted in xUnit (below); the page-level count is always listed as not evaluated.
+
+The commands below are lane 1's. On lane 2: `-Lane 2` on every PowerShell script, `--lane 2` on `run_e2e.py`, `$env:SM_LANE = '2';` in the SAME command line of
+every other Python command (see "Two lanes"), `sm-notes-db-l2` / `sm-notes-dense-l2` instead of `sm-notes-db` / `sm-notes-dense`. A performance run needs the OTHER lane
+idle, and `perf_record=default` (the committed baseline) is lane 1 only.
+
+```powershell
+# data files (once; the dense data stays valid while the snapshot and the generator are unchanged). Needs SM_TEST_PWD only for the E2E steps.
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -CopyOnly
+python tests\e2e\notes-excel\fixtures\make_dense_data.py --stage pre --profile dense
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -KeepDb       # head migrates the copy
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1
+python tests\e2e\notes-excel\db.py backup $env:TEMP\sm-notes-db\app.db $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\fixtures\make_dense_data.py --stage post --profile dense
+python tests\e2e\notes-excel\db.py backup $env:TEMP\sm-notes-db\app.db $env:TEMP\sm-notes-dense\dense_M1.db
+
+# record the baseline (only on plain e02fd55; once per data set; no -KeepDb)
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Build e02fd55 -SourceDb $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_record=default      # ... and the same with dense_M1.db
+
+# compare a head build (switch ON; per data set)
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -SourceDb $env:TEMP\sm-notes-dense\dense_M0.db
+python tests\e2e\notes-excel\set_switch.py on --no-probe
+python tests\e2e\notes-excel\run_e2e.py --only "bv08*" --arg perf_window=manifest --arg perf_baseline=default   # phase = the data set the copy is
+```
+
+The comparison refuses (through `baselines.require_comparable`, the check `compare_baseline.py` uses for every other kind) a baseline of another
+kind, of another frozen snapshot (`meta.snapshotSha256` is the hash of the FROZEN snapshot, taken from the manifest - the data files are not the
+snapshot), or marked `freshCopy: false`; it requires the isolated DB to still equal the data file it was copied from (`baselines.assert_fresh_copy`, before and after the
+measurement); it requires the data identity of the baseline set (profile, seeds, inserted rows, annotation rows, site counts) and the same
+procedure; and it requires the switch ON (a head build; the e02fd55 build itself can be compared with its own baseline to see the noise). A baseline can be re-recorded only by
+plain e02fd55 on a fresh copy of a data file (`assert_recordable`); `--arg perf_record=<path inside %TEMP% or the worktree, not baseline/>` writes a
+session baseline instead (use it when the machine state differs from the committed recording: timings are not comparable across machine states).
+
+**The committed `perf_e02fd55.json` is refused until it is re-recorded (fix round 1, intentional).** It was recorded with procedure revision 1 (the
+discarded first sweep was the agreement partner of the second, two sweeps within 20 % agreed, no noise per view recorded). Revision 2 (below) changes what
+a recording means, so `meta.procedure` differs and the comparison stops with `performance comparison refused: the baseline was recorded with procedure
+revision 1 ... re-record the baseline`. The old file is left in place on purpose, clearly refused rather than quietly reused or replaced by a made-up one;
+it must be re-recorded with `perf_record=default` on plain e02fd55 for **each** data file (M0 and M1, a quiet machine, `perf_calibration_max_ms` = the
+fast state's calibration) in a later browser visit, and committed with that visit. Until then every comparison against `default` ends in this refusal; a
+comparison against a session baseline (`perf_record=<path>` then `perf_baseline=<path>`, both revision 2) works.
+
+**Method details that matter.** *Settle*: the first requests after an instance start are slower than the steady state (same build and file: 217
+vs 167 ms median for By-Person, 45 vs 28 ms for On-Call), so each view first runs untimed rounds of 5 requests until a round has agreed with the one before
+it twice in a row (each within 15 % of its predecessor, i.e. three rounds in a row; at least 3, at most 40 rounds). *Sweeps* (procedure revision 2): the
+first complete sweep over the views only warms the instance and is thrown away; it is **not** an agreement partner of any later sweep. Measured sweeps
+follow (at most 6; 7 in all) until the **last three measured sweeps agree**: per view their median TTFBs lie within **7 %** of each other
+(`(max - min) / median`; about half of the smallest budget, 15 %). The recorded value per view is the **median of those three** (the sweep with the
+middle median, so its samples and p95 are one real sweep), stored with the three medians (`sweepMedians`) and their spread (`noise`). Three sweeps that
+never agree are a caveat (a recording is refused; a comparison judges with that wide a noise band) - the quiet check below only looks at the start and the end of a run, the agreement
+catches a disturbance in between. *Quiet machine*: another job's `dotnet test` run on this host raised the medians of the small pages by 25-45 %; the test waits (bounded,
+`--arg perf_quiet_wait=<s>`) for no other test host / build process and CPU <= 20 %, records the load (`host`), refuses to RECORD on a busy machine and
+lists a busy machine as a caveat of a comparison. *Anchors per view* come from the post stage's manifest (`VIEW_CALENDARS` in the test: By-Person =
+header + person-day of `shifts:<m>:<jt>`, By-Shift = header + slot, Chores = header + person-day, On-Call = header + duty slot, Overview = header +
+person-day of the persona's desk; Team is not an annotation calendar). *Markup per anchor* = (HTML growth - preview bytes) / annotated anchors, judged only
+when the HTML grew by at least the preview bytes the page must contain; otherwise the page does not render annotations yet and the sub-check is NOT
+EVALUATED.
+
+**Recorded and measured (2026-12-12, procedure revision 1 - historic, see the refusal note above).** `perf_e02fd55.json` holds the plain e02fd55 build (`e02fd55fd9`, clean) on the dense files of this session
+(M0 9.4 MB, M1 33.5 MB; 2 weeks 2026-12-20..2027-01-02, 3 job-type calendars of 200 rows, 508 generated users), recorded in the machine's fast state (CPU
+calibration 58 ms, quiet before and after, two agreeing sweeps). HTML median By-Person 4.44 MB, By-Shift 2.36 MB, Chores 8.87 MB, On-Call 0.32 MB, Overview 1.97 MB,
+Team 0.77 MB - identical on M0 and M1, so the old build does ignore the annotation rows. Head `6dc3865` with the switch ON, same machine state (calibration 58 ms, four
+runs, quiet before and after): HTML +0.03 % (Chores) to +1.39 % (Overview) on both files (budget 10 %); median TTFB within budget on By-Person (+1 %), By-Shift
+(+10..+14 %), Chores (-1..+11 %), Overview (-1..+2 %) and Team (-1..+1 %), but **On-Call +33..+34 % on M0 (budget 15 %) and +47..+50 % on M1 (budget 25 %)** (28.4 ms ->
+38 ms, 27.6 -> 41 ms). **The annotation switch is not the cause; the cause is unproven.** What was measured: one instance, on one data file that the notes
+do not name (it was not recorded which of M0 / M1), gave On-Call 37.8 ms ON, 38.2 ms OFF, 41.6 ms ON (`set_switch.py`, a scratch script that is not committed), so
+the flag itself did not move the page there. That does not say what did: the P0-07 per-target authorization of `Pages/Calendar/OnCall.cshtml.cs` (`c91899d`)
+is a candidate by elimination only, a build-by-build bisect on a noisy machine did not settle it, and the head showed a small data-dependent step the baseline
+does not (On-Call 38.0 / 37.7 ms on M0, 41.4 / 40.6 ms on M1, two instances per side) that nothing explains yet. This is a finding of the harness, not a harness failure; the (a) / (b) rows of the
+budget are read against e02fd55, so the decision (accept as an always-on delta, optimise, or move the comparison base) belongs to the plan and should wait for
+the paired experiment below (`perf_paired.py`), which separates "the switch" from "always-on work" and says which data file every figure came from.
+
+**A TTFB baseline is only valid for the machine state it was recorded in**: on this host the same build moved by up to 2.4x between states (CPU calibration 58 ms fast
+state, 139 ms slow state; On-Call 28 ms in the fast state and 41-46 ms in the slow one, for e02fd55 itself), a parallel `dotnet test` of another job moves the small pages by
+25-95 %, and the first run after a start is slow. The run therefore records the calibration and the host load. A comparison whose CPU calibration is more than 20 % off the
+recording's **in either direction** (a faster machine hides a regression, a slower one invents one), or that changed by more than 20 % during the run, is
+**inconclusive**, not a caveat. Trust a TTFB failure only when it reproduces in runs that report `quietBefore`, an idle `after`, agreeing sweeps and a calibration within 20 % of the
+baseline's; re-record a session baseline (`perf_record=<path>` on e02fd55) when the machine's fast state is not what the committed one was recorded in.
+
+**Verdicts of a comparison: pass, fail, inconclusive.** A median TTFB growth is judged against its limit with the **measured noise band of that view** (the larger
+of the `noise` of this run and of the baseline, the relative spread of its three agreeing sweeps): beyond the limit by more than the band = fail, below it
+by at least the band = pass, **inside the band = inconclusive** (By-Shift at +10..14 % against 15 % is such a case: no verdict on it is decided by the app alone). HTML
+size, markup per anchor and the structural rules are deterministic and stay strict; a failure of one of them is a failure whatever the machine did. A machine-state
+reason (calibration off in either direction, speed changed during the run, a baseline without calibration) makes every timing verdict of the run inconclusive.
+Inconclusive is its own state: the test raises `common.Inconclusive`, `run_e2e.py` prints `[INCONCLUSIVE]`, records status `inconclusive` in `summary.json` with the
+numbers, and exits **4** (0 green, 1 failure). It is never a pass. `--arg perf_strict=1` makes it a failure, like every not-evaluated sub-check and every caveat
+(the release gate QA-02 / QA-03 runs with it). What to do with an inconclusive run: repeat it on a quiet machine, or settle the question with `perf_paired.py`.
+
+**Server-side query counter (decision).** "Annotation queries per grid render = 2" cannot be observed from a browser, and a counter in the app would
+be production code for a test. It is asserted in xUnit instead, with a test-only EF `DbCommandInterceptor` (`ShiftManager.Tests/Helpers/AnnotationQueryCounter.cs`,
+`ShiftManager.Tests/UnitTests/Services/Annotations/AnnotationQueryBudgetTests.cs`): exactly 2 commands (one on `CalendarFreeTexts`, one on
+`CalendarCellNotes`) for a range read of every calendar kind and tab level, unchanged for empty / one-row / 400+ anchors and at the longest allowed
+span (62 days), and the counter itself is checked against an N+1 read. A page-level count ("per render") can exist only once a page calls
+`GetRangeAsync` (SH-01 onward); the counter is ready for that test. Until it exists the page-level count is **always listed in `notEvaluated`** (fix round 1,
+review I3), so `perf_strict=1` cannot pass without it; SH-01 removes that entry together with its test.
+
+**Paired experiment (`perf_paired.py`, fix round 1, review I2).** One head instance against one recorded baseline can say that the head is slower, not why, and the same build moves
+by up to 2.4x between machine states. The paired protocol runs in ONE quiet window, starts FRESH instances (fresh copy of the data file, restart through
+`run_isolated.ps1 -Build <sha> -SourceDb <file>`) in the order A-B-C-A-B-C-A-B-C and takes the same measurement from each (settle, warm-ups, 30 samples, one
+discarded sweep, the middle of three agreeing sweeps; On-Call and By-Shift by default): **A** e02fd55, **B** head with `FF_CALENDAR_ANNOTATIONS` OFF, **C** head with it ON
+(set through `set_switch.py --no-probe`), on **both** data files (M1 = annotated, M0 = overhead), at least 3 instances per arm and file (`--rounds`, refused below 3). Optional
+extra arms: `--commit <sha>` adds that commit **and its parent** (flag as stored in the data file, OFF), e.g. `--commit c91899d` for the P0-07 candidate: X vs P says whether
+the commit itself adds always-on time. Every instance records its CPU calibration (before / after) and the host load; an instance whose machine was busy, whose sweeps
+never agreed, whose speed changed during it, or whose calibration is more than 20 % off the median of the whole window is listed and **excluded**, and an arm with fewer than 3
+clean instances makes its row **inconclusive**. Reading a row: B ~ C and both above A beyond the noise = **always-on work, the switch is not the cause**; C above B beyond the
+noise = the switch costs time; all three within the noise = no difference. The noise is the spread `(max - min) / median` of an arm's instance medians. **Every figure in the
+output names its data file** (label, role, file name, sha256 prefix), and the evidence JSON (`perf_paired_result.json`) repeats it per instance.
+
+```powershell
+# prerequisites: SM_TEST_PWD set, nothing listening on THIS lane's port (127.0.0.1:5199; lane 2: 5198 - the script refuses otherwise: each start replaces the lane's isolated
+# instance) and the OTHER lane idle (also refused, at the start and before every instance), a quiet machine, the two data files of the lane's own dense folder and
+# dense_manifest.json (in the lane's DB folder) of make_dense_data.py (see the data-file commands above; regenerate them if they were deleted)
+python tests\e2e\notes-excel\perf_paired.py --m1 $env:TEMP\sm-notes-dense\dense_M1.db --m0 $env:TEMP\sm-notes-dense\dense_M0.db --head <head sha> [--commit c91899d] [--views oncall,shifts_byshift] [--rounds 3]
+# lane 2 (no --lane option: the lane goes in the same command line):
+$env:SM_LANE = '2'; python tests\e2e\notes-excel\perf_paired.py --m1 $env:TEMP\sm-notes-dense-l2\dense_M1.db --m0 $env:TEMP\sm-notes-dense-l2\dense_M0.db --head <head sha>
+python tests\e2e\notes-excel\perf_paired.py --selftest        # offline, no instance or browser: the pure logic (plan order, noise rule, exclusion, SQL counting)
+```
+
+Cost: every instance is one publish + start-up (about 3-4 minutes); the default plan is 18 timed + 6 counted instances, roughly 1.5 hours. Exit 0 = every row
+conclusive, 4 = at least one inconclusive, 1 = a measurement failed (the partial evidence is saved), 3 = configuration. It publishes into the lane's `%TEMP%\sm-notes-pub-<sha>` folders
+(lane 2: `sm-notes-pub-<sha>-l2`) and checks out `%TEMP%\sm-notes-wt\<sha>` (lane 2: `sm-notes-wt-l2`): remove them afterwards (`stop_isolated.ps1 [-Lane 2] -RemoveWorktrees`, then
+delete the publish folders it created, by exact name). It was **written but not run** in fix
+round 1 (the browser lane was held by another job); its pure logic is self-tested, the first live run is the first proof of the plumbing.
+
+*SQL command count per request (cross-check).* It is obtainable without any app change: the app logs through Serilog (console sink -> `instance.out.log`, the correlation id in
+every line, `X-Correlation-Id` honoured on the way in and echoed back) and EF Core logs each `Executed DbCommand` at Information under
+`Microsoft.EntityFrameworkCore.Database.Command`, which `appsettings` keeps at Warning. A separate set of fresh instances (command logging slows the app: never time those) starts with
+the environment override `Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore.Database.Command=Information`; every GET carries its own `X-Correlation-Id` and the
+commands logged under it are counted (`tagged`; commands logged meanwhile without the id are reported as `untagged`), after two untimed warm-up requests per view. A count
+that differs between identical requests is reported `unstable`; if no command line carries the id the result is **UNAVAILABLE**, never 0. A P0-07 style per-target authorization would
+show as extra commands that scale with users / grants (1,124 users, 10,668 grants in the dense data). `--no-sql-count` skips the phase. The override and the attribution are read
+from `Program.cs` / `appsettings.json` / `CorrelationIdMiddleware` (the same at e02fd55 and head) and were **not exercised live**.
+
+**Deferred checks and their owners.** Nothing below is hidden: the first four rows are listed by the perf test itself as not evaluated while they cannot be judged (`perf_strict=1` fails on them); the last three are process items. Each has an owner.
+
+| Check | Owner / trigger |
+|---|---|
+| Page-level annotation query count (the commands one grid render sends = 2), always in `notEvaluated` | **SH-01**, the first page that calls `GetRangeAsync`: wrap the request's context with `AnnotationQueryCounter`, assert 2 per render, delete the `PAGE_QUERIES_NOT_EVALUATED` entry |
+| Markup bytes per annotated anchor (<= 250, `evaluate()` is written; judged only when the page renders annotations) | **SH-01**: the first live check; take the per-anchor figure from head-M1 minus head-M0 on the same build, and gate on the anchor attribute the task defines, not on the byte heuristic (review M1) |
+| `GET Annotations/CellFragment` p95 <= 100 ms and <= 5 KB (404 until the endpoint exists) | **UI-02 phase B** (CellFragment) |
+| `GET Annotations/Range` p95 <= 200 ms (the endpoint exists on notes-excel since FND-05; at this branch's base it answers 404) | **the controller, once, right after this branch is merged**: run the perf test with the switch ON so the never-run `measure()` branch for Range executes for real |
+| `perf_strict=1` as a gate | **QA-02 / QA-03**: run the perf test with `--arg perf_strict=1`; it fails on any item above that is still not evaluated, on any caveat and on an inconclusive comparison |
+| Re-recording `perf_e02fd55.json` with procedure revision 2 (M0 and M1) | the next browser visit (see "The committed `perf_e02fd55.json` is refused") |
+| C26 (On-Call TTFB +33..50 %): what is the cause, accept / optimise / move the base | the controller, **after** a `perf_paired.py` run |
+
 ## Ported research probes
 
 The research scripts of `docs/notes-excel/evidence/**/scripts/` live on as harness tests with relative dates, ids resolved by name and
@@ -318,7 +619,7 @@ condition waits:
 | `bv11_fixtures.py`, `bv11a_grant_onduty.py`, `bv11_persona.py` | `fixtures/bv11_fixtures.py`, `persona_matrix.py`, `test_bv11_persona.py` -> `personas_e02fd55.json` |
 | `bv12_aes_probe.py` | `test_bv12_aes_probe.py` |
 | `bv13a_project2_create.py`, `bv13b_p2_login.py`, `bv13d_isolation.py` | `fixtures/make_second_tenant.py`, `test_bv13d_isolation.py` |
-| `bv08_perf.py` | `test_bv08_perf.py` (the baseline file is an input; the post-migration `perf_e02fd55.json` is P0-06c) |
+| `bv08_perf.py` | `test_bv08_perf.py` -> `perf_e02fd55.json` (recorded on plain e02fd55 on the two dense data files; see "Performance baseline") |
 | `bv14_rest.py`, `bv18*_archive*.py`, `bv25_rest_chore.py` | `output_probes.py` -> `outputs_e02fd55/` (`bv25`'s request -> approve -> REST chore flow also lives on as `test_p0_08_api_keys.py`, with the reveal) |
 | `bv21_a11y.py` | `axe_views.py`, `test_bv21_a11y.py` -> `axe_e02fd55.json` |
 

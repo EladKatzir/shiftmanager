@@ -68,6 +68,9 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             return null;
 
         var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
+        // The validator's date window (the same constants and the same TimeProvider): the per-cell write flags use it below,
+        // and the grid root carries it for the shared pencil (UI-02 fix round 2, N3).
+        var window = new AnnotationWriteWindow(CalendarAnchorValidator.MinDate, today.AddYears(CalendarAnchorValidator.MaxYearsAhead));
 
         // What each row is as an anchor, and whether the caller writes it (decided once per row, not per cell).
         var rows = new Dictionary<string, AnnotationRowAnchor>(StringComparer.Ordinal);
@@ -110,8 +113,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
                     linkedAnnotated.Add((kind, date, target));
                 continue;
             }
-            var inWindow = date >= CalendarAnchorValidator.MinDate
-                && date <= today.AddYears(CalendarAnchorValidator.MaxYearsAhead);
+            var inWindow = date >= window.From && date <= window.To;
             var view = From(summary,
                 canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(kind, target)),
                 canAddNote: inWindow && permissions.CanCreateNote(anchor),
@@ -120,7 +122,21 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
                 cells[(kind, date, target)] = view;
         }
 
-        return new CalendarAnnotationGrid(cells, rows, headerWritable, linkedAnnotated);
+        // UI-02 fix round 2 (N1): a writer's date header is always drawn, so a header whose only content is a CLEARED Free Text
+        // (no cell: nothing to show) still needs the stored version of that cleared row, exactly as GET Cell and
+        // GET CellFragment answer it. It comes from the range read above (the viewed level's cleared rows): no query. Only for
+        // a writer: a reader's header draws nothing.
+        var headerClearedVersions = new Dictionary<DateOnly, int>();
+        if (headerWritable && range.ClearedFreeTextVersions is { } clearedVersions)
+        {
+            foreach (var ((kind, date, target), version) in clearedVersions)
+            {
+                if (kind == AnnotationAnchorKind.DateHeader && target == 0 && date >= firstDay && date <= lastDay)
+                    headerClearedVersions[date] = version;
+            }
+        }
+
+        return new CalendarAnnotationGrid(cells, rows, headerWritable, linkedAnnotated, headerClearedVersions, window);
     }
 
     /// <summary>

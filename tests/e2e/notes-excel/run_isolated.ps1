@@ -1,27 +1,38 @@
 <#
 .SYNOPSIS
-  Build and start the ISOLATED ShiftManager instance (127.0.0.1:5199) on a fresh copy of the frozen source snapshot.
+  Build and start an ISOLATED ShiftManager instance (lane 1: 127.0.0.1:5199, lane 2: 127.0.0.1:5198) on a fresh copy of the frozen source snapshot.
 
 .DESCRIPTION
-  Never touches the developer's app (:5000) or its app.db. Steps:
-   1. Stop the process LISTENING on 127.0.0.1:5199 - by PID, only after verifying it is ShiftManager.exe under a
+  Never touches the developer's app (:5000) or its app.db. Two lanes can run side by side (one per agent, README 'Two lanes'):
+  lane 1 is today's instance (no -Lane = lane 1, everything below as it always was); lane 2 uses the SAME names with the suffix -l2 and
+  its own port, DB copy, env file, logs, evidence root, build checkouts and PUBLISH folder. Steps (lane 1 names shown):
+   1. Stop the process LISTENING on 127.0.0.1:5199 - by PID, only after verifying it is ShiftManager.exe under THIS LANE's
       %TEMP%\sm-notes-pub* folder (stop_isolated.ps1 does the check; anything else aborts the run, never killed).
    2. Publish the selected build with `dotnet publish -c Release` into a folder that no process uses:
         default           the current checkout            -> %TEMP%\sm-notes-pub
         -Build <sha>      a read-only checkout made with `git worktree add --detach %TEMP%\sm-notes-wt\<sha> <sha>`
                           (the working tree is never touched)  -> %TEMP%\sm-notes-pub-<sha>
+      Lane 2: %TEMP%\sm-notes-wt-l2\<sha> -> %TEMP%\sm-notes-pub[-<sha>]-l2. A publish folder is NEVER shared between lanes: the app writes into
+      its own folder (Archives), and a lane republishes (deletes and rebuilds) its folder on every start - a lane can only ever delete its own.
    3. Unless -KeepDb: a fresh copy of the source with the SQLite online-backup API to %TEMP%\sm-notes-db\app.db
-      (stale -wal/-shm deleted first). -CopyOnly stops here.
+      (stale -wal/-shm deleted first). -CopyOnly stops here. The frozen snapshot (%TEMP%\sm-notes-src) is only READ, by both lanes.
    4. Start the apphost ShiftManager.exe from the publish folder on 127.0.0.1:5199 with ASPNETCORE_ENVIRONMENT,
       ConnectionStrings__Default, Backup__Directory, ApiKeyHmacSecret (+ Production / mail overrides).
    5. Wait for /Auth/Login = 200 (default timeout 420 s, see -StartupTimeoutSec; the elapsed time is recorded).
-   6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...).
+   6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...); lane 2 writes
+      %TEMP%\sm-notes-env-l2.json and adds "lane": 2.
 
   Locked file / file in use / stale binary => the script stops with BLOCKED (exit 5). It does not retry or work around.
 
-  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 [options]
-  Then:                    python tests\e2e\notes-excel\run_e2e.py        (needs SM_TEST_PWD, see README.md)
+  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 [-Lane 2] [options]
+  Then:                    python tests\e2e\notes-excel\run_e2e.py [--lane 2]       (needs SM_TEST_PWD, see README.md)
 
+  Exit codes: 0 ready / copy made, 2 foreign process on the lane's port, 3 port held on another address, 5 BLOCKED (locked file),
+              6 start-up failed (started processes stopped and verified), 64 the lane or a port option is refused.
+
+.PARAMETER Lane
+  1 (default: today's instance, 127.0.0.1:5199) or 2 (127.0.0.1:5198, own folders with the suffix -l2). When omitted, the environment
+  variable SM_LANE is used; with neither the lane is 1. Any other value is refused (exit 64). Ports always derive from the lane.
 .PARAMETER Build
   Commit to build (e.g. e02fd55). Default: the current checkout (uncommitted changes included; recorded as buildDirty).
 .PARAMETER KeepDb
@@ -29,11 +40,14 @@
 .PARAMETER CopyOnly
   Make the fresh copy and stop without starting an instance.
 .PARAMETER SourceDb
-  Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified).
+  Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified). A dense performance data file belongs to
+  a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2): a file inside the OTHER lane's folder is refused.
 .PARAMETER Environment
   Development (default; dev seeders run) or Production (release state: no dev seeders, personas come from the snapshot).
 .PARAMETER Mail
-  Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 and point Email__* at it.
+  Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 (lane 2: 5298) and point Email__* at it.
+.PARAMETER MailPort
+  Kept for old command lines: it must equal the lane's mail sink port (lane 1: 5299, lane 2: 5298); anything else is refused (exit 64).
 .PARAMETER StartupTimeoutSec
   How long to wait for /Auth/Login (default 420). Measured on this machine: 74-120 s when idle, up to 271.6 s while a parallel job runs
   the full xUnit suite. The elapsed time is always recorded (env file: startupSeconds); a timeout names this parameter and the elapsed time.
@@ -46,8 +60,11 @@ param(
     [string]$SourceDb,
     [ValidateSet('Development', 'Production')][string]$Environment = 'Development',
     [switch]$Mail,
-    [int]$MailPort = 5299,
-    [int]$StartupTimeoutSec = 420
+    [int]$MailPort,
+    [int]$StartupTimeoutSec = 420,
+    # HX-04: declared LAST so the positions of the parameters above are what they were before the lanes existed
+    # (`run_isolated.ps1 e02fd55` still means -Build e02fd55; -Lane is always given by name).
+    [string]$Lane
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,17 +74,31 @@ Set-StrictMode -Version 2
 # Constants
 # ------------------------------------------------------------------------------------------------------------------
 $Harness = $PSScriptRoot
-$Addr = '127.0.0.1'
-$Port = 5199
-$BaseUrl = "http://${Addr}:$Port"
+. (Join-Path $Harness 'lane.ps1')       # the lane table (HX-04): ports and folder names of lane 1 / lane 2
+try {
+    $LaneNo = Resolve-LaneNumber -Requested $Lane -FromEnv $env:SM_LANE
+} catch {
+    Write-Host "REFUSED: $($_.Exception.Message)"
+    exit 64
+}
 $Temp = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
-$DbDir = Join-Path $Temp 'sm-notes-db'
+$LaneCfg = Get-LaneConfig -Lane $LaneNo -Temp $Temp
+$Addr = $LaneCfg.host
+$Port = $LaneCfg.port
+$BaseUrl = $LaneCfg.base
+$DbDir = $LaneCfg.db_dir
 $DbPath = Join-Path $DbDir 'app.db'
-$BackupDir = Join-Path $DbDir 'backups'
-$EnvFile = Join-Path $Temp 'sm-notes-env.json'
-$EvidRoot = Join-Path $Temp 'sm-notes-evid'
-$LogDir = Join-Path $Temp 'sm-notes-logs'
-$WtRoot = Join-Path $Temp 'sm-notes-wt'
+$BackupDir = $LaneCfg.backup_dir
+$EnvFile = $LaneCfg.env_file
+$EvidRoot = $LaneCfg.evid_root
+$LogDir = $LaneCfg.log_dir
+$WtRoot = $LaneCfg.wt_root
+$LaneTag = if ($LaneNo -eq 1) { '' } else { " [lane $LaneNo]" }
+if ($PSBoundParameters.ContainsKey('MailPort') -and ($MailPort -ne $LaneCfg.mail_port)) {
+    Write-Host "REFUSED: -MailPort $MailPort - the mail sink port derives from the lane (lane ${LaneNo}: $($LaneCfg.mail_port)); a port is never given free-form."
+    exit 64
+}
+$MailPort = $LaneCfg.mail_port
 $SnapshotJson = Join-Path $Harness 'baseline\source_snapshot.json'
 $SnapshotDir = Join-Path $Temp 'sm-notes-src'
 $StopScript = Join-Path $Harness 'stop_isolated.ps1'
@@ -223,12 +254,12 @@ if ($Build) {
     $BuildFull = ($resolved | Select-Object -First 1).Trim()
     $Short = $BuildFull.Substring(0, 7)
     $SourceRoot = Join-Path $WtRoot $Short
-    $PubDir = Join-Path $Temp "sm-notes-pub-$Short"
+    $PubDir = Join-Path $Temp (Get-LanePublishName -Lane $LaneNo -Short $Short)
     $BuildSha = $BuildFull
     $BuildDirty = $false
 } else {
     $SourceRoot = $RepoRoot
-    $PubDir = Join-Path $Temp 'sm-notes-pub'
+    $PubDir = Join-Path $Temp (Get-LanePublishName -Lane $LaneNo)
     $BuildSha = ((Invoke-Git @('-C', $RepoRoot, 'rev-parse', 'HEAD')) | Select-Object -First 1).Trim()
     $BuildDirty = [bool]((Invoke-Git @('-C', $RepoRoot, 'status', '--porcelain')) | Select-Object -First 1)
 }
@@ -241,6 +272,13 @@ if (-not $KeepDb) {
         $SourceDb = [System.IO.Path]::GetFullPath($SourceDb)
         if (-not (Test-Path -LiteralPath $SourceDb)) { throw "-SourceDb not found: $SourceDb" }
         if ($SourceDb -ieq $DbPath) { throw '-SourceDb must not be the isolated instance database itself.' }
+        foreach ($n in 1, 2) {
+            if ($SourceDb -ieq (Join-Path (Get-LaneConfig -Lane $n -Temp $Temp).db_dir 'app.db')) { throw "-SourceDb must not be the isolated instance database of lane $n." }
+        }
+        # HX-04 fix round 1: the dense performance data files belong to a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2); the other lane
+        # may regenerate or delete its folder at any time, so a lane starts only from its own files (or from files outside both folders)
+        $foreignDense = Get-ForeignDenseLane -Path $SourceDb -Lane $LaneNo -Temp $Temp
+        if ($foreignDense -ne 0) { throw "-SourceDb $SourceDb lies in the dense data folder of lane $foreignDense; lane $LaneNo uses its own ($((Get-LaneConfig -Lane $LaneNo -Temp $Temp).dense_dir)) - make the file there with db.py backup." }
     } else {
         if (-not (Test-Path -LiteralPath $SnapshotJson)) { throw "No frozen snapshot recorded ($SnapshotJson). Run snapshot.ps1 first." }
         $rec = Get-Content -LiteralPath $SnapshotJson -Raw | ConvertFrom-Json
@@ -266,8 +304,8 @@ if ($KeepDb -and (Test-Path -LiteralPath $EnvFile)) {
 # ------------------------------------------------------------------------------------------------------------------
 # Step 1: stop the previous isolated instance (by PID, after the path check)
 # ------------------------------------------------------------------------------------------------------------------
-Write-Host '[1/6] Stopping any previous isolated instance on 127.0.0.1:5199 ...'
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript -Quiet
+Write-Host "[1/6] Stopping any previous isolated instance on ${Addr}:$Port$LaneTag ..."
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript -Lane $LaneNo -Quiet
 $stopExit = $LASTEXITCODE
 if ($stopExit -ne 0) {
     Write-Host "Aborting: stop_isolated.ps1 exited with $stopExit (see its message above). Nothing was killed that is not ours."
@@ -292,6 +330,10 @@ if ($Build) {
 }
 
 Write-Host "[2/6] Publishing $($BuildSha.Substring(0, 7))$(if ($BuildDirty) { ' (+uncommitted changes)' }) from $SourceRoot -> $PubDir"
+# a lane deletes and rebuilds ONLY a publish folder of its own lane (by construction; this proves it before anything is removed)
+if (((Split-Path -Parent $PubDir).TrimEnd('\') -ine $Temp) -or -not (Test-LanePublishDirName -Name (Split-Path -Leaf $PubDir) -Lane $LaneNo)) {
+    throw "internal error: $PubDir is not a publish folder of lane $LaneNo - nothing was removed"
+}
 Remove-PathStrict $PubDir
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $pubLog = Join-Path $LogDir ('publish_' + $BuildSha.Substring(0, 7) + '.log')
@@ -367,6 +409,7 @@ $base = [ordered]@{
     logOut                 = $null
     logErr                 = $null
 }
+if ($LaneNo -ne 1) { $base['lane'] = $LaneNo }   # lane 1's env file stays exactly as it was; absent 'lane' means lane 1
 
 if ($CopyOnly) {
     Write-EnvFile $base
@@ -413,7 +456,7 @@ if ($Mail) {
 # ------------------------------------------------------------------------------------------------------------------
 # Step 4: start the apphost
 # ------------------------------------------------------------------------------------------------------------------
-Write-Host "[4/6] Starting $AppExe ($Environment) on $BaseUrl ..."
+Write-Host "[4/6] Starting $AppExe ($Environment) on $BaseUrl$LaneTag ..."
 foreach ($v in 'ASPNETCORE_URLS', 'DOTNET_ENVIRONMENT', 'urls') { [Environment]::SetEnvironmentVariable($v, $null, 'Process') }
 $childEnv = [ordered]@{
     ASPNETCORE_ENVIRONMENT    = $Environment
@@ -459,7 +502,7 @@ try {
     exit 6
 }
 
-# The process that answers must be the one we started (child of our cmd.exe), listening on exactly 127.0.0.1:5199.
+# The process that answers must be the one we started (child of our cmd.exe), listening on exactly the lane's address (127.0.0.1:5199 / :5198).
 try {
     $instancePid = Get-ListenerPid $Addr $Port $proc.Id $AppExe
 } catch {
@@ -481,7 +524,7 @@ $base['logOut'] = $outLog
 $base['logErr'] = $errLog
 Write-EnvFile $base
 
-Write-Host '[6/6] Ready.'
+Write-Host "[6/6] Ready.$LaneTag"
 Write-Host "      SM_BASE=$BaseUrl  PID=$instancePid  env=$Environment  build=$($BuildSha.Substring(0, 7))$(if ($BuildDirty) { '+dirty' })  startup=${startupSec}s"
 Write-Host "      SM_DB=$DbPath"
 Write-Host "      env file: $EnvFile"

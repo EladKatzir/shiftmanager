@@ -113,6 +113,13 @@ public sealed class CellAnnotationPartialModel
 /// TypeValue) and whether the caller may write Free Text there (<see cref="Writable"/> — the authorizer's rule).</summary>
 public readonly record struct AnnotationRowAnchor(AnnotationAnchorKind Kind, int TargetId, bool Writable);
 
+/// <summary>UI-02 fix round 2 (N3): the dates a writer may write on, inclusive — the anchor validator's window,
+/// <see cref="CalendarAnchorValidator.MinDate"/> .. today + <see cref="CalendarAnchorValidator.MaxYearsAhead"/> years (today
+/// from the same <see cref="TimeProvider"/> the validator uses). A row's <c>data-anchor-writable</c> is computed once, at
+/// today, so it cannot say that a date is outside the window; the grid root carries these two dates instead
+/// (<c>data-annotation-write-from</c> / <c>data-annotation-write-to</c>) for the script that shows the shared pencil.</summary>
+public readonly record struct AnnotationWriteWindow(DateOnly From, DateOnly To);
+
 /// <summary>
 /// UI-02 / 05 §9: the annotations of one grid render — loaded once per render (two annotation queries, whatever the
 /// size of the grid), keyed by anchor. Cells without anything to draw have no entry; <see cref="Rows"/> says which
@@ -128,6 +135,7 @@ public sealed class CalendarAnnotationGrid
     private readonly IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> _cells;
     private readonly IReadOnlyDictionary<string, AnnotationRowAnchor> _rows;
     private readonly IReadOnlySet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)> _linkedAnnotated;
+    private readonly IReadOnlyDictionary<DateOnly, int> _headerClearedVersions;
 
     /// <param name="cells">Every displayed anchor that has something to draw.</param>
     /// <param name="rows">Row id → the anchor its cells are.</param>
@@ -136,15 +144,24 @@ public sealed class CalendarAnnotationGrid
     /// the viewed level and that the caller may read — a person's day (from a By Shift chip) or a shift slot (from a By
     /// Person chip). They are NOT the grid's own cells (a Shifts page draws shift rows or person rows, never both), so
     /// they have no layer to draw; they only light the chips' contextual indicators. Null = none.</param>
+    /// <param name="headerClearedVersions">UI-02 fix round 2 (N1): date → the stored version of the VIEWED level's CLEARED date-header
+    /// Free Text, for a header that has no cell (nothing to show, so it is not in <paramref name="cells"/>). A writer's header
+    /// is drawn anyway and must carry it, as <c>GET Cell</c> and <c>GET CellFragment</c> answer it. Null = none.</param>
+    /// <param name="writeWindow">UI-02 fix round 2 (N3): the dates a writer may write on (see <see cref="AnnotationWriteWindow"/>).
+    /// Null = unknown (a grid not built by <see cref="ICalendarAnnotationGridBuilder"/>).</param>
     public CalendarAnnotationGrid(
         IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> cells,
         IReadOnlyDictionary<string, AnnotationRowAnchor> rows,
         bool headerWritable,
-        IReadOnlySet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>? linkedAnnotated = null)
+        IReadOnlySet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>? linkedAnnotated = null,
+        IReadOnlyDictionary<DateOnly, int>? headerClearedVersions = null,
+        AnnotationWriteWindow? writeWindow = null)
     {
         _cells = cells ?? throw new ArgumentNullException(nameof(cells));
         _rows = rows ?? throw new ArgumentNullException(nameof(rows));
         _linkedAnnotated = linkedAnnotated ?? new HashSet<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId)>();
+        _headerClearedVersions = headerClearedVersions ?? new Dictionary<DateOnly, int>();
+        WriteWindow = writeWindow;
         HeaderWritable = headerWritable;
         HasWritableRow = _rows.Values.Any(r => r.Writable);
     }
@@ -155,6 +172,14 @@ public sealed class CalendarAnnotationGrid
     /// <summary>At least one row of the grid is a writable anchor (the authorizer's verdict): the grid renders its ONE shared,
     /// hidden pencil (<c>button.cal-annot__edit--floating</c>) only then — an empty writable cell has no pencil markup of its own.</summary>
     public bool HasWritableRow { get; }
+
+    /// <summary>The dates a writer may write on (the validator's window); the grid root renders it next to the shared pencil.
+    /// Null when the grid was not built by the grid builder.</summary>
+    public AnnotationWriteWindow? WriteWindow { get; }
+
+    /// <summary>The stored version of the viewed level's cleared Free Text of the date header of <paramref name="day"/>, for a
+    /// header that has no cell; 0 when it never had one.</summary>
+    public int HeaderClearedVersion(DateOnly day) => _headerClearedVersions.TryGetValue(day, out var version) ? version : 0;
 
     /// <summary>Every anchor that has something to draw.</summary>
     public IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), CellAnnotationView> Cells => _cells;
