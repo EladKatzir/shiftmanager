@@ -282,28 +282,26 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     color: var(--text);
 }
 
-/* UI-02-FX F2: the expand control (bottom inline-start) and the pencil (bottom inline-end) are absolute in the cell's bottom
-   corners, and the inherited line is the cell's last line, so they used to sit on the line's first and last characters. The
-   line keeps clear of them with an inline margin only (it stays ONE nowrap line: no row ever changes height). The margin is the
-   control's inset + size + a 2 px gap, minus the cell's own padding (--space-2 = 8 px): 2 + 16 + 2 - 8 = 12 px, 2 + 20 + 2 - 8 =
-   16 px on a coarse pointer. The expand strip only exists while the control is shown (the script reveals it on overflow). */
-.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot--inherited {
-    margin-inline-start: 12px;
+/* UI-02-FX2 AF-1 (replaces UI-02-FX F2's start margin and R128). The expand control (bottom inline-start) and the pencil (bottom
+   inline-end) are absolute in the cell's bottom corners, so the lines of the layer keep clear of them. The room is reserved on the
+   CONTAINER (.cal-annot, a plain div) and not on the preview: the preview is a <bdi>, which takes the direction of its OWN text, so an
+   inline padding on it landed on the wrong side whenever the text and the page ran opposite ways (an English note on the Hebrew page and
+   the other way round). The container takes the grid's direction, like the buttons, so a logical side names the same edge for both,
+   whatever the text. The <bdi> keeps its isolation (its direction is right for its text) and the markup is untouched.
+   The reserve is the control's inset + size + a 2 px gap, minus the cell's padding (--space-2 = 8 px): 2 + 16 + 2 - 8 = 12 px, 16 px for
+   the 20 px coarse control. Inline padding / margin only: the preview still clamps at two lines and the inherited line is one nowrap
+   line, so no row ever changes height; the lines wrap a little narrower, which the control's presence says anyway. The start strip only
+   exists while the expand control is shown (the script reveals it on overflow); a hidden control reserves nothing.
+   Needs :has() (Chrome / Edge 105, Firefox 121, Safari 15.4). Without it the rules are dropped as a whole and the layer looks as it did
+   before UI-02-FX (the controls over the text): nothing breaks, the reserve is a refinement.
+   The pencil's end strip is not reserved for the preview on a fine pointer (R131): there it shows on hover / focus only, so the overlap is
+   accepted, and only the inherited line (the cell's last line, where the pencil sits) keeps clear of it, with a margin of its own. */
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) {
+    padding-inline-start: 12px;
 }
 
 .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
     margin-inline-end: 12px;
-}
-
-/* UI-02-FX R128 (fix round 1): the same expand control also sat on the first ~10 px of the clamped preview's LAST line (the control is
-   absolute in the cell's bottom inline-start corner, the preview starts at the cell's padding edge + 8 px: [8, 18] under [2, 18]).
-   While the control is shown, the preview keeps clear of it with an inline padding of the control's inset + size + the 2 px gap minus
-   the cell's padding: 2 + 16 + 2 - 8 = 12 px, 16 px for the 20 px coarse control. The padding is on the INLINE-START side (that is
-   where the control is; the logical property mirrors it in RTL) and is the only thing the rule sets: the clamp still fixes two lines,
-   so a row never changes height; the whole preview is indented by it (a padding cannot skip the first line) and wraps a little
-   narrower, which the control's presence says anyway (the text is longer than the preview). A hidden control reserves nothing. */
-.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
-    padding-inline-start: 12px;
 }
 
 .cal-annot__dot {
@@ -354,6 +352,15 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 .cal-annot--compact .cal-annot--inherited {
     padding: 0;
     border: 0;
+}
+
+/* UI-02-FX2 AF-2: the month cell's pencil is absolute at the cell's bottom inline-end corner too (and always visible on a coarse pointer),
+   so the inherited line, the cell's last line, keeps clear of it as the week / day line does (F2): inset + size + a 2 px gap minus THIS
+   cell's padding (--space-1 = 4 px, calendar.css .excel-calendar--compact .excel-calendar__cell): 2 + 16 + 2 - 4 = 16 px, 20 px on a
+   coarse pointer (2 + 20 + 2 - 4). A margin on the inline-end side only: the line stays one nowrap block, so a month row keeps its
+   height. The 50 px content box keeps 34 / 30 px for the dot. The expand control of this variant is static (in flow), so it needs none. */
+.cal-annot--compact:has(> .cal-annot__edit) > .cal-annot--inherited {
+    margin-inline-end: 16px;
 }
 
 /* Header variant: a one-line band inside the date header. The preview is aria-hidden in the markup; the buttons carry the
@@ -521,27 +528,27 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
         margin-block-start: 2px;
     }
 
-    /* F2: the strips of the 20 px controls (2 + 20 + 2 - 8). */
-    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot--inherited {
-        margin-inline-start: 16px;
-    }
-
-    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
-        margin-inline-end: 16px;
-    }
-
-    /* R128: the preview's strip for the 20 px control (2 + 20 + 2 - 8). */
-    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) > .cal-annot__text {
+    /* AF-1 / F2 / R128: the container's strips for the 20 px controls (2 + 20 + 2 - 8 = 16). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) {
         padding-inline-start: 16px;
     }
 
     /* R131: on a coarse pointer a writer's pencil is ALWAYS visible (nothing to hover): 20 px at [2, 22] from the inline-end edge, while
-       the preview ends at the cell's padding (8 px), so it would permanently cover ~14 px of a full last line. The preview ends
-       before it with an inline-END padding of the same arithmetic as R128 (2 + 20 + 2 - 8 = 16 px); an inline padding only, so the
-       two-line clamp still fixes the height. On a FINE pointer nothing is reserved: the pencil shows on hover / focus only (it is
-       the edit affordance) and the overlap is accepted; reserving 12 px there would narrow every writer's preview at all times. */
-    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot__text {
+       the lines end at the cell's padding (8 px), so it would permanently cover ~14 px of a full last line. The container reserves its
+       end strip (the preview AND the inherited line end before the pencil), so the inherited line's own fine-pointer margin is reset
+       here: it sits inside the padded container, and 16 + 16 would be a double reserve. On a FINE pointer nothing is reserved for the
+       preview (see the base rule). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) {
         padding-inline-end: 16px;
+    }
+
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
+        margin-inline-end: 0;
+    }
+
+    /* AF-2: the month cell's strip for the 20 px pencil (2 + 20 + 2 - 4 = 20). */
+    .cal-annot--compact:has(> .cal-annot__edit) > .cal-annot--inherited {
+        margin-inline-end: 20px;
     }
 
     .cal-notes-marker,
@@ -1318,10 +1325,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
    --------------------------------------------------------------------------
    Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries
    data-legacy-note-scope) then, so with the switch off none of this ever matches. A person note that opens its details looks
-   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed edge and a pointer. It takes no more
-   room than before: the chip changes only the STYLE and COLOUR of the accent edge it already has (no border width, no
-   shorthand: the other three edges stay borderless), and the badge, which has no border at all, gets a dashed underline
-   instead of one. Nothing here sets padding, margin, font size, line height, height or display (the cell is tight). The
+   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed line and a pointer. It takes no more
+   room than before: neither the chip nor the badge declares ANY border or outline here, and both get the same dashed UNDERLINE of
+   their text, which takes no room. (UI-02-FX2 AF-4: the first design restyled "the accent edge the chip already has", but a flagged chip
+   has none with the switch off: every flagged chip is a text-entry chip, whose --_role-color is the token text-entry, not a colour, so
+   calendar.css's generic border-inline-start: 3px solid var(--_role-color, ...) (0,3,0) is invalid at computed-value time and the
+   explicit [data-role-color="text-entry"] rule (0,2,0, a dotted edge) loses to it: width 0. A declared edge STYLE gave the chip the
+   initial width, medium = 3 px, on the inline-start side: the chip grew.) Nothing here sets padding, margin, font size, line height,
+   height or display (the cell is tight). The
    details popover itself is the EVT-04 one; this adds what a note needs there: the author lines, and the Delete action with
    its confirmation. Every coloured background states its own text colour: the soft surface takes the text colour in both
    themes; the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
@@ -1337,9 +1348,14 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
     cursor: pointer;
 }
 
-.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] {
-    border-inline-start-style: dashed;
-    border-inline-start-color: var(--border-strong);
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] .excel-calendar__assignment-name {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] .excel-calendar__assignment-name:hover {
+    text-decoration-style: solid;
 }
 
 .excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
