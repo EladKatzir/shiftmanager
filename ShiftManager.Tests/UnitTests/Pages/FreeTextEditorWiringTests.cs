@@ -262,8 +262,15 @@ public sealed class FreeTextEditorWiringTests
     {
         var js = WithoutComments(EditorJs);
 
-        js.Should().Contain("keyAction(e, { fullscreen: fullscreen, buttons: focusables().length > 1 })",
-            "U-I1: Tab is the next cell only while the editor has no button to tab to");
+        js.Should().Contain("keyAction(e, { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden })",
+            "U-I1 / R136: Tab cycles inside the editor only while the failure notice or a panel shows, or full screen");
+        js.Should().Contain("actionsEl.appendChild(lockable(button('cal-ft-editor__btn cal-ft-editor__btn--primary cal-ft-editor__save'",
+            "N1: Save is locked like the other buttons, with the focus rescue");
+        js.Should().NotContain("save.disabled =");
+        js.Should().Contain("lockButtons(overlay.querySelectorAll('[data-ft-lock]')");
+        js.Should().Contain("if (was && focusAfterClose(reason, hadFocus) === 'host') focusHost(was.cell);");
+        js.Should().Contain("runtime.normalizeText(text)", "N4: the runtime's .NET-Trim mirror, not a second table");
+        WithoutComments(CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-annotations.js")).Should().Contain("api.normalizeText = normalizeText;");
         js.Should().Contain("else if (act.action === 'focus') focusStep(act.dir === 'prev');");
         js.Should().Contain("nextFocusIndex(list.indexOf(document.activeElement), list.length, backwards)");
         js.Should().Contain("var signature = renderSignatures(model);", "U-I2: a region is rebuilt only when its own content changes");

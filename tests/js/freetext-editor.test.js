@@ -1116,3 +1116,20 @@ test('R136 after "Use draft" only Save / Cancel show: Tab saves and moves to the
     assert.equal(w.row(A).text, 'my draft');
     assert.equal(keyOf(w.view.shown), keyOf(B));
 });
+
+test('N3 closing a panel over TYPED text never reads again: the text and the notice stay, the next save conflicts', async () => {
+    const w = await withTray();
+    await w.editor.open(A);
+    w.type('typed now');
+    await w.editor.restoreTray(w.editor.tray()[0].id);
+    w.write(A, 'v2 by Avi', 'Avi');
+    remote(w, A, { state: 'changedElsewhere', kind: 'freeText', dirty: true });
+    const reads = w.cellReads.length;
+    assert.equal(w.editor.closePanel(), true);
+    await w.tick();
+    assert.equal(w.cellReads.length, reads);
+    assert.equal(w.view.text, 'typed now');
+    assert.equal(w.view.model.changedElsewhere, true);
+    assert.equal(await w.editor.saveIfDirty(), false);
+    assert.equal(w.view.model.panel.type, 'conflict');
+});

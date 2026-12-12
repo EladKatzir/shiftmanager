@@ -13,6 +13,10 @@
  *   - Pages/Shared/_Layout.cshtml (every signed-in page): <script src=... data-user-id="{id}">. At load it purges the
  *     entries of other user ids and those older than 14 days (covers Griffin/ADFS logout and session expiry), and a
  *     submit of a logout form (any form posting to /Auth/Logout: the two layout forms) clears this user's entries.
+ *     Ruling R133: they are cleared when the form is SUBMITTED, also if the user then chooses "Stay" on the browser's
+ *     unload prompt — on a shared computer privacy wins. So a draft is not guaranteed to survive a logout attempt;
+ *     the text in an open editor is untouched and is written again at its next input or pagehide. A page without a
+ *     numeric user id (error and public pages) purges nothing.
  *   - Pages/Auth/Logout.cshtml (rendered after sign-out, no user id): <script src=... data-clear-all> clears EVERY
  *     sm.annot.draft.v1:* entry.
  *

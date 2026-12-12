@@ -76,10 +76,11 @@
      *   { action: 'swallow' }    a page shortcut: must not reach the page
      *   { action: 'focus', dir: 'next' | 'prev' }   Tab moves the focus through the editor's own controls
      *   { action: 'none' }       the key is the textarea's own (also: everything during IME composition)
-     * ctx = { composing, fullscreen, buttons }.
-     *   buttons    = the editor shows buttons (a conflict / recovery / tray panel, a failure notice, Save / Cancel). Tab
-     *                then goes textarea -> buttons -> textarea (WCAG 2.1.1: every button is reachable by keyboard); it is
-     *                the next cell only while there is nothing in the editor to tab to.
+     * ctx = { composing, fullscreen, alert, panel }.
+     *   alert / panel = the failure notice / a conflict, recovery or tray panel is showing. Only then (ruling R136) Tab
+     *                goes textarea -> every enabled button -> textarea (WCAG 2.1.1: their buttons have no other key).
+     *                With only Save / Cancel (or Close) showing Tab keeps its grid meaning — save and go to the next
+     *                cell; those buttons are Ctrl+Enter / Enter and Escape, and the pointer.
      *   fullscreen = the mobile editor: Enter is a newline, Save / Cancel are explicit buttons, and Tab stays inside it.
      */
     function keyAction(e, ctx) {
@@ -98,7 +99,7 @@
         }
         if (e.key === 'Tab') {
             if (e.ctrlKey || e.metaKey || e.altKey) return none;
-            if (ctx.fullscreen || ctx.buttons) return { action: 'focus', dir: e.shiftKey ? 'prev' : 'next' };
+            if (ctx.fullscreen || ctx.alert || ctx.panel) return { action: 'focus', dir: e.shiftKey ? 'prev' : 'next' };
             return { action: 'move', dir: e.shiftKey ? 'prev' : 'next' };
         }
         if (isPageShortcut(e)) return { action: 'swallow' };
@@ -113,6 +114,29 @@
         if (!(count > 0)) return -1;
         if (current < 0 || current >= count) return backwards ? count - 1 : 0;
         return (current + (backwards ? count - 1 : 1)) % count;
+    }
+
+    /**
+     * Switches the editor's lockable buttons off (a save or a re-read of its opening is out) or on again. A button that
+     * has the focus is never disabled under it: the focus goes to the textarea first (focusTextarea), so it stays inside
+     * the editor. Returns true when it moved the focus.
+     */
+    function lockButtons(buttons, off, active, focusTextarea) {
+        var rescued = false;
+        for (var i = 0; i < buttons.length; i++) {
+            if (off && buttons[i] === active) { focusTextarea(); rescued = true; }
+            buttons[i].disabled = !!off;
+        }
+        return rescued;
+    }
+
+    /**
+     * Where the focus goes when the editor closes: 'host' (its cell) only when the user ended the edit from inside the
+     * editor — Escape, Enter at the column end, Save — and the focus was still inside it. Otherwise null: a press
+     * somewhere else keeps the focus where that press put it (R124).
+     */
+    function focusAfterClose(reason, hadFocus) {
+        return hadFocus && (reason === 'escape' || reason === 'end' || reason === 'commit') ? 'host' : null;
     }
 
     /** A key pressed on a grid cell or header (outside the editor): 'edit' (F2), 'addNote' (Shift+F2) or 'none'. */
@@ -244,13 +268,21 @@
 
     /**
      * The server's normalisation of a text (Services/Annotations/AnnotationTextNormalizer.Normalize, which the save's
-     * "no change" rule compares with): CRLF and CR -> LF, C0 controls removed except LF and TAB, then trimmed.
-     * Used only to decide whether two texts are the same text; what the user typed is always sent as typed.
+     * "no change" rule compares with): CRLF and CR -> LF, C0 controls removed except LF and TAB, then .NET's Trim().
+     * It is the runtime's own mirror of that rule (calendar-annotations.js normalizeText, with its DOTNET_TRIM table) —
+     * one copy in the repo. Used only to decide whether two texts are the same text; what the user typed is always
+     * sent as typed.
      */
-    function normalizeText(text) {
-        if (text === null || text === undefined) return '';
-        return String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F]/g, '').trim();
-    }
+    var normalizeText = (function () {
+        if (typeof module !== 'undefined' && module.exports) return require('./calendar-annotations.js').normalizeText;
+        return function (text) {
+            // Looked up at call time. The runtime is always loaded before this script; without it texts are compared
+            // as they are (more recovery offers, never fewer).
+            var runtime = window.CalendarAnnotations;
+            if (runtime && typeof runtime.normalizeText === 'function') return runtime.normalizeText(text);
+            return text === null || text === undefined ? '' : String(text);
+        };
+    })();
 
     /** Puts a value in a string's {0} — as it is: `$&` and `$1` in a name are text, not replacement patterns. */
     function fmt(template, value) {
@@ -814,8 +846,12 @@
             if (!s || s.busy) return Promise.resolve(false);
             var cur = s;
             if (cur.viewOnly) {
-                release('end');
-                return Promise.resolve(false);
+                // Nothing to save: the key just goes on to the next cell (R136), or closes at the end of the grid.
+                var onward = safe(function () { return view.next(cur.anchor, dir); }) || null;
+                release(onward ? 'move' : 'end');
+                if (!onward) return Promise.resolve(false);
+                var viewToken = ++openToken;
+                return readAndShow(onward, anchorKey(onward), {}, viewToken, false);
             }
             if (sticky(cur) || view.getText().length > max) {
                 // Something is unresolved here: the key saves in place and the editor stays.
@@ -969,6 +1005,18 @@
             if (store) store.removeKey(s.panel.draft.storageKey);
             s.panel = null;
             render();
+            showCurrent(s);
+            return true;
+        }
+
+        /**
+         * A recovery / tray panel that declined a refresh (onRemoteChange) has closed without the user taking its text:
+         * the clean editor still shows the text from before that refresh. It reads again, so the user sees the current
+         * one. A dirty editor keeps its base and the notice — its next save must conflict.
+         */
+        function showCurrent(cur) {
+            if (!cur || cur !== s || cur.viewOnly || cur.busy || cur.panel || !cur.changedElsewhere || isDirty()) return false;
+            reread(cur);
             return true;
         }
 
@@ -1009,14 +1057,17 @@
             if (!s || !s.panel || s.panel.type === 'conflict') return false;
             s.panel = null;
             render();
+            showCurrent(s);
             return true;
         }
 
         function discardTray(id) {
             var removed = tray.remove(id);
-            if (s && s.panel && s.panel.type === 'tray' && s.panel.id === id) s.panel = null;
+            var closed = !!s && !!s.panel && s.panel.type === 'tray' && s.panel.id === id;
+            if (closed) s.panel = null;
             syncTray();
             render();
+            if (closed) showCurrent(s);
             return removed;
         }
 
@@ -1042,6 +1093,7 @@
             if (s.opening.adopt(state, { text: view.getText() })) {
                 view.setText(s.opening.text);
                 s.stored = { text: s.opening.text, by: null, at: null };
+                s.changedElsewhere = false;       // the text shown IS the current one again
                 render();
             }
         }
@@ -1168,6 +1220,8 @@
         MAX_LENGTH: MAX_LENGTH,
         anchorKey: anchorKey,
         keyAction: keyAction,
+        lockButtons: lockButtons,
+        focusAfterClose: focusAfterClose,
         nextFocusIndex: nextFocusIndex,
         normalizeText: normalizeText,
         fmt: fmt,
@@ -1386,7 +1440,7 @@
         panelEl.hidden = true;
 
         actionsEl = el('div', 'cal-ft-editor__actions');
-        actionsEl.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary cal-ft-editor__save', t('Save', 'Save'), 'commit'));
+        actionsEl.appendChild(lockable(button('cal-ft-editor__btn cal-ft-editor__btn--primary cal-ft-editor__save', t('Save', 'Save'), 'commit')));
         actionsEl.appendChild(button('cal-ft-editor__btn cal-ft-editor__cancel', t('Cancel', 'Cancel'), 'escape'));
 
         overlay.appendChild(head);
@@ -1648,7 +1702,7 @@
         counterEl.textContent = counter.text;
         counterEl.classList.toggle('cal-ft-editor__counter--over', counter.over);
         var save = actionsEl.querySelector('.cal-ft-editor__save');
-        if (save) { save.disabled = model.saving || model.busy; save.hidden = model.viewOnly; }
+        if (save) save.hidden = model.viewOnly;       // switched off with the other lockable buttons, below
         var cancel = actionsEl.querySelector('.cal-ft-editor__cancel');
         if (cancel) cancel.textContent = model.viewOnly ? t('Close', 'Close') : t('Cancel', 'Cancel');
 
@@ -1669,12 +1723,8 @@
 
         // The buttons that act on the editor's opening are dead while its save or re-read is out (§15 item 6) — switched
         // in place, without rebuilding their region.
-        var locked = overlay.querySelectorAll('[data-ft-lock]');
-        for (var i = 0; i < locked.length; i++) {
-            var off = !!(model.saving || model.busy);
-            if (off && locked[i] === document.activeElement) textarea.focus({ preventScroll: true });
-            locked[i].disabled = off;
-        }
+        lockButtons(overlay.querySelectorAll('[data-ft-lock]'), !!(model.saving || model.busy), document.activeElement,
+            function () { textarea.focus({ preventScroll: true }); });
         queuePosition();
     }
 
@@ -1859,9 +1909,7 @@
             overlay.hidden = true;
             shown = null;
             observe();
-            // Focus goes back to the cell only when the user ended the edit from inside the editor (Escape, Enter at the
-            // column end, Save). A press somewhere else keeps the focus where that press put it (R124).
-            if (was && hadFocus && (reason === 'escape' || reason === 'end' || reason === 'commit')) focusHost(was.cell);
+            if (was && focusAfterClose(reason, hadFocus) === 'host') focusHost(was.cell);
         },
         getText: function () { return textarea ? textarea.value : ''; },
         setText: function (text) {
@@ -1907,7 +1955,7 @@
     }
 
     function onEditorKeydown(e) {
-        var act = keyAction(e, { fullscreen: fullscreen, buttons: focusables().length > 1 });
+        var act = keyAction(e, { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden });
         if (act.action === 'none') return;
         e.stopPropagation();                        // the page's own Escape / Enter handlers must not act on this key too
         if (act.action === 'swallow') {
