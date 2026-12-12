@@ -27,6 +27,9 @@ Baseline file format: ``{"meta": {...}, "data": {"views": {"<persona>/<view>": {
 ``--arg perf_window=manifest`` measures the window that ``fixtures/make_dense_data.py`` filled (read from ``%TEMP%/sm-notes-db/dense_manifest.json``)
 instead of the first clean window.
 
+Two lanes (HX-04): the test REFUSES to run (``ConfigError`` before any request) while the other lane's instance is listening - a timing result taken
+next to another running instance (and its builds, tests, browsers) does not count. ``timed_get`` talks to this lane's port (``common.ISOLATED_PORT``).
+
 Not in the default selection: ``run_e2e.py --tag perf``.
 """
 import datetime
@@ -163,6 +166,8 @@ def load_dense_manifest():
 
 
 def run(ctx):
+    # HX-04: a performance run needs the machine quiet - refuse before anything is measured when the OTHER lane's instance is listening
+    common.require_other_lane_idle("the performance test (test_bv08_perf)")
     _selftest()
     phase = ctx.args.get("perf_phase", "overhead")
     assert phase in LIMITS, f"--arg perf_phase={phase!r}: use one of {sorted(LIMITS)}"
