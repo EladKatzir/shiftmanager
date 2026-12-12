@@ -804,3 +804,48 @@ test('IME composition counts as "do not refresh" for the guard', async () => {
     assert.equal(w.runtime.guard.shouldDeferRefresh(), false);
     assert.ok(C);
 });
+
+// ---- an unresolved editor is not left behind ---------------------------------------------------------------------------------------
+
+test('an editor with a failed save is not left for another anchor: the user resolves it first', async () => {
+    const w = makeWorld();
+    await w.editor.open(A);
+    w.type('unsaved');
+    w.post = async () => ({ status: 500, body: null });
+    await w.editor.saveIfDirty();
+    assert.equal(await w.editor.open(B), false);
+    assert.deepEqual(w.hints, ['resolveFirst']);
+    assert.equal(keyOf(w.editor.anchor()), keyOf(A));
+    assert.equal(w.view.text, 'unsaved');
+    assert.equal(w.posts.length, 1, 'nothing was re-sent behind the user\'s back');
+});
+
+test('an editor with an open conflict is not left for another anchor', async () => {
+    const w = await conflicted();
+    assert.equal(await w.editor.open(B), false);
+    assert.equal(w.view.model.panel.type, 'conflict');
+    assert.equal(w.posts.length, 1);
+});
+
+test('a press outside does not send a text over the limit: the editor stays and says so', async () => {
+    const w = makeWorld();
+    await w.editor.open(A);
+    w.type('x'.repeat(1001));
+    assert.equal(w.editor.outside(), false);
+    assert.equal(w.editor.isOpen(), true);
+    assert.equal(w.view.model.tooLong, true);
+    assert.equal(await w.editor.open(B), false);
+    await w.tick();
+    assert.equal(w.posts.length, 0);
+});
+
+test('the draft is written at once when the page is being left (no debounce)', async () => {
+    const w = makeWorld();
+    await w.editor.open(A);
+    w.type('typed, then the page was hidden');
+    assert.equal(w.storage.keys().length, 0);
+    w.editor.flushDraft();
+    assert.equal(JSON.parse(w.storage.getItem(w.storage.keys()[0])).text, 'typed, then the page was hidden');
+    w.timers.advance(400);
+    assert.equal(w.storage.keys().length, 1);
+});

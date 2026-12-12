@@ -286,7 +286,7 @@
      *       markFailed(anchor, on)             the "not saved" mark on the anchor's cells
      *       renderTray(entries)
      *       canAutoReopen()                    false while a dialog or sheet is open or the focus is in another field
-     *       hint(kind)                         a toast: 'readOnly' | 'cannotOpen' | 'busy' | 'trayBlocks'
+     *       hint(kind)                         a toast: 'readOnly' | 'cannotOpen' | 'busy' | 'trayBlocks' | 'resolveFirst'
      *   deps.confirmDiscard()  -> Promise<boolean>  (a FeedbackModal: never a native dialog)
      *   deps.setTimeout / clearTimeout, deps.maxLength, deps.draftDelayMs, deps.onActivated(anchor), deps.log
      */
@@ -375,6 +375,10 @@
             return !!session && (!!session.failure || (!!session.panel && session.panel.type === 'conflict'));
         }
 
+        function tooLong() {
+            return !!s && !s.viewOnly && view.getText().length > max;
+        }
+
         function modelOf(session) {
             var text = view.getText();
             return {
@@ -444,6 +448,13 @@
                 applyPending(opts);
                 render();
                 return Promise.resolve(true);
+            }
+
+            if (s && !s.viewOnly && (sticky(s) || tooLong())) {
+                // Something is unresolved in the open editor (a failed save, a conflict, a text over the limit): it is
+                // not left for another anchor behind the user's back. They save, resolve or cancel it first.
+                safe(function () { view.hint('resolveFirst'); });
+                return Promise.resolve(false);
             }
 
             release('move');
@@ -608,6 +619,7 @@
         function outside() {
             if (!s) return false;
             if (s.busy || sticky(s)) return false;
+            if (tooLong()) { render(); return false; }
             release('outside');
             scheduleReopen();
             return true;
@@ -961,6 +973,12 @@
             render();
         }
 
+        /** Writes the draft now (the page is being hidden or left: the debounce may never fire). */
+        function flushDraft() {
+            cancelDraftTimer();
+            if (s) writeDraft(s);
+        }
+
         function setComposing(on) {
             if (s) s.composing = !!on;
         }
@@ -1004,6 +1022,7 @@
             discardTray: discardTray,
             closePanel: closePanel,
             onInput: onInput,
+            flushDraft: flushDraft,
             setComposing: setComposing,
             setOtherTab: setOtherTab,
             setRowGone: setRowGone,
@@ -1509,7 +1528,8 @@
         readOnly: ['info', 'FreeText_ReadOnlyHint', 'You cannot write free text here.'],
         cannotOpen: ['warning', 'FreeText_CannotOpen', 'The text could not be opened. Try again.'],
         busy: ['info', 'FreeText_Busy', 'This text is being saved or edited. Try again in a moment.'],
-        trayBlocks: ['warning', 'FreeText_Tray_Blocked', 'Texts that were not saved are waiting. Restore or discard them first.']
+        trayBlocks: ['warning', 'FreeText_Tray_Blocked', 'Texts that were not saved are waiting. Restore or discard them first.'],
+        resolveFirst: ['warning', 'FreeText_ResolveFirst', 'Finish with the text that was not saved first: save it or cancel it.']
     };
 
     function hint(kind) {
@@ -1900,9 +1920,9 @@
             return;
         }
 
-        // 4. Links of the calendar page: the navigation guard is their sole owner.
+        // 4. Links (the calendar page's and the layout's): while something is unsaved the navigation guard owns them.
         var link = closestOf(e.target, 'a[href]');
-        if (link && closestOf(link, '.cal-page')) {
+        if (link && !closestOf(link, DIALOG_SELECTOR)) {
             if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
             var href = link.getAttribute('href') || '';
             var frame = link.getAttribute('target');
@@ -2040,6 +2060,11 @@
     if (typeof window.matchMedia !== 'function' || window.matchMedia('(any-pointer: fine)').matches) {
         document.addEventListener('mouseover', onPointerOver);
     }
+
+    // The page is being hidden or left: the draft is written now (pagehide costs no back-forward cache; the unload
+    // warning itself is the protocol script's).
+    window.addEventListener('pagehide', function () { controller.flushDraft(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) controller.flushDraft(); });
 
     window.addEventListener('scroll', queuePosition, true);
     window.addEventListener('resize', queuePosition);

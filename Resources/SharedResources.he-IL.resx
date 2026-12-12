@@ -17350,4 +17350,7 @@
   <data name="FreeText_DiscardConfirm_Cancel" xml:space="preserve">
     <value>להמשיך לערוך</value>
   </data>
+  <data name="FreeText_ResolveFirst" xml:space="preserve">
+    <value>קודם סיימו עם הטקסט שלא נשמר: שמרו אותו או בטלו אותו.</value>
+  </data>
 </root>
