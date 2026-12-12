@@ -274,7 +274,7 @@
      * sent as typed.
      */
     var normalizeText = (function () {
-        if (typeof module !== 'undefined' && module.exports) return require('./calendar-annotations.js').normalizeText;
+        if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') return require('./calendar-annotations.js').normalizeText;
         return function (text) {
             // Looked up at call time. The runtime is always loaded before this script; without it texts are compared
             // as they are (more recovery offers, never fewer).
@@ -679,6 +679,14 @@
                 if (drafted === storedNow) store.removeKey(draft.storageKey);
                 return;
             }
+            // From here the draft is the user's to decide: only "Use draft" / "Discard draft" end it. A draft of this very
+            // tab (a reload) sits in the slot this editor writes and clears while it works — typing, a clean close, a
+            // re-read, pagehide — so it is parked under a key of its own first. "Close" (decide later) keeps it; it is
+            // offered again at the next open.
+            if (typeof store.park === 'function') {
+                var parkedKey = store.park(draft.storageKey);
+                if (parkedKey !== draft.storageKey) { draft.storageKey = parkedKey; draft.tabId = null; }
+            }
             session.panel = {
                 type: 'recovery', draft: draft, stored: session.stored,
                 older: typeof draft.baseVersion === 'number' && draft.baseVersion < session.opening.version
@@ -1013,6 +1021,10 @@
          * A recovery / tray panel that declined a refresh (onRemoteChange) has closed without the user taking its text:
          * the clean editor still shows the text from before that refresh. It reads again, so the user sees the current
          * one. A dirty editor keeps its base and the notice — its next save must conflict.
+         * The read is readCell({ discard: true }) without clearFailure (§15 limit 2 asks for clearFailure before a
+         * DISCARDING read): here nothing is discarded — the editor is clean, so it has no standing failure; were there
+         * one, the read returns it as `unsaved` and it is shown as unsaved. settleClean's dropDraft removes only this
+         * tab's own slot, which a clean editor does not use; an offered draft is parked (offerDraft) and stays.
          */
         function showCurrent(cur) {
             if (!cur || cur !== s || cur.viewOnly || cur.busy || cur.panel || !cur.changedElsewhere || isDirty()) return false;

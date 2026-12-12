@@ -21,7 +21,8 @@
  *     sm.annot.draft.v1:* entry.
  *
  * window.CalendarAnnotationDrafts = { userId, tabId, save(anchorKey, text, baseVersion), remove(anchorKey),
- *     removeKey(storageKey), newest(anchorKey), onOtherTab(fn(anchorKey, editing)), clearUser(), clearAll() }
+ *     removeKey(storageKey), newest(anchorKey), park(storageKey), onOtherTab(fn(anchorKey, editing)), clearUser(),
+ *     clearAll() }
  * The editor (calendar-freetext-editor.js) looks it up at call time; without it the editor works, without recovery.
  *
  * The DOM-free core is exported to Node (tests/js/freetext-pure.test.js).
@@ -119,6 +120,29 @@
             try { storage.removeItem(storageKey); } catch (e) { /* best effort */ }
         }
 
+        /**
+         * Moves a draft of THIS tab out of the tab's own slot (one per anchor), under a tab id of its own, and returns
+         * its new storage key. The editor parks a draft the moment it OFFERS it for recovery: from then on nothing the
+         * tab writes or removes for that anchor (typing, a clean close, a re-read, pagehide) can touch it — it ends only
+         * by removeKey (the user's "Use draft" / "Discard draft"), logout or the 14-day purge. Its age is kept.
+         * Another tab's draft, a parked one or anything else: returned unchanged.
+         */
+        function park(storageKey) {
+            var parsed = parseDraftKey(storageKey);
+            if (!parsed || userId === null || parsed.userId !== userId || parsed.tabId !== tabId) return storageKey;
+            try {
+                var raw = storage.getItem(storageKey);
+                var value = parseValue(raw);
+                if (!value) return storageKey;
+                var parkedKey = draftKey(userId, parsed.anchorKey, tabId + '.held.' + value.savedAt);
+                storage.setItem(parkedKey, raw);
+                storage.removeItem(storageKey);
+                return parkedKey;
+            } catch (e) {
+                return storageKey;                   // could not be moved: it stays where it is
+            }
+        }
+
         /** Removes THIS tab's draft of the anchor (another tab's draft is that tab's unsaved text). */
         function remove(anchorKey) {
             if (userId === null || !anchorKey) return;
@@ -178,7 +202,7 @@
 
         return {
             userId: userId, tabId: tabId,
-            save: save, remove: remove, removeKey: removeKey, newest: newest,
+            save: save, remove: remove, removeKey: removeKey, newest: newest, park: park,
             purge: purge, clearUser: clearUser, clearAll: clearAll
         };
     }
