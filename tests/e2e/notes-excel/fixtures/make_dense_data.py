@@ -5,8 +5,8 @@
     powershell ... run_isolated.ps1 -KeepDb ...                                                                      # start on the generated copy
 
 * A run that fails half-way leaves a partial copy (every table is committed on its own): make a fresh copy and run again.
-* Works on a **STOPPED** isolated copy only: it refuses when ``sm-notes-env.json`` says the instance runs or something listens on
-  127.0.0.1:5199 (SQLite is written directly), and when the copy already holds generated rows (``qa-gen-*`` users).
+* Works on a **STOPPED** isolated copy only: it refuses when the lane's env file (``sm-notes-env.json``; lane 2: ``-l2``) says the instance runs or
+  something listens on 127.0.0.1:5199 (lane 2: :5198) (SQLite is written directly), and when the copy already holds generated rows (``qa-gen-*`` users).
 * The schema is the one of the build that made the copy (``e02fd55`` for the golden build). Sizes come from ``fixtures/sizes.json``
   (profiles ``dense`` / ``rehearsal``; the numbers are TOTALS to reach, counting what the frozen snapshot already holds).
 * Every write goes through ``db.fixture_insert_many`` (isolated DB only, labelled ``QA-gen-<profile>-<run>``, audited). Everything is

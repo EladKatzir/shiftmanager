@@ -80,8 +80,10 @@ if (-not $SourceDb) {
 }
 $SourceDb = [System.IO.Path]::GetFullPath($SourceDb)
 if (-not (Test-Path -LiteralPath $SourceDb)) { throw "Source database not found: $SourceDb" }
-$isolatedDb = Join-Path $Temp 'sm-notes-db\app.db'
-if ($SourceDb -ieq $isolatedDb) { throw 'Refusing to snapshot the isolated instance database itself.' }
+# the isolated instance database of EITHER lane (lane 1: sm-notes-db, lane 2: sm-notes-db-l2 - HX-04)
+foreach ($isolatedDb in @((Join-Path $Temp 'sm-notes-db\app.db'), (Join-Path $Temp 'sm-notes-db-l2\app.db'))) {
+    if ($SourceDb -ieq $isolatedDb) { throw 'Refusing to snapshot the isolated instance database itself.' }
+}
 
 # --- snapshot --------------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

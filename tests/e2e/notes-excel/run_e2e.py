@@ -1,11 +1,15 @@
 """Plain-Python E2E runner for the notes-excel harness (no pytest).
 
-    python tests\\e2e\\notes-excel\\run_e2e.py [--only GLOB]... [--tag NAME]... [--list] [--headed]
+    python tests\\e2e\\notes-excel\\run_e2e.py [--lane 1|2] [--only GLOB]... [--tag NAME]... [--list] [--headed]
+
+Lanes (HX-04): without ``--lane`` / ``SM_LANE`` the run is on lane 1, the instance on 127.0.0.1:5199 (exactly as before). ``--lane 2`` (or the
+environment variable ``SM_LANE=2``) runs against the second isolated instance on 127.0.0.1:5198 with its own env file, DB copy and evidence
+root; the two must agree when both are given, only 1 and 2 exist, and a lane never talks to the other lane's instance or database.
 
 Order of events
   1. PREFLIGHT - proves the DB wiring before any test runs:
-       * sm-notes-env.json is valid; SM_DB equals the connection string the instance was started with;
-       * the recorded PID is the process LISTENING on 127.0.0.1:5199 and /Auth/Login answers 200;
+       * the lane's env file (sm-notes-env.json / sm-notes-env-l2.json) is valid; SM_DB equals the connection string the instance was started with;
+       * the recorded PID is the process LISTENING on the lane's port (lane 1: 127.0.0.1:5199) and /Auth/Login answers 200;
        * a ``QA-`` day note written through the instance's own API (POST /Api/Calendar/QuickAddDayNote) appears
          in SM_DB (read ``mode=ro``) and is removed again through the API (and is gone from SM_DB).
      Any failure aborts with exit code 2 - no test runs against an instance whose DB we are not reading.
@@ -37,7 +41,26 @@ import sys
 import time
 import traceback
 
-from playwright.sync_api import Error as PlaywrightError
+import lane as lane_table      # the pure lane table: importing it reads nothing
+
+
+def _select_lane():
+    """HX-04: map ``--lane N`` to ``SM_LANE`` and validate the lane - BEFORE ``common`` is imported, because ``common`` (and ``db``, ``ui``) fix their
+    port and folders at import. Runs only when this file is the program (capture_baselines / golden_scenarios import it for ``Ctx``)."""
+    try:
+        requested = lane_table.lane_from_argv(sys.argv[1:])
+        lane = lane_table.resolve_lane(requested, os.environ.get("SM_LANE"))
+    except lane_table.LaneError as ex:
+        print(f"CONFIG ERROR: {ex}")
+        sys.exit(3)
+    if requested is not None:
+        os.environ["SM_LANE"] = str(lane)
+
+
+if __name__ == "__main__":
+    _select_lane()
+
+from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
@@ -110,7 +133,7 @@ class PreflightError(Exception):
 
 
 def preflight(ctx):
-    """Prove that the instance answering on :5199 reads and writes SM_DB. Raises PreflightError otherwise.
+    """Prove that the instance answering on this lane's port (lane 1: :5199) reads and writes SM_DB. Raises PreflightError otherwise.
 
     EVERY failure of the proof - configuration, login, a Playwright timeout/error, an API error, a database error -
     is reported as PreflightError (documented exit code 2, with a summary.json), never as a traceback.
@@ -227,13 +250,21 @@ def select(tests, only, tags):
 # Main
 # --------------------------------------------------------------------------------------------------
 def main(argv):
-    ap = argparse.ArgumentParser(description="notes-excel E2E runner (isolated instance on 127.0.0.1:5199)")
+    ap = argparse.ArgumentParser(description="notes-excel E2E runner (isolated instance on 127.0.0.1:5199; lane 2: 127.0.0.1:5198)")
+    ap.add_argument("--lane", metavar="1|2", help="which isolated instance (lane) to run against; default lane 1 (127.0.0.1:5199). The environment variable "
+                                                  "SM_LANE does the same; when both are given they must agree. Lane 2 = 127.0.0.1:5198, own env file / DB copy / evidence root")
     ap.add_argument("--only", action="append", default=[], metavar="GLOB", help="run tests whose name matches this glob (repeatable)")
     ap.add_argument("--tag", action="append", default=[], metavar="NAME", help="run tests carrying this tag (repeatable)")
     ap.add_argument("--arg", action="append", default=[], metavar="KEY=VALUE", help="free-form input for the tests (ctx.args), repeatable")
     ap.add_argument("--list", action="store_true", help="list the selected tests and exit")
     ap.add_argument("--headed", action="store_true", help="show the browser window")
     args = ap.parse_args(argv)
+    if args.lane is not None and str(args.lane).strip() != str(common.LANE):
+        # only reachable when the option was NOT recognised by the early scan (an argparse abbreviation such as ``--la 2``) or main() was called
+        # directly: ``common`` has already fixed its lane, so a different request cannot be honoured here
+        print(f"CONFIG ERROR: --lane {args.lane} was not seen before the harness configuration was loaded (this process is lane {common.LANE}); "
+              "write the option in full ('--lane 2') or set SM_LANE")
+        return 3
     test_args = {}
     for item in args.arg:
         if "=" not in item:
@@ -261,7 +292,10 @@ def main(argv):
         print(f"CONFIG ERROR: {ex}")
         return 3
     os.environ["SM_RUN_ID"] = common.run_id()  # child processes (set_switch.py, ...) share the evidence folder
+    os.environ["SM_LANE"] = str(common.LANE)   # ... and the lane (they import common afresh)
     evid = common.evid_dir()
+    if common.LANE != 1:
+        print(f"LANE {common.LANE}: {cfg.base}  DB {cfg.db}  evidence {evid}")
 
     from playwright.sync_api import sync_playwright
 
