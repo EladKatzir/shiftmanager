@@ -6,7 +6,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
 /// UI-02-FX F6. A second click on the control that opened the expand popover closes it. The behaviour is covered by the Node
-/// test <c>tests/js/annotation_expand_toggle_test.js</c> (the real module in a fake DOM); these source guards keep the cause out of
+/// test <c>tests/js/annotation-expand-toggle.test.js</c> (the real module in a fake DOM); these source guards keep the cause out of
 /// the code for a run that has no Node: the capture-phase "outside press" handler must not count the opener as outside,
 /// otherwise its mousedown closes the popover and the click that follows opens it again.
 /// </summary>

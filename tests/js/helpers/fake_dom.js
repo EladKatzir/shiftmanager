@@ -1,7 +1,7 @@
 'use strict';
 /**
  * A tiny fake DOM: just what wwwroot/js/calendar-annotation-expand.js touches. Shared by the Node tests of that module
- * (tests/js/annotation_expand_toggle_test.js, tests/js/annotation_names_test.js). It is not a browser: a selector is a list
+ * (tests/js/annotation-expand-toggle.test.js, tests/js/annotation-names.test.js). It is not a browser: a selector is a list
  * (commas) of compounds (tag, .class, :not(.class), [attr], [attr="value"]) joined by the descendant combinator (a space).
  * `loadModule(doc)` runs the REAL module file inside a `vm` context whose only globals are the document and a few stubs.
  * (Lives in tests/js/helpers so that `node --test "tests/js/*.js"` does not pick it up as a test file.)
