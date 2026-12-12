@@ -815,7 +815,520 @@
         };
     }
 
+    // =================================================================================================================
+    // 3. The panel as data, and the mount
+    // =================================================================================================================
+
+    // ---- strings (looked up at call time: the localizer may arrive after this file) ----------------------------------
+
+    function labels() {
+        var L;
+        try { L = window.AppLocalizer || {}; } catch (e) { L = {}; }
+        return {
+            title: L.CellNotes_Title || 'Notes',
+            close: L.CellNotes_Close || 'Close notes',
+            loading: L.CellNotes_Loading || 'Loading notes...',
+            unavailable: L.CellNotes_Unavailable || 'These notes are not available.',
+            loadFailed: L.CellNotes_LoadFailed || 'The notes could not be loaded.',
+            signedOut: L.CellNotes_SignedOut || 'Your session has ended. Sign in again to continue.',
+            retry: L.CellNotes_Retry || 'Try again',
+            stale: L.CellNotes_Stale || 'The notes could not be refreshed. What you see may be out of date.',
+            readOnly: L.CellNotes_ReadOnly || 'You can read these notes but not change them here.',
+            cannotAdd: L.CellNotes_CannotAdd || 'You cannot add notes to this cell.',
+            leftover: L.CellNotes_Leftover || 'Your text was not saved:',
+            thisAll: L.CellNotes_ThisAll || 'Notes on All',
+            thisTab: L.CellNotes_ThisTab || 'Notes on this tab',
+            fromAll: L.CellNotes_FromAll || 'From All (read only)',
+            fromTab: L.CellNotes_FromTab || 'From tab {0} (read only)',
+            fromRemovedTab: L.CellNotes_FromRemovedTab || 'From a removed tab (read only)',
+            freeText: L.CellNotes_FreeText || 'Free Text',
+            noNotes: L.CellNotes_NoNotes || 'No notes yet.',
+            deletedNotes: L.CellNotes_DeletedNotes || 'Deleted notes',
+            addNote: L.CellNotes_AddNote || 'Add note',
+            newNote: L.CellNotes_NewNote || 'New note',
+            editNote: L.CellNotes_EditNote || 'Edit note',
+            save: L.CellNotes_Save || 'Save',
+            cancel: L.CellNotes_Cancel || 'Cancel',
+            edit: L.CellNotes_Edit || 'Edit',
+            del: L.CellNotes_Delete || 'Delete',
+            restore: L.CellNotes_Restore || 'Restore',
+            history: L.CellNotes_History || 'History',
+            hideHistory: L.CellNotes_HideHistory || 'Hide history',
+            you: L.CellNotes_You || '(you)',
+            edited: L.CellNotes_Edited || 'edited',
+            deletedNote: L.CellNotes_DeletedNote || 'Deleted note',
+            deletedHidden: L.CellNotes_DeletedHidden || 'The text of a deleted note is visible only to its author and to moderators. Open its history to read it.',
+            historyTitle: L.CellNotes_HistoryTitle || 'History',
+            revCreated: L.CellNotes_RevCreated || 'Created',
+            revEdited: L.CellNotes_RevEdited || 'Edited',
+            revDeleted: L.CellNotes_RevDeleted || 'Deleted',
+            revModeratorDeleted: L.CellNotes_RevModeratorDeleted || 'Deleted by a moderator',
+            revRestored: L.CellNotes_RevRestored || 'Restored',
+            revCleared: L.CellNotes_RevCleared || 'Cleared',
+            revUnknown: L.CellNotes_RevUnknown || 'Changed',
+            textHidden: L.CellNotes_TextHidden || 'Text hidden',
+            restoreVersion: L.CellNotes_RestoreVersion || 'Restore this version',
+            errEmpty: L.CellNotes_ErrEmpty || 'A note cannot be empty.',
+            errInvalid: L.CellNotes_ErrInvalid || 'The note could not be saved.',
+            errSignedOut: L.CellNotes_ErrSignedOut || 'Your session has ended. Your text is kept; sign in again and save.',
+            errForbidden: L.CellNotes_ErrForbidden || 'You are not allowed to save this note. Your text is kept.',
+            errFailed: L.CellNotes_ErrFailed || 'The note could not be saved. Your text is kept; try again.',
+            errUnavailable: L.CellNotes_ErrUnavailable || 'This cell is no longer available. Your text is kept.',
+            conflictTitle: L.CellNotes_ConflictTitle || 'This note was changed by someone else.',
+            conflictTheirs: L.CellNotes_ConflictTheirs || 'Their version:',
+            overwrite: L.CellNotes_Overwrite || 'Overwrite with mine',
+            useTheirs: L.CellNotes_UseTheirs || 'Use their version',
+            keepEditing: L.CellNotes_KeepEditing || 'Keep editing',
+            gone: L.CellNotes_Gone || 'This note was deleted while you were editing. Your text is kept.',
+            addAsNew: L.CellNotes_AddAsNew || 'Save as a new note',
+            changedElsewhere: L.CellNotes_ChangedElsewhere || 'This note changed elsewhere while you were editing. If you save, you will be asked how to combine the two.',
+            cellGone: L.CellNotes_CellGone || 'This cell is no longer available. Copy your text before you close the panel.',
+            saved: L.CellNotes_Saved || 'Note saved.',
+            deletedAnnounce: L.CellNotes_DeletedAnnounce || 'Note deleted.',
+            restoredAnnounce: L.CellNotes_RestoredAnnounce || 'Note restored.',
+            openInOverview: L.CellNotes_OpenInOverview || 'Open in Overview',
+            confirmDeleteTitle: L.CellNotes_ConfirmDeleteTitle || 'Delete this note?',
+            confirmDeleteOwn: L.CellNotes_ConfirmDeleteOwn || 'The note stays in its history and you can restore it.',
+            confirmDeleteOther: L.CellNotes_ConfirmDeleteOther || 'This note was written by someone else. After you delete it, only its author and moderators can read its text or restore it.',
+            confirmDiscardTitle: L.CellNotes_ConfirmDiscardTitle || 'Discard the unsaved note?',
+            confirmDiscardMessage: L.CellNotes_ConfirmDiscardMessage || 'The text you typed has not been saved. If you continue it is lost.',
+            discard: L.CellNotes_Discard || 'Discard',
+            toastDeleteFailed: L.CellNotes_ToastDeleteFailed || 'The note could not be deleted.',
+            toastRestoreFailed: L.CellNotes_ToastRestoreFailed || 'The note could not be restored.',
+            toastSignedOut: L.CellNotes_ToastSignedOut || 'Your session has ended. Sign in again.',
+            toastForbidden: L.CellNotes_ToastForbidden || 'You are not allowed to do that.',
+            toastAlreadyGone: L.CellNotes_ToastAlreadyGone || 'The note was already changed. The list is refreshed.'
+        };
+    }
+
+    function fmt(template, value) {
+        return String(template).replace('{0}', String(value));
+    }
+
+    // ---- actions -----------------------------------------------------------------------------------------------
+
+    var SIMPLE_ACTIONS = { close: true, retry: true, add: true, save: true, cancel: true, addAsNew: true, closeHistory: true, freeTextHistory: true };
+    var ID_ACTIONS = { edit: true, 'delete': true, restore: true, history: true };
+    var CHOICES = { overwrite: true, useTheirs: true, keepEditing: true };
+
+    function positiveInt(text) {
+        return /^[1-9][0-9]{0,9}$/.test(text) ? parseInt(text, 10) : null;
+    }
+
+    /** The value of a data-act attribute -> { type, id?, version?, choice? }, or null when it is not one the tree writes. */
+    function parseAction(text) {
+        if (typeof text !== 'string' || text.length > 60) return null;
+        var parts = text.split(':');
+        var type = parts[0];
+        if (parts.length === 1) return has(SIMPLE_ACTIONS, type) ? { type: type } : null;
+        if (parts.length === 2 && has(ID_ACTIONS, type)) {
+            var id = positiveInt(parts[1]);
+            return id === null ? null : { type: type, id: id };
+        }
+        if (parts.length === 3 && type === 'restoreRev') {
+            var noteId = positiveInt(parts[1]);
+            var version = positiveInt(parts[2]);
+            return noteId === null || version === null ? null : { type: type, id: noteId, version: version };
+        }
+        if (parts.length === 2 && type === 'conflict' && has(CHOICES, parts[1])) return { type: type, choice: parts[1] };
+        return null;
+    }
+
+    // ---- the tree ----------------------------------------------------------------------------------------------
+
+    /** One node. `attrs` may carry key / value / composing, which belong to the node, not to the element's attributes. */
+    function h(tag, attrs, content) {
+        var node = { tag: tag };
+        var clean = {};
+        var names = attrs ? Object.keys(attrs) : [];
+        for (var i = 0; i < names.length; i++) {
+            var name = names[i];
+            var value = attrs[name];
+            if (name === 'key' || name === 'value' || name === 'composing') { node[name] = value; continue; }
+            if (value === false || value === null || value === undefined) continue;
+            clean[name] = value;
+        }
+        node.attrs = clean;
+        if (typeof content === 'string') node.text = content;
+        else if (Array.isArray(content)) node.children = content.filter(function (c) { return !!c; });
+        else node.children = [];
+        return node;
+    }
+
+    function safeLocalHref(href) {
+        return typeof href === 'string' && /^\/[A-Za-z]/.test(href) && href.indexOf('//') !== 0;
+    }
+
+    function defaultFormatTime(iso) {
+        return typeof iso === 'string' ? iso.replace('T', ' ').slice(0, 16) : '';
+    }
+
+    function revisionLabel(t, kind) {
+        switch (kind) {
+            case 'created': return t.revCreated;
+            case 'edited': return t.revEdited;
+            case 'deleted': return t.revDeleted;
+            case 'moderatorDeleted': return t.revModeratorDeleted;
+            case 'restored': return t.revRestored;
+            case 'cleared': return t.revCleared;
+            default: return t.revUnknown;
+        }
+    }
+
+    function actionButton(t, act, label, describedBy, extra) {
+        return h('button', Object.assign({ type: 'button', class: 'cal-notes-btn', 'data-act': act, 'data-fk': act, 'aria-describedby': describedBy }, extra || {}), label);
+    }
+
+    function banner(text, role, extraClass) {
+        return h('p', { class: 'cal-notes-banner' + (extraClass ? ' ' + extraClass : ''), role: role || 'status' }, text);
+    }
+
+    function noteMeta(note, c) {
+        var t = c.t;
+        var when = c.formatTime;
+        var parts = [h('bdi', { class: 'cal-note__author' }, typeof note.authorName === 'string' ? note.authorName : '')];
+        if (note.mine === true) parts.push(h('span', { class: 'cal-note__you' }, t.you));
+        parts.push(h('time', { class: 'cal-note__time', datetime: typeof note.createdAt === 'string' ? note.createdAt : false }, when(note.createdAt)));
+        if (typeof note.updatedAt === 'string' && note.updatedAt !== note.createdAt && note.deleted !== true) {
+            parts.push(h('span', { class: 'cal-note__edited' }, t.edited + ' ' + when(note.updatedAt)));
+        }
+        return h('div', { class: 'cal-note__meta', id: 'calNoteMeta-' + note.id }, parts);
+    }
+
+    function editorBlock(state, c) {
+        var t = c.t;
+        var e = state.editor;
+        var messageId = 'calNoteMessage';
+        var parts = [];
+        parts.push(h('label', { class: 'cal-note-editor__label', for: 'calNoteText' }, e.mode === 'edit' ? t.editNote : t.newNote));
+        var invalid = !!e.error && (e.error.kind === 'empty' || e.error.kind === 'invalid');
+        parts.push(h('textarea', {
+            key: 'composer-text', id: 'calNoteText', class: 'cal-note-editor__text', rows: '5', dir: 'auto', 'data-fk': 'composer',
+            'aria-invalid': invalid ? 'true' : false, 'aria-describedby': e.error ? messageId : false, readonly: e.busy ? true : false,
+            value: e.text, composing: e.composing === true
+        }, []));
+        if (e.error) {
+            var message;
+            switch (e.error.kind) {
+                case 'empty': message = t.errEmpty; break;
+                case 'invalid': message = e.error.message || t.errInvalid; break;
+                case 'signedOut': message = t.errSignedOut; break;
+                case 'forbidden': message = t.errForbidden; break;
+                case 'unavailable': message = t.errUnavailable; break;
+                default: message = t.errFailed;
+            }
+            parts.push(h('p', { class: 'cal-note-editor__error', id: messageId, role: 'alert' }, message));
+        }
+        if (e.conflict) {
+            var theirs = e.conflict.server && typeof e.conflict.server.text === 'string' ? e.conflict.server.text : '';
+            parts.push(h('div', { class: 'cal-note-conflict', role: 'alert' }, [
+                h('p', { class: 'cal-note-conflict__title' }, t.conflictTitle),
+                h('p', { class: 'cal-note-conflict__label' }, t.conflictTheirs),
+                h('p', { class: 'cal-note-conflict__text', dir: 'auto' }, theirs),
+                h('div', { class: 'cal-note-conflict__actions' }, [
+                    actionButton(t, 'conflict:overwrite', t.overwrite, false),
+                    actionButton(t, 'conflict:useTheirs', t.useTheirs, false),
+                    actionButton(t, 'conflict:keepEditing', t.keepEditing, false)
+                ])
+            ]));
+        }
+        if (e.gone) {
+            parts.push(h('div', { class: 'cal-note-gone', role: 'alert' }, [
+                h('p', {}, t.gone),
+                actionButton(t, 'addAsNew', t.addAsNew, false)
+            ]));
+        }
+        if (e.changedElsewhere && !e.conflict) parts.push(h('p', { class: 'cal-note-editor__changed' }, t.changedElsewhere));
+        parts.push(h('div', { class: 'cal-note-editor__actions' }, [
+            actionButton(t, 'save', t.save, false, { class: 'cal-notes-btn cal-notes-btn--primary', disabled: e.busy || e.conflict || e.gone ? true : false }),
+            actionButton(t, 'cancel', t.cancel, false)
+        ]));
+        return h('div', { key: 'editor', class: 'cal-note-editor', role: 'group', 'data-editor-mode': e.mode }, parts);
+    }
+
+    function noteItem(note, c, opts) {
+        opts = opts || {};
+        var t = c.t;
+        var keyPrefix = opts.readOnlyLevel ? 'other-' : 'note-';
+        var metaId = 'calNoteMeta-' + note.id;
+        var editing = !opts.readOnlyLevel && c.state.editor && c.state.editor.mode === 'edit' && c.state.editor.noteId === note.id;
+        var kids = [noteMeta(note, c)];
+        if (editing) {
+            kids.push(editorBlock(c.state, c));
+        } else {
+            if (note.deleted === true) {
+                kids.push(h('p', { class: 'cal-note__deleted' }, t.deletedNote));
+                kids.push(h('p', { class: 'cal-note__hidden' }, t.deletedHidden));
+            } else {
+                kids.push(h('p', { class: 'cal-note__text', dir: 'auto' }, typeof note.text === 'string' ? note.text : ''));
+            }
+            var buttons = noteActions(note, { readOnlyLevel: opts.readOnlyLevel === true }).map(function (action) {
+                var label = action === 'edit' ? t.edit : action === 'delete' ? t.del : action === 'restore' ? t.restore : t.history;
+                return actionButton(t, action + ':' + note.id, label, metaId, action === 'delete' ? { class: 'cal-notes-btn cal-notes-btn--danger' } : null);
+            });
+            kids.push(h('div', { class: 'cal-note__actions' }, buttons));
+        }
+        var cls = 'cal-note' + (note.mine === true ? ' cal-note--mine' : '') + (note.deleted === true ? ' cal-note--deleted' : '') + (opts.readOnlyLevel ? ' cal-note--other' : '');
+        return h('li', { key: keyPrefix + note.id, class: cls, 'data-note-id': String(note.id) }, kids);
+    }
+
+    function historyBlock(state, c) {
+        var t = c.t;
+        var hs = state.history;
+        var title = hs.kind === 'freeText' ? t.freeText + ' - ' + t.historyTitle : t.historyTitle;
+        var kids = [h('div', { class: 'cal-notes-history__head' }, [
+            h('h3', { id: 'calNotesHistoryTitle', class: 'cal-notes-history__title' }, title),
+            actionButton(t, 'closeHistory', t.hideHistory, false, { 'data-fk': 'history-close' })
+        ])];
+        if (hs.load === 'loading') {
+            kids.push(h('p', { class: 'cal-notes-history__state' }, t.loading));
+        } else if (hs.load === 'unavailable') {
+            kids.push(h('p', { class: 'cal-notes-history__state' }, t.unavailable));
+        } else if (hs.load !== 'ready') {
+            kids.push(h('p', { class: 'cal-notes-history__state', role: 'alert' }, t.loadFailed));
+        } else {
+            kids.push(h('ol', { class: 'cal-notes-history__list' }, hs.rows.map(function (row) {
+                var rowKids = [h('div', { class: 'cal-rev__meta' }, [
+                    h('span', { class: 'cal-rev__kind' }, revisionLabel(t, row.kind)),
+                    h('bdi', { class: 'cal-rev__editor' }, row.editorName || ''),
+                    h('time', { class: 'cal-rev__time', datetime: row.editedAt || false }, c.formatTime(row.editedAt))
+                ])];
+                if (row.textHidden) rowKids.push(h('p', { class: 'cal-rev__hidden' }, t.textHidden));
+                else if (row.text !== '') rowKids.push(h('p', { class: 'cal-rev__text', dir: 'auto' }, row.text));
+                var restorable = hs.canRestore === true && hs.noteId !== null && !row.textHidden && row.text !== '' && row.version !== hs.currentVersion
+                    && (row.kind === 'created' || row.kind === 'edited' || row.kind === 'restored');
+                if (restorable) rowKids.push(actionButton(t, 'restoreRev:' + hs.noteId + ':' + row.version, t.restoreVersion, false));
+                return h('li', { key: 'rev-' + row.version, class: 'cal-rev cal-rev--' + row.kind, 'data-version': String(row.version) }, rowKids);
+            })));
+        }
+        return h('section', { key: 'history', class: 'cal-notes-history', 'aria-labelledby': 'calNotesHistoryTitle' }, kids);
+    }
+
+    function freeTextBlock(freeText, t, withHistory, idSuffix) {
+        var titleId = 'calNotesFreeText' + idSuffix;
+        var kids = [
+            h('h4', { class: 'cal-notes-freetext__title', id: titleId }, t.freeText),
+            h('p', { class: 'cal-notes-freetext__text', dir: 'auto' }, freeText.text)
+        ];
+        if (withHistory) kids.push(actionButton(t, 'freeTextHistory', t.history, titleId));
+        return h('div', { class: 'cal-notes-freetext' }, kids);
+    }
+
+    function ownSection(state, c) {
+        var t = c.t;
+        var g = state.groups;
+        var e = state.editor;
+        var kids = [h('h3', { class: 'cal-notes-section__title' }, g.level === 'tab' ? t.thisTab : t.thisAll)];
+        if (g.freeText) kids.push(freeTextBlock(g.freeText, t, true, 'Own'));
+        var editInPlace = !!e && e.mode === 'edit' && g.live.some(function (n) { return n.id === e.noteId; });
+        if (e && !editInPlace) kids.push(editorBlock(state, c));
+        else if (!e && g.canAddNote) kids.push(h('div', { class: 'cal-notes-addrow' }, [actionButton(t, 'add', t.addNote, false, { class: 'cal-notes-btn cal-notes-btn--primary' })]));
+        if (g.live.length > 0) kids.push(h('ul', { class: 'cal-notes-list' }, g.live.map(function (n) { return noteItem(n, c, {}); })));
+        else if (!e) kids.push(h('p', { class: 'cal-notes-empty' }, t.noNotes));
+        if (g.deleted.length > 0) {
+            kids.push(h('h4', { class: 'cal-notes-section__subtitle' }, t.deletedNotes));
+            kids.push(h('ul', { class: 'cal-notes-list cal-notes-list--deleted' }, g.deleted.map(function (n) { return noteItem(n, c, {}); })));
+        }
+        if (state.history) kids.push(historyBlock(state, c));
+        return h('section', { key: 'own', class: 'cal-notes-section cal-notes-section--own' }, kids);
+    }
+
+    function otherSection(level, index, c) {
+        var t = c.t;
+        var heading;
+        var extra = [];
+        if (level.kind === 'calendar') {
+            heading = h('h3', { class: 'cal-notes-section__title' }, t.fromAll);
+        } else if (level.removed) {
+            heading = h('h3', { class: 'cal-notes-section__title' }, t.fromRemovedTab);
+            if (level.tabName) extra.push(h('p', { class: 'cal-notes-section__tab', dir: 'auto' }, level.tabName));
+        } else {
+            heading = h('h3', { class: 'cal-notes-section__title', dir: 'auto' }, fmt(t.fromTab, level.tabName || ''));
+        }
+        var kids = [heading].concat(extra);
+        if (level.freeText) kids.push(freeTextBlock(level.freeText, t, false, 'Other' + index));
+        if (level.notes.length > 0) kids.push(h('ul', { class: 'cal-notes-list' }, level.notes.map(function (n) { return noteItem(n, c, { readOnlyLevel: true }); })));
+        return h('section', { key: 'other-' + index, class: 'cal-notes-section cal-notes-section--other' }, kids);
+    }
+
+    function announceText(announce, t) {
+        if (!announce || typeof announce !== 'object') return '';
+        var text = announce.key === 'saved' ? t.saved : announce.key === 'deleted' ? t.deletedAnnounce : announce.key === 'restored' ? t.restoredAnnounce : '';
+        return text && announce.n % 2 === 0 ? text + ' ' : text;   // a repeated message still changes the live region
+    }
+
+    /**
+     * The whole panel as a tree. ctx = { t: labels(), surface: 'aside' | 'page', head?: false, formatTime?(iso), sourceHref? }.
+     * Pure: the same state always gives the same tree, and no user string becomes anything but a node's text or an
+     * attribute VALUE (see the whitelist test in tests/js/cell-notes-view.test.js).
+     */
+    function buildPanel(state, ctx) {
+        var c = { t: (ctx && ctx.t) || labels(), surface: ctx && ctx.surface, formatTime: (ctx && ctx.formatTime) || defaultFormatTime, state: state };
+        var t = c.t;
+        var kids = [];
+        if (!ctx || ctx.head !== false) {
+            kids.push(h('header', { class: 'cal-notes-panel__head' }, [
+                h('h2', { id: 'calCellNotesTitle', class: 'cal-notes-panel__title' }, t.title),
+                h('button', { type: 'button', class: 'cal-notes-panel__close', 'data-act': 'close', 'data-fk': 'close', 'aria-label': t.close }, '×')
+            ]));
+        }
+        var identity = state.identity;
+        if (state.load !== 'unavailable' && state.load !== 'failed') {
+            var idKids = [];
+            if (identity && identity.calendar) idKids.push(h('p', { class: 'cal-notes-panel__calendar', dir: 'auto' }, identity.calendar));
+            if (identity && identity.level) idKids.push(h('p', { class: 'cal-notes-panel__level', dir: 'auto' }, identity.level));
+            var cellLine = identity && identity.date ? identity.date : (state.anchor ? state.anchor.date : '');
+            idKids.push(h('p', { class: 'cal-notes-panel__date', dir: 'auto' }, cellLine));
+            if (identity && identity.row) idKids.push(h('p', { class: 'cal-notes-panel__row', dir: 'auto' }, identity.row));
+            kids.push(h('div', { class: 'cal-notes-panel__identity' }, idKids));
+        }
+        var status = announceText(state.announce, t);
+        kids.push(h('div', { class: 'cal-notes-status', role: 'status', 'aria-live': 'polite' }, status));
+
+        var body = [];
+        if (state.load === 'loading' || state.load === 'idle') {
+            body.push(h('p', { class: 'cal-notes-state' }, t.loading));
+        } else if (state.load === 'unavailable') {
+            body.push(h('p', { class: 'cal-notes-state' }, t.unavailable));
+        } else if (state.load === 'failed') {
+            body.push(h('p', { class: 'cal-notes-state', role: 'alert' }, state.failedStatus === 401 ? t.signedOut : t.loadFailed));
+            if (state.failedStatus !== 401) body.push(actionButton(t, 'retry', t.retry, false));
+        } else {
+            var g = state.groups;
+            if (state.stale) body.push(banner(t.stale));
+            if (state.notice === 'cellGone') body.push(banner(t.cellGone, 'alert'));
+            if (state.notice === 'cannotAdd') body.push(banner(t.cannotAdd));
+            else if (g.readOnlyHint) body.push(banner(t.readOnly));
+            if (state.leftoverText) {
+                body.push(h('div', { class: 'cal-notes-leftover' }, [
+                    h('p', {}, t.leftover),
+                    h('pre', { class: 'cal-notes-leftover__text', dir: 'auto', tabindex: '0' }, state.leftoverText)
+                ]));
+            }
+            body.push(ownSection(state, c));
+            g.others.forEach(function (level, index) { body.push(otherSection(level, index, c)); });
+            if (g.canOpenSource && safeLocalHref(ctx && ctx.sourceHref)) {
+                body.push(h('a', { class: 'cal-notes-source', href: ctx.sourceHref }, t.openInOverview));
+            }
+        }
+        kids.push(h('div', { class: 'cal-notes-panel__body' }, body));
+        return h('section', { key: 'content', class: 'cal-notes-panel__content', 'data-surface': c.surface === 'page' ? 'page' : 'aside' }, kids);
+    }
+
+    // ---- the mount: a keyed patch of the tree into the DOM (no markup strings anywhere) -----------------------------
+
+    function createMount(root, doc) {
+        var handler = null;
+
+        function sameKind(el, node) {
+            return el.nodeType === 1 && el.tagName.toLowerCase() === node.tag && (el.getAttribute('data-k') || '') === (node.key || '');
+        }
+
+        function syncAttributes(el, node) {
+            var want = node.attrs || {};
+            var have = el.getAttributeNames();
+            for (var i = 0; i < have.length; i++) {
+                if (have[i] !== 'data-k' && !Object.prototype.hasOwnProperty.call(want, have[i])) el.removeAttribute(have[i]);
+            }
+            var names = Object.keys(want);
+            for (var j = 0; j < names.length; j++) {
+                var value = want[names[j]] === true ? '' : String(want[names[j]]);
+                if (el.getAttribute(names[j]) !== value) el.setAttribute(names[j], value);
+            }
+            if (node.key) { if (el.getAttribute('data-k') !== node.key) el.setAttribute('data-k', node.key); } else el.removeAttribute('data-k');
+        }
+
+        function patch(el, node) {
+            syncAttributes(el, node);
+            if (node.tag === 'textarea' && typeof node.value === 'string' && node.composing !== true && el.value !== node.value) el.value = node.value;
+            if (typeof node.text === 'string') {
+                if (el.textContent !== node.text) el.textContent = node.text;
+            } else {
+                patchChildren(el, node.children || []);
+            }
+        }
+
+        function patchChildren(parent, nodes) {
+            var kids = Array.prototype.slice.call(parent.childNodes);
+            if (kids.some(function (k) { return k.nodeType !== 1; })) { parent.textContent = ''; kids = []; }
+            for (var i = 0; i < nodes.length; i++) {
+                var node = nodes[i];
+                var current = kids[i];
+                if (current && sameKind(current, node)) { patch(current, node); continue; }
+                var found = null;
+                if (node.key) {
+                    for (var k = i + 1; k < kids.length; k++) if (sameKind(kids[k], node)) { found = kids[k]; break; }
+                }
+                var el = found || doc.createElement(node.tag);
+                parent.insertBefore(el, current || null);
+                patch(el, node);
+                kids = Array.prototype.slice.call(parent.childNodes);
+            }
+            for (var r = kids.length - 1; r >= nodes.length; r--) parent.removeChild(kids[r]);
+        }
+
+        function findByFocusKey(key) {
+            var found = null;
+            (function walkDom(node) {
+                var children = node.childNodes;
+                for (var i = 0; i < children.length && !found; i++) {
+                    var child = children[i];
+                    if (child.nodeType !== 1) continue;
+                    if (child.getAttribute('data-fk') === key) { found = child; return; }
+                    walkDom(child);
+                }
+            })(root);
+            return found;
+        }
+
+        function render(tree) {
+            var active = doc.activeElement;
+            var inside = !!active && active !== root && root.contains(active);
+            var key = inside ? active.getAttribute('data-fk') : null;
+            patchChildren(root, [tree]);
+            var lost = !doc.activeElement || doc.activeElement === doc.body || !root.contains(doc.activeElement);
+            if (inside && lost) {
+                var target = key ? findByFocusKey(key) : null;
+                (target || root).focus();
+            }
+        }
+
+        function focusKey(key) {
+            var target = findByFocusKey(key);
+            if (!target) return false;
+            target.focus();
+            return true;
+        }
+
+        function actionElementOf(target) {
+            for (var n = target; n && n !== root; n = n.parentNode) {
+                if (n.nodeType === 1 && n.hasAttribute('data-act')) return n;
+            }
+            return null;
+        }
+
+        root.addEventListener('click', function (event) {
+            var el = actionElementOf(event.target);
+            if (!el || el.hasAttribute('disabled')) return;
+            var action = parseAction(el.getAttribute('data-act'));
+            if (!action || typeof handler !== 'function') return;
+            event.preventDefault();
+            handler(action, el, event);
+        });
+
+        return {
+            render: render,
+            focusKey: focusKey,
+            onAction: function (fn) { handler = fn; },
+            root: root
+        };
+    }
+
     var core = {
+        labels: labels,
+        parseAction: parseAction,
+        buildPanel: buildPanel,
+        createMount: createMount,
         normalizeAnchor: normalizeAnchor,
         createController: createController,
         parseNotesLink: parseNotesLink,

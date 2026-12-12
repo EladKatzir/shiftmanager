@@ -48,7 +48,7 @@ class FakeElement {
     getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
     hasAttribute(name) { return this.attrs.has(name); }
     removeAttribute(name) { this.attrs.delete(name); }
-    get attributeNames() { return Array.from(this.attrs.keys()); }
+    getAttributeNames() { return Array.from(this.attrs.keys()); }
     get className() { return this.getAttribute('class') || ''; }
     set className(v) { this.setAttribute('class', v); }
     get id() { return this.getAttribute('id') || ''; }
