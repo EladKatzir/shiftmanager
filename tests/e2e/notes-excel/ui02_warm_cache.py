@@ -4,19 +4,22 @@ Not a ``test_*`` file: it needs ONE browser profile that survives a restart of t
 context per test) cannot give.  Two phases, run by hand with the SAME ``--profile`` folder and the instance restarted in between:
 
     $env:SM_TEST_PWD = [Environment]::GetEnvironmentVariable('SM_TEST_PWD','User')
-    python tests\\e2e\\notes-excel\\ui02_warm_cache.py --phase prime --profile %TEMP%\\sm-ui02-warm-1     # on the OLD build (f44e733)
-    ... run_isolated.ps1 -Build 2be7e88 ...                                                              # the "deploy"
-    python tests\\e2e\\notes-excel\\ui02_warm_cache.py --phase check --profile %TEMP%\\sm-ui02-warm-1     # on the NEW build, plain navigation
+    python tests\\e2e\\notes-excel\\ui02_warm_cache.py --lane 2 --phase prime --profile %TEMP%\\sm-ui02-warm-1     # on the OLD build (e5ff956)
+    ... run_isolated.ps1 -Lane 2 -Build 0da4d64 ...                                                          # the "deploy"
+    python tests\\e2e\\notes-excel\\ui02_warm_cache.py --lane 2 --phase check --profile %TEMP%\\sm-ui02-warm-1     # on the NEW build, plain navigation
 
-* ``prime`` turns the switch on, logs the writer in inside a PERSISTENT Chromium profile, loads the Shifts page twice (the second load
-  proves the stylesheet is served from the warm HTTP cache when the server allows it), records the stylesheet / script URLs, their
-  ``?v=`` tokens, the response headers and whether the stylesheet holds the popover rule, and writes ``<profile>.prime.json``.
+``--lane N`` (1 | 2, default 1) picks the isolated instance like ``run_e2e.py`` does (it is read before ``common`` is imported).
+
+* ``prime`` turns the switch on, logs the writer in inside a PERSISTENT Chromium profile, loads the Shifts page twice (the second load must
+  serve the stylesheet from the warm HTTP cache: ``transferSize == 0`` is REQUIRED, otherwise the check below would prove nothing about a warm cache),
+  records the stylesheet / script URLs, their ``?v=`` tokens, the response headers and whether the stylesheet holds the popover rule, and writes
+  ``<profile>.prime.json``.
 * ``check`` re-uses the profile with its warm cache (only the cookies are dropped, the instance's keys are new), turns the switch on,
   logs in and navigates plainly - no reload, no hard refresh, no cache bypass - and requires: the stylesheet URL carries a DIFFERENT
   token than before the deploy; the page links the new URL and not the old one; the stylesheet in effect holds the popover rule
   (the old file does not); the new script is linked, answers 200 and defines ``window.CalendarAnnotationExpand``.
 
-Both phases restore the switch to off.  The profile folder must be an absolute path inside %TEMP% whose name starts with ``sm-ui02-warm``
+Both phases restore the switch to what it was.  The profile folder must be an absolute path inside %TEMP% whose name starts with ``sm-ui02-warm``
 (delete it afterwards by its exact name).  The password comes from ``SM_TEST_PWD`` inside ``ui.login`` and is never printed.
 Exit 0 = every requirement holds, 1 = a requirement failed (the list is printed and stored in ``ui02_warm_cache_<phase>.json``).
 """
@@ -27,6 +30,17 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import lane as lane_table  # noqa: E402  (the pure lane table: importing it reads nothing)
+
+try:        # HX-04: ``--lane N`` -> SM_LANE before ``common`` fixes its port and folders at import (as run_e2e.py does)
+    _requested = lane_table.lane_from_argv(sys.argv[1:])
+    _lane = lane_table.resolve_lane(_requested, os.environ.get("SM_LANE"))
+except lane_table.LaneError as _ex:
+    print(f"CONFIG ERROR: {_ex}")
+    sys.exit(3)
+if _requested is not None:
+    os.environ["SM_LANE"] = str(_lane)
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -93,12 +107,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--phase", choices=("prime", "check"), required=True)
     ap.add_argument("--profile", required=True)
+    ap.add_argument("--lane", metavar="1|2", help="the isolated instance (default lane 1); read before common is imported")
     args = ap.parse_args()
     profile = profile_dir(args.profile)
     prime_file = profile + ".prime.json"
     cfg = common.load_config()
     problems, log = [], []
-    out = {"phase": args.phase, "build": getattr(cfg, "build_sha", None), "port5198ListeningAtStart": K.listening(5198)}
+    out = {"phase": args.phase, "build": getattr(cfg, "build_sha", None), "lane": common.LANE, "otherLaneAtStart": K.other_lane()}
 
     def check(ok, msg):
         if not ok:
@@ -107,6 +122,8 @@ def main():
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
+        original = K.switch_row()
+        out["switchAtStart"] = original
         try:
             K.set_switch_to(browser, True, log)
             context = pw.chromium.launch_persistent_context(profile, headless=True, viewport={"width": 1600, "height": 1000})
@@ -120,6 +137,8 @@ def main():
                     second = visit(page, "second visit (same URL again)", reload=True)
                     out.update({"first": first, "second": second})
                     check(first["css"] and first["css"][0], "prime: the old build links no calendar-annotations stylesheet with the switch on")
+                    entry = (second["cssEntries"] or [None])[0]
+                    check(entry is not None and entry["transferSize"] == 0, f"prime: the second visit did not take the stylesheet from the warm HTTP cache (transferSize {entry and entry['transferSize']}, want 0): the check phase would not exercise a warm cache")
                     check(not first["popoverRule"], "prime: the OLD stylesheet already holds the popover rule - this is not the pre-UI-02 build")
                     with open(prime_file, "w", encoding="utf-8") as fh:
                         json.dump({"css": first["css"], "js": first["js"], "cssTokens": first["cssTokens"], "popoverRule": first["popoverRule"], "cssLength": first["cssLength"]}, fh)
@@ -146,10 +165,10 @@ def main():
                 context.close()
         finally:
             try:
-                K.set_switch_to(browser, False, log)
+                K.set_switch_to(browser, bool(original), log)
             finally:
                 browser.close()
-    out.update({"switchLog": log, "problems": problems, "port5198ListeningAtEnd": K.listening(5198)})
+    out.update({"switchLog": log, "problems": problems, "otherLaneAtEnd": K.other_lane()})
     path = common.write_json(f"ui02_warm_cache_{args.phase}", out)
     print(f"ui02_warm_cache {args.phase}: {'PASS' if not problems else 'FAIL'}; evidence {path}")
     for key in ("first", "second", "after"):
