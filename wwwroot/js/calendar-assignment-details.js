@@ -137,8 +137,23 @@
         };
     }
 
+    /** How long after the confirming Delete the second half of a double-click is still taken for an echo of it. */
+    var ECHO_WINDOW_MS = 500;
+
+    /**
+     * Whether a press is the second (or later) half of a double-click that confirmed Delete: the browser counts the clicks of
+     * a sequence in `event.detail`, so the confirming click is 1 and what follows within the window is above 1. A new press of
+     * the user's own after the window, or the first click of a new sequence (detail 1), is not an echo. `elapsedMs` below 0
+     * (a clock that went backwards) is never an echo.
+     */
+    function isEchoOfDoubleClick(detail, elapsedMs) {
+        return typeof detail === 'number' && detail > 1 && typeof elapsedMs === 'number' && elapsedMs >= 0 && elapsedMs <= ECHO_WINDOW_MS;
+    }
+
     var core = {
         LEGACY_ENDPOINT: LEGACY_ENDPOINT,
+        ECHO_WINDOW_MS: ECHO_WINDOW_MS,
+        isEchoOfDoubleClick: isEchoOfDoubleClick,
         legacyNoteQuery: legacyNoteQuery,
         parseCreatedAt: parseCreatedAt,
         offersDelete: offersDelete,
@@ -156,6 +171,7 @@
     var requestToken = 0;    // a newer open supersedes an older, slower response
     var inFlight = null;     // AbortController of the request in flight
     var deleteRef = null;    // after Delete: what finds the opener's place again (see followUpAfterDelete); null = nothing armed
+    var echoSince = null;    // after Delete: Date.now() of the confirmation while the double-click guard is in force (see armEchoGuard)
 
     // ---- focus return: DOM-free (the elements and the document are passed in, so tests/js drives it under Node) -----------
 
@@ -574,6 +590,7 @@
     function present(chip, S, dialogLabel, url, render, failedText) {
         if (popover) removePopover();
         disarmFollowUp();         // this popover's own refresh handling answers from now on
+        disarmEchoGuard();
         var shell = buildShell(S, dialogLabel);
         popover = shell.root;
         openerChip = chip;
@@ -652,6 +669,10 @@
      * refresh could not refocus it, the focus is put back the way a refresh with an open popover does it (the same note by its
      * entry id, its cell, the grid root), so it never ends up on the body. lastFocusReturn() then says where it ended up:
      * 'kept' when the refresh itself had put it somewhere.
+     *
+     * It is a safety net for the time right after the delete, not a claim on the focus: the user's next key or mouse press
+     * ends it (onInputAfterDelete), so a refresh that comes later (someone else's edit) never pulls the focus back from where
+     * the user put it. After a FAILED delete no refresh comes at all, so that press is what disarms the net.
      */
     function followUpAfterDelete() {
         var ref = deleteRef;
@@ -659,16 +680,62 @@
         if (ref) lastReturn = returnFocus({ doc: document, opener: null, refind: refindFor(ref) });
     }
 
+    /** The user acted: a key or a mouse press. A held key (the auto-repeat of the Enter that confirmed) and the echo of the
+     *  confirming double-click are not the user acting. */
+    function onInputAfterDelete(event) {
+        if (event && event.repeat) return;
+        if (event && echoSince !== null && isEchoOfDoubleClick(event.detail, Date.now() - echoSince)) return;
+        disarmFollowUp();
+    }
+
     function armFollowUp(ref) {
         disarmFollowUp();
         deleteRef = ref;
         document.addEventListener('calendar:grid-refreshed', followUpAfterDelete);
+        document.addEventListener('mousedown', onInputAfterDelete, true);
+        document.addEventListener('keydown', onInputAfterDelete, true);
     }
 
     function disarmFollowUp() {
         if (deleteRef === null) return;
         deleteRef = null;
         document.removeEventListener('calendar:grid-refreshed', followUpAfterDelete);
+        document.removeEventListener('mousedown', onInputAfterDelete, true);
+        document.removeEventListener('keydown', onInputAfterDelete, true);
+    }
+
+    var ECHO_EVENTS = ['mousedown', 'mouseup', 'click', 'dblclick'];
+
+    /**
+     * Confirming Delete removes the popover on the FIRST click of a double-click, so the second press would land on whatever
+     * was under it (a cell, a chip that then opens, the x of a chip). For about half a second only the events of a click
+     * sequence that is still counting (`detail` above 1) are swallowed in the capture phase; the first press of a new sequence
+     * (detail 1) is the user's own: it passes, and it ends the guard, like the end of the window does.
+     */
+    function swallowEcho(event) {
+        var elapsed = echoSince === null ? -1 : Date.now() - echoSince;
+        if (elapsed < 0 || elapsed > ECHO_WINDOW_MS) {
+            disarmEchoGuard();
+            return;
+        }
+        if (isEchoOfDoubleClick(event.detail, elapsed)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (event.type === 'mousedown') disarmEchoGuard();
+    }
+
+    function armEchoGuard() {
+        disarmEchoGuard();
+        echoSince = Date.now();
+        for (var i = 0; i < ECHO_EVENTS.length; i++) document.addEventListener(ECHO_EVENTS[i], swallowEcho, true);
+    }
+
+    function disarmEchoGuard() {
+        if (echoSince === null) return;
+        echoSince = null;
+        for (var i = 0; i < ECHO_EVENTS.length; i++) document.removeEventListener(ECHO_EVENTS[i], swallowEcho, true);
     }
 
     /**
@@ -685,6 +752,10 @@
      * the note (no refresh came, so the chip is still there), and the toast is the feedback. If it rejects or throws instead (a
      * bug, not a server answer) it goes to handleApiError (the same toast) or the console. If the page has no deleteTextEntry
      * at all nothing is closed: the popover says so and keeps the focus.
+     *
+     * The popover leaves on the first click of a double-click, so for half a second the rest of that click sequence is swallowed
+     * (armEchoGuard) instead of falling through to the grid underneath; and the follow-up after the delete ends with the user's
+     * next key or mouse press (armFollowUp), so a failed delete leaves nothing behind that could pull the focus back later.
      */
     function renderDeleteActions(view, S) {
         var actions = el('div', 'assignment-details__actions');
@@ -713,6 +784,7 @@
                 var ref = openerRef;
                 close();                    // focus back on the opener first: the refresh below notes where the focus is
                 armFollowUp(ref);
+                armEchoGuard();             // the second half of a double-click would land on what was under the popover
                 try { Promise.resolve(run(view.id)).catch(onFailure); } catch (e) { onFailure(e); }
             });
             actions.appendChild(confirm);

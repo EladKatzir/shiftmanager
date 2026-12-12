@@ -1607,6 +1607,24 @@ describe('D. LEG-03 fix round 1', () => {
             assert.equal(p.active(), 'note[501]');
         });
 
+        it('the echo of the confirming double-click is not the user acting: the net stays for the refresh that follows', async () => {
+            const p = pageD();
+            const s = deleteStub(p, '403');
+            p.sandbox.deleteTextEntry = s.fn;
+            p.sandbox.__now = 1000;
+            vm.runInContext('Date.now = function () { return __now; };', p.sandbox);
+            await openNote(p, 501);
+            p.press(buttonNamed(p, 'Delete note'));
+            p.press(buttonNamed(p, 'Delete'), { detail: 1 });
+            await later();
+
+            p.down(p.heading, { detail: 2 });                     // the second press of the double-click: swallowed (it cannot move the focus)
+            p.flush();
+            p.refreshWith(gridD(p, ROWS));
+
+            assert.equal(p.active(), 'note[501]', 'the net was not ended by the echo');
+        });
+
         it('a successful delete: the press of the user before the refresh ends the net too, and the page\'s own refresh decides', async () => {
             const p = pageD();
             const s = deleteStub(p, 'ok');
@@ -1695,6 +1713,27 @@ describe('D. LEG-03 fix round 1', () => {
             p.press(under, { detail: 2 });                        // a double-click of the user's own, still inside the first window
 
             assert.equal(p.api.isOpen(), true, 'the guard of the first confirmation is gone');
+        });
+
+        it('a new single press inside the window ends the guard even when it opens nothing (a press on the page heading)', async () => {
+            const { p, time } = await confirmed();
+            time.set(1000 + 100);
+
+            p.press(p.heading, { detail: 1 });
+            p.press(p.note('user-8', '2026-12-21', 503), { detail: 2 });    // the user's own double-click, still inside the first window
+
+            assert.equal(p.api.isOpen(), true);
+        });
+
+        it('the guard removes its own listeners at the first event after its window is over, whatever that event is', async () => {
+            const { p, time } = await confirmed();
+            const guardListeners = () => p.doc.listeners.items.filter(l => l.capture && ['mouseup', 'click', 'dblclick'].includes(l.type)).length;
+            assert.ok(guardListeners() > 0, 'in force right after the confirmation');
+            time.set(1000 + 700);
+
+            p.heading.dispatchEvent(new FakeEvent('mouseup', { detail: 2 }));   // not a mousedown: only the end of the window can remove it
+
+            assert.equal(guardListeners(), 0, 'nothing of the confirmation stays registered on the document');
         });
 
         it('with no confirmation before it, a double-click on a note opens it as usual', async () => {
