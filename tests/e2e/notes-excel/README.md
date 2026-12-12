@@ -9,7 +9,7 @@ repository root.
 
 **Two agents, two lanes (HX-04).** Everything on this page describes **lane 1**, which is what you get when you give no lane. A second,
 fully separate instance - **lane 2**, `127.0.0.1:5198` - can run at the same time for another agent: see [Two lanes](#two-lanes-hx-04)
-(`-Lane 2` / `SM_LANE=2` / `--lane 2`).
+(`-Lane 2` / `--lane 2` on every command; **a command without a lane acts on lane 1**).
 
 ## One-time prerequisites
 
@@ -74,7 +74,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 
 | Option | Meaning |
 |---|---|
-| `-Lane 1\|2` | Which instance (default 1 = everything on this page; 2 = the second lane, see [Two lanes](#two-lanes-hx-04)). `SM_LANE` does the same when `-Lane` is not given; the two must agree; anything else is refused (exit 64). Ports are never free-form: `-MailPort` is accepted only when it equals the lane's mail port. |
+| `-Lane 1\|2` | Which instance (default 1 = everything on this page; 2 = the second lane, see [Two lanes](#two-lanes-hx-04)). `SM_LANE` does the same when `-Lane` is not given - set it in the SAME command line, never "once per shell" (an agent's tool calls do not keep environment variables; a command without a lane acts on lane 1); the two must agree; anything else is refused (exit 64). Ports are never free-form: `-MailPort` is accepted only when it equals the lane's mail port. |
 | *(none)* | Build the current checkout (uncommitted changes included, recorded as `buildDirty`) -> `%TEMP%\sm-notes-pub`. |
 | `-Build <sha>` | Check the commit out with `git worktree add --detach %TEMP%\sm-notes-wt\<sha>` (your working tree is never touched) and publish to `%TEMP%\sm-notes-pub-<sha>`. |
 | `-KeepDb` | Restart on the existing copy (no new copy). The HMAC secret is reused so API keys created earlier still work. |
@@ -140,19 +140,26 @@ Lane 1 is exactly what the harness was before HX-04: no lane given = lane 1, sam
 ### Start, test, stop
 
 ```powershell
-# lane 2  (an agent that works on lane 2 can put  $env:SM_LANE = '2'  at the top of its shell: then EVERY script below picks lane 2 without a flag)
+# lane 2: write the lane on EVERY command (a PowerShell / Bash tool call of an agent does not keep environment variables from the call before)
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Lane 2 -Build <sha>
-python tests\e2e\notes-excel\run_e2e.py --lane 2 --only "smoke*"          # or:  $env:SM_LANE = '2'; python ...\run_e2e.py ...
+python tests\e2e\notes-excel\run_e2e.py --lane 2 --only "smoke*"
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 -Lane 2 -RemoveWorktrees
+# a Python entry point without a --lane option (set_switch.py, capture_baselines.py, perf_paired.py, fixtures\*.py ...): SM_LANE in the SAME command line
+$env:SM_LANE = '2'; python tests\e2e\notes-excel\set_switch.py on --no-probe
 ```
 
-* Python entry points other than `run_e2e.py` (`set_switch.py`, `capture_baselines.py`, `fixtures\*.py`, ...) take the lane from the environment
-  variable `SM_LANE` only. `--lane` and `SM_LANE` must agree; `run_e2e.py` passes its lane on to the processes it starts.
-* **Forgetting the lane is the one dangerous mistake**: `run_isolated.ps1` and `stop_isolated.ps1` without `-Lane` (and without `SM_LANE`) act on
-  lane 1 - they would stop the other agent's instance. Set `SM_LANE` once per shell, or always write the flag.
+* **A command without a lane acts on lane 1.** That default is what keeps lane 1 exactly as it was, and it is the one dangerous mistake of a lane-2 agent:
+  `stop_isolated.ps1` without `-Lane 2` stops the OTHER agent's instance; `run_isolated.ps1` without `-Lane 2` stops it, deletes and republishes lane 1's
+  publish folder and replaces lane 1's DB copy; `run_e2e.py` without `--lane 2` tests lane 1.
+* **Never rely on `SM_LANE` "once per shell".** The Bash / PowerShell tool calls of an agent do not keep environment variables from one call to the next, so a
+  lane set earlier is gone when the next command runs and that command silently acts on lane 1. Pass `-Lane 2` (the PowerShell scripts) or `--lane 2`
+  (`run_e2e.py`) on **every** command, or set `SM_LANE` in the same command line (`$env:SM_LANE = '2'; python ...` in PowerShell, `SM_LANE=2 python ...` in
+  Bash). The Python entry points other than `run_e2e.py` (`set_switch.py`, `capture_baselines.py`, `perf_paired.py`, `fixtures\*.py`, ...) have no `--lane`
+  option and take the lane from `SM_LANE` only, so for them the same command line is the only way. `-Lane` / `--lane` and `SM_LANE` must agree; `run_e2e.py`
+  and `perf_paired.py` pass their lane on to the processes they start.
 * The first `-Build` of a lane takes a full publish (about 150 MB under `%TEMP%`, a checkout of the repository under `sm-notes-wt-l2`):
   delete them when you are done (`stop_isolated.ps1 -Lane 2 -RemoveWorktrees` removes the checkouts of THAT lane only; remove the publish folder
-  and the lane's DB / log / evidence folders yourself).
+  and the lane's DB / log / evidence folders yourself, by exact name - see Rules, 5).
 
 ### Why every lane publishes its own copy of a build
 
