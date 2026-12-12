@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const JS_DIR = path.join(__dirname, '..', '..', 'wwwroot', 'js');
+// SM_TEST_JS_DIR points the tests at another copy of the scripts (e.g. the minified output), to check that the minifier
+// kept the Node guard and the behaviour. Default: the sources in wwwroot/js.
+const JS_DIR = process.env.SM_TEST_JS_DIR || path.join(__dirname, '..', '..', 'wwwroot', 'js');
 
 function jsPath(name) { return path.join(JS_DIR, name); }
 
