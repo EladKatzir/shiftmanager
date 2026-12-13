@@ -15,19 +15,22 @@ public class DutyRotationService : IDutyRotationService
     private readonly ILogger<DutyRotationService> _logger;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly IOnDutyService _onDutyService;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
     public DutyRotationService(
         AppDbContext db,
         ITenantResolver tenantResolver,
         ILogger<DutyRotationService> logger,
         IFeatureFlagService featureFlagService,
-        IOnDutyService onDutyService)
+        IOnDutyService onDutyService,
+        IOnCallBroadcaster? onCallBroadcaster = null)
     {
         _db = db;
         _tenantResolver = tenantResolver;
         _logger = logger;
         _featureFlagService = featureFlagService;
         _onDutyService = onDutyService;
+        _onCallBroadcaster = onCallBroadcaster;
     }
 
     public async Task<DutyRotation> CreateRotationAsync(
@@ -364,6 +367,11 @@ public class DutyRotationService : IDutyRotationService
                     rotationId, entry.UserId, date, rotation.CurrentQueuePosition);
 
                 createdOnDuty = onDuty;
+
+                // OD-02: the transaction is committed; tell the area's On-Call calendars (switch-gated, best effort, one event per duty).
+                if (_onCallBroadcaster is not null)
+                    await _onCallBroadcaster.NotifyDutyAsync(onDuty, OnCallChange.Assigned);
+
                 return (true, $"Assigned to user {dbUser.DisplayName}.", createdOnDuty);
             }
             catch (DbUpdateException ex)

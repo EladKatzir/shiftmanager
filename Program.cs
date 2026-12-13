@@ -474,6 +474,8 @@ builder.Services.AddScoped<IOverviewCalendarBuilder, OverviewCalendarBuilder>();
 // SignalR for real-time calendar updates
 builder.Services.AddSignalR();
 builder.Services.AddScoped<ICalendarNotificationService, CalendarNotificationService>();
+// OD-02: the on-call duty writers tell the area's calendars that a duty changed (switch FF_CALENDAR_ANNOTATIONS, best effort).
+builder.Services.AddScoped<IOnCallBroadcaster, OnCallBroadcaster>();
 builder.Services.AddScoped<ICalendarRowOrderService, CalendarRowOrderService>();
 builder.Services.AddScoped<ICalendarColumnWidthService, CalendarColumnWidthService>();
 builder.Services.AddScoped<IWhoIsOnShiftService, WhoIsOnShiftService>();

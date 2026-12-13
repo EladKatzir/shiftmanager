@@ -185,6 +185,67 @@
         return isShiftsCalendar() && !!window.__draftSessionId;
     }
 
+    // SH-03 (switch on): "Add day note" no longer creates a legacy day note. It opens the date header's Free Text editor (the caller
+    // may write that header, inside the write window) or Add note (everyone else), with the typed text as a PENDING addition - the
+    // text is written only when the user saves there. Both stage into an open draft by themselves (UI-06), so a Shifts draft does not
+    // refuse it. The modules are looked up here, when an item is picked, never at load: the script order must not decide.
+    var dayNoteOpening = false;
+
+    // The header's annotation anchor for the column of `cell`, with the header element (Add note's opener); null when the grid has
+    // no such header or the annotation runtime says it is not an anchor.
+    function headerAnchorOf(cell, date) {
+        var runtime = window.CalendarAnnotations;
+        if (!runtime || typeof runtime.anchorOf !== 'function' || !cell) return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return null;
+        var selector = 'th.excel-calendar__header-day[data-date="' + date + '"]';
+        var root = typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        var header = (root && root.querySelector(selector)) || document.querySelector(selector);
+        if (!header) return null;
+        var anchor = runtime.anchorOf(header);
+        return anchor ? { anchor: anchor, header: header } : null;
+    }
+
+    function cannotOpenDayNote() {
+        var label = getLocalizedLabel('FreeText_CannotOpen');
+        var message = label && label !== 'FreeText_CannotOpen' ? label : 'The text could not be opened. Try again.';
+        if (window.showToast) window.showToast(message, 'warning');
+    }
+
+    // Opens the editor (writer) or Add note. The Quick Entry input stays open - with the typed text - until the answer says it opened;
+    // a second pick while the first is still opening is ignored. No server call is made here: nothing is written by this action.
+    function openDayNoteAnnotation(item, date) {
+        if (dayNoteOpening) return;
+        var found = headerAnchorOf(activeCell, date);
+        var editor = window.CalendarFreeTextEditor;
+        var notes = window.CalendarCellNotes;
+        var asEditor = !!found && !!found.anchor.writable && !!found.anchor.inWriteWindow && !!editor && typeof editor.open === 'function';
+        var asNote = !!found && !asEditor && !!notes && typeof notes.addNote === 'function';
+        if (!asEditor && !asNote) { cannotOpenDayNote(); return; }
+
+        var input = activeInput;
+        var result;
+        dayNoteOpening = true;
+        try {
+            result = asEditor
+                ? editor.open(found.anchor, { pendingText: item.text, pendingMode: 'ask' })
+                : notes.addNote(found.anchor, { pendingText: item.text, opener: found.header });
+        } catch (err) {
+            result = false;
+        }
+        Promise.resolve(result).then(function (opened) {
+            dayNoteOpening = false;
+            if (opened !== false && activeInput === input) closeInput();      // false: it did not open (it said why); the text stays here
+        }, function () {
+            dayNoteOpening = false;
+            cannotOpenDayNote();
+        });
+    }
+
+    // A typed time-off keyword on a people row that may enter time off: while a Shifts draft is active it keeps its hint (never a live write).
+    function isTimeOffKeywordOnPeopleRow(query, cellData) {
+        return !!(cellData && cellData.rowId && cellData.rowId.indexOf('user-') === 0 && cellData.canEnterTimeOff && parseTimeOffQuery(query));
+    }
+
     function draftNonShiftHint() {
         return getCulture() === 'he-IL'
             ? 'תורנויות והערות אינן חלק מטיוטת משמרות — השתמשו בטיוטה של לוח התורנויות/כוננויות'
@@ -869,14 +930,16 @@
             if (totalItems === 0) selectedIndex = choreIdx; // Auto-select when no chore type matches
             totalItems++;
         } else if (query.trim().length > 0 && isShiftsDraftActive() &&
-            activeInput._cellData && activeInput._cellData.date) {
+            activeInput._cellData && activeInput._cellData.date &&
+            (!modesOn() || isTimeOffKeywordOnPeopleRow(query, activeInput._cellData))) {
+            // (SH-03: with the switch on a day note stages into the draft through the header editor / Add note, so only a time-off keyword keeps this hint.)
             // Sub-project B: day-notes are not part of a shifts draft — show a greyed hint, no actionable
             // option (direct submission is also blocked in selectItem).
             // Merge note (draft × manual-timeoff): manual time-off is likewise a non-shift quick-add that
             // performs a LIVE write, so it stays suppressed while a shifts draft is active — this branch
             // is ordered BEFORE the time-off branch below so the draft's staging contract wins.
             if (totalItems === 0) appendDraftDisabledHint();
-        } else if (query.trim().length > 0 &&
+        } else if (query.trim().length > 0 && !(modesOn() && isShiftsDraftActive()) &&
             activeInput._cellData && activeInput._cellData.rowId &&
             activeInput._cellData.rowId.indexOf('user-') === 0 &&
             activeInput._cellData.canEnterTimeOff &&
@@ -1313,6 +1376,7 @@
 
     function closeInput() {
         dismissPrompt(false);
+        dayNoteOpening = false;
 
         if (scrollHandler) {
             window.removeEventListener('scroll', scrollHandler, true);
@@ -1511,9 +1575,10 @@
 
         // Sub-project B: in shifts draft mode, non-shift quick-adds are disabled. Guard direct submission
         // (Enter on an auto-selected item) — no-op with a hint. Shift/user/HOME assignments still stage.
+        // SH-03: with the switch on a day note is the header editor / Add note, which stage into the draft (UI-06): not refused.
         if (isShiftsDraftActive() && item &&
             (item.type === 'chore' || item.type === 'direct-chore' || item.type === 'duty'
-             || item.type === 'day-note' || item.type === 'text-entry')) {
+             || (item.type === 'day-note' && !modesOn()) || item.type === 'text-entry')) {
             if (window.showToast) window.showToast(draftNonShiftHint(), 'info');
             closeInput();
             return;
@@ -1603,6 +1668,11 @@
         }
 
         if (item.type === 'day-note') {
+            // SH-03: switch on - the header editor / Add note, never a legacy (type A) day note.
+            if (modesOn()) {
+                openDayNoteAnnotation(item, date);
+                return;
+            }
             // Day-scoped note — attaches to the DATE (company-wide), not a user. Works in any mode/row.
             var currentCellDN = activeCell;
             var doAdvanceDN = !!advance;
