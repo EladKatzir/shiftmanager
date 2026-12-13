@@ -140,6 +140,9 @@ function makePage(options) {
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+/** The identity of an anchor: what the editor / notes panel key on (the element refs and flags beside it do not matter here). */
+const identity = (a) => ({ scope: a.scope, kind: a.kind, date: a.date, target: a.target });
+const HEADER_IDENTITY = { scope: SCOPE, kind: 'header', date: DATE, target: 0 };
 
 describe('SH-03: Quick Entry "Add day note" - switch on', () => {
     it('the option is offered for unmatched text on a By Shift cell, labelled "Add day note"', () => {
@@ -156,7 +159,8 @@ describe('SH-03: Quick Entry "Add day note" - switch on', () => {
         p.pick();
         await settle();
         assert.equal(p.calls.editor.length, 1);
-        assert.deepEqual(p.calls.editor[0].anchor, { scope: SCOPE, kind: 'header', date: DATE, target: 0 });
+        assert.deepEqual(identity(p.calls.editor[0].anchor), HEADER_IDENTITY);
+        assert.equal(p.calls.editor[0].anchor.cell, p.header, 'the editor sits over the header');
         assert.equal(p.calls.editor[0].opts.pendingText, 'Fire drill 10:00');
         assert.equal(p.calls.editor[0].opts.pendingMode, 'ask', 'saved text and the addition are shown separately - never auto-overwritten');
         assert.deepEqual(p.calls.notes, []);
@@ -169,7 +173,7 @@ describe('SH-03: Quick Entry "Add day note" - switch on', () => {
         p.pick();
         await settle();
         assert.equal(p.calls.notes.length, 1);
-        assert.deepEqual(p.calls.notes[0].anchor, { scope: SCOPE, kind: 'header', date: DATE, target: 0 });
+        assert.deepEqual(identity(p.calls.notes[0].anchor), HEADER_IDENTITY);
         assert.equal(p.calls.notes[0].opts.pendingText, 'Fire drill 10:00');
         assert.equal(p.calls.notes[0].opts.opener, p.header);
         assert.deepEqual(p.calls.editor, []);
@@ -232,24 +236,45 @@ describe('SH-03: Quick Entry "Add day note" - switch on', () => {
         assert.equal(p.input(), null);
     });
 
-    it('with no header anchor or no editor / notes module Quick Entry falls back to the legacy call: the server then answers with its reload message', async () => {
+    it('with no header anchor, or neither the editor nor the notes panel on the page, nothing is written or requested: a hint, and the typed text stays', async () => {
         for (const options of [{ annotations: false }, { editor: false, notes: false }]) {
             const p = makePage(options);
             p.type('Fire drill 10:00');
             p.pick();
             await settle();
-            assert.deepEqual(p.calls.legacy, [{ date: DATE, text: 'Fire drill 10:00' }]);
+            assert.deepEqual(p.calls.legacy, [], 'the legacy create is not a fallback: the server refuses it with the switch on');
             assert.deepEqual(p.calls.editor, []);
+            assert.deepEqual(p.calls.notes, []);
+            assert.equal(p.calls.toasts.length, 1);
+            assert.equal(p.calls.toasts[0].kind, 'warning');
+            assert.ok(p.input(), 'the typed text is not lost');
+            assert.equal(p.input().value, 'Fire drill 10:00');
         }
     });
 
-    it('a header that is not an annotation anchor (anchorOf answers null) falls back the same way', async () => {
+    it('a header that is not an annotation anchor (anchorOf answers null) gets the same hint, no write', async () => {
         const p = makePage();
         p.win.CalendarAnnotations.anchorOf = () => null;
         p.type('Fire drill 10:00');
         p.pick();
         await settle();
-        assert.equal(p.calls.legacy.length, 1);
+        assert.deepEqual(p.calls.legacy, []);
+        assert.equal(p.calls.toasts.length, 1);
+        assert.ok(p.input());
+    });
+
+    it('an editor that throws does not lose the text or block the next pick', async () => {
+        const p = makePage();
+        p.win.CalendarFreeTextEditor.open = () => { throw new Error('boom'); };
+        p.type('Fire drill 10:00');
+        p.pick();
+        await settle();
+        assert.ok(p.input());
+        assert.equal(p.input().value, 'Fire drill 10:00');
+        p.win.CalendarFreeTextEditor.open = (anchor, opts) => { p.calls.editor.push({ anchor, opts }); return Promise.resolve(true); };
+        p.pick();
+        await settle();
+        assert.equal(p.calls.editor.length, 1);
     });
 });
 

@@ -71,6 +71,22 @@ public class QuickAddDayNoteModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        // SH-03 / MIG-04: with the annotation switch on, Quick Entry's "Add day note" opens the header Free Text editor (or Add note),
+        // so no new legacy (type A) day note is created. A browser tab that still runs the old script gets 400 with a localized
+        // "reload" message (the status the old client shows verbatim), before the body is read: nothing is validated, nothing is
+        // written. Same answer and the same resx key as QuickAddTextEntry (CH-01). Existing A notes still render and delete
+        // (DeleteDayNote is not gated); switching off restores creation.
+        if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync())
+        {
+            return new JsonResult(new
+            {
+                success = false,
+                error = "LEGACY_WRITE_DISABLED",
+                message = _localizer["LegacyWrite_Disabled"].Value
+            })
+            { StatusCode = 400 };
+        }
+
         try
         {
             using var reader = new StreamReader(Request.Body);
