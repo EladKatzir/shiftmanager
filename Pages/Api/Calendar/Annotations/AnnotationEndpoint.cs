@@ -29,6 +29,7 @@ public sealed class AnnotationEndpointServices
         ICalendarAnnotationService annotations,
         ICalendarNotificationService notifications,
         IAuditLogService audit,
+        ITeamProjectionRoster teamRoster,
         AppDbContext db,
         IStringLocalizer<SharedResources> localizer,
         ILogger<AnnotationEndpointServices> logger)
@@ -40,6 +41,7 @@ public sealed class AnnotationEndpointServices
         Annotations = annotations;
         Notifications = notifications;
         Audit = audit;
+        TeamRoster = teamRoster ?? throw new ArgumentNullException(nameof(teamRoster));
         Db = db;
         Localizer = localizer;
         Logger = logger;
@@ -52,6 +54,11 @@ public sealed class AnnotationEndpointServices
     public ICalendarAnnotationService Annotations { get; }
     public ICalendarNotificationService Notifications { get; }
     public IAuditLogService Audit { get; }
+
+    /// <summary>SEC-1: the one gate that narrows a Team projection to the people the Team page lists. A person it hides is
+    /// answered exactly as an unknown id (see <see cref="ITeamProjectionRoster"/>).</summary>
+    public ITeamProjectionRoster TeamRoster { get; }
+
     public AppDbContext Db { get; }
     public IStringLocalizer<SharedResources> Localizer { get; }
     public ILogger<AnnotationEndpointServices> Logger { get; }

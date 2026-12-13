@@ -326,7 +326,7 @@ public sealed class CellLabelServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TheTeamGate_IsIndependentOfTheValidator_AndTheValidatorIsAlwaysAskedFirstForAPersonRow()
+    public async Task TheTeamGate_IsIndependentOfTheValidator_AndTheValidatorIsNeverAskedForAHiddenPerson()
     {
         // A validator that says "valid, on the roster" for an INACTIVE person: the Team gate still refuses to name them.
         var validator = new Mock<ICalendarAnchorValidator>(MockBehavior.Strict);
@@ -343,7 +343,9 @@ public sealed class CellLabelServiceTests : IDisposable
         var labels = await service.GetLabelsAsync(anchor, context);
 
         labels.Row.Should().Be(Unavailable);
-        validator.Verify(v => v.ValidateAsync(anchor), Times.Once);
+        // SEC-1 fix round 1 (review I-1): the gate answers FIRST for a Team projection, so an inactive member costs no more than an
+        // unknown id; this used to pin the opposite order (Times.Once), which is the timing oracle.
+        validator.Verify(v => v.ValidateAsync(It.IsAny<CellAnchor>()), Times.Never);
     }
 
     [Fact]

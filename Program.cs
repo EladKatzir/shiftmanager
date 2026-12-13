@@ -335,6 +335,7 @@ builder.Services.AddScoped<ShiftManager.Pages.Api.Calendar.Annotations.Annotatio
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsService, ShiftManager.Services.Annotations.AssignmentDetailsService>();
 // UI-04: the labels (calendar, level, date, row) of a cell, derived on the server for the Cell Notes panel and /Calendar/Notes.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICellLabelService, ShiftManager.Services.Annotations.CellLabelService>();
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ITeamProjectionRoster, ShiftManager.Services.Annotations.TeamProjectionRoster>();
 // FND-07 (PDR-05): annotation edits staged in Draft Mode; DraftLifecycle receives it (and IAnnotationFeature) through its
 // optional constructor parameters and runs the annotation pass inside the commit transaction.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IDraftAnnotationStaging, ShiftManager.Services.Annotations.DraftAnnotationStaging>();

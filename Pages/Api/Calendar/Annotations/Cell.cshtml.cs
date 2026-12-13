@@ -55,7 +55,10 @@ public class CellModel : AnnotationEndpointModel
         // Write flags need the validator's facts (roster, desk of the subject); a read-only level never writes.
         var (writable, subject) = await WriteFactsAsync(read.Context, anchor);
 
-        var cell = await Services.Annotations.GetCellAsync(anchor);
+        // SEC-1: a person the Team page does not list is a person with nothing stored, as an unknown id is answered.
+        var cell = await Services.TeamRoster.HidesAsync(read.Context, anchor)
+            ? CellAnnotationDetail.Empty(anchor)
+            : await Services.Annotations.GetCellAsync(anchor);
         var notes = cell.Notes.Select(n =>
         {
             var facts = new NoteFacts(n.Id, n.AuthorUserId, n.Deleted, anchor, n.Deleted ? n.DeletionKind : null);

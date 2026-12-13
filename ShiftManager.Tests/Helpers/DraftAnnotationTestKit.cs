@@ -97,12 +97,13 @@ public sealed class DraftAnnotationTestKit : IDisposable
         return new DraftAnnotationStaging(caller.Db, W.Resolver(caller), W.Authorizer(caller),
             new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)), H.Notifications.Object,
             new AuditLogService(caller.Db, caller.Tenant, accessor, NullLogger<AuditLogService>.Instance),
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)),
             new W.FixedTime(W.D), NullLogger<DraftAnnotationStaging>.Instance);
     }
 
     /// <summary>The staging service built from an endpoint's services bundle (same request objects).</summary>
     public static DraftAnnotationStaging Staging(AnnotationEndpointServices s) =>
-        new(s.Db, s.Resolver, s.Authorizer, s.Annotations, s.Notifications, s.Audit, new W.FixedTime(W.D),
+        new(s.Db, s.Resolver, s.Authorizer, s.Annotations, s.Notifications, s.Audit, s.TeamRoster, new W.FixedTime(W.D),
             NullLogger<DraftAnnotationStaging>.Instance);
 
     /// <summary>Runs one staging request as <paramref name="userId"/>.</summary>
