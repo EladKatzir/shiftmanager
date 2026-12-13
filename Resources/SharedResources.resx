@@ -17638,6 +17638,24 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>Changed</value>
   </data>
+  <data name="CalAccess_SheetTitle" xml:space="preserve">
+    <value>Text and notes</value>
+  </data>
+  <data name="CalAccess_EditFreeText" xml:space="preserve">
+    <value>Edit free text</value>
+  </data>
+  <data name="CalAccess_Notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="CalAccess_NotesCount" xml:space="preserve">
+    <value>Notes ({0})</value>
+  </data>
+  <data name="CalAccess_Details" xml:space="preserve">
+    <value>Details: {0}</value>
+  </data>
+  <data name="CalAccess_ChipHint" xml:space="preserve">
+    <value>Press Enter to open the details</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>Written by</value>
   </data>
