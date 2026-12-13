@@ -21,6 +21,10 @@
     {
         Model.CalendarData.AnnotationConfig = modeConfig;
     }
+    // UI-06: what the inline Draft-commit handler below gains for annotations (see DraftCommitClientHook). Every member is
+    // null - and writes nothing - unless the page is in a draft and the switch is on, or is off with staged notes left over.
+    var draftCommitHook = await DraftCommitClientHook.BuildAsync(HttpContext, modeConfig, Model.DraftMode ? Model.ActiveDraftId : null,
+        "/Calendar/Chores?handler=CommitChoreDraft", Localizer["DraftCommit_NotPublished"].Value, Localizer["Draft_ReturnToLive"].Value.Trim());
     var _isHebrewLocale = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("he");
     string LocalizeCt(ShiftManager.Models.ChoreType ct) =>
         _isHebrewLocale && !string.IsNullOrWhiteSpace(ct.NameHe) ? ct.NameHe : ct.NameEn ?? ct.DisplayName;
@@ -443,30 +447,29 @@
             modal.style.display = 'none';
         }
 
+        // The search text goes to the one row-visibility rule (CalendarRowVisibility, calendar-lazy-rows.js, loaded above): a
+        // row is shown only when it matches the search AND its group is not collapsed AND the lazy loader has reached it; a
+        // search lifts the lazy window (and hides the loader's "N more rows" row while it lasts); the group headers show
+        // (matches/total). Chores has no group filter, so no group is ever disabled here.
         function applyFilter() {
-            var query = (document.getElementById('filterSearchInput').value || '').trim().toLowerCase();
-            var rows = document.querySelectorAll('[data-row-id]');
-            rows.forEach(function(row) {
-                if (row.classList.contains('excel-calendar__group-header')) return;
-                var label = (row.querySelector('.excel-calendar__row-label')?.textContent || '').toLowerCase();
-                var names = Array.from(row.querySelectorAll('.excel-calendar__assignment-name'))
-                    .map(function(el) { return el.textContent.toLowerCase(); }).join(' ');
-                var match = !query || label.indexOf(query) !== -1 || names.indexOf(query) !== -1;
-                row.style.display = match ? '' : 'none';
-            });
+            var query = document.getElementById('filterSearchInput').value || '';
+            window.CalendarRowVisibility.setFilter(query, []);
+            window.CalendarRowVisibility.applyAll();
+            window.CalendarRowVisibility.updateCounts();
             closeFilterModal();
-            window.updateGroupCounts && window.updateGroupCounts();
         }
 
         function clearFilter() {
-            document.querySelectorAll('[data-row-id]').forEach(function(row) {
-                if (!row.classList.contains('excel-calendar__group-header')) {
-                    row.style.display = '';
-                }
-            });
-            closeFilterModal();
-            window.updateGroupCounts && window.updateGroupCounts();
+            document.getElementById('filterSearchInput').value = '';
+            applyFilter();
         }
+
+        // An in-place grid refresh swaps the rows in: the search in force (kept by the rule, not read from the box again: opening
+        // the dialog empties the box) is applied to the new rows. The loader's own listener, registered first, has run by then.
+        document.addEventListener('calendar:grid-refreshed', function () {
+            window.CalendarRowVisibility.applyAll();
+            window.CalendarRowVisibility.updateCounts();
+        });
 
         // --- Draft Mode (Spec C): the active sandbox id (read by calendar-inline-edit.js to stage chores) ---
         window.__draftSessionId = @(Model.DraftMode && Model.ActiveDraftId != null ? Model.ActiveDraftId.Value.ToString() : "null");
@@ -513,10 +516,10 @@
             if (commitBtn) commitBtn.addEventListener('click', async function () {
                 commitBtn.disabled = true;
                 try {
-                    var resp = await draftPost('CommitChoreDraft', { draftSessionId: parseInt(commitBtn.dataset.draftId) });
+                    @(draftCommitHook.Commit)var resp = await draftPost('CommitChoreDraft', { draftSessionId: parseInt(commitBtn.dataset.draftId) });
                     var data = await resp.json();
                     if (!data.success) { window.FeedbackModal.show('error', fail); commitBtn.disabled = false; return; }
-                    var skipped = data.skipped || [], unauthorized = data.unauthorized || [], issues = data.issues || [];
+                    var skipped = data.skipped || [], unauthorized = data.unauthorized || [], issues = data.issues || [];@(draftCommitHook.NotPublishedCheck)
                     if (skipped.length === 0 && unauthorized.length === 0 && issues.length === 0) {
                         window.location.href = exitDraftUrl(); return;
                     }
@@ -524,7 +527,7 @@
                     var lines = [];
                     skipped.forEach(function (c) { lines.push('@(Localizer["Draft_CommitSkippedLabel"].Value.Trim()) ' + coord(c)); });
                     unauthorized.forEach(function (c) { lines.push('@(Localizer["Draft_CommitUnauthorizedLabel"].Value.Trim()) ' + coord(c)); });
-                    issues.forEach(function (i) { lines.push('@(Localizer["Draft_CommitIssueLabel"].Value.Trim()) ' + coord(i) + ' — ' + i.message); });
+                    issues.forEach(function (i) { lines.push('@(Localizer["Draft_CommitIssueLabel"].Value.Trim()) ' + coord(i) + ' — ' + i.message); });@(draftCommitHook.NotPublishedLine)
                     window.FeedbackModal.show('warning', '@(Localizer["Draft_CommitPartialMessage"].Value.Trim())', {
                         detail: lines.join('\n'),
                         action: { label: '@(Localizer["Draft_ReturnToLive"].Value.Trim())', url: exitDraftUrl() }
@@ -562,6 +565,24 @@
             }
         });
     </script>
+    @* CH-02: with the switch on, the realtime and focus refreshes of this page swap the grid in place instead of reloading it.
+       Emitted only when the page has a mode configuration (that is: the switch is on), so with the switch off the page above is
+       today's page, byte for byte. A function declared here replaces the one of the script above (both are classic scripts: the
+       later declaration wins, and onRefresh / handleChoreChanged look the name up at call time). *@
+    @if (modeConfig is not null)
+    {
+        <script>
+            // CH-02 (switch on): a peer's chore change, a window focus or a tab becoming visible refreshes the grid through
+            // triggerCalendarRefresh (calendar-inline-edit.js): one in-place swap of the grid (one request in flight plus at most one
+            // trailing run), routed through window.CalendarEditGuard (calendar-annotations.js). While the Free Text editor, the notes
+            // editor or a Quick Entry input holds text the refresh is deferred and replayed once after it closes; a failed fetch
+            // reloads the page only when nothing is being typed. It does NOT call GetChoresData: that endpoint still checks the
+            // caller's home desk (open item C35), and the fetched page is what the user would see after a reload anyway.
+            async function refreshCalendarData() {
+                await triggerCalendarRefresh();
+            }
+        </script>
+    }
 }
 
 @section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />

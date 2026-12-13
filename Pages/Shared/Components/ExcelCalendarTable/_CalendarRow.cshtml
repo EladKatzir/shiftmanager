@@ -9,6 +9,12 @@
     DateOnly today = Model.Today;
     bool isReadOnly = Model.IsReadOnly;
     bool canEnterTimeOff = Model.CanEnterTimeOff;
+    // OV-01 (DEF-OVPLUS): on an Overview grid with the annotation surface on, "+" is drawn only for a viewer who has an
+    // action behind it (time off). A note writer without it writes by double-click / F2 / the pencil; touch and Enter still
+    // open the sheet. Every other grid, and Overview with the switch off: today's rule.
+    bool offersAdd = Model.CalendarType == "overview" && Model.AnnotationsEnabled
+        ? canEnterTimeOff
+        : !isReadOnly || canEnterTimeOff;
     bool isCollapsed = Model.IsCollapsed;
     // #8: the Total column is now driven by HasShiftCount/ShiftCount (a count of real shifts), not
     // HasWeeklyHours/WeeklyHours (summed hours) — WeeklyHours is retained on the model but unused here.
@@ -63,11 +69,14 @@
         if (rowGrid.Row(row.Id) is { } anchorRow)
         {
             rowAnchor = anchorRow;
+            // SH-01 (PDR-10): a row another Shifts calendar draws too carries data-annot-shared (the editor then names the
+            // level "this calendar" / "this tab"); every other row is written exactly as before.
             rowAnchorAttributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
                 .AppendHtml(" data-anchor-kind=\"")
                 .Append(ShiftManager.Pages.Api.Calendar.Annotations.AnnotationWire.AnchorKindName(anchorRow.Kind))
                 .AppendHtml("\" data-anchor-target=\"").Append(anchorRow.TargetId.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                .AppendHtml("\" data-anchor-writable=\"").AppendHtml(anchorRow.Writable ? "true" : "false").AppendHtml("\"");
+                .AppendHtml("\" data-anchor-writable=\"").AppendHtml(anchorRow.Writable ? "true" : "false")
+                .AppendHtml(row.SharedAcrossCalendars ? "\" data-annot-shared" : "\"");
         }
         // The contextual indicator a chip carries for the anchor it links to (a person's day from a shift chip, a shift
         // slot from a person's chip): always rendered hidden, shown by the server when that anchor has annotations.
@@ -181,7 +190,7 @@
             role="gridcell"
             tabindex="0">
 
-            @if (!isReadOnly || canEnterTimeOff)
+            @if (offersAdd)
             {
                 <button type="button" class="excel-calendar__add-btn" aria-label="@Localizer["AddAssignment"]">+</button>
             }

@@ -621,15 +621,36 @@ public sealed class AssignmentDetailsServiceTests : IDisposable
     [InlineData("shift")]
     [InlineData("chore")]
     [InlineData("duty")]
-    public async Task OnTheOverview_EveryLookupIsNotFound(string type)
+    public async Task OnTheOverview_AnIdIsNotFound_AndTheCellOfAPersonOfTheDeskAnswers(string type)
     {
-        // The Overview and Team chips are OV-01 / TM-01's; until then they have no details.
+        // OV-01 (was: every Overview lookup is NotFound until OV-01): an Overview chip has no id of its own, so an id is
+        // never answered; the cell (person, day) of a person of the active desk is. The rest of the Overview rules are
+        // in OverviewAnnotationTests. Team chips stay TM-01's.
         var id = Shift(W.AlhutMorning, W.D, W.Alice, "n");
         Chore(W.Alice, W.D, "c", "n");
         Duty(W.Alice, W.D, 0, "n");
 
         ShouldBeNotFound(await GetAsync("overview:1", type, id: id));
-        ShouldBeNotFound(await GetAsync("overview:1", type, user: W.Alice, date: W.D));
+        var byCell = await GetAsync("overview:1", type, user: W.Alice, date: W.D);
+        byCell.Status.Should().Be(AssignmentDetailsStatus.Ok);
+        byCell.Items.Should().ContainSingle().Which.Note.Should().BeNull("fix round 1: an Overview answer never carries the note");
+    }
+
+    [Theory]
+    [InlineData("shift")]
+    [InlineData("chore")]
+    [InlineData("duty")]
+    public async Task OnTheOverview_TheAnswerHidesTheSourceRowId(string type)
+    {
+        // OV-01 fix round 2 (N-1): the Overview chip draws no id (Id = 0, no data-details-id), so the answer must not
+        // reveal the key of the source row (a chore stamped by another molecule, a shift of another calendar).
+        Shift(W.AlhutMorning, W.D, W.Alice, "n");
+        Chore(W.Alice, W.D, "c", "n");
+        Duty(W.Alice, W.D, 0, "n");
+
+        var byCell = await GetAsync("overview:1", type, user: W.Alice, date: W.D);
+        byCell.Status.Should().Be(AssignmentDetailsStatus.Ok);
+        byCell.Items.Should().NotBeEmpty().And.OnlyContain(i => i.Id == 0, "the source row's key is not the chip's to know");
     }
 
     [Theory]

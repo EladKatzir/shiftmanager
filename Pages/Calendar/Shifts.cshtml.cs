@@ -400,6 +400,22 @@ public class ShiftsModel : PageModel
     }
 
     /// <summary>
+    /// SH-01 (DEF-ROWLESS, AC 3): whether a calendar WITHOUT rows still draws its grid (the date headers only), so the
+    /// header annotations stay reachable. Only with the annotation switch on (<paramref name="annotationConfig"/> is null
+    /// while it is off, and then the page is exactly today's empty state) and only for a calendar the caller may view (the
+    /// mode builder names no scope otherwise) — and only when the page built a calendar at all (a page without a molecule
+    /// has no dates). A calendar with rows never comes here: it draws its grid as always. Static and pure so the rule is
+    /// tested without rendering the page.
+    /// </summary>
+    public static bool RendersRowlessGrid(ExcelCalendarTableViewModel? calendar, AnnotationConfig? annotationConfig) =>
+        calendar is not null
+        && calendar.Rows.Count == 0
+        && calendar.StartDate != default
+        && calendar.EndDate >= calendar.StartDate
+        && annotationConfig is { Enabled: true }
+        && !string.IsNullOrEmpty(annotationConfig.ScopeKey);
+
+    /// <summary>
     /// Resolves the effective active tab. Pure + static so it is unit-testable without the DB (PF10).
     /// null = the synthetic "All" pseudo-tab. Rules:
     ///   • no tabs in scope            → All (no strip).
@@ -596,7 +612,13 @@ public class ShiftsModel : PageModel
                 Color = shiftType.RowColor,
                 CompanyName = shiftType.CompanyId.HasValue ? companyNames.GetValueOrDefault(shiftType.CompanyId.Value) : null,
                 // Functional category grouping (e.g. "Yekev"); null = uncategorized.
-                GroupId = shiftType.CategoryId.HasValue ? $"category-{shiftType.CategoryId.Value}" : null
+                GroupId = shiftType.CategoryId.HasValue ? $"category-{shiftType.CategoryId.Value}" : null,
+                // SH-01 (PDR-10): this row is ALSO drawn by another Shifts calendar — a type without a job type on a
+                // job-typed calendar (every job-type calendar of the molecule draws it; a Tech calendar is its molecule's
+                // only one), or an area-wide type (every molecule of the area draws it). Its annotations are per calendar
+                // and per tab; the grid marks the row so the editor can say "this calendar" / "this tab". Rendered only
+                // inside the annotation surface: with the switch off it changes nothing.
+                SharedAcrossCalendars = shiftType.Scope == ShiftScope.Area || (jobTypeId.HasValue && shiftType.JobTypeId == null)
             };
 
             // Build cells for each date

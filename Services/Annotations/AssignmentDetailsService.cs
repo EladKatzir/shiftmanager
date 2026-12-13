@@ -76,8 +76,98 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
             AnnotationCalendarKind.Shifts => await ForShiftsAsync(calendar, type, id, userId, date),
             AnnotationCalendarKind.Chores => await ForChoresAsync(calendar, type, id, userId, date),
             AnnotationCalendarKind.OnDuty => await ForOnDutyAsync(calendar, type, id),
-            _ => AssignmentDetailsResult.NotFound // Overview / Team chips: OV-01 / TM-01
+            AnnotationCalendarKind.Overview => await ForOverviewAsync(ctx, calendar, type, id, userId, date),
+            _ => AssignmentDetailsResult.NotFound
         };
+    }
+
+    // ---- Overview (OV-01) ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The chips of an Overview cell. An Overview chip has no id of its own (the page builder draws it with id 0), so
+    /// only the cell selector answers. The person must be a person of the desk's Overview (the validator's PersonDay
+    /// rule: a Standard account whose home desk is the calendar's desk), and what is answered is what
+    /// <see cref="OverviewCalendarBuilder"/> draws in that cell: the desk-stamped shift assignments the person holds
+    /// (as assignee or trainee), their chores and their duties of that day.
+    /// A Team projection (another desk's Overview seen through the Team page) answers nothing here: Team chips and
+    /// their roster rule are TM-01's.
+    /// <para>Fix round 1 (Important 1): an Overview answer carries ONLY what the cell already draws — the chip's name
+    /// (the shift type's name, the chore type's name or else the chore's title, the duty type's name), the day, the
+    /// person of the cell, and the hours of a HOME chip. Never the note, the chore's own title beside a type, the chore
+    /// or shift hours, or the other person of a trainee pairing: those belong to the source calendar (a chore another
+    /// molecule stamped, a shift of a job-type calendar), which the Overview viewer may not be able to open. This
+    /// service is handed a resolved context, not a viewer, so it has no check of the source calendar to reuse; the rule
+    /// is therefore the same for everybody.</para>
+    /// </summary>
+    private async Task<AssignmentDetailsResult> ForOverviewAsync(CalendarContext ctx, CalendarRef calendar, string type,
+        int? id, int? userId, DateOnly? date)
+    {
+        if (id.HasValue || ctx.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
+            || calendar.DeskCompanyId is not int deskId)
+            return AssignmentDetailsResult.NotFound;
+        var person = userId!.Value;
+        var day = date!.Value;
+        if (!await IsPersonOfTheLevelAsync(calendar, person, day))
+            return AssignmentDetailsResult.NotFound;
+
+        switch (type)
+        {
+            case AssignmentDetailsTypes.Shift:
+                // SECURITY-AUDITED: SAFE — one person of the desk (checked above) and one day, re-scoped to the
+                // assignments stamped with the calendar's desk: the Overview page's own read
+                // (OverviewCalendarBuilder.LoadShiftsAsync). The tenant filter is lifted only because a shared HOME
+                // instance may carry another desk's stamp, which the filtered join would drop.
+                var assignments = await _db.ShiftAssignments.IgnoreQueryFilters()
+                    .Where(sa => sa.CompanyId == deskId
+                        && (sa.UserId == person || sa.TraineeUserId == person)
+                        && sa.ShiftInstance.WorkDate == day)
+                    .Include(sa => sa.User)
+                    .Include(sa => sa.Trainee)
+                    .Include(sa => sa.ShiftInstance).ThenInclude(si => si.ShiftType)
+                    .AsNoTracking()
+                    .ToListAsync();
+                var cell = PersonDayOf(calendar, person, day);
+                var items = new List<AssignmentDetailsItem>();
+                foreach (var assignment in assignments.OrderBy(a => a.ShiftInstance.ShiftType.Start).ThenBy(a => a.Id))
+                {
+                    var full = await ShiftItemAsync(assignment, cell);
+                    // ShiftType.IsHome is [NotMapped]: evaluated on the loaded entity, as the page builder does.
+                    var isHome = assignment.ShiftInstance.ShiftType.IsHome;
+                    // The chip sits in the cell's person's row: as the assignee, or as the trainee ("… (Trainee)").
+                    var asTrainee = assignment.UserId != person;
+                    items.Add(full with
+                    {
+                        Id = 0,
+                        Title = asTrainee ? $"{full.Title} ({_localizer["Trainee"].Value})" : full.Title,
+                        StartTime = isHome ? full.StartTime : null,
+                        EndTime = isHome ? full.EndTime : null,
+                        AssigneeName = asTrainee ? NameOf(assignment.Trainee) : full.AssigneeName,
+                        TraineeName = null,
+                        Note = null
+                    });
+                }
+                return AssignmentDetailsResult.Found(items);
+
+            case AssignmentDetailsTypes.Chore:
+                // SECURITY-AUDITED: SAFE — one person of the desk (checked above) and one day; the Overview page shows
+                // this person's chores whatever desk stamped them (OverviewCalendarBuilder.LoadChoresAsync, EVT-03).
+                var chores = await _db.Chores.IgnoreQueryFilters()
+                    .Where(c => c.UserId == person && c.Date == day && c.CanceledAt == null)
+                    .Include(c => c.User)
+                    .Include(c => c.ChoreType)
+                    .AsNoTracking()
+                    .ToListAsync();
+                // The chip draws the chore type's name, or the chore's title when it has no type.
+                return AssignmentDetailsResult.Found(ChoreItems(chores, calendar)
+                    .Select(i => i with { Id = 0, Title = i.TypeName ?? i.Title, TypeName = null, StartTime = null, EndTime = null, Note = null })
+                    .ToList());
+
+            default:
+                var duties = await DutiesOfThePersonAsync(calendar, person, day);
+                return duties.Status != AssignmentDetailsStatus.Ok
+                    ? duties
+                    : AssignmentDetailsResult.Found(duties.Items.Select(i => i with { Id = 0, Note = null }).ToList());
+        }
     }
 
     // ---- Shifts ----------------------------------------------------------------------------------------------------

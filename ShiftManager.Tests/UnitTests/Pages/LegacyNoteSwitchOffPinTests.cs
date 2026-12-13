@@ -60,7 +60,11 @@ public sealed class LegacyNoteSwitchOffPinTests
     internal const string PinOverviewEmptyBody = "73A31B89921AE5856613BCD483F560104616D46B99E64ADD9442242D886F89C7";
     internal const string PinOverviewEmptyScripts = "9B53E345BB71DB032E7370C8BC487777E9FA11D9436083400EBF0A1A108D8B91";
     internal const string PinOverviewRichBody = "12F9AAD8129922E28CE0F951C6EA898A674538DBBF7BB99963B842E53461C383";
-    internal const string PinOverviewRichScripts = "488135D872BBAC92425890BC9FC8BE6182E733C797CCA499D18463BBB8CF5B4C";
+    // OV-01 (deliberate re-pin, accepted as ruling R142; BASE was 488135D8…5B4C, OV-01 phase A 5BDCBB68…64CD): the note
+    // writer's inline note script (about 110 lines) moved to wwwroot/js/calendar-overview-notes.js (one delegated dblclick
+    // handler, C3 delete) with the switch OFF too; fix round 1 guards the inline init (window.CalendarOverviewNotes && …).
+    // Only this Scripts section changed: the body, the styles and the reader page (Empty) are the BASE bytes.
+    internal const string PinOverviewRichScripts = "C092A92592D896C070C1082B910615FF263CDEAF5E2118CCF5530C32A5825443";
     internal const string PinTeamEmptyBody = "057A4BBA9E4F3F704BBC7BA1C84B0EF792D35904A55F7E9C458438F4ACFA162A";
     internal const string PinTeamEmptyScripts = "D5CEAB522E503D79E8D7260830A0B74CB9FCE290D03845A8E92E3A88C7B90E93";
     internal const string PinTeamRichBody = "E52F991EF8D7364DA1A343AF65A19E009F67F2CA8D074116905BD71F735D4B1A";
