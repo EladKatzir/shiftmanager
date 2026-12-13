@@ -54,7 +54,7 @@ public sealed record DraftCommitClientHook(IHtmlContent? Commit, IHtmlContent? N
         if (staging is null
             || !int.TryParse(http.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var userId)
             || await staging.CheckSessionAsync(activeDraftId.Value, userId) != DraftSessionAccess.Active
-            || (await staging.GetStagedAsync(activeDraftId.Value)).Count == 0)
+            || !await staging.HasStagedAsync(activeDraftId.Value))
             return None;
 
         return new DraftCommitClientHook(

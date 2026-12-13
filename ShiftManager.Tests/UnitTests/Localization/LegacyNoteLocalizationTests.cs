@@ -70,9 +70,7 @@ public sealed class LegacyNoteLocalizationTests
                 .Elements("data").Select(d => (string)d.Attribute("name")!).ToList();
             foreach (var key in Keys)
                 names.Count(n => n == key).Should().Be(1, $"{file}: '{key}' must not be duplicated");
-            // Appended as ONE run, in order. (They were the last keys of the file when LEG-01 added them; later tasks append
-            // their own keys after them - UI-06 did - so the run is pinned, not its being last.)
-            names.Skip(names.IndexOf(Keys[0])).Take(Keys.Length).Should().Equal(Keys, $"{file}: the keys are appended as one run, in order");
+            names.TakeLast(Keys.Length).Should().Equal(Keys, $"{file}: the keys are appended at the end, in order");
         }
     }
 
