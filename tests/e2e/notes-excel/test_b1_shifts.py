@@ -15,6 +15,10 @@ Cases (shared plumbing in ``b1_kit.py``; ``--arg cases=SH01a,UI03a`` runs a subs
 * ``UI03b`` a peer's save on ANOTHER cell while typing patches the grid but never touches the typed text (no reload).
 * ``UI03c`` a peer's save on the SAME cell: notice, then the conflict panel; Keep mine saves mine, Use theirs takes theirs and writes nothing.
 * ``UI03d`` a reload with an unsaved draft (the unload prompt) -> the recovery panel offers the draft: Use draft restores it, Discard draft drops it.
+* ``SH03c`` a HELD Enter that opened the editor from Quick Entry acts once: no save, no Append / Replace.
+* ``UI03e`` he-IL (RTL): the editor sits over its cell, Tab goes to the NEXT date (visually leftwards), Alt+Arrow stays in the editor.
+* ``UI03f`` 412x915 touch: a tap (Free Text mode, chosen in the Tools sheet) opens the full-screen editor, Enter is a newline, the Save button stores.
+* ``UI03g`` 412x915 touch: the Cancel button is on the screen and cancels.
 * ``UI06a`` Draft Mode: a staged Free Text is private (the colleague does not see it, no live row), a clean commit publishes it.
 * ``UI06b`` a live edit of the same cells by the colleague before the commit -> the clash dialog (Cancel keeps the draft; Keep live / Use my draft per cell).
 
@@ -42,13 +46,34 @@ from ui04_kit import Section, identity
 TAGS = ("b1", "sh-01", "sh-02", "sh-03", "ui-03", "ui-06", "annotations", "shifts", "draft")
 DEFAULT = False
 
-CASES = ("setup", "SH01a", "SH01b", "SH01c", "SH02", "SH03a", "SH03b", "UI03a", "UI03b", "UI03c", "UI03d", "UI06a", "UI06b", "SH01d")
+CASES = ("setup", "SH01a", "SH01b", "SH01c", "SH02", "SH03a", "SH03b", "SH03c", "UI03a", "UI03b", "UI03c", "UI03d", "UI03e", "UI03f", "UI03g", "UI06a", "UI06b", "SH01d")
 DESC = {"SH01a": "SH-01 slot + header text, reload, By Person, other job type", "SH01b": "SH-01 Cell Note on a slot", "SH01c": "SH-01 row-less calendar header",
         "SH01d": "SH-01 switch OFF page + endpoints + legacy Quick Entry", "SH02": "SH-02 person-day <-> slot chip indicators both ways",
         "SH03a": "SH-03 Quick Entry day note: prefill / Append / Replace / Cancel", "SH03b": "SH-03 old client POST QuickAddDayNote -> 400",
         "UI03a": "UI-03 Enter / Shift+Enter / Tab / Shift+Tab / Alt+Enter / Escape", "UI03b": "UI-03 peer save on another cell while typing",
         "UI03c": "UI-03 conflict on the same cell (Keep mine / Use theirs)", "UI03d": "UI-03 reload with an unsaved draft -> recovery",
+        "SH03c": "SH-03 a HELD Enter that opened the editor acts once (no save, no Append)", "UI03e": "UI-03 he-IL / RTL: Tab goes to the next date, Alt+Arrow stays in the editor",
+        "UI03f": "UI-03 412x915 touch: tap opens the full-screen editor, Enter is a newline, Save button stores",
+        "UI03g": "UI-03 412x915 touch: the Cancel button is on the screen and cancels",
         "UI06a": "UI-06 staged text is private, clean commit publishes", "UI06b": "UI-06 live edit before commit -> clash dialog"}
+
+
+# a free point of a cell for a TOUCH tap: the grid scrolls horizontally under a sticky row-label column, so the cell is scrolled clear of it first (the shared finder of
+# ui.py re-centres the cell and, on a 412 px screen, leaves it under the label)
+TOUCH_POINT_JS = """([r, d]) => {
+  const cell = document.querySelector('td[data-row-id="' + r + '"][data-date="' + d + '"]'); if (!cell) return { found: false };
+  cell.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const lab = cell.parentElement.querySelector('td.excel-calendar__row-label');
+  let sc = cell.parentElement; while (sc && !(sc.scrollWidth > sc.clientWidth + 2 && getComputedStyle(sc).overflowX !== 'visible')) sc = sc.parentElement;
+  if (sc && lab) sc.scrollLeft += cell.getBoundingClientRect().left - (lab.getBoundingClientRect().right + 6);
+  const b = cell.getBoundingClientRect(); const vv = window.visualViewport; const vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+  const bad = el => !!(el && el.closest && (el.closest('.excel-calendar__add-btn') || el.closest('.excel-calendar__assignment') || el.closest('button') || el.closest('a') || el.closest('.cal-annot__edit')));
+  for (let fy = 0.85; fy >= 0.15; fy -= 0.1) for (let fx = 0.15; fx <= 0.85; fx += 0.1) {
+    const x = b.left + b.width * fx, y = b.top + b.height * fy; const el = document.elementFromPoint(x, y);
+    if (el && cell.contains(el) && !bad(el) && x > 0 && x < vw && y > 0 && y < vh) return { found: true, x, y, dx: x - b.left, dy: y - b.top };
+  }
+  return { found: true, x: null, y: null };
+}"""
 
 
 def dlabel(iso):
@@ -560,6 +585,185 @@ class Run(B1Base):
                     check(P, self.ft("slot", d, target) is None, "Discard draft: a row was stored")
                 check(P, not self.draft_keys(page, frag), f"{name}: the draft is still in the browser store: {self.draft_keys(page)}")
 
+
+    # ------------------------------------------------------------------------------------------------------------ SH03c / UI03e / UI03f (should)
+    def case_sh03c(self):
+        P, rec = self.problems["SH03c"], self.ev["cases"].setdefault("SH03c", {})
+        d_empty, d_full = self.w.d(2), self.w.d(3)
+        saved, drill = self.tag("saved for held enter"), self.tag("held enter drill")
+        self.pace(WRITER, 25)
+        page, net, log = self.shifts(WRITER, "s3")
+        with Section(P, "SH03c/fixtures"):
+            self.fx.save_text(page, "s3c", "all", "header", self.w.day(3), 0, saved)
+            self.fresh(page)
+            self.select_mode(page, "quickEntry")
+        for name, d in (("empty", d_empty), ("pending", d_full)):
+            with Section(P, f"SH03c/{name}"):
+                self.idle(page)
+                ui.click_cell_body(page, self.AFT, d)
+                page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
+                page.locator("input.quick-entry-input").press_sequentially(drill)
+                page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
+                mark = log.mark()
+                page.keyboard.down("Enter")                      # the key goes DOWN and stays down: it opens the editor
+                page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="attached", timeout=8000)
+                if name == "pending":
+                    self.wait_panel(page, "pendingAppend")
+                else:
+                    self.wait_ed_ready(page)
+                for _ in range(8):
+                    page.keyboard.down("Enter")                  # the auto-repeat of the held key (repeat = true)
+                st = self.ed(page)
+                rec[name] = {"value": st["value"], "panel": st["panel"], "active": st["active"]}
+                check(P, st is not None, f"{name}: the editor closed under the held Enter")
+                check(P, not log.posts(mark), f"{name}: a held Enter wrote {log.posts(mark)}")
+                if name == "empty":
+                    check(P, st["value"] == drill and st["panel"] is None, f"{name}: the held Enter changed the editor: value {st['value']!r}, panel {st['panel']!r}")
+                else:
+                    check(P, st["ro"] and st["panel"] is not None and st["value"] == saved, f"{name}: the held Enter answered the pending panel: value {st['value']!r}, read-only {st['ro']}")
+                page.keyboard.up("Enter")
+                page.keyboard.press("Escape")
+                check(P, self.wait_ed_gone(page), f"{name}: Escape did not close the editor")
+                row = self.ft("header", d, 0)
+                check(P, (row is None) if name == "empty" else (row is not None and row["Text"] == saved and row["Version"] == 1), f"{name}: stored header after the held Enter {row}")
+        with Section(P, "SH03c/restore-mode"):
+            self.select_mode(page, "regular")
+
+    def case_ui03e(self):
+        P, rec = self.problems["UI03e"], self.ev["cases"].setdefault("UI03e", {})
+        i = self.ids
+        d_h, d1, d2 = self.e(3), self.e(3), self.e(4)
+        hebrew = "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd " + self.label
+        self.pace(OTHER, 25)
+        page, net, log = self.shifts(OTHER, "he", start=self.e(0), culture="he-IL")
+        facts = page.evaluate("() => ({ dir: document.documentElement.getAttribute('dir'), lang: document.documentElement.getAttribute('lang'), w: window.innerWidth })")
+        rec["page"] = facts
+        with Section(P, "UI03e/page"):
+            check(P, facts["dir"] == "rtl", f"he-IL page dir is {facts['dir']!r}")
+        with Section(P, "UI03e/header-hebrew"):
+            st = self.open_header_editor(page, d_h)
+            check(P, 0 <= st["rect"]["l"] and st["rect"]["l"] + st["rect"]["w"] <= facts["w"] + 1, f"the editor is outside the viewport: {st['rect']}")
+            status = self.type_save(page, hebrew)
+            check(P, status == 200, f"saving Hebrew header text answered {status}")
+            self.wait_ed_gone(page)
+            row = self.ft("header", d_h, 0)
+            check(P, row is not None and row["Text"] == hebrew, f"stored Hebrew header {ascii(row)}")
+        with Section(P, "UI03e/tab-next-date"):
+            self.idle(page)
+            st1 = self.open_cell_editor(page, self.AFT, d1)
+            cell1 = page.evaluate("([r, d]) => { const b = document.querySelector('td[data-row-id=\"' + r + '\"][data-date=\"' + d + '\"]').getBoundingClientRect(); return { l: b.left, w: b.width }; }", [self.AFT, d1])
+            cell2 = page.evaluate("([r, d]) => { const b = document.querySelector('td[data-row-id=\"' + r + '\"][data-date=\"' + d + '\"]').getBoundingClientRect(); return { l: b.left, w: b.width }; }", [self.AFT, d2])
+            rec["cells"] = {"d1": cell1, "d2": cell2}
+            check(P, cell2["l"] < cell1["l"], f"RTL layout: the next date's cell is not to the left ({cell1} / {cell2})")
+            old_where = st1["where"]
+            status = self.type_save(page, "rtl tab", key="Tab")
+            check(P, status == 200, f"Tab saved with {status}")
+            page.wait_for_function("(w) => { const x = document.querySelector('.cal-ft-editor .cal-ft-editor__where'); return !!x && x.textContent.replace(/\\s+/g, ' ').trim() !== w; }", arg=old_where, timeout=10000)
+            st2 = self.wait_ed_ready(page)
+            rec["tabRects"] = {"from": st1["rect"], "to": st2["rect"]}
+            mid = st2["rect"]["l"] + st2["rect"]["w"] / 2
+            check(P, cell2["l"] - 2 <= mid <= cell2["l"] + max(cell2["w"], st2["rect"]["w"]) + 2, f"the editor after Tab is not over the NEXT date's cell: {st2['rect']} vs {cell2}")
+            check(P, st2["rect"]["l"] < st1["rect"]["l"], f"after Tab the editor did not move left: {st1['rect']} -> {st2['rect']}")
+            saved = self.ft("slot", d1, i.st_afternoon)
+            check(P, saved is not None and saved["Text"] == "rtl tab", f"stored text after Tab {ascii(saved)}")
+            url0, mark = page.url, net.mark()
+            page.keyboard.type("x")
+            page.keyboard.press("Alt+ArrowLeft")
+            page.keyboard.press("Alt+ArrowRight")
+            check(P, page.url == url0 and net.since(mark)["navs"] == 0 and net.since(mark)["doc"] == 0, f"Alt+Arrow in the editor moved the period: {page.url} {net.since(mark)}")
+            st3 = self.ed(page)
+            check(P, st3 is not None and st3["value"] == "x", f"Alt+Arrow changed the typed text: {st3 and st3['value']!r}")
+            page.keyboard.press("Escape")
+            check(P, self.wait_ed_gone(page), "Escape did not close the editor")
+
+    PHONE = {"viewport": {"width": 412, "height": 915}, "has_touch": True, "is_mobile": True}
+
+    def phone_mode(self, page, mode, problems):
+        """The mode selector of a phone lives in the Tools sheet (the toolbar one is hidden under 768 px): open it, tap the option, wait for the mode."""
+        page.evaluate("() => { window.scrollTo(0, 0); }")
+        page.locator(".cal-toolbar__overflow-trigger").first.tap()
+        opt = page.locator(f'#calendarToolsSheetBody [data-calendar-mode-option="{mode}"]').first
+        opt.wait_for(state="visible", timeout=8000)
+        opt.tap()
+        page.wait_for_function("(m) => window.CalendarModes && window.CalendarModes.effective() === m", arg=mode, timeout=8000)
+        check(problems, ui.observe(page, "() => !document.querySelector('#calendarToolsSheet.bottom-sheet--open')", ms=4000), f"the Tools sheet stayed open after choosing {mode}")
+
+    def phone_tap(self, page, row, d):
+        """A real touch tap on a free point of a cell.  Locator.tap with a position: on a phone the layout viewport (508 px) is wider than the screen (412 px), so
+        page.touchscreen.tap(x, y) lands elsewhere (measured, case UI03f)."""
+        ui.reveal_row(page, row)
+        pt = page.evaluate(TOUCH_POINT_JS, [row, d])
+        if not pt.get("found") or pt.get("x") is None:
+            raise AssertionError(f"no free point in {row} {d}: {pt}")
+        page.locator(ui.cell_selector(row, d)).first.tap(position={"x": pt["dx"], "y": pt["dy"]})
+        page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
+        return self.wait_ed_ready(page)
+
+    def case_ui03f(self):
+        P, rec = self.problems["UI03f"], self.ev["cases"].setdefault("UI03f", {})
+        i = self.ids
+        d, row = self.e(3), self.NIG
+        self.pace(WRITER, 20)
+        page, net, log = self.shifts(WRITER, "touch", start=self.e(0), **self.PHONE)
+        with Section(P, "UI03f/free-text-mode"):
+            self.phone_mode(page, "freeText", P)
+        with Section(P, "UI03f/tap-save"):
+            st = self.phone_tap(page, row, d)
+            check(P, st["fullscreen"], f"a tap on a cell did not open the full-screen editor: {st['rect']}")
+            check(P, st["where"] == self.where(page, row, d), f"the editor names {st['where']!r}")
+            mark = log.mark()
+            page.keyboard.type("a")
+            page.keyboard.press("Enter")
+            page.keyboard.type("b")
+            st = self.ed(page)
+            check(P, st["value"] == "a\nb" and not log.posts(mark), f"Enter in the full-screen editor: value {st['value']!r}, writes {log.posts(mark)}")
+            check(P, {"commit", "escape"} <= set(st["actions"]), f"Save / Cancel buttons are missing: {st['actions']}")
+            with ui.wait_response(page, "Annotations/FreeText", method="POST") as info:
+                page.locator('.cal-ft-editor [data-ft-action="commit"]').first.tap()
+            check(P, info.value.status == 200, f"the Save button answered {info.value.status}")
+            check(P, self.wait_ed_gone(page), "the editor did not close after Save")
+            row_db = self.ft("slot", d, i.st_night)
+            check(P, row_db is not None and row_db["Text"] == "a\nb", f"stored text {row_db}")
+        with Section(P, "UI03f/reopen"):
+            self.idle(page)
+            st = self.phone_tap(page, row, d)
+            check(P, st["value"] == "a\nb", f"the second tap shows {st['value']!r}")
+            page.keyboard.press("Escape")                # test hygiene: a phone has no Escape key, the touch Cancel is the case UI03g
+            check(P, self.wait_ed_gone(page, ms=4000), "Escape did not close the editor")
+        with Section(P, "UI03f/restore-mode"):
+            self.phone_mode(page, "regular", P)
+
+    def case_ui03g(self):
+        P, rec = self.problems["UI03g"], self.ev["cases"].setdefault("UI03g", {})
+        i = self.ids
+        d, row = self.e(4), self.NIG
+        self.pace(WRITER, 20)
+        page, net, log = self.shifts(WRITER, "touch", start=self.e(0), **self.PHONE)
+        with Section(P, "UI03g/cancel-by-touch"):
+            self.phone_mode(page, "freeText", P)
+            st = self.phone_tap(page, row, d)
+            page.keyboard.type("zzz")
+            geo = page.evaluate("""() => { const vv = window.visualViewport; const r = a => { const b = document.querySelector('.cal-ft-editor [data-ft-action="' + a + '"]'); if (!b) return null; const x = b.getBoundingClientRect();
+                return { l: Math.round(x.left), r: Math.round(x.right), t: Math.round(x.top), b: Math.round(x.bottom) }; };
+                return { screenW: vv ? vv.width : innerWidth, screenH: vv ? vv.height : innerHeight, layoutW: innerWidth, commit: r('commit'), escape: r('escape') }; }""")
+            rec["geometry"] = geo
+            visible = all(geo[k] is not None and geo[k]["l"] >= 0 and geo[k]["r"] <= geo["screenW"] and geo[k]["b"] <= geo["screenH"] for k in ("commit", "escape"))
+            if not visible:
+                self.finding("B1-F3", "medium", "At 412x915 touch emulation the full-screen Free Text editor's Cancel button is off the screen: the page's layout viewport is wider than the screen "
+                             "(the shell's .app-header-right is 467 px wide, so Chromium lays the page out at 508 px) and the fixed editor spans it; Save sits at x 337-407, Cancel at x 414-496 of a 412 px "
+                             "screen. A Cancel by touch is not possible (Playwright: Save intercepts the tap). Cause is the shell header overflow, not the editor's own code; whether a real phone "
+                             "lays the page out the same way is unverified", geometry=geo)
+            check(P, visible, f"the editor's Save / Cancel buttons are not both on the screen: {geo}")
+            mark = log.mark()
+            if visible:
+                page.locator('.cal-ft-editor [data-ft-action="escape"]').first.tap()
+            else:
+                page.keyboard.press("Escape")            # test hygiene only: the case already failed above
+            check(P, self.wait_ed_gone(page, ms=4000), f"the editor did not close: {self.ed(page)}")
+            check(P, not log.posts(mark) and self.ft("slot", d, i.st_night) is None, f"Cancel wrote {log.posts(mark)} / stored {self.ft('slot', d, i.st_night)}")
+        with Section(P, "UI03g/restore-mode"):
+            self.phone_mode(page, "regular", P)
+
     # ------------------------------------------------------------------------------------------------------------ UI06
     def enter_draft(self, page):
         page.locator("#enterDraftBtn").click()
@@ -764,7 +968,7 @@ class Run(B1Base):
                 pass
 
 
-ON_CASES = ("SH01a", "SH01b", "SH01c", "SH02", "SH03a", "SH03b", "UI03a", "UI03b", "UI03c", "UI03d", "UI06a", "UI06b")
+ON_CASES = ("SH01a", "SH01b", "SH01c", "SH02", "SH03a", "SH03b", "SH03c", "UI03a", "UI03b", "UI03c", "UI03d", "UI03e", "UI03f", "UI03g", "UI06a", "UI06b")
 OFF_CASES = ("SH01d",)
 CASE_FN = {c: f"case_{c.lower()}" for c in ON_CASES + OFF_CASES}
 
