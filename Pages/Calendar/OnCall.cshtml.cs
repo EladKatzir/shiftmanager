@@ -636,6 +636,13 @@ public class OnCallModel : PageModel
         return scopes;
     }
 
+    /// <summary>
+    /// LEG-02: the ids of the legacy overview notes ("C") behind the <c>overviewNotes</c> texts, by (person, day) — filled by the
+    /// page's loader next to that dictionary, read by the cell builders so a note chip or badge can say which note it is (the
+    /// row partial writes it only with the annotation switch on). A (person, day) without an entry = no id = plain text.
+    /// </summary>
+    internal Dictionary<(int UserId, DateOnly Date), int> OverviewNoteIds { get; set; } = new();
+
     internal Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForDutyType(
         int dutyTypeValue,
         List<OnDuty> onDuties,

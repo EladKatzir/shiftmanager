@@ -188,6 +188,12 @@ public class CalendarTextEntryService : ICalendarTextEntryService
         return true;
     }
 
+    // LEG-02 (RED stub: behaviour comes with the GREEN commit)
+    public Task<CalendarTextEntry?> UpdateOverviewNoteByIdAsync(int id, int companyId, string text) =>
+        Task.FromResult<CalendarTextEntry?>(null);
+
+    public Task<bool> DeleteOverviewNoteByIdAsync(int id, int companyId) => Task.FromResult(false);
+
     /// <summary>
     /// Bulk load overview notes for a company within a date range.
     /// Returns same shape as the former IUserDayNoteService.GetNotesForCompanyAsync.

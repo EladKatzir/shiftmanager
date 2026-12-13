@@ -124,8 +124,15 @@ public class LegacyNoteModel : AnnotationEndpointModel
         {
             LegacyNoteType.A => await DayNoteAsync(id, given, userId),
             LegacyNoteType.B => await TextEntryAsync(id, given, userId),
+            LegacyNoteType.C => await OverviewNoteAsync(id, given, userId),
             _ => NotFound()
         };
+
+    // ---- C: overview notes (LEG-02) ------------------------------------------------------------------------------------------
+
+    // RED stub: behaviour comes with the GREEN commit.
+    private Task<IActionResult> OverviewNoteAsync(int id, CalendarRef given, int userId) =>
+        Task.FromResult<IActionResult>(NotFound());
 
     // ---- A: day notes (LEG-01) -------------------------------------------------------------------------------------------
 

@@ -36,6 +36,7 @@ public class OverviewModel : PageModel
     private readonly ILogger<OverviewModel> _logger;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
     private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
+    private readonly ShiftManager.Services.Annotations.ITeamProjectionRoster? _teamRoster;
 
     public OverviewModel(
         AppDbContext db,
@@ -50,7 +51,8 @@ public class OverviewModel : PageModel
         IOverviewCalendarBuilder calendarBuilder,
         ILogger<OverviewModel> logger,
         ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
-        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null,
+        ShiftManager.Services.Annotations.ITeamProjectionRoster? teamRoster = null)
     {
         _db = db;
         _textEntryService = textEntryService;
@@ -65,6 +67,7 @@ public class OverviewModel : PageModel
         _logger = logger;
         _annotationFeature = annotationFeature;
         _scopeResolver = scopeResolver;
+        _teamRoster = teamRoster;
     }
 
     // Query parameters
@@ -336,6 +339,16 @@ public class OverviewModel : PageModel
             _logger.LogError(ex, "Error saving note for user {UserId} on {Date}", request.UserId, request.Date);
             return new JsonResult(new { success = false, error = "Failed to save note" }) { StatusCode = 500 };
         }
+    }
+
+    // LEG-02 (RED stub: behaviour comes with the GREEN commit)
+    public Task<IActionResult> OnPostSaveLegacyNoteAsync([FromBody] SaveLegacyNoteRequest? request) =>
+        Task.FromResult<IActionResult>(NotFound());
+
+    public class SaveLegacyNoteRequest
+    {
+        public int Id { get; set; }
+        public string Note { get; set; } = string.Empty;
     }
 
     /// <summary>True when the desk's Overview annotation calendar (<c>overview:{desk}</c>) resolves as viewable for the
