@@ -419,6 +419,7 @@ class CasesFGHI:
                     else:
                         resp = self.notes_page(page, self.scope, "header", d["d4"], 0)
                         selector = "#calNotesPage"
+                    check(P, page.query_selector(selector) is not None, f"H3 {lang} {width}px: {selector} is not on the page (nothing for axe to check)")
                     with self.allow_axe(page):        # axe's own stylesheet re-reads 404 (see allow_axe); nothing else is allowed
                         res = ui.run_axe(page, selector)
                     bad = [v for v in res["violations"] if v["impact"] in ("serious", "critical")]
@@ -591,5 +592,5 @@ class CasesFGHI:
             check(P, not self.csp, f"I3: CSP violations: {a(self.csp[:6])}")
             check(P, not self.unexpected, f"I3: unexpected failed requests: {a(self.unexpected[:8])}")
             check(P, not self.dialogs, f"I3: native dialogs: {a(self.dialogs[:4])}")
-            self.ev["i"]["deliberateFailures"] = {f"{m} {p} {s}": n for (m, p, s), n in self.deliberate.items()}
+            self.ev.setdefault("i", {})["deliberateFailures"] = {f"{m} {p} {s}": n for (m, p, s), n in self.deliberate.items()}
             self.ev["i"]["abortedBeacons"] = self.aborted

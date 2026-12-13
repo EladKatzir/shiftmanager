@@ -28,7 +28,7 @@ Cases (modules ``ui04_cases_ab.py`` ``ui04_cases_cde.py`` ``ui04_cases_fghi.py``
 * ``I`` - served assets and console: the served script holds the expected literals, no console error, page error, unexpected failed request,
   native dialog or CSP report over the whole run.
 
-Run: ``run_e2e.py --lane N --only "ui04*" [--arg compare=<evidence json of the other build>] [--arg cases=A,B]`` (opt-in; needs the switch row to
+Run: ``run_e2e.py --lane N --only "ui04*" [--arg compare=<evidence json of the other build>] [--arg cases=A,B] [--arg force=1]`` (opt-in; needs the switch row to
 be flippable through the Owner page).  Fixtures are notes written through the app's own endpoints (each id remembered); the clean-up removes every
 ``CalendarCellNotes`` / ``CalendarCellNoteRevisions`` row created after the run started (children first) and the digest of the seven annotation tables
 must equal its start value.  Messages hold ASCII only (the console is not UTF-8).
@@ -100,7 +100,7 @@ def run(ctx):
             for c in wanted:
                 if c == "A":
                     continue
-                if r.feature is False:
+                if r.feature is False and not ctx.args.get("force"):
                     fp = ev.get("featureProbe") or {}
                     r.problems[c].append(f"{c}: not run - this build has no Cell Notes panel (typeof window.CalendarCellNotes = {fp.get('api')}, GET /Calendar/Notes = {fp.get('notesPageStatus')}, "
                                          f"GET CellLabels = {fp.get('cellLabelsStatus')}, /js/calendar-cell-notes.js = {fp.get('scriptBytes')}, markers on the page = {fp.get('markers')})")
