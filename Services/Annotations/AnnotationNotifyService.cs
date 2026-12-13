@@ -188,19 +188,32 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
                 .Where(u => u.Id == userId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? string.Empty;
 
             var notified = new List<int>();
+            var mails = new List<PendingMail>();
             try
             {
                 foreach (var recipient in fresh)
                 {
+                    var served = false;
                     try
                     {
-                        if (await DeliverAsync(recipient, token.Anchor, resolved.Context!, source, eventKey, senderName))
+                        var (stored, mail) = await DeliverAsync(recipient, token.Anchor, resolved.Context!, source, eventKey, senderName);
+                        served = stored;
+                        if (stored)
+                        {
                             notified.Add(recipient.Id);
+                            if (mail is not null)
+                                mails.Add(mail);
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         // One recipient's failure does not lose the others; a retry serves whoever is still missing.
                         _logger.LogError(ex, "Annotation notify: notifying user {UserId} failed", recipient.Id);
+                    }
+                    if (!served)
+                    {
+                        // Also when the notification service swallowed a failed insert and answered false: the failed
+                        // row is still tracked, and the next save (the next recipient, the audit row) would fail on it.
                         foreach (var entry in _db.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).ToList())
                             entry.State = EntityState.Detached;
                     }
@@ -209,15 +222,29 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
             finally
             {
                 // Whatever happened in the loop: the audit row names the people actually served, and what was served
-                // is committed (their mail is already queued).
+                // is committed. Only then is the mail handed over: the mail queue is in memory, so a mail queued before
+                // a commit that fails would go out without its notification and without its audit row.
                 await _audit.LogUserActionAsync(userId, AuditAction,
                     source.Kind == NoteSource ? "CalendarCellNote" : "CalendarFreeText", source.Id,
                     string.Create(CultureInfo.InvariantCulture,
                         $"{AuditAction}: scope={token.Anchor.Calendar.ScopeKey} anchor={(int)token.Anchor.Kind} date={token.Anchor.Date:yyyy-MM-dd} target={token.Anchor.TargetId} version={source.Version} recipients={string.Join(',', notified)}"));
                 if (transaction is not null)
                     await transaction.CommitAsync();
+                foreach (var mail in mails)
+                {
+                    try
+                    {
+                        await _mail.SendMailAsync(mail.To, mail.Subject, mail.Html, recipientUserId: mail.UserId);
+                    }
+                    catch (Exception ex)
+                    {
+                        // A failing mail never undoes the in-app notification.
+                        _logger.LogWarning(ex, "Annotation notify: mail to user {UserId} failed", mail.UserId);
+                    }
+                }
             }
-            return new NotifySendResult(NotifyStatus.Ok, notified.Count, already.Count);
+            // Failed is a count, never names: who was not reached this time (a retry serves them).
+            return new NotifySendResult(NotifyStatus.Ok, notified.Count, already.Count, fresh.Count - notified.Count);
         }
         finally
         {
@@ -384,7 +411,10 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
 
     // ---- delivery: one recipient, in the recipient's language -------------------------------------------------------
 
-    private async Task<bool> DeliverAsync(Person recipient, CellAnchor anchor, CalendarContext senderContext, Source source,
+    /// <summary>A mail decided and written for one recipient, to hand over after the commit.</summary>
+    private sealed record PendingMail(int UserId, string To, string Subject, string Html);
+
+    private async Task<(bool Stored, PendingMail? Mail)> DeliverAsync(Person recipient, CellAnchor anchor, CalendarContext senderContext, Source source,
         string eventKey, string senderName)
     {
         // The recipient's learned language, else the app's default — never the sender's request culture.
@@ -405,11 +435,12 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
         // In-app: stored under the recipient's own desk (NotificationService looks the recipient up across desks).
         if (!await _notifications.CreateNotificationAsync(recipient.Id, NotificationType.CalendarNoteNotify, title, message,
                 source.Id, eventKey))
-            return false;
+            return (false, null);
 
         // Mail: per the recipient's existing preferences (engagement mode, category mute). R140: a colleague's "look at
-        // this note" is not personally actionable, so a recipient in Quiet mode gets no mail for it. A failing mail
-        // never undoes the in-app notification.
+        // this note" is not personally actionable, so a recipient in Quiet mode gets no mail for it. The mail is written
+        // here (in the recipient's language) and handed over by the caller after the commit. A mail that cannot be
+        // decided or written never undoes the in-app notification.
         try
         {
             if (!string.IsNullOrWhiteSpace(recipient.Email)
@@ -417,14 +448,14 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
                     personallyActionable: false, securityCritical: false))
             {
                 var html = BuildMail(recipient.Name, title, message, DeepLinkFor(eventKey, source.Id));
-                await _mail.SendMailAsync(recipient.Email, title, html, recipientUserId: recipient.Id);
+                return (true, new PendingMail(recipient.Id, recipient.Email, title, html));
             }
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Annotation notify: mail to user {UserId} failed", recipient.Id);
+            _logger.LogWarning(ex, "Annotation notify: mail to user {UserId} could not be prepared", recipient.Id);
         }
-        return true;
+        return (true, null);
     }
 
     /// <summary>The mail body: every value HTML-encoded, direction from the recipient's language, the link absolute

@@ -20,7 +20,7 @@
  *
  * Public API (browser, switch on): window.CalendarAnnotationNotify = { open(anchor, opts) -> Promise<outcome> }
  *   anchor = { scope, kind, date, target } (the wire spelling of the annotation endpoints), opts = { noteId? }
- *   outcome = 'sent' | 'cancelled' | 'nobody' | 'busy' | 'failed'
+ *   outcome = 'sent' | 'partial' | 'cancelled' | 'nobody' | 'busy' | 'failed'
  * Node (tests/js/annotation-notify.test.js) gets the DOM-free pieces through module.exports.
  */
 (function () {
@@ -42,6 +42,7 @@
             sent: L.CalendarNotify_Sent || 'Notification sent to {0} people.',
             alreadySent: L.CalendarNotify_AlreadySent || 'Everyone on the list was already notified about this text.',
             failed: L.CalendarNotify_Failed || 'The notification could not be sent.',
+            partial: L.CalendarNotify_Partial || 'Notification sent to {0} people. {1} could not be notified. Try again to reach them.',
             close: L.Close || 'Close',
             cancel: L.Cancel || 'Cancel'
         };
@@ -133,6 +134,14 @@
 
                 var posted = await deps.request('POST', API + 'Notify', { token: preview.token });
                 if (posted && posted.status === 200) {
+                    // Some (or all) of the confirmed people were not reached: say so, never "sent" for them.
+                    var missed = posted.body && typeof posted.body.failed === 'number' ? posted.body.failed : 0;
+                    var reached = posted.body && typeof posted.body.sent === 'number' ? posted.body.sent : 0;
+                    if (missed > 0 && reached === 0) { deps.toast('error', t.failed); return 'failed'; }
+                    if (missed > 0) {
+                        deps.toast('warning', t.partial.replace('{0}', String(reached)).replace('{1}', String(missed)));
+                        return 'partial';
+                    }
                     deps.toast('success', resultMessage(posted.body, t));
                     return 'sent';
                 }

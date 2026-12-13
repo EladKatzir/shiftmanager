@@ -17670,6 +17670,9 @@
   <data name="CalendarNotify_Failed" xml:space="preserve">
     <value>לא ניתן היה לשלוח את ההתראה.</value>
   </data>
+  <data name="CalendarNotify_Partial" xml:space="preserve">
+    <value>ההתראה נשלחה ל-{0} אנשים. לא ניתן היה להודיע ל-{1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>

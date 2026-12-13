@@ -36,7 +36,8 @@ public class NotifyModel : NotifyEndpointModel
         if (MapRefusal(result.Status, result.Rejection) is { } refused)
             return refused;
 
-        return Json(new { sent = result.Sent, alreadyNotified = result.AlreadyNotified });
+        // failed: how many of the confirmed people were not reached this time (a count only; a retry serves them).
+        return Json(new { sent = result.Sent, alreadyNotified = result.AlreadyNotified, failed = result.Failed });
     }
 
     private sealed class NotifyRequest
