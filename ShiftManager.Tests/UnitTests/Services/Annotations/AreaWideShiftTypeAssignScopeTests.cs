@@ -127,6 +127,12 @@ public sealed class AreaWideShiftTypeAssignScopeTests : IAsyncLifetime
 
         (await RuleAllowsAsync(W.PTemplateless, shiftTypeId)).Should().BeFalse("a self-scoped row is never an assign right");
         (await AuthorizerAllowsSlotWriteAsync(W.PTemplateless, shiftTypeId)).Should().BeFalse();
+
+        // The control: the same person with a REAL scope (Molecule 1) is let through for all three types, so the helpers
+        // do answer "allowed" for this persona and the refusals above come from the empty scope alone.
+        _world.Grant(W.PTemplateless, "AssignShifts", moleculeId: W.Molecule1);
+        (await RuleAllowsAsync(W.PTemplateless, shiftTypeId)).Should().BeTrue("Molecule 1 lies in Area 1, the area of the area-wide types");
+        (await AuthorizerAllowsSlotWriteAsync(W.PTemplateless, shiftTypeId)).Should().BeTrue();
     }
 
     [Fact]
