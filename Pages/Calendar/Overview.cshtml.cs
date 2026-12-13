@@ -352,7 +352,8 @@ public class OverviewModel : PageModel
     /// request's own shape (400: a body, a note of at most 500 characters), then the row is loaded and the DESK IS DERIVED FROM THE
     /// ROW: the resolver says whether the caller can open that desk's Overview (another desk of the Project that is not theirs, another
     /// molecule, another Project, an unknown id and a person the Team page does not list are ONE answer, 404, never 403), only then the
-    /// right: a desk the caller merely sees on Team (RD-06: read-only) and a caller without the note right are 403.</para>
+    /// right: a desk the caller merely sees on Team (RD-06: read-only) and a caller without the note right are 403. Last, like
+    /// <c>SaveNote</c>'s "user in company" gate, the note's person must still belong to the note's desk (moved or deleted: 404).</para>
     ///
     /// <para>The audit row names the REAL note id and never its text (P0-11, AC-09): ids, date, change and the text's length; the
     /// realtime event names the person and the day and carries no text.</para>
@@ -396,6 +397,17 @@ public class OverviewModel : PageModel
             return LegacyNoteError(403, "Forbidden");
         if (!await _grantService.HasGrantAsync(currentUserId, "WriteOverviewNotes"))
             return LegacyNoteError(403, "Forbidden");
+
+        // The same gate legacy SaveNote has ("user not in company"): the note's person must still belong to the note's desk. A note is
+        // not cleaned when its person moves to another desk or is deleted; no page of this desk shows or opens it any more, so it is
+        // as unknown as an unknown id (404, nothing written, nothing audited) rather than an edit of a colleague's orphan.
+        // SECURITY-AUDITED: SAFE — reads one user's CompanyId by the id of a note whose desk the caller was just authorized for.
+        var subjectDeskId = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.Id == row.UserId)
+            .Select(u => (int?)u.CompanyId)
+            .FirstOrDefaultAsync();
+        if (subjectDeskId != row.CompanyId)
+            return LegacyNoteError(404, "Not found");
 
         try
         {

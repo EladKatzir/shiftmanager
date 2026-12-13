@@ -48,7 +48,7 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// one copy every calendar's × uses; the viewer's own desk is irrelevant to it, the ROW USER's desk decides), and the
 /// response adds who the note is about (<c>subject</c>). The author is named even when deactivated; one who no longer
 /// exists gets the localized placeholder and <c>authorDeleted</c>. <c>createdAt</c> is the stored UTC value as it is, with
-/// no offset (like A). Legacy notes are never edited (<c>canEdit</c> is always false).</para>
+/// no offset (like A). Legacy person notes (B) are never edited here (<c>canEdit</c> is always false); the overview note (C) is, see below.</para>
 ///
 /// <para><b>Overview notes (C)</b>, LEG-02: the read rule is that the note's DESK (the one it is stamped with) is the caller's active
 /// desk or a desk Team projects read-only, that Team lists the subject (SEC-1) and that the calendar the click came from shows the
