@@ -178,6 +178,9 @@ public class ExcelCalendarRow
     /// but no longer rendered there.</summary>
     public int? ShiftCount { get; set; }
     public Dictionary<DateOnly, ExcelCalendarCell> Cells { get; set; } = new();
+
+    /// <summary>SH-01 (RED stub).</summary>
+    public bool SharedAcrossCalendars { get; set; }
 }
 
 public class ExcelCalendarGroup

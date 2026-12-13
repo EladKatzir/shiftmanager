@@ -399,6 +399,9 @@ public class ShiftsModel : PageModel
         return Page();
     }
 
+    /// <summary>SH-01 (RED stub): whether a calendar without rows still draws its grid header.</summary>
+    public static bool RendersRowlessGrid(ExcelCalendarTableViewModel? calendar, AnnotationConfig? annotationConfig) => false;
+
     /// <summary>
     /// Resolves the effective active tab. Pure + static so it is unit-testable without the DB (PF10).
     /// null = the synthetic "All" pseudo-tab. Rules:
