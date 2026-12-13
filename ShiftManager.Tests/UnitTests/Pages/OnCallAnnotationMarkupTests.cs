@@ -132,4 +132,27 @@ public sealed class OnCallAnnotationMarkupTests : IDisposable
             withStored.Should().NotContain(marker);
         withStored.Should().Contain("data-row-id=\"dutytype-0\"", "the grid itself is drawn as before");
     }
+
+    [Fact]
+    public async Task SwitchOn_TheLegacyPersonNoteBadges_AreStillThere_ForThePeopleOnDuty()
+    {
+        // B = the person's Quick Entry text (a chip of the cell), C = an Overview note of the viewer's desk (the clipboard badge).
+        await SeedAsync(withAnnotations: true);
+        _world.Db.CalendarTextEntries.AddRange(
+            new CalendarTextEntry { UserId = W.Alice, Date = D, Text = "legacy B text", CompanyId = W.Desk1, CreatedByUserId = W.Owner,
+                EntryType = CalendarTextEntryType.QuickEntry },
+            new CalendarTextEntry { UserId = W.Alice, Date = D, Text = "legacy C note", CompanyId = W.Desk1, CreatedByUserId = W.Owner,
+                EntryType = CalendarTextEntryType.OverviewNote });
+        await _world.Db.SaveChangesAsync();
+        _world.Db.ChangeTracker.Clear();
+
+        var on = CellHtml(await HtmlAsync(W.PEmployee, switchOn: true), "dutytype-0", D);
+        var off = CellHtml(await HtmlAsync(W.PEmployee, switchOn: false), "dutytype-0", D);
+
+        foreach (var cell in new[] { on, off })
+        {
+            cell.Should().Contain("class=\"excel-calendar__text-entry\" title=\"legacy B text\"");
+            cell.Should().Contain("excel-calendar__badge--note\" title=\"legacy C note\"");
+        }
+    }
 }
