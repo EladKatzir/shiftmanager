@@ -164,6 +164,8 @@ def sec_structure(E):
 def sec_previews(E):
     ids, ds, w, page = E.ids, E.ds, E.w, E.writer
     open_grid(page, ids.shifts(w.d(0)), rows=[ds.morning, ds.afternoon, ds.night])
+    page.mouse.move(1, 1)                    # no hover left over from the case before: the rest state is what is read
+    page.evaluate("() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }")
     cells = {k: cell(page, *ds.cells[k]) for k in ("long", "short", "mid", "html", "lines", "mixed", "token", "he", "cleared")}
     E.evidence["previewCells"] = {k: {"text": v.get("text"), "expand": v.get("expand"), "rect": v.get("rect")} for k, v in cells.items()}
     for k in ("long", "short", "mid", "lines", "mixed", "token", "he"):
@@ -193,6 +195,12 @@ def sec_previews(E):
                            f'.excel-calendar__cell[data-row-id="{ds.morning}"][data-date="{ds.cells["he"][1]}"] .cal-annot__text')
     E.check(he_dir == "rtl", f"a Hebrew-first text on an English page resolves to direction {he_dir!r} (want rtl: <bdi> isolates with dir=auto)")
     lg = cells["long"]
+    # the per-cell pencil of a FINE pointer rests at opacity 0 (it shows on hover / keyboard focus only: R131 rests on that) - every annotated cell
+    # of the week, read with the pointer parked and nothing focused.  The hover below is this check's own control: the same read gives > 0.5 there.
+    rest = {k: (v.get("pencil") or {}).get("opacity") for k, v in cells.items() if v.get("pencil")}
+    E.evidence["cellPencilRestOpacity"] = rest
+    E.check(len(rest) >= 5, f"only {len(rest)} annotated cells of the week have a pencil to read at rest: {rest}")
+    E.check(all(o == 0 for o in rest.values()), f"fine pointer: a cell pencil must rest at opacity 0 (hover / focus only), measured {rest}")
     rects = {n: (lg[n] or {}).get("rect") for n in ("marker", "expand", "pencil")}
     for n, r in rects.items():
         if r:
@@ -260,7 +268,7 @@ def sec_tabs(E):
 def sec_chips(E):
     ids, ds, w, page = E.ids, E.ds, E.w, E.writer
     # By Shift: the chip links to the person's day (anchor person-day of Dana). Current week: annotated on the past day, not on the quiet day.
-    ws = ds.ws.isoformat()
+    ws = ds.past_ws.isoformat()              # the week of the past day (= the current week, except on a Sunday)
     open_grid(page, ids.shifts(ws, mode="shift"), rows=[ds.morning])
     past, quiet = cell(page, ds.morning, K.day_str(ds.past)), cell(page, ds.morning, K.day_str(ds.quiet))
     E.evidence["chipsByShift"] = {"past": past["ctx"], "quiet": quiet["ctx"]}
@@ -332,6 +340,38 @@ def sec_fragment(E):
                     f"{key}: a fragment must carry all four anchor attributes: {j['html'][:160]!r}")
             if key in ("long", "hdr"):
                 E.check('aria-label="Show full text"' in j["html"], f"{key}: the server must name the expand of a text with more than the preview shows (fragment): {j['html'][:200]!r}")
+    # F3 (review rr1, coverage): a slot NOBODY ever wrote, as the writer - no layer in the grid, so an empty html with version 0 (the cleared slot above
+    # answers version 2: the two differ, which is what shows the read is not vacuous); the same writer's untouched HEADER is drawn (the pencil-only
+    # container); a READER's untouched header is not drawn at all, in the grid and in the fragment
+    never_row, never_date = ds.morning, K.day_str(ds.d(6))
+    nv = jget(page, frag_url(sc["all"], "slot", never_date, ids.st_morning))
+    nc = cell(page, never_row, never_date)
+    out["never_written"] = {"status": nv["status"], "json": nv["json"], "gridContainer": nc["band"] is not None}
+    E.check(nv["status"] == 200 and isinstance(nv["json"], dict) and sorted(nv["json"].keys()) == ["html", "indicators", "version"],
+            f"F3 never-written slot: CellFragment answered {nv['status']} {nv['text'][:100]!r}")
+    if isinstance(nv["json"], dict):
+        E.check(nv["json"].get("version") == 0 and (nv["json"].get("html") or "").strip() == "" and nc["band"] is None,
+                f"F3 never-written slot: version {nv['json'].get('version')}, html {len(nv['json'].get('html') or '')} chars, grid container {nc['band'] is not None} (want 0, an empty html, no container)")
+        E.check(nv["json"].get("version") != (out.get("cleared", {}).get("versions") or {}).get("fragment"),
+                f"F3: the never-written slot and the cleared slot answer the same version ({nv['json'].get('version')}): the two reads cannot be told apart")
+    wh = jget(page, frag_url(sc["all"], "header", never_date, 0))
+    out["writer_empty_header"] = {"status": wh["status"], "version": (wh["json"] or {}).get("version"), "html": ((wh["json"] or {}).get("html") or "")[:200]}
+    E.check(wh["status"] == 200 and wh["json"] and wh["json"].get("version") == 0 and "cal-annot--header" in wh["json"]["html"] and "cal-annot__edit" in wh["json"]["html"]
+            and "cal-notes-marker" not in wh["json"]["html"] and "cal-annot__text" not in wh["json"]["html"],
+            f"F3 a writer's untouched header: the fragment must be the pencil-only container (version 0): {wh['status']} {wh['text'][:160]!r}")
+    cr, pr = E.login(K.READER)
+    try:
+        open_grid(pr, ids.shifts(w.d(0)), rows=[ds.morning])
+        rh = jget(pr, frag_url(sc["all"], "header", never_date, 0))
+        rg = cell(pr, None, never_date, header=True)
+        out["reader_empty_header"] = {"status": rh["status"], "json": rh["json"], "gridContainer": rg["band"] is not None}
+        E.check(rh["status"] == 200 and isinstance(rh["json"], dict) and rh["json"].get("version") == 0 and (rh["json"].get("html") or "").strip() == "" and rg["band"] is None,
+                f"F3 a reader's untouched header: the fragment must be empty like the grid (no container): {rh['status']} {rh['text'][:160]!r}, grid container {rg['band'] is not None}")
+        rf = jget(pr, frag_url(sc["all"], "header", ds.cells["hdr"][1], 0))
+        E.check(rf["status"] == 200 and rf["json"] and 'data-anchor-writable="false"' in rf["json"]["html"] and "cal-annot__edit" not in rf["json"]["html"] and K.HEADER_TEXT in rf["json"]["html"],
+                f"F3 a reader's header WITH text: the fragment is the read-only container with the text: {rf['status']} {rf['text'][:160]!r}")
+    finally:
+        E.close(cr, "reader fragment")
     # compact variant, and a staged-less call with the draft parameter absent
     cf = jget(page, frag_url(sc["all"], "slot", ds.cells["long"][1], ids.st_morning, "&compact=1"))
     E.check(cf["status"] == 200 and cf["json"] and "cal-annot--compact" in cf["json"]["html"] and "cal-annot__text" not in cf["json"]["html"],
@@ -389,6 +429,10 @@ def sec_other_calendars(E):
             ("Chores", f"/Calendar/Chores?MoleculeId={ids.mol}&Start={w.d(0)}", ds.dana, "person", E.fx.scopes["chores"], "Chore day text", K.day_str(ds.d(1))),
             ("On-Call", f"/Calendar/OnCall?AreaId={ids.area}&Start={w.d(0)}", "dutytype-0", "duty", E.fx.scopes["onduty"], "Duty day text", K.day_str(ds.d(1)))):
         open_grid(page, url, rows=[row])
+        # UI-03b: the one shared pencil is shown in whichever empty writable cell the pointer is over (the mouse rests where the case before left it),
+        # so the REST state is read with the pointer parked outside the grid: there the pencil is hidden
+        page.mouse.move(1, 1)
+        ui.observe(page, "() => Array.from(document.querySelectorAll('.cal-annot__edit--floating')).every(f => f.hidden)", ms=2000)
         g = grid(page)
         E.evidence[f"grid{name}"] = {k: g[k] for k in ("root", "calAnnot", "floating", "cssLinks", "jsSrcs")}
         E.check(g["root"].get("data-annotation-scope") == scope and g["hasRootAttr"], f"{name}: root annotation attributes are {g['root']}")
@@ -397,7 +441,7 @@ def sec_other_calendars(E):
         c = cell(page, row, date)
         E.evidence[f"cell{name}"] = c
         E.check(c["band"] is not None and c["text"] and c["text"]["text"] == text and c["marker"] and c["marker"]["text"] == "1", f"{name}: the annotated cell shows {c['text'] and c['text']['text']!r}, marker {c['marker']}")
-        E.check(len(g["floating"]) == 1 and g["floating"][0]["hidden"], f"{name}: the shared pencil is {g['floating']}")
+        E.check(len(g["floating"]) == 1 and g["floating"][0]["hidden"], f"{name}: with the pointer outside the grid the one shared pencil must be hidden: {g['floating']}")
     # Overview and Team load their annotations in their own tasks (OV-01, TM-01): the assets are linked, no layer is drawn yet
     for path in ("/Calendar/Overview", "/Calendar/Team"):
         ui.goto(page, path)
@@ -549,10 +593,10 @@ def sec_switch_off(E):
         E.check(not (g or {}).get("popover") and not (g or {}).get("floating"), f"{path}: popover / shared pencil exists with the switch off")
         if path == "/Calendar/Shifts":
             E.check(g["qeToggle"], "/Calendar/Shifts: the legacy #quickEntryToggle is missing with the switch off (today's behaviour)")
-            ui.goto(p, ids.shifts(ds.ws.isoformat()))          # the CURRENT week: it has past days (the test window is in the future and has none)
+            ui.goto(p, ids.shifts(ds.past_ws.isoformat()))     # the week of YESTERDAY: it has a past day (the test window is in the future and has none; on a Sunday the current week has none either)
             past = p.evaluate("() => { const e = document.querySelector('.excel-calendar__cell--past'); return e ? parseFloat(getComputedStyle(e).opacity) : null; }")
             seen[path]["pastCellOpacity"] = past
-            E.check(past == 0.5, f"/Calendar/Shifts: with the switch off a past cell of the current week keeps today's dimming (opacity 0.5 from calendar.css); measured {past}")
+            E.check(past == 0.5, f"/Calendar/Shifts: with the switch off a past cell keeps today's dimming (opacity 0.5 from calendar.css); measured {past}")
     E.evidence["switchOff"] = seen
     # the endpoints answer as if the feature did not exist
     ui.goto_actor_page(p)
