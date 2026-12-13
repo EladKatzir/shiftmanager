@@ -35,7 +35,11 @@ public class RangeModel : AnnotationEndpointModel
             return NotFound();
 
         var range = await Services.Annotations.GetRangeAsync(read.Context.Ref!, from, to);
+        // SEC-1: a Team projection lists the cells of the people the Team page lists only (null = no narrowing); a person it does
+        // not list has no cell here, as a person with nothing stored has none.
+        var listed = await Services.TeamRoster.ListedPeopleAsync(read.Context, read.Context.Ref!);
         var cells = range.Cells
+            .Where(c => listed is null || c.Key.Kind != AnnotationAnchorKind.PersonDay || listed.Contains(c.Key.Target))
             .OrderBy(c => c.Key.Date).ThenBy(c => c.Key.Kind).ThenBy(c => c.Key.Target)
             .Select(c => new
             {

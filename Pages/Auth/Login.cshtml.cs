@@ -206,7 +206,17 @@ public partial class LoginModel : LocalizedPageModel
             }
 
             // ✅ SECURITY FIX: Proper email format validation with regex
-            if (!_validation.IsValidEmail(Email))
+            var emailVerdict = _validation.ValidateEmail(Email);
+            if (emailVerdict == ValidationVerdict.TimedOut)
+            {
+                // C30: the check could not finish (the validator already logged a warning, without the address).
+                // That is not a typo in the address: refuse the attempt with the generic failure, not
+                // "Invalid email format.".
+                Error = _localizer["Error_UnexpectedError"];
+                return Page();
+            }
+
+            if (emailVerdict != ValidationVerdict.Valid)
             {
                 Error = _localizer["Error_InvalidEmailFormat"];
                 return Page();

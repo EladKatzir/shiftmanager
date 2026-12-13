@@ -42,6 +42,9 @@ public class NoteDeleteModel : AnnotationEndpointModel
         var resolved = await ResolveForReadAsync(note.Anchor.Calendar.ScopeKey, userId);
         if (resolved is not { } read || !read.Permissions.CanRead(note.Anchor))
             return NotFound();
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await Services.TeamRoster.HidesAsync(read.Context, note.Anchor))
+            return NotFound();
         if (read.Context.ReadOnlyReason is not null)
             return Forbidden();
         var (allowed, asModerator) = read.Permissions.CanDeleteNote(note);

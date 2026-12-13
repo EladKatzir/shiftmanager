@@ -1,0 +1,49 @@
+@page
+@model ShiftManager.Pages.Calendar.NotesModel
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@*
+    UI-04: the full-screen Cell Notes page of a narrow screen. A shell only: the title, the cell's labels (derived on the
+    server, encoded by Razor) and the back link; calendar-cell-notes.js renders the notes into #calNotesPageRoot from
+    GET /Api/Calendar/Annotations/Cell and keeps them live. Reached only with FF_CALENDAR_ANNOTATIONS on (the handler answers
+    404 otherwise), so the stylesheet and the scripts are linked here directly.
+    A section, not a main: _Layout already wraps the body in <main id="main-content">, and a second main inside it is a
+    nested duplicate landmark. The section is a named region (aria-labelledby the page's one h1).
+*@
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = Localizer["CellNotes_Title"];
+}
+@section Styles {
+<link rel="stylesheet" href="~/css/calendar-annotations.css" asp-append-version="true" />
+}
+<section id="calNotesPage" class="cal-notes-page" aria-labelledby="calNotesPageTitle"
+      data-scope="@Model.Anchor.Calendar.ScopeKey" data-kind="@Model.KindText" data-date="@Model.DateText" data-target="@Model.Anchor.TargetId"
+      data-label-calendar="@Model.Labels.Calendar" data-label-level="@Model.Labels.Level" data-label-date="@Model.Labels.Date" data-label-row="@Model.Labels.Row"@Model.OptionalAttributes>
+    <header class="cal-notes-page__head">
+        <a id="calNotesBack" class="cal-notes-page__back" href="@Model.BackHref">@Localizer["CellNotes_BackToCalendar"]</a>
+        <h1 id="calNotesPageTitle" class="cal-notes-page__title">@Localizer["CellNotes_Title"]</h1>
+    </header>
+    <div class="cal-notes-panel__identity cal-notes-page__identity">
+        <p class="cal-notes-panel__calendar" dir="auto">@Model.Labels.Calendar</p>
+        <p class="cal-notes-panel__level" dir="auto">@Model.Labels.Level</p>
+        <p class="cal-notes-panel__date" dir="auto">@Model.Labels.Date</p>
+        @if (!string.IsNullOrEmpty(Model.Labels.Row))
+        {
+            <p class="cal-notes-panel__row" dir="auto">@Model.Labels.Row</p>
+        }
+    </div>
+    @if (Model.ReadOnly)
+    {
+        <p class="cal-notes-banner" role="status">@Localizer["CellNotes_ReadOnly"]</p>
+    }
+    <div id="calNotesPageRoot" class="cal-notes-panel cal-notes-panel--page" tabindex="-1"></div>
+</section>
+@section Scripts {
+<script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+<script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
+@* The annotation scripts (the edit guard, the live patcher and the Cell Notes panel) come only through the switch-guarded
+   partial, like on every calendar page; the page itself answers 404 while the switch is off. *@
+<partial name="_CalendarModeAssets" model="Model.AssetsConfig" />
+}

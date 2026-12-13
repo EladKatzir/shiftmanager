@@ -289,12 +289,10 @@ public class TeamModel : PageModel
         // because the company being viewed is frequently not the caller's own tenant (the explicit
         // CompanyId == filter — against the pre-validated SelectedCompanyId — is what re-scopes it
         // correctly; no unvalidated value ever reaches this query).
-        Users = await _db.Users
-            .IgnoreQueryFilters()
-            .Where(u => u.CompanyId == SelectedCompanyId!.Value
-                     && u.JobTypeId == SelectedJobTypeId!.Value
-                     && u.AccountType == AccountType.Standard
-                     && u.IsActive)
+        // The predicate lives in CalendarRosterQueries.UsersForTeam: the Cell Notes labels of a Team projection use the very
+        // same one, so a person is named to a Team-only viewer exactly when this page would list them.
+        Users = await CalendarRosterQueries
+            .UsersForTeam(_db.Users.IgnoreQueryFilters(), SelectedCompanyId!.Value, new[] { SelectedJobTypeId!.Value })
             .OrderBy(u => u.DisplayName)
             .ToListAsync();
     }

@@ -72,7 +72,10 @@ public class CellFragmentModel : AnnotationEndpointModel
         var (writable, subject) = await WriteFactsAsync(read.Context, anchor);
 
         // The same range read the grid uses (two annotation queries), narrowed to this one day and anchor.
-        var range = await Services.Annotations.GetRangeAsync(anchor.Calendar, anchor.Date, anchor.Date);
+        // SEC-1: a person the Team page does not list is a person with nothing stored, as an unknown id is answered.
+        var range = await Services.TeamRoster.HidesAsync(read.Context, anchor)
+            ? AnnotationRange.Empty
+            : await Services.Annotations.GetRangeAsync(anchor.Calendar, anchor.Date, anchor.Date);
         var canWrite = writable && permissions.CanWriteFreeText(anchor, subject);
         var canAddNote = writable && permissions.CanCreateNote(anchor);
 

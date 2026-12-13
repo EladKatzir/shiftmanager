@@ -221,6 +221,7 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
             new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)),
             notifications.Object,
             Mock.Of<IAuditLogService>(),
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)),
             caller.Db,
             localizer.Object,
             NullLogger<AnnotationEndpointServices>.Instance);

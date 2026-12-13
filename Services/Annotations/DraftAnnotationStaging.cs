@@ -38,6 +38,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     private readonly ICalendarAnnotationService _annotations;
     private readonly ICalendarNotificationService _notifications;
     private readonly IAuditLogService _audit;
+    private readonly ITeamProjectionRoster _teamRoster;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DraftAnnotationStaging> _logger;
 
@@ -48,6 +49,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         ICalendarAnnotationService annotations,
         ICalendarNotificationService notifications,
         IAuditLogService audit,
+        ITeamProjectionRoster teamRoster,
         TimeProvider timeProvider,
         ILogger<DraftAnnotationStaging> logger)
     {
@@ -57,6 +59,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         _annotations = annotations ?? throw new ArgumentNullException(nameof(annotations));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _teamRoster = teamRoster ?? throw new ArgumentNullException(nameof(teamRoster));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -236,6 +239,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         if (note is null)
             return new StageResult.NotFound();
         var access = await _authorizer.AuthorizeWriteAsync(note.Anchor, userId);
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await _teamRoster.HidesAsync(access.Context, note.Anchor))
+            return new StageResult.NotFound();
         if (MapGate(access) is { } gate)
             return gate;
         if (note.IsDeleted)
@@ -280,6 +286,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             return (new StageResult.NotFound(), false);
         var permissions = await _authorizer.GetPermissionsAsync(context, userId);
         if (!permissions.CanRead(note.Anchor))
+            return (new StageResult.NotFound(), false);
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await _teamRoster.HidesAsync(context, note.Anchor))
             return (new StageResult.NotFound(), false);
         if (context.ReadOnlyReason is not null)
             return (new StageResult.Forbidden(), false);

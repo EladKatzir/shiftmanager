@@ -109,6 +109,7 @@ public sealed class AnnotationEndpointHarness : IDisposable
             new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)),
             _notifications.Object,
             new AuditLogService(caller.Db, caller.Tenant, accessor, NullLogger<AuditLogService>.Instance),
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)),
             caller.Db,
             _localizer.Object,
             NullLogger<AnnotationEndpointServices>.Instance);

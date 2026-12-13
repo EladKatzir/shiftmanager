@@ -17252,6 +17252,410 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>Legacy day notes for {0} ({1})</value>
   </data>
+  <data name="FreeText_Editor_Label" xml:space="preserve">
+    <value>Free text</value>
+  </data>
+  <data name="FreeText_Level_Tab" xml:space="preserve">
+    <value>This tab: {0}</value>
+  </data>
+  <data name="FreeText_Level_Calendar" xml:space="preserve">
+    <value>Whole calendar</value>
+  </data>
+  <data name="FreeText_DraftLabel" xml:space="preserve">
+    <value>draft</value>
+  </data>
+  <data name="FreeText_Unsaved" xml:space="preserve">
+    <value>Not saved</value>
+  </data>
+  <data name="FreeText_Empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="FreeText_ReadOnly" xml:space="preserve">
+    <value>You can read this text but not change it.</value>
+  </data>
+  <data name="FreeText_ReadOnlyHint" xml:space="preserve">
+    <value>You cannot write free text here.</value>
+  </data>
+  <data name="FreeText_Loading" xml:space="preserve">
+    <value>Loading the saved text...</value>
+  </data>
+  <data name="FreeText_CannotOpen" xml:space="preserve">
+    <value>The text could not be opened. Try again.</value>
+  </data>
+  <data name="FreeText_Busy" xml:space="preserve">
+    <value>This text is being saved or edited. Try again in a moment.</value>
+  </data>
+  <data name="FreeText_Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="FreeText_Copy" xml:space="preserve">
+    <value>Copy text</value>
+  </data>
+  <data name="FreeText_Copied" xml:space="preserve">
+    <value>The text was copied.</value>
+  </data>
+  <data name="FreeText_TooLong" xml:space="preserve">
+    <value>The text is longer than {0} characters. Shorten it to save.</value>
+  </data>
+  <data name="FreeText_SaveFailed" xml:space="preserve">
+    <value>The text was not saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SaveUnknown" xml:space="preserve">
+    <value>The connection failed, so the text may or may not have been saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SwitchedOff" xml:space="preserve">
+    <value>Notes are switched off, or this calendar is no longer available to you. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Forbidden" xml:space="preserve">
+    <value>You no longer have permission to write here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Invalid" xml:space="preserve">
+    <value>This text cannot be saved here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_ChangedElsewhere" xml:space="preserve">
+    <value>Someone else changed this text. When you save, you will see both versions.</value>
+  </data>
+  <data name="FreeText_OtherTab" xml:space="preserve">
+    <value>This text is being edited in another tab.</value>
+  </data>
+  <data name="FreeText_RowGone" xml:space="preserve">
+    <value>This row is no longer displayed. You can still save or cancel.</value>
+  </data>
+  <data name="FreeText_Conflict_Title" xml:space="preserve">
+    <value>This text was changed by {0}. Your text is above.</value>
+  </data>
+  <data name="FreeText_Conflict_Someone" xml:space="preserve">
+    <value>someone else</value>
+  </data>
+  <data name="FreeText_Conflict_Theirs" xml:space="preserve">
+    <value>Their text</value>
+  </data>
+  <data name="FreeText_KeepMine" xml:space="preserve">
+    <value>Keep mine</value>
+  </data>
+  <data name="FreeText_UseTheirs" xml:space="preserve">
+    <value>Use theirs</value>
+  </data>
+  <data name="FreeText_EditMerged" xml:space="preserve">
+    <value>Edit merged</value>
+  </data>
+  <data name="FreeText_StoredNow" xml:space="preserve">
+    <value>Saved now</value>
+  </data>
+  <data name="FreeText_Recovery_Offer" xml:space="preserve">
+    <value>An unsaved draft of this text was found.</value>
+  </data>
+  <data name="FreeText_Recovery_Older" xml:space="preserve">
+    <value>An unsaved draft of this text was found. It is older than the saved text.</value>
+  </data>
+  <data name="FreeText_Recovery_Draft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="FreeText_Recovery_Use" xml:space="preserve">
+    <value>Use draft</value>
+  </data>
+  <data name="FreeText_Recovery_Discard" xml:space="preserve">
+    <value>Discard draft</value>
+  </data>
+  <data name="FreeText_Tray_Title" xml:space="preserve">
+    <value>Texts that were not saved</value>
+  </data>
+  <data name="FreeText_Tray_Blocked" xml:space="preserve">
+    <value>Texts that were not saved are waiting. Restore or discard them first.</value>
+  </data>
+  <data name="FreeText_Tray_Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="FreeText_Tray_Discard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_Tray_Compare" xml:space="preserve">
+    <value>This text was not saved. Compare it with what is saved now before you use it.</value>
+  </data>
+  <data name="FreeText_Tray_Text" xml:space="preserve">
+    <value>Text that was not saved</value>
+  </data>
+  <data name="FreeText_Tray_Use" xml:space="preserve">
+    <value>Use this text</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Title" xml:space="preserve">
+    <value>Discard this text?</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Message" xml:space="preserve">
+    <value>This text was not saved. If you discard it, it is gone.</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Ok" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Cancel" xml:space="preserve">
+    <value>Keep editing</value>
+  </data>
+  <data name="FreeText_ResolveFirst" xml:space="preserve">
+    <value>Finish with the text that was not saved first: save it or cancel it.</value>
+  </data>
+  <!-- UI-04: Cell Notes panel (calendar-cell-notes.js, Pages/Calendar/Notes.cshtml) -->
+  <data name="CellNotes_Title" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="CellNotes_Close" xml:space="preserve">
+    <value>Close notes</value>
+  </data>
+  <data name="CellNotes_Loading" xml:space="preserve">
+    <value>Loading notes...</value>
+  </data>
+  <data name="CellNotes_Unavailable" xml:space="preserve">
+    <value>These notes are not available.</value>
+  </data>
+  <data name="CellNotes_LoadFailed" xml:space="preserve">
+    <value>The notes could not be loaded.</value>
+  </data>
+  <data name="CellNotes_SignedOut" xml:space="preserve">
+    <value>Your session has ended. Sign in again to continue.</value>
+  </data>
+  <data name="CellNotes_Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="CellNotes_Stale" xml:space="preserve">
+    <value>The notes could not be refreshed. What you see may be out of date.</value>
+  </data>
+  <data name="CellNotes_ReadOnly" xml:space="preserve">
+    <value>You can read these notes but not change them here.</value>
+  </data>
+  <data name="CellNotes_CannotAdd" xml:space="preserve">
+    <value>You cannot add notes to this cell.</value>
+  </data>
+  <data name="CellNotes_Leftover" xml:space="preserve">
+    <value>Your text was not saved:</value>
+  </data>
+  <data name="CellNotes_ThisAll" xml:space="preserve">
+    <value>Notes on All</value>
+  </data>
+  <data name="CellNotes_ThisTab" xml:space="preserve">
+    <value>Notes on this tab</value>
+  </data>
+  <data name="CellNotes_FromAll" xml:space="preserve">
+    <value>From All (read only)</value>
+  </data>
+  <data name="CellNotes_FromTab" xml:space="preserve">
+    <value>From tab {0} (read only)</value>
+  </data>
+  <data name="CellNotes_FromRemovedTab" xml:space="preserve">
+    <value>From a removed tab (read only)</value>
+  </data>
+  <data name="CellNotes_FreeText" xml:space="preserve">
+    <value>Free Text</value>
+  </data>
+  <data name="CellNotes_NoNotes" xml:space="preserve">
+    <value>No notes yet.</value>
+  </data>
+  <data name="CellNotes_DeletedNotes" xml:space="preserve">
+    <value>Deleted notes</value>
+  </data>
+  <data name="CellNotes_AddNote" xml:space="preserve">
+    <value>Add note</value>
+  </data>
+  <data name="CellNotes_NewNote" xml:space="preserve">
+    <value>New note</value>
+  </data>
+  <data name="CellNotes_EditNote" xml:space="preserve">
+    <value>Edit note</value>
+  </data>
+  <data name="CellNotes_Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="CellNotes_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="CellNotes_Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="CellNotes_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="CellNotes_Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="CellNotes_History" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="CellNotes_HideHistory" xml:space="preserve">
+    <value>Hide history</value>
+  </data>
+  <data name="CellNotes_You" xml:space="preserve">
+    <value>(you)</value>
+  </data>
+  <data name="CellNotes_Edited" xml:space="preserve">
+    <value>edited</value>
+  </data>
+  <data name="CellNotes_DeletedNote" xml:space="preserve">
+    <value>Deleted note</value>
+  </data>
+  <data name="CellNotes_DeletedHidden" xml:space="preserve">
+    <value>The text of a deleted note is visible only to its author and to moderators. Open its history to read it.</value>
+  </data>
+  <data name="CellNotes_HistoryTitle" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="CellNotes_RevCreated" xml:space="preserve">
+    <value>Created</value>
+  </data>
+  <data name="CellNotes_RevEdited" xml:space="preserve">
+    <value>Edited</value>
+  </data>
+  <data name="CellNotes_RevDeleted" xml:space="preserve">
+    <value>Deleted</value>
+  </data>
+  <data name="CellNotes_RevModeratorDeleted" xml:space="preserve">
+    <value>Deleted by a moderator</value>
+  </data>
+  <data name="CellNotes_RevRestored" xml:space="preserve">
+    <value>Restored</value>
+  </data>
+  <data name="CellNotes_RevCleared" xml:space="preserve">
+    <value>Cleared</value>
+  </data>
+  <data name="CellNotes_RevUnknown" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="CellNotes_TextHidden" xml:space="preserve">
+    <value>Text hidden</value>
+  </data>
+  <data name="CellNotes_RestoreVersion" xml:space="preserve">
+    <value>Restore this version</value>
+  </data>
+  <data name="CellNotes_ErrEmpty" xml:space="preserve">
+    <value>A note cannot be empty.</value>
+  </data>
+  <data name="CellNotes_ErrInvalid" xml:space="preserve">
+    <value>The note could not be saved.</value>
+  </data>
+  <data name="CellNotes_ErrSignedOut" xml:space="preserve">
+    <value>Your session has ended. Your text is kept; sign in again and save.</value>
+  </data>
+  <data name="CellNotes_ErrForbidden" xml:space="preserve">
+    <value>You are not allowed to save this note. Your text is kept.</value>
+  </data>
+  <data name="CellNotes_ErrFailed" xml:space="preserve">
+    <value>The note could not be saved. Your text is kept; try again.</value>
+  </data>
+  <data name="CellNotes_ErrUnavailable" xml:space="preserve">
+    <value>This cell is no longer available. Your text is kept.</value>
+  </data>
+  <data name="CellNotes_ConflictTitle" xml:space="preserve">
+    <value>This note was changed by someone else.</value>
+  </data>
+  <data name="CellNotes_ConflictTheirs" xml:space="preserve">
+    <value>Their version:</value>
+  </data>
+  <data name="CellNotes_Overwrite" xml:space="preserve">
+    <value>Overwrite with mine</value>
+  </data>
+  <data name="CellNotes_UseTheirs" xml:space="preserve">
+    <value>Use their version</value>
+  </data>
+  <data name="CellNotes_KeepEditing" xml:space="preserve">
+    <value>Keep editing</value>
+  </data>
+  <data name="CellNotes_Gone" xml:space="preserve">
+    <value>This note was deleted while you were editing. Your text is kept.</value>
+  </data>
+  <data name="CellNotes_AddAsNew" xml:space="preserve">
+    <value>Save as a new note</value>
+  </data>
+  <data name="CellNotes_ChangedElsewhere" xml:space="preserve">
+    <value>This note changed elsewhere while you were editing. If you save, you will be asked how to combine the two.</value>
+  </data>
+  <data name="CellNotes_CellGone" xml:space="preserve">
+    <value>This cell is no longer available. Copy your text before you close the panel.</value>
+  </data>
+  <data name="CellNotes_Saved" xml:space="preserve">
+    <value>Note saved.</value>
+  </data>
+  <data name="CellNotes_DeletedAnnounce" xml:space="preserve">
+    <value>Note deleted.</value>
+  </data>
+  <data name="CellNotes_RestoredAnnounce" xml:space="preserve">
+    <value>Note restored.</value>
+  </data>
+  <data name="CellNotes_OpenInOverview" xml:space="preserve">
+    <value>Open in Overview</value>
+  </data>
+  <data name="CellNotes_ConfirmDeleteTitle" xml:space="preserve">
+    <value>Delete this note?</value>
+  </data>
+  <data name="CellNotes_ConfirmDeleteOwn" xml:space="preserve">
+    <value>The note stays in its history and you can restore it.</value>
+  </data>
+  <data name="CellNotes_ConfirmDeleteOther" xml:space="preserve">
+    <value>This note was written by someone else. After you delete it, only its author and moderators can read its text or restore it.</value>
+  </data>
+  <data name="CellNotes_ConfirmDiscardTitle" xml:space="preserve">
+    <value>Discard the unsaved note?</value>
+  </data>
+  <data name="CellNotes_ConfirmDiscardMessage" xml:space="preserve">
+    <value>The text you typed has not been saved. If you continue it is lost.</value>
+  </data>
+  <data name="CellNotes_Discard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="CellNotes_ToastDeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
+  </data>
+  <data name="CellNotes_ToastRestoreFailed" xml:space="preserve">
+    <value>The note could not be restored.</value>
+  </data>
+  <data name="CellNotes_ToastSignedOut" xml:space="preserve">
+    <value>Your session has ended. Sign in again.</value>
+  </data>
+  <data name="CellNotes_ToastForbidden" xml:space="preserve">
+    <value>You are not allowed to do that.</value>
+  </data>
+  <data name="CellNotes_ToastAlreadyGone" xml:space="preserve">
+    <value>The note was already changed. The list is refreshed.</value>
+  </data>
+  <data name="CellNotes_BackToCalendar" xml:space="preserve">
+    <value>Back to the calendar</value>
+  </data>
+  <!-- UI-04 fix round 1: a row that cannot be named, the note length limit, and the Free Text history labels (masculine in Hebrew: a text, not a note) -->
+  <data name="CellNotes_RowUnavailable" xml:space="preserve">
+    <value>Row details are not available.</value>
+  </data>
+  <data name="CellNotes_ErrTooLong" xml:space="preserve">
+    <value>The note is longer than {0} characters. Shorten it to save.</value>
+  </data>
+  <data name="CellNotes_FtRevCreated" xml:space="preserve">
+    <value>Created</value>
+  </data>
+  <data name="CellNotes_FtRevEdited" xml:space="preserve">
+    <value>Edited</value>
+  </data>
+  <data name="CellNotes_FtRevCleared" xml:space="preserve">
+    <value>Cleared</value>
+  </data>
+  <data name="CellNotes_FtRevRestored" xml:space="preserve">
+    <value>Restored</value>
+  </data>
+  <data name="CellNotes_FtRevUnknown" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="CalAccess_SheetTitle" xml:space="preserve">
+    <value>Text and notes</value>
+  </data>
+  <data name="CalAccess_EditFreeText" xml:space="preserve">
+    <value>Edit free text</value>
+  </data>
+  <data name="CalAccess_Notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="CalAccess_NotesCount" xml:space="preserve">
+    <value>Notes ({0})</value>
+  </data>
+  <data name="CalAccess_Details" xml:space="preserve">
+    <value>Details: {0}</value>
+  </data>
+  <data name="CalAccess_ChipHint" xml:space="preserve">
+    <value>Press Enter to open the details</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>Written by</value>
   </data>

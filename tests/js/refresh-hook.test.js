@@ -174,8 +174,8 @@ test('triggerCalendarRefresh still coalesces: calls during a refresh give exactl
 // ---- Quick Entry registration (static: the file is one large DOM-bound IIFE; behaviour is a Phase B check) ---------
 
 test('Quick Entry registers its open input with the guard only with the switch on, and unregisters it on close', () => {
-    const { readJs } = require('./helpers');
-    const js = readJs('calendar-quick-entry.js');
+    // A match on SOURCE text: always the source file (the minifier of the served copies renames the IIFE's local functions).
+    const js = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'wwwroot', 'js', 'calendar-quick-entry.js'), 'utf8');
     const register = js.slice(js.indexOf('function registerWithEditGuard(input)'), js.indexOf('function unregisterFromEditGuard(input)'));
     assert.match(register, /if \(!modesOn\(\)\) return;/, 'switch off: nothing is registered');
     assert.match(register, /isDirty: function \(\) \{ return \(input\.value \|\| ''\) !== ''; \}/, 'dirty = a non-empty value');
