@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
+using ShiftManager.ViewComponents;
 using Xunit;
 using H = ShiftManager.Tests.Helpers.AnnotationEndpointHarness;
 using W = ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
@@ -24,25 +25,44 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <item><b>The mode preference does NOT count as an annotation query</b> and has its own budget: exactly 1 command on
 /// <c>UserCalendarModePreferences</c> (the stored mode of the mode selector, FND-06 / UI-01). It holds no annotation
 /// content and is read by the selector, not by the grid.</item>
-/// <item><b>Draft reads do NOT count either</b>, and a render without an active draft of the caller sends none: 0 commands
-/// on <c>DraftAnnotationChanges</c>. (A render inside the caller's own draft may read the staged changes once; that read
-/// belongs to UI-06 and is not part of the "2".)</item>
+/// <item><b>Draft reads do NOT count either</b>, and a render outside Draft Mode sends none: 0 commands on
+/// <c>DraftAnnotationChanges</c> and 0 on <c>DraftSessions</c>.</item>
 /// <item>With the switch off, or for a calendar the caller may not view: 0 commands on all six tables.</item>
+/// </list>
+///
+/// <para><b>The Draft budget (UI-06; its own numbers, never folded into the 2).</b> Since fix round 2 the kit runs the real
+/// Draft path of a render — the real draft service of the page model, the real staging service inside the grid builder and
+/// the real <c>DraftCommitClientHook.BuildAsync</c> — so the zeros above are measured on a path that could send those
+/// commands, and the tests of the last region prove it by sending them. A render in Draft Mode (<c>?DraftMode=true</c>):</para>
+/// <list type="bullet">
+/// <item>switch on, no active draft of the caller: content 2, <c>DraftSessions</c> 1 (the page looks for its draft),
+/// <c>DraftAnnotationChanges</c> 0;</item>
+/// <item>switch on, the caller's own active draft: content still 2, <c>DraftSessions</c> 3 (the page finds the draft; the
+/// mode configuration re-checks that it is the caller's own active draft of this calendar; the grid builder asks the staging
+/// service the same before it overlays), <c>DraftAnnotationChanges</c> 1 (the staged rows, one read whatever their number);</item>
+/// <item>switch off, the caller's own active draft: content 0, preferences 0, <c>DraftSessions</c> 2 (the page; the hook's
+/// session check), <c>DraftAnnotationChanges</c> 1 (<c>HasStagedAsync</c>: one existence check, with or without staged rows).</item>
 /// </list>
 /// </summary>
 public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
 {
     private const string Preferences = "UserCalendarModePreferences";
     private const string Staged = "DraftAnnotationChanges";
+    private const string Sessions = "DraftSessions";
 
+    private DraftAnnotationTestKit _draft = null!;
     private H _h = null!;
     private W World => _h.World;
 
-    public async Task InitializeAsync() => _h = await H.CreateAsync();
+    public async Task InitializeAsync()
+    {
+        _draft = await DraftAnnotationTestKit.CreateAsync();
+        _h = _draft.H;
+    }
 
     public Task DisposeAsync()
     {
-        _h.Dispose();
+        _draft.Dispose();
         return Task.CompletedTask;
     }
 
@@ -87,6 +107,7 @@ public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
         counter.AnnotationContentCommands.Should().HaveCount(2, because);
         counter.CountFor(Preferences).Should().Be(1, "the stored mode is one read of its own (not an annotation query)");
         counter.CountFor(Staged).Should().Be(0, "no draft is active: nothing staged is read");
+        counter.CountFor(Sessions).Should().Be(0, "outside Draft Mode no draft session is looked for");
     }
 
     public static TheoryData<int?, string, string> Renders => new()
@@ -199,6 +220,8 @@ public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
         counter.AnnotationContentCommands.Should().BeEmpty();
         counter.CountFor(Preferences).Should().Be(0);
         counter.CountFor(Staged).Should().Be(0);
+        counter.CountFor(Sessions).Should().Be(0);
+        page.Hook.Should().BeSameAs(DraftCommitClientHook.None, "the hook ran and wrote nothing");
     }
 
     [Fact]
@@ -213,5 +236,135 @@ public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
         _ = await page.Db.CalendarFreeTexts.AsNoTracking().Where(f => f.Date == W.D).ToListAsync();
 
         counter.AnnotationContentCommands.Should().HaveCount(3);
+    }
+
+    // ---- UI-06: the Draft path of a render (real draft service, real staging service, real hook) -------------------------
+
+    private static readonly CellAnchor StagedSlot = H.Slot(All, W.AlhutMorning);
+
+    /// <summary>The caller's active draft of the Alhut calendar for the rendered week, with <paramref name="staged"/>
+    /// staged changes (a Free Text on a slot, then note adds).</summary>
+    private async Task<int> DraftOfAsync(int owner, int staged)
+    {
+        var session = await _draft.AddSessionAsync(owner);
+        if (staged > 0)
+            await _draft.StageFreeTextAsync(session, StagedSlot, "staged text", owner);
+        for (var i = 1; i < staged; i++)
+            await _draft.StageNoteAddAsync(session, H.Header(All, W.D.AddDays(i % 7)), $"staged note {i}", owner);
+        return session;
+    }
+
+    [Fact]
+    public async Task WithoutDraftMode_AnActiveDraftWithStagedRows_IsNotRead()
+    {
+        await SeedAnnotationsAsync(days: 1);
+        await DraftOfAsync(W.PMoleculeAdmin, staged: 3);
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(World, W.PMoleculeAdmin, interceptor: counter);
+
+        var (model, config, _) = await page.RenderAsync(W.Molecule1, W.Alhut);
+
+        model.ActiveDraftId.Should().BeNull();
+        config!.DraftSessionId.Should().BeNull();
+        model.CalendarData.Annotations!.Cell(AnnotationAnchorKind.ShiftSlot, W.D, W.AlhutMorning)!.Staged.Should().BeNull();
+        page.Hook.Should().BeSameAs(DraftCommitClientHook.None);
+        ShouldBeTheBudget(counter, "the live page of a user who has a draft elsewhere is the plain render: 2 + 0");
+    }
+
+    [Fact]
+    public async Task InDraftMode_WithoutAnActiveDraft_OnlyThePageLooksForOne()
+    {
+        await SeedAnnotationsAsync(days: 1);
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(World, W.PMoleculeAdmin, interceptor: counter);
+
+        var (model, config, _) = await page.RenderAsync(W.Molecule1, W.Alhut, draftMode: true);
+
+        model.ActiveDraftId.Should().BeNull();
+        config!.DraftSessionId.Should().BeNull();
+        page.Hook.Should().BeSameAs(DraftCommitClientHook.None);
+        counter.AnnotationContentCommands.Should().HaveCount(2);
+        counter.CountFor(Preferences).Should().Be(1);
+        counter.CountFor(Sessions).Should().Be(1, "the page model looks for the caller's draft of this week");
+        counter.CountFor(Staged).Should().Be(0, "no active draft: nothing staged is read");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public async Task InTheCallersOwnDraft_TheStagedRowsAreOneRead_OnTopOfTheTwo(int staged)
+    {
+        await SeedAnnotationsAsync(days: 1);
+        var session = await DraftOfAsync(W.PMoleculeAdmin, staged);
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(World, W.PMoleculeAdmin, interceptor: counter);
+
+        var (model, config, _) = await page.RenderAsync(W.Molecule1, W.Alhut, draftMode: true);
+
+        model.ActiveDraftId.Should().Be(session);
+        config!.DraftSessionId.Should().Be(session);
+        model.CalendarData.Annotations!.Cell(AnnotationAnchorKind.ShiftSlot, W.D, W.AlhutMorning)!.Staged!.Text
+            .Should().Be("staged text", "the real staging service fed the grid: the path under count is the real one");
+        page.Hook!.Commit.Should().NotBeNull("switch on, in a draft: the commit goes through CalendarDraftCommit");
+        page.Hook.NotPublishedCheck.Should().BeNull();
+
+        counter.CountFor("CalendarFreeTexts").Should().Be(1);
+        counter.CountFor("CalendarCellNotes").Should().Be(1);
+        counter.AnnotationContentCommands.Should().HaveCount(2, "the overlay does not repeat the range read");
+        counter.CountFor(Preferences).Should().Be(1);
+        // The Draft budget, on its own: three session reads (page model; mode configuration; grid builder → staging) and
+        // ONE read of the staged rows, whatever their number. The hook reads nothing with the switch on.
+        counter.CountFor(Sessions).Should().Be(3);
+        counter.CountFor(Staged).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InSomeoneElsesDraftWeek_NothingStagedIsRead()
+    {
+        await DraftOfAsync(W.PMoleculeAdmin, staged: 2);
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(World, W.PEmployee, interceptor: counter);
+
+        var (model, config, _) = await page.RenderAsync(W.Molecule1, W.Alhut, draftMode: true);
+
+        model.ActiveDraftId.Should().BeNull("a draft is its owner's alone");
+        config!.DraftSessionId.Should().BeNull();
+        counter.AnnotationContentCommands.Should().HaveCount(2);
+        counter.CountFor(Sessions).Should().Be(1);
+        counter.CountFor(Staged).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public async Task SwitchOff_InTheCallersOwnDraft_TheHookAsksOnceWhetherAnythingIsStaged(int staged)
+    {
+        await SeedAnnotationsAsync(days: 1);
+        var session = await DraftOfAsync(W.PMoleculeAdmin, staged);   // staged while the switch was on
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(World, W.PMoleculeAdmin, switchOn: false, interceptor: counter);
+
+        var (model, config, _) = await page.RenderAsync(W.Molecule1, W.Alhut, draftMode: true);
+
+        model.ActiveDraftId.Should().Be(session);
+        config.Should().BeNull();
+        model.CalendarData.Annotations.Should().BeNull();
+        if (staged == 0)
+            page.Hook.Should().BeSameAs(DraftCommitClientHook.None, "nothing staged: nothing is written into the page");
+        else
+        {
+            page.Hook!.Commit.Should().BeNull();
+            page.Hook.NotPublishedCheck.Should().NotBeNull("staged rows are left over: the report gains its one line");
+            page.Hook.NotPublishedLine.Should().NotBeNull();
+        }
+
+        counter.AnnotationContentCommands.Should().BeEmpty("with the switch off no annotation content is ever read");
+        counter.CountFor(Preferences).Should().Be(0);
+        // The switch-off Draft budget: the page model's draft lookup + the hook's session check, and ONE existence check
+        // on the staged rows (HasStagedAsync: EXISTS, no row loaded), with or without staged rows.
+        counter.CountFor(Sessions).Should().Be(2);
+        counter.CountFor(Staged).Should().Be(1);
+        counter.Commands.Single(sql => sql.Contains("\"DraftAnnotationChanges\"", StringComparison.Ordinal))
+            .Should().Contain("EXISTS", "it is an existence check, not a load");
     }
 }

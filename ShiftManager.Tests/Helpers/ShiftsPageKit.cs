@@ -28,9 +28,14 @@ namespace ShiftManager.Tests.Helpers;
 /// <see cref="AppDbContext"/> of a <see cref="CalendarAnnotationWorld"/> (real SQLite), which is the request's context: an
 /// interceptor given here sees every command the page render sends.
 /// <para>Real: the context, the tenant resolver, the grant service, the job-type, tab and shift-calendar services, the
-/// scope resolver, the authorizer, the anchor validator, the annotation service, the mode preference service. Mocked (no
-/// annotation read can hide there — none of them is given the annotation tables): localisation, text entries, day notes,
-/// trainees, chore types, distribution lists, categories, justice, drafts, feature flags, row order, column widths.</para>
+/// scope resolver, the authorizer, the anchor validator, the annotation service, the mode preference service, and — since
+/// UI-06 — the Draft path of a render: the real <see cref="DraftModeService"/> (the page's active draft and its overlay),
+/// the real <see cref="DraftAnnotationStaging"/> (given to the grid builder AND registered in the request's services, where
+/// <see cref="DraftCommitClientHook"/> looks it up) and the real <see cref="DraftCommitClientHook.BuildAsync"/>, called with
+/// the page's own arguments. Mocked (no annotation or draft read can hide there — none of them is given the context):
+/// localisation, text entries, day notes, trainees, chore types, distribution lists, categories, justice, feature flags,
+/// row order, column widths; of the staging service only what a read never calls (realtime publisher, audit), and of the
+/// draft service only the assignment service (staging a scheduling cell — not part of a render).</para>
 /// </summary>
 internal sealed class ShiftsPageKit : IDisposable
 {
@@ -46,7 +51,32 @@ internal sealed class ShiftsPageKit : IDisposable
             options.AddInterceptors(interceptor);
         Db = new AppDbContext(options.Options, _caller.Tenant);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
+        // UI-06: the hook resolves the staging service from the request's services, as in the application.
+        Staging = new DraftAnnotationStaging(Db, Resolver(), Authorizer(),
+            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), Mock.Of<ShiftManager.Hubs.ICalendarNotificationService>(),
+            Mock.Of<IAuditLogService>(), new TeamProjectionRoster(Db, W.JobTypes(Db)), new W.FixedTime(W.D),
+            NullLogger<DraftAnnotationStaging>.Instance);
+        _caller.Http.RequestServices = new WithStaging(_caller.Http.RequestServices, Staging);
     }
+
+    /// <summary>The request's services plus the request's staging service (on the counted context).</summary>
+    private sealed class WithStaging : IServiceProvider
+    {
+        private readonly IServiceProvider _inner;
+        private readonly IDraftAnnotationStaging _staging;
+
+        public WithStaging(IServiceProvider inner, IDraftAnnotationStaging staging)
+        {
+            _inner = inner;
+            _staging = staging;
+        }
+
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IDraftAnnotationStaging) ? _staging : _inner.GetService(serviceType);
+    }
+
+    /// <summary>The request's REAL staging service (what the grid builder overlays from and the hook asks).</summary>
+    public DraftAnnotationStaging Staging { get; }
 
     /// <summary>The request's context (counted when an interceptor was given).</summary>
     public AppDbContext Db { get; }
@@ -65,7 +95,7 @@ internal sealed class ShiftsPageKit : IDisposable
 
     /// <summary>The page model of this request, not yet run.</summary>
     public ShiftsModel Model(int? moleculeId, int? jobTypeId, int? tab = null, string mode = "shift", string viewMode = "week",
-        DateOnly? start = null)
+        DateOnly? start = null, bool draftMode = false)
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
@@ -106,7 +136,8 @@ internal sealed class ShiftsPageKit : IDisposable
             distributionListService: lists.Object,
             categoryService: categories.Object,
             tabService: new ShiftTabService(Db),
-            draftService: Mock.Of<IDraftModeService>(),
+            draftService: new DraftModeService(Db, Mock.Of<IShiftAssignmentService>(),
+                new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http })),
             featureFlags: Mock.Of<IFeatureFlagService>());
         model.PageContext = new PageContext { HttpContext = _caller.Http };
         model.MoleculeId = moleculeId;
@@ -114,6 +145,7 @@ internal sealed class ShiftsPageKit : IDisposable
         model.Tab = tab;
         model.Mode = mode;
         model.ViewMode = viewMode;
+        model.DraftMode = draftMode;
         model.Start = (start ?? W.D).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         // The page reads ?Tab= from the query to tell an explicit choice from a remembered one.
         if (tab.HasValue)
@@ -139,11 +171,14 @@ internal sealed class ShiftsPageKit : IDisposable
             .ForShiftsAsync(_caller.Http.User, model.MoleculeId, model.JobTypeId, model.Tab, model.CanWriteNote, model.CanEdit,
                 model.ActiveDraftId);
 
+    /// <summary>What the last <see cref="RenderAsync"/> got from <see cref="DraftCommitClientHook.BuildAsync"/>.</summary>
+    public DraftCommitClientHook? Hook { get; private set; }
+
     /// <summary>The grid component's invocation on <paramref name="grid"/> (it loads the annotations; nothing is rendered).</summary>
     public async Task InvokeGridAsync(ExcelCalendarTableViewModel grid)
     {
         var builder = new CalendarAnnotationGridBuilder(Resolver(), Authorizer(),
-            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D));
+            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D), Staging);
         var rowOrder = new Mock<ICalendarRowOrderService>();
         rowOrder.Setup(r => r.GetOrderMapAsync(It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync(new Dictionary<(string GroupId, string RowId), int>());
@@ -167,19 +202,24 @@ internal sealed class ShiftsPageKit : IDisposable
 
     /// <summary>
     /// The whole render, in the page's order: <c>OnGetAsync</c> → the mode configuration → (as <c>Shifts.cshtml</c> does)
-    /// the grid takes that configuration → the grid component, when the page draws a grid at all (rows, or a row-less
-    /// calendar with the switch on). Returns the page model, the configuration and whether a grid was drawn.
+    /// the grid takes that configuration → the Draft-commit hook (UI-06; kept in <see cref="Hook"/>) → the grid component,
+    /// when the page draws a grid at all (rows, or a row-less calendar with the switch on). Returns the page model, the
+    /// configuration and whether a grid was drawn. <paramref name="draftMode"/> is the page's <c>?DraftMode=true</c>.
     /// </summary>
     public async Task<(ShiftsModel Model, AnnotationConfig? Config, bool GridDrawn)> RenderAsync(int? moleculeId, int? jobTypeId,
-        int? tab = null, string mode = "shift", string viewMode = "week", DateOnly? start = null)
+        int? tab = null, string mode = "shift", string viewMode = "week", DateOnly? start = null, bool draftMode = false)
     {
-        var model = Model(moleculeId, jobTypeId, tab, mode, viewMode, start);
+        var model = Model(moleculeId, jobTypeId, tab, mode, viewMode, start, draftMode);
         var result = await model.OnGetAsync();
         if (result is not PageResult)
             throw new InvalidOperationException($"The Shifts page did not render: {result.GetType().Name}");
         var config = await ModeConfigAsync(model);
         if (config is not null)
             model.CalendarData.AnnotationConfig = config;
+        // Shifts.cshtml, right after the configuration: the same call with the same arguments (the two texts are the
+        // page's localized strings; their content does not change what is read).
+        Hook = await DraftCommitClientHook.BuildAsync(_caller.Http, config, model.DraftMode ? model.ActiveDraftId : null,
+            "/Calendar/Table?handler=CommitDraft", "DraftCommit_NotPublished {0}", "Draft_ReturnToLive");
         var drawn = model.CalendarData.Rows.Count > 0 || ShiftsModel.RendersRowlessGrid(model.CalendarData, config);
         if (drawn)
             await InvokeGridAsync(model.CalendarData);
