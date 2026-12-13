@@ -81,6 +81,9 @@ public sealed class AnnotationConfig
     public static AnnotationConfig? ForOnDuty(int? areaId) =>
         areaId is > 0 ? From(CalendarRef.OnDuty(areaId.Value)) : null;
 
+    /// <summary>TM-01 (RED stub): the grid configuration of the Team page.</summary>
+    public static AnnotationConfig? ForTeamGrid(AnnotationConfig? modeConfig, int? deskCompanyId) => null;
+
     private static AnnotationConfig From(CalendarRef calendar) => new()
     {
         ScopeKey = calendar.ScopeKey,

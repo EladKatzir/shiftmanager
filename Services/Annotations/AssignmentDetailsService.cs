@@ -39,14 +39,17 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
     private readonly ICompanyLocalizationService _names;
     private readonly IStringLocalizer<SharedResources> _localizer;
 
+    private readonly ITeamProjectionRoster? _teamRoster;
+
     public AssignmentDetailsService(AppDbContext db, ICalendarAnchorValidator validator, ITenantResolver tenant,
-        ICompanyLocalizationService names, IStringLocalizer<SharedResources> localizer)
+        ICompanyLocalizationService names, IStringLocalizer<SharedResources> localizer, ITeamProjectionRoster? teamRoster = null)
     {
         _db = db;
         _validator = validator;
         _tenant = tenant;
         _names = names;
         _localizer = localizer;
+        _teamRoster = teamRoster;
     }
 
     /// <inheritdoc/>
