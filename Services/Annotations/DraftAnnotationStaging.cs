@@ -38,6 +38,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     private readonly ICalendarAnnotationService _annotations;
     private readonly ICalendarNotificationService _notifications;
     private readonly IAuditLogService _audit;
+    private readonly ITeamProjectionRoster _teamRoster;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DraftAnnotationStaging> _logger;
 
@@ -48,6 +49,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         ICalendarAnnotationService annotations,
         ICalendarNotificationService notifications,
         IAuditLogService audit,
+        ITeamProjectionRoster teamRoster,
         TimeProvider timeProvider,
         ILogger<DraftAnnotationStaging> logger)
     {
@@ -57,6 +59,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         _annotations = annotations ?? throw new ArgumentNullException(nameof(annotations));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
+        _teamRoster = teamRoster ?? throw new ArgumentNullException(nameof(teamRoster));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -135,7 +138,8 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     // Staging
     // =================================================================================================================
 
-    public async Task<StageResult> StageFreeTextAsync(int draftSessionId, CellAnchor a, string text, int userId)
+    public async Task<StageResult> StageFreeTextAsync(int draftSessionId, CellAnchor a, string text, int userId,
+        int baseVersion)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(text);
@@ -165,6 +169,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             && c.AnchorKind == kind && c.Date == date && c.TargetId == target);
         if (existing is not null)
         {
+            // R139: an editor opened before the staged change's base must not replace the staged text.
+            if (baseVersion < existing.BaseVersion)
+                return new StageResult.FreeTextConflict(ServerFreeTextOf(await ReadLiveFreeTextAsync(a)));
             // One change per anchor and draft; the base version stays the one of the FIRST staging (05 §8).
             existing.Text = normalized;
             existing.UpdatedAt = UtcNow();
@@ -172,7 +179,12 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             return new StageResult.Staged(existing.Id);
         }
 
-        var liveVersion = (await ReadLiveFreeTextAsync(a))?.Version ?? 0;
+        // R139: ONE read is both compared with the editor's version and recorded as the base — a stale editor is
+        // answered like the live save (409 { server }, nothing staged) and a later live write still clashes at commit.
+        var live = await ReadLiveFreeTextAsync(a);
+        var liveVersion = live?.Version ?? 0;
+        if (baseVersion < liveVersion)
+            return new StageResult.FreeTextConflict(ServerFreeTextOf(live));
         var change = await NewChangeAsync(draftSessionId, a, DraftAnnotationOp.FreeTextSet);
         change.Text = normalized;
         change.BaseVersion = liveVersion;
@@ -188,6 +200,10 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             var winner = await _db.DraftAnnotationChanges.FirstAsync(c =>
                 c.DraftSessionId == draftSessionId && c.Op == DraftAnnotationOp.FreeTextSet && c.ScopeKey == scopeKey
                 && c.AnchorKind == kind && c.Date == date && c.TargetId == target);
+            // R139: the winner may have been staged on a newer live version than this editor was opened on (another
+            // tab): the same rule as staging again — its text is not replaced, the live value is answered.
+            if (baseVersion < winner.BaseVersion)
+                return new StageResult.FreeTextConflict(ServerFreeTextOf(await ReadLiveFreeTextAsync(a)));
             winner.Text = normalized;
             winner.UpdatedAt = UtcNow();
             await _db.SaveChangesAsync();
@@ -224,7 +240,8 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         return new StageResult.Staged(change.Id);
     }
 
-    public async Task<StageResult> StageNoteEditAsync(int draftSessionId, int cellNoteId, string text, int userId)
+    public async Task<StageResult> StageNoteEditAsync(int draftSessionId, int cellNoteId, string text, int userId,
+        int baseVersion)
     {
         ArgumentNullException.ThrowIfNull(text);
         var (session, refusal) = await BeginStageAsync(draftSessionId, userId);
@@ -236,6 +253,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         if (note is null)
             return new StageResult.NotFound();
         var access = await _authorizer.AuthorizeWriteAsync(note.Anchor, userId);
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await _teamRoster.HidesAsync(access.Context, note.Anchor))
+            return new StageResult.NotFound();
         if (MapGate(access) is { } gate)
             return gate;
         if (note.IsDeleted)
@@ -248,7 +268,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         if (CheckNoteText(text, out var normalized) is { } textError)
             return new StageResult.Invalid(textError);
 
-        return await UpsertNoteChangeAsync(draftSessionId, note, DraftAnnotationOp.NoteEdit, normalized);
+        // R139: the version is compared last, after every gate above (no version answer for a note the caller may
+        // not edit, see or know of).
+        return await UpsertNoteChangeAsync(draftSessionId, note, DraftAnnotationOp.NoteEdit, normalized, baseVersion);
     }
 
     public async Task<StageResult> StageNoteDeleteAsync(int draftSessionId, int cellNoteId, int userId)
@@ -281,6 +303,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         var permissions = await _authorizer.GetPermissionsAsync(context, userId);
         if (!permissions.CanRead(note.Anchor))
             return (new StageResult.NotFound(), false);
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await _teamRoster.HidesAsync(context, note.Anchor))
+            return (new StageResult.NotFound(), false);
         if (context.ReadOnlyReason is not null)
             return (new StageResult.Forbidden(), false);
         if (note.IsDeleted)
@@ -290,7 +315,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     }
 
     private async Task<StageResult> UpsertNoteChangeAsync(int draftSessionId, NoteFacts note, DraftAnnotationOp op,
-        string? text)
+        string? text, int? editorVersion = null)
     {
         var noteId = note.NoteId;
         // One staged edit OR delete per live note and draft: a later one replaces the earlier (05 §4 index).
@@ -299,6 +324,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             && (c.Op == DraftAnnotationOp.NoteEdit || c.Op == DraftAnnotationOp.NoteDelete));
         if (existing is not null)
         {
+            // R139: an editor opened before the staged change's base must not replace it.
+            if (editorVersion < existing.BaseVersion)
+                return await ReadNoteViewAsync(noteId) is { } server ? new StageResult.NoteConflict(server) : new StageResult.NotFound();
             existing.Op = op;
             existing.Text = text;
             existing.UpdatedAt = UtcNow();
@@ -309,7 +337,14 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         var change = await NewChangeAsync(draftSessionId, note.Anchor, op);
         change.CellNoteId = noteId;
         change.Text = text;
-        change.BaseVersion = await NoteVersionAsync(noteId);
+        // R139: ONE read is both compared with the editor's version and recorded as the base (a delete carries no
+        // editor version and is not compared).
+        var liveNote = await ReadNoteViewAsync(noteId);
+        if (liveNote is null)
+            return new StageResult.NotFound(); // vanished since the gates read it
+        if (editorVersion < liveNote.Version)
+            return new StageResult.NoteConflict(liveNote);
+        change.BaseVersion = liveNote.Version;
         _db.DraftAnnotationChanges.Add(change);
         try
         {
@@ -321,6 +356,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             var winner = await _db.DraftAnnotationChanges.FirstAsync(c =>
                 c.DraftSessionId == draftSessionId && c.CellNoteId == noteId
                 && (c.Op == DraftAnnotationOp.NoteEdit || c.Op == DraftAnnotationOp.NoteDelete));
+            // R139: as staging again — an editor opened before the winner's base does not replace the winner.
+            if (editorVersion < winner.BaseVersion)
+                return await ReadNoteViewAsync(noteId) is { } server ? new StageResult.NoteConflict(server) : new StageResult.NotFound();
             winner.Op = op;
             winner.Text = text;
             winner.UpdatedAt = UtcNow();
@@ -361,6 +399,10 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     // =================================================================================================================
     // Overlay and preview
     // =================================================================================================================
+
+    public Task<bool> HasStagedAsync(int draftSessionId) =>
+        // DraftAnnotationChanges carry no query filter; scope = one session whose owner the caller checked.
+        _db.DraftAnnotationChanges.AsNoTracking().AnyAsync(c => c.DraftSessionId == draftSessionId);
 
     public async Task<IReadOnlyList<StagedAnnotationView>> GetStagedAsync(int draftSessionId)
     {
@@ -806,9 +848,24 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             note.Deleted);
     }
 
-    private Task<int> NoteVersionAsync(int noteId) =>
-        // The note table carries no query filter (not IBelongsToCompany); no navigation is joined.
-        _db.CalendarCellNotes.AsNoTracking().Where(n => n.Id == noteId).Select(n => n.Version).FirstAsync();
+    /// <summary>The live note as the live edit's conflict answer shows it (a deleted note's text is withheld).</summary>
+    private Task<CellNoteView?> ReadNoteViewAsync(int noteId) =>
+        // SECURITY-AUDITED: the note table has no query filter; IgnoreQueryFilters keeps the joined Users (the author's
+        // name, of any desk) filter-free. Scope = one note id the caller was just resolved and authorized for (every
+        // staging gate ran before this read; row-id invariant).
+        _db.CalendarCellNotes.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.Id == noteId)
+            .Select(n => new CellNoteView(n.Id, n.AuthorUserId, n.AuthorUser != null ? n.AuthorUser.DisplayName : null,
+                n.DeletedAt != null ? "" : n.Text, n.Version, n.CreatedAt, n.UpdatedAt, n.DeletedAt != null,
+                n.DeletionKind, n.DeletedByUserId))
+            .FirstOrDefaultAsync();
+
+    /// <summary>The live Free Text in the live save's conflict shape (no row = the empty version 0). The editor's id
+    /// is not read here and not sent.</summary>
+    private static ServerFreeText ServerFreeTextOf(AnnotationLiveState? live) =>
+        live is null
+            ? new ServerFreeText(string.Empty, 0, null, null, default)
+            : new ServerFreeText(live.Text, live.Version, null, live.UpdatedByName, live.UpdatedAt);
 
     private async Task<int> FreeTextRowIdAsync(CellAnchor a)
     {

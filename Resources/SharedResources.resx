@@ -17252,6 +17252,147 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>Legacy day notes for {0} ({1})</value>
   </data>
+  <data name="FreeText_Editor_Label" xml:space="preserve">
+    <value>Free text</value>
+  </data>
+  <data name="FreeText_Level_Tab" xml:space="preserve">
+    <value>This tab: {0}</value>
+  </data>
+  <data name="FreeText_Level_Calendar" xml:space="preserve">
+    <value>Whole calendar</value>
+  </data>
+  <data name="FreeText_DraftLabel" xml:space="preserve">
+    <value>draft</value>
+  </data>
+  <data name="FreeText_Unsaved" xml:space="preserve">
+    <value>Not saved</value>
+  </data>
+  <data name="FreeText_Empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="FreeText_ReadOnly" xml:space="preserve">
+    <value>You can read this text but not change it.</value>
+  </data>
+  <data name="FreeText_ReadOnlyHint" xml:space="preserve">
+    <value>You cannot write free text here.</value>
+  </data>
+  <data name="FreeText_Loading" xml:space="preserve">
+    <value>Loading the saved text...</value>
+  </data>
+  <data name="FreeText_CannotOpen" xml:space="preserve">
+    <value>The text could not be opened. Try again.</value>
+  </data>
+  <data name="FreeText_Busy" xml:space="preserve">
+    <value>This text is being saved or edited. Try again in a moment.</value>
+  </data>
+  <data name="FreeText_Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="FreeText_Copy" xml:space="preserve">
+    <value>Copy text</value>
+  </data>
+  <data name="FreeText_Copied" xml:space="preserve">
+    <value>The text was copied.</value>
+  </data>
+  <data name="FreeText_TooLong" xml:space="preserve">
+    <value>The text is longer than {0} characters. Shorten it to save.</value>
+  </data>
+  <data name="FreeText_SaveFailed" xml:space="preserve">
+    <value>The text was not saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SaveUnknown" xml:space="preserve">
+    <value>The connection failed, so the text may or may not have been saved. It is kept here: try again.</value>
+  </data>
+  <data name="FreeText_SwitchedOff" xml:space="preserve">
+    <value>Notes are switched off, or this calendar is no longer available to you. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Forbidden" xml:space="preserve">
+    <value>You no longer have permission to write here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_Invalid" xml:space="preserve">
+    <value>This text cannot be saved here. Copy your text so it is not lost.</value>
+  </data>
+  <data name="FreeText_ChangedElsewhere" xml:space="preserve">
+    <value>Someone else changed this text. When you save, you will see both versions.</value>
+  </data>
+  <data name="FreeText_OtherTab" xml:space="preserve">
+    <value>This text is being edited in another tab.</value>
+  </data>
+  <data name="FreeText_RowGone" xml:space="preserve">
+    <value>This row is no longer displayed. You can still save or cancel.</value>
+  </data>
+  <data name="FreeText_Conflict_Title" xml:space="preserve">
+    <value>This text was changed by {0}. Your text is above.</value>
+  </data>
+  <data name="FreeText_Conflict_Someone" xml:space="preserve">
+    <value>someone else</value>
+  </data>
+  <data name="FreeText_Conflict_Theirs" xml:space="preserve">
+    <value>Their text</value>
+  </data>
+  <data name="FreeText_KeepMine" xml:space="preserve">
+    <value>Keep mine</value>
+  </data>
+  <data name="FreeText_UseTheirs" xml:space="preserve">
+    <value>Use theirs</value>
+  </data>
+  <data name="FreeText_EditMerged" xml:space="preserve">
+    <value>Edit merged</value>
+  </data>
+  <data name="FreeText_StoredNow" xml:space="preserve">
+    <value>Saved now</value>
+  </data>
+  <data name="FreeText_Recovery_Offer" xml:space="preserve">
+    <value>An unsaved draft of this text was found.</value>
+  </data>
+  <data name="FreeText_Recovery_Older" xml:space="preserve">
+    <value>An unsaved draft of this text was found. It is older than the saved text.</value>
+  </data>
+  <data name="FreeText_Recovery_Draft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="FreeText_Recovery_Use" xml:space="preserve">
+    <value>Use draft</value>
+  </data>
+  <data name="FreeText_Recovery_Discard" xml:space="preserve">
+    <value>Discard draft</value>
+  </data>
+  <data name="FreeText_Tray_Title" xml:space="preserve">
+    <value>Texts that were not saved</value>
+  </data>
+  <data name="FreeText_Tray_Blocked" xml:space="preserve">
+    <value>Texts that were not saved are waiting. Restore or discard them first.</value>
+  </data>
+  <data name="FreeText_Tray_Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="FreeText_Tray_Discard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_Tray_Compare" xml:space="preserve">
+    <value>This text was not saved. Compare it with what is saved now before you use it.</value>
+  </data>
+  <data name="FreeText_Tray_Text" xml:space="preserve">
+    <value>Text that was not saved</value>
+  </data>
+  <data name="FreeText_Tray_Use" xml:space="preserve">
+    <value>Use this text</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Title" xml:space="preserve">
+    <value>Discard this text?</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Message" xml:space="preserve">
+    <value>This text was not saved. If you discard it, it is gone.</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Ok" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Cancel" xml:space="preserve">
+    <value>Keep editing</value>
+  </data>
+  <data name="FreeText_ResolveFirst" xml:space="preserve">
+    <value>Finish with the text that was not saved first: save it or cancel it.</value>
+  </data>
   <!-- UI-04: Cell Notes panel (calendar-cell-notes.js, Pages/Calendar/Notes.cshtml) -->
   <data name="CellNotes_Title" xml:space="preserve">
     <value>Notes</value>
@@ -17496,6 +17637,162 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>Changed</value>
+  </data>
+  <data name="Annotation_DraftChangedLive" xml:space="preserve">
+    <value>Draft · changed live</value>
+  </data>
+  <data name="DraftClash_Title" xml:space="preserve">
+    <value>Notes changed while you were drafting</value>
+  </data>
+  <data name="DraftClash_Intro" xml:space="preserve">
+    <value>Choose what to keep for each one. Nothing is published until you confirm.</value>
+  </data>
+  <data name="DraftClash_Again" xml:space="preserve">
+    <value>The calendar changed again. Check your choices.</value>
+  </data>
+  <data name="DraftClash_Live" xml:space="preserve">
+    <value>On the calendar now</value>
+  </data>
+  <data name="DraftClash_Draft" xml:space="preserve">
+    <value>Your draft</value>
+  </data>
+  <data name="DraftClash_KeepLive" xml:space="preserve">
+    <value>Keep what is on the calendar</value>
+  </data>
+  <data name="DraftClash_UseDraft" xml:space="preserve">
+    <value>Use my draft</value>
+  </data>
+  <data name="DraftClash_Empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="DraftClash_NoteDeleted" xml:space="preserve">
+    <value>(the note was deleted)</value>
+  </data>
+  <data name="DraftClash_NoteGone" xml:space="preserve">
+    <value>(the note no longer exists)</value>
+  </data>
+  <data name="DraftClash_DraftDeletes" xml:space="preserve">
+    <value>(delete this note)</value>
+  </data>
+  <data name="DraftClash_KeepLiveOnly" xml:space="preserve">
+    <value>The draft change can no longer be applied.</value>
+  </data>
+  <data name="DraftClash_KindFreeText" xml:space="preserve">
+    <value>Cell text</value>
+  </data>
+  <data name="DraftClash_KindNote" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="DraftCommit_SaveFirst" xml:space="preserve">
+    <value>Some text could not be saved. Save or discard it, then commit the draft again.</value>
+  </data>
+  <data name="DraftCommit_Unknown" xml:space="preserve">
+    <value>The server did not answer. Reload the page to see whether the draft was committed.</value>
+  </data>
+  <data name="DraftCommit_AnnotationUnauthorized" xml:space="preserve">
+    <value>Note not published (no permission):</value>
+  </data>
+  <data name="DraftCommit_AnnotationRejected" xml:space="preserve">
+    <value>Note not published:</value>
+  </data>
+  <data name="DraftCommit_NotPublished" xml:space="preserve">
+    <value>{0} draft notes were not published because notes are switched off.</value>
+  </data>
+  <data name="CellNotes_DraftAdd" xml:space="preserve">
+    <value>Draft: new note</value>
+  </data>
+  <data name="CellNotes_DraftEdit" xml:space="preserve">
+    <value>Draft: edited</value>
+  </data>
+  <data name="CellNotes_DraftDelete" xml:space="preserve">
+    <value>Draft: will be deleted</value>
+  </data>
+  <data name="CalAccess_SheetTitle" xml:space="preserve">
+    <value>Text and notes</value>
+  </data>
+  <data name="CalAccess_EditFreeText" xml:space="preserve">
+    <value>Edit free text</value>
+  </data>
+  <data name="CalAccess_Notes" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="CalAccess_NotesCount" xml:space="preserve">
+    <value>Notes ({0})</value>
+  </data>
+  <data name="CalAccess_Details" xml:space="preserve">
+    <value>Details: {0}</value>
+  </data>
+  <data name="CalAccess_ChipHint" xml:space="preserve">
+    <value>Press Enter to open the details</value>
+  </data>
+  <data name="Overview_LegacyNoteWriteDisabled" xml:space="preserve">
+    <value>New notes are written as free text. Close this window and double-click the cell.</value>
+  </data>
+  <data name="CalendarNotify_Title" xml:space="preserve">
+    <value>A calendar note needs your attention</value>
+  </data>
+  <data name="CalendarNotify_Message" xml:space="preserve">
+    <value>{0} asked you to look at a note in {1}: {2}, {3}.</value>
+  </data>
+  <data name="CalendarNotify_EmailOpen" xml:space="preserve">
+    <value>Open the note</value>
+  </data>
+  <data name="CalendarNotify_NoText" xml:space="preserve">
+    <value>For privacy, this message does not include the text of the note. Open the calendar to read it.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOT_OFFERED" xml:space="preserve">
+    <value>Notifying is not available for a date header.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOTHING" xml:space="preserve">
+    <value>This cell has no saved note or text to notify about.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_INVALID_TOKEN" xml:space="preserve">
+    <value>The confirmation is not valid. Open the preview again.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_STALE" xml:space="preserve">
+    <value>The people or the text changed since the preview. Check the list again.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_RATE_LIMITED" xml:space="preserve">
+    <value>You have sent too many notifications in the last hour. Try again later.</value>
+  </data>
+  <data name="CalendarNotify_Action" xml:space="preserve">
+    <value>Notify relevant people</value>
+  </data>
+  <data name="CalendarNotify_WillNotify" xml:space="preserve">
+    <value>These people will be notified:</value>
+  </data>
+  <data name="CalendarNotify_CannotSee" xml:space="preserve">
+    <value>These people cannot see this cell and will not be notified:</value>
+  </data>
+  <data name="CalendarNotify_Nobody" xml:space="preserve">
+    <value>There is nobody to notify for this cell.</value>
+  </data>
+  <data name="CalendarNotify_Channels" xml:space="preserve">
+    <value>They get a notification in the app, and an email according to their own settings. The text of the note is not included.</value>
+  </data>
+  <data name="CalendarNotify_Send" xml:space="preserve">
+    <value>Send notification</value>
+  </data>
+  <data name="CalendarNotify_Sent" xml:space="preserve">
+    <value>Notification sent to {0} people.</value>
+  </data>
+  <data name="CalendarNotify_AlreadySent" xml:space="preserve">
+    <value>Everyone on the list was already notified about this text.</value>
+  </data>
+  <data name="CalendarNotify_Failed" xml:space="preserve">
+    <value>The notification could not be sent.</value>
+  </data>
+  <data name="CalendarNotify_Partial" xml:space="preserve">
+    <value>Notification sent to {0} people. {1} could not be notified. Try again to reach them.</value>
+  </data>
+  <data name="LegacyWrite_Disabled" xml:space="preserve">
+    <value>Notes on the calendar have changed. Reload the page and try again.</value>
+  </data>
+  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
+    <value>Shared shift: this text is only on this calendar</value>
+  </data>
+  <data name="FreeText_Level_SharedTab" xml:space="preserve">
+    <value>Shared shift: this text is only on this tab ({0})</value>
   </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>Written by</value>

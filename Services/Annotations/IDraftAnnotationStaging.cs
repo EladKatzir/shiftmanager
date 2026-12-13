@@ -26,16 +26,27 @@ public interface IDraftAnnotationStaging
     Task<DraftSessionAccess> CheckSessionAsync(int draftSessionId, int userId);
 
     /// <summary>Stages the Free Text of <paramref name="a"/>'s level (one change per anchor and draft: staging again
-    /// replaces the text and keeps the first <c>BaseVersion</c>). Empty text stages a clear.</summary>
-    Task<StageResult> StageFreeTextAsync(int draftSessionId, CellAnchor a, string text, int userId);
+    /// replaces the text and keeps the first <c>BaseVersion</c>). Empty text stages a clear.
+    /// <para><paramref name="baseVersion"/> is the version the drafter's editor was opened on (0 = no Free Text), as on
+    /// the live save (R139). After every gate: at the first staging, a <paramref name="baseVersion"/> lower than the
+    /// live version read there → <see cref="StageResult.FreeTextConflict"/> and nothing is staged; otherwise that same
+    /// read is recorded as the change's <c>BaseVersion</c>, so a later live write still clashes at commit. Staging
+    /// again: a <paramref name="baseVersion"/> lower than the recorded <c>BaseVersion</c> (an editor opened before the
+    /// first staging) is the same conflict; the recorded base is never moved.</para></summary>
+    Task<StageResult> StageFreeTextAsync(int draftSessionId, CellAnchor a, string text, int userId, int baseVersion);
 
     /// <summary>Stages a new Cell Note on <paramref name="a"/> (identified inside the draft by a new
     /// <c>StagedNoteKey</c>).</summary>
     Task<StageResult> StageNoteAddAsync(int draftSessionId, CellAnchor a, string text, int userId);
 
     /// <summary>Stages an edit of the live note <paramref name="cellNoteId"/> (one staged edit or delete per note and
-    /// draft; the anchor comes from the stored note — row-id invariant).</summary>
-    Task<StageResult> StageNoteEditAsync(int draftSessionId, int cellNoteId, string text, int userId);
+    /// draft; the anchor comes from the stored note — row-id invariant).
+    /// <para><paramref name="baseVersion"/> is the note version the drafter's editor was opened on, as on the live edit
+    /// (R139). The version is compared only after every gate (an unknown, unreadable, hidden, deleted or foreign note
+    /// is answered exactly as before — never by a version answer): lower than the live version read at the first
+    /// staging, or lower than the recorded <c>BaseVersion</c> when staging again →
+    /// <see cref="StageResult.NoteConflict"/>, nothing staged or replaced.</para></summary>
+    Task<StageResult> StageNoteEditAsync(int draftSessionId, int cellNoteId, string text, int userId, int baseVersion);
 
     /// <summary>Stages the deletion of the live note <paramref name="cellNoteId"/>. Like the live delete (R111) the
     /// anchor validator is not re-run.</summary>
@@ -44,6 +55,10 @@ public interface IDraftAnnotationStaging
     /// <summary>The session's staged changes (for the drafter's overlay), oldest first. The caller has checked that
     /// the session is the requester's.</summary>
     Task<IReadOnlyList<StagedAnnotationView>> GetStagedAsync(int draftSessionId);
+
+    /// <summary>Whether the session has any staged change (an existence check: no row is loaded). The caller has
+    /// checked that the session is the requester's.</summary>
+    Task<bool> HasStagedAsync(int draftSessionId);
 
     /// <summary>What the commit would ask about now: the clashes of the session's changes that its owner may still
     /// apply (a change the owner may no longer write is reported at commit as unauthorized, not as a clash). A clash
@@ -117,6 +132,13 @@ public abstract record StageResult
     /// <summary>400: <paramref name="ErrorKey"/> is one of <see cref="AnnotationErrorKeys"/> or
     /// <see cref="DraftAnnotationErrorKeys"/>.</summary>
     public sealed record Invalid(string ErrorKey) : StageResult;
+
+    /// <summary>409 <c>{ server }</c>, as the live Free Text save answers a stale editor (R139): the editor was opened
+    /// on an older version than <paramref name="Server"/>. Nothing was staged.</summary>
+    public sealed record FreeTextConflict(ServerFreeText Server) : StageResult;
+
+    /// <summary>409 <c>{ server }</c>, as the live note edit answers a stale editor (R139). Nothing was staged.</summary>
+    public sealed record NoteConflict(CellNoteView Server) : StageResult;
 }
 
 /// <summary>One staged change as the drafter's overlay shows it. <paramref name="Text"/> is null for a delete.</summary>

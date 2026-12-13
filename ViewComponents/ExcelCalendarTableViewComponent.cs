@@ -178,6 +178,15 @@ public class ExcelCalendarRow
     /// but no longer rendered there.</summary>
     public int? ShiftCount { get; set; }
     public Dictionary<DateOnly, ExcelCalendarCell> Cells { get; set; } = new();
+
+    /// <summary>
+    /// SH-01 (PDR-10): a Shifts By Shift row whose shift type another Shifts calendar draws too (no job type on a job-typed
+    /// calendar, or an area-wide type). Annotations on it are separate per calendar and per tab. Set by the Shifts page
+    /// only; rendered as <c>data-annot-shared</c> on the row ONLY when the row is an annotation anchor (the switch is on
+    /// and annotations are loaded) — the Free Text editor then names the level "this calendar" / "this tab". False, or the
+    /// switch off: not one byte.
+    /// </summary>
+    public bool SharedAcrossCalendars { get; set; }
 }
 
 public class ExcelCalendarGroup

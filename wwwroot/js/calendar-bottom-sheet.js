@@ -610,6 +610,25 @@
         cancelBtn.textContent = (window.AppLocalizer?.Close || 'Close');
         cancelBtn.addEventListener('click', close);
         actionsEl.appendChild(cancelBtn);
+
+        // UI-05: the annotation layer adds its entries (Edit free text, Notes, Details) to the sheet it was just filled for.
+        // The module exists only while the annotation switch is on (calendar-annotation-access.js, looked up at call time),
+        // so with the switch off nothing is called and the sheet is what it was.
+        var annotationAccess = window.CalendarAnnotationAccess;
+        if (annotationAccess && typeof annotationAccess.sheetPopulated === 'function') {
+            annotationAccess.sheetPopulated(cellData, bodyEl, close);
+        }
+    }
+
+    // UI-05: the activation router of the three calendar modes (calendar-modes.js), or null. It exists only while the
+    // annotation switch is on (<html data-calendar-modes="on">); with the switch off, or if the script did not load, the
+    // cell handler below asks nobody and behaves as before.
+    function annotationRouter() {
+        if (document.documentElement.getAttribute('data-calendar-modes') === 'on') {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.routeFor === 'function') return modes;
+        }
+        return null;
     }
 
     // --- Build context label for the sheet ---
@@ -1398,7 +1417,9 @@
             hasVacation: hasVacation,
             hasChore: hasChore,
             hasOnDuty: hasOnDuty,
-            note: note
+            note: note,
+            // UI-05 fix round 1 (M-2): the cell itself, for the annotation entries (a row id and a date can name two cells).
+            cell: cellEl
         };
     }
 
@@ -1409,6 +1430,14 @@
             return;
         }
 
+        // UI-02-FX2 AF-3: the controls of the annotation layer have an action of their own (the notes marker and the expand control open
+        // the text popover, the pencil and the chip's context indicator open the editor / the linked cell, the popover is the open text),
+        // so a tap on one is not a tap on the cell: it must not open this sheet over them (z-index 1050 covers the popover's 1031).
+        // The same "ignore the controls that act" selector list as calendar-assignment-details.js; it swallows nothing (no preventDefault,
+        // no stopPropagation), so the handlers of those controls, whenever they were registered, still get the click. These classes are
+        // written only by the annotation layer (the switch-on markup and the expand script), so a page with the switch off never matches.
+        var ANNOTATION_CONTROLS = '.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind, .cal-annot-popover';
+
         // Listen for taps on calendar cells
         document.addEventListener('click', function (e) {
             // Only respond to taps on excel calendar cells
@@ -1418,8 +1447,18 @@
             // Don't trigger if tapping the add button directly (let it handle itself)
             if (e.target.closest('.excel-calendar__add-btn')) return;
 
+            // Don't trigger on a control of the annotation layer (AF-3)
+            if (e.target.closest(ANNOTATION_CONTROLS)) return;
+
             // Don't trigger on assignment elements that have their own handlers
             if (e.target.closest('.excel-calendar__assignment[onclick]')) return;
+
+            // UI-05: with the switch on the router decides, by the pointer of THIS press (pointerdown's pointerType), what a
+            // press on a cell means in the current mode; the sheet opens only for the answer 'sheet' (a touch or pen tap).
+            // "This device has a touchscreen" (isTouchDevice, asked once at load) no longer turns a mouse click on a
+            // touchscreen laptop into a sheet. Like the guards above it only returns: nothing is swallowed.
+            var router = annotationRouter();
+            if (router && router.routeFor(e, cell) !== 'sheet') return;
 
             // Extract data and open sheet
             var cellData = extractCellData(cell);

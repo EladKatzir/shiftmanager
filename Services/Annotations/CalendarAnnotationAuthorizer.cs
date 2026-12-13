@@ -48,6 +48,7 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
     private readonly ICalendarAnchorValidator _validator;
     private readonly IShiftAssignScope _shiftAssignScope;
     private readonly IOnDutyService _onDutyService;
+    private readonly ITeamProjectionRoster _teamRoster;
 
     public CalendarAnnotationAuthorizer(AppDbContext db, IGrantService grantService, IJobTypeService jobTypeService,
         ICalendarScopeResolver resolver, ICalendarAnchorValidator validator, IShiftAssignScope shiftAssignScope,
@@ -60,6 +61,10 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
         _validator = validator;
         _shiftAssignScope = shiftAssignScope;
         _onDutyService = onDutyService;
+        // LEG-04 / SEC-1: the Team-roster gate of FilterRecipientsAsync. The roster reads through the same database and
+        // job-type service and takes the calendar context as an argument (the RECIPIENT's), so it is built here rather
+        // than injected: the gate cannot be left out by a registration.
+        _teamRoster = new TeamProjectionRoster(db, jobTypeService);
     }
 
     /// <inheritdoc/>
@@ -205,8 +210,13 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
             var context = await resolver.ResolveAsync(anchor.Calendar.ScopeKey, userId);
             if (!context.CanView)
                 continue;
-            if ((await GetPermissionsAsync(context, userId)).CanRead(anchor))
-                readers.Add(userId);
+            if (!(await GetPermissionsAsync(context, userId)).CanRead(anchor))
+                continue;
+            // SEC-1, in the RECIPIENT's own context: a person the Team page does not list for this recipient is a person
+            // they cannot read, so they are not a reader (and get no notification at all, not a redacted one).
+            if (await _teamRoster.HidesAsync(context, anchor))
+                continue;
+            readers.Add(userId);
         }
         return readers;
     }

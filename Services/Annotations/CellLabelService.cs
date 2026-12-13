@@ -37,9 +37,13 @@ public sealed class CellLabelService : ICellLabelService
     private readonly ICompanyLocalizationService _names;
     private readonly ITenantResolver _tenant;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly ITeamProjectionRoster _teamRoster;
 
+    /// <summary>The constructor the container uses (the only public one): the gate is the registered
+    /// <see cref="ITeamProjectionRoster"/>, the one every annotation read shares (SEC-1).</summary>
     public CellLabelService(AppDbContext db, ICalendarAnchorValidator validator, IJobTypeService jobTypes,
-        ICompanyLocalizationService names, ITenantResolver tenant, IStringLocalizer<SharedResources> localizer)
+        ICompanyLocalizationService names, ITenantResolver tenant, IStringLocalizer<SharedResources> localizer,
+        ITeamProjectionRoster teamRoster)
     {
         _db = db;
         _validator = validator;
@@ -47,6 +51,16 @@ public sealed class CellLabelService : ICellLabelService
         _names = names;
         _tenant = tenant;
         _localizer = localizer;
+        _teamRoster = teamRoster ?? throw new ArgumentNullException(nameof(teamRoster));
+    }
+
+    /// <summary>The same service with a gate built over this service's own context and job types: for the tests that
+    /// construct it by hand (the app's tests see internals). INTERNAL on purpose: the container only considers public
+    /// constructors, so it can never pick this one and bypass the registered gate.</summary>
+    internal CellLabelService(AppDbContext db, ICalendarAnchorValidator validator, IJobTypeService jobTypes,
+        ICompanyLocalizationService names, ITenantResolver tenant, IStringLocalizer<SharedResources> localizer)
+        : this(db, validator, jobTypes, names, tenant, localizer, new TeamProjectionRoster(db, jobTypes))
+    {
     }
 
     public async Task<CellLabels> GetLabelsAsync(CellAnchor anchor, CalendarContext context)
@@ -113,22 +127,6 @@ public sealed class CellLabelService : ICellLabelService
         }
     }
 
-    /// <summary>True when the Team page of <paramref name="deskId"/> would list the user under one of the job types it offers
-    /// (<see cref="CalendarRosterQueries.UsersForTeam"/>, over the job types of the desk's molecule — the page's own list).</summary>
-    private async Task<bool> IsListedOnTeamAsync(int deskId, int userId)
-    {
-        // Company has no tenant query filter (see CalendarLookup).
-        var moleculeId = await _db.Companies.AsNoTracking().Where(c => c.Id == deskId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
-        if (moleculeId is not int molecule)
-            return false;
-        var jobTypeIds = (await _jobTypes.GetJobTypesForMoleculeAsync(molecule)).Select(j => j.Id).ToList();
-        if (jobTypeIds.Count == 0)
-            return false;
-        // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the desk and the molecule's job types by the Team roster
-        // predicate; the request's desk filter would hide a desk other than its own, which is the very case (a Team projection).
-        return await CalendarRosterQueries.UsersForTeam(_db.Users.IgnoreQueryFilters(), deskId, jobTypeIds).AnyAsync(u => u.Id == userId);
-    }
-
     private async Task<string> LevelLabelAsync(CalendarRef calendar)
     {
         if (calendar.TabId is not int tabId)
@@ -151,6 +149,14 @@ public sealed class CellLabelService : ICellLabelService
 
     private async Task<string> NamedRowAsync(CellAnchor anchor, CalendarContext context)
     {
+        // SEC-1 (review I-1): a Team projection (an Overview of another desk, opened from Team) shows the viewer only what the Team
+        // page lists: the Overview roster also holds inactive people and people without a job type, and naming them here would let
+        // a Team-only viewer walk the ids of a desk and read the names of people they cannot see anywhere. The gate answers FIRST
+        // (it does no work outside a projection): a person it hides costs exactly what an unknown id costs, so the validator's
+        // extra work for an inactive member is no timing oracle either.
+        if (await _teamRoster.HidesAsync(context, anchor))
+            return string.Empty;
+
         // Name nothing the validator does not accept: this is the one gate between a target id in a query string and a name.
         var validation = await _validator.ValidateAsync(anchor);
         if (!validation.Ok)
@@ -160,14 +166,6 @@ public sealed class CellLabelService : ICellLabelService
         {
             case AnnotationAnchorKind.PersonDay:
             {
-                // A Team projection (an Overview of another desk, opened from Team) shows the viewer only what the Team page lists:
-                // the Overview roster also holds inactive people and people without a job type, and naming them here would let a
-                // Team-only viewer walk the ids of a desk and read the names of people they cannot see anywhere.
-                if (context.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
-                    && anchor.Calendar.Kind == AnnotationCalendarKind.Overview
-                    && !await IsListedOnTeamAsync(anchor.Calendar.DeskCompanyId!.Value, anchor.TargetId))
-                    return string.Empty;
-
                 // SECURITY-AUDITED: SAFE — the validator has just confirmed this user is on the calendar's roster (a roster
                 // spans desks, so the request's desk filter must not hide the subject); one explicit id, DisplayName only.
                 var name = await _db.Users.IgnoreQueryFilters().AsNoTracking()

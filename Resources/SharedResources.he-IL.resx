@@ -17212,6 +17212,147 @@
   <data name="Annotation_LegacyDayNotes_TriggerAriaLabel" xml:space="preserve">
     <value>הערות יום ישנות ל־{0} ({1})</value>
   </data>
+  <data name="FreeText_Editor_Label" xml:space="preserve">
+    <value>טקסט חופשי</value>
+  </data>
+  <data name="FreeText_Level_Tab" xml:space="preserve">
+    <value>לשונית זו: {0}</value>
+  </data>
+  <data name="FreeText_Level_Calendar" xml:space="preserve">
+    <value>כל הלוח</value>
+  </data>
+  <data name="FreeText_DraftLabel" xml:space="preserve">
+    <value>טיוטה</value>
+  </data>
+  <data name="FreeText_Unsaved" xml:space="preserve">
+    <value>לא נשמר</value>
+  </data>
+  <data name="FreeText_Empty" xml:space="preserve">
+    <value>(ריק)</value>
+  </data>
+  <data name="FreeText_ReadOnly" xml:space="preserve">
+    <value>אפשר לקרוא את הטקסט הזה אך לא לשנות אותו.</value>
+  </data>
+  <data name="FreeText_ReadOnlyHint" xml:space="preserve">
+    <value>אי אפשר לכתוב כאן טקסט חופשי.</value>
+  </data>
+  <data name="FreeText_Loading" xml:space="preserve">
+    <value>טוען את הטקסט השמור...</value>
+  </data>
+  <data name="FreeText_CannotOpen" xml:space="preserve">
+    <value>לא ניתן היה לפתוח את הטקסט. נסו שוב.</value>
+  </data>
+  <data name="FreeText_Busy" xml:space="preserve">
+    <value>הטקסט הזה נשמר או נערך כעת. נסו שוב בעוד רגע.</value>
+  </data>
+  <data name="FreeText_Retry" xml:space="preserve">
+    <value>נסו שוב</value>
+  </data>
+  <data name="FreeText_Copy" xml:space="preserve">
+    <value>העתקת הטקסט</value>
+  </data>
+  <data name="FreeText_Copied" xml:space="preserve">
+    <value>הטקסט הועתק.</value>
+  </data>
+  <data name="FreeText_TooLong" xml:space="preserve">
+    <value>הטקסט ארוך מ־{0} תווים. קצרו אותו כדי לשמור.</value>
+  </data>
+  <data name="FreeText_SaveFailed" xml:space="preserve">
+    <value>הטקסט לא נשמר. הוא נשאר כאן: נסו שוב.</value>
+  </data>
+  <data name="FreeText_SaveUnknown" xml:space="preserve">
+    <value>החיבור נכשל, ולכן לא ידוע אם הטקסט נשמר. הוא נשאר כאן: נסו שוב.</value>
+  </data>
+  <data name="FreeText_SwitchedOff" xml:space="preserve">
+    <value>ההערות כבויות, או שהלוח הזה כבר אינו זמין לכם. העתיקו את הטקסט כדי שלא יאבד.</value>
+  </data>
+  <data name="FreeText_Forbidden" xml:space="preserve">
+    <value>אין לכם עוד הרשאה לכתוב כאן. העתיקו את הטקסט כדי שלא יאבד.</value>
+  </data>
+  <data name="FreeText_Invalid" xml:space="preserve">
+    <value>אי אפשר לשמור את הטקסט הזה כאן. העתיקו את הטקסט כדי שלא יאבד.</value>
+  </data>
+  <data name="FreeText_ChangedElsewhere" xml:space="preserve">
+    <value>מישהו אחר שינה את הטקסט הזה. בשמירה יוצגו שתי הגרסאות.</value>
+  </data>
+  <data name="FreeText_OtherTab" xml:space="preserve">
+    <value>הטקסט הזה נערך בלשונית דפדפן אחרת.</value>
+  </data>
+  <data name="FreeText_RowGone" xml:space="preserve">
+    <value>השורה הזו כבר אינה מוצגת. עדיין אפשר לשמור או לבטל.</value>
+  </data>
+  <data name="FreeText_Conflict_Title" xml:space="preserve">
+    <value>הטקסט הזה שונה על ידי {0}. הטקסט שלכם מופיע למעלה.</value>
+  </data>
+  <data name="FreeText_Conflict_Someone" xml:space="preserve">
+    <value>מישהו אחר</value>
+  </data>
+  <data name="FreeText_Conflict_Theirs" xml:space="preserve">
+    <value>הטקסט שלהם</value>
+  </data>
+  <data name="FreeText_KeepMine" xml:space="preserve">
+    <value>להשאיר את שלי</value>
+  </data>
+  <data name="FreeText_UseTheirs" xml:space="preserve">
+    <value>לקחת את שלהם</value>
+  </data>
+  <data name="FreeText_EditMerged" xml:space="preserve">
+    <value>לערוך את שניהם יחד</value>
+  </data>
+  <data name="FreeText_StoredNow" xml:space="preserve">
+    <value>שמור כעת</value>
+  </data>
+  <data name="FreeText_Recovery_Offer" xml:space="preserve">
+    <value>נמצאה טיוטה שלא נשמרה של הטקסט הזה.</value>
+  </data>
+  <data name="FreeText_Recovery_Older" xml:space="preserve">
+    <value>נמצאה טיוטה שלא נשמרה של הטקסט הזה. היא ישנה יותר מהטקסט השמור.</value>
+  </data>
+  <data name="FreeText_Recovery_Draft" xml:space="preserve">
+    <value>טיוטה</value>
+  </data>
+  <data name="FreeText_Recovery_Use" xml:space="preserve">
+    <value>להשתמש בטיוטה</value>
+  </data>
+  <data name="FreeText_Recovery_Discard" xml:space="preserve">
+    <value>למחוק את הטיוטה</value>
+  </data>
+  <data name="FreeText_Tray_Title" xml:space="preserve">
+    <value>טקסטים שלא נשמרו</value>
+  </data>
+  <data name="FreeText_Tray_Blocked" xml:space="preserve">
+    <value>יש טקסטים שלא נשמרו. שחזרו או מחקו אותם תחילה.</value>
+  </data>
+  <data name="FreeText_Tray_Restore" xml:space="preserve">
+    <value>שחזור</value>
+  </data>
+  <data name="FreeText_Tray_Discard" xml:space="preserve">
+    <value>מחיקה</value>
+  </data>
+  <data name="FreeText_Tray_Compare" xml:space="preserve">
+    <value>הטקסט הזה לא נשמר. השוו אותו למה ששמור כעת לפני השימוש בו.</value>
+  </data>
+  <data name="FreeText_Tray_Text" xml:space="preserve">
+    <value>הטקסט שלא נשמר</value>
+  </data>
+  <data name="FreeText_Tray_Use" xml:space="preserve">
+    <value>להשתמש בטקסט הזה</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Title" xml:space="preserve">
+    <value>למחוק את הטקסט הזה?</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Message" xml:space="preserve">
+    <value>הטקסט הזה לא נשמר. אם תמחקו אותו, הוא יאבד.</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Ok" xml:space="preserve">
+    <value>מחיקה</value>
+  </data>
+  <data name="FreeText_DiscardConfirm_Cancel" xml:space="preserve">
+    <value>להמשיך לערוך</value>
+  </data>
+  <data name="FreeText_ResolveFirst" xml:space="preserve">
+    <value>קודם סיימו עם הטקסט שלא נשמר: שמרו אותו או בטלו אותו.</value>
+  </data>
   <!-- UI-04: Cell Notes panel (calendar-cell-notes.js, Pages/Calendar/Notes.cshtml) -->
   <data name="CellNotes_Title" xml:space="preserve">
     <value>הערות</value>
@@ -17456,6 +17597,162 @@
   </data>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>שונה</value>
+  </data>
+  <data name="Annotation_DraftChangedLive" xml:space="preserve">
+    <value>טיוטה · השתנה בלוח</value>
+  </data>
+  <data name="DraftClash_Title" xml:space="preserve">
+    <value>הערות השתנו בזמן העבודה על הטיוטה</value>
+  </data>
+  <data name="DraftClash_Intro" xml:space="preserve">
+    <value>בחרו מה לשמור בכל אחת. דבר לא יפורסם עד לאישור.</value>
+  </data>
+  <data name="DraftClash_Again" xml:space="preserve">
+    <value>הלוח השתנה שוב. בדקו את הבחירות.</value>
+  </data>
+  <data name="DraftClash_Live" xml:space="preserve">
+    <value>בלוח כעת</value>
+  </data>
+  <data name="DraftClash_Draft" xml:space="preserve">
+    <value>הטיוטה שלך</value>
+  </data>
+  <data name="DraftClash_KeepLive" xml:space="preserve">
+    <value>להשאיר את מה שבלוח</value>
+  </data>
+  <data name="DraftClash_UseDraft" xml:space="preserve">
+    <value>להשתמש בטיוטה שלי</value>
+  </data>
+  <data name="DraftClash_Empty" xml:space="preserve">
+    <value>(ריק)</value>
+  </data>
+  <data name="DraftClash_NoteDeleted" xml:space="preserve">
+    <value>(ההערה נמחקה)</value>
+  </data>
+  <data name="DraftClash_NoteGone" xml:space="preserve">
+    <value>(ההערה כבר לא קיימת)</value>
+  </data>
+  <data name="DraftClash_DraftDeletes" xml:space="preserve">
+    <value>(מחיקת ההערה)</value>
+  </data>
+  <data name="DraftClash_KeepLiveOnly" xml:space="preserve">
+    <value>לא ניתן עוד להחיל את השינוי מהטיוטה.</value>
+  </data>
+  <data name="DraftClash_KindFreeText" xml:space="preserve">
+    <value>טקסט בתא</value>
+  </data>
+  <data name="DraftClash_KindNote" xml:space="preserve">
+    <value>הערה</value>
+  </data>
+  <data name="DraftCommit_SaveFirst" xml:space="preserve">
+    <value>חלק מהטקסט לא נשמר. שמרו או בטלו אותו, ואז שמרו שוב את הטיוטה.</value>
+  </data>
+  <data name="DraftCommit_Unknown" xml:space="preserve">
+    <value>השרת לא ענה. רעננו את הדף כדי לראות אם הטיוטה נשמרה.</value>
+  </data>
+  <data name="DraftCommit_AnnotationUnauthorized" xml:space="preserve">
+    <value>הערה לא פורסמה (אין הרשאה):</value>
+  </data>
+  <data name="DraftCommit_AnnotationRejected" xml:space="preserve">
+    <value>הערה לא פורסמה:</value>
+  </data>
+  <data name="DraftCommit_NotPublished" xml:space="preserve">
+    <value>{0} הערות מהטיוטה לא פורסמו כי ההערות כבויות.</value>
+  </data>
+  <data name="CellNotes_DraftAdd" xml:space="preserve">
+    <value>טיוטה: הערה חדשה</value>
+  </data>
+  <data name="CellNotes_DraftEdit" xml:space="preserve">
+    <value>טיוטה: נערכה</value>
+  </data>
+  <data name="CellNotes_DraftDelete" xml:space="preserve">
+    <value>טיוטה: תימחק</value>
+  </data>
+  <data name="CalAccess_SheetTitle" xml:space="preserve">
+    <value>טקסט והערות</value>
+  </data>
+  <data name="CalAccess_EditFreeText" xml:space="preserve">
+    <value>עריכת טקסט חופשי</value>
+  </data>
+  <data name="CalAccess_Notes" xml:space="preserve">
+    <value>הערות</value>
+  </data>
+  <data name="CalAccess_NotesCount" xml:space="preserve">
+    <value>הערות ({0})</value>
+  </data>
+  <data name="CalAccess_Details" xml:space="preserve">
+    <value>פרטים: {0}</value>
+  </data>
+  <data name="CalAccess_ChipHint" xml:space="preserve">
+    <value>הקישו Enter לפתיחת הפרטים</value>
+  </data>
+  <data name="Overview_LegacyNoteWriteDisabled" xml:space="preserve">
+    <value>הערות חדשות נכתבות כטקסט חופשי. סגרו את החלון ולחצו לחיצה כפולה על התא.</value>
+  </data>
+  <data name="CalendarNotify_Title" xml:space="preserve">
+    <value>הערה בלוח מחכה לעיונך</value>
+  </data>
+  <data name="CalendarNotify_Message" xml:space="preserve">
+    <value>{0} מבקש/ת את תשומת לבך להערה ב-{1}: {2}, {3}.</value>
+  </data>
+  <data name="CalendarNotify_EmailOpen" xml:space="preserve">
+    <value>פתיחת ההערה</value>
+  </data>
+  <data name="CalendarNotify_NoText" xml:space="preserve">
+    <value>מטעמי פרטיות ההודעה אינה כוללת את תוכן ההערה. יש לפתוח את הלוח כדי לקרוא אותה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOT_OFFERED" xml:space="preserve">
+    <value>לא ניתן לשלוח התראה על כותרת תאריך.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOTHING" xml:space="preserve">
+    <value>אין בתא הערה או טקסט שמורים שאפשר להתריע עליהם.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_INVALID_TOKEN" xml:space="preserve">
+    <value>האישור אינו תקף. יש לפתוח שוב את התצוגה המקדימה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_STALE" xml:space="preserve">
+    <value>האנשים או הטקסט השתנו מאז התצוגה המקדימה. יש לבדוק שוב את הרשימה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_RATE_LIMITED" xml:space="preserve">
+    <value>שלחת יותר מדי התראות בשעה האחרונה. אפשר לנסות שוב מאוחר יותר.</value>
+  </data>
+  <data name="CalendarNotify_Action" xml:space="preserve">
+    <value>הודעה לאנשים הרלוונטיים</value>
+  </data>
+  <data name="CalendarNotify_WillNotify" xml:space="preserve">
+    <value>האנשים הבאים יקבלו התראה:</value>
+  </data>
+  <data name="CalendarNotify_CannotSee" xml:space="preserve">
+    <value>האנשים הבאים אינם רואים את התא ולא יקבלו התראה:</value>
+  </data>
+  <data name="CalendarNotify_Nobody" xml:space="preserve">
+    <value>אין למי לשלוח התראה עבור תא זה.</value>
+  </data>
+  <data name="CalendarNotify_Channels" xml:space="preserve">
+    <value>הם יקבלו התראה באפליקציה, ודוא"ל בהתאם להגדרות שלהם. תוכן ההערה אינו נכלל.</value>
+  </data>
+  <data name="CalendarNotify_Send" xml:space="preserve">
+    <value>שליחת התראה</value>
+  </data>
+  <data name="CalendarNotify_Sent" xml:space="preserve">
+    <value>ההתראה נשלחה ל-{0} אנשים.</value>
+  </data>
+  <data name="CalendarNotify_AlreadySent" xml:space="preserve">
+    <value>כל מי שברשימה כבר קיבל התראה על הטקסט הזה.</value>
+  </data>
+  <data name="CalendarNotify_Failed" xml:space="preserve">
+    <value>לא ניתן היה לשלוח את ההתראה.</value>
+  </data>
+  <data name="CalendarNotify_Partial" xml:space="preserve">
+    <value>ההתראה נשלחה ל-{0} אנשים. לא ניתן היה להודיע ל-{1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
+  </data>
+  <data name="LegacyWrite_Disabled" xml:space="preserve">
+    <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
+  </data>
+  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלוח זה</value>
+  </data>
+  <data name="FreeText_Level_SharedTab" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלשונית זו ({0})</value>
   </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>

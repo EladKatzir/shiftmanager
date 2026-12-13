@@ -20,7 +20,8 @@
  *   onChange(fn)                 — fn(effective, previousEffective) after every effective change; returns an unsubscribe;
  *   registerActivation(mode, h)  — h(event, cell) for 'freeText' (UI-03) or 'quickEntry'; returns an unregister;
  *   routeFor(event, cell)        — 'sheet' | 'quickEntry' | 'freeText' | 'none', for the bottom sheet, keyboard
- *                                  navigation and the Overview double-click (UI-05, OV-01);
+ *                                  navigation and the Overview double-click (UI-05, OV-01); on Chores a Regular click
+ *                                  or tap on a person's day answers 'freeText' too (CH-01: editor or Add note);
  *   activate(event, cell)        — routeFor + the registered handler of that route; returns the route;
  *   config()                     — the page configuration read from #calendarModeSelector.
  * }
@@ -276,6 +277,17 @@
         return '';
     }
 
+    // CH-01 (05 section 9, "Regular click / tap per calendar"): on the Chores calendar a Regular click or tap on a person's
+    // day writes - the Free Text editor on a row the caller may write, Add note on any other row (the editor's activation
+    // decides which from the row's data-anchor-writable). Only a cell of an annotation row of a calendar the caller may
+    // view (the page configuration names its scope); the + button, chips and the annotation controls never get here
+    // (their own handlers return first), so "+" still opens the sheet.
+    function choresWritesOnPress(cell) {
+        var cfg = config();
+        if (!cfg.scopeKey || cfg.calendarKey.indexOf('chores:') !== 0) return false;
+        return !!(cell && typeof cell.closest === 'function' && cell.closest('tr[data-anchor-kind]'));
+    }
+
     function routeFor(event, cell) {
         if (!cell || !modesOn()) return 'none';
         var type = (event && event.type) || '';
@@ -286,14 +298,29 @@
         if (key === 'F2') {
             return !event.shiftKey && hasHandler('freeText') ? 'freeText' : 'none';
         }
-        // Double-click belongs to the Overview double-click (OV-01) — nothing by default.
-        if (type === 'dblclick') return 'none';
-
         var isKey = type === 'keydown' || type === 'keyup' || type === 'keypress';
         if (isKey && key !== 'Enter') return 'none';
-        var touch = !isKey && (function (pt) { return pt === 'touch' || pt === 'pen'; })(pointerTypeOf(event));
+        var touch = !isKey && (function (pt) {
+            if (pt === 'touch' || pt === 'pen') return true;
+            // UI-05 fix round 1 (I-1): a click that no pointer press announced and that names no pointer type (TalkBack,
+            // switch access, a script's click()). Where no fine pointer exists at all, a press can only be a touch: it is
+            // routed as one, so a cell activated by assistive technology on a phone still opens the sheet. With a mouse
+            // or trackpad present the unknown stays "not touch", as before. (A double-click follows the same rule.)
+            return !pt && (type === 'click' || type === 'dblclick' || type === 'tap' || type === 'pointerup') && !finePointerPresent();
+        })(pointerTypeOf(event));
+
+        // Double-click (OV-01): on an Overview calendar in Regular mode it opens the Free Text editor of the cell. Quick Entry
+        // keeps the cell for its own commands, in Free Text mode the first click already opened the editor, and no other
+        // calendar gives a double-click a meaning (Team's key is "team:…"). A touch double-tap is never one: on a touch
+        // the sheet route wins (its first tap already opened the sheet), so the editor must not open as well.
+        if (type === 'dblclick') {
+            return !touch && eff === 'regular' && config().calendarKey.indexOf('overview:') === 0 && hasHandler('freeText')
+                ? 'freeText' : 'none';
+        }
 
         if (eff === 'freeText' && hasHandler('freeText')) return 'freeText';
+        // Chores, Regular: a click and a tap alike (Enter keeps the sheet; F2 / Shift+F2 are the keyboard's way in).
+        if (eff === 'regular' && !isKey && hasHandler('freeText') && choresWritesOnPress(cell)) return 'freeText';
         // Routing by pointerType in every mode (touchscreen laptops): a tap opens the sheet, as today.
         if (touch) return 'sheet';
         if (eff === 'quickEntry') return 'quickEntry';
@@ -387,6 +414,26 @@
         lastPointerType = e.pointerType || '';
     }
 
+    // UI-05: a browser without Pointer Events never fires pointerdown, so a tap would be routed as "no touch" and the
+    // bottom sheet (which asks routeFor) would never open there. A touch is then known from touchstart. The mouse events
+    // such a browser makes up after a touch follow it at once; a mousedown later than that is a real mouse. "After a
+    // touch" is counted from the moment the finger lifts too (fix round 1, M-1): a tap held longer than the window is
+    // still a tap.
+    var lastTouchAt = 0;
+
+    function onTouchStart() {
+        lastPointerType = 'touch';
+        lastTouchAt = Date.now();
+    }
+
+    function onTouchEnd() {
+        lastTouchAt = Date.now();
+    }
+
+    function onMouseDown() {
+        if (Date.now() - lastTouchAt > 1000) lastPointerType = 'mouse';
+    }
+
     // ---- start ---------------------------------------------------------------------------------------------------
 
     function init() {
@@ -399,6 +446,12 @@
         document.addEventListener('click', onClick);
         document.addEventListener('keydown', onKeydown);
         document.addEventListener('pointerdown', onPointerDown, true);
+        if (typeof window.PointerEvent !== 'function') {
+            document.addEventListener('touchstart', onTouchStart, true);
+            document.addEventListener('touchend', onTouchEnd, true);
+            document.addEventListener('touchcancel', onTouchEnd, true);
+            document.addEventListener('mousedown', onMouseDown, true);
+        }
 
         // A pointer attached or removed (tablet mode, mouse plugged in) changes what is offered, never the stored value.
         if (typeof window.matchMedia === 'function') {

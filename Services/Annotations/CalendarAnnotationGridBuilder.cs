@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using ShiftManager.Data;
 using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services.Annotations;
@@ -31,6 +33,10 @@ public interface ICalendarAnnotationGridBuilder
 /// read → the rows' anchors → the cells. Write flags are the authorizer's PURE members (no per-cell query): the rows of a
 /// grid are the calendar's own slots and roster (FND-01 parity), so the anchor validator's roster and slot checks hold
 /// by construction; the endpoints re-validate on every write. The date window of the validator applies per cell.
+/// <para>UI-06 (PDR-05): when the configuration names a draft session, the drafter's staged values are overlaid — only
+/// after <see cref="IDraftAnnotationStaging.CheckSessionAsync"/> said the session is the VIEWER's own and active (the
+/// configuration is not trusted for that: a staged value is its owner's alone). One session read and one staged read,
+/// only while a draft is open; the range read is not repeated.</para>
 /// </remarks>
 public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuilder
 {
@@ -38,17 +44,35 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     private readonly ICalendarAnnotationAuthorizer _authorizer;
     private readonly ICalendarAnnotationService _annotations;
     private readonly TimeProvider _time;
+    private readonly IDraftAnnotationStaging? _staging;
+    private readonly ITeamProjectionRoster? _teamRoster;
+    private readonly AppDbContext? _db;
 
+    /// <param name="resolver">The Project-bounded scope resolver.</param>
+    /// <param name="authorizer">The annotation authorizer.</param>
+    /// <param name="annotations">The range read.</param>
+    /// <param name="time">Today, for the write window.</param>
+    /// <param name="staging">UI-06: the draft overlay (always injected in the app; optional so the constructions that
+    /// predate it stay valid — without it a grid never draws a staged value).</param>
+    /// <param name="teamRoster">OV-01 / SEC-1: the Team projection roster gate; with <paramref name="db"/> it decides which
+    /// Overview rows are anchors. Optional for the same reason — without both an Overview grid has no surface.</param>
+    /// <param name="db">OV-01: the desk's roster read for the desk's own Overview.</param>
     public CalendarAnnotationGridBuilder(
         ICalendarScopeResolver resolver,
         ICalendarAnnotationAuthorizer authorizer,
         ICalendarAnnotationService annotations,
-        TimeProvider time)
+        TimeProvider time,
+        IDraftAnnotationStaging? staging = null,
+        ITeamProjectionRoster? teamRoster = null,
+        AppDbContext? db = null)
     {
         _resolver = resolver;
         _authorizer = authorizer;
         _annotations = annotations;
         _time = time;
+        _staging = staging;
+        _teamRoster = teamRoster;
+        _db = db;
     }
 
     /// <inheritdoc/>
@@ -67,6 +91,18 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         if (!permissions.CanView)
             return null;
 
+        // OV-01 (+ SEC-1): an Overview grid's rows are people. Which of them are anchors is decided HERE, never taken from the
+        // page: the desk's own Overview draws the people of the desk (its roster, inactive people included); a Team projection
+        // draws only the people the Team page lists (the roster gate). Without both collaborators there is no Overview surface.
+        IReadOnlySet<int>? overviewPeople = null;
+        var rowIdList = rowIds as IReadOnlyCollection<string> ?? rowIds.ToList();
+        if (calendar.Kind == AnnotationCalendarKind.Overview)
+        {
+            overviewPeople = await OverviewPeopleAsync(context, calendar, rowIdList);
+            if (overviewPeople is null)
+                return null;
+        }
+
         var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
         // The validator's date window (the same constants and the same TimeProvider): the per-cell write flags use it below,
         // and the grid root carries it for the shared pencil (UI-02 fix round 2, N3).
@@ -75,12 +111,14 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         // What each row is as an anchor, and whether the caller writes it (decided once per row, not per cell).
         var rows = new Dictionary<string, AnnotationRowAnchor>(StringComparer.Ordinal);
         var shown = new HashSet<(AnnotationAnchorKind Kind, int TargetId)> { (AnnotationAnchorKind.DateHeader, 0) };
-        foreach (var rowId in rowIds)
+        foreach (var rowId in rowIdList)
         {
             if (rowId is null || !TryRowAnchor(calendar.Kind, rowId, out var kind, out var target))
                 continue;
+            if (overviewPeople is not null && !overviewPeople.Contains(target))
+                continue;
             var anchor = new CellAnchor(calendar, kind, today, target);
-            rows[rowId] = new AnnotationRowAnchor(kind, target, permissions.CanWriteFreeText(anchor, FactsFor(kind, target)));
+            rows[rowId] = new AnnotationRowAnchor(kind, target, permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)));
             shown.Add((kind, target));
         }
 
@@ -89,6 +127,10 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
 
         var range = await _annotations.GetRangeAsync(calendar, firstDay, lastDay);
         var culture = CultureInfo.CurrentUICulture;
+
+        // UI-06: what the viewer's own active draft stages on this level, by cell (empty off draft, for anyone but the
+        // session's owner, and for a session that is no longer active).
+        var staged = await StagedOfViewerAsync(config.DraftSessionId, userId, calendar);
         var cells = new Dictionary<(AnnotationAnchorKind, DateOnly, int), CellAnnotationView>();
         // UI-02 fix round 1 (I-1): what a Shifts chip LINKS to — a person's day (from a By Shift chip) or a shift slot (from a
         // By Person chip) — is not one of this grid's own rows (a Shifts page draws shift rows or person rows, never both),
@@ -114,12 +156,35 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
                 continue;
             }
             var inWindow = date >= window.From && date <= window.To;
+            staged.TryGetValue((kind, date, target), out var stagedHere);
             var view = From(summary,
-                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(kind, target)),
+                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
                 canAddNote: inWindow && permissions.CanCreateNote(anchor),
-                culture);
+                culture,
+                StagedView(stagedHere, summary.FreeTextVersion),
+                stagedHere?.NoteChanges ?? 0);
             if (view.HasAnything)
                 cells[(kind, date, target)] = view;
+        }
+
+        // UI-06: a staged change on a displayed cell that the range read has nothing for (never written, or cleared).
+        foreach (var ((kind, date, target), stagedHere) in staged)
+        {
+            if (cells.ContainsKey((kind, date, target)) || range.Cells.ContainsKey((kind, date, target)))
+                continue;
+            if (date < firstDay || date > lastDay || !shown.Contains((kind, target)))
+                continue;
+            var anchor = new CellAnchor(calendar, kind, date, target);
+            if (!permissions.CanRead(anchor))
+                continue;
+            var inWindow = date >= window.From && date <= window.To;
+            var liveVersion = range.ClearedVersion(kind, date, target);
+            cells[(kind, date, target)] = Blank(
+                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
+                canAddNote: inWindow && permissions.CanCreateNote(anchor),
+                StagedView(stagedHere, liveVersion),
+                liveVersion,
+                stagedHere.NoteChanges);
         }
 
         // UI-02 fix round 2 (N1): a writer's date header is always drawn, so a header whose only content is a CLEARED Free Text
@@ -145,7 +210,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     /// other language when the preferred one is empty.
     /// </summary>
     public static CellAnnotationView From(CellAnnotationSummary summary, bool canWrite, bool canAddNote,
-        CultureInfo culture, StagedFreeTextView? staged = null)
+        CultureInfo culture, StagedFreeTextView? staged = null, int stagedNoteChanges = 0)
     {
         ArgumentNullException.ThrowIfNull(summary);
         ArgumentNullException.ThrowIfNull(culture);
@@ -159,6 +224,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             CanWrite = canWrite,
             CanAddNote = canAddNote,
             Staged = staged,
+            StagedNoteChanges = stagedNoteChanges,
             Inherited = summary.Inherited
                 .Select(i => new InheritedAnnotationView(i.Level, i.TabId, Pick(hebrew, i.TabNameHe, i.TabNameEn), i.Removed,
                     i.Preview, i.HasMore, i.NoteCount, i.TabColor))
@@ -169,8 +235,53 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     /// <summary>A cell the range read has nothing for, as the view the partial draws (a writer's empty anchor, or a
     /// staged value on an otherwise empty cell). <paramref name="version"/> is the stored version of the level's CLEARED
     /// Free Text (<see cref="AnnotationRange.ClearedVersion"/>), 0 when the cell never had one.</summary>
-    public static CellAnnotationView Blank(bool canWrite, bool canAddNote, StagedFreeTextView? staged = null, int version = 0) =>
-        new() { CanWrite = canWrite, CanAddNote = canAddNote, Staged = staged, Version = version };
+    public static CellAnnotationView Blank(bool canWrite, bool canAddNote, StagedFreeTextView? staged = null, int version = 0,
+        int stagedNoteChanges = 0) =>
+        new() { CanWrite = canWrite, CanAddNote = canAddNote, Staged = staged, Version = version, StagedNoteChanges = stagedNoteChanges };
+
+    /// <summary>UI-06: what a draft stages on ONE cell of one level: its Free Text change (the newest, when there is one)
+    /// and how many note changes.</summary>
+    public sealed record StagedCell(StagedAnnotationView? FreeText, int NoteChanges);
+
+    /// <summary>UI-06: a session's staged changes of the level <paramref name="scopeKey"/>, grouped by cell — the ONE
+    /// grouping the grid and <c>GET CellFragment</c> both draw from. Changes of another level (a tab's change seen from
+    /// All, or the reverse) are not this level's: they are left out.</summary>
+    public static IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), StagedCell> GroupStaged(
+        IEnumerable<StagedAnnotationView> staged, string scopeKey)
+    {
+        ArgumentNullException.ThrowIfNull(staged);
+        var cells = new Dictionary<(AnnotationAnchorKind, DateOnly, int), StagedCell>();
+        foreach (var change in staged)
+        {
+            if (!string.Equals(change.Anchor.Calendar.ScopeKey, scopeKey, StringComparison.Ordinal))
+                continue;
+            var key = (change.Anchor.Kind, change.Anchor.Date, change.Anchor.TargetId);
+            var cell = cells.TryGetValue(key, out var found) ? found : new StagedCell(null, 0);
+            cells[key] = change.Op == ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet
+                ? cell with { FreeText = change }                 // oldest first: the newest one stays
+                : cell with { NoteChanges = cell.NoteChanges + 1 };
+        }
+        return cells;
+    }
+
+    /// <summary>UI-06: the staged Free Text of a cell as the partial draws it; "changed live" when the live version
+    /// (<paramref name="liveVersion"/>: the stored version, also of a cleared text; 0 = never written) is no longer the
+    /// version the value was staged on. Null when the cell stages no Free Text.</summary>
+    public static StagedFreeTextView? StagedView(StagedCell? cell, int liveVersion) =>
+        cell?.FreeText is { } freeText
+            ? new StagedFreeTextView(freeText.Text ?? string.Empty, freeText.ChangeId, freeText.BaseVersion != liveVersion)
+            : null;
+
+    /// <summary>The viewer's staged changes of <paramref name="calendar"/>'s level: only for a session that
+    /// <see cref="IDraftAnnotationStaging.CheckSessionAsync"/> says is the viewer's own and active.</summary>
+    private async Task<IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int TargetId), StagedCell>> StagedOfViewerAsync(
+        int? draftSessionId, int userId, CalendarRef calendar)
+    {
+        if (_staging is null || draftSessionId is not > 0
+            || await _staging.CheckSessionAsync(draftSessionId.Value, userId) != DraftSessionAccess.Active)
+            return new Dictionary<(AnnotationAnchorKind, DateOnly, int), StagedCell>();
+        return GroupStaged(await _staging.GetStagedAsync(draftSessionId.Value), calendar.ScopeKey);
+    }
 
     private static string? Pick(bool hebrew, string? he, string? en) =>
         hebrew
@@ -178,13 +289,55 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             : (string.IsNullOrWhiteSpace(en) ? he : en);
 
     /// <summary>The subject facts a displayed person row stands for: that user, on the roster (the displayed rows ARE the
-    /// roster of the level); the home desk is not needed by the Shifts / Chores / On-Duty rules.</summary>
-    private static SubjectFacts FactsFor(AnnotationAnchorKind kind, int target) =>
-        kind == AnnotationAnchorKind.PersonDay ? new SubjectFacts(target, null, true) : SubjectFacts.None;
+    /// roster of the level); the home desk is not needed by the Shifts / Chores / On-Duty rules. On an Overview calendar
+    /// the row was checked against the desk's roster (<see cref="OverviewPeopleAsync"/>), so the person's home desk IS the
+    /// calendar's desk (D21 asks for it).</summary>
+    private static SubjectFacts FactsFor(CalendarRef calendar, AnnotationAnchorKind kind, int target) =>
+        kind != AnnotationAnchorKind.PersonDay
+            ? SubjectFacts.None
+            : new SubjectFacts(target, calendar.Kind == AnnotationCalendarKind.Overview ? calendar.DeskCompanyId : null, true);
+
+    /// <summary>
+    /// OV-01: the people of an Overview grid whose rows are anchors, among <paramref name="rowIds"/>; null = no surface.
+    /// <list type="bullet">
+    /// <item>The desk's own Overview: the desk's roster (<see cref="CalendarRosterQueries.UsersForOverview"/>, the anchor
+    /// validator's own predicate: Standard accounts of the desk, active or not).</item>
+    /// <item>SEC-1: a Team projection (decided by the resolver, asked through <see cref="ITeamProjectionRoster"/>): only the
+    /// people the Team page lists. The predicate is the gate's, not a copy.</item>
+    /// </list>
+    /// Fail closed: without the gate or the context nothing is an anchor (a builder constructed without them never falls
+    /// back to "every row").
+    /// </summary>
+    private async Task<IReadOnlySet<int>?> OverviewPeopleAsync(CalendarContext context, CalendarRef calendar,
+        IReadOnlyCollection<string> rowIds)
+    {
+        if (_teamRoster is null || _db is null || calendar.DeskCompanyId is not int deskId)
+            return null;
+        if (_teamRoster.IsTeamProjection(context, calendar))
+            return await _teamRoster.ListedPeopleAsync(context, calendar) ?? new HashSet<int>();
+
+        var asked = new List<int>();
+        foreach (var rowId in rowIds)
+        {
+            if (rowId is not null && TryId(rowId, "user-", out var id) && id > 0)
+                asked.Add(id);
+        }
+        if (asked.Count == 0)
+            return new HashSet<int>();
+        // SECURITY-AUDITED: SAFE — IgnoreQueryFilters only lifts the tenant filter so the roster of the RESOLVED desk can be
+        // read; the desk is the calendar the resolver already let this caller view, the predicate pins CompanyId to it, and
+        // only ids are selected.
+        var ids = await CalendarRosterQueries.UsersForOverview(_db.Users.IgnoreQueryFilters().AsNoTracking(), deskId)
+            .Where(u => asked.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToListAsync();
+        return ids.ToHashSet();
+    }
 
     /// <summary>Row id → anchor, by calendar kind: Shifts By Shift <c>shift-{shiftTypeId}</c> (a ShiftSlot) and By Person
-    /// <c>user-{userId}</c> (a PersonDay); Chores <c>user-{userId}</c>; On-Duty <c>dutytype-{typeValue}</c>. Overview and
-    /// Team load their annotations in their own tasks (OV-01, TM-01): no row of theirs is an anchor here.</summary>
+    /// <c>user-{userId}</c> (a PersonDay); Chores and Overview <c>user-{userId}</c>; On-Duty <c>dutytype-{typeValue}</c>.
+    /// An Overview row is an anchor only for a person <see cref="OverviewPeopleAsync"/> returned. Team loads its annotations
+    /// in its own task (TM-01).</summary>
     private static bool TryRowAnchor(AnnotationCalendarKind calendarKind, string rowId,
         out AnnotationAnchorKind kind, out int target)
     {
@@ -195,7 +348,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             case AnnotationCalendarKind.Shifts when TryId(rowId, "shift-", out target):
                 kind = AnnotationAnchorKind.ShiftSlot;
                 return target > 0;
-            case AnnotationCalendarKind.Shifts or AnnotationCalendarKind.Chores when TryId(rowId, "user-", out target):
+            case AnnotationCalendarKind.Shifts or AnnotationCalendarKind.Chores or AnnotationCalendarKind.Overview
+                when TryId(rowId, "user-", out target):
                 kind = AnnotationAnchorKind.PersonDay;
                 return target > 0;
             case AnnotationCalendarKind.OnDuty when TryId(rowId, "dutytype-", out target):
