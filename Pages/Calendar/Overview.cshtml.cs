@@ -34,6 +34,8 @@ public class OverviewModel : PageModel
     private readonly ICalendarNotificationService _notificationService;
     private readonly IOverviewCalendarBuilder _calendarBuilder;
     private readonly ILogger<OverviewModel> _logger;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+    private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
 
     public OverviewModel(
         AppDbContext db,
@@ -46,7 +48,9 @@ public class OverviewModel : PageModel
         IAuditLogService auditLogService,
         ICalendarNotificationService notificationService,
         IOverviewCalendarBuilder calendarBuilder,
-        ILogger<OverviewModel> logger)
+        ILogger<OverviewModel> logger,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
     {
         _db = db;
         _textEntryService = textEntryService;
@@ -59,6 +63,8 @@ public class OverviewModel : PageModel
         _notificationService = notificationService;
         _calendarBuilder = calendarBuilder;
         _logger = logger;
+        _annotationFeature = annotationFeature;
+        _scopeResolver = scopeResolver;
     }
 
     // Query parameters
@@ -281,6 +287,28 @@ public class OverviewModel : PageModel
                     return new JsonResult(new { success = false, error = "Note must not exceed 500 characters" }) { StatusCode = 400 };
                 }
 
+                // OV-01: with the calendar annotations switch on, no NEW legacy note ("C") is created: a new text on this
+                // cell is a Free Text of the desk's Overview calendar. A note that already exists is still edited here
+                // (and deleted above) until LEG-02 moves that. Asked of the stored row, never of the client. A switch
+                // that cannot be read (no service) is "off": today's behaviour.
+                // Fix round 1 (Important 2): only when the desk HAS that calendar. A desk whose Overview annotation scope
+                // does not resolve for the caller (a desk without a molecule) has no Free Text to write instead, so its
+                // legacy create keeps working as with the switch off.
+                if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync()
+                    && await HasOverviewAnnotationScopeAsync(companyId.Value, currentUserId))
+                {
+                    var existing = await _textEntryService.GetOverviewNotesForCompanyAsync(companyId.Value, request.Date, request.Date);
+                    if (!existing.ContainsKey((request.UserId, request.Date)))
+                    {
+                        return new JsonResult(new
+                        {
+                            success = false,
+                            error = "LEGACY_WRITE_DISABLED",
+                            message = _localizer["Overview_LegacyNoteWriteDisabled"].Value
+                        }) { StatusCode = 400 };
+                    }
+                }
+
                 // Save note (upsert — creates or updates the single OverviewNote for this user/date/company)
                 var noteText = request.Note.Trim();
                 var saved = await _textEntryService.SetOverviewNoteAsync(request.UserId, request.Date, companyId.Value, noteText, currentUserId);
@@ -308,6 +336,16 @@ public class OverviewModel : PageModel
             _logger.LogError(ex, "Error saving note for user {UserId} on {Date}", request.UserId, request.Date);
             return new JsonResult(new { success = false, error = "Failed to save note" }) { StatusCode = 500 };
         }
+    }
+
+    /// <summary>True when the desk's Overview annotation calendar (<c>overview:{desk}</c>) resolves as viewable for the
+    /// caller: the resolver's own rule (the page's grid and mode selector ask the same question). No resolver: false.</summary>
+    private async Task<bool> HasOverviewAnnotationScopeAsync(int deskCompanyId, int userId)
+    {
+        if (_scopeResolver is null)
+            return false;
+        var scope = ShiftManager.Services.Annotations.CalendarRef.Overview(deskCompanyId).ScopeKey;
+        return (await _scopeResolver.ResolveAsync(scope, userId)).CanView;
     }
 
     public class SaveNoteRequest

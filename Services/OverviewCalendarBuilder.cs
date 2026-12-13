@@ -98,7 +98,8 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             };
 
             // Build cells for each date
-            row.Cells = BuildCellsForUser(user.Id, startDate, endDate, vacations, shifts, chores, onDuties, notes, quickEntries);
+            row.Cells = BuildCellsForUser(user.Id, startDate, endDate, vacations, shifts, chores, onDuties, notes, quickEntries,
+                chipIdentity: crossDeskProjection);
             rows.Add(row);
         }
 
@@ -378,8 +379,13 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         Dictionary<(int UserId, DateOnly Date), List<string>> chores,
         Dictionary<(int UserId, DateOnly Date), List<string>> onDuties,
         Dictionary<(int UserId, DateOnly Date), string> notes,
-        Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> quickEntries)
+        Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> quickEntries,
+        bool chipIdentity = false)
     {
+        // OV-01 (EVT-04): with the annotations switch on a chip says what it IS ("shift" | "chore" | "duty") so its details can
+        // open. It has no id of its own (Id stays 0): the details are resolved by its cell (person, day) under the page's
+        // scope. The row partial writes the attribute only on a grid whose annotation surface is on (Overview; Team is TM-01).
+        string? Identity(string type) => chipIdentity ? type : null;
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
@@ -404,7 +410,8 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                         ShiftStart = shift.ShiftStart,
                         ShiftEnd = shift.ShiftEnd,
                         SourceTimeOffRequestId = shift.SourceTimeOffRequestId,
-                        SourceTimeOffRequestType = shift.SourceTimeOffRequestType
+                        SourceTimeOffRequestType = shift.SourceTimeOffRequestType,
+                        DetailsType = Identity(AssignmentDetailsTypes.Shift)
                     });
                 }
             }
@@ -419,7 +426,8 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                         Id = 0,
                         Name = chore,
                         Role = "chore",
-                        UserId = userId
+                        UserId = userId,
+                        DetailsType = Identity(AssignmentDetailsTypes.Chore)
                     });
                 }
             }
@@ -434,7 +442,8 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                         Id = 0,
                         Name = duty,
                         Role = "duty",
-                        UserId = userId
+                        UserId = userId,
+                        DetailsType = Identity(AssignmentDetailsTypes.Duty)
                     });
                 }
             }

@@ -565,6 +565,24 @@
             }
         });
     </script>
+    @* CH-02: with the switch on, the realtime and focus refreshes of this page swap the grid in place instead of reloading it.
+       Emitted only when the page has a mode configuration (that is: the switch is on), so with the switch off the page above is
+       today's page, byte for byte. A function declared here replaces the one of the script above (both are classic scripts: the
+       later declaration wins, and onRefresh / handleChoreChanged look the name up at call time). *@
+    @if (modeConfig is not null)
+    {
+        <script>
+            // CH-02 (switch on): a peer's chore change, a window focus or a tab becoming visible refreshes the grid through
+            // triggerCalendarRefresh (calendar-inline-edit.js): one in-place swap of the grid (one request in flight plus at most one
+            // trailing run), routed through window.CalendarEditGuard (calendar-annotations.js). While the Free Text editor, the notes
+            // editor or a Quick Entry input holds text the refresh is deferred and replayed once after it closes; a failed fetch
+            // reloads the page only when nothing is being typed. It does NOT call GetChoresData: that endpoint still checks the
+            // caller's home desk (open item C35), and the fetched page is what the user would see after a reload anyway.
+            async function refreshCalendarData() {
+                await triggerCalendarRefresh();
+            }
+        </script>
+    }
 }
 
 @section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />
