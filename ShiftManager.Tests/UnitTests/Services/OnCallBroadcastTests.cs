@@ -17,6 +17,7 @@ using ShiftManager.Models.Support;
 using ShiftManager.Pages.Api.Calendar;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Api;
 using ShiftManager.Services.Remediation;
 using ShiftManager.Tests.Helpers;
 using Xunit;
