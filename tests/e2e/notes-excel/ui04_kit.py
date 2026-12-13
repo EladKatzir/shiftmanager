@@ -377,7 +377,7 @@ class Base:
     def _hook(self, page, persona):
         self.page_persona[id(page)] = persona
         page.on("pageerror", lambda e, p=persona: self.page_errors.append(f"{p}: {common.redact(str(e))[:240]}"))
-        page.on("dialog", lambda d, p=persona: (self.dialogs.append(f"{p}: {d.type}: {common.redact(d.message)[:120]}"), d.dismiss()))
+        page.on("dialog", lambda d, p=persona, pg=page: (self.dialogs.append(f"{p}: {d.type}: {common.redact(d.message)[:120]} (on {ui.path_of(pg.url)})"), d.dismiss()))
 
         def on_console(m, p=persona):
             text = common.redact(m.text)

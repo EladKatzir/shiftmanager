@@ -162,6 +162,8 @@ class CasesFGHI:
             check(P, len(rows) == 1, f"G2: {len(rows)} notes stored")
             for r_ in rows:
                 self.note_ids.append(r_["Id"])
+            # the save is applied (the editor is gone) before the user leaves: a Back pressed while the save is still being applied is rightly asked about by the unload warning
+            ui.wait_fn(page, "() => !document.getElementById('calNoteText') && !(window.CalendarEditGuard && window.CalendarEditGuard.hasUnsavedWork())", timeout=10000)
             page.click("#calNotesBack")
             page.wait_for_url("**/Calendar/Shifts**", timeout=15000)
             check(P, ui.path_of(page.url) == "/Calendar/Shifts", f"G2: the back link led to {page.url}")
