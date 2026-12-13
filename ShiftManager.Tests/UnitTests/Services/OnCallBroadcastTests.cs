@@ -48,6 +48,7 @@ public sealed class OnCallBroadcastTests
     private static readonly DateOnly D2 = new(2027, 1, 13);
     private const int Hakam = (int)OnDutyType.Hakam;
     private const string SecretNote = "SECRET-NOTE-sam-is-sick-again";
+    private static readonly string[] ThreeAreaGroups = { "oncall-1", "oncall-2", "oncall-3" };
 
     private static string Json(object value) => JsonSerializer.Serialize(value);
 
@@ -584,7 +585,7 @@ public sealed class OnCallBroadcastTests
             new CalendarOnCallChangedEvent(0, null, null, D, 0, string.Empty, "updated"),
             new CalendarOnCallChangedEvent(0, null, null, D2, 0, string.Empty, "updated"));
         kit.Hub.Other.Should().Be(0);
-        result.NotifiedGroups.Should().BeEquivalentTo(new[] { "oncall-1", "oncall-2", "oncall-3" });
+        result.NotifiedGroups.Should().BeEquivalentTo(ThreeAreaGroups);
     }
 
     [Fact]

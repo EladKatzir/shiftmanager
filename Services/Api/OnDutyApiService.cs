@@ -28,6 +28,7 @@ public class OnDutyApiService
     private readonly AppDbContext _context;
     private readonly ILogger<OnDutyApiService> _logger;
     private readonly IOnDutyService _onDutyService;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
     /// <summary>
     /// P0-07 (DEF-ODX): the error string a write method returns when the target is outside the actor's scope.
@@ -35,11 +36,13 @@ public class OnDutyApiService
     /// </summary>
     public const string ScopeForbiddenError = "You do not have permission to manage on-duty assignments for this user";
 
-    public OnDutyApiService(AppDbContext context, ILogger<OnDutyApiService> logger, IOnDutyService onDutyService)
+    public OnDutyApiService(AppDbContext context, ILogger<OnDutyApiService> logger, IOnDutyService onDutyService,
+        IOnCallBroadcaster? onCallBroadcaster = null)
     {
         _context = context;
         _logger = logger;
         _onDutyService = onDutyService;
+        _onCallBroadcaster = onCallBroadcaster;
     }
 
     /// <summary>
@@ -207,6 +210,8 @@ public class OnDutyApiService
         _logger.LogInformation("On-duty assignment created: Id={Id}, UserId={UserId}, Date={Date}, Type={Type}",
             onDuty.Id, dto.UserId, date, type);
 
+        await BroadcastAsync(onDuty, OnCallChange.Assigned);
+
         var result = await GetOnDutyAsync(onDuty.Id);
         return (result, null);
     }
@@ -252,6 +257,8 @@ public class OnDutyApiService
 
         _logger.LogInformation("On-duty assignment updated: Id={Id}", onDutyId);
 
+        await BroadcastAsync(onDuty, OnCallChange.Updated);
+
         var result = await GetOnDutyAsync(onDutyId);
         return (result, null);
     }
@@ -292,8 +299,17 @@ public class OnDutyApiService
 
         _logger.LogInformation("On-duty assignment canceled: Id={Id}, CanceledBy={CanceledBy}", onDutyId, actorUserId);
 
+        await BroadcastAsync(onDuty, OnCallChange.Unassigned);
+
         return OnDutyDeleteResult.Deleted;
     }
+
+    /// <summary>
+    /// OD-02: one <c>OnCallChanged</c> for a duty write that has just been saved (switch-gated, best effort, no notes in the event:
+    /// <see cref="IOnCallBroadcaster"/>). The REST response is built from the stored row and is not touched by it.
+    /// </summary>
+    private Task BroadcastAsync(OnDuty onDuty, string changeType)
+        => _onCallBroadcaster is null ? Task.CompletedTask : _onCallBroadcaster.NotifyDutyAsync(onDuty, changeType);
 
     /// <summary>
     /// Maps OnDuty entity to DTO with optional related data.

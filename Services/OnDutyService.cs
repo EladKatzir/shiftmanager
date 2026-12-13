@@ -123,6 +123,7 @@ public class OnDutyService : IOnDutyService
     private readonly ILogger<OnDutyService> _logger;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly IBusyService _busyService;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
     public OnDutyService(
         AppDbContext db,
@@ -131,7 +132,8 @@ public class OnDutyService : IOnDutyService
         IGrantService grantService,
         ILogger<OnDutyService> logger,
         IFeatureFlagService featureFlagService,
-        IBusyService busyService)
+        IBusyService busyService,
+        IOnCallBroadcaster? onCallBroadcaster = null)
     {
         _db = db;
         _httpContextAccessor = httpContextAccessor;
@@ -140,6 +142,19 @@ public class OnDutyService : IOnDutyService
         _logger = logger;
         _featureFlagService = featureFlagService;
         _busyService = busyService;
+        _onCallBroadcaster = onCallBroadcaster;
+    }
+
+    /// <summary>
+    /// OD-02: one <c>OnCallChanged</c> for a duty write that has just been saved. Skipped while a transaction of the caller is still
+    /// open (the draft commit writes every cell inside one): its reconciler broadcasts once per area after the commit instead, so
+    /// a peer is never told about rows that a rollback can still undo. Best effort, switch-gated: see <see cref="IOnCallBroadcaster"/>.
+    /// </summary>
+    private async Task BroadcastAsync(OnDuty onDuty, string changeType)
+    {
+        if (_onCallBroadcaster is null || _db.Database.CurrentTransaction is not null)
+            return;
+        await _onCallBroadcaster.NotifyDutyAsync(onDuty, changeType);
     }
 
     private int GetCurrentUserId()
@@ -506,6 +521,8 @@ public class OnDutyService : IOnDutyService
                     onDuty.Id, currentUserId, assigneeId, date);
             }
 
+            await BroadcastAsync(onDuty, OnCallChange.Assigned);
+
             return (true, "On-duty assignment created successfully.", onDuty, validation, null);
         }
         catch (DbUpdateException ex)
@@ -576,6 +593,8 @@ public class OnDutyService : IOnDutyService
 
             _logger.LogInformation("OnDuty {OnDutyId} canceled by user {CanceledBy}. Reason: {Reason}",
                 onDutyId, currentUserId, reason ?? "None");
+
+            await BroadcastAsync(onDuty, OnCallChange.Unassigned);
 
             return (true, "On-duty assignment canceled successfully.");
         }

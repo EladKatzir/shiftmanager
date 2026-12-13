@@ -22,11 +22,19 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
 {
     private readonly AppDbContext _db;
     private readonly IOnDutyService _onDutyService;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
-    public DraftDutyService(AppDbContext db, IOnDutyService onDutyService)
+    // OD-02: what the cells applied by THIS commit changed, for the one broadcast after it commits. One scoped instance serves
+    // one request, so this is the state of one commit: ReconcileCellAsync records the area of every person it really wrote,
+    // NotifyGroupsFor reports the groups of a cell, BroadcastAsync sends once per area and forgets.
+    private readonly Dictionary<CellKey, SortedSet<int>> _areasOfCell = new();
+    private readonly SortedDictionary<int, DateOnly> _firstDateOfArea = new();
+
+    public DraftDutyService(AppDbContext db, IOnDutyService onDutyService, IOnCallBroadcaster? onCallBroadcaster = null)
     {
         _db = db;
         _onDutyService = onDutyService;
+        _onCallBroadcaster = onCallBroadcaster;
     }
 
     // ===================== IDraftDutyService — on-call staging + overlay =====================
@@ -171,6 +179,8 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
                 await _onDutyService.CreateForActorAsync(actingUserId, userId, date, type, notes: null, forceAssign: false);
             if (!success)
                 issues.Add(new DraftValidationIssue(dutyTypeValue, date, userId, message));
+            else
+                await RecordChangeAsync(cell.Cell, userId, date);
         }
 
         // live − staged → soft-delete the active OnDuty row(s) for (user, type, date). No empty-slot reuse
@@ -186,17 +196,56 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
                 var (success, message) = await _onDutyService.CancelForActorAsync(actingUserId, onDutyId);
                 if (!success)
                     issues.Add(new DraftValidationIssue(dutyTypeValue, date, userId, message));
+                else
+                    await RecordChangeAsync(cell.Cell, userId, date);
             }
         }
 
         return issues;
     }
 
-    // SignalR PARITY (Spec D §5): the live on-call write path broadcasts nothing today
-    // (NotifyOnCallChangedAsync is never called), so a draft commit broadcasts nothing either. To enable
-    // real-time later, return CalendarGroups.OnCall(scope.AreaId ?? 0) here and send it in BroadcastAsync.
-    public IEnumerable<string> NotifyGroupsFor(DraftScope scope, CellKey cell)
-        => Array.Empty<string>();
+    /// <summary>
+    /// OD-02: remembers the area of the On-Call calendar that lists <paramref name="userId"/> (the person's home desk) for the
+    /// broadcast after the commit. Nothing is remembered with the switch off (so <c>notifiedGroups</c> stays empty, as before)
+    /// or for a person without an area. Runs inside the commit's transaction and only reads.
+    /// </summary>
+    private async Task RecordChangeAsync(CellKey cell, int userId, DateOnly date)
+    {
+        if (_onCallBroadcaster is null)
+            return;
+        if (await _onCallBroadcaster.ResolveAreaAsync(userId) is not int areaId)
+            return;
+        if (!_areasOfCell.TryGetValue(cell, out var areas))
+            _areasOfCell[cell] = areas = new SortedSet<int>();
+        areas.Add(areaId);
+        if (!_firstDateOfArea.TryGetValue(areaId, out var first) || date < first)
+            _firstDateOfArea[areaId] = date;
+    }
 
-    public Task BroadcastAsync(IEnumerable<string> groups) => Task.CompletedTask;
+    // OD-02 (SignalR): the writers behind a draft commit (CreateForActorAsync / CancelForActorAsync) run inside the lifecycle's
+    // transaction and so stay silent; the lifecycle asks here, per applied cell, which groups to tell and then calls
+    // BroadcastAsync once after the commit. The groups are the On-Call calendars of the AREAS of the people the cell really
+    // changed (their home desk's area - the page's own filter), not the draft's scope.AreaId: a global cell can change people of
+    // several areas. With the switch off (or no broadcaster) nothing was recorded, so no group is reported - as before OD-02.
+    public IEnumerable<string> NotifyGroupsFor(DraftScope scope, CellKey cell)
+        => _areasOfCell.TryGetValue(cell, out var areas)
+            ? areas.Select(CalendarGroups.OnCall).ToList()
+            : Array.Empty<string>();
+
+    /// <summary>
+    /// OD-02: ONE bulk <c>OnCallChanged</c> per notified area (no duty id, the earliest changed date, change type "updated"; the
+    /// page refreshes in place whatever the payload). Best effort and switch-gated inside <see cref="IOnCallBroadcaster"/>.
+    /// </summary>
+    public async Task BroadcastAsync(IEnumerable<string> groups)
+    {
+        var wanted = groups.ToHashSet(StringComparer.Ordinal);
+        var pending = _firstDateOfArea.Where(a => wanted.Contains(CalendarGroups.OnCall(a.Key))).ToList();
+        _areasOfCell.Clear();
+        _firstDateOfArea.Clear();
+        if (_onCallBroadcaster is null)
+            return;
+        foreach (var (areaId, firstDate) in pending)
+            await _onCallBroadcaster.NotifyAsync(areaId,
+                new CalendarOnCallChangedEvent(0, null, null, firstDate, 0, string.Empty, OnCallChange.Updated));
+    }
 }
