@@ -221,6 +221,16 @@ public sealed class OverviewLegacyNoteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANoteStampedWithNoDesk_Is404_NotAServerError()
+    {
+        var id = Note(W.Alice, desk: 0, text: "untouched");
+
+        StatusOf(await SaveAsync(W.PEmployee, id, "overwritten")).Should().Be(404);
+
+        Stored(id).Text.Should().Be("untouched");
+    }
+
+    [Fact]
     public async Task APersonNote_IsNoOverviewNote_404()
     {
         var id = Note(W.Alice, type: CalendarTextEntryType.QuickEntry, text: "person note");

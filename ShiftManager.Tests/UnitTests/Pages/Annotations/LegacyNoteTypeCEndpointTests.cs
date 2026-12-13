@@ -416,6 +416,15 @@ public sealed class LegacyNoteTypeCEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANoteStampedWithNoDesk_Is404_NotAServerError()
+    {
+        var id = Note(W.Alice, desk: 0);   // a stored row whose desk stamp is no desk: CalendarRef.Overview(0) would throw
+
+        StatusOf(await GetCAsync(W.PEmployee, id, "overview:1")).Should().Be(404);
+        StatusOf(await GetCAsync(W.PEmployee, id, "shifts:1:1")).Should().Be(404);
+    }
+
+    [Fact]
     public async Task TheAnswerForAnUnknownNote_AndForANoteTheCallerMayNotRead_IsTheSame()
     {
         var hidden = Note(W.Dan, author: W.Dan);

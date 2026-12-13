@@ -377,7 +377,7 @@ public class OverviewModel : PageModel
 
         // The row first: only an existing overview note can be edited here. Its desk is a fact of the ROW.
         var row = await _textEntryService.GetByIdAsync(request.Id);
-        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote || _scopeResolver is null)
+        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote || row.CompanyId <= 0 || _scopeResolver is null)
             return LegacyNoteError(404, "Not found");
 
         var desk = ShiftManager.Services.Annotations.CalendarRef.Overview(row.CompanyId);

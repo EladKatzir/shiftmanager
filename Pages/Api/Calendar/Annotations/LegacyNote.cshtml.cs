@@ -143,7 +143,7 @@ public class LegacyNoteModel : AnnotationEndpointModel
     {
         // The row first. A note of any other kind (a person note, B) is not a C: the same 404 as no such row.
         var row = await _textEntries.GetByIdAsync(id);
-        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote)
+        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote || row.CompanyId <= 0)
             return NotFound();
 
         // Whose note it is, is a fact of the ROW: the desk it is stamped with. The caller must be able to open that desk's
