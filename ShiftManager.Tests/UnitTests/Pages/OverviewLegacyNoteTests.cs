@@ -230,6 +230,71 @@ public sealed class OverviewLegacyNoteTests : IAsyncLifetime
         Stored(id).Text.Should().Be("untouched");
     }
 
+    // ---- fix round 1 (M-1): the subject must still belong to the note's desk, like legacy SaveNote's "user in company" gate --------
+
+    private void MoveToDesk(int userId, int desk)
+    {
+        World.Db.Users.IgnoreQueryFilters().Single(u => u.Id == userId).CompanyId = desk;
+        World.Db.SaveChanges();
+        World.Db.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task ANoteOfAPersonWhoMovedToAnotherDesk_IsAnUnknownId_ForTheWriter_404_NothingWritten()
+    {
+        var id = Note(W.Alice, text: "untouched");   // stamped Desk1, Alice's desk when it was written
+        MoveToDesk(W.Alice, W.Desk2);
+
+        var edit = await SaveAsync(W.PEmployee, id, "overwritten");
+
+        StatusOf(edit).Should().Be(404);
+        ErrorOf(edit).Should().Be(ErrorOf(await SaveAsync(W.PEmployee, 99999, "overwritten")), "the same answer as an unknown id");
+        Stored(id).Text.Should().Be("untouched");
+        Stored(id).UpdatedAt.Should().BeNull();
+        (await AuditAsync()).Should().BeEmpty();
+        _noteEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ANoteOfAPersonWhoMovedToAnotherDesk_CannotBeDeleted_404_RowKept()
+    {
+        var id = Note(W.Alice, text: "untouched");
+        MoveToDesk(W.Alice, W.Desk2);
+
+        StatusOf(await SaveAsync(W.PEmployee, id, "")).Should().Be(404);
+
+        Stored(id).Text.Should().Be("untouched");
+        CountEntries().Should().Be(1);
+        (await AuditAsync()).Should().BeEmpty();
+        _noteEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ANoteOfAPersonWhoNoLongerExists_IsAnUnknownId_404_NothingWritten()
+    {
+        var id = Note(W.Alice, text: "untouched");
+        World.Db.Users.Remove(World.Db.Users.IgnoreQueryFilters().Single(u => u.Id == W.Alice));
+        World.Db.SaveChanges();
+        World.Db.ChangeTracker.Clear();
+
+        StatusOf(await SaveAsync(W.PEmployee, id, "overwritten")).Should().Be(404);
+
+        Stored(id).Text.Should().Be("untouched");
+        (await AuditAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task APersonWhoMovedBackToTheDesk_IsEditableAgain()
+    {
+        var id = Note(W.Alice, text: "before");
+        MoveToDesk(W.Alice, W.Desk2);
+        MoveToDesk(W.Alice, W.Desk1);
+
+        StatusOf(await SaveAsync(W.PEmployee, id, "after")).Should().Be(200);
+
+        Stored(id).Text.Should().Be("after");
+    }
+
     [Fact]
     public async Task APersonNote_IsNoOverviewNote_404()
     {
