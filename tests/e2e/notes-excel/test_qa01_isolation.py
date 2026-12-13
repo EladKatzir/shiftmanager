@@ -258,7 +258,8 @@ class Run:
                         via = self.holds(alias, f"View{kind.title()}Molecule") if kind in ("shifts", "chores") else []
                         res[kind]["viaGrant"] = via
                         self.fail("data-reads", f"{alias} reads {kind} data of {v.key} (HTTP 200): not a listed crossing (C34 is overview for Owner / Director / AreaAdmin / ViewOverview*); "
-                                                f"the persona holds {via or 'no View*Molecule grant'} - ScopeFilterService.ValidateScopeAccessAsync lets ANY scope level of View{kind.title()}Molecule (or the Owner / Director role) open ANY molecule")
+                                                f"the persona holds View{kind.title()}Molecule at {via or 'no scope'} (its Director / AreaAdmin / Owner role claim passes as well) - ScopeFilterService.cs:143-148 (ValidateScopeAccessAsync) opens ANY molecule "
+                                                f"for a role claim or for a View{kind.title()}Molecule grant of ANY scope level")
                 elif r.status == 200:
                     res[kind]["class"] = "DEF-PRJ" if (("read", kind) in DEF_PRJ_LISTED or kind == "overview") else "DEF-PRJ-extension"
                     if res[kind]["class"] == "DEF-PRJ-extension":
@@ -861,9 +862,11 @@ class AxeRun(DetailsRun):
                 res["pageWithPopover"] = whole
                 pre = {v["rule"]: v["nodes"] for v in before["violations"]}
                 new = [v for v in whole["violations"] if v["nodes"] > pre.get(v["rule"], 0)]
-                res["newWithPopover"] = [{"rule": v["rule"], "impact": v["impact"], "nodes": v["nodes"] - pre.get(v["rule"], 0)} for v in new]
+                seen = {(v["rule"], n["target"]) for v in before["violations"] for n in v["first"]}
+                res["newWithPopover"] = [{"rule": v["rule"], "impact": v["impact"], "nodes": v["nodes"] - pre.get(v["rule"], 0),
+                                          "targets": [n["target"] for n in v["first"] if (v["rule"], n["target"]) not in seen]} for v in new]
                 if scoped["violations"]:
-                    problems.append(f"[axe] {label}: the details popover has axe violations {[(v['rule'], v['impact'], v['nodes']) for v in scoped['violations']]}")
+                    problems.append(f"[axe] {label}: the details popover has axe violations {[(v['rule'], v['impact'], v['nodes'], [n['target'] for n in v['first']]) for v in scoped['violations']]}")
                 if new:
                     problems.append(f"[axe] {label}: opening the popover adds axe violations to the {view} page: {res['newWithPopover']}")
                 was = {v["rule"]: v["nodes"] for v in (off.get(view) or {}).get("violations", [])}
