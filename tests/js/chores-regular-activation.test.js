@@ -245,6 +245,18 @@ describe('CH-01: Chores, the other modes and keys', () => {
     });
 });
 
+describe('CH-01 fix round 1 (M-1): outside the write window nothing opens on a row the caller may not write', () => {
+    for (const mode of ['regular', 'freeText']) {
+        it(mode + ' mode, a colleague\'s row, a date outside the write window: the hint only - no Add note, no editor', () => {
+            const p = makePage({ mode, inWindow: false });
+            p.press(p.theirs.content, 'mouse');
+            assert.equal(p.notes.length, 0, 'Add note does not open outside the write window');
+            assert.deepEqual(p.reads, []);
+            assert.equal(p.toasts.length, 1, 'the hint');
+        });
+    }
+});
+
 describe('CH-01: the other calendars and the switch keep their behaviour', () => {
     it('Shifts, Regular mode: a mouse click only selects and a tap opens the sheet', () => {
         const p = makePage({ calendar: 'shifts:1:1' });
