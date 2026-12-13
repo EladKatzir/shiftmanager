@@ -610,6 +610,25 @@
         cancelBtn.textContent = (window.AppLocalizer?.Close || 'Close');
         cancelBtn.addEventListener('click', close);
         actionsEl.appendChild(cancelBtn);
+
+        // UI-05: the annotation layer adds its entries (Edit free text, Notes, Details) to the sheet it was just filled for.
+        // The module exists only while the annotation switch is on (calendar-annotation-access.js, looked up at call time),
+        // so with the switch off nothing is called and the sheet is what it was.
+        var annotationAccess = window.CalendarAnnotationAccess;
+        if (annotationAccess && typeof annotationAccess.sheetPopulated === 'function') {
+            annotationAccess.sheetPopulated(cellData, bodyEl, close);
+        }
+    }
+
+    // UI-05: the activation router of the three calendar modes (calendar-modes.js), or null. It exists only while the
+    // annotation switch is on (<html data-calendar-modes="on">); with the switch off, or if the script did not load, the
+    // cell handler below asks nobody and behaves as before.
+    function annotationRouter() {
+        if (document.documentElement.getAttribute('data-calendar-modes') === 'on') {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.routeFor === 'function') return modes;
+        }
+        return null;
     }
 
     // --- Build context label for the sheet ---
@@ -1431,6 +1450,13 @@
 
             // Don't trigger on assignment elements that have their own handlers
             if (e.target.closest('.excel-calendar__assignment[onclick]')) return;
+
+            // UI-05: with the switch on the router decides, by the pointer of THIS press (pointerdown's pointerType), what a
+            // press on a cell means in the current mode; the sheet opens only for the answer 'sheet' (a touch or pen tap).
+            // "This device has a touchscreen" (isTouchDevice, asked once at load) no longer turns a mouse click on a
+            // touchscreen laptop into a sheet. Like the guards above it only returns: nothing is swallowed.
+            var router = annotationRouter();
+            if (router && router.routeFor(e, cell) !== 'sheet') return;
 
             // Extract data and open sheet
             var cellData = extractCellData(cell);

@@ -321,8 +321,15 @@ public sealed class CalendarAccessWiringTests
     {
         var block = Block;
 
-        Declaration(Rule(block, ".excel-calendar__assignment[data-cal-access-stop]:focus-visible"), "outline").Should().StartWith("2px solid");
-        Declaration(Rule(block, "[data-legacy-note][data-cal-access-stop]:focus-visible"), "outline").Should().StartWith("2px solid");
+        // The ring of a chip that is a tab stop is the app's own rule for every tab stop; the script gives the chip tabindex="0", which that
+        // rule matches. This block declares nothing on a chip: UI-02-FX2 AF-4 (LegacyNoteDetailsStylesTests) forbids any border or outline
+        // on a chip in the annotation stylesheet, and a rule keyed on the marker attribute would be one.
+        var components = Regex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "components.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
+        var ring = Regex.Match(components, @"\[tabindex\]:not\(\[tabindex=""-1""\]\):focus-visible\s*\{(?<body>[^}]*)\}");
+        ring.Success.Should().BeTrue("the app's focus ring for tab stops is what shows a focused chip");
+        ring.Groups["body"].Value.Should().MatchRegex(@"outline:\s*2px solid");
+        Script.Should().Contain("setAttribute('tabindex', '0')");
+        block.Should().NotContain("excel-calendar__assignment").And.NotContain("data-cal-access-stop");
 
         var hint = Rule(block, ".cal-access-hint");
         Declaration(hint, "position").Should().Be("absolute");

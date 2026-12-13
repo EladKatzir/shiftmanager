@@ -387,6 +387,20 @@
         lastPointerType = e.pointerType || '';
     }
 
+    // UI-05: a browser without Pointer Events never fires pointerdown, so a tap would be routed as "no touch" and the
+    // bottom sheet (which asks routeFor) would never open there. A touch is then known from touchstart. The mouse events
+    // such a browser makes up after a touch follow it at once; a mousedown later than that is a real mouse.
+    var lastTouchAt = 0;
+
+    function onTouchStart() {
+        lastPointerType = 'touch';
+        lastTouchAt = Date.now();
+    }
+
+    function onMouseDown() {
+        if (Date.now() - lastTouchAt > 1000) lastPointerType = 'mouse';
+    }
+
     // ---- start ---------------------------------------------------------------------------------------------------
 
     function init() {
@@ -399,6 +413,10 @@
         document.addEventListener('click', onClick);
         document.addEventListener('keydown', onKeydown);
         document.addEventListener('pointerdown', onPointerDown, true);
+        if (typeof window.PointerEvent !== 'function') {
+            document.addEventListener('touchstart', onTouchStart, true);
+            document.addEventListener('mousedown', onMouseDown, true);
+        }
 
         // A pointer attached or removed (tablet mode, mouse plugged in) changes what is offered, never the stored value.
         if (typeof window.matchMedia === 'function') {

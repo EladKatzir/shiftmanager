@@ -77,7 +77,8 @@ public sealed class CalendarAnnotationProtocolWiringTests
             .Select(m => m.Groups[1].Value)
             .ToList();
         // UI-04: calendar-cell-notes.js is the last of the partial's scripts (05 order: ... freetext-editor -> cell-notes).
-        scripts.Should().Equal(new[] { "calendar-annotations", "calendar-modes", "calendar-freetext-editor", "calendar-annotation-expand", "calendar-cell-notes" },
+        // UI-05: calendar-annotation-access.js after them (it only calls the others, at call time).
+        scripts.Should().Equal(new[] { "calendar-annotations", "calendar-modes", "calendar-freetext-editor", "calendar-annotation-expand", "calendar-cell-notes", "calendar-annotation-access" },
             "05 §9 script order: calendar-annotations.js first; each linked once, with asp-append-version");
     }
 

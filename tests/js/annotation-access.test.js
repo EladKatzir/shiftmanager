@@ -154,6 +154,15 @@ function makePage(options) {
     const o = Object.assign({ annotated: true, writable: true, inWindow: true, modesOn: true, modules: ['annotations', 'editor', 'notes', 'details'], sheet: true }, options || {});
     const page = createPage({ touch: true, localizer: o.localizer || {} });
     const doc = page.doc;
+    // The bottom sheet empties its body with `innerHTML = ''` before it fills it again. The fake DOM has no markup parser, so
+    // here that assignment just drops the children (what a browser does for an empty string); other values are kept as text.
+    const create = doc.createElement.bind(doc);
+    doc.createElement = (tag) => {
+        const el = create(tag);
+        let html = '';
+        Object.defineProperty(el, 'innerHTML', { get: () => html, set: (value) => { html = String(value); el.nodes = []; el.text = ''; } });
+        return el;
+    };
     if (o.rtl) doc.documentElement.setAttribute('dir', 'rtl');
     if (o.modesOn) doc.documentElement.setAttribute('data-calendar-modes', 'on');
     const g = buildGrid(doc, o);
@@ -220,7 +229,8 @@ describe('B. the bottom sheet offers the annotation layer (coarse-pointer entry 
         assert.equal(p.sheetOpen(), false);
         assert.equal(p.calls.length, 1);
         assert.equal(p.calls[0][0], 'editor');
-        assert.deepEqual(p.calls[0][1], { scope: 'shifts:1:1', kind: 'slot', date: '2026-12-21', target: 1 });
+        // (copied with a spread: the object was made in the page's own realm)
+        assert.deepEqual({ ...p.calls[0][1] }, { scope: 'shifts:1:1', kind: 'slot', date: '2026-12-21', target: 1 });
         assert.equal(p.calls[0][2].cell, p.cell);
     });
 
@@ -230,7 +240,7 @@ describe('B. the bottom sheet offers the annotation layer (coarse-pointer entry 
         p.doc.dispatch('click', p.entry('notes'));
         assert.equal(p.sheetOpen(), false);
         assert.equal(p.calls[0][0], 'notes');
-        assert.deepEqual(p.calls[0][1], { scope: 'shifts:1:1', kind: 'slot', date: '2026-12-21', target: 1 });
+        assert.deepEqual({ ...p.calls[0][1] }, { scope: 'shifts:1:1', kind: 'slot', date: '2026-12-21', target: 1 });
         assert.equal(p.calls[0][2].opener, p.cell);
     });
 
