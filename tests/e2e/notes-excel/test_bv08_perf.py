@@ -59,17 +59,26 @@ committed ``baseline/perf_e02fd55.json``):
 * ``annotated`` - (b) annotated grids: median TTFB growth <= 25 % per view, and annotation markup <= 250 bytes per annotated anchor
   EXCLUDING the annotation text. The inputs come from the post stage's manifest, per view: the annotated anchors of the calendar the view
   renders inside the 14-day window and the UTF-8 bytes of their Free Text previews and of the tab-level lines inherited on the All level
-  (``VIEW_CALENDARS`` says which anchor kinds each view shows). Markup per anchor = (HTML growth - preview bytes) / anchors. The check is
-  evaluated only when the page shows evidence of rendering annotations at all (HTML growth >= the preview bytes the page must contain);
-  until the UI exists it is reported as NOT EVALUATED - never as a pass - and ``--arg perf_strict=1`` turns every not-evaluated
-  sub-check into a failure (use it from the first UI task on);
+  (``VIEW_CALENDARS`` says which anchor kinds each view shows). Markup per anchor = (HTML growth - preview bytes) / anchors. LIVE since SH-01
+  (the first page that draws annotations): the check is gated on what the page itself says - after the sweeps each view is fetched once more,
+  untimed, and ``annotation_surface`` reads the grid root's ``data-annotations-enabled`` and counts the annotation layers
+  (``class="cal-annot``, one per drawn anchor) and, among them, the layers with stored content (``data-annot-v``). A view without the
+  attribute, with no CONTENT layer (a writer's empty headers draw a pencil layer each: layers alone prove nothing), or whose HTML grew by
+  less than the preview bytes it must contain, is NOT EVALUATED - never a pass - and says which it is; otherwise it is judged. (A summary without ``annotationSurface`` - a record older
+  than SH-01 - falls back to the old byte heuristic: HTML growth >= preview bytes.) The growth is taken against the SAME build on the M0
+  data when ``--arg perf_head_m0=<a perf_measured file of this build, phase overhead, same switch state>`` is given (head-M1 minus
+  head-M0: only the annotations differ); without it the growth is against the baseline build, which also contains every always-on change
+  since then - an over-estimate, so a pass is still a pass and a failure says that the exact figure needs ``perf_head_m0``.
+  ``--arg perf_strict=1`` turns every not-evaluated sub-check into a failure;
 * absolute, when the endpoints exist (they answer 404 on a build without them and are then NOT EVALUATED): ``GET Annotations/Range``
   (2 weeks) <= 200 ms p95; ``GET Annotations/CellFragment`` <= 100 ms p95 and <= 5 KB;
-* "annotation queries per grid render = 2" cannot be seen from outside. The xUnit tests ``AnnotationQueryBudgetTests`` (a test-only EF interceptor)
-  pin the SERVICE (``GetRangeAsync`` = 2 commands on every calendar kind and level, whatever the data volume); the PAGE-level count - the commands one
-  grid render sends - needs a page that calls the service (SH-01). Until then it is always listed in ``notEvaluated``
-  (``PAGE_QUERIES_NOT_EVALUATED``), so ``--arg perf_strict=1`` cannot pass without it. The deferred checks and their owners are in the README
-  ("Performance baseline", "Deferred checks").
+* "annotation queries per grid render = 2" cannot be seen from outside; it is asserted in xUnit with a test-only EF interceptor
+  (``AnnotationQueryCounter``): ``AnnotationQueryBudgetTests`` pin the SERVICE (``GetRangeAsync`` = 2 commands on every calendar kind and level,
+  whatever the data volume) and, since SH-01, ``ShiftsPageAnnotationQueryCountTests`` pin the PAGE (one render of the Shifts page - page model,
+  mode configuration, grid component - on one counted context: exactly 2 commands on the annotation content tables; the mode preference is 1
+  command of its own and a render without an active draft reads nothing staged). The entry that kept ``perf_strict=1`` from passing without the
+  page-level test (``PAGE_QUERIES_NOT_EVALUATED``) was removed together with that test. The remaining deferred checks and their owners are in
+  the README ("Performance baseline", "Deferred checks").
 
 The comparison goes through the same refusals as every other baseline (``baselines.require_comparable``: same kind, same frozen snapshot hash,
 neither side ``freshCopy=false``), through the fresh-copy check (the isolated DB must still equal the data file it was copied from) and
@@ -120,8 +129,9 @@ WARMUPS, SAMPLES = 5, 30
 SANITY_CEILING_MS = 5000
 LIMITS = {"overhead": {"html_growth": 0.10, "ttfb_growth": 0.15}, "annotated": {"ttfb_growth": 0.25, "markup_bytes_per_anchor": 250}}
 ABS = {"range_p95_ms": 200, "fragment_p95_ms": 100, "fragment_bytes": 5 * 1024}
-PAGE_QUERIES_NOT_EVALUATED = ("annotation queries per grid render (page level): only the service-level count is asserted (xUnit AnnotationQueryBudgetTests); "
-                              "the page-level count needs the first page that calls GetRangeAsync (SH-01)")
+ANNOTATION_ROOT_ATTRIBUTE = "data-annotations-enabled"     # the grid root says the annotation surface is on for this render (Default.cshtml, R109)
+ANNOTATION_LAYER = re.compile(r'class="cal-annot[ "]')       # one annotation layer per drawn anchor (_CellAnnotation.cshtml); not its inner elements
+ANNOTATION_CONTENT = 'data-annot-v="'                        # a layer that carries a STORED Free Text version; a writer's empty header (pencil only) has none
 PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
@@ -176,9 +186,19 @@ def ttfb_verdict(growth_value, limit, noise):
     return "inconclusive"
 
 
-def evaluate(phase, current, baseline, annotation_inputs=None):
+def annotation_surface(html):
+    """Pure. What a calendar page says about its annotation surface -> ``{"enabled": the grid root carries data-annotations-enabled,
+    "layers": the number of annotation layers drawn, "contentLayers": those of them that carry stored text (``data-annot-v``)}``. The gate of the
+    markup-per-anchor check (SH-01, P0-06c review M1). ``layers`` alone proves nothing: a WRITER's date headers always draw a layer (the pencil),
+    stored content or not (SH-01 fix round 1) - only ``contentLayers`` says that stored annotations are drawn."""
+    return {"enabled": ANNOTATION_ROOT_ATTRIBUTE in html, "layers": len(ANNOTATION_LAYER.findall(html)),
+            "contentLayers": html.count(ANNOTATION_CONTENT)}
+
+
+def evaluate(phase, current, baseline, annotation_inputs=None, same_build_overhead=None):
     """Pure. ``current`` / ``baseline`` are ``{view: summary}``; ``annotation_inputs`` (phase ``annotated``) is
-    ``{view: {"anchors": n, "previewBytes": m}}`` for the views that show annotation anchors.
+    ``{view: {"anchors": n, "previewBytes": m}}`` for the views that show annotation anchors; ``same_build_overhead`` (optional) is
+    ``{view: summary}`` of THIS build on the M0 data: the markup growth is then taken against it instead of against the baseline build.
 
     -> ``{"problems": [violations], "timingProblems": [the TTFB ones among them], "inconclusive": [TTFB growths inside the noise band],
     "notEvaluated": [sub-checks that could not be judged and why], "markupPerAnchor": {view: bytes}}``.
@@ -212,16 +232,36 @@ def evaluate(phase, current, baseline, annotation_inputs=None):
         if not info or not info.get("anchors"):
             skipped.append(f"{view}: markup per annotated anchor - this view shows no annotated anchors in the window")
             continue
-        grew = cur["htmlBytesMedian"] - base["htmlBytesMedian"]
-        previews = info.get("previewBytes", 0)
-        if previews <= 0 or grew < previews:
+        own = (same_build_overhead or {}).get(view)
+        grew = cur["htmlBytesMedian"] - (own if own is not None else base)["htmlBytesMedian"]
+        previews = max(info.get("previewBytes", 0), 0)
+        surface = cur.get("annotationSurface")
+        if surface is not None:              # SH-01: gated on what the page itself says, not on a byte heuristic
+            if not surface.get("enabled"):
+                skipped.append(f"{view}: markup per annotated anchor - the page's grid carries no {ANNOTATION_ROOT_ATTRIBUTE} (the annotation surface is "
+                               f"off for this view), although the data has {info['anchors']} annotated anchors in the window")
+                continue
+            content = surface.get("contentLayers") or 0
+            if not content:                  # layers alone do not count: a writer's empty headers draw one each (fix round 1)
+                skipped.append(f"{view}: markup per annotated anchor - the annotation surface is on but the page draws no layer with stored content "
+                               f"({surface.get('layers') or 0} layers, none with data-annot-v) for the {info['anchors']} annotated anchors of the window "
+                               "(this view does not render its annotations yet)")
+                continue
+            if grew < previews:              # the stored previews cannot be in a page that grew by less than their own bytes: never a pass
+                skipped.append(f"{view}: markup per annotated anchor - the page draws {content} content layers for {info['anchors']} annotated anchors but its "
+                               f"HTML grew {grew:g} bytes, less than the {previews} bytes of the previews it must contain (the view renders only part of its "
+                               "annotations, or the growth is measured against the wrong record)")
+                continue
+        elif previews <= 0 or grew < previews:  # a record from before SH-01: the old heuristic
             skipped.append(f"{view}: markup per annotated anchor - the page does not render the annotation previews yet (HTML grew {grew:g} bytes over the "
                            f"baseline, the {info['anchors']} annotated anchors' previews alone are {previews} bytes)")
             continue
         per = (grew - previews) / info["anchors"]
         per_anchor[view] = round(per, 1)
         if per > lim["markup_bytes_per_anchor"]:
-            problems.append(f"{view}: {per:.0f} bytes of markup per annotated anchor (limit {lim['markup_bytes_per_anchor']})")
+            against = ("" if own is not None else " - measured against the BASELINE build, which includes every always-on change since then: "
+                       "pass --arg perf_head_m0=<perf_measured of this build on the M0 data> for the exact figure")
+            problems.append(f"{view}: {per:.0f} bytes of markup per annotated anchor (limit {lim['markup_bytes_per_anchor']}){against}")
     return {"problems": problems, "timingProblems": timing, "inconclusive": inconclusive, "notEvaluated": skipped, "markupPerAnchor": per_anchor}
 
 
@@ -426,6 +466,41 @@ def _selftest():
     assert none["problems"] == [] and len(none["notEvaluated"]) == 1 and none["markupPerAnchor"] == {}
     assert len(evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, None)["notEvaluated"]) == 1       # no inputs -> not evaluated
     assert len(evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, {"v": {"anchors": 10, "previewBytes": 0}})["notEvaluated"]) == 1
+    # SH-01: the gate is what the page says. No root attribute -> not evaluated, whatever the bytes; attribute but no layer -> not evaluated;
+    # layers drawn -> judged, also when the growth is smaller than the preview bytes would suggest (the old heuristic would have skipped it)
+    def with_surface(html, enabled, layers, content=None):
+        return {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": html,
+                      "annotationSurface": {"enabled": enabled, "layers": layers, "contentLayers": layers if content is None else content}}}
+    off = evaluate("annotated", with_surface(3000, False, 0), base, inputs)
+    assert off["problems"] == [] and len(off["notEvaluated"]) == 1 and "data-annotations-enabled" in off["notEvaluated"][0] and off["markupPerAnchor"] == {}
+    bare = evaluate("annotated", with_surface(3000, True, 0), base, inputs)
+    assert bare["problems"] == [] and len(bare["notEvaluated"]) == 1 and "no layer with stored content" in bare["notEvaluated"][0]
+    # fix round 1: a WRITER's page draws a pencil layer on every header although no stored annotation is rendered - 14 layers, none with content.
+    # That was judged (and passed with a small or negative figure); it is not evaluated, whatever the bytes
+    for html in (1100, 1500, 3000):
+        pencils = evaluate("annotated", with_surface(html, True, 14, content=0), base, inputs)
+        assert pencils["problems"] == [] and pencils["markupPerAnchor"] == {} and len(pencils["notEvaluated"]) == 1, pencils
+        assert "none with data-annot-v" in pencils["notEvaluated"][0]
+    assert judge([], [], [], [], strict=True, not_evaluated=evaluate("annotated", with_surface(1500, True, 14, content=0), base, inputs)["notEvaluated"])[0] == "fail"
+    live = evaluate("annotated", with_surface(3000, True, 10), base, inputs)
+    assert live["problems"] == [] and live["notEvaluated"] == [] and live["markupPerAnchor"] == {"v": 100.0}
+    # fix round 1: content layers exist but the page grew by less than the previews it must contain (500 < 1000): the old false pass (-50 bytes
+    # per anchor) is NOT EVALUATED now, and strict fails on it; at exactly the preview bytes it is judged (0 bytes of markup per anchor)
+    part = evaluate("annotated", with_surface(1500, True, 10), base, inputs)
+    assert part["problems"] == [] and part["markupPerAnchor"] == {} and len(part["notEvaluated"]) == 1 and "less than the 1000 bytes" in part["notEvaluated"][0], part
+    assert judge([], [], [], [], strict=True, not_evaluated=part["notEvaluated"])[0] == "fail"
+    assert evaluate("annotated", with_surface(2000, True, 10), base, inputs)["markupPerAnchor"] == {"v": 0.0}
+    over = evaluate("annotated", with_surface(5000, True, 10), base, inputs)
+    assert len(over["problems"]) == 1 and "perf_head_m0" in over["problems"][0]                # against the baseline build: says how to get the exact figure
+    # head-M1 minus head-M0 on the same build: 5000 - 2400 - 1000 previews = 160 per anchor, inside the limit; and a failure there is plain
+    m0 = {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 2400}}
+    same = evaluate("annotated", with_surface(5000, True, 10), base, inputs, m0)
+    assert same["problems"] == [] and same["markupPerAnchor"] == {"v": 160.0}
+    worse = evaluate("annotated", with_surface(7000, True, 10), base, inputs, m0)
+    assert len(worse["problems"]) == 1 and "perf_head_m0" not in worse["problems"][0]
+    assert annotation_surface('<div class="excel-calendar" data-annotations-enabled><div class="cal-annot" data-annot-v="1"><bdi class="cal-annot__text">x</bdi>'
+                              '<div class="cal-annot--inherited"></div></div><div class="cal-annot cal-annot--header"></div>') == {"enabled": True, "layers": 2, "contentLayers": 1}
+    assert annotation_surface('<div class="excel-calendar"><button class="cal-annot__edit"></button>') == {"enabled": False, "layers": 0, "contentLayers": 0}
     na = evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, {"v": {"anchors": 0, "na": "not a calendar"}})
     assert na["problems"] == [] and na["notEvaluated"] == []                       # a page without annotations is not "missing" evidence
     assert evaluate("annotated", {"v": {"ttfbMsMedian": 130, "htmlBytesMedian": 1000}}, base, {"v": {"anchors": 0, "na": "x"}})["problems"]   # but its TTFB still counts
@@ -484,12 +559,29 @@ def _selftest():
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
     _selftest_fix_round_1()
+    _selftest_sh01()
 
 
 def _sweep(**ttfb):
     """A fake sweep ``{view: summary}`` for the self-test (only the fields the sweep logic reads, plus empty samples)."""
     return {k: {"ttfbMsMedian": float(v), "htmlBytesMedian": 1000, "ttfbMsP95": float(v), "htmlBytesSamples": [], "ttfbMsSamples": [],
                 "settle": {"rounds": 3, "settled": True, "medianMs": float(v)}} for k, v in ttfb.items()}
+
+
+def _selftest_sh01():
+    """SH-01: a head-M0 record is accepted only from the same build, the overhead phase and the same switch state."""
+    good = {"meta": {"kind": "perf", "build": "abc"}, "data": {"phase": "overhead", "switch": "on", "views": {"v": {"htmlBytesMedian": 1}}}}
+    assert head_m0_views(good, "abc", "on") == {"v": {"htmlBytesMedian": 1}}
+    for bad, build, switch in ((good, "other", "on"), (good, None, "on"), (good, "abc", "off"),
+                               ({"meta": {"kind": "perf", "build": "abc"}, "data": {"phase": "annotated", "switch": "on", "views": {}}}, "abc", "on"),
+                               ({"meta": {"kind": "golden", "build": "abc"}, "data": {"phase": "overhead", "switch": "on", "views": {}}}, "abc", "on"),
+                               ({}, "abc", "on")):
+        try:
+            head_m0_views(bad, build, switch)
+        except common.ConfigError:
+            continue
+        raise AssertionError(f"head_m0_views accepted {bad!r} for build {build!r}, switch {switch!r}")
+    assert load_head_m0(None, "abc", "on") is None
 
 
 def _selftest_fix_round_1():
@@ -548,10 +640,14 @@ def _selftest_fix_round_1():
     assert judge([], ["ttfb"], ["cal"], []) == ("inconclusive", []) and judge([], [], ["cal"], []) == ("inconclusive", [])
     assert judge(["html"], ["ttfb"], ["cal"], [])[0] == "fail" and judge(["html"], [], [], [])[1] == ["html"]
     assert judge([], [], ["cal"], [], strict=True)[0] == "fail" and judge([], [], [], ["band"], strict=True)[0] == "fail"
-    assert judge([], [], [], [], strict=True, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "fail"       # I3: perf_strict cannot pass without the page-level count
-    assert judge([], [], [], [], strict=True)[0] == "pass" and judge([], [], [], [], strict=False, not_evaluated=[PAGE_QUERIES_NOT_EVALUATED])[0] == "pass"
+    assert judge([], [], [], [], strict=True, not_evaluated=["a sub-check"])[0] == "fail"       # I3: perf_strict never passes with a sub-check not evaluated
+    assert judge([], [], [], [], strict=True)[0] == "pass" and judge([], [], [], [], strict=False, not_evaluated=["a sub-check"])[0] == "pass"
+    # SH-01: the page-level query count has its xUnit test now (ShiftsPageAnnotationQueryCountTests); the entry that stood in for it is gone, and the
+    # test that replaced it must exist in this checkout - without it the entry would have to come back
     import inspect
-    assert "abs_res, not_evaluated = {}, [PAGE_QUERIES_NOT_EVALUATED]" in inspect.getsource(run), "run() must start with the page-level query count in not_evaluated"
+    assert "abs_res, not_evaluated = {}, []" in inspect.getsource(run) and "PAGE_QUERIES_NOT_EVALUATED" not in inspect.getsource(run)
+    page_test = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "ShiftManager.Tests", "UnitTests", "Pages", "ShiftsPageAnnotationQueryCountTests.cs")
+    assert os.path.exists(page_test), "the page-level '2 annotation queries per render' test is missing: " + os.path.normpath(page_test)
     # (c) the CPU calibration, both directions, in-run drift, and a baseline without one
     rec = {"before": 58.0, "after": 58.6}
     assert calibration_reasons(rec, 58.5, 59.0) == [] and calibration_reasons(rec, 69.0, 69.0) == [] and calibration_reasons(rec, 47.0, 47.0) == []   # 19 % either way
@@ -685,6 +781,39 @@ def measure(cookie, path):
     return dict(summarize(sizes, times), settle=state)
 
 
+def fetch_surface(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
+    """One untimed GET of a view -> ``annotation_surface`` of its HTML."""
+    conn = http.client.HTTPConnection(host, port, timeout=60)
+    try:
+        conn.request("GET", path, headers={"Cookie": cookie, "Accept": "text/html", "X-Requested-With": "XMLHttpRequest"})
+        resp = conn.getresponse()
+        body = resp.read()
+        assert resp.status == 200, f"GET {path} -> HTTP {resp.status}"
+        return annotation_surface(body.decode("utf-8", "replace"))
+    finally:
+        conn.close()
+
+
+def head_m0_views(record, build_sha, switch):
+    """Pure. The views of a ``perf_measured`` record usable as "this build on the M0 data" -> ``{view: summary}``; ``ConfigError`` when the record is
+    not a measurement of the SAME build, of the overhead phase (M0 data), with the same switch state."""
+    meta, data = (record or {}).get("meta") or {}, (record or {}).get("data") or {}
+    if meta.get("kind") != "perf" or not isinstance(data.get("views"), dict):
+        raise common.ConfigError("perf_head_m0: not a perf_measured record (kind 'perf' with data.views)")
+    if not build_sha or meta.get("build") != build_sha:
+        raise common.ConfigError(f"perf_head_m0: recorded on build {str(meta.get('build'))[:10]}, this instance is build {str(build_sha)[:10]} - "
+                                 "markup per anchor is head-M1 minus head-M0 of the SAME build")
+    if data.get("phase") != "overhead":
+        raise common.ConfigError(f"perf_head_m0: the record is the '{data.get('phase')}' phase; it must be this build on the M0 data (phase 'overhead')")
+    if data.get("switch") != switch:
+        raise common.ConfigError(f"perf_head_m0: the record was measured with the switch {data.get('switch')}, this run has it {switch}")
+    return data["views"]
+
+
+def load_head_m0(arg, build_sha, switch):
+    return head_m0_views(baselines.load_json(common.resolve_out_path(arg)), build_sha, switch) if arg else None
+
+
 def views(ids, start):
     two = "&ViewMode=2weeks"
     return {
@@ -782,6 +911,9 @@ def run(ctx):
     args = ctx.args
     use_manifest = args.get("perf_window") == "manifest"
     record_arg, base_arg = args.get("perf_record"), args.get("perf_baseline")
+    head_m0_arg = args.get("perf_head_m0")      # SH-01: a perf_measured record of THIS build on the M0 data, for markup per anchor = head-M1 minus head-M0
+    if head_m0_arg and not base_arg:
+        raise common.ConfigError("perf_head_m0 belongs to a comparison (perf_baseline) of the annotated phase")
     strict = args.get("perf_strict") == "1"
     if (record_arg or base_arg) and not use_manifest:
         raise common.ConfigError("perf_record / perf_baseline need --arg perf_window=manifest: a baseline is tied to the generated data it was measured on")
@@ -821,6 +953,9 @@ def run(ctx):
     # sweep 1 warms the instance and is discarded (no agreement partner); the record is the middle of the last three agreeing measured sweeps
     measured = collect_sweeps(lambda: {f"{PERSONA}/{name}": measure(cookie, path) for name, path in view_paths.items()})
     out["views"], out["sweeps"] = measured["views"], measured["sweeps"]
+    # SH-01: what each page says about its annotation surface (one more GET per view, untimed, after the sweeps: no timing sample is touched)
+    for name, path in view_paths.items():
+        out["views"][f"{PERSONA}/{name}"]["annotationSurface"] = fetch_surface(cookie, path)
     sweeps_agreed = out["sweeps"]["agreed"]
     unsettled = [k for k, v in out["views"].items() if not v["settle"]["settled"]]
     load_after = host_load()
@@ -829,9 +964,9 @@ def run(ctx):
 
     # annotation endpoints: absolute budgets when they exist
     scope = f"shifts:{ids.mol}:{ids.jt}"
-    # the page-level "2 annotation queries per grid render" is not measured by anything yet (the xUnit test pins the SERVICE: 2 commands per range read): it
-    # is listed until a page-level test exists, so that perf_strict=1 cannot pass without it (SH-01, the first page that calls GetRangeAsync, removes this entry)
-    abs_res, not_evaluated = {}, [PAGE_QUERIES_NOT_EVALUATED]
+    # the page-level "2 annotation queries per grid render" is asserted in xUnit since SH-01 (ShiftsPageAnnotationQueryCountTests, next to the service-level
+    # AnnotationQueryBudgetTests); the entry that stood in for it until then is gone (the self-test checks that the xUnit test exists)
+    abs_res, not_evaluated = {}, []
     rng = f"/Api/Calendar/Annotations/Range?scope={scope}&from={window.d(0)}&to={window.d(13)}"
     probe, _n, _t = timed_get(cookie, rng)
     if probe == 404:
@@ -848,8 +983,8 @@ def run(ctx):
     else:
         f = measure(cookie, frag)
         abs_res["cellFragment"] = {"ttfbMsP95": f["ttfbMsP95"], "bytesMedian": f["htmlBytesMedian"], "limits": {"ms": ABS["fragment_p95_ms"], "bytes": ABS["fragment_bytes"]}}
-    abs_res["annotationQueriesPerRender"] = ("asserted server-side by the xUnit tests AnnotationQueryBudgetTests (2 commands on every calendar kind and level, "
-                                             "independent of the data volume); not measurable from outside")
+    abs_res["annotationQueriesPerRender"] = ("asserted server-side in xUnit, not measurable from outside: AnnotationQueryBudgetTests (the service: 2 commands on every "
+                                             "calendar kind and level, independent of the data volume) and ShiftsPageAnnotationQueryCountTests (one render of the Shifts page: 2)")
     out["absolute"] = abs_res
 
     meta_extra = {"procedure": PROCEDURE, "switch": switch}
@@ -914,7 +1049,7 @@ def run(ctx):
         inputs = {f"{PERSONA}/{k}": v for k, v in inputs.items()}
         inputs[f"{PERSONA}/team"] = {"anchors": 0, "na": "the Team page is not an annotation calendar (no CalendarKind)"}
         machine_state += calibration_reasons((base_set.get("host") or {}).get("calibrationMs"), cal_before, cal_after)
-        result = evaluate(phase, out["views"], base_set["views"], inputs)
+        result = evaluate(phase, out["views"], base_set["views"], inputs, load_head_m0(head_m0_arg, ctx.cfg.build_sha, switch) if phase == "annotated" else None)
         hard += [p for p in result["problems"] if p not in result["timingProblems"]]
         timing += result["timingProblems"]
         inconclusive += result["inconclusive"]

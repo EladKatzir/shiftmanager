@@ -17745,6 +17745,12 @@
   <data name="LegacyWrite_Disabled" xml:space="preserve">
     <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
   </data>
+  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלוח זה</value>
+  </data>
+  <data name="FreeText_Level_SharedTab" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלשונית זו ({0})</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>
