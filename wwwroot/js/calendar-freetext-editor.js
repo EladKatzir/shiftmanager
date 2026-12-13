@@ -10,6 +10,7 @@
  *        keyAction / gridKeyAction / isPageShortcut   the key table
  *        nextAnchor                                   the next writable anchor for Enter / Tab and their Shift variants
  *        placeOverlay                                 where the overlay sits over its cell, clipped to the visible grid
+ *        fullscreenBox                                the full-screen (mobile) editor's box: the visual viewport
  *        createTray                                   the texts of 'staleOpening' saves, kept until the user deals with them
  *        createEditor                                 the editor's state machine on the contract of UI-03a
  *                                                     (task-UI-03a-report.md §3 + §15): it opens only through
@@ -263,6 +264,26 @@
         return {
             left: Math.round(left), top: Math.round(top), width: Math.round(width), maxHeight: Math.floor(maxHeight),
             flipped: flipped, detached: detached
+        };
+    }
+
+    /**
+     * The box of the FULL-SCREEN editor (pure), in the coordinates of the layout viewport a fixed element is laid out in:
+     * the visual viewport the user sees. vv = window.visualViewport ({ offsetLeft, offsetTop, width, height }) or null.
+     * Why not `inset: 0` alone: a page that overflows sideways has a layout viewport wider than the screen (508 px on a 412 px
+     * phone), and the stylesheet's box would then run past the screen's edge with Save / Cancel on it. The height follows the
+     * on-screen keyboard. Null (no visual viewport, or a degenerate one) leaves the box to the stylesheet's `inset: 0`.
+     */
+    function fullscreenBox(vv) {
+        if (!vv) return null;
+        var width = Number(vv.width), height = Number(vv.height);
+        if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return null;
+        var left = Number(vv.offsetLeft), top = Number(vv.offsetTop);
+        return {
+            left: Math.round(isFinite(left) ? left : 0),
+            top: Math.round(isFinite(top) ? top : 0),
+            width: Math.round(width),
+            height: Math.round(height)
         };
     }
 
@@ -1377,6 +1398,7 @@
         isPageShortcut: isPageShortcut,
         nextAnchor: nextAnchor,
         placeOverlay: placeOverlay,
+        fullscreenBox: fullscreenBox,
         counterState: counterState,
         mergeTexts: mergeTexts,
         failureNotice: failureNotice,
@@ -1701,15 +1723,20 @@
         positionQueued = false;
         if (!shown || !overlay || overlay.hidden) return;
         if (fullscreen) {
-            overlay.style.left = '';
-            overlay.style.width = '';
-            var vv = window.visualViewport;
-            // The on-screen keyboard shrinks the visual viewport: the editor (and its Save / Cancel) stays above it.
-            overlay.style.top = vv ? Math.round(vv.offsetTop) + 'px' : '';
-            overlay.style.height = vv ? Math.round(vv.height) + 'px' : '';
+            // The editor takes the VISUAL viewport (the screen), in both directions. Its box is laid out in the layout viewport,
+            // which can be wider than the screen (a page that overflows sideways: 508 px on a 412 px phone), so `inset: 0` alone
+            // would put Save / Cancel beyond the screen's edge. The on-screen keyboard shrinks the visual viewport's height: the
+            // editor (and its Save / Cancel) stays above it. `right: auto` lets the width decide in a right-to-left page too.
+            var box = fullscreenBox(window.visualViewport);
+            overlay.style.left = box ? box.left + 'px' : '';
+            overlay.style.right = box ? 'auto' : '';
+            overlay.style.width = box ? box.width + 'px' : '';
+            overlay.style.top = box ? box.top + 'px' : '';
+            overlay.style.height = box ? box.height + 'px' : '';
             overlay.style.maxHeight = '';
             return;
         }
+        overlay.style.right = '';
         overlay.style.height = '';
         var cell = shown.cell;
         if (!cell || !cell.isConnected) {
