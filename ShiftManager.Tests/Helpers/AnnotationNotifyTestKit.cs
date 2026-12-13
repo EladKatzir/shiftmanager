@@ -36,7 +36,7 @@ public sealed class AnnotationNotifyTestKit
     {
         Limiter = new AnnotationNotifyRateLimiter(Clock);
         Localizer = new StringLocalizer<SharedResources>(new ResourceManagerStringLocalizerFactory(
-            Options.Create(new LocalizationOptions { ResourcesPath = "Resources" }), NullLoggerFactory.Instance));
+            Options.Create(new LocalizationOptions()), NullLoggerFactory.Instance));
     }
 
     /// <summary>Every mail "sent".</summary>

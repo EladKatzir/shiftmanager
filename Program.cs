@@ -336,6 +336,10 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.IAssignmentDetailsS
 // UI-04: the labels (calendar, level, date, row) of a cell, derived on the server for the Cell Notes panel and /Calendar/Notes.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICellLabelService, ShiftManager.Services.Annotations.CellLabelService>();
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ITeamProjectionRoster, ShiftManager.Services.Annotations.TeamProjectionRoster>();
+// LEG-04 (D38): the optional, explicit "Notify relevant people" (preview + confirm). The limiter is one per process
+// (20 sends per user per hour); "now" comes from the TimeProvider registered above.
+builder.Services.AddSingleton<ShiftManager.Services.Annotations.AnnotationNotifyRateLimiter>();
+builder.Services.AddScoped<ShiftManager.Services.Annotations.IAnnotationNotifyService, ShiftManager.Services.Annotations.AnnotationNotifyService>();
 // FND-07 (PDR-05): annotation edits staged in Draft Mode; DraftLifecycle receives it (and IAnnotationFeature) through its
 // optional constructor parameters and runs the annotation pass inside the commit transaction.
 builder.Services.AddScoped<ShiftManager.Services.Annotations.IDraftAnnotationStaging, ShiftManager.Services.Annotations.DraftAnnotationStaging>();

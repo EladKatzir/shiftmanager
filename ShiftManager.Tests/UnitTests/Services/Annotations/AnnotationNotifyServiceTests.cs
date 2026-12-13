@@ -338,6 +338,25 @@ public sealed class AnnotationNotifyServiceTests : IAsyncLifetime
             && n.RelatedEntityType!.StartsWith(AnnotationNotifyService.FreeTextSource + ":", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Preview_WithoutANoteId_PointsAtWhateverWasChangedLast_SoALaterNoteIsANewEvent()
+    {
+        Assign(W.AlhutMorning, W.Desk1, W.Alice);
+        var anchor = H.Slot(ShiftsM1, W.AlhutMorning);
+        await FreeTextAsync(anchor);
+        (await SendAsync((await PreviewAsync(anchor)).Token)).Sent.Should().Be(2);
+
+        // A note written the day after the Free Text: the cell-level Notify now points at the note.
+        var later = await new CalendarAnnotationService(_world.Db, new W.FixedTime(W.D.AddDays(1))).CreateNoteAsync(anchor, Secret, Sender);
+        _world.Db.ChangeTracker.Clear();
+        var noteId = later.Should().BeOfType<NoteResult.Saved>().Subject.Note.Id;
+
+        (await SendAsync((await PreviewAsync(anchor)).Token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 2, 0));
+        Stored().Where(n => n.RelatedEntityId == noteId
+            && n.RelatedEntityType!.StartsWith(AnnotationNotifyService.NoteSource + ":", StringComparison.Ordinal)).Should().HaveCount(2);
+        Stored().Should().HaveCount(4);
+    }
+
     // ---- the token ------------------------------------------------------------------------------------------------
 
     [Theory]
