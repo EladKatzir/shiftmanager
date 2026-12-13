@@ -200,6 +200,10 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             var winner = await _db.DraftAnnotationChanges.FirstAsync(c =>
                 c.DraftSessionId == draftSessionId && c.Op == DraftAnnotationOp.FreeTextSet && c.ScopeKey == scopeKey
                 && c.AnchorKind == kind && c.Date == date && c.TargetId == target);
+            // R139: the winner may have been staged on a newer live version than this editor was opened on (another
+            // tab): the same rule as staging again — its text is not replaced, the live value is answered.
+            if (baseVersion < winner.BaseVersion)
+                return new StageResult.FreeTextConflict(ServerFreeTextOf(await ReadLiveFreeTextAsync(a)));
             winner.Text = normalized;
             winner.UpdatedAt = UtcNow();
             await _db.SaveChangesAsync();
@@ -352,6 +356,9 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
             var winner = await _db.DraftAnnotationChanges.FirstAsync(c =>
                 c.DraftSessionId == draftSessionId && c.CellNoteId == noteId
                 && (c.Op == DraftAnnotationOp.NoteEdit || c.Op == DraftAnnotationOp.NoteDelete));
+            // R139: as staging again — an editor opened before the winner's base does not replace the winner.
+            if (editorVersion < winner.BaseVersion)
+                return await ReadNoteViewAsync(noteId) is { } server ? new StageResult.NoteConflict(server) : new StageResult.NotFound();
             winner.Op = op;
             winner.Text = text;
             winner.UpdatedAt = UtcNow();
