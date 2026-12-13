@@ -344,6 +344,11 @@ class CasesCDE:
                 q = self.confirm_dialog(page, ok=False)
                 check(P, self.en["CellNotes_ConfirmDeleteTitle"] in q and self.en["CellNotes_ConfirmDeleteOwn"] in q, f"C5: the question reads {a(q)}")
                 check(P, len(posts.routes("NoteDelete")) == 0, "C5: Cancel on the question still deleted")
+                f = page.evaluate(FOCUS_JS)
+                check(P, f and f["inAside"], f"C5: after the Cancel button of the delete question the keyboard focus is on {a(f and (f['tag'], f['cls']))}, not back in the panel")
+                if not (f and f["inAside"]):
+                    self.finding("F-H-FOCUS-AFTER-DELETE-QUESTION", "medium", "After the delete question is answered 'no' (Cancel button or Escape) the keyboard focus is on <body>: it is not returned to the Delete button, so a keyboard user loses the place in the panel "
+                                 "(WCAG 2.4.3). The module's own comment on afterWrite() says it handles 'a dialog was answered no'; here it does not restore the focus.", where="C5/H1")
                 # confirm
                 page.click(btn_sel(nid, "delete"))
                 with page.expect_response(lambda r: r.request.method == "POST" and "/Annotations/NoteDelete" in r.url) as info:
@@ -651,7 +656,22 @@ class CasesCDE:
         P = self.problems["D"]
         i, d, sc = self.ids, self.d, self.scope
         w, e, third = PERSONAS["writer"], PERSONAS["author2"], PERSONAS["third"]
-        with Section(P, "D0/fixtures"):
+        with Section(P, "D0/personas-and-fixtures"):
+            facts = {}
+            for key in ("writer", "author2", "third", "teamonly", "other", "other_mod"):
+                persona = PERSONAS[key]
+                r_ = db.q("SELECT u.CompanyId AS desk, c.MoleculeId AS mol, u.IsActive AS active FROM Users u JOIN Companies c ON c.Id = u.CompanyId WHERE u.Id = ?", (self.uid[persona],))
+                facts[persona] = dict(r_[0]) if r_ else None
+            self.ev.setdefault("d", {})["personas"] = facts
+            home = (i.desk, i.mol)
+            for key in ("writer", "author2", "third"):
+                f = facts[PERSONAS[key]]
+                check(P, f and (f["desk"], f["mol"]) == home and f["active"] == 1, f"D0: persona '{key}' ({PERSONAS[key]}) is {f}, expected desk {i.desk} of molecule {i.mol}")
+            f = facts[PERSONAS["teamonly"]]
+            check(P, f and f["desk"] != i.desk and f["mol"] == i.mol, f"D0: the Team-only viewer is {f}, expected ANOTHER DESK of molecule {i.mol}")
+            for key in ("other", "other_mod"):
+                f = facts[PERSONAS[key]]
+                check(P, f and f["desk"] != i.desk and f["mol"] != i.mol, f"D0: persona '{key}' ({PERSONAS[key]}) is {f}, expected another desk AND another molecule than {home}")
             self.make_d_fixtures()
         self.d_offered(P)
         self.d_actions_succeed(P)
@@ -956,6 +976,7 @@ class CasesCDE:
                     shown = page.evaluate("(v) => { const li = document.querySelector('#calCellNotesAside li.cal-rev[data-version=\"' + v + '\"] time'); return li ? li.textContent.trim() : null; }", row_["version"])
                     check(P, shown == page.evaluate(self.FORMAT_JS, [exp, html_lang, tz]), f"E1 {tz}: history version {row_['version']} shows {a(shown)}")
                 self.close_panel(page)
+                self.drop_page(w, key)          # a session in another culture / zone must not live on: each of its requests would store its culture as the user's language
         with Section(P, "E2/endpoints-send-utc"):
             nid = self.notes["Et1"]
             for label, res in (("Cell", self.api_cell(w, sc, "header", d["d6"], 0)), ("NoteHistory", self.get(w, API + f"NoteHistory?noteId={nid}"))):

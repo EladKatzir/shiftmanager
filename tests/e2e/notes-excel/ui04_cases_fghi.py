@@ -419,7 +419,7 @@ class CasesFGHI:
                     else:
                         resp = self.notes_page(page, self.scope, "header", d["d4"], 0)
                         selector = "#calNotesPage"
-                    with self.allow(page, 404):        # axe preloads the CSSOM: it fetches the @import files of site.css again, relative to the PAGE (/Calendar/..), which 404 - the harness's own requests
+                    with self.allow_axe(page):        # axe's own stylesheet re-reads 404 (see allow_axe); nothing else is allowed
                         res = ui.run_axe(page, selector)
                     bad = [v for v in res["violations"] if v["impact"] in ("serious", "critical")]
                     self.ev.setdefault("h", {}).setdefault("axe", {})[f"{lang}-{width}"] = res
@@ -428,7 +428,7 @@ class CasesFGHI:
                     if surface == "aside":
                         page.click(ASIDE + " [data-act=add]")
                         page.wait_for_selector("#calNoteText")
-                        with self.allow(page, 404):
+                        with self.allow_axe(page):
                             res = ui.run_axe(page, selector)
                         bad = [v for v in res["violations"] if v["impact"] in ("serious", "critical")]
                         check(P, not bad, f"H3 {lang} {width}px (editor open): axe serious/critical violations: {a(bad)}")
@@ -538,6 +538,7 @@ class CasesFGHI:
             self.ev.setdefault("h", {})["markerSizes"] = {"coarse412": [{"w": m["w"], "h": m["h"]} for m in ms[:4]]}
             self.note("marker-touch-target", coarsePointer=page.evaluate("() => window.matchMedia('(pointer: coarse)').matches"), sizes=sorted({(round(m["w"]), round(m["h"])) for m in ms}))
             self.limit("H6: the marker's hit area on a coarse pointer is recorded, not asserted (24 px minimum is an open owner decision; UI-02-FX2 not merged in this build)")
+            self.limit("H3: axe-core's own re-read of site.css @import files 404s on every page (/My, /Calendar/Shifts and an admin page, proven by a scratch run); those 404s (8 file names, 404 only) are listed under deliberateFailures, every other failed request stays a failure")
             check(P, len(ms) >= 1, "H6: no marker on the narrow Shifts page")
             self.drop_page(w, "touch")
             for persona in (w, PERSONAS["author2"]):

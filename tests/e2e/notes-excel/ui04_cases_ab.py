@@ -299,6 +299,32 @@ class CasesAB:
                 check(P, s["asideVisible"] == 0, f"B5: a malformed deep link '{extra}' opened a panel")
         self.case_b_layout(page)
         self.case_b_narrow()
+        self.case_b_hebrew()
+
+    def case_b_hebrew(self):
+        P = self.problems["B"]
+        d, sc = self.d, self.scope
+        w = PERSONAS["writer"]
+        with Section(P, "B8/hebrew-labels"):
+            page = self.page(w, "he", culture="he-IL")
+            ui.goto(page, self.shifts_url())
+            self.require_feature(page)
+            check(P, page.evaluate("() => document.documentElement.lang") .lower().startswith("he"), "B8: the page is not in Hebrew")
+            s = self.open_by_marker(page, "header", d["d1"])
+            hebrew = re.compile("[\u0590-\u05ff]")
+            check(P, s["title"] == self.he["CellNotes_Title"], f"B8: the Hebrew title is {a(s['title'])}, expected {a(self.he['CellNotes_Title'])}")
+            check(P, s["close"] and s["close"]["label"] == self.he["CellNotes_Close"], f"B8: the Hebrew close button is {s['close']}")
+            labels = self.page_get(page, API + "CellLabels?" + self.anchor_q(sc, "header", d["d1"], 0))
+            check(P, labels["status"] == 200 and labels["json"] is not None, f"B8: CellLabels answered {labels['status']}")
+            if labels["json"]:
+                idn = s["identity"] or {}
+                check(P, [idn.get("calendar"), idn.get("level"), idn.get("date"), idn.get("row")] == [labels["json"][k] for k in ("calendar", "level", "date", "row")],
+                      f"B8: the Hebrew identity block {a(idn)} differs from CellLabels {a(labels['json'])}")
+                check(P, hebrew.search(labels["json"]["date"] or "") is not None and hebrew.search(labels["json"]["row"] or "") is not None,
+                      f"B8: CellLabels is not in Hebrew for a Hebrew viewer: {a(labels['json'])}")
+            check(P, s["add"] and page.evaluate("() => (document.querySelector('#calCellNotesAside [data-act=add]') || {}).textContent") .strip() == self.he["CellNotes_AddNote"], "B8: the Hebrew add-note button is not the resource text")
+            self.close_panel(page)
+            self.drop_page(w, "he")          # every request of a Hebrew session stores Hebrew as the user's language: close it before the next cases
 
     def feature_page(self, page):
         ui.goto(page, self.shifts_url())

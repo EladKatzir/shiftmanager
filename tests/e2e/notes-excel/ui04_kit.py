@@ -58,6 +58,11 @@ PERSONAS = {
     "other_mod": "moladmin_ella",       # MoleculeAdmin of molecule Ella (2)
 }
 
+# The language each persona's pages are asserted in (the Team-only viewer is the Hebrew one).  A persona whose stored language differs at the start (left behind
+# by an earlier run on a development database) is put back for the run through the app's own language mechanism and restored to its initial value at the end.
+EXPECTED_LANG = {"kabar_hir": "he-IL"}
+DEFAULT_LANG = "en-US"
+
 # ------------------------------------------------------------------------------------------------------ strings
 _RESX_CACHE = {}
 
@@ -285,6 +290,8 @@ class Base:
         self.hits = collections.defaultdict(collections.deque)   # persona -> monotonic times of /Api/Calendar requests
         self.page_errors, self.dialogs, self.console_errors, self.csp, self.unexpected = [], [], [], [], []
         self.allowed = {}                     # id(page) -> set of statuses a deliberate probe expects right now
+        self.allowed_paths = {}               # id(page) -> compiled patterns: a failed response whose path matches is deliberate while the block runs
+        self._site_imports = None
         self.deliberate = collections.Counter()
         self.rate_limited = 0
         self.aborted = 0
@@ -340,7 +347,15 @@ class Base:
             if persona not in self.langs:
                 self.langs[persona] = {"initial": preferred_language(db.user_id(persona))}
             context, page = self.ctx.login(persona, **ctx_kw)
+            context.set_default_timeout(30000)          # the host may be busy (another lane): every wait of this session gets twice the harness default
             self.langs[persona].setdefault("afterLogin", preferred_language(db.user_id(persona)))
+            want = EXPECTED_LANG.get(persona, DEFAULT_LANG)
+            if not culture and self.langs[persona]["afterLogin"] != want:
+                uid = db.user_id(persona)
+                set_culture(context, want)
+                page.goto(ui.base() + "/My", wait_until="domcontentloaded", timeout=60000)
+                db.wait_for(lambda: preferred_language(uid) == want, timeout=20.0, interval=0.5, what=f"the stored language of {persona} to read {want}")
+                self.langs[persona]["normalised"] = f"{self.langs[persona]['afterLogin']} -> {want}"
             if not dock:
                 context.add_init_script(self.DOCK_OFF_JS)
             context.add_init_script("""document.addEventListener('securitypolicyviolation', e => { try { console.warn('UI04-CSP ' + e.violatedDirective + ' ' + e.blockedURI); } catch (x) {} });""")
@@ -385,7 +400,7 @@ class Base:
                     self.rate_limited += 1
                 allowed = self.allowed.get(id(pg), set())
                 path = r.url.replace(ui.base(), "")
-                if r.status in allowed or "*" in allowed:
+                if r.status in allowed or "*" in allowed or (r.status == 404 and any(p.search(path.split("?")[0]) for p in self.allowed_paths.get(id(pg), ()))):
                     self.deliberate[(r.request.method, path.split("?")[0], r.status)] += 1
                 else:
                     self.unexpected.append(f"{p}: {r.request.method} {path[:140]} -> {r.status}")
@@ -418,6 +433,32 @@ class Base:
     def allow(self, page, *statuses):
         """``with run.allow(page, 404, 409):`` - failed responses with these statuses are deliberate while the block runs."""
         return Base._Allow(self, page, statuses)
+
+    class _AllowAxe:
+        def __init__(self, run, page):
+            self.run, self.page = run, page
+
+        def __enter__(self):
+            import re as _re
+            if self.run._site_imports is None:
+                css = ui.served_text("/css/site.css")
+                names = _re.findall(r"@import\s+url\(['\"]?([A-Za-z0-9_.-]+\.css)", css)
+                if not names:
+                    raise AssertionError("site.css holds no @import url('x.css') lines: the axe stylesheet allowance has nothing to name")
+                self.run._site_imports = names
+            self.prev = self.run.allowed_paths.get(id(self.page), ())
+            self.run.allowed_paths[id(self.page)] = tuple(self.prev) + (_re.compile(r"/(" + "|".join(_re.escape(n) for n in self.run._site_imports) + r")$"),)
+            return self
+
+        def __exit__(self, *exc):
+            self.run.allowed_paths[id(self.page)] = self.prev
+            return False
+
+    def allow_axe(self, page):
+        """``with run.allow_axe(page):`` around ``ui.run_axe``: axe-core re-reads the stylesheets of the page, resolves the ``@import`` lines of site.css against the PAGE's
+        path instead of /css/ and so asks for ``/<page dir>/calendar.css`` and the like - a 404 on EVERY page (proved on /My, /Calendar/Shifts and an admin page, scratch
+        run of this task).  Only a 404 whose last path segment is one of site.css's own @import files is deliberate; any other 404 stays an unexpected failure."""
+        return Base._AllowAxe(self, page)
 
     # ---- rate-limit pacing -------------------------------------------------------------------------------------------
     def pace(self, persona, need=8):
@@ -537,6 +578,26 @@ class Base:
         ui.wait_fn(page, LOADED_JS, timeout=timeout)
         return self.panel(page)
 
+    def probe_feature(self):
+        """Does THIS build have a Cell Notes panel at all (switch ON)?  One probe of the Shifts page, the script, the notes page and CellLabels; ``self.feature`` is the answer.
+        A build without it (the RED build) fails every case that needs it with ONE clear message instead of a trail of follow-up errors."""
+        w = PERSONAS["writer"]
+        page = self.page(w, "probe")
+        ui.goto(page, self.shifts_url())
+        facts = page.evaluate("""() => ({ api: typeof window.CalendarCellNotes, enabled: !!document.querySelector('[data-annotations-enabled]'), markers: document.querySelectorAll('.cal-notes-marker').length,
+            scripts: Array.from(document.scripts).map(s => (s.getAttribute('src') || '').split('?')[0]).filter(x => x.indexOf('calendar-') >= 0 && x.indexOf('annotation') >= 0 || x.indexOf('cell-notes') >= 0) })""")
+        q = self.anchor_q(self.scope, "header", self.d["d1"], 0)
+        facts["notesPageStatus"] = self.page_get(page, self.notes_url(self.scope, "header", self.d["d1"], 0), deliberate=(404,))["status"]
+        facts["cellLabelsStatus"] = self.page_get(page, API + "CellLabels?" + q, deliberate=(404,))["status"]
+        try:
+            facts["scriptBytes"] = len(ui.served_text(SCRIPT))
+        except RuntimeError as ex:
+            facts["scriptBytes"] = str(ex)
+        self.feature = facts["api"] == "object"
+        self.ev["featureProbe"] = facts
+        self.drop_page(w, "probe")
+        return self.feature
+
     def require_feature(self, page):
         """Fail fast (one clear message) on a build whose page has no panel script: every ON case would otherwise wait for nothing."""
         t = page.evaluate("() => typeof window.CalendarCellNotes")
@@ -607,14 +668,20 @@ class Base:
             now = preferred_language(uid)
             out[persona] = {"initial": rec.get("initial"), "target": target, "before": now}
             if now != target:
-                try:
-                    context, page = self.ctx.login(persona)
+                for attempt in (1, 2, 3):                 # a busy host may time a request out: up to three tries, each a fresh session
                     try:
-                        out[persona]["after"] = restore_preferred_language(page, uid, target)
-                    finally:
-                        self.ctx.close_context(context, f"ui04 language restore {persona}")
-                except Exception as ex:  # noqa: BLE001 - recorded, the run fails below
-                    out[persona]["error"] = err1(ex)
+                        context, page = self.ctx.login(persona)
+                        try:
+                            set_culture(context, target)
+                            page.goto(ui.base() + "/My", wait_until="domcontentloaded", timeout=60000)
+                            db.wait_for(lambda: preferred_language(uid) == target, timeout=20.0, interval=0.5, what=f"the stored language of {persona} to read {target}")
+                        finally:
+                            self.ctx.close_context(context, f"ui04 language restore {persona}")
+                        out[persona].pop("error", None)
+                        break
+                    except Exception as ex:  # noqa: BLE001 - recorded; the run fails below when it did not work out
+                        out[persona]["error"] = f"attempt {attempt}: {err1(ex)}"
+                out[persona]["after"] = preferred_language(uid)
             else:
                 out[persona]["after"] = now
         self.ev["languages"] = out

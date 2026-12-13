@@ -95,8 +95,15 @@ def run(ctx):
         if set(wanted) - {"A"}:
             with Section(r.problems["setup"], "setup/switch-on"):
                 r.set_switch(True)
+            with Section(r.problems["setup"], "setup/feature-probe"):
+                r.probe_feature()
             for c in wanted:
                 if c == "A":
+                    continue
+                if r.feature is False:
+                    fp = ev.get("featureProbe") or {}
+                    r.problems[c].append(f"{c}: not run - this build has no Cell Notes panel (typeof window.CalendarCellNotes = {fp.get('api')}, GET /Calendar/Notes = {fp.get('notesPageStatus')}, "
+                                         f"GET CellLabels = {fp.get('cellLabelsStatus')}, /js/calendar-cell-notes.js = {fp.get('scriptBytes')}, markers on the page = {fp.get('markers')})")
                     continue
                 fn = getattr(r, "case_" + c.lower(), None)
                 t0 = time.monotonic()
