@@ -45,6 +45,23 @@ public static class LegacyTextEntryScope
         if (note.EntryType != CalendarTextEntryType.QuickEntry)
             return false;
 
+        return await IsSubjectDisplayedInAsync(db, validator, note, calendar);
+    }
+
+    /// <summary>
+    /// LEG-02: whether <paramref name="calendar"/> draws the day of the note's SUBJECT (the row's user, on the row's date), the rule
+    /// above WITHOUT the kind gate: a legacy overview note (type C) is shown where the same calendars show that person's day (its
+    /// By Person row, the By Shift / On-Call badge of the people in a cell, the Overview row). It says nothing about whose DESK the
+    /// note belongs to: the caller of this method decides that from the row.
+    /// </summary>
+    public static async Task<bool> IsSubjectDisplayedInAsync(AppDbContext db, ICalendarAnchorValidator validator, CalendarTextEntry note,
+        CalendarRef calendar)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(note);
+        ArgumentNullException.ThrowIfNull(calendar);
+
         switch (calendar.Kind)
         {
             case AnnotationCalendarKind.Shifts:

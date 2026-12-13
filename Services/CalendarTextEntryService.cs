@@ -188,11 +188,38 @@ public class CalendarTextEntryService : ICalendarTextEntryService
         return true;
     }
 
-    // LEG-02 (RED stub: behaviour comes with the GREEN commit)
-    public Task<CalendarTextEntry?> UpdateOverviewNoteByIdAsync(int id, int companyId, string text) =>
-        Task.FromResult<CalendarTextEntry?>(null);
+    public async Task<CalendarTextEntry?> UpdateOverviewNoteByIdAsync(int id, int companyId, string text)
+    {
+        // The tenant-filtered set (like the upsert above): the id must name an overview note of the desk the caller is acting on.
+        var existing = await _db.CalendarTextEntries
+            .FirstOrDefaultAsync(e => e.Id == id
+                && e.CompanyId == companyId
+                && e.EntryType == CalendarTextEntryType.OverviewNote);
 
-    public Task<bool> DeleteOverviewNoteByIdAsync(int id, int companyId) => Task.FromResult(false);
+        if (existing == null)
+            return null;
+
+        // Last write wins, exactly like SetOverviewNoteAsync: the text and UpdatedAt change, the original creator stays.
+        existing.Text = text;
+        existing.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return existing;
+    }
+
+    public async Task<bool> DeleteOverviewNoteByIdAsync(int id, int companyId)
+    {
+        var entry = await _db.CalendarTextEntries
+            .FirstOrDefaultAsync(e => e.Id == id
+                && e.CompanyId == companyId
+                && e.EntryType == CalendarTextEntryType.OverviewNote);
+
+        if (entry == null)
+            return false;
+
+        _db.CalendarTextEntries.Remove(entry);
+        await _db.SaveChangesAsync();
+        return true;
+    }
 
     /// <summary>
     /// Bulk load overview notes for a company within a date range.

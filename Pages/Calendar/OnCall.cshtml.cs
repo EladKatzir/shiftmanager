@@ -461,21 +461,17 @@ public class OnCallModel : PageModel
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
         // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped)
         var viewerCompanyId = _companyContext.CompanyId ?? 0;
-        var overviewNotes = allEntriesWithType.ToDictionary(
-            kvp => kvp.Key,
-            kvp => kvp.Value
-                .Where(e => e.EntryType == CalendarTextEntryType.OverviewNote && e.CompanyId == viewerCompanyId)
-                .Select(e => e.Text)
-                .FirstOrDefault())
-            .Where(kvp => kvp.Value != null)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
+        // LEG-02: the rule lives in one place now (the viewer's desk, the first on a duplicate) and names the id of that entry too.
+        var loadedOverviewNotes = LegacyOverviewNotes.Collect(allEntriesWithType, viewerCompanyId);
+        var overviewNotes = loadedOverviewNotes.Texts;
+        OverviewNoteIds = loadedOverviewNotes.Ids;
 
         // LEG-03 (R126b): "all areas" has no calendar of its own, so each holder's note opens under the holder's own area,
         // where the viewer may open it. With one area shown, the grid's own scope applies and nothing is computed here.
         IReadOnlyDictionary<int, string>? noteScopeOfHolder = null;
         if (!AreaId.HasValue && _annotationFeature != null && await _annotationFeature.IsEnabledAsync())
             noteScopeOfHolder = await ResolveHolderNoteScopesAsync(
-                onDuties.Where(o => textEntries.ContainsKey((o.UserId, o.Date))));
+                onDuties.Where(o => textEntries.ContainsKey((o.UserId, o.Date)) || overviewNotes.ContainsKey((o.UserId, o.Date))));
 
         // Group duty types by primary/backup relationship
         var primaryTypes = DutyTypes.Where(dt => !dt.IsBackupType).ToList();
@@ -716,16 +712,34 @@ public class OnCallModel : PageModel
 
             // Overview note overlay badge: show 📋 with aggregated tooltip for all assigned users
             var cellNoteTexts = new List<string>();
+            var cellNoteIds = new List<int>();
+            var cellNoteScopes = new List<string?>();
             foreach (var assignment in assignments)
             {
                 if (overviewNotes.TryGetValue((assignment.UserId, date), out var noteText))
+                {
                     cellNoteTexts.Add(noteText);
+                    // LEG-02: which note it is (parallel to the texts), so a badge can open its details. The same rule as the person
+                    // notes above: only a LIVE duty (a staged Draft row has Id 0) and, in "all areas", only where the page found an
+                    // area the viewer may open for the holder (it then names that scope on the badge).
+                    string? ownScope = null;
+                    var opens = assignment.Id > 0;
+                    if (opens && noteScopeOfHolder != null)
+                        opens = noteScopeOfHolder.TryGetValue(assignment.UserId, out ownScope);
+                    cellNoteIds.Add(opens && OverviewNoteIds.TryGetValue((assignment.UserId, date), out var noteId) ? noteId : 0);
+                    if (noteScopeOfHolder != null)
+                        cellNoteScopes.Add(opens ? ownScope : null);
+                }
             }
             if (cellNoteTexts.Count > 0)
             {
                 cell.Overlay ??= new ExcelCalendarOverlay();
                 cell.Overlay.HasOverviewNote = true;
                 cell.Overlay.OverviewNoteText = string.Join("\n", cellNoteTexts);
+                cell.Overlay.OverviewNoteTexts = cellNoteTexts;
+                cell.Overlay.OverviewNoteIds = cellNoteIds;
+                if (noteScopeOfHolder != null)
+                    cell.Overlay.OverviewNoteScopeKeys = cellNoteScopes;
             }
 
             cells[date] = cell;

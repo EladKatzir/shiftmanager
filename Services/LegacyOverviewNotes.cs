@@ -15,9 +15,27 @@ public static class LegacyOverviewNotes
         Dictionary<(int UserId, DateOnly Date), string> Texts,
         Dictionary<(int UserId, DateOnly Date), int> Ids);
 
-    /// <summary>RED stub: behaviour comes with the GREEN commit.</summary>
     public static Loaded Collect(
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>> entries,
-        int viewerCompanyId) =>
-        new(new Dictionary<(int UserId, DateOnly Date), string>(), new Dictionary<(int UserId, DateOnly Date), int>());
+        int viewerCompanyId)
+    {
+        var texts = new Dictionary<(int UserId, DateOnly Date), string>();
+        var ids = new Dictionary<(int UserId, DateOnly Date), int>();
+        foreach (var (key, list) in entries)
+        {
+            // SECURITY: Only the overview notes of the viewer's own desk (notes are desk-scoped); the first one on a duplicate.
+            foreach (var entry in list)
+            {
+                if (entry.EntryType != CalendarTextEntryType.OverviewNote || entry.CompanyId != viewerCompanyId) continue;
+                // (a null text was dropped by the loaders' own Where(value != null): same here, and it does not look further)
+                if (entry.Text is not null)
+                {
+                    texts[key] = entry.Text;
+                    ids[key] = entry.Id;
+                }
+                break;
+            }
+        }
+        return new Loaded(texts, ids);
+    }
 }

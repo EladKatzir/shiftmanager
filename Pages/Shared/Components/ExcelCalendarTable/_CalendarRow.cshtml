@@ -38,11 +38,15 @@
     //
     // A badge may also name the scope it opens under (data-legacy-scope, directly after the id): On-Call "all areas" has no calendar of its
     // own, so each holder's note opens under the holder's own area (R126b); everywhere else the grid's scope applies.
-    Microsoft.AspNetCore.Html.IHtmlContent? LegacyNoteAttributes(int entryId, string? ownScope = null)
+    //
+    // LEG-02: the same attributes mark a legacy OVERVIEW note (kind "C": the note text of an Overview / Team cell, the 📋 chip of a
+    // By Person row, the 📋 badge of a By Shift / On-Call cell). `kind` is only ever one of the two literals "B" and "C" written by
+    // this partial, never a model value.
+    Microsoft.AspNetCore.Html.IHtmlContent? LegacyNoteAttributes(int entryId, string? ownScope = null, string kind = "B")
     {
         if (!Model.LegacyNotesEnabled || entryId <= 0) return null;
         var attributes = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
-            .AppendHtml(" data-legacy-note=\"B\" data-legacy-id=\"")
+            .AppendHtml(" data-legacy-note=\"" + kind + "\" data-legacy-id=\"")
             .Append(entryId.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .AppendHtml("\"");
         if (!string.IsNullOrEmpty(ownScope))
@@ -56,6 +60,23 @@
         LegacyNoteAttributes(
             index >= 0 && index < overlay.TextEntryIds.Count ? overlay.TextEntryIds[index] : 0,
             index >= 0 && index < overlay.TextEntryScopeKeys.Count ? overlay.TextEntryScopeKeys[index] : null);
+
+    // LEG-02: the 📋 badge of a By Shift or On-Call cell draws the notes of several people. With the switch on (the grid names a
+    // legacy scope), when the builder named the id of every note (the parallel lists line up) and at least one can open, the cell
+    // draws ONE BADGE PER NOTE so each opens its own details (a note with no id of its own stays a plain badge); otherwise it draws
+    // the single aggregated badge it always drew, byte for byte. Badge i is the note OverviewNoteIds[i]; like the person-note
+    // badges, its own scope (On-Call "all areas") comes from the parallel OverviewNoteScopeKeys.
+    bool SplitsOverviewBadge(ShiftManager.ViewComponents.ExcelCalendarOverlay overlay) =>
+        Model.LegacyNotesEnabled
+        && overlay.OverviewNoteTexts.Count > 0
+        && overlay.OverviewNoteIds.Count == overlay.OverviewNoteTexts.Count
+        && overlay.OverviewNoteIds.Any(id => id > 0);
+
+    Microsoft.AspNetCore.Html.IHtmlContent? LegacyOverviewBadgeAttributes(ShiftManager.ViewComponents.ExcelCalendarOverlay overlay, int index) =>
+        LegacyNoteAttributes(
+            index >= 0 && index < overlay.OverviewNoteIds.Count ? overlay.OverviewNoteIds[index] : 0,
+            index >= 0 && index < overlay.OverviewNoteScopeKeys.Count ? overlay.OverviewNoteScopeKeys[index] : null,
+            "C");
 
     // UI-02: what the row IS as an annotation anchor (kind, target, whether the caller may write it — the authorizer's
     // verdict, never inferred from the readonly/past classes), written once on the <tr> so an empty cell costs no markup.
@@ -289,6 +310,13 @@
                                 ? noteAttributes
                                 : new Microsoft.AspNetCore.Html.HtmlContentBuilder().AppendHtml(detailsAttributes).AppendHtml(noteAttributes);
                         }
+                        // LEG-02: the same for the By Person chip of a legacy overview note ("C", Id 0, never removable).
+                        else if (assignment.Role == "overview-note" && LegacyNoteAttributes(assignment.OverviewNoteId, null, "C") is { } overviewNoteAttributes)
+                        {
+                            detailsAttributes = detailsAttributes is null
+                                ? overviewNoteAttributes
+                                : new Microsoft.AspNetCore.Html.HtmlContentBuilder().AppendHtml(detailsAttributes).AppendHtml(overviewNoteAttributes);
+                        }
                         // UI-02: the chip's contextual indicator — the anchor it links to is a person's day (from a shift
                         // chip of a By Shift row) or a shift slot (from a shift chip of a By Person row) of this cell's date.
                         // Shifts only, and never on a "busy elsewhere" ghost; chores, duties and notes link nothing.
@@ -424,7 +452,7 @@
                    the note. The title carries the full text for the 2-line clamp (Team has no editor to read it in). *@
                 @if (!string.IsNullOrEmpty(legacyNote))
                 {
-                    <span class="excel-calendar__note" title="@legacyNote">@legacyNote</span>
+                    <span class="excel-calendar__note" title="@legacyNote"@LegacyNoteAttributes(cell?.NoteId ?? 0, null, "C")>@legacyNote</span>
                 }
 
                 @if (cell?.Overlay != null)
@@ -448,7 +476,14 @@
                                 <span class="excel-calendar__text-entry" title="@txt"@LegacyBadgeAttributes(cell.Overlay, textIndex)>@txt</span>
                             }
                         }
-                        @if (cell.Overlay.HasOverviewNote)
+                        @if (cell.Overlay.HasOverviewNote && SplitsOverviewBadge(cell.Overlay))
+                        {
+                            @foreach (var (noteText, noteIndex) in cell.Overlay.OverviewNoteTexts.Select((text, index) => (text, index)))
+                            {
+                                <span class="excel-calendar__badge excel-calendar__badge--note" title="@noteText"@LegacyOverviewBadgeAttributes(cell.Overlay, noteIndex)><icon name="clipboard-list" size="sm" /></span>
+                            }
+                        }
+                        else if (cell.Overlay.HasOverviewNote)
                         {
                             <span class="excel-calendar__badge excel-calendar__badge--note" title="@cell.Overlay.OverviewNoteText"><icon name="clipboard-list" size="sm" /></span>
                         }

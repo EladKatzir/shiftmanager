@@ -355,12 +355,12 @@ public sealed class LegacyNoteTypeCEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ANoteOfAnotherDesk_IsNotDisplayedByTheCallersOwnOverview_EvenWhenTheDeskIsTeamVisible()
     {
-        // Bob is Desk2's person; his note is stamped Desk2. Desk2 is a Team-visible desk of Desk1's caller, but Desk1's
-        // Overview does not list Bob: the scope the click came from must show the subject.
-        var id = Note(W.Bob);
+        // Alice is Desk1's person; her note is stamped Desk1. Desk1 is a Team-visible desk of Desk2's director, but the director's
+        // own Overview (Desk2) does not list Alice: the scope the click came from must belong to the note's desk and show the subject.
+        var id = Note(W.Alice);
 
-        StatusOf(await GetCAsync(W.PEmployee, id, "overview:1")).Should().Be(404);
-        StatusOf(await GetCAsync(W.PEmployee, id, "overview:2")).Should().Be(200, "Desk2's Overview, opened as a Team projection");
+        StatusOf(await GetCAsync(W.POtherDeskDirector, id, "overview:2")).Should().Be(404);
+        StatusOf(await GetCAsync(W.POtherDeskDirector, id, "overview:1")).Should().Be(200, "Desk1's Overview, opened as a Team projection");
     }
 
     [Theory]

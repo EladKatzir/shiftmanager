@@ -353,14 +353,10 @@ public class ChoresModel : PageModel
         var viewerCompanyId = _annotationFeature is not null && await _annotationFeature.IsEnabledAsync()
             ? ActiveDeskId() ?? 0
             : _companyContext.CompanyId ?? 0;
-        var overviewNotes = allEntriesWithType.ToDictionary(
-            kvp => kvp.Key,
-            kvp => kvp.Value
-                .Where(e => e.EntryType == CalendarTextEntryType.OverviewNote && e.CompanyId == viewerCompanyId)
-                .Select(e => e.Text)
-                .FirstOrDefault())
-            .Where(kvp => kvp.Value != null)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
+        // LEG-02: the rule lives in one place now (the viewer's desk, the first on a duplicate) and names the id of that entry too.
+        var loadedOverviewNotes = LegacyOverviewNotes.Collect(allEntriesWithType, viewerCompanyId);
+        var overviewNotes = loadedOverviewNotes.Texts;
+        OverviewNoteIds = loadedOverviewNotes.Ids;
 
         var isHebrew = CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.Ordinal);
 
@@ -758,7 +754,9 @@ public class ChoresModel : PageModel
                 {
                     Id = 0,
                     Name = noteText,
-                    Role = "overview-note"
+                    Role = "overview-note",
+                    // LEG-02: which note it is, so the chip can open its details (the row partial writes it with the switch on only).
+                    OverviewNoteId = OverviewNoteIds.TryGetValue((userId, date), out var overviewNoteId) ? overviewNoteId : 0
                 });
             }
 

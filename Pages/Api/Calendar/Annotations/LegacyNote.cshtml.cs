@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ShiftManager.Models;
 using ShiftManager.Services;
 using ShiftManager.Services.Annotations;
 using ShiftManager.ViewComponents;
@@ -16,7 +17,8 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// <item><b>A</b> — a day note (<c>CalendarDayNote</c>, the date-header chips). Built here (LEG-01).</item>
 /// <item><b>B</b> — a person note (a <c>CalendarTextEntry</c> of the QuickEntry kind: the grey text chips and the 📝 badges
 /// of every calendar). Built here (LEG-03).</item>
-/// <item><b>C</b> — the overview cell note (<c>OnCallEntry</c> note). LEG-02 adds its branch; until then it answers 404.</item>
+/// <item><b>C</b> — the overview note (a <c>CalendarTextEntry</c> of the OverviewNote kind: the text of an Overview cell, the 📋 chip
+/// and badge of the other calendars). Built here (LEG-02).</item>
 /// </list>
 ///
 /// <para><b>The order of the checks</b> (05 §6), which is also what keeps the endpoint free of an existence oracle (the
@@ -48,6 +50,14 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// exists gets the localized placeholder and <c>authorDeleted</c>. <c>createdAt</c> is the stored UTC value as it is, with
 /// no offset (like A). Legacy notes are never edited (<c>canEdit</c> is always false).</para>
 ///
+/// <para><b>Overview notes (C)</b>, LEG-02: the read rule is that the note's DESK (the one it is stamped with) is the caller's active
+/// desk or a desk Team projects read-only, that Team lists the subject (SEC-1) and that the calendar the click came from shows the
+/// subject's day (<see cref="LegacyTextEntryScope.IsSubjectDisplayedInAsync"/>). The details are the text, the person, when it was
+/// last updated and who first created it, labelled as the creator: any holder of the note right may overwrite a colleague's note
+/// and nothing records the last editor, so no writer is ever named (<c>editorRecorded</c> says so). <c>canEdit</c>/<c>canDelete</c>
+/// are offered on the Overview of the note's own desk to a holder of <c>WriteOverviewNotes</c> and are enforced by the Overview's
+/// <c>SaveLegacyNote</c> handler, never here.</para>
+///
 /// <para>The response is one caller's view of private data: <c>Cache-Control: no-store</c>. Every text field is the stored
 /// string, JSON-encoded and nothing more: the client renders it as text, never as markup. Covered by
 /// ApiAuthenticationMiddleware's "/Api/Calendar" internal-web-UI prefix, so no separate whitelist entry is needed. Nothing
@@ -78,9 +88,9 @@ public class LegacyNoteModel : AnnotationEndpointModel
     {
         /// <summary>The day note (date-header chip): LEG-01.</summary>
         A,
-        /// <summary>The chore/cell text entry: LEG-03.</summary>
+        /// <summary>The person note (a text entry): LEG-03.</summary>
         B,
-        /// <summary>The overview cell note: LEG-02.</summary>
+        /// <summary>The overview note: LEG-02.</summary>
         C
     }
 
@@ -117,8 +127,7 @@ public class LegacyNoteModel : AnnotationEndpointModel
         }
     }
 
-    /// <summary>The ONE place a legacy kind is wired. LEG-02 adds <c>LegacyNoteType.C =&gt; await OverviewNoteAsync(...)</c>;
-    /// a kind without a branch is a 404, the same answer as "no such note".</summary>
+    /// <summary>The ONE place a legacy kind is wired; a kind without a branch is a 404, the same answer as "no such note".</summary>
     private async Task<IActionResult> DispatchAsync(LegacyNoteType type, int id, CalendarRef given, int userId) =>
         type switch
         {
@@ -130,9 +139,84 @@ public class LegacyNoteModel : AnnotationEndpointModel
 
     // ---- C: overview notes (LEG-02) ------------------------------------------------------------------------------------------
 
-    // RED stub: behaviour comes with the GREEN commit.
-    private Task<IActionResult> OverviewNoteAsync(int id, CalendarRef given, int userId) =>
-        Task.FromResult<IActionResult>(NotFound());
+    private async Task<IActionResult> OverviewNoteAsync(int id, CalendarRef given, int userId)
+    {
+        // The row first. A note of any other kind (a person note, B) is not a C: the same 404 as no such row.
+        var row = await _textEntries.GetByIdAsync(id);
+        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote)
+            return NotFound();
+
+        // Whose note it is, is a fact of the ROW: the desk it is stamped with. The caller must be able to open that desk's
+        // Overview — their ACTIVE desk, or a desk Team projects read-only (RD-06) — and Team lists only some of a desk's people
+        // (SEC-1): a person it hides is as unknown as an unknown id, before any name or text is read. The resolver is the
+        // Project-bounded one, so another molecule's or Project's desk is a 404, never a 403, and so is every refusal below: the
+        // order of the checks is not observable in the answer.
+        var desk = CalendarRef.Overview(row.CompanyId);
+        var deskContext = await Services.Resolver.ResolveAsync(desk.ScopeKey, userId);
+        if (!deskContext.CanView)
+            return NotFound();
+        if (await Services.TeamRoster.HidesPersonAsync(deskContext, desk, row.UserId))
+            return NotFound();
+
+        // The calendar the click came from must be viewable too and must DISPLAY the subject's day (a By Person row, a By Shift or
+        // On-Call badge of the people in a cell, an Overview row). On an Overview grid the grid's own desk must be the note's.
+        var context = given.ScopeKey == desk.ScopeKey ? deskContext : await Services.Resolver.ResolveAsync(given.ScopeKey, userId);
+        if (!context.CanView)
+            return NotFound();
+        if (given.Kind == AnnotationCalendarKind.Overview && given.DeskCompanyId != row.CompanyId)
+            return NotFound();
+        if (!await LegacyTextEntryScope.IsSubjectDisplayedInAsync(Services.Db, Services.Validator, row, given))
+            return NotFound();
+
+        // Who the note is about and who first wrote it. The Overview lists deactivated people and a note's creator may be of any
+        // desk of the Project, so the request desk's filter must not hide a name; only the two names the note itself names are read.
+        // SECURITY-AUDITED: SAFE — (Id, DisplayName) of the two users this already-authorized note names, nothing else.
+        var names = await Services.Db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Id == row.UserId || u.Id == row.CreatedByUserId)
+            .Select(u => new { u.Id, u.DisplayName })
+            .ToListAsync();
+        var subjectName = names.FirstOrDefault(u => u.Id == row.UserId)?.DisplayName ?? string.Empty;
+        var creator = names.FirstOrDefault(u => u.Id == row.CreatedByUserId);
+        var creatorDeleted = creator is null;
+
+        // The edit and the delete the Overview's own modal offers — SaveLegacyNote enforces the same rule: the note right
+        // (WriteOverviewNotes) on the note's own desk when it is the caller's active desk (the Overview itself, never a Team
+        // projection of it). Only an Overview grid offers them (the modal is the Overview page's); a calendar that merely
+        // shows the note, and the Team page's grid (surface=team: exactly one value), are read-only.
+        var canEdit = false;
+        if (Query("surface") != "team"
+            && given.Kind == AnnotationCalendarKind.Overview
+            && given.DeskCompanyId == row.CompanyId
+            && context.ReadOnlyReason is null)
+        {
+            canEdit = await _grants.HasGrantAsync(userId, "WriteOverviewNotes");
+        }
+
+        // DEF-COVR: nobody records who LAST edited an overview note (an edit keeps the creator and stamps UpdatedAt). So the
+        // response never names a writer: it says when the note was last updated, who first created it (labelled as the
+        // creator) and, once it has been edited, that the editor is not recorded.
+        var edited = row.UpdatedAt is not null;
+        Response.Headers.CacheControl = "no-store";
+        return Json(new
+        {
+            type = "C",
+            id = row.Id,
+            scope = given.ScopeKey,
+            date = row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            text = row.Text,
+            subject = new { id = row.UserId, name = subjectName },
+            lastUpdatedAt = row.UpdatedAt ?? row.CreatedAt,
+            edited,
+            editorRecorded = !edited,
+            creator = new
+            {
+                name = creatorDeleted ? Services.Localizer[CalendarDayNoteService.UnknownAuthorKey].Value : creator!.DisplayName,
+                deleted = creatorDeleted
+            },
+            actions = new { canEdit, canDelete = canEdit }
+        });
+    }
 
     // ---- A: day notes (LEG-01) -------------------------------------------------------------------------------------------
 
