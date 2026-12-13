@@ -4,16 +4,18 @@ namespace ShiftManager.Data.SeedData;
 
 /// <summary>
 /// Seed data for initial feature flags.
-/// All flags are created as global (no CompanyId/UserId) and enabled by default.
+/// All flags are created as global (no CompanyId/UserId). Most are seeded enabled (the F helper); the few that change
+/// foundational behaviour or need an explicit opt-in are seeded DISABLED (the FDisabled helper) — read each entry.
 /// Production recommended values are documented in appsettings.Production.json under "FeatureFlagDefaults".
-/// After deployment, enable flags via OwnerHub > Feature Flags page.
+/// After deployment, change flags via OwnerHub > Feature Flags page.
 /// Seeding is IDEMPOTENT — only flags that don't already exist in the DB are inserted (keyed by Name).
 /// </summary>
 public static class FeatureFlagSeed
 {
     /// <summary>
     /// Gets the initial feature flags.
-    /// Convention: all seeded with IsEnabled: true. Disable in production via Owner > Feature Flags as needed.
+    /// Convention: seeded with IsEnabled: true (F) unless the entry uses FDisabled (explicit opt-in).
+    /// Change either way in production via Owner > Feature Flags as needed.
     /// </summary>
     public static List<FeatureFlag> GetFeatureFlags()
     {
@@ -131,10 +133,12 @@ public static class FeatureFlagSeed
             FDisabled(Flags.CategoryBasedShiftEligibility, "When enabled (per company): the assign user-picker is filtered to DoesShifts + the shift's ShiftCategory members instead of the legacy job-type list. Default OFF — enable only after ShiftType.CategoryId is backfilled and verified for the company.", now),
 
             // Calendar annotations redesign (Free Text, Cell Notes, per-calendar modes) — the ONE global switch.
-            // Seeded DISABLED while the redesign is under development; QA-03 changes this entry to F(...) before the
-            // single release cutover. Seeding inserts only missing names, so that flip affects only databases that do
-            // not have the row yet. Server code reads it through IAnnotationFeature, never by this name.
-            FDisabled(Flags.CalendarAnnotations, "Single global switch for the calendar annotations redesign (Free Text, Cell Notes and the per-calendar modes). Read globally: company and user override rows are ignored, so every desk always sees the same calendars. Off = the calendars behave as before the redesign. Also the emergency rollback after release. A change is visible at once in the process that saves it and in other worker processes within a few minutes.", now),
+            // Seeded ENABLED for the single release cutover (QA-03a flipped FDisabled -> F): every desk gets the redesign at
+            // once. It was seeded DISABLED while the redesign was under development. Seeding inserts only missing names, so
+            // a database that already has the row (an existing site, a rehearsal copy that ran an earlier build) keeps its
+            // stored state and the Owner switch stays the rollback. Server code reads it through IAnnotationFeature, never by
+            // this name.
+            F(Flags.CalendarAnnotations, "Single global switch for the calendar annotations redesign (Free Text, Cell Notes and the per-calendar modes). Read globally: company and user override rows are ignored, so every desk always sees the same calendars. Off = the calendars behave as before the redesign. Also the emergency rollback after release. A change is visible at once in the process that saves it and in other worker processes within a few minutes.", now),
         };
     }
 

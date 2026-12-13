@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShiftManager.Data;
 using ShiftManager.Services.Annotations;
+using ShiftManager.Tests.Helpers;
 using System.Net;
 using System.Text.RegularExpressions;
 
@@ -33,7 +34,8 @@ public sealed class AnnotationDraftsScriptSwitchTests
     [InlineData(false)]
     public async Task Layout_SwitchOff_NoDraftsScript_AndNothingAfterTheScriptLineItIsGluedTo(bool? fakeSwitch)
     {
-        using var factory = new SwitchFactory(fakeSwitch); // null = the real IAnnotationFeature; the flag is seeded off
+        using var factory = new SwitchFactory(fakeSwitch); // null = the real IAnnotationFeature
+        if (fakeSwitch is null) await RealAnnotationSwitch.TurnOffAsync(factory.Services); // QA-03a: the seed ships the flag ON; switch it off as the Owner page does
         var body = await GetAsync(factory, LayoutPage);
 
         body.Should().NotContain("calendar-annotation-drafts");
@@ -96,6 +98,7 @@ public sealed class AnnotationDraftsScriptSwitchTests
     public async Task Logout_SwitchOff_TheLoggedOutPageIsUnchanged(bool? fakeSwitch)
     {
         using var factory = new SwitchFactory(fakeSwitch);
+        if (fakeSwitch is null) await RealAnnotationSwitch.TurnOffAsync(factory.Services); // QA-03a: the seed ships the flag ON
         var body = await PostLogoutAsync(factory);
 
         body.Should().NotContain("calendar-annotation-drafts").And.NotContain("data-clear-all");

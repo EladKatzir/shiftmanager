@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShiftManager.Data;
 using ShiftManager.Services.Annotations;
+using ShiftManager.Tests.Helpers;
 using System.Net;
 using System.Text.RegularExpressions;
 
@@ -37,7 +38,8 @@ public sealed class LayoutAnnotationMetaSwitchTests
     [InlineData("he-IL")]
     public async Task SwitchOff_TheHeadStart_IsExactlyTheBaseHead_AndCarriesNoAnnotationMeta(string? culture)
     {
-        using var factory = new LayoutFactory(fakeSwitch: null); // the real IAnnotationFeature; the flag is seeded off
+        using var factory = new LayoutFactory(fakeSwitch: null); // the real IAnnotationFeature
+        await RealAnnotationSwitch.TurnOffAsync(factory.Services); // QA-03a: the seed ships the flag ON; switch it off as the Owner page does
         var body = await GetAsync(factory, culture);
 
         HeadStart(body).Should().Be(BaseHeadStart);

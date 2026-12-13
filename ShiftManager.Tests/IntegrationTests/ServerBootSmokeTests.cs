@@ -82,7 +82,7 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
     }
 
     [Fact]
-    public async Task AnnotationFeature_IsRegistered_AndAFreshDatabaseSeedsItsSwitchDisabled()
+    public async Task AnnotationFeature_IsRegistered_AndAFreshDatabaseSeedsItsSwitchEnabled()
     {
         // P0-05: the single emergency switch of the calendar annotations redesign. Unit tests construct
         // AnnotationFeature by hand, so only a boot of the real app proves (1) Program.cs registers
@@ -93,12 +93,12 @@ public sealed class ServerBootSmokeTests : IClassFixture<ServerBootSmokeTests.Sm
 
         var rows = await db.FeatureFlags.Where(f => f.Name == "FF_CALENDAR_ANNOTATIONS").ToListAsync();
         rows.Should().ContainSingle("the startup seeder inserts the switch once, as a global row")
-            .Which.IsEnabled.Should().BeFalse("the redesign ships dark during development");
+            .Which.IsEnabled.Should().BeTrue("QA-03a: the release seeds the redesign ON for every desk (one cutover)");
         rows[0].CompanyId.Should().BeNull();
         rows[0].UserId.Should().BeNull();
 
         var feature = scope.ServiceProvider.GetRequiredService<IAnnotationFeature>();
-        (await feature.IsEnabledAsync()).Should().BeFalse();
+        (await feature.IsEnabledAsync()).Should().BeTrue();
     }
 
     [Fact]
