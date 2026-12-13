@@ -22,6 +22,7 @@ namespace ShiftManager.Services;
 /// EVT-03: with the calendar annotations switch ON (<see cref="IAnnotationFeature"/>) the approved-time-off and chores
 /// loads read the ROW users the caller passed in across desks (<c>IgnoreQueryFilters</c>, strictly by those users),
 /// so an authorized cross-desk Team shows them; with it OFF both loads are the tenant-filtered reads they always were.
+/// TM-01 does the same for the legacy "C" notes (the Overview notes of the row users, stamped with the displayed desk).
 ///
 /// One intentional simplification: the original <c>LoadShiftsAsync</c> re-resolved
 /// <c>_tenantResolver.GetCurrentTenantId()</c> internally even though the page had already
@@ -72,7 +73,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         var shifts = await LoadShiftsAsync(users, startDate, endDate, companyId);
         var chores = await LoadChoresAsync(users, startDate, endDate, crossDeskProjection);
         var onDuties = await LoadOnDutiesAsync(users, startDate, endDate);
-        var notes = await _textEntryService.GetOverviewNotesForCompanyAsync(companyId, startDate, endDate);
+        var notes = await LoadOverviewNotesAsync(companyId, users, startDate, endDate, crossDeskProjection);
 
         // Load quick-entry text entries for cross-visibility (📝 badge on Overview)
         var userIds = users.Select(u => u.Id);
@@ -133,6 +134,43 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             calendarData.LegacyNoteScopeKey = CalendarRef.Overview(companyId).ScopeKey;
 
         return calendarData;
+    }
+
+    /// <summary>
+    /// The legacy "C" notes (the Overview note of a person's day) of the viewed desk. Switch OFF: the tenant-filtered service read it
+    /// always was (empty for any desk but the viewer's active one). Switch ON (TM-01, RD-06): the Team page shows the notes of the
+    /// desk it displays read-only, so the read follows the ROW users the caller passed in (the Team page's authorized, listed
+    /// people) across desks, exactly like the leave and chores loads above: only notes stamped with the viewed desk, only for those
+    /// users, only in the range. The caller's right to open that desk's Team was decided by the page (the picker rule) before it
+    /// built the rows; a desk it may not open never reaches this builder with a person in it.
+    /// </summary>
+    private async Task<Dictionary<(int UserId, DateOnly Date), string>> LoadOverviewNotesAsync(
+        int companyId, IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, bool crossDeskProjection)
+    {
+        if (!crossDeskProjection)
+            return await _textEntryService.GetOverviewNotesForCompanyAsync(companyId, startDate, endDate);
+
+        var userIds = users.Select(u => u.Id).ToList();
+        if (userIds.Count == 0)
+            return new Dictionary<(int UserId, DateOnly Date), string>();
+
+        // SECURITY-AUDITED: SAFE — IgnoreQueryFilters lifts only the tenant filter (the viewer's active desk), because a Team page may
+        // display another desk. The read is pinned to the DESK THE PAGE DISPLAYS (CompanyId == companyId), to the row users the page
+        // already authorized and to the date range, so nothing of another desk, another person or another day is read; only the
+        // text of OverviewNote rows is selected (no author, no QuickEntry text).
+        var notes = await _db.CalendarTextEntries.IgnoreQueryFilters()
+            .Where(e => e.CompanyId == companyId
+                && e.EntryType == CalendarTextEntryType.OverviewNote
+                && e.Date >= startDate && e.Date <= endDate
+                && userIds.Contains(e.UserId))
+            .Select(e => new { e.UserId, e.Date, e.Text })
+            .AsNoTracking()
+            .ToListAsync();
+
+        // Same defensive grouping as the service: a duplicate OverviewNote row (no DB-level unique constraint) takes the first.
+        return notes
+            .GroupBy(n => (n.UserId, n.Date))
+            .ToDictionary(g => g.Key, g => g.First().Text);
     }
 
     /// <summary>

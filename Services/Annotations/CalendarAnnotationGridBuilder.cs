@@ -103,6 +103,10 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
                 return null;
         }
 
+        // TM-01: the Team page's grid (calendar key team:{desk}) shows the Overview scope of the desk READ-ONLY, for every viewer:
+        // not a row, not the header, not a cell is writable and no staged overlay is drawn (Team has no write path and no draft).
+        var teamSurface = config.IsTeam;
+
         var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
         // The validator's date window (the same constants and the same TimeProvider): the per-cell write flags use it below,
         // and the grid root carries it for the shared pencil (UI-02 fix round 2, N3).
@@ -118,11 +122,11 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             if (overviewPeople is not null && !overviewPeople.Contains(target))
                 continue;
             var anchor = new CellAnchor(calendar, kind, today, target);
-            rows[rowId] = new AnnotationRowAnchor(kind, target, permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)));
+            rows[rowId] = new AnnotationRowAnchor(kind, target, !teamSurface && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)));
             shown.Add((kind, target));
         }
 
-        var headerWritable = permissions.CanWriteFreeText(
+        var headerWritable = !teamSurface && permissions.CanWriteFreeText(
             new CellAnchor(calendar, AnnotationAnchorKind.DateHeader, today, 0), SubjectFacts.None);
 
         var range = await _annotations.GetRangeAsync(calendar, firstDay, lastDay);
@@ -130,7 +134,9 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
 
         // UI-06: what the viewer's own active draft stages on this level, by cell (empty off draft, for anyone but the
         // session's owner, and for a session that is no longer active).
-        var staged = await StagedOfViewerAsync(config.DraftSessionId, userId, calendar);
+        var staged = teamSurface
+            ? new Dictionary<(AnnotationAnchorKind, DateOnly, int), StagedCell>()
+            : await StagedOfViewerAsync(config.DraftSessionId, userId, calendar);
         var cells = new Dictionary<(AnnotationAnchorKind, DateOnly, int), CellAnnotationView>();
         // UI-02 fix round 1 (I-1): what a Shifts chip LINKS to — a person's day (from a By Shift chip) or a shift slot (from a
         // By Person chip) — is not one of this grid's own rows (a Shifts page draws shift rows or person rows, never both),
@@ -158,8 +164,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             var inWindow = date >= window.From && date <= window.To;
             staged.TryGetValue((kind, date, target), out var stagedHere);
             var view = From(summary,
-                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
-                canAddNote: inWindow && permissions.CanCreateNote(anchor),
+                canWrite: !teamSurface && inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
+                canAddNote: !teamSurface && inWindow && permissions.CanCreateNote(anchor),
                 culture,
                 StagedView(stagedHere, summary.FreeTextVersion),
                 stagedHere?.NoteChanges ?? 0);
@@ -180,8 +186,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             var inWindow = date >= window.From && date <= window.To;
             var liveVersion = range.ClearedVersion(kind, date, target);
             cells[(kind, date, target)] = Blank(
-                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
-                canAddNote: inWindow && permissions.CanCreateNote(anchor),
+                canWrite: !teamSurface && inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
+                canAddNote: !teamSurface && inWindow && permissions.CanCreateNote(anchor),
                 StagedView(stagedHere, liveVersion),
                 liveVersion,
                 stagedHere.NoteChanges);
@@ -336,8 +342,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
 
     /// <summary>Row id → anchor, by calendar kind: Shifts By Shift <c>shift-{shiftTypeId}</c> (a ShiftSlot) and By Person
     /// <c>user-{userId}</c> (a PersonDay); Chores and Overview <c>user-{userId}</c>; On-Duty <c>dutytype-{typeValue}</c>.
-    /// An Overview row is an anchor only for a person <see cref="OverviewPeopleAsync"/> returned. Team loads its annotations
-    /// in its own task (TM-01).</summary>
+    /// An Overview row is an anchor only for a person <see cref="OverviewPeopleAsync"/> returned. The Team page's grid (TM-01) is
+    /// this same Overview surface under the key <c>team:{desk}</c>: the people are the same, nothing on it is writable.</summary>
     private static bool TryRowAnchor(AnnotationCalendarKind calendarKind, string rowId,
         out AnnotationAnchorKind kind, out int target)
     {

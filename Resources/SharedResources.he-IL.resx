@@ -17766,6 +17766,9 @@
   <data name="FreeText_Pending_Replace" xml:space="preserve">
     <value>החלפה</value>
   </data>
+  <data name="Annotation_Team_FromOverview" xml:space="preserve">
+    <value>מלוח הסקירה</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>

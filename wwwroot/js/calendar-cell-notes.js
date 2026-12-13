@@ -142,7 +142,40 @@
         if (!anchor || typeof anchor.scope !== 'string' || anchor.scope === '' || !formatNotesLink(anchor)) return null;
         var url = NOTES_PATH + '?scope=' + encodeURIComponent(anchor.scope) + '&kind=' + anchor.kind + '&date=' + anchor.date
             + '&target=' + targetNumber(anchor.target);
-        return opts && opts.add ? url + '&add=1' : url;
+        if (opts && opts.add) url += '&add=1';
+        // TM-01: a cell of the Team grid opens its notes read-only; the page learns it from surface=team (exactly this value).
+        if (opts && normalizeSurface(opts.surface)) {
+            url += '&surface=team';
+            // The Team page's own job type, view mode and period, so that Back returns to the same Team page (the server re-checks each value).
+            var back = opts.back || {};
+            if (typeof back.jobType === 'string' && /^[1-9][0-9]{0,9}$/.test(back.jobType)) url += '&teamJobType=' + back.jobType;
+            if (TEAM_VIEWS.indexOf(back.view) !== -1) url += '&teamView=' + back.view;
+            if (typeof back.start === 'string' && isRealDate(back.start)) url += '&teamStart=' + back.start;
+        }
+        return url;
+    }
+
+    var TEAM_VIEWS = ['week', 'next7', '2weeks', 'month'];
+
+    /** The Team page's address (its query string) -> { jobType, view, start }, each only when it is of the right shape and given once. */
+    function teamBackContext(search) {
+        var out = {};
+        if (typeof search !== 'string' || search === '') return out;
+        var params;
+        try { params = new URLSearchParams(search); } catch (e) { return out; }
+        function once(name) { var all = params.getAll(name); return all.length === 1 ? all[0] : null; }
+        var jobType = once('SelectedJobTypeId');
+        if (jobType !== null && /^[1-9][0-9]{0,9}$/.test(jobType)) out.jobType = jobType;
+        var view = once('ViewMode');
+        if (view !== null && TEAM_VIEWS.indexOf(view) !== -1) out.view = view;
+        var start = once('Start');
+        if (start !== null && isRealDate(start)) out.start = start;
+        return out;
+    }
+
+    /** TM-01: the only surface a caller may name is 'team' (the Team grid's read-only panel); anything else is none (null). */
+    function normalizeSurface(value) {
+        return value === 'team' ? 'team' : null;
     }
 
     /**
@@ -380,6 +413,7 @@
         var refreshAgain = false;
         var saving = null;
         var queuedAdd = null;
+        var surface = null;               // TM-01: 'team' while the open cell came from the Team grid (GET Cell then carries surface=team)
         var announces = 0;
 
         function freshState() {
@@ -423,6 +457,7 @@
 
         function cellUrl(anchor) {
             var url = API + 'Cell?' + anchorQuery(anchor);
+            if (surface === 'team') url += '&surface=team';
             if (drafting() && typeof hook.cellParams === 'function') {
                 var extra = {};
                 try { extra = hook.cellParams() || {}; } catch (e) { extra = {}; }
@@ -558,6 +593,7 @@
             var pending = typeof opts.pendingText === 'string' ? opts.pendingText : '';
             var wantAdd = opts.startAdd === true || pending !== '';
             if (state.open && sameAnchor(state.anchor, next)) {
+                surface = normalizeSurface(opts.surface);
                 if (opts.identity) state.identity = opts.identity;
                 if (wantAdd) {
                     if (state.load === 'ready') startAdd(pending); else queuedAdd = { text: pending };
@@ -570,6 +606,7 @@
                 if (!(await ask('discard', { text: state.editor.text }))) return false;
             }
             var mySeq = ++seq;
+            surface = normalizeSurface(opts.surface);
             unregisterEditor();
             state = freshState();
             state.open = true; state.anchor = next; state.identity = opts.identity || null; state.load = 'loading';
@@ -1443,6 +1480,8 @@
         withoutNotesParam: withoutNotesParam,
         notesPageUrl: notesPageUrl,
         surfaceFor: surfaceFor,
+        normalizeSurface: normalizeSurface,
+        teamBackContext: teamBackContext,
         calendarKeyOfScope: calendarKeyOfScope,
         eventMatchesAnchor: eventMatchesAnchor,
         noteActions: noteActions,
@@ -1858,7 +1897,11 @@
     // ---- public API ------------------------------------------------------------------------------------------------
 
     function goToPage(anchor, opts) {
-        var url = notesPageUrl(anchor, { add: opts && opts.startAdd === true });
+        var teamSurface = normalizeSurface(opts && opts.surface);
+        var url = notesPageUrl(anchor, {
+            add: opts && opts.startAdd === true, surface: teamSurface,
+            back: teamSurface ? teamBackContext(window.location.search) : null
+        });
         if (!url) return Promise.resolve(false);
         var pending = opts && typeof opts.pendingText === 'string' ? encodePending(anchor, opts.pendingText, Date.now()) : null;
         if (pending) {
@@ -1874,16 +1917,23 @@
         return Promise.resolve(true);
     }
 
+    /** TM-01: 'team' when the grid that holds the anchor's scope says data-calendar-surface="team" (the Team page's grid), else null. */
+    function surfaceOfGrid(anchor) {
+        var grid = gridFor(anchor.scope);
+        return grid ? normalizeSurface(grid.getAttribute('data-calendar-surface')) : null;
+    }
+
     function openPanel(anchor, opts) {
         opts = opts || {};
         var a = normalizeAnchor(anchor);
         if (!a) return Promise.resolve(false);
-        if (!document.getElementById('calNotesPageRoot') && surfaceFor(window.innerWidth) === 'page') return goToPage(a, opts);
+        var panelSurface = opts.surface !== undefined ? normalizeSurface(opts.surface) : surfaceOfGrid(a);
+        if (!document.getElementById('calNotesPageRoot') && surfaceFor(window.innerWidth) === 'page') return goToPage(a, Object.assign({}, opts, { surface: panelSurface }));
         var s = ensureShell();
         var candidate = opts.opener || document.activeElement;
         if (candidate && candidate !== document.body && !s.root.contains(candidate)) opener = candidate;
         s.wantComposer = opts.startAdd === true || (typeof opts.pendingText === 'string' && opts.pendingText !== '');
-        return s.controller.open(a, { startAdd: opts.startAdd, pendingText: opts.pendingText, identity: opts.identity }).then(function (ok) {
+        return s.controller.open(a, { startAdd: opts.startAdd, pendingText: opts.pendingText, identity: opts.identity, surface: panelSurface }).then(function (ok) {
             // A viewer who may not add notes gets no editor: stop waiting for one, and put the focus into the panel instead.
             if (s.wantComposer && !s.controller.getState().editor) s.wantComposer = false;
             if (!ok) { refocusEditor(s); return ok; }                     // "keep editing" was answered: the dialog gave the focus back to nobody
@@ -1986,7 +2036,7 @@
         } catch (e) { pendingText = ''; }
         var wantAdd = pageEl.getAttribute('data-add') === '1' || pendingText !== '';
         s.wantComposer = wantAdd;
-        s.controller.open(anchor, { identity: identity, startAdd: wantAdd, pendingText: pendingText }).then(function () {
+        s.controller.open(anchor, { identity: identity, startAdd: wantAdd, pendingText: pendingText, surface: pageEl.getAttribute('data-surface') }).then(function () {
             if (s.wantComposer && !s.controller.getState().editor) s.wantComposer = false;
         });
         var back = document.getElementById('calNotesBack');

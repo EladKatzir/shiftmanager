@@ -39,6 +39,12 @@
             .AppendHtml("\" data-annotation-calendar=\"").Append(Model.AnnotationConfig.CalendarKey)
             .AppendHtml("\" data-annotation-tab=\"").Append(Model.AnnotationConfig.TabId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")
             .AppendHtml("\" data-annotations-enabled");
+        // TM-01 (R-TM-4): the Team page's grid says what surface it is, so the notes panel and the client open the Overview annotations
+        // it projects READ-ONLY. Only with the switch on (this block); never on the Overview's own grid.
+        if (Model.AnnotationConfig.IsTeam)
+        {
+            rootAttributes.AppendHtml(" data-calendar-surface=\"team\"");
+        }
         // UI-02 fix round 2 (N3): the dates a writer may write on (the anchor validator's window, inclusive), next to the shared
         // pencil whose script must not show it outside them. Emitted exactly where the shared pencil is rendered (below).
         if (Model.Annotations is { HasWritableRow: true, WriteWindow: { } writeWindow })
@@ -49,6 +55,19 @@
                 .AppendHtml("\"");
         }
         annotationRootAttributes = rootAttributes;
+    }
+
+    // TM-01: the label of a Team grid with the switch on: what it shows next to the people (their Overview notes) comes from
+    // the Overview of this desk. A block of its own BEFORE the grid root (the in-place refresh swaps the root only), written
+    // directly in front of the root's tag with no whitespace, so with the switch off or on any other grid (null) not one byte
+    // of the grid changes.
+    Microsoft.AspNetCore.Html.IHtmlContent? teamSurfaceLabel = null;
+    if (annotationsEnabled && Model.AnnotationConfig!.IsTeam)
+    {
+        teamSurfaceLabel = new Microsoft.AspNetCore.Html.HtmlString(
+            "<div class=\"cal-from-overview\">"
+            + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(Localizer["Annotation_Team_FromOverview"].Value)
+            + "</div>");
     }
 
     // LEG-03: the scope this grid's person notes (the text chips and the 📝 badges) open their details under. Rendered ONLY
@@ -148,7 +167,7 @@
     }
 }
 
-<div class="excel-calendar @(isCompact ? "excel-calendar--compact" : "") @(isResizable ? "excel-calendar--resizable" : "")"
+@teamSurfaceLabel<div class="excel-calendar @(isCompact ? "excel-calendar--compact" : "") @(isResizable ? "excel-calendar--resizable" : "")"
      data-calendar-type="@Model.CalendarType"
      data-start-date="@Model.StartDate.ToString("yyyy-MM-dd")"
      data-end-date="@Model.EndDate.ToString("yyyy-MM-dd")"
