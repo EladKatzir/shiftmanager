@@ -115,6 +115,7 @@ public sealed class DraftAnnotationTestKit : IDisposable
         return result;
     }
 
+    /// <summary>Stages as an editor that has seen whatever is live (see <see cref="DraftStagingTestExtensions"/>).</summary>
     public async Task<int> StageFreeTextAsync(int sessionId, CellAnchor a, string text, int userId) =>
         ChangeIdOf(await AsAsync(userId, s => s.StageFreeTextAsync(sessionId, a, text, userId)));
 
@@ -259,4 +260,19 @@ public sealed class DraftAnnotationTestKit : IDisposable
         World.Db.ChangeTracker.Clear();
         return await World.Db.ShiftInstances.IgnoreQueryFilters().CountAsync(i => i.Name == MarkerReconciler.MarkerName);
     }
+}
+
+/// <summary>R139: staging takes the version the editor was opened on. Tests that are not about that version stage as an
+/// editor that has seen whatever is live (<see cref="Current"/> is never lower than a live or a recorded version).</summary>
+public static class DraftStagingTestExtensions
+{
+    public const int Current = int.MaxValue;
+
+    public static Task<StageResult> StageFreeTextAsync(this IDraftAnnotationStaging staging, int draftSessionId,
+        CellAnchor a, string text, int userId) =>
+        staging.StageFreeTextAsync(draftSessionId, a, text, userId, Current);
+
+    public static Task<StageResult> StageNoteEditAsync(this IDraftAnnotationStaging staging, int draftSessionId,
+        int cellNoteId, string text, int userId) =>
+        staging.StageNoteEditAsync(draftSessionId, cellNoteId, text, userId, Current);
 }
