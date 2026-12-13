@@ -33,7 +33,7 @@
     // UI-06: the "draft" marker — for a staged Free Text value and for staged note changes. When someone changed the live
     // text under a staged value the staged text stays and the marker says so ("changed live"); the commit asks which to keep.
     var hasStaged = a.HasStaged;
-    var draftClass = staged is { LiveChanged: true } ? "cal-annot__draft cal-annot__draft--live-changed" : "cal-annot__draft";
+    var draftModifier = staged is { LiveChanged: true } ? " cal-annot__draft--live-changed" : "";
     var draftLabel = staged is { LiveChanged: true } ? Localizer["Annotation_DraftChangedLive"].Value : Localizer["Annotation_Draft"].Value;
     var notes = a.NoteCount;
     // The marker DISPLAYS at most "99+" (a 3-digit count widened the 16-20 px pill and overlapped the + again in the month column);
@@ -105,7 +105,7 @@
 }
 @if (hasStaged)
 {
-<span class="@draftClass">@draftLabel</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {
@@ -128,7 +128,7 @@ else if (isCompact)
 }
 @if (hasStaged)
 {
-<span class="@draftClass">@draftLabel</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {
@@ -152,7 +152,7 @@ else
 }
 @if (hasStaged)
 {
-<span class="@draftClass">@draftLabel</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {

@@ -210,6 +210,33 @@ test('notes hook: create / edit / delete go to the Draft endpoints with the sess
     assert.strictEqual(typeof hook.cellView, 'function');
 });
 
+test('notes hook: an edit typed over an OLDER version of the note is not staged the first time - it comes back as the live conflict; with the newer version as its base, or once the note has a staged edit, it is staged', async () => {
+    const note = (version) => ({ id: 11, text: 'theirs v' + version, version, mine: true, deleted: false, canEdit: true, canDelete: true, canRestore: false });
+    let cell = { freeText: null, notes: [note(3)], staged: { freeText: null, notes: [] } };
+    const { s, srv, staged } = staging((method) => (method === 'GET' ? { status: 200, body: cell } : { status: 200, body: { changeId: 4, staged: true } }),
+        { notesAnchor: () => ANCHOR });
+    const stale = await s.notesHook.write('edit', { noteId: 11, text: 'typed on v2', baseVersion: 2 });
+    assert.strictEqual(stale.status, 409);
+    assert.deepStrictEqual(stale.body, { server: note(3) });
+    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0, 'nothing was staged');
+    assert.match(srv.calls[0].url, /Cell\?.*draftSessionId=7$/);
+    assert.strictEqual(staged.length, 0);
+
+    assert.strictEqual((await s.notesHook.write('edit', { noteId: 11, text: 'typed on v2', baseVersion: 3 })).status, 200);
+    assert.deepStrictEqual(srv.calls.filter((c) => c.method === 'POST')[0].body, { draftSessionId: 7, noteId: 11, text: 'typed on v2' });
+
+    // The note already has a staged edit (its base is the first staging's): a later live change does not stop the drafter.
+    cell = { freeText: null, notes: [note(5)], staged: { freeText: null, notes: [{ changeId: 4, op: 'noteEdit', noteId: 11, text: 'typed on v2' }] } };
+    assert.strictEqual((await s.notesHook.write('edit', { noteId: 11, text: 'again', baseVersion: 3 })).status, 200);
+
+    // A cell that cannot be read is not staged blind; a note that is gone is left to the staging endpoint (404).
+    const blind = staging((method) => (method === 'GET' ? { status: 500, body: null } : { status: 200, body: { changeId: 4, staged: true } }), { notesAnchor: () => ANCHOR });
+    assert.strictEqual((await blind.s.notesHook.write('edit', { noteId: 11, text: 'x', baseVersion: 2 })).status, 500);
+    assert.strictEqual(blind.srv.calls.filter((c) => c.method === 'POST').length, 0);
+    const gone = staging((method) => (method === 'GET' ? { status: 200, body: { freeText: null, notes: [], staged: { freeText: null, notes: [] } } } : { status: 404, body: null }), { notesAnchor: () => ANCHOR });
+    assert.strictEqual((await gone.s.notesHook.write('edit', { noteId: 11, text: 'x', baseVersion: 2 })).status, 404);
+});
+
 test('notes hook: a refused staging is passed through untouched and refreshes nothing', async () => {
     const { s, staged } = staging(() => ({ status: 403, body: null }));
     const answer = await s.notesHook.write('create', { scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'n' });

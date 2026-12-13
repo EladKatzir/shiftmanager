@@ -113,7 +113,8 @@
 
     /**
      * deps: { sessionId() -> number|null, request(method, url, body?, signal?) -> Promise<{ status, body }>,
-     *         notify(message), afterNoteStaged(anchor|null), inactiveMessage() -> string }
+     *         notify(message), afterNoteStaged(anchor|null), inactiveMessage() -> string,
+     *         notesAnchor() -> the anchor the notes panel is open on, or null }
      */
     function createStaging(deps) {
         deps = deps || {};
@@ -205,6 +206,34 @@
             });
         }
 
+        /**
+         * Before the first staged edit of a note: the live note is read (through the open cell), and an edit typed over
+         * an OLDER version comes back as the conflict the live endpoint answers ({ server: note }) - nothing is staged.
+         * The server records the note's live version when it stages, exactly as for Free Text. Resolves null to go on.
+         */
+        function refuseStaleNoteEdit(payload) {
+            var anchor = null;
+            try { anchor = typeof deps.notesAnchor === 'function' ? deps.notesAnchor() : null; } catch (e) { anchor = null; }
+            if (!anchor || typeof payload.baseVersion !== 'number') return Promise.resolve(null);
+            return deps.request('GET', cellUrl(anchor, true)).then(function (cell) {
+                if (isInactive(cell)) { tellInactive(cell); return cell; }
+                if (!cell || cell.status !== 200 || !isObject(cell.body)) return cell;      // not staged blind
+                var notes = Array.isArray(cell.body.notes) ? cell.body.notes.filter(isObject) : [];
+                var changes = isObject(cell.body.staged) && Array.isArray(cell.body.staged.notes) ? cell.body.staged.notes.filter(isObject) : [];
+                for (var c = 0; c < changes.length; c++) {
+                    if (changes[c].op === 'noteEdit' && changes[c].noteId === payload.noteId) return null;   // its base is pinned
+                }
+                for (var i = 0; i < notes.length; i++) {
+                    if (notes[i].id !== payload.noteId) continue;
+                    if (notes[i].deleted !== true && typeof notes[i].version === 'number' && notes[i].version > payload.baseVersion) {
+                        return { status: 409, body: { server: notes[i] } };
+                    }
+                    break;
+                }
+                return null;       // unchanged - or gone / deleted, which the staging endpoint answers itself (404)
+            });
+        }
+
         function writeNote(op, payload) {
             payload = payload || {};
             var route, body, anchor = null;
@@ -222,11 +251,15 @@
                 // Restore (and anything else) is not a draft operation; it is never sent live from a draft either.
                 return Promise.resolve({ status: 409, body: { error: 'DRAFT_UNSUPPORTED' } });
             }
-            return stage(route, body).then(function (answer) {
-                if (answer && answer.status === 200 && typeof deps.afterNoteStaged === 'function') {
-                    try { deps.afterNoteStaged(anchor); } catch (e) { /* the grid marker follows at the next refresh */ }
-                }
-                return answer;
+            var checked = op === 'edit' ? refuseStaleNoteEdit(payload) : Promise.resolve(null);
+            return checked.then(function (refusal) {
+                if (refusal) return refusal;
+                return stage(route, body).then(function (answer) {
+                    if (answer && answer.status === 200 && typeof deps.afterNoteStaged === 'function') {
+                        try { deps.afterNoteStaged(anchor); } catch (e) { /* the grid marker follows at the next refresh */ }
+                    }
+                    return answer;
+                });
             });
         }
 
@@ -459,6 +492,7 @@
             if (window.Toast && typeof window.Toast.error === 'function') window.Toast.error(message);
             else if (window.FeedbackModal && typeof window.FeedbackModal.show === 'function') window.FeedbackModal.show('error', message);
         },
+        notesAnchor: function () { return lastNotesAnchor; },
         inactiveMessage: function () { return t('Calendar_Error_DraftInactive', 'This draft is no longer active. Refresh and try again.'); },
         afterNoteStaged: function (anchor) {
             // The cell's "draft" marker: the fragment is fetched with the session id (see calendar-annotations.js).

@@ -253,7 +253,7 @@ public sealed class DraftCommitWiringTests
     }
 
     [Fact]
-    public void EveryNewKey_ExistsOnceInBothResxFiles_AtTheEnd_WithAHebrewTextAndTheSamePlaceholders()
+    public void EveryNewKey_ExistsOnceInBothResxFiles_WithAHebrewTextAndTheSamePlaceholders()
     {
         var en = Resx("SharedResources.resx");
         var he = Resx("SharedResources.he-IL.resx");
