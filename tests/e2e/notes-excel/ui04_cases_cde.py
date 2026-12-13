@@ -420,7 +420,8 @@ class CasesCDE:
                 self.finding("F-C-DELETE-OTHER-WORDING", "low", "The moderator's delete question says that after deleting another author's note 'only its author and moderators can read its text or restore it', but the author "
                              "is offered no restore and the server refuses his restore (C20: only a moderator undoes a moderator deletion). Wording promises the author an undo he does not get "
                              "(resource CellNotes_ConfirmDeleteOther, EN and HE to be checked by the owner).", where="C6")
-            # the moderator undoes it
+            # the moderator undoes it (his own panel shows the deletion once the delete answer has been applied: a condition, not a sleep)
+            ui.wait_fn(page, NOTE_DELETED_JS, arg=ids["emp_a"], timeout=20000)
             ma = self.note_by_id(self.panel(page), ids["emp_a"])
             check(P, ma["actions"] == ["restore", "history"], f"C6: the moderator is offered {ma['actions']} on the note he deleted")
             with page.expect_response(lambda r: r.request.method == "POST" and "/Annotations/NoteRestore" in r.url) as info:
@@ -440,6 +441,7 @@ class CasesCDE:
             res = self.post(w, "NoteRestore", {"noteId": ids["emp_b"], "version": row_of(ids["emp_b"])["Version"]}, deliberate=(403, 404))
             check(P, res["status"] in (403, 404), f"C6: a moderator's direct restore of an author-deleted note answered {res['status']}")
             check(P, row_of(ids["emp_b"])["DeletedAt"] is not None, "C6: a moderator undid an author deletion")
+            ui.wait_fn(pe, NOTE_DELETED_JS, arg=ids["emp_b"], timeout=20000)
             eb = self.note_by_id(self.panel(pe), ids["emp_b"])
             check(P, eb["actions"] == ["restore", "history"], f"C6: the author is offered {eb['actions']} on the note he deleted")
             with pe.expect_response(lambda r: r.request.method == "POST" and "/Annotations/NoteRestore" in r.url) as info:
