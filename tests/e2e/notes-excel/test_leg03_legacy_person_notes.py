@@ -447,6 +447,11 @@ class Run(K.DetailsRun):
             self.ev["observations"].append({"what": "rate-limited", "name": name, "retryAfterSeconds": retry})
             time.sleep(min(float(retry), 5.0) + 0.3)
         nid = (res.get("json") or {}).get("textEntryId")
+        if res["status"] == 400 and (res.get("json") or {}).get("error") == "LEGACY_WRITE_DISABLED":
+            # CH-01 / MIG-04: with the switch ON the app writes no new type B note (400 LEGACY_WRITE_DISABLED).  A note that must exist while the switch is ON
+            # is what an earlier build or the migration left there: a labelled insert with the same author and text, recorded in the evidence
+            self.ev["observations"].append({"what": "legacy-write-disabled-insert", "name": name, "author": author})
+            return self.insert_note(name, user_id, date, self.uid[author], body=body)
         if res["status"] != 200 or not nid:
             raise AssertionError(f"QuickAddTextEntry '{name}' as {author} for user {user_id} answered {res}")
         self.notes[name] = nid
@@ -911,9 +916,10 @@ class Run(K.DetailsRun):
             check(P, not self.popover_open(page), f"{tag}: the popover is still open")
         self.ev["closing"][key] = res
     # ---- more fixtures + the shared delete mechanics ---------------------------------------------------------------------------
-    def insert_note(self, name, user_id, date, author_id, text=None):
-        """A note the app would not let that author write (no note permission): a labelled insert, recorded in the evidence."""
-        body = f"{self.label} {name}" + (f" {text}" if text else "")
+    def insert_note(self, name, user_id, date, author_id, text=None, body=None):
+        """A note the app would not let that author write (no note permission, or the switch is ON and the legacy write is refused): a labelled insert,
+        recorded in the evidence."""
+        body = body or f"{self.label} {name}" + (f" {text}" if text else "")
         company = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (user_id,))
         rc, nid = db.fixture_write(
             "INSERT INTO CalendarTextEntries (UserId, Date, Text, CompanyId, CreatedByUserId, CreatedAt, EntryType, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, NULL)",
