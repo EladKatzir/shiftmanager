@@ -38,17 +38,20 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     private readonly ICalendarAnnotationAuthorizer _authorizer;
     private readonly ICalendarAnnotationService _annotations;
     private readonly TimeProvider _time;
+    private readonly ITeamProjectionRoster? _teamRoster;
 
     public CalendarAnnotationGridBuilder(
         ICalendarScopeResolver resolver,
         ICalendarAnnotationAuthorizer authorizer,
         ICalendarAnnotationService annotations,
-        TimeProvider time)
+        TimeProvider time,
+        ITeamProjectionRoster? teamRoster = null)
     {
         _resolver = resolver;
         _authorizer = authorizer;
         _annotations = annotations;
         _time = time;
+        _teamRoster = teamRoster;
     }
 
     /// <inheritdoc/>
