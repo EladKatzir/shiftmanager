@@ -108,8 +108,9 @@ public sealed class OverviewInPlaceRefreshTests : IDisposable
     {
         var page = PageSource();
 
-        Regex.Matches(page, "calendar-keyboard-nav\\.js").Count.Should().Be(1, "linked once");
-        SinceTheSwitchGate(page, "calendar-keyboard-nav.js")
+        const string Tag = "<script src=\"~/js/calendar-keyboard-nav.js\"";
+        Regex.Matches(page, Regex.Escape(Tag)).Count.Should().Be(1, "linked once");
+        SinceTheSwitchGate(page, Tag)
             .Should().NotContain("}", "the link is inside the switch gate: with the switch off the Scripts section is today's bytes");
     }
 

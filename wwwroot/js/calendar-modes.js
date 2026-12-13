@@ -21,7 +21,8 @@
  *   registerActivation(mode, h)  — h(event, cell) for 'freeText' (UI-03) or 'quickEntry'; returns an unregister;
  *   routeFor(event, cell)        — 'sheet' | 'quickEntry' | 'freeText' | 'none', for the bottom sheet, keyboard
  *                                  navigation and the Overview double-click (UI-05, OV-01); on Chores a Regular click
- *                                  or tap on a person's day answers 'freeText' too (CH-01: editor or Add note);
+ *                                  or tap on a person's day answers 'freeText' too (CH-01: editor or Add note); on the
+ *                                  Overview a Regular Enter does where the editor would open (OV-02);
  *   activate(event, cell)        — routeFor + the registered handler of that route; returns the route;
  *   config()                     — the page configuration read from #calendarModeSelector.
  * }
@@ -288,6 +289,22 @@
         return !!(cell && typeof cell.closest === 'function' && cell.closest('tr[data-anchor-kind]'));
     }
 
+    // OV-02: on the Overview calendar Enter on a focused cell in Regular mode opens the Free Text editor - the keyboard twin of the
+    // double-click (OV-01) - but ONLY where the editor would open: the day of a person row the viewer may write, inside the write
+    // window (asked of the annotation runtime, which reads the same row and grid attributes as the editor; no runtime, no claim).
+    // Everywhere else Enter keeps its answer, the sheet: a viewer who only enters time off keeps the + sheet on Enter, a reader
+    // is shown no read-only hint for pressing Enter. Shift+Enter is never claimed (it is the sheet's key). Other calendars: no.
+    function overviewEnterWrites(event, cell) {
+        if (event && event.shiftKey) return false;
+        var cfg = config();
+        if (!cfg.scopeKey || cfg.calendarKey.indexOf('overview:') !== 0) return false;
+        if (!cell || typeof cell.closest !== 'function' || !cell.closest('tr[data-anchor-kind]')) return false;
+        var annotations = window.CalendarAnnotations;
+        if (!annotations || typeof annotations.anchorOf !== 'function') return false;
+        var anchor = annotations.anchorOf(cell);
+        return !!(anchor && anchor.writable && anchor.inWriteWindow);
+    }
+
     function routeFor(event, cell) {
         if (!cell || !modesOn()) return 'none';
         var type = (event && event.type) || '';
@@ -324,6 +341,8 @@
         // Routing by pointerType in every mode (touchscreen laptops): a tap opens the sheet, as today.
         if (touch) return 'sheet';
         if (eff === 'quickEntry') return 'quickEntry';
+        // Overview, Regular (OV-02): Enter writes where the editor opens (see overviewEnterWrites).
+        if (isKey && hasHandler('freeText') && overviewEnterWrites(event, cell)) return 'freeText';
         // Regular: Enter opens the sheet; a mouse click only selects (today's behaviour).
         return isKey ? 'sheet' : 'none';
     }
