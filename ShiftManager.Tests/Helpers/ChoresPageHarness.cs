@@ -46,7 +46,7 @@ public static class ChoresPageHarness
         public Task<bool> IsEnabledAsync() => Task.FromResult(_on);
     }
 
-    public static ChoresModel Model(W.Caller caller, bool switchOn = false)
+    public static ChoresModel Model(W.Caller caller, bool switchOn = false, AppDbContext? db = null, IGrantService? grants = null)
     {
         ArgumentNullException.ThrowIfNull(caller);
 
@@ -63,17 +63,17 @@ public static class ChoresPageHarness
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), FyiOverlayData>());
 
         var services = new ServiceCollection();
-        services.AddSingleton(caller.Db);
+        services.AddSingleton(db ?? caller.Db);
         services.AddSingleton<IHttpContextAccessor>(new FixedAccessor { HttpContext = caller.Http });
         services.AddSingleton<ITenantResolver>(caller.Tenant);
-        services.AddSingleton<IGrantService>(caller.Grants);
+        services.AddSingleton<IGrantService>(grants ?? caller.Grants);
         services.AddSingleton<ICompanyContext, CompanyContext>();
         services.AddSingleton(chores.Object);
         services.AddSingleton(choreTypes.Object);
-        services.AddSingleton<IChoreCategoryService>(new ChoreCategoryService(caller.Db));
+        services.AddSingleton<IChoreCategoryService>(new ChoreCategoryService(db ?? caller.Db));
         services.AddSingleton(localizer.Object);
         services.AddSingleton<ILogger<ChoresModel>>(NullLogger<ChoresModel>.Instance);
-        services.AddSingleton<ICalendarTextEntryService>(new CalendarTextEntryService(caller.Db));
+        services.AddSingleton<ICalendarTextEntryService>(new CalendarTextEntryService(db ?? caller.Db));
         services.AddSingleton(calendar.Object);
         services.AddSingleton(Mock.Of<IJusticeService>());
         services.AddSingleton(Mock.Of<IDraftChoreService>());

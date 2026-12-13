@@ -9,6 +9,12 @@
     DateOnly today = Model.Today;
     bool isReadOnly = Model.IsReadOnly;
     bool canEnterTimeOff = Model.CanEnterTimeOff;
+    // OV-01 (DEF-OVPLUS): on an Overview grid with the annotation surface on, "+" is drawn only for a viewer who has an
+    // action behind it (time off). A note writer without it writes by double-click / F2 / the pencil; touch and Enter still
+    // open the sheet. Every other grid, and Overview with the switch off: today's rule.
+    bool offersAdd = Model.CalendarType == "overview" && Model.AnnotationsEnabled
+        ? canEnterTimeOff
+        : !isReadOnly || canEnterTimeOff;
     bool isCollapsed = Model.IsCollapsed;
     // #8: the Total column is now driven by HasShiftCount/ShiftCount (a count of real shifts), not
     // HasWeeklyHours/WeeklyHours (summed hours) — WeeklyHours is retained on the model but unused here.
@@ -184,7 +190,7 @@
             role="gridcell"
             tabindex="0">
 
-            @if (!isReadOnly || canEnterTimeOff)
+            @if (offersAdd)
             {
                 <button type="button" class="excel-calendar__add-btn" aria-label="@Localizer["AddAssignment"]">+</button>
             }
