@@ -308,6 +308,11 @@
             // The first paint is the server render; a page restored from the bfcache shows an older one, so it refreshes too.
             (function () {
                 function refreshProjection() {
+                    // No grid on the page (a desk without a molecule or job type): there is nothing to swap, and triggerCalendarRefresh would
+                    // fall back to a reload that loses what the user typed into the page's own inputs. Do nothing, as the switch-off page does.
+                    if (!document.querySelector('.excel-calendar')) {
+                        return;
+                    }
                     if (typeof triggerCalendarRefresh === 'function') {
                         triggerCalendarRefresh();
                     }

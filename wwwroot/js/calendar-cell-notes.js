@@ -144,8 +144,33 @@
             + '&target=' + targetNumber(anchor.target);
         if (opts && opts.add) url += '&add=1';
         // TM-01: a cell of the Team grid opens its notes read-only; the page learns it from surface=team (exactly this value).
-        if (opts && normalizeSurface(opts.surface)) url += '&surface=team';
+        if (opts && normalizeSurface(opts.surface)) {
+            url += '&surface=team';
+            // The Team page's own job type, view mode and period, so that Back returns to the same Team page (the server re-checks each value).
+            var back = opts.back || {};
+            if (typeof back.jobType === 'string' && /^[1-9][0-9]{0,9}$/.test(back.jobType)) url += '&teamJobType=' + back.jobType;
+            if (TEAM_VIEWS.indexOf(back.view) !== -1) url += '&teamView=' + back.view;
+            if (typeof back.start === 'string' && isRealDate(back.start)) url += '&teamStart=' + back.start;
+        }
         return url;
+    }
+
+    var TEAM_VIEWS = ['week', 'next7', '2weeks', 'month'];
+
+    /** The Team page's address (its query string) -> { jobType, view, start }, each only when it is of the right shape and given once. */
+    function teamBackContext(search) {
+        var out = {};
+        if (typeof search !== 'string' || search === '') return out;
+        var params;
+        try { params = new URLSearchParams(search); } catch (e) { return out; }
+        function once(name) { var all = params.getAll(name); return all.length === 1 ? all[0] : null; }
+        var jobType = once('SelectedJobTypeId');
+        if (jobType !== null && /^[1-9][0-9]{0,9}$/.test(jobType)) out.jobType = jobType;
+        var view = once('ViewMode');
+        if (view !== null && TEAM_VIEWS.indexOf(view) !== -1) out.view = view;
+        var start = once('Start');
+        if (start !== null && isRealDate(start)) out.start = start;
+        return out;
     }
 
     /** TM-01: the only surface a caller may name is 'team' (the Team grid's read-only panel); anything else is none (null). */
@@ -1456,6 +1481,7 @@
         notesPageUrl: notesPageUrl,
         surfaceFor: surfaceFor,
         normalizeSurface: normalizeSurface,
+        teamBackContext: teamBackContext,
         calendarKeyOfScope: calendarKeyOfScope,
         eventMatchesAnchor: eventMatchesAnchor,
         noteActions: noteActions,
@@ -1871,7 +1897,11 @@
     // ---- public API ------------------------------------------------------------------------------------------------
 
     function goToPage(anchor, opts) {
-        var url = notesPageUrl(anchor, { add: opts && opts.startAdd === true, surface: opts && opts.surface });
+        var teamSurface = normalizeSurface(opts && opts.surface);
+        var url = notesPageUrl(anchor, {
+            add: opts && opts.startAdd === true, surface: teamSurface,
+            back: teamSurface ? teamBackContext(window.location.search) : null
+        });
         if (!url) return Promise.resolve(false);
         var pending = opts && typeof opts.pendingText === 'string' ? encodePending(anchor, opts.pendingText, Date.now()) : null;
         if (pending) {
