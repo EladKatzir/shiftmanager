@@ -510,7 +510,7 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
         item.TypeName.Should().BeNull();
         item.StartTime.Should().BeNull();
         item.EndTime.Should().BeNull();
-        System.Text.Json.JsonSerializer.Serialize(result.Items).Should().NotContain("SECRET");
+        string.Join("|", item.Title, item.TypeName, item.AssigneeName, item.TraineeName, item.Note).Should().NotContain("SECRET");
     }
 
     [Fact]

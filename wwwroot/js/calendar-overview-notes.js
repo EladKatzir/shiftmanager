@@ -4,7 +4,7 @@
  * Before OV-01 this was an inline script of Pages/Calendar/Overview.cshtml that bound `dblclick` to every cell present at
  * DOMContentLoaded. Now ONE delegated `dblclick` listener on the document decides, for any cell (also one swapped in later):
  *
- *   switch off (no <html data-calendar-modes="on">)
+ *   switch off (no <html data-calendar-modes="on">), or switch on for a grid without an annotation scope (a desk without a molecule)
  *       a viewer who may edit notes gets the legacy note editor (the "C" modal) — today's behaviour.
  *   switch on
  *       - a double-click ON a stored legacy note (.excel-calendar__note of a cell that carries data-legacy-overview-note)
@@ -12,7 +12,7 @@
  *       - a double-click on a control, a chip or a field inside the cell is left alone;
  *       - otherwise the router is asked: CalendarModes.routeFor(event, cell) === 'freeText' (Regular mode on Overview) opens
  *         the Free Text editor of the cell through CalendarModes.activate. Quick Entry mode keeps the cell; a row the viewer
- *         cannot write opens nothing.
+ *         cannot write, a day outside the grid's write window and a touch double-tap open nothing.
  *
  * C3: Delete sends an empty note and clears the textarea only after the server confirmed the delete.
  *
@@ -33,6 +33,28 @@
 
     function modesOn() {
         return document.documentElement.getAttribute('data-calendar-modes') === 'on';
+    }
+
+    /** The grid of `cell` draws the annotation surface (the server resolved overview:{desk} for this viewer). A desk whose
+     *  scope does not resolve (no molecule) has none: there the legacy editor stays, as with the switch off. */
+    function gridOf(cell) {
+        return cell ? cell.closest('.excel-calendar') : null;
+    }
+
+    function annotationsOn(cell) {
+        var grid = gridOf(cell);
+        return modesOn() && !!grid && !!grid.getAttribute('data-annotation-scope');
+    }
+
+    /** The cell's day is inside the grid's write window (data-annotation-write-from / -to, inclusive ISO dates; the server's
+     *  own window, the one the shared pencil uses). No window on the grid: not narrowed here (the editor still asks). */
+    function inWriteWindow(cell) {
+        var grid = gridOf(cell);
+        var date = cell.getAttribute('data-date') || '';
+        var from = grid ? grid.getAttribute('data-annotation-write-from') || '' : '';
+        var to = grid ? grid.getAttribute('data-annotation-write-to') || '' : '';
+        if (!date) return false;
+        return (!from || date >= from) && (!to || date <= to);
     }
 
     function byId(id) {
@@ -182,7 +204,7 @@
         var userId = personOf(row);
         if (userId === null) return;
 
-        if (!modesOn()) {
+        if (!annotationsOn(cell)) {
             if (options.canEditLegacy) openLegacyFor(cell, row, userId);
             return;
         }
@@ -193,7 +215,7 @@
             return;
         }
         if (target.closest(NOT_THE_CELL)) return;
-        if (row.getAttribute('data-anchor-writable') !== 'true') return;
+        if (row.getAttribute('data-anchor-writable') !== 'true' || !inWriteWindow(cell)) return;
 
         var modes = window.CalendarModes;
         if (!modes || typeof modes.routeFor !== 'function' || modes.routeFor(e, cell) !== 'freeText') return;
@@ -211,14 +233,16 @@
     // ---- the editable hint -------------------------------------------------------------------------------------------
 
     function markCells() {
-        var on = modesOn();
-        if (!on && !options.canEditLegacy) return;
         var cells = document.querySelectorAll('.excel-calendar__cell');
         for (var i = 0; i < cells.length; i++) {
             var cell = cells[i];
-            // Switch off: every cell, as before. Switch on: the cells of the rows the viewer writes.
-            var row = on ? cell.closest('tr') : null;
-            if (on && !(row && row.getAttribute('data-anchor-writable') === 'true')) continue;
+            if (annotationsOn(cell)) {
+                // The cells the viewer writes: a writable row, a day inside the write window.
+                var row = cell.closest('tr');
+                if (!(row && row.getAttribute('data-anchor-writable') === 'true' && inWriteWindow(cell))) continue;
+            } else if (!options.canEditLegacy) {
+                continue; // no annotation surface: every cell of a note writer, as before
+            }
             cell.classList.add(EDITABLE_CLASS);
         }
     }

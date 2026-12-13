@@ -91,6 +91,13 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
     /// (as assignee or trainee), their chores and their duties of that day.
     /// A Team projection (another desk's Overview seen through the Team page) answers nothing here: Team chips and
     /// their roster rule are TM-01's.
+    /// <para>Fix round 1 (Important 1): an Overview answer carries ONLY what the cell already draws — the chip's name
+    /// (the shift type's name, the chore type's name or else the chore's title, the duty type's name), the day, the
+    /// person of the cell, and the hours of a HOME chip. Never the note, the chore's own title beside a type, the chore
+    /// or shift hours, or the other person of a trainee pairing: those belong to the source calendar (a chore another
+    /// molecule stamped, a shift of a job-type calendar), which the Overview viewer may not be able to open. This
+    /// service is handed a resolved context, not a viewer, so it has no check of the source calendar to reuse; the rule
+    /// is therefore the same for everybody.</para>
     /// </summary>
     private async Task<AssignmentDetailsResult> ForOverviewAsync(CalendarContext ctx, CalendarRef calendar, string type,
         int? id, int? userId, DateOnly? date)
@@ -122,7 +129,22 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
                 var cell = PersonDayOf(calendar, person, day);
                 var items = new List<AssignmentDetailsItem>();
                 foreach (var assignment in assignments.OrderBy(a => a.ShiftInstance.ShiftType.Start).ThenBy(a => a.Id))
-                    items.Add(await ShiftItemAsync(assignment, cell));
+                {
+                    var full = await ShiftItemAsync(assignment, cell);
+                    // ShiftType.IsHome is [NotMapped]: evaluated on the loaded entity, as the page builder does.
+                    var isHome = assignment.ShiftInstance.ShiftType.IsHome;
+                    // The chip sits in the cell's person's row: as the assignee, or as the trainee ("… (Trainee)").
+                    var asTrainee = assignment.UserId != person;
+                    items.Add(full with
+                    {
+                        Title = asTrainee ? $"{full.Title} ({_localizer["Trainee"].Value})" : full.Title,
+                        StartTime = isHome ? full.StartTime : null,
+                        EndTime = isHome ? full.EndTime : null,
+                        AssigneeName = asTrainee ? NameOf(assignment.Trainee) : full.AssigneeName,
+                        TraineeName = null,
+                        Note = null
+                    });
+                }
                 return AssignmentDetailsResult.Found(items);
 
             case AssignmentDetailsTypes.Chore:
@@ -134,10 +156,16 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
                     .Include(c => c.ChoreType)
                     .AsNoTracking()
                     .ToListAsync();
-                return AssignmentDetailsResult.Found(ChoreItems(chores, calendar));
+                // The chip draws the chore type's name, or the chore's title when it has no type.
+                return AssignmentDetailsResult.Found(ChoreItems(chores, calendar)
+                    .Select(i => i with { Title = i.TypeName ?? i.Title, TypeName = null, StartTime = null, EndTime = null, Note = null })
+                    .ToList());
 
             default:
-                return await DutiesOfThePersonAsync(calendar, person, day);
+                var duties = await DutiesOfThePersonAsync(calendar, person, day);
+                return duties.Status != AssignmentDetailsStatus.Ok
+                    ? duties
+                    : AssignmentDetailsResult.Found(duties.Items.Select(i => i with { Note = null }).ToList());
         }
     }
 

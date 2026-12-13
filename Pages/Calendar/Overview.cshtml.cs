@@ -291,7 +291,11 @@ public class OverviewModel : PageModel
                 // cell is a Free Text of the desk's Overview calendar. A note that already exists is still edited here
                 // (and deleted above) until LEG-02 moves that. Asked of the stored row, never of the client. A switch
                 // that cannot be read (no service) is "off": today's behaviour.
-                if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync())
+                // Fix round 1 (Important 2): only when the desk HAS that calendar. A desk whose Overview annotation scope
+                // does not resolve for the caller (a desk without a molecule) has no Free Text to write instead, so its
+                // legacy create keeps working as with the switch off.
+                if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync()
+                    && await HasOverviewAnnotationScopeAsync(companyId.Value, currentUserId))
                 {
                     var existing = await _textEntryService.GetOverviewNotesForCompanyAsync(companyId.Value, request.Date, request.Date);
                     if (!existing.ContainsKey((request.UserId, request.Date)))
@@ -332,6 +336,16 @@ public class OverviewModel : PageModel
             _logger.LogError(ex, "Error saving note for user {UserId} on {Date}", request.UserId, request.Date);
             return new JsonResult(new { success = false, error = "Failed to save note" }) { StatusCode = 500 };
         }
+    }
+
+    /// <summary>True when the desk's Overview annotation calendar (<c>overview:{desk}</c>) resolves as viewable for the
+    /// caller: the resolver's own rule (the page's grid and mode selector ask the same question). No resolver: false.</summary>
+    private async Task<bool> HasOverviewAnnotationScopeAsync(int deskCompanyId, int userId)
+    {
+        if (_scopeResolver is null)
+            return false;
+        var scope = ShiftManager.Services.Annotations.CalendarRef.Overview(deskCompanyId).ScopeKey;
+        return (await _scopeResolver.ResolveAsync(scope, userId)).CanView;
     }
 
     public class SaveNoteRequest

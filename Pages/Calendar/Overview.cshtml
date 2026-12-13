@@ -336,7 +336,8 @@
             <text>
         // OV-01: the double-click of a cell and the legacy note editor live in calendar-overview-notes.js (one delegated
         // handler; with the annotation switch on it asks CalendarModes and opens the Free Text editor).
-        CalendarOverviewNotes.init({
+        // Guarded: if the file failed to load, the rest of this block (filters, keyboard navigation) still runs.
+        window.CalendarOverviewNotes && window.CalendarOverviewNotes.init({
             canEditLegacy: @(Model.CanEditNotes ? "true" : "false"),
             messages: {
                 saveFailed: '@Localizer["SaveNoteFailed"].Value.Trim()',
