@@ -952,6 +952,9 @@ class Run(B1Base):
             self.fx.day_notes.extend(ids_)
             check(P, db.count("CalendarDayNotes") == notes0 + 1 and len(ids_) == 1, f"switch OFF: day notes {notes0} -> {db.count('CalendarDayNotes')}")
             check(P, not page.evaluate("() => !!document.querySelector('.cal-ft-editor')"), "switch OFF: the Free Text editor opened for a day note")
+            # the app refreshes the grid in place after a day note (fetch of the page URL): let it finish before the next navigation, else the navigation
+            # aborts that fetch and calendar-inline-edit.js logs "[InlineEdit] API Error: TypeError: Failed to fetch" (seen once in two runs; a test race, not a finding)
+            check(P, self.idle(page), "switch OFF: the in-place grid refresh after the legacy day note did not finish")
             ui.qe_off(page)
             self.fresh(page)
             shown = page.evaluate(scn.HEADER_NOTES_JS, d1)
