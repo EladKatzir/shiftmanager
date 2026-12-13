@@ -2076,7 +2076,8 @@
     function choresAddNote(anchor, host) {
         var modes = window.CalendarModes;
         var notes = window.CalendarCellNotes;
-        if (anchor.writable || !modes || typeof modes.config !== 'function' || typeof modes.effective !== 'function') return null;
+        if (anchor.writable || !anchor.inWriteWindow) return null;      // outside the write window: the hint only
+        if (!modes || typeof modes.config !== 'function' || typeof modes.effective !== 'function') return null;
         if (String(modes.config().calendarKey || '').indexOf('chores:') !== 0) return null;
         if (!notes || typeof notes.addNote !== 'function') return null;
         return {
