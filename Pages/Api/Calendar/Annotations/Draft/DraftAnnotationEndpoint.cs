@@ -41,9 +41,14 @@ public abstract class DraftAnnotationEndpointModel : AnnotationEndpointModel
         return id is > 0 ? id : null;
     }
 
-    /// <summary>200 <c>{ changeId, staged: true }</c> · 404 · 409 <c>DRAFT_INACTIVE</c> · 403 · 400 data rule.</summary>
-    protected IActionResult StageResultOf(StageResult result) => result switch
+    /// <summary>200 <c>{ changeId, staged: true }</c> · 404 · 409 <c>DRAFT_INACTIVE</c> · 403 · 400 data rule · 409
+    /// <c>{ server }</c> for a stale editor, in the live write's conflict shape (R139).</summary>
+    protected IActionResult StageResultOf(StageResult result, int userId) => result switch
     {
+        StageResult.FreeTextConflict conflict =>
+            Json(new { server = FreeTextJson(conflict.Server) }, StatusCodes.Status409Conflict),
+        StageResult.NoteConflict conflict =>
+            Json(new { server = NoteJson(conflict.Server, userId) }, StatusCodes.Status409Conflict),
         StageResult.Staged staged => Json(new { changeId = staged.ChangeId, staged = true }),
         StageResult.NotFound => NotFound(),
         StageResult.Inactive => DraftInactive(),

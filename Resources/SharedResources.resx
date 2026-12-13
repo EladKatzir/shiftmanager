@@ -17638,6 +17638,75 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>Changed</value>
   </data>
+  <data name="Annotation_DraftChangedLive" xml:space="preserve">
+    <value>Draft · changed live</value>
+  </data>
+  <data name="DraftClash_Title" xml:space="preserve">
+    <value>Notes changed while you were drafting</value>
+  </data>
+  <data name="DraftClash_Intro" xml:space="preserve">
+    <value>Choose what to keep for each one. Nothing is published until you confirm.</value>
+  </data>
+  <data name="DraftClash_Again" xml:space="preserve">
+    <value>The calendar changed again. Check your choices.</value>
+  </data>
+  <data name="DraftClash_Live" xml:space="preserve">
+    <value>On the calendar now</value>
+  </data>
+  <data name="DraftClash_Draft" xml:space="preserve">
+    <value>Your draft</value>
+  </data>
+  <data name="DraftClash_KeepLive" xml:space="preserve">
+    <value>Keep what is on the calendar</value>
+  </data>
+  <data name="DraftClash_UseDraft" xml:space="preserve">
+    <value>Use my draft</value>
+  </data>
+  <data name="DraftClash_Empty" xml:space="preserve">
+    <value>(empty)</value>
+  </data>
+  <data name="DraftClash_NoteDeleted" xml:space="preserve">
+    <value>(the note was deleted)</value>
+  </data>
+  <data name="DraftClash_NoteGone" xml:space="preserve">
+    <value>(the note no longer exists)</value>
+  </data>
+  <data name="DraftClash_DraftDeletes" xml:space="preserve">
+    <value>(delete this note)</value>
+  </data>
+  <data name="DraftClash_KeepLiveOnly" xml:space="preserve">
+    <value>The draft change can no longer be applied.</value>
+  </data>
+  <data name="DraftClash_KindFreeText" xml:space="preserve">
+    <value>Cell text</value>
+  </data>
+  <data name="DraftClash_KindNote" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="DraftCommit_SaveFirst" xml:space="preserve">
+    <value>Some text could not be saved. Save or discard it, then commit the draft again.</value>
+  </data>
+  <data name="DraftCommit_Unknown" xml:space="preserve">
+    <value>The server did not answer. Reload the page to see whether the draft was committed.</value>
+  </data>
+  <data name="DraftCommit_AnnotationUnauthorized" xml:space="preserve">
+    <value>Note not published (no permission):</value>
+  </data>
+  <data name="DraftCommit_AnnotationRejected" xml:space="preserve">
+    <value>Note not published:</value>
+  </data>
+  <data name="DraftCommit_NotPublished" xml:space="preserve">
+    <value>{0} draft notes were not published because notes are switched off.</value>
+  </data>
+  <data name="CellNotes_DraftAdd" xml:space="preserve">
+    <value>Draft: new note</value>
+  </data>
+  <data name="CellNotes_DraftEdit" xml:space="preserve">
+    <value>Draft: edited</value>
+  </data>
+  <data name="CellNotes_DraftDelete" xml:space="preserve">
+    <value>Draft: will be deleted</value>
+  </data>
   <data name="CalAccess_SheetTitle" xml:space="preserve">
     <value>Text and notes</value>
   </data>

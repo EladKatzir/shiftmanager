@@ -1335,7 +1335,8 @@
     var ACTION_CLASSES = ['excel-calendar__add-btn', 'excel-calendar__day-notes-trigger', 'excel-calendar__remove-btn',
         'excel-calendar__trainee-remove-btn', 'cal-notes-marker'];
     var OWN_SELECTOR = '.cal-ft-editor, .cal-ft-tray';
-    var DIALOG_SELECTOR = '.modal, .modal-backdrop, .toast, .toast-container';
+    // .cal-clash / .cal-clash-backdrop: the Draft commit's clash dialog (UI-06) opens over a clean, still open editor.
+    var DIALOG_SELECTOR = '.modal, .modal-backdrop, .toast, .toast-container, .cal-clash, .cal-clash-backdrop';
     var NAV_FUNCTIONS = ['updateCalendarFilters', 'navigateToDate'];
 
     function warn(message, err) {

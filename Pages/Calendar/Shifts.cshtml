@@ -21,6 +21,10 @@
     {
         Model.CalendarData.AnnotationConfig = modeConfig;
     }
+    // UI-06: what the inline Draft-commit handler below gains for annotations (see DraftCommitClientHook). Every member is
+    // null - and writes nothing - unless the page is in a draft and the switch is on, or is off with staged notes left over.
+    var draftCommitHook = await DraftCommitClientHook.BuildAsync(HttpContext, modeConfig, Model.DraftMode ? Model.ActiveDraftId : null,
+        "/Calendar/Table?handler=CommitDraft", Localizer["DraftCommit_NotPublished"].Value, Localizer["Draft_ReturnToLive"].Value.Trim());
     // Distribution-list filter param, appended to hand-built nav links so the selection persists across
     // week navigation / mode toggles (the JS navigators already preserve it via URLSearchParams).
     var dlParam = string.IsNullOrEmpty(Model.DistributionListIds)
@@ -828,12 +832,12 @@ else
                             }
                         } catch (ignore) { /* best-effort disclosure — never block the commit on it */ }
                     }
-                    var resp = await draftPost('CommitDraft', { draftSessionId: parseInt(commitBtn.dataset.draftId) });
+                    @(draftCommitHook.Commit)var resp = await draftPost('CommitDraft', { draftSessionId: parseInt(commitBtn.dataset.draftId) });
                     var data = await resp.json();
                     // Per-cell policy (Spec F): the session commits even when some cells are skipped. Clean
                     // commit → return to live. Partial commit → report which cells were skipped/unauthorized.
                     if (!data.success) { window.FeedbackModal.show('error', fail); commitBtn.disabled = false; return; }
-                    var skipped = data.skipped || [], unauthorized = data.unauthorized || [], issues = data.issues || [];
+                    var skipped = data.skipped || [], unauthorized = data.unauthorized || [], issues = data.issues || [];@(draftCommitHook.NotPublishedCheck)
                     if (skipped.length === 0 && unauthorized.length === 0 && issues.length === 0) {
                         window.location.href = exitDraftUrl(); return;
                     }
@@ -841,7 +845,7 @@ else
                     var lines = [];
                     skipped.forEach(function (c) { lines.push('@(Localizer["Draft_CommitSkippedLabel"].Value.Trim()) ' + coord(c)); });
                     unauthorized.forEach(function (c) { lines.push('@(Localizer["Draft_CommitUnauthorizedLabel"].Value.Trim()) ' + coord(c)); });
-                    issues.forEach(function (i) { lines.push('@(Localizer["Draft_CommitIssueLabel"].Value.Trim()) ' + coord(i) + ' — ' + i.message); });
+                    issues.forEach(function (i) { lines.push('@(Localizer["Draft_CommitIssueLabel"].Value.Trim()) ' + coord(i) + ' — ' + i.message); });@(draftCommitHook.NotPublishedLine)
                     window.FeedbackModal.show('warning', '@(Localizer["Draft_CommitPartialMessage"].Value.Trim())', {
                         detail: lines.join('\n'),
                         action: { label: '@(Localizer["Draft_ReturnToLive"].Value.Trim())', url: exitDraftUrl() }
