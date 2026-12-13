@@ -376,7 +376,8 @@ class Run(ChBase):
             check(P, ella["molecule"] == str(self.ids.mol2) and len(ella["rows"]) > 0, f"{tag}: the molecule admin's own page is not molecule {self.ids.mol2}: {ella['molecule']}, {len(ella['rows'])} rows")
             self._ella = set(ella["rows"])
         with Section(P, f"{tag}/switched-member"):
-            page, _ = self.open_chores("group1", "g1", mol=0, realtime=on, regular=False)
+            self.drop("group1", f"g1-{tag}")             # (no-op) the desk choice is a cookie of the context: every R93 case gets its own
+            page, _ = self.open_chores("group1", f"g1-{tag}", mol=0, realtime=on, regular=False)
             home = page.evaluate(MOLECULE_JS)
             check(P, home["molecule"] == str(self.ids.mol) and home["justice"] == str(self.ids.mol), f"{tag}: group1 at home sees molecule {home['molecule']}/{home['justice']}, expected {self.ids.mol}")
             res = page.evaluate(DESK_JS, [desk6, "/My"])
@@ -813,8 +814,11 @@ def run(ctx):
         problems.append(f"uncaught page errors: {r.page_errors[:5]}")
     if r.dialogs:
         problems.append(f"native dialogs opened: {r.dialogs[:5]}")
-    if r.console_errors:
-        problems.append(f"console errors: {r.console_errors[:5]}")
+    known = [c for c in r.console_errors if c.startswith(("mil1:", "group1:")) and "Shadow refresh failed" in c]      # switch OFF, GetChoresData 403 (review-CH-01 I-1 / C35)
+    ev["knownConsoleErrors"] = known
+    other = [c for c in r.console_errors if c not in known]
+    if other:
+        problems.append(f"console errors: {other[:5]}")
     if r.unexpected:
         problems.append(f"unexpected failed requests ({len(r.unexpected)}): {r.unexpected[:6]}")
     if r.csp:
