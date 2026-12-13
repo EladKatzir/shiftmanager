@@ -60,8 +60,11 @@ public sealed class ShiftsAnnotationPermissionEquivalenceTests : IAsyncLifetime
     private static bool Allowed(IActionResult result, string what)
     {
         var status = H.StatusOf(result);
-        // 200 / 201 = accepted; 409 = the caller passed every gate and lost only the version check (another persona of the walk
-        // wrote the same anchor first). 403 / 404 = refused. Anything else is not a permission answer.
+        // 200 / 201 = accepted. 409 also counts as ALLOWED: the endpoint authorizes first (resolver 404, then authorizer 403) and
+        // only then compares versions, so a 409 can only come from a caller who passed every permission gate and lost the
+        // optimistic-concurrency check (every anchor of the walk is seeded at version 1 and the walk posts baseVersion 0, so
+        // an authorized writer always gets 409 here; the order is FreeText.cshtml.cs: AuthorizeWriteAsync, then SaveFreeTextAsync). 403 / 404 = refused. Anything else
+        // is not a permission answer and fails the test.
         if (status is 200 or 201 or 409)
             return true;
         if (status is 403 or 404)

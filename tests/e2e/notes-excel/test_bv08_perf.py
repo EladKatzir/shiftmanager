@@ -62,8 +62,9 @@ committed ``baseline/perf_e02fd55.json``):
   (``VIEW_CALENDARS`` says which anchor kinds each view shows). Markup per anchor = (HTML growth - preview bytes) / anchors. LIVE since SH-01
   (the first page that draws annotations): the check is gated on what the page itself says - after the sweeps each view is fetched once more,
   untimed, and ``annotation_surface`` reads the grid root's ``data-annotations-enabled`` and counts the annotation layers
-  (``class="cal-annot``, one per drawn anchor). A view without the attribute, or with the attribute and no layer, is NOT EVALUATED - never a
-  pass - and says which of the two it is; a view that draws layers is judged. (A summary without ``annotationSurface`` - a record older
+  (``class="cal-annot``, one per drawn anchor) and, among them, the layers with stored content (``data-annot-v``). A view without the
+  attribute, with no CONTENT layer (a writer's empty headers draw a pencil layer each: layers alone prove nothing), or whose HTML grew by
+  less than the preview bytes it must contain, is NOT EVALUATED - never a pass - and says which it is; otherwise it is judged. (A summary without ``annotationSurface`` - a record older
   than SH-01 - falls back to the old byte heuristic: HTML growth >= preview bytes.) The growth is taken against the SAME build on the M0
   data when ``--arg perf_head_m0=<a perf_measured file of this build, phase overhead, same switch state>`` is given (head-M1 minus
   head-M0: only the annotations differ); without it the growth is against the baseline build, which also contains every always-on change
@@ -130,6 +131,7 @@ LIMITS = {"overhead": {"html_growth": 0.10, "ttfb_growth": 0.15}, "annotated": {
 ABS = {"range_p95_ms": 200, "fragment_p95_ms": 100, "fragment_bytes": 5 * 1024}
 ANNOTATION_ROOT_ATTRIBUTE = "data-annotations-enabled"     # the grid root says the annotation surface is on for this render (Default.cshtml, R109)
 ANNOTATION_LAYER = re.compile(r'class="cal-annot[ "]')       # one annotation layer per drawn anchor (_CellAnnotation.cshtml); not its inner elements
+ANNOTATION_CONTENT = 'data-annot-v="'                        # a layer that carries a STORED Free Text version; a writer's empty header (pencil only) has none
 PERSONA = "moladmin_oren"
 FLAG = "FF_CALENDAR_ANNOTATIONS"
 ANNOTATION_TABLES = ("CalendarFreeTexts", "CalendarFreeTextRevisions", "CalendarCellNotes", "CalendarCellNoteRevisions", "DraftAnnotationChanges")
@@ -186,8 +188,11 @@ def ttfb_verdict(growth_value, limit, noise):
 
 def annotation_surface(html):
     """Pure. What a calendar page says about its annotation surface -> ``{"enabled": the grid root carries data-annotations-enabled,
-    "layers": the number of annotation layers drawn}``. The gate of the markup-per-anchor check (SH-01, P0-06c review M1)."""
-    return {"enabled": ANNOTATION_ROOT_ATTRIBUTE in html, "layers": len(ANNOTATION_LAYER.findall(html))}
+    "layers": the number of annotation layers drawn, "contentLayers": those of them that carry stored text (``data-annot-v``)}``. The gate of the
+    markup-per-anchor check (SH-01, P0-06c review M1). ``layers`` alone proves nothing: a WRITER's date headers always draw a layer (the pencil),
+    stored content or not (SH-01 fix round 1) - only ``contentLayers`` says that stored annotations are drawn."""
+    return {"enabled": ANNOTATION_ROOT_ATTRIBUTE in html, "layers": len(ANNOTATION_LAYER.findall(html)),
+            "contentLayers": html.count(ANNOTATION_CONTENT)}
 
 
 def evaluate(phase, current, baseline, annotation_inputs=None, same_build_overhead=None):
@@ -236,9 +241,16 @@ def evaluate(phase, current, baseline, annotation_inputs=None, same_build_overhe
                 skipped.append(f"{view}: markup per annotated anchor - the page's grid carries no {ANNOTATION_ROOT_ATTRIBUTE} (the annotation surface is "
                                f"off for this view), although the data has {info['anchors']} annotated anchors in the window")
                 continue
-            if not surface.get("layers"):
-                skipped.append(f"{view}: markup per annotated anchor - the annotation surface is on but the page draws no annotation layer for the "
-                               f"{info['anchors']} annotated anchors of the window (this view does not render its annotations yet)")
+            content = surface.get("contentLayers") or 0
+            if not content:                  # layers alone do not count: a writer's empty headers draw one each (fix round 1)
+                skipped.append(f"{view}: markup per annotated anchor - the annotation surface is on but the page draws no layer with stored content "
+                               f"({surface.get('layers') or 0} layers, none with data-annot-v) for the {info['anchors']} annotated anchors of the window "
+                               "(this view does not render its annotations yet)")
+                continue
+            if grew < previews:              # the stored previews cannot be in a page that grew by less than their own bytes: never a pass
+                skipped.append(f"{view}: markup per annotated anchor - the page draws {content} content layers for {info['anchors']} annotated anchors but its "
+                               f"HTML grew {grew:g} bytes, less than the {previews} bytes of the previews it must contain (the view renders only part of its "
+                               "annotations, or the growth is measured against the wrong record)")
                 continue
         elif previews <= 0 or grew < previews:  # a record from before SH-01: the old heuristic
             skipped.append(f"{view}: markup per annotated anchor - the page does not render the annotation previews yet (HTML grew {grew:g} bytes over the "
@@ -456,15 +468,28 @@ def _selftest():
     assert len(evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, {"v": {"anchors": 10, "previewBytes": 0}})["notEvaluated"]) == 1
     # SH-01: the gate is what the page says. No root attribute -> not evaluated, whatever the bytes; attribute but no layer -> not evaluated;
     # layers drawn -> judged, also when the growth is smaller than the preview bytes would suggest (the old heuristic would have skipped it)
-    def with_surface(html, enabled, layers):
-        return {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": html, "annotationSurface": {"enabled": enabled, "layers": layers}}}
+    def with_surface(html, enabled, layers, content=None):
+        return {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": html,
+                      "annotationSurface": {"enabled": enabled, "layers": layers, "contentLayers": layers if content is None else content}}}
     off = evaluate("annotated", with_surface(3000, False, 0), base, inputs)
     assert off["problems"] == [] and len(off["notEvaluated"]) == 1 and "data-annotations-enabled" in off["notEvaluated"][0] and off["markupPerAnchor"] == {}
     bare = evaluate("annotated", with_surface(3000, True, 0), base, inputs)
-    assert bare["problems"] == [] and len(bare["notEvaluated"]) == 1 and "no annotation layer" in bare["notEvaluated"][0]
+    assert bare["problems"] == [] and len(bare["notEvaluated"]) == 1 and "no layer with stored content" in bare["notEvaluated"][0]
+    # fix round 1: a WRITER's page draws a pencil layer on every header although no stored annotation is rendered - 14 layers, none with content.
+    # That was judged (and passed with a small or negative figure); it is not evaluated, whatever the bytes
+    for html in (1100, 1500, 3000):
+        pencils = evaluate("annotated", with_surface(html, True, 14, content=0), base, inputs)
+        assert pencils["problems"] == [] and pencils["markupPerAnchor"] == {} and len(pencils["notEvaluated"]) == 1, pencils
+        assert "none with data-annot-v" in pencils["notEvaluated"][0]
+    assert judge([], [], [], [], strict=True, not_evaluated=evaluate("annotated", with_surface(1500, True, 14, content=0), base, inputs)["notEvaluated"])[0] == "fail"
     live = evaluate("annotated", with_surface(3000, True, 10), base, inputs)
     assert live["problems"] == [] and live["notEvaluated"] == [] and live["markupPerAnchor"] == {"v": 100.0}
-    assert evaluate("annotated", with_surface(1500, True, 10), base, inputs)["markupPerAnchor"] == {"v": -50.0}     # judged, not skipped
+    # fix round 1: content layers exist but the page grew by less than the previews it must contain (500 < 1000): the old false pass (-50 bytes
+    # per anchor) is NOT EVALUATED now, and strict fails on it; at exactly the preview bytes it is judged (0 bytes of markup per anchor)
+    part = evaluate("annotated", with_surface(1500, True, 10), base, inputs)
+    assert part["problems"] == [] and part["markupPerAnchor"] == {} and len(part["notEvaluated"]) == 1 and "less than the 1000 bytes" in part["notEvaluated"][0], part
+    assert judge([], [], [], [], strict=True, not_evaluated=part["notEvaluated"])[0] == "fail"
+    assert evaluate("annotated", with_surface(2000, True, 10), base, inputs)["markupPerAnchor"] == {"v": 0.0}
     over = evaluate("annotated", with_surface(5000, True, 10), base, inputs)
     assert len(over["problems"]) == 1 and "perf_head_m0" in over["problems"][0]                # against the baseline build: says how to get the exact figure
     # head-M1 minus head-M0 on the same build: 5000 - 2400 - 1000 previews = 160 per anchor, inside the limit; and a failure there is plain
@@ -474,8 +499,8 @@ def _selftest():
     worse = evaluate("annotated", with_surface(7000, True, 10), base, inputs, m0)
     assert len(worse["problems"]) == 1 and "perf_head_m0" not in worse["problems"][0]
     assert annotation_surface('<div class="excel-calendar" data-annotations-enabled><div class="cal-annot" data-annot-v="1"><bdi class="cal-annot__text">x</bdi>'
-                              '<div class="cal-annot--inherited"></div></div><div class="cal-annot cal-annot--header"></div>') == {"enabled": True, "layers": 2}
-    assert annotation_surface('<div class="excel-calendar"><button class="cal-annot__edit"></button>') == {"enabled": False, "layers": 0}
+                              '<div class="cal-annot--inherited"></div></div><div class="cal-annot cal-annot--header"></div>') == {"enabled": True, "layers": 2, "contentLayers": 1}
+    assert annotation_surface('<div class="excel-calendar"><button class="cal-annot__edit"></button>') == {"enabled": False, "layers": 0, "contentLayers": 0}
     na = evaluate("annotated", {"v": {"ttfbMsMedian": 100, "htmlBytesMedian": 3000}}, base, {"v": {"anchors": 0, "na": "not a calendar"}})
     assert na["problems"] == [] and na["notEvaluated"] == []                       # a page without annotations is not "missing" evidence
     assert evaluate("annotated", {"v": {"ttfbMsMedian": 130, "htmlBytesMedian": 1000}}, base, {"v": {"anchors": 0, "na": "x"}})["problems"]   # but its TTFB still counts

@@ -523,8 +523,10 @@ lists a busy machine as a caveat of a comparison. *Anchors per view* come from t
 header + person-day of `shifts:<m>:<jt>`, By-Shift = header + slot, Chores = header + person-day, On-Call = header + duty slot, Overview = header +
 person-day of the persona's desk; Team is not an annotation calendar). *Markup per anchor* = (HTML growth - preview bytes) / annotated anchors. Since SH-01
 the sub-check is gated on what the page itself says (review M1), not on a byte heuristic: after the sweeps each view is fetched once more, untimed, and the
-record keeps `annotationSurface` = `{enabled: the grid root carries data-annotations-enabled, layers: the number of class="cal-annot" layers}`. No attribute, or
-the attribute and no layer: NOT EVALUATED, with the reason. Layers drawn: judged. The growth is taken against **this build on the M0 data** when the run gets
+record keeps `annotationSurface` = `{enabled: the grid root carries data-annotations-enabled, layers: the number of class="cal-annot" layers, contentLayers:
+those with stored text (data-annot-v)}`. No attribute, no CONTENT layer (the perf persona is a writer and a writer's empty headers each draw a pencil layer, so
+`layers` alone proves nothing - fix round 1), or an HTML growth below the preview bytes the page must contain: NOT EVALUATED, with the reason (`perf_strict=1`
+fails on it). Otherwise: judged. The growth is taken against **this build on the M0 data** when the run gets
 `--arg perf_head_m0=<path of the perf_measured evidence file of this build, phase overhead, same switch state>` (head-M1 minus head-M0: only the annotations
 differ; another build, phase or switch state is refused). Without it the growth is against the baseline build and so includes every always-on change since
 e02fd55: an over-estimate - a pass stays a pass, a failure says that the exact figure needs `perf_head_m0`. A record without `annotationSurface` (older than
