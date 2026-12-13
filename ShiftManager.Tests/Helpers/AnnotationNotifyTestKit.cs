@@ -46,6 +46,10 @@ public sealed class AnnotationNotifyTestKit
 
     public AnnotationNotifyRateLimiter Limiter { get; }
 
+    /// <summary>Fix round 2 (N-3): a mail was handed to the mail service while the send's transaction was still open
+    /// (the queue is in memory: such a mail would go out even if the commit then failed).</summary>
+    public bool MailHandedOverInsideATransaction { get; private set; }
+
     /// <summary>Fix round 1 (M-1): storing the in-app notification of this user throws (a failure in the middle of a send).</summary>
     public int? FailInAppFor { get; set; }
 
@@ -75,6 +79,8 @@ public sealed class AnnotationNotifyTestKit
         mail.Setup(m => m.SendMailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
             .ReturnsAsync((string to, string subject, string html, int userId) =>
             {
+                if (db.Database.CurrentTransaction is not null)
+                    MailHandedOverInsideATransaction = true;
                 Mail.Add(new SentMail(to, subject, html, userId));
                 return OperationResult.Ok();
             });

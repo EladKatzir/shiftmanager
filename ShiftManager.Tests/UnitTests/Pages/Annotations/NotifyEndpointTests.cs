@@ -130,10 +130,10 @@ public sealed class NotifyEndpointTests : IAsyncLifetime
 
         var first = await SendAsync(Sender, new { token });
         H.StatusOf(first).Should().Be(200);
-        H.JsonOf(first).GetRawText().Should().Be("{\"sent\":2,\"alreadyNotified\":0}");
+        H.JsonOf(first).GetRawText().Should().Be("{\"sent\":2,\"alreadyNotified\":0,\"failed\":0}");
 
         var second = await SendAsync(Sender, new { token });
-        H.JsonOf(second).GetRawText().Should().Be("{\"sent\":0,\"alreadyNotified\":2}");
+        H.JsonOf(second).GetRawText().Should().Be("{\"sent\":0,\"alreadyNotified\":2,\"failed\":0}");
 
         StoredCount().Should().Be(2);
         _kit.Mail.Should().HaveCount(2).And.OnlyContain(m => !m.Html.Contains("SECRET", StringComparison.Ordinal));

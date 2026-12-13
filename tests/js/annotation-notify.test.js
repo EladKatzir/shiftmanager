@@ -167,6 +167,21 @@ test('a second press while one is in flight does nothing (no second preview, no 
     assert.deepEqual(calls, ['GET', 'POST'], 'a date header asks the server nothing');
 });
 
+test('a partial failure is said plainly: a warning with both counts; nothing sent at all is an error (N-1)', async () => {
+    const partial = harness({ responses: [{ status: 200, body: PREVIEW }, { status: 200, body: { sent: 1, alreadyNotified: 0, failed: 1 } }] });
+    assert.equal(await partial.notifier.open(ANCHOR), 'partial');
+    assert.deepEqual(partial.shown.toasts, [{ kind: 'warning', message: T.partial.replace('{0}', '1').replace('{1}', '1') }]);
+
+    const none = harness({ responses: [{ status: 200, body: PREVIEW }, { status: 200, body: { sent: 0, alreadyNotified: 0, failed: 2 } }] });
+    assert.equal(await none.notifier.open(ANCHOR), 'failed');
+    assert.deepEqual(none.shown.toasts, [{ kind: 'error', message: T.failed }]);
+
+    const already = harness({ responses: [{ status: 200, body: PREVIEW }, { status: 200, body: { sent: 0, alreadyNotified: 2, failed: 0 } }] });
+    assert.equal(await already.notifier.open(ANCHOR), 'sent');
+    assert.deepEqual(already.shown.toasts, [{ kind: 'success', message: T.alreadySent }]);
+    assert.ok(T.partial.includes('{0}') && T.partial.includes('{1}'));
+});
+
 // ---- the button in the Cell Notes panel ---------------------------------------------------------------------------------------
 
 const note = (id) => ({ id, authorName: 'Ann', mine: true, text: 'text ' + id, version: 1, createdAt: '2026-01-05T08:00:00Z', updatedAt: '2026-01-05T08:00:00Z', deleted: false, canEdit: true, canDelete: true, canRestore: false });

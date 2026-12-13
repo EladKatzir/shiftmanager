@@ -78,9 +78,9 @@ public sealed record NotifyPreview(
 
 /// <summary>The answer to <see cref="IAnnotationNotifyService.SendAsync"/>: how many people were notified now and how
 /// many had already been notified of this very event (a retry or a double submit).</summary>
-public sealed record NotifySendResult(NotifyStatus Status, int Sent, int AlreadyNotified,
+public sealed record NotifySendResult(NotifyStatus Status, int Sent, int AlreadyNotified, int Failed = 0,
     AnchorRejection Rejection = AnchorRejection.None)
 {
     public static NotifySendResult Refused(NotifyStatus status, AnchorRejection rejection = AnchorRejection.None) =>
-        new(status, 0, 0, rejection);
+        new(status, 0, 0, 0, rejection);
 }

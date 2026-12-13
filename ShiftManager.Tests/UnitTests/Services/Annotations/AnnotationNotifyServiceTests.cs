@@ -857,7 +857,7 @@ public sealed class AnnotationNotifyServiceTests : IAsyncLifetime
         var token = (await PreviewAsync(anchor, noteId)).Token;
         _kit.FailInAppFor = W.Bob;                              // the middle one of Alice, Bob, PEmployee
 
-        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 2, 0));
+        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 2, 0, Failed: 1));
 
         Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.PEmployee);
         _kit.Mail.Select(m => m.RecipientUserId).Should().BeEquivalentTo(new[] { W.Alice, W.PEmployee });
@@ -911,6 +911,59 @@ public sealed class AnnotationNotifyServiceTests : IAsyncLifetime
 
         Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.Bob);
         _kit.Mail.Select(m => m.RecipientUserId).Should().Equal(W.Bob);
+    }
+
+    // ---- fix round 2 ------------------------------------------------------------------------------------------------------
+
+    /// <summary>N-2: the notification service SWALLOWS a failed insert (it answers false) and leaves the failed row in
+    /// the change tracker; the next save would then fail on it again. A trigger makes Bob's insert fail for real.</summary>
+    [Fact]
+    public async Task ASwallowedInsertFailure_DoesNotPoisonTheRecipientsAfterIt_AndIsReportedAsFailed()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        Assign(W.AlhutMorning, W.Desk1, W.PEmployee);
+        var token = (await PreviewAsync(anchor, noteId)).Token;
+        _world.Db.Database.ExecuteSqlRaw(
+            "CREATE TRIGGER leg04_fail_bob BEFORE INSERT ON UserNotifications WHEN NEW.UserId = 21 BEGIN SELECT RAISE(ABORT, 'leg04'); END;");
+
+        var result = await SendAsync(token);
+
+        result.Should().Be(new NotifySendResult(NotifyStatus.Ok, 2, 0, Failed: 1), "N-1: the failure is counted, not hidden");
+        Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.PEmployee);
+        _world.Db.AuditLogs.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Action == AnnotationNotifyService.AuditAction).Should().ContainSingle()
+            .Which.Description.Should().EndWith(string.Create(CultureInfo.InvariantCulture, $"recipients={W.Alice},{W.PEmployee}"));
+        _kit.Mail.Select(m => m.RecipientUserId).Should().BeEquivalentTo(new[] { W.Alice, W.PEmployee });
+
+        _world.Db.Database.ExecuteSqlRaw("DROP TRIGGER leg04_fail_bob;");
+        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 1, 2));
+    }
+
+    [Fact]
+    public async Task WhenEveryRecipientFails_NothingIsSent_AndAllAreCountedAsFailed()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        var token = (await PreviewAsync(anchor, noteId)).Token;
+        _world.Db.Database.ExecuteSqlRaw(
+            "CREATE TRIGGER leg04_fail_all BEFORE INSERT ON UserNotifications BEGIN SELECT RAISE(ABORT, 'leg04'); END;");
+
+        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 0, 0, Failed: 2));
+
+        Stored().Should().BeEmpty();
+        _kit.Mail.Should().BeEmpty();
+    }
+
+    /// <summary>N-3: the mail queue is in memory. A mail is handed over only after the rows and the audit row are
+    /// committed, so a failed commit cannot leave mails without notifications.</summary>
+    [Fact]
+    public async Task Mail_IsHandedOverOnlyAfterTheSendIsCommitted()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+
+        (await SendAsync((await PreviewAsync(anchor, noteId)).Token)).Sent.Should().Be(2);
+
+        _kit.Mail.Should().HaveCount(2);
+        _kit.MailHandedOverInsideATransaction.Should().BeFalse();
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------------

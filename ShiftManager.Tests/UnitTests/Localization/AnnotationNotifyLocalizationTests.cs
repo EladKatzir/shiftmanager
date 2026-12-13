@@ -27,7 +27,7 @@ public sealed class AnnotationNotifyLocalizationTests
     {
         "CalendarNotify_Action", "CalendarNotify_WillNotify", "CalendarNotify_CannotSee", "CalendarNotify_Nobody",
         "CalendarNotify_Channels", "CalendarNotify_Send", "CalendarNotify_Sent", "CalendarNotify_AlreadySent",
-        "CalendarNotify_Failed"
+        "CalendarNotify_Failed", "CalendarNotify_Partial"
     };
 
     private static readonly string[] ServerKeys =
