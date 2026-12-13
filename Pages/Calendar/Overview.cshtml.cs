@@ -77,6 +77,13 @@ public class OverviewModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string ViewMode { get; set; } = "week"; // week, 2weeks, month
 
+    /// <summary>
+    /// "Next 7 days" (<c>ViewMode=next7</c>) is anchored to today: Start is ignored and the previous / next links both lead to
+    /// the page that is already shown. The template must not mark those links as period navigation (<c>data-cal-nav</c>), or the
+    /// keyboard script follows them: the same page reloads and the focus jumps to the first day (OV02f).
+    /// </summary>
+    public bool PeriodNavigationInert => ViewMode == "next7";
+
     [BindProperty(SupportsGet = true)]
     public string? UsersFilter { get; set; } // all, active, inactive, or specific group
 
@@ -163,7 +170,7 @@ public class OverviewModel : PageModel
         var today = DateOnly.FromDateTime(DateTime.Today);
 
         // "Next 7 days" is anchored to TODAY (today..today+6), ignoring Start; nav is inert.
-        if (ViewMode == "next7")
+        if (PeriodNavigationInert)
         {
             StartDate = today;
             EndDate = today.AddDays(6);

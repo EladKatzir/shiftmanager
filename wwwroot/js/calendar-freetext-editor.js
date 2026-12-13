@@ -10,6 +10,7 @@
  *        keyAction / gridKeyAction / isPageShortcut   the key table
  *        nextAnchor                                   the next writable anchor for Enter / Tab and their Shift variants
  *        placeOverlay                                 where the overlay sits over its cell, clipped to the visible grid
+ *        fullscreenBox                                the full-screen (mobile) editor's box: the visual viewport
  *        createTray                                   the texts of 'staleOpening' saves, kept until the user deals with them
  *        createEditor                                 the editor's state machine on the contract of UI-03a
  *                                                     (task-UI-03a-report.md §3 + §15): it opens only through
@@ -266,6 +267,26 @@
         };
     }
 
+    /**
+     * The box of the FULL-SCREEN editor (pure), in the coordinates of the layout viewport a fixed element is laid out in:
+     * the visual viewport the user sees. vv = window.visualViewport ({ offsetLeft, offsetTop, width, height }) or null.
+     * Why not `inset: 0` alone: a page that overflows sideways has a layout viewport wider than the screen (508 px on a 412 px
+     * phone), and the stylesheet's box would then run past the screen's edge with Save / Cancel on it. The height follows the
+     * on-screen keyboard. Null (no visual viewport, or a degenerate one) leaves the box to the stylesheet's `inset: 0`.
+     */
+    function fullscreenBox(vv) {
+        if (!vv) return null;
+        var width = Number(vv.width), height = Number(vv.height);
+        if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return null;
+        var left = Number(vv.offsetLeft), top = Number(vv.offsetTop);
+        return {
+            left: Math.round(isFinite(left) ? left : 0),
+            top: Math.round(isFinite(top) ? top : 0),
+            width: Math.round(width),
+            height: Math.round(height)
+        };
+    }
+
     // ---- small rules ---------------------------------------------------------------------------------------------------
 
     function counterState(length, max) {
@@ -326,6 +347,25 @@
         var target = parseInt(raw, 10);
         if (!isFinite(target) || target <= 0 || !date || !scopeKey) return null;
         return { scope: scopeKey, kind: bySlot ? 'slot' : 'person', date: String(date), target: target };
+    }
+
+    /**
+     * What an anchor opened from a chip's contextual indicator is called (pure; SH-02, FX-UI B1-F1 / B1-F2). The page the user is on has
+     * no row for such an anchor (a slot is a row of the By Shift grid, a person's day of the By Person grid), so the row label cannot
+     * name it; the chip it was opened from can: the name element of a By Person chip is its SHIFT, of a By Shift chip its PERSON.
+     * chips = the chips of the cell the indicator sits in, as the DOM attributes read: [{ shiftTypeId, userId, name }] (strings; name =
+     * the text of the chip's own name element, '' for a button that carries the ids but no name). A slot anchor is named by the first
+     * named chip with its shift type, a person-day anchor by the first named chip with its user. '' when nothing names it.
+     */
+    function linkedNameOf(anchor, chips) {
+        if (!anchor || !chips) return '';
+        var key = anchor.kind === 'slot' ? 'shiftTypeId' : anchor.kind === 'person' ? 'userId' : null;
+        if (!key) return '';
+        var target = String(anchor.target);
+        for (var i = 0; i < chips.length; i++) {
+            if (chips[i] && chips[i].name && String(chips[i][key]) === target) return chips[i].name;
+        }
+        return '';
     }
 
     /**
@@ -1369,6 +1409,7 @@
         fmt: fmt,
         levelLabelOf: levelLabelOf,
         linkedAnchorOf: linkedAnchorOf,
+        linkedNameOf: linkedNameOf,
         renderSignatures: renderSignatures,
         CELL_BODY_IGNORE: CELL_BODY_IGNORE,
         ignoresCellClick: ignoresCellClick,
@@ -1377,6 +1418,7 @@
         isPageShortcut: isPageShortcut,
         nextAnchor: nextAnchor,
         placeOverlay: placeOverlay,
+        fullscreenBox: fullscreenBox,
         counterState: counterState,
         mergeTexts: mergeTexts,
         failureNotice: failureNotice,
@@ -1499,13 +1541,35 @@
         return node ? String(node.textContent || '').replace(/\s+/g, ' ').trim() : '';
     }
 
-    /** "Row, date" of an anchor for labels (the tray, the editor's accessible name). */
+    /** The chips of a cell as linkedNameOf reads them: the ids the server wrote on each, and the text of its own name element. */
+    function chipsOf(host) {
+        var found = host && typeof host.querySelectorAll === 'function' ? host.querySelectorAll('[data-assignment-id]') : [];
+        var chips = [];
+        for (var i = 0; i < found.length; i++) {
+            chips.push({
+                shiftTypeId: found[i].getAttribute('data-shift-type-id'),
+                userId: found[i].getAttribute('data-user-id'),
+                name: textOf(found[i].querySelector('.excel-calendar__assignment-name'))
+            });
+        }
+        return chips;
+    }
+
+    /**
+     * "Row, date" of an anchor for labels (the tray, the editor's accessible name). An anchor opened from a chip's indicator has no row
+     * on this page (SH-02): it is named by the shift / person of the chip it was opened from (anchor.cell is the chip's cell).
+     */
     function describe(anchor, cell) {
         cell = cell && cell.isConnected ? cell : findCell(anchor, null);
         var parts = [];
         var row = closestOf(cell, 'tr');
         var name = row ? row.querySelector('.excel-calendar__row-label-name') : null;
-        if (name) parts.push(textOf(name));
+        if (name) {
+            parts.push(textOf(name));
+        } else if (anchor && anchor.cell && anchor.cell.isConnected) {
+            var linked = linkedNameOf(anchor, chipsOf(anchor.cell));
+            if (linked) parts.push(linked);
+        }
         var root = gridRoot();
         var header = root && anchor ? root.querySelector('th.excel-calendar__header-day[data-date="' + attrValue(anchor.date) + '"]') : null;
         var date = header ? (textOf(header.querySelector('.excel-calendar__day-name')) + ' ' + textOf(header.querySelector('.excel-calendar__day-date'))).trim() : '';
@@ -1701,15 +1765,20 @@
         positionQueued = false;
         if (!shown || !overlay || overlay.hidden) return;
         if (fullscreen) {
-            overlay.style.left = '';
-            overlay.style.width = '';
-            var vv = window.visualViewport;
-            // The on-screen keyboard shrinks the visual viewport: the editor (and its Save / Cancel) stays above it.
-            overlay.style.top = vv ? Math.round(vv.offsetTop) + 'px' : '';
-            overlay.style.height = vv ? Math.round(vv.height) + 'px' : '';
+            // The editor takes the VISUAL viewport (the screen), in both directions. Its box is laid out in the layout viewport,
+            // which can be wider than the screen (a page that overflows sideways: 508 px on a 412 px phone), so `inset: 0` alone
+            // would put Save / Cancel beyond the screen's edge. The on-screen keyboard shrinks the visual viewport's height: the
+            // editor (and its Save / Cancel) stays above it. `right: auto` lets the width decide in a right-to-left page too.
+            var box = fullscreenBox(window.visualViewport);
+            overlay.style.left = box ? box.left + 'px' : '';
+            overlay.style.right = box ? 'auto' : '';
+            overlay.style.width = box ? box.width + 'px' : '';
+            overlay.style.top = box ? box.top + 'px' : '';
+            overlay.style.height = box ? box.height + 'px' : '';
             overlay.style.maxHeight = '';
             return;
         }
+        overlay.style.right = '';
         overlay.style.height = '';
         var cell = shown.cell;
         if (!cell || !cell.isConnected) {

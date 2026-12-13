@@ -23,10 +23,13 @@
     // Keyboard navigation (OV-02): with the switch on the two period links carry the attribute calendar-keyboard-nav.js looks for when an arrow key leaves
     // the first or last day of the grid (as on Shifts, Chores and On-Call). A constant, glued to the end of each link's last
     // attribute: Razor writes a conditional data-* attribute even for a null value, so with the switch off the markup is today's bytes.
-    var prevNavAttr = modeConfig is not null
+    // OV02f: and only for a navigation that goes somewhere. In the "next 7 days" view both links lead to the page already shown
+    // (Model.PeriodNavigationInert), so they carry no attribute and an arrow key on the last day stays on it.
+    var navLinksLive = modeConfig is not null && !Model.PeriodNavigationInert;
+    var prevNavAttr = navLinksLive
         ? new Microsoft.AspNetCore.Html.HtmlString(" data-cal-nav=\"prev\"")
         : Microsoft.AspNetCore.Html.HtmlString.Empty;
-    var nextNavAttr = modeConfig is not null
+    var nextNavAttr = navLinksLive
         ? new Microsoft.AspNetCore.Html.HtmlString(" data-cal-nav=\"next\"")
         : Microsoft.AspNetCore.Html.HtmlString.Empty;
 }

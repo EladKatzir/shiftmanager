@@ -31,6 +31,11 @@
     var backdropElement = null;
     var contentElement = null;
     var isOpen = false;
+    // The two things open() / close() leave waiting, so the other one can cancel them: close()'s hide after the slide-out
+    // animation (closeTimer), and open()'s slide-in frame (openFrame: its generation; openPending: that frame has not run yet).
+    var closeTimer = null;
+    var openFrame = 0;
+    var openPending = false;
     var touchStartY = 0;
     var touchCurrentY = 0;
     var isDragging = false;
@@ -212,6 +217,8 @@
     // --- Open the sheet with cell data ---
     function open(cellData) {
         createSheet();
+        // A close() whose slide-out has not finished yet (a tap on the cell within ~0.3 s) must not hide the sheet we are opening now.
+        cancelPendingClose();
         currentCellData = cellData;
 
         populateContent(cellData);
@@ -219,8 +226,12 @@
         sheetElement.removeAttribute('hidden');
         document.body.classList.add('bottom-sheet-open');
 
-        // Trigger animation
+        // Trigger animation. A close() before this frame runs cancels it (openFrame moves on).
+        var frame = ++openFrame;
+        openPending = true;
         requestAnimationFrame(function () {
+            if (frame !== openFrame) return;
+            openPending = false;
             sheetElement.classList.add('bottom-sheet--open');
             isOpen = true;
 
@@ -232,17 +243,34 @@
         });
     }
 
+    // The slide-out of a close() is still running: take its hide back and reset what the slide-out and a swipe-to-dismiss left on the
+    // elements, so the sheet that opens next is the plain one.
+    function cancelPendingClose() {
+        if (closeTimer === null) return;
+        clearTimeout(closeTimer);
+        closeTimer = null;
+        sheetElement.classList.remove('bottom-sheet--closing');
+        contentElement.style.transform = '';
+        contentElement.style.transition = '';
+        backdropElement.style.opacity = '';
+    }
+
     // --- Close the sheet ---
     function close() {
-        if (!isOpen) return;
+        // Not open, and no opening frame waiting to open it: nothing to close. A sheet that is only waiting for its opening frame IS
+        // shown already (open() un-hides it at once), so it is closed like an open one and its frame is cancelled.
+        if (!isOpen && !openPending) return;
         isOpen = false;
+        openPending = false;
+        openFrame++;
 
         sheetElement.classList.remove('bottom-sheet--open');
         sheetElement.classList.add('bottom-sheet--closing');
 
         var duration = prefersReducedMotion() ? 0 : ANIMATION_DURATION;
 
-        setTimeout(function () {
+        closeTimer = setTimeout(function () {
+            closeTimer = null;
             sheetElement.classList.remove('bottom-sheet--closing');
             sheetElement.setAttribute('hidden', '');
             document.body.classList.remove('bottom-sheet-open');
