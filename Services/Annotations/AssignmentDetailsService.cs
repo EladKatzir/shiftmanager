@@ -137,6 +137,7 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
                     var asTrainee = assignment.UserId != person;
                     items.Add(full with
                     {
+                        Id = 0,
                         Title = asTrainee ? $"{full.Title} ({_localizer["Trainee"].Value})" : full.Title,
                         StartTime = isHome ? full.StartTime : null,
                         EndTime = isHome ? full.EndTime : null,
@@ -158,14 +159,14 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
                     .ToListAsync();
                 // The chip draws the chore type's name, or the chore's title when it has no type.
                 return AssignmentDetailsResult.Found(ChoreItems(chores, calendar)
-                    .Select(i => i with { Title = i.TypeName ?? i.Title, TypeName = null, StartTime = null, EndTime = null, Note = null })
+                    .Select(i => i with { Id = 0, Title = i.TypeName ?? i.Title, TypeName = null, StartTime = null, EndTime = null, Note = null })
                     .ToList());
 
             default:
                 var duties = await DutiesOfThePersonAsync(calendar, person, day);
                 return duties.Status != AssignmentDetailsStatus.Ok
                     ? duties
-                    : AssignmentDetailsResult.Found(duties.Items.Select(i => i with { Note = null }).ToList());
+                    : AssignmentDetailsResult.Found(duties.Items.Select(i => i with { Id = 0, Note = null }).ToList());
         }
     }
 

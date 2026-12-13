@@ -150,7 +150,13 @@
         return typeof detail === 'number' && detail > 1 && typeof elapsedMs === 'number' && elapsedMs >= 0 && elapsedMs <= ECHO_WINDOW_MS;
     }
 
+    /** N-2: an Overview answer never carries the source row's note, so "no note" would be a claim the page cannot make. */
+    function offersNoteLine(scope) {
+        return !(typeof scope === 'string' && scope.indexOf('overview:') === 0);
+    }
+
     var core = {
+        offersNoteLine: offersNoteLine,
         LEGACY_ENDPOINT: LEGACY_ENDPOINT,
         ECHO_WINDOW_MS: ECHO_WINDOW_MS,
         isEchoOfDoubleClick: isEchoOfDoubleClick,
@@ -365,7 +371,7 @@
         return item.startTime || item.endTime || '';
     }
 
-    function renderItem(item, S) {
+    function renderItem(item, S, scope) {
         var section = el('section', 'assignment-details__item');
         var kindLabel = ({ shift: S.shift, chore: S.chore, duty: S.duty })[item.type] || item.type;
         section.appendChild(el('span', 'assignment-details__kind', kindLabel));
@@ -379,6 +385,7 @@
         fact(facts, S.trainee, item.trainee);
         section.appendChild(facts);
 
+        if (!offersNoteLine(scope)) return section;
         var note = el('div', 'assignment-details__note');
         note.appendChild(el('span', 'assignment-details__note-label', S.note));
         var hasNote = typeof item.note === 'string' && item.note.trim() !== '';
@@ -635,11 +642,11 @@
         });
     }
 
-    function renderItems(data, body, S) {
+    function renderItems(data, body, S, scope) {
         var items = data && Array.isArray(data.items) ? data.items : [];
         if (items.length === 0) throw new Error('no items');
         body.textContent = '';
-        items.forEach(function (item) { body.appendChild(renderItem(item, S)); });
+        items.forEach(function (item) { body.appendChild(renderItem(item, S, scope)); });
     }
 
     // ---- LEG-03: the details of a legacy person note ------------------------------------------------------------------
@@ -849,7 +856,7 @@
 
         var S = labels();
         present(chip, S, S.dialog, ENDPOINT + '?' + params.toString(),
-            function (data, body) { renderItems(data, body, S); }, S.loadFailed);
+            function (data, body) { renderItems(data, body, S, gridScope(grid)); }, S.loadFailed);
         return true;
     }
 
