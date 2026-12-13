@@ -350,6 +350,25 @@
     }
 
     /**
+     * What an anchor opened from a chip's contextual indicator is called (pure; SH-02, FX-UI B1-F1 / B1-F2). The page the user is on has
+     * no row for such an anchor (a slot is a row of the By Shift grid, a person's day of the By Person grid), so the row label cannot
+     * name it; the chip it was opened from can: the name element of a By Person chip is its SHIFT, of a By Shift chip its PERSON.
+     * chips = the chips of the cell the indicator sits in, as the DOM attributes read: [{ shiftTypeId, userId, name }] (strings; name =
+     * the text of the chip's own name element, '' for a button that carries the ids but no name). A slot anchor is named by the first
+     * named chip with its shift type, a person-day anchor by the first named chip with its user. '' when nothing names it.
+     */
+    function linkedNameOf(anchor, chips) {
+        if (!anchor || !chips) return '';
+        var key = anchor.kind === 'slot' ? 'shiftTypeId' : anchor.kind === 'person' ? 'userId' : null;
+        if (!key) return '';
+        var target = String(anchor.target);
+        for (var i = 0; i < chips.length; i++) {
+            if (chips[i] && chips[i].name && String(chips[i][key]) === target) return chips[i].name;
+        }
+        return '';
+    }
+
+    /**
      * "Edit merged": the user's text, then the stored one; a side that is empty or the same text (as the server compares
      * them) is not repeated.
      */
@@ -1390,6 +1409,7 @@
         fmt: fmt,
         levelLabelOf: levelLabelOf,
         linkedAnchorOf: linkedAnchorOf,
+        linkedNameOf: linkedNameOf,
         renderSignatures: renderSignatures,
         CELL_BODY_IGNORE: CELL_BODY_IGNORE,
         ignoresCellClick: ignoresCellClick,
@@ -1521,13 +1541,35 @@
         return node ? String(node.textContent || '').replace(/\s+/g, ' ').trim() : '';
     }
 
-    /** "Row, date" of an anchor for labels (the tray, the editor's accessible name). */
+    /** The chips of a cell as linkedNameOf reads them: the ids the server wrote on each, and the text of its own name element. */
+    function chipsOf(host) {
+        var found = host && typeof host.querySelectorAll === 'function' ? host.querySelectorAll('[data-assignment-id]') : [];
+        var chips = [];
+        for (var i = 0; i < found.length; i++) {
+            chips.push({
+                shiftTypeId: found[i].getAttribute('data-shift-type-id'),
+                userId: found[i].getAttribute('data-user-id'),
+                name: textOf(found[i].querySelector('.excel-calendar__assignment-name'))
+            });
+        }
+        return chips;
+    }
+
+    /**
+     * "Row, date" of an anchor for labels (the tray, the editor's accessible name). An anchor opened from a chip's indicator has no row
+     * on this page (SH-02): it is named by the shift / person of the chip it was opened from (anchor.cell is the chip's cell).
+     */
     function describe(anchor, cell) {
         cell = cell && cell.isConnected ? cell : findCell(anchor, null);
         var parts = [];
         var row = closestOf(cell, 'tr');
         var name = row ? row.querySelector('.excel-calendar__row-label-name') : null;
-        if (name) parts.push(textOf(name));
+        if (name) {
+            parts.push(textOf(name));
+        } else if (anchor && anchor.cell && anchor.cell.isConnected) {
+            var linked = linkedNameOf(anchor, chipsOf(anchor.cell));
+            if (linked) parts.push(linked);
+        }
         var root = gridRoot();
         var header = root && anchor ? root.querySelector('th.excel-calendar__header-day[data-date="' + attrValue(anchor.date) + '"]') : null;
         var date = header ? (textOf(header.querySelector('.excel-calendar__day-name')) + ' ' + textOf(header.querySelector('.excel-calendar__day-date'))).trim() : '';
