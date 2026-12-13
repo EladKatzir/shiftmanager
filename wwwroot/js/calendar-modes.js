@@ -291,7 +291,14 @@
 
         var isKey = type === 'keydown' || type === 'keyup' || type === 'keypress';
         if (isKey && key !== 'Enter') return 'none';
-        var touch = !isKey && (function (pt) { return pt === 'touch' || pt === 'pen'; })(pointerTypeOf(event));
+        var touch = !isKey && (function (pt) {
+            if (pt === 'touch' || pt === 'pen') return true;
+            // UI-05 fix round 1 (I-1): a click that no pointer press announced and that names no pointer type (TalkBack,
+            // switch access, a script's click()). Where no fine pointer exists at all, a press can only be a touch: it is
+            // routed as one, so a cell activated by assistive technology on a phone still opens the sheet. With a mouse
+            // or trackpad present the unknown stays "not touch", as before.
+            return !pt && (type === 'click' || type === 'tap' || type === 'pointerup') && !finePointerPresent();
+        })(pointerTypeOf(event));
 
         if (eff === 'freeText' && hasHandler('freeText')) return 'freeText';
         // Routing by pointerType in every mode (touchscreen laptops): a tap opens the sheet, as today.
@@ -389,11 +396,17 @@
 
     // UI-05: a browser without Pointer Events never fires pointerdown, so a tap would be routed as "no touch" and the
     // bottom sheet (which asks routeFor) would never open there. A touch is then known from touchstart. The mouse events
-    // such a browser makes up after a touch follow it at once; a mousedown later than that is a real mouse.
+    // such a browser makes up after a touch follow it at once; a mousedown later than that is a real mouse. "After a
+    // touch" is counted from the moment the finger lifts too (fix round 1, M-1): a tap held longer than the window is
+    // still a tap.
     var lastTouchAt = 0;
 
     function onTouchStart() {
         lastPointerType = 'touch';
+        lastTouchAt = Date.now();
+    }
+
+    function onTouchEnd() {
         lastTouchAt = Date.now();
     }
 
@@ -415,6 +428,8 @@
         document.addEventListener('pointerdown', onPointerDown, true);
         if (typeof window.PointerEvent !== 'function') {
             document.addEventListener('touchstart', onTouchStart, true);
+            document.addEventListener('touchend', onTouchEnd, true);
+            document.addEventListener('touchcancel', onTouchEnd, true);
             document.addEventListener('mousedown', onMouseDown, true);
         }
 

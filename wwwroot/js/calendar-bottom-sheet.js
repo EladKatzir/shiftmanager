@@ -1417,7 +1417,9 @@
             hasVacation: hasVacation,
             hasChore: hasChore,
             hasOnDuty: hasOnDuty,
-            note: note
+            note: note,
+            // UI-05 fix round 1 (M-2): the cell itself, for the annotation entries (a row id and a date can name two cells).
+            cell: cellEl
         };
     }
 

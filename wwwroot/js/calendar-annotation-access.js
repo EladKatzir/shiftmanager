@@ -163,9 +163,23 @@
 
     var sheet = null;            // { cell, anchor, chips, close } of the sheet that is filled now
 
-    /** The grid cell the sheet was opened for (the sheet's own data names it by row id and date). */
+    function inPage(el) {
+        for (var n = el; n; n = n.parentNode) {
+            if (n === document.documentElement) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The grid cell the sheet was opened for: the cell the sheet's data carries (the one that was tapped), while it is
+     * still in the page. Only without it (a sheet opened from plain data) is the cell looked up by row id and date,
+     * where a row drawn twice gives the first of the two.
+     */
     function cellOf(cellData) {
-        if (!cellData || !cellData.date) return null;
+        if (!cellData) return null;
+        var given = cellData.cell;
+        if (given && typeof given.querySelector === 'function' && inPage(given)) return given;
+        if (!cellData.date) return null;
         var cells = document.querySelectorAll(CELL_SELECTOR);
         for (var i = 0; i < cells.length; i++) {
             if (cells[i].getAttribute('data-date') === cellData.date && rowIdOf(cells[i]) === (cellData.rowId || '')) return cells[i];
@@ -291,7 +305,16 @@
             // the chip it returns the focus to: that chip belongs in the tab order of its cell like the others.
             if (chip.hasAttribute('tabindex') && chip.getAttribute('tabindex') !== '-1') continue;
             chip.setAttribute('tabindex', '0');
-            chip.setAttribute(STOP_ATTR, '');
+            // A focusable element needs a role and a name (WCAG 4.1.2). A chip holds buttons, so it is a group, named
+            // like its entry in the sheet ("Details: {name}"). A role or a label the server gave is kept; the marker
+            // attribute remembers which of the two are ours, so that disarm takes back exactly those.
+            var ours = [];
+            if (!chip.hasAttribute('role')) { chip.setAttribute('role', 'group'); ours.push('role'); }
+            if (!chip.hasAttribute('aria-label')) {
+                chip.setAttribute('aria-label', entryLabel({ action: 'details', name: nameOf(chip) }, strings()));
+                ours.push('aria-label');
+            }
+            chip.setAttribute(STOP_ATTR, ours.join(' '));
             hint();
             chip.setAttribute('aria-describedby', HINT_ID);
         }
@@ -301,6 +324,10 @@
         if (!cell) return;
         var chips = cell.querySelectorAll('[' + STOP_ATTR + ']');
         for (var i = 0; i < chips.length; i++) {
+            var ours = (chips[i].getAttribute(STOP_ATTR) || '').split(' ');
+            for (var k = 0; k < ours.length; k++) {
+                if (ours[k] === 'role' || ours[k] === 'aria-label') chips[i].removeAttribute(ours[k]);
+            }
             chips[i].removeAttribute('tabindex');
             chips[i].removeAttribute(STOP_ATTR);
             chips[i].removeAttribute('aria-describedby');
