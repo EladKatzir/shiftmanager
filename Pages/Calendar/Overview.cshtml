@@ -20,6 +20,15 @@
     {
         Model.CalendarData.AnnotationConfig = modeConfig;
     }
+    // Keyboard navigation (OV-02): with the switch on the two period links carry the attribute calendar-keyboard-nav.js looks for when an arrow key leaves
+    // the first or last day of the grid (as on Shifts, Chores and On-Call). A constant, glued to the end of each link's last
+    // attribute: Razor writes a conditional data-* attribute even for a null value, so with the switch off the markup is today's bytes.
+    var prevNavAttr = modeConfig is not null
+        ? new Microsoft.AspNetCore.Html.HtmlString(" data-cal-nav=\"prev\"")
+        : Microsoft.AspNetCore.Html.HtmlString.Empty;
+    var nextNavAttr = modeConfig is not null
+        ? new Microsoft.AspNetCore.Html.HtmlString(" data-cal-nav=\"next\"")
+        : Microsoft.AspNetCore.Html.HtmlString.Empty;
 }
 
 @* Breadcrumb *@
@@ -76,7 +85,7 @@
             <div class="overview-calendar__date-nav cal-toolbar__primary">
                 <a href="?Start=@Model.PreviousStart&ViewMode=@Model.ViewMode&UsersFilter=@Model.UsersFilter&JustMine=@Model.JustMine"
                    class="btn btn-ghost overview-calendar__nav-btn"
-                   title="@Localizer["Previous"]">
+                   title="@Localizer["Previous"]"@prevNavAttr>
                     <span class="nav-icon">&larr;</span>
                     <span class="nav-text">@Localizer["Previous"]</span>
                 </a>
@@ -95,7 +104,7 @@
 
                 <a href="?Start=@Model.NextStart&ViewMode=@Model.ViewMode&UsersFilter=@Model.UsersFilter&JustMine=@Model.JustMine"
                    class="btn btn-ghost overview-calendar__nav-btn"
-                   title="@Localizer["Next"]">
+                   title="@Localizer["Next"]"@nextNavAttr>
                     <span class="nav-text">@Localizer["Next"]</span>
                     <span class="nav-icon">&rarr;</span>
                 </a>
@@ -252,6 +261,12 @@
     <script src="~/js/calendar-lazy-rows.js" asp-append-version="true"></script>
     <script src="~/js/calendar-sticky-shadows.js" asp-append-version="true"></script>
     <script src="~/js/calendar-bottom-sheet.js" asp-append-version="true"></script>
+    @* OV-02: keyboard navigation of the grid (arrows, Enter per mode). Switch on only; calendar-modes.js and calendar-quick-entry.js
+       are looked up at event time, so their position in this section does not matter. *@
+    @if (modeConfig is not null)
+    {
+        <script src="~/js/calendar-keyboard-nav.js" asp-append-version="true"></script>
+    }
     <script>
         // Quick-Entry needs a page config even on Overview (company-scoped, no molecule/eligibility).
         window.CalendarPageConfig = { isTechMolecule: false, categoryEligibilityEnabled: false, moleculeId: 0 };
@@ -369,6 +384,24 @@
             }
         });
     </script>
+    @* OV-02: with the switch on, the realtime and focus refreshes of this page swap the grid in place instead of reloading it.
+       Emitted only when the page has a mode configuration (that is: the switch is on), so with the switch off the page above is
+       today's page, byte for byte. A function declared here replaces the one of the script above (both are classic scripts: the
+       later declaration wins, and onRefresh / handleNoteChanged look the name up at call time). *@
+    @if (modeConfig is not null)
+    {
+        <script>
+            // OV-02 (switch on): a peer's change, a window focus or a tab becoming visible refreshes the grid through
+            // triggerCalendarRefresh (calendar-inline-edit.js): one in-place swap of the grid (one request in flight plus at most one
+            // trailing run), routed through window.CalendarEditGuard (calendar-annotations.js). While the Free Text editor, the notes
+            // editor or a Quick Entry input holds text the refresh is deferred and replayed once after it closes; a failed fetch
+            // reloads the page only when nothing is being typed. It does NOT call GetOverviewData: the page itself is what is fetched
+            // (it resolves the viewed desk with the tenant resolver, as a reload would).
+            async function refreshCalendarData() {
+                await triggerCalendarRefresh();
+            }
+        </script>
+    }
 }
 
 @section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />
