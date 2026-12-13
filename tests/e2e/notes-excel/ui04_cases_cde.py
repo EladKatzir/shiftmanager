@@ -62,6 +62,7 @@ def norm_body(text):
     t = re.sub(r'(?i)data-target="[^"]*"', 'data-target=""', t)
     t = re.sub(r'(?i)target=\d+', 'target=T', t)
     t = re.sub(r'"noteId"\s*:\s*\d+', '"noteId":N', t)
+    t = re.sub(r'"rowId"\s*:\s*"(user|shift)-\d+"', r'"rowId":"\1-T"', t)                  # CellFragment indicators echo the requested target id (same as "target")
     t = re.sub(r'(?i)(__RequestVerificationToken"[^>]*?value=")[^"]*', r'\1T', t)
     t = re.sub(r'(?i)nonce="[^"]*"', 'nonce=""', t)
     t = re.sub(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC", "T UTC", t)                  # the error page prints the time of the request
