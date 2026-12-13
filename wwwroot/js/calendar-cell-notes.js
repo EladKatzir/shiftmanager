@@ -234,6 +234,7 @@
             deleted: notes.filter(function (n) { return n.deleted === true; }),
             others: others,
             canAddNote: permissions.canAddNote === true,
+            canNotify: permissions.canNotify === true,   // LEG-04: the explicit "Notify relevant people"
             canOpenSource: permissions.canOpenSource === true,
             readOnlyHint: permissions.canAddNote !== true && !actionable
         };
@@ -896,6 +897,7 @@
             noNotes: L.CellNotes_NoNotes || 'No notes yet.',
             deletedNotes: L.CellNotes_DeletedNotes || 'Deleted notes',
             addNote: L.CellNotes_AddNote || 'Add note',
+            notify: L.CalendarNotify_Action || 'Notify relevant people',
             newNote: L.CellNotes_NewNote || 'New note',
             editNote: L.CellNotes_EditNote || 'Edit note',
             save: L.CellNotes_Save || 'Save',
@@ -965,7 +967,7 @@
 
     // ---- actions -----------------------------------------------------------------------------------------------
 
-    var SIMPLE_ACTIONS = { close: true, retry: true, add: true, save: true, cancel: true, addAsNew: true, closeHistory: true, freeTextHistory: true };
+    var SIMPLE_ACTIONS = { close: true, retry: true, add: true, save: true, cancel: true, addAsNew: true, closeHistory: true, freeTextHistory: true, notify: true };
     var ID_ACTIONS = { edit: true, 'delete': true, restore: true, history: true };
     var CHOICES = { overwrite: true, useTheirs: true, keepEditing: true };
 
@@ -1203,6 +1205,11 @@
             kids.push(h('ul', { class: 'cal-notes-list cal-notes-list--deleted' }, g.deleted.map(function (n) { return noteItem(n, c, {}); })));
         }
         if (state.history) kids.push(historyBlock(state, c));
+        // LEG-04: nothing is sent by a save; this button opens the preview of who would be notified. Only when the server allows
+        // it, never for a date header, never while editing, and only when the cell has something stored to point at.
+        if (!e && g.canNotify === true && state.anchor && state.anchor.kind !== 'header' && (g.freeText || g.live.length > 0)) {
+            kids.push(h('div', { class: 'cal-notes-addrow' }, [actionButton(t, 'notify', t.notify, false)]));
+        }
         return h('section', { key: 'own', class: 'cal-notes-section cal-notes-section--own' }, kids);
     }
 
@@ -1715,6 +1722,14 @@
         return shell;
     }
 
+    /** LEG-04: the preview-and-confirm of calendar-annotation-notify.js (looked up at call time) for the panel's cell. */
+    function openNotify(controller) {
+        var notify = window.CalendarAnnotationNotify;
+        var state = controller.getState();
+        if (!notify || typeof notify.open !== 'function' || !state || !state.anchor) return;
+        notify.open(state.anchor);
+    }
+
     function wireShell(s) {
         var controller = s.controller;
         s.mount.onAction(function (action, el) {
@@ -1734,6 +1749,7 @@
                 case 'freeTextHistory': controller.showFreeTextHistory().then(function () { s.mount.focusKey('history-close'); }); break;
                 case 'closeHistory': closeHistoryAndFocus(s); break;
                 case 'restoreRev': controller.restoreRevision(action.id, action.version).then(afterWrite); break;
+                case 'notify': openNotify(controller); break;
                 default: break;
             }
         });
