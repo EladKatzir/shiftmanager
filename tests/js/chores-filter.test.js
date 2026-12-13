@@ -243,3 +243,18 @@ describe('C17: one copy of the rule', () => {
         assert.equal(typeof p.win.CalendarRowVisibility.updateCounts, 'function');
     });
 });
+
+describe('C17: an in-place grid refresh keeps the search in force', () => {
+    it('after calendar:grid-refreshed the rows follow the search again, even though opening the dialog emptied the box', () => {
+        const p = makePage();
+        p.search('dana');
+        p.win.openFilterModal();
+        assert.equal(p.input.value, '', 'opening the dialog empties the box (as before)');
+        // What a swap does: every row comes back displayed.
+        for (const row of p.rows) row.style.display = '';
+        for (const l of p.doc.listeners.slice()) if (l.type === 'calendar:grid-refreshed') l.fn.call(p.doc, { type: 'calendar:grid-refreshed' });
+        assert.deepEqual(p.shown(), ['user-0', 'user-2', 'user-4', 'user-6', 'user-8']);
+        assert.equal(p.counts['chorecategory-1'].textContent, '(3/6)');
+        assert.equal(p.modal.classList.contains('is-open'), true, 'a refresh does not close the dialog the user has open');
+    });
+});
