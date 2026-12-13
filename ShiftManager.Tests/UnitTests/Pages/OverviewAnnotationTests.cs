@@ -139,7 +139,7 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
             : new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(World.Options).AddInterceptors(counter).Options, caller.Tenant);
         var gridBuilder = new CalendarAnnotationGridBuilder(W.Resolver(caller), W.Authorizer(caller),
             new CalendarAnnotationService(db, new W.FixedTime(W.D)), new W.FixedTime(W.D),
-            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)));
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)), caller.Db);
         var rowOrder = new Mock<ICalendarRowOrderService>();
         rowOrder.Setup(r => r.GetOrderMapAsync(It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync(new Dictionary<(string GroupId, string RowId), int>());

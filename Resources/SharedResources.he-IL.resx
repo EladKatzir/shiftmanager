@@ -17616,6 +17616,9 @@
   <data name="CalAccess_ChipHint" xml:space="preserve">
     <value>הקישו Enter לפתיחת הפרטים</value>
   </data>
+  <data name="Overview_LegacyNoteWriteDisabled" xml:space="preserve">
+    <value>הערות חדשות נכתבות כטקסט חופשי. סגרו את החלון ולחצו לחיצה כפולה על התא.</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>

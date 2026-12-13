@@ -106,7 +106,7 @@ public sealed class OverviewAnnotationMarkupTests : IAsyncLifetime
         };
         var builder = new CalendarAnnotationGridBuilder(W.Resolver(caller), W.Authorizer(caller),
             new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)), new W.FixedTime(W.D),
-            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)));
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)), caller.Db);
         var component = new ExcelCalendarTableViewComponent(Mock.Of<ICalendarRowOrderService>(),
             Mock.Of<ICalendarColumnWidthService>(), feature.Object, builder)
         {
@@ -319,5 +319,32 @@ public sealed class OverviewAnnotationMarkupTests : IAsyncLifetime
         Regex.IsMatch(page, @"else\s*\{\s*(?:@\*.*?\*@\s*)?if \(modeConfig is not null\)\s*\{.*?Component\.InvokeAsync\(""ExcelCalendarTable"", Model\.CalendarData\)",
             RegexOptions.Singleline).Should().BeTrue("with the switch on the header (and its Free Text) renders above the empty state");
         page.Should().Contain("overview-calendar__empty", "the empty state stays");
+    }
+
+    // ---- the page's script wiring ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void ThePage_LoadsTheNotesScriptBeforeItsInit_AndBindsNoHandlerPerCell()
+    {
+        var page = CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Overview.cshtml");
+
+        var script = page.IndexOf("<script src=\"~/js/calendar-overview-notes.js\" asp-append-version=\"true\"></script>", StringComparison.Ordinal);
+        var init = page.IndexOf("CalendarOverviewNotes.init({", StringComparison.Ordinal);
+        var modeAssets = page.IndexOf("<partial name=\"_CalendarModeAssets\" model=\"modeConfig\" />", StringComparison.Ordinal);
+        script.Should().BeGreaterThan(0);
+        init.Should().BeGreaterThan(script, "the inline init runs after the file that defines it");
+        script.Should().BeGreaterThan(modeAssets, "the router (calendar-modes.js) and the editor are loaded before the notes script");
+        Regex.Matches(page, @"@if \(Model\.CanEditNotes \|\| modeConfig is not null\)").Count.Should().Be(2,
+            "the script and its init render for a note writer, and for everybody once the switch is on (a trainee's own day)");
+        page.Should().NotContain("addEventListener('dblclick'", "the double-click is one delegated handler in calendar-overview-notes.js");
+        page.Should().NotContain("document.getElementById('noteText').value = ''", "C3: the page no longer empties the note before the delete");
+        page.Should().Contain("onclick=\"deleteNote()\"").And.Contain("onclick=\"saveNote()\"").And.Contain("onclick=\"closeNoteModal()\"");
+
+        var js = CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-overview-notes.js");
+        Regex.Matches(js, @"addEventListener\('dblclick'").Count.Should().Be(1);
+        js.Should().Contain("document.addEventListener('dblclick', onDoubleClick)");
+        js.Should().NotContain("alert(").And.NotContain("window.confirm(");
+        foreach (var name in new[] { "openNoteModal", "closeNoteModal", "saveNote", "deleteNote" })
+            js.Should().Contain($"window.{name} = {name};");
     }
 }

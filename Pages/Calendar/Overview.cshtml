@@ -14,6 +14,12 @@
     // UI-01: the three-mode selector's page configuration; null while FF_CALENDAR_ANNOTATIONS is off, and then both
     // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
     var modeConfig = await ModeConfigBuilder.ForOverviewAsync(User, Model.CompanyId, Model.CanEnterTimeOff);
+    // OV-01: the selector's configuration is also the grid's: the grid loads the annotations of overview:{active desk}
+    // (the desk is Model.CompanyId, the switcher-aware one). Null (switch off): untouched.
+    if (modeConfig is not null)
+    {
+        Model.CalendarData.AnnotationConfig = modeConfig;
+    }
 }
 
 @* Breadcrumb *@
@@ -200,6 +206,14 @@
     }
     else
     {
+        @* OV-01: with the annotation switch on, the grid's header row renders even when no person is listed, so the date
+           headers keep their Free Text. Code only while the switch is off: the markup below is unchanged. *@
+        if (modeConfig is not null)
+        {
+            <div class="overview-calendar__table-wrapper">
+                @await Component.InvokeAsync("ExcelCalendarTable", Model.CalendarData)
+            </div>
+        }
         <div class="overview-calendar__empty">
             <div class="overview-calendar__empty-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -250,6 +264,10 @@
     <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>@(await Html.PartialAsync("_CalendarAssignmentDetailsAssets", await AnnotationFeature.IsEnabledAsync()))
     <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
     <script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
+    @if (Model.CanEditNotes || modeConfig is not null)
+    {
+        <script src="~/js/calendar-overview-notes.js" asp-append-version="true"></script>
+    }
     <script>
         // Initialize real-time updates
         document.addEventListener('DOMContentLoaded', function() {
@@ -313,130 +331,21 @@
             window.location.href = window.location.pathname + '?' + params.toString();
         }
 
-        @if (Model.CanEditNotes)
+        @if (Model.CanEditNotes || modeConfig is not null)
         {
             <text>
-        // Note editing functionality
-        let currentUserId = null;
-        let currentDate = null;
-
-        // Open note modal for a cell
-        function openNoteModal(userId, date, userName, existingNote) {
-            currentUserId = userId;
-            currentDate = date;
-
-            document.getElementById('noteUserId').value = userId;
-            document.getElementById('noteDate').value = date;
-            document.getElementById('noteUserName').textContent = userName;
-            document.getElementById('noteDateDisplay').textContent = new Date(date).toLocaleDateString();
-            document.getElementById('noteText').value = existingNote || '';
-            document.getElementById('deleteNoteBtn').hidden = !existingNote;
-
-            const modal = document.getElementById('noteModal');
-            // Shown via .is-open (the .modal--fullscreen-wrapper pattern), not the [hidden] attribute —
-            // the component is opacity:0/visibility:hidden until .is-open is added. (Issue: notes can't be deleted)
-            modal.classList.add('is-open');
-            document.body.style.overflow = 'hidden';
-            document.getElementById('noteText').focus();
-        }
-
-        function closeNoteModal() {
-            document.getElementById('noteModal').classList.remove('is-open');
-            document.body.style.overflow = '';
-            currentUserId = null;
-            currentDate = null;
-        }
-
-        async function saveNote() {
-            const userId = parseInt(document.getElementById('noteUserId').value);
-            const date = document.getElementById('noteDate').value;
-            const note = document.getElementById('noteText').value;
-
-            try {
-                const response = await fetch('/Calendar/Overview?handler=SaveNote', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''
-                    },
-                    body: JSON.stringify({ userId, date, note })
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Request failed: ${response.status}`);
-                }
-
-                const result = await response.json();
-                if (result.success) {
-                    closeNoteModal();
-                    location.reload(); // Refresh to show updated note
-                } else {
-                    window.FeedbackModal.show('error', '@Localizer["SaveNoteFailed"].Value.Trim(): ' + (result.error || '@Localizer["UnknownError"].Value.Trim()'));
-                }
-            } catch (err) {
-                console.error('Error saving note:', err);
-                window.FeedbackModal.show('error', '@Localizer["SaveNoteFailed"].Value.Trim()');
-            }
-        }
-
-        async function deleteNote() {
-            // App-standard confirmation (no native confirm): FeedbackModal.confirm(severity, options) resolves to a
-            // boolean (wwwroot/js/feedback-modal.js). Looked up on window at call time; feedback-modal.js is
-            // loaded (deferred) by the layout long before a user can click Delete.
-            const confirmed = await window.FeedbackModal.confirm('warning', {
-                title: '@Localizer["Delete"].Value.Trim()',
-                message: '@Localizer["DeleteNoteConfirm"].Value.Trim()',
-                okLabel: '@Localizer["Delete"].Value.Trim()',
-                cancelLabel: '@Localizer["Cancel"].Value.Trim()',
-                destructiveOk: true
-            });
-            if (!confirmed) {
-                // Cancelled: the editor is still open and the dialog's close took focus with it, so put the
-                // caret back where the user was typing.
-                document.getElementById('noteText').focus();
-                return;
-            }
-
-            // Save with empty note to delete
-            document.getElementById('noteText').value = '';
-            await saveNote();
-        }
-
-        // Handle click on calendar cells for note editing
-        document.addEventListener('DOMContentLoaded', function() {
-            // Add click handlers for cells in overview calendar
-            document.querySelectorAll('.excel-calendar__cell').forEach(cell => {
-                const canEdit = @(Model.CanEditNotes.ToString().ToLower());
-                if (canEdit) {
-                    cell.addEventListener('dblclick', function() {
-                        const row = this.closest('tr');
-                        const rowId = row?.dataset.rowId;
-                        if (!rowId?.startsWith('user-')) return;
-
-                        const userId = parseInt(rowId.replace('user-', ''));
-                        const date = this.dataset.date;
-                        // The name span only: the label cell also holds the reorder grip glyph and the sublabel.
-                        const userName = row.querySelector('.excel-calendar__row-label-name')?.textContent.trim() || '';
-                        // The stored note comes from server data (data-legacy-overview-note, rendered only on Overview),
-                        // never from the displayed text: that is clamped, and absent from cells that have chips.
-                        const existingNote = this.dataset.legacyOverviewNote || '';
-
-                        openNoteModal(userId, date, userName, existingNote);
-                    });
-
-                    // Add visual hint for editable
-                    cell.classList.add('excel-calendar-cell--editable');
-                }
-            });
-        });
-
-        // Handle Escape key to close modal
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                // Escape inside a FeedbackModal dialog (the delete confirmation, a save error) dismisses only that
-                // dialog; it must not also close the editor and discard what the user typed.
-                if (e.target.closest?.('.modal--feedback')) return;
-                closeNoteModal();
+        // OV-01: the double-click of a cell and the legacy note editor live in calendar-overview-notes.js (one delegated
+        // handler; with the annotation switch on it asks CalendarModes and opens the Free Text editor).
+        CalendarOverviewNotes.init({
+            canEditLegacy: @(Model.CanEditNotes ? "true" : "false"),
+            messages: {
+                saveFailed: '@Localizer["SaveNoteFailed"].Value.Trim()',
+                unknownError: '@Localizer["UnknownError"].Value.Trim()',
+                deleteTitle: '@Localizer["Delete"].Value.Trim()',
+                deleteConfirm: '@Localizer["DeleteNoteConfirm"].Value.Trim()',
+                deleteOk: '@Localizer["Delete"].Value.Trim()',
+                cancel: '@Localizer["Cancel"].Value.Trim()',
+                legacyWriteDisabled: '@Localizer["Overview_LegacyNoteWriteDisabled"].Value.Trim()'
             }
         });
             </text>

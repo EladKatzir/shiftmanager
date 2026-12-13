@@ -284,6 +284,24 @@ public class OverviewModel : PageModel
                     return new JsonResult(new { success = false, error = "Note must not exceed 500 characters" }) { StatusCode = 400 };
                 }
 
+                // OV-01: with the calendar annotations switch on, no NEW legacy note ("C") is created: a new text on this
+                // cell is a Free Text of the desk's Overview calendar. A note that already exists is still edited here
+                // (and deleted above) until LEG-02 moves that. Asked of the stored row, never of the client. A switch
+                // that cannot be read (no service) is "off": today's behaviour.
+                if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync())
+                {
+                    var existing = await _textEntryService.GetOverviewNotesForCompanyAsync(companyId.Value, request.Date, request.Date);
+                    if (!existing.ContainsKey((request.UserId, request.Date)))
+                    {
+                        return new JsonResult(new
+                        {
+                            success = false,
+                            error = "LEGACY_WRITE_DISABLED",
+                            message = _localizer["Overview_LegacyNoteWriteDisabled"].Value
+                        }) { StatusCode = 400 };
+                    }
+                }
+
                 // Save note (upsert — creates or updates the single OverviewNote for this user/date/company)
                 var noteText = request.Note.Trim();
                 var saved = await _textEntryService.SetOverviewNoteAsync(request.UserId, request.Date, companyId.Value, noteText, currentUserId);

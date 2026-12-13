@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using ShiftManager.Data;
 using ShiftManager.ViewComponents;
 
 namespace ShiftManager.Services.Annotations;
@@ -39,19 +41,22 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     private readonly ICalendarAnnotationService _annotations;
     private readonly TimeProvider _time;
     private readonly ITeamProjectionRoster? _teamRoster;
+    private readonly AppDbContext? _db;
 
     public CalendarAnnotationGridBuilder(
         ICalendarScopeResolver resolver,
         ICalendarAnnotationAuthorizer authorizer,
         ICalendarAnnotationService annotations,
         TimeProvider time,
-        ITeamProjectionRoster? teamRoster = null)
+        ITeamProjectionRoster? teamRoster = null,
+        AppDbContext? db = null)
     {
         _resolver = resolver;
         _authorizer = authorizer;
         _annotations = annotations;
         _time = time;
         _teamRoster = teamRoster;
+        _db = db;
     }
 
     /// <inheritdoc/>
@@ -70,6 +75,18 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         if (!permissions.CanView)
             return null;
 
+        // OV-01 (+ SEC-1): an Overview grid's rows are people. Which of them are anchors is decided HERE, never taken from the
+        // page: the desk's own Overview draws the people of the desk (its roster, inactive people included); a Team projection
+        // draws only the people the Team page lists (the roster gate). Without both collaborators there is no Overview surface.
+        IReadOnlySet<int>? overviewPeople = null;
+        var rowIdList = rowIds as IReadOnlyCollection<string> ?? rowIds.ToList();
+        if (calendar.Kind == AnnotationCalendarKind.Overview)
+        {
+            overviewPeople = await OverviewPeopleAsync(context, calendar, rowIdList);
+            if (overviewPeople is null)
+                return null;
+        }
+
         var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
         // The validator's date window (the same constants and the same TimeProvider): the per-cell write flags use it below,
         // and the grid root carries it for the shared pencil (UI-02 fix round 2, N3).
@@ -78,12 +95,14 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         // What each row is as an anchor, and whether the caller writes it (decided once per row, not per cell).
         var rows = new Dictionary<string, AnnotationRowAnchor>(StringComparer.Ordinal);
         var shown = new HashSet<(AnnotationAnchorKind Kind, int TargetId)> { (AnnotationAnchorKind.DateHeader, 0) };
-        foreach (var rowId in rowIds)
+        foreach (var rowId in rowIdList)
         {
             if (rowId is null || !TryRowAnchor(calendar.Kind, rowId, out var kind, out var target))
                 continue;
+            if (overviewPeople is not null && !overviewPeople.Contains(target))
+                continue;
             var anchor = new CellAnchor(calendar, kind, today, target);
-            rows[rowId] = new AnnotationRowAnchor(kind, target, permissions.CanWriteFreeText(anchor, FactsFor(kind, target)));
+            rows[rowId] = new AnnotationRowAnchor(kind, target, permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)));
             shown.Add((kind, target));
         }
 
@@ -118,7 +137,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             }
             var inWindow = date >= window.From && date <= window.To;
             var view = From(summary,
-                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(kind, target)),
+                canWrite: inWindow && permissions.CanWriteFreeText(anchor, FactsFor(calendar, kind, target)),
                 canAddNote: inWindow && permissions.CanCreateNote(anchor),
                 culture);
             if (view.HasAnything)
@@ -181,13 +200,55 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             : (string.IsNullOrWhiteSpace(en) ? he : en);
 
     /// <summary>The subject facts a displayed person row stands for: that user, on the roster (the displayed rows ARE the
-    /// roster of the level); the home desk is not needed by the Shifts / Chores / On-Duty rules.</summary>
-    private static SubjectFacts FactsFor(AnnotationAnchorKind kind, int target) =>
-        kind == AnnotationAnchorKind.PersonDay ? new SubjectFacts(target, null, true) : SubjectFacts.None;
+    /// roster of the level); the home desk is not needed by the Shifts / Chores / On-Duty rules. On an Overview calendar
+    /// the row was checked against the desk's roster (<see cref="OverviewPeopleAsync"/>), so the person's home desk IS the
+    /// calendar's desk (D21 asks for it).</summary>
+    private static SubjectFacts FactsFor(CalendarRef calendar, AnnotationAnchorKind kind, int target) =>
+        kind != AnnotationAnchorKind.PersonDay
+            ? SubjectFacts.None
+            : new SubjectFacts(target, calendar.Kind == AnnotationCalendarKind.Overview ? calendar.DeskCompanyId : null, true);
+
+    /// <summary>
+    /// OV-01: the people of an Overview grid whose rows are anchors, among <paramref name="rowIds"/>; null = no surface.
+    /// <list type="bullet">
+    /// <item>The desk's own Overview: the desk's roster (<see cref="CalendarRosterQueries.UsersForOverview"/>, the anchor
+    /// validator's own predicate: Standard accounts of the desk, active or not).</item>
+    /// <item>SEC-1: a Team projection (decided by the resolver, asked through <see cref="ITeamProjectionRoster"/>): only the
+    /// people the Team page lists. The predicate is the gate's, not a copy.</item>
+    /// </list>
+    /// Fail closed: without the gate or the context nothing is an anchor (a builder constructed without them never falls
+    /// back to "every row").
+    /// </summary>
+    private async Task<IReadOnlySet<int>?> OverviewPeopleAsync(CalendarContext context, CalendarRef calendar,
+        IReadOnlyCollection<string> rowIds)
+    {
+        if (_teamRoster is null || _db is null || calendar.DeskCompanyId is not int deskId)
+            return null;
+        if (_teamRoster.IsTeamProjection(context, calendar))
+            return await _teamRoster.ListedPeopleAsync(context, calendar) ?? new HashSet<int>();
+
+        var asked = new List<int>();
+        foreach (var rowId in rowIds)
+        {
+            if (rowId is not null && TryId(rowId, "user-", out var id) && id > 0)
+                asked.Add(id);
+        }
+        if (asked.Count == 0)
+            return new HashSet<int>();
+        // SECURITY-AUDITED: SAFE — IgnoreQueryFilters only lifts the tenant filter so the roster of the RESOLVED desk can be
+        // read; the desk is the calendar the resolver already let this caller view, the predicate pins CompanyId to it, and
+        // only ids are selected.
+        var ids = await CalendarRosterQueries.UsersForOverview(_db.Users.IgnoreQueryFilters().AsNoTracking(), deskId)
+            .Where(u => asked.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToListAsync();
+        return ids.ToHashSet();
+    }
 
     /// <summary>Row id → anchor, by calendar kind: Shifts By Shift <c>shift-{shiftTypeId}</c> (a ShiftSlot) and By Person
-    /// <c>user-{userId}</c> (a PersonDay); Chores <c>user-{userId}</c>; On-Duty <c>dutytype-{typeValue}</c>. Overview and
-    /// Team load their annotations in their own tasks (OV-01, TM-01): no row of theirs is an anchor here.</summary>
+    /// <c>user-{userId}</c> (a PersonDay); Chores and Overview <c>user-{userId}</c>; On-Duty <c>dutytype-{typeValue}</c>.
+    /// An Overview row is an anchor only for a person <see cref="OverviewPeopleAsync"/> returned. Team loads its annotations
+    /// in its own task (TM-01).</summary>
     private static bool TryRowAnchor(AnnotationCalendarKind calendarKind, string rowId,
         out AnnotationAnchorKind kind, out int target)
     {
@@ -198,7 +259,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
             case AnnotationCalendarKind.Shifts when TryId(rowId, "shift-", out target):
                 kind = AnnotationAnchorKind.ShiftSlot;
                 return target > 0;
-            case AnnotationCalendarKind.Shifts or AnnotationCalendarKind.Chores when TryId(rowId, "user-", out target):
+            case AnnotationCalendarKind.Shifts or AnnotationCalendarKind.Chores or AnnotationCalendarKind.Overview
+                when TryId(rowId, "user-", out target):
                 kind = AnnotationAnchorKind.PersonDay;
                 return target > 0;
             case AnnotationCalendarKind.OnDuty when TryId(rowId, "dutytype-", out target):

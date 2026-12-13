@@ -286,8 +286,13 @@
         if (key === 'F2') {
             return !event.shiftKey && hasHandler('freeText') ? 'freeText' : 'none';
         }
-        // Double-click belongs to the Overview double-click (OV-01) — nothing by default.
-        if (type === 'dblclick') return 'none';
+        // Double-click (OV-01): on an Overview calendar in Regular mode it opens the Free Text editor of the cell. Quick Entry
+        // keeps the cell for its own commands, in Free Text mode the first click already opened the editor, and no other
+        // calendar gives a double-click a meaning (Team's key is "team:…").
+        if (type === 'dblclick') {
+            return eff === 'regular' && config().calendarKey.indexOf('overview:') === 0 && hasHandler('freeText')
+                ? 'freeText' : 'none';
+        }
 
         var isKey = type === 'keydown' || type === 'keyup' || type === 'keypress';
         if (isKey && key !== 'Enter') return 'none';

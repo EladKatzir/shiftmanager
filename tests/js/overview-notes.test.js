@@ -44,6 +44,7 @@ function makePage(options) {
         options || {});
     const page = createPage({ touch: false, pathname: '/Calendar/Overview' });
     const doc = page.doc;
+    page.win.matchMedia = (query) => ({ matches: /any-pointer:\s*fine/.test(query) });   // a desktop: a mouse is present
     const key = o.calendar === 'shifts' ? 'shifts:1:1' : o.calendar + ':1';
     if (o.modesOn) {
         doc.documentElement.setAttribute('data-calendar-modes', 'on');
@@ -53,7 +54,9 @@ function makePage(options) {
             'data-free-text-available': 'true', 'data-quick-entry-available': 'true', 'data-can-assign': 'true'
         }, [option('regular'), option('quickEntry'), option('freeText')]));
     }
-    doc.body.appendChild(node(doc, 'input', { type: 'hidden', name: '__RequestVerificationToken', value: 'TOKEN' }));
+    const token = node(doc, 'input', { type: 'hidden', name: '__RequestVerificationToken' });
+    token.value = 'TOKEN';                // the fake element does not reflect the value attribute into the property
+    doc.body.appendChild(token);
 
     const tbody = node(doc, 'tbody', {}, []);
     const grid = node(doc, 'div', { class: 'excel-calendar', 'data-calendar-type': o.calendar === 'shifts' ? 'shifts' : 'overview' },
