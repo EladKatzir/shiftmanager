@@ -467,7 +467,7 @@ on purpose, and the split is what the file records:
 * the annotation sub-checks that need the UI or the endpoints (markup per anchor, `GET Range` / `GET CellFragment`, 2 queries per render) run only against a
   head build and are reported **not evaluated** - never as a pass - until the page / endpoint exists (`--arg perf_strict=1` fails on any such
   sub-check, so it fails by design until the last of them has an owner's test: see "Deferred checks and their owners" below). The service-level query count
-  is asserted in xUnit (below); the page-level count is always listed as not evaluated.
+  is asserted in xUnit (below), and so is the page-level count since SH-01 (`ShiftsPageAnnotationQueryCountTests`); neither is measured by this test.
 
 The commands below are lane 1's. On lane 2: `-Lane 2` on every PowerShell script, `--lane 2` on `run_e2e.py`, `$env:SM_LANE = '2';` in the SAME command line of
 every other Python command (see "Two lanes"), `sm-notes-db-l2` / `sm-notes-dense-l2` instead of `sm-notes-db` / `sm-notes-dense`. A performance run needs the OTHER lane
@@ -521,9 +521,15 @@ catches a disturbance in between. *Quiet machine*: another job's `dotnet test` r
 `--arg perf_quiet_wait=<s>`) for no other test host / build process and CPU <= 20 %, records the load (`host`), refuses to RECORD on a busy machine and
 lists a busy machine as a caveat of a comparison. *Anchors per view* come from the post stage's manifest (`VIEW_CALENDARS` in the test: By-Person =
 header + person-day of `shifts:<m>:<jt>`, By-Shift = header + slot, Chores = header + person-day, On-Call = header + duty slot, Overview = header +
-person-day of the persona's desk; Team is not an annotation calendar). *Markup per anchor* = (HTML growth - preview bytes) / annotated anchors, judged only
-when the HTML grew by at least the preview bytes the page must contain; otherwise the page does not render annotations yet and the sub-check is NOT
-EVALUATED.
+person-day of the persona's desk; Team is not an annotation calendar). *Markup per anchor* = (HTML growth - preview bytes) / annotated anchors. Since SH-01
+the sub-check is gated on what the page itself says (review M1), not on a byte heuristic: after the sweeps each view is fetched once more, untimed, and the
+record keeps `annotationSurface` = `{enabled: the grid root carries data-annotations-enabled, layers: the number of class="cal-annot" layers}`. No attribute, or
+the attribute and no layer: NOT EVALUATED, with the reason. Layers drawn: judged. The growth is taken against **this build on the M0 data** when the run gets
+`--arg perf_head_m0=<path of the perf_measured evidence file of this build, phase overhead, same switch state>` (head-M1 minus head-M0: only the annotations
+differ; another build, phase or switch state is refused). Without it the growth is against the baseline build and so includes every always-on change since
+e02fd55: an over-estimate - a pass stays a pass, a failure says that the exact figure needs `perf_head_m0`. A record without `annotationSurface` (older than
+SH-01) is judged by the old rule (HTML grew by at least the preview bytes). The gate, the same-build rule and the refusals are in the offline self-test;
+**they have not run against a live instance yet** (first use: the "P0-06c B" visit).
 
 **Recorded and measured (2026-12-12, procedure revision 1 - historic, see the refusal note above).** `perf_e02fd55.json` holds the plain e02fd55 build (`e02fd55fd9`, clean) on the dense files of this session
 (M0 9.4 MB, M1 33.5 MB; 2 weeks 2026-12-20..2027-01-02, 3 job-type calendars of 200 rows, 508 generated users), recorded in the machine's fast state (CPU
@@ -559,9 +565,15 @@ numbers, and exits **4** (0 green, 1 failure). It is never a pass. `--arg perf_s
 be production code for a test. It is asserted in xUnit instead, with a test-only EF `DbCommandInterceptor` (`ShiftManager.Tests/Helpers/AnnotationQueryCounter.cs`,
 `ShiftManager.Tests/UnitTests/Services/Annotations/AnnotationQueryBudgetTests.cs`): exactly 2 commands (one on `CalendarFreeTexts`, one on
 `CalendarCellNotes`) for a range read of every calendar kind and tab level, unchanged for empty / one-row / 400+ anchors and at the longest allowed
-span (62 days), and the counter itself is checked against an N+1 read. A page-level count ("per render") can exist only once a page calls
-`GetRangeAsync` (SH-01 onward); the counter is ready for that test. Until it exists the page-level count is **always listed in `notEvaluated`** (fix round 1,
-review I3), so `perf_strict=1` cannot pass without it; SH-01 removes that entry together with its test.
+span (62 days), and the counter itself is checked against an N+1 read. The page-level count ("per render") exists since SH-01:
+`ShiftManager.Tests/UnitTests/Pages/ShiftsPageAnnotationQueryCountTests.cs` runs one render of the Shifts page (the real page model's `OnGetAsync`, the mode
+configuration `Shifts.cshtml` builds, the grid component with its annotation loader) on one context that carries the counter, and asserts exactly 2 commands
+on the annotation content tables (one `CalendarFreeTexts`, one `CalendarCellNotes`, none on the revision tables) in both views, on All and on a tab, in the
+week / two-week / month view, on a calendar without rows, for a reader and an assigner, and unchanged by the amount of data. **What does not count as an
+annotation query:** the mode preference (`UserCalendarModePreferences`, the mode selector's stored mode) has its own budget of exactly 1 command per render;
+draft staging (`DraftAnnotationChanges`) is 0 commands in a render without an active draft of the caller (a render inside a draft may read the staged changes
+once - UI-06). With the switch off all of them are 0. The `PAGE_QUERIES_NOT_EVALUATED` entry (fix round 1, review I3) was removed with that test; the perf
+test's self-test fails if the xUnit file is missing.
 
 **Paired experiment (`perf_paired.py`, fix round 1, review I2).** One head instance against one recorded baseline can say that the head is slower, not why, and the same build moves
 by up to 2.4x between machine states. The paired protocol runs in ONE quiet window, starts FRESH instances (fresh copy of the data file, restart through
@@ -600,12 +612,12 @@ that differs between identical requests is reported `unstable`; if no command li
 show as extra commands that scale with users / grants (1,124 users, 10,668 grants in the dense data). `--no-sql-count` skips the phase. The override and the attribution are read
 from `Program.cs` / `appsettings.json` / `CorrelationIdMiddleware` (the same at e02fd55 and head) and were **not exercised live**.
 
-**Deferred checks and their owners.** Nothing below is hidden: the first four rows are listed by the perf test itself as not evaluated while they cannot be judged (`perf_strict=1` fails on them); the last three are process items. Each has an owner.
+**Deferred checks and their owners.** Nothing below is hidden: rows two to four are listed by the perf test itself as not evaluated while they cannot be judged (`perf_strict=1` fails on them); the last three are process items. Each has an owner.
 
 | Check | Owner / trigger |
 |---|---|
-| Page-level annotation query count (the commands one grid render sends = 2), always in `notEvaluated` | **SH-01**, the first page that calls `GetRangeAsync`: wrap the request's context with `AnnotationQueryCounter`, assert 2 per render, delete the `PAGE_QUERIES_NOT_EVALUATED` entry |
-| Markup bytes per annotated anchor (<= 250, `evaluate()` is written; judged only when the page renders annotations) | **SH-01**: the first live check; take the per-anchor figure from head-M1 minus head-M0 on the same build, and gate on the anchor attribute the task defines, not on the byte heuristic (review M1) |
+| Page-level annotation query count (the commands one grid render sends = 2) | **DONE in SH-01**: `ShiftsPageAnnotationQueryCountTests` (xUnit); the `PAGE_QUERIES_NOT_EVALUATED` entry is gone. Chores / On-Call / Overview pages add their own page-level test with the same counter (CH-01, OD-01, OV-01) |
+| Markup bytes per annotated anchor (<= 250) | **Live since SH-01** (gate = `data-annotations-enabled` + drawn `cal-annot` layers; `--arg perf_head_m0` for head-M1 minus head-M0 on the same build). Proven offline only: its first live run is the "P0-06c B" visit; views whose page does not draw annotations yet stay not evaluated until their task (CH-01, OD-01, OV-01) |
 | `GET Annotations/CellFragment` p95 <= 100 ms and <= 5 KB (404 until the endpoint exists) | **UI-02 phase B** (CellFragment) |
 | `GET Annotations/Range` p95 <= 200 ms (the endpoint exists on notes-excel since FND-05; at this branch's base it answers 404) | **the controller, once, right after this branch is merged**: run the perf test with the switch ON so the never-run `measure()` branch for Range executes for real |
 | `perf_strict=1` as a gate | **QA-02 / QA-03**: run the perf test with `--arg perf_strict=1`; it fails on any item above that is still not evaluated, on any caveat and on an inconclusive comparison |
