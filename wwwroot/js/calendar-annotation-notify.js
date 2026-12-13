@@ -84,11 +84,13 @@
     function previewMessage(preview, t) {
         var who = names(preview && preview.recipients);
         var hidden = names(preview && preview.cannotSee);
-        var parts = [];
-        if (who.length > 0) parts.push(t.willNotify + '\n' + bullets(who));
-        else parts.push(t.nobody);
+        // Nobody to notify: an information dialog, which prints its message as ONE paragraph - so no line breaks.
+        if (who.length === 0) return hidden.length > 0 ? t.nobody + ' ' + t.cannotSee + ' ' + hidden.join(', ') : t.nobody;
+        // The confirmation: one person per line (the line breaks are kept by the scoped rule of
+        // calendar-annotations.css while LIST_CLASS is on the body).
+        var parts = [t.willNotify + '\n' + bullets(who)];
         if (hidden.length > 0) parts.push(t.cannotSee + '\n' + bullets(hidden));
-        if (who.length > 0) parts.push(t.channels);
+        parts.push(t.channels);
         return parts.join('\n\n');
     }
 
@@ -199,8 +201,13 @@
     function confirmDialog(title, message, okLabel, cancelLabel) {
         var modal = window.FeedbackModal;
         if (!modal || typeof modal.confirm !== 'function') return Promise.resolve(false);
-        return Promise.resolve(modal.confirm('info', { title: title, message: message, okLabel: okLabel, cancelLabel: cancelLabel }))
-            .then(function (ok) { return ok === true; });
+        // The shared dialog prints its message as one paragraph; while this class is on the body, calendar-annotations.css
+        // keeps the list's line breaks (and only for this dialog: the class comes off however it is answered).
+        document.body.classList.add('cal-notify-dialog-open');
+        return Promise.resolve()
+            .then(function () { return modal.confirm('info', { title: title, message: message, okLabel: okLabel, cancelLabel: cancelLabel }); })
+            .then(function (ok) { return ok === true; })
+            .finally(function () { document.body.classList.remove('cal-notify-dialog-open'); });
     }
 
     function infoDialog(title, message) {
