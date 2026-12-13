@@ -6,10 +6,9 @@ using ShiftManager.Models;
 using ShiftManager.Pages.Api.Calendar.Annotations;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
-using ShiftManager.Tests.UnitTests.Services.Annotations;
 using ShiftManager.ViewComponents;
 using H = ShiftManager.Tests.Helpers.AnnotationEndpointHarness;
-using W = ShiftManager.Tests.UnitTests.Services.Annotations.AnnotationAuthorizationWorld;
+using W = ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
 
 namespace ShiftManager.Tests.UnitTests.Pages.Annotations;
 
