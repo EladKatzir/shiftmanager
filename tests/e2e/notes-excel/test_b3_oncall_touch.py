@@ -749,11 +749,11 @@ class Run(chc.Run):
             if refused:
                 j = refused["json"] or {}
                 rec["refusal"] = {"status": refused["status"], "code": j.get("code") or j.get("error"), "message": j.get("message")}
-                check(P, "ANNOTATION_NOTIFY_RATE_LIMITED" in refused["text"] and refused_msg in refused["text"], f"LEG04lim: the 429 answer is {refused['text'][:200]}")
+                check(P, j.get("error") == "ANNOTATION_NOTIFY_RATE_LIMITED" and j.get("message") == refused_msg, f"LEG04lim: the 429 answer is {ascii(refused['text'])[:200]}")
             # the sender sees the limit message in the panel
             page, net, orec = self.open_oc(MAIN, "s1", day=DAYS["leg"])
             self.post(MAIN, "NoteEdit", {"noteId": nid, "text": f"{self.leg['text']} last", "baseVersion": version})
-            st = self.open_by_key(page, ROW, d)
+            st = self.open_by_marker(page, "duty", d, ROW)          # (Shift+F2 opens the panel on a NEW note: the notify button only shows while no editor is open)
             if not check(P, '"notify"' in json.dumps(st["buttons"]) or any("[notify]" in b for b in st["buttons"]), f"LEG04lim: the panel offers no notify button: {st['buttons']} editor={st['editor'] and st['editor']['mode']} banners={st['banners']}"):
                 return
             with self.allow(page, 429):
@@ -884,6 +884,10 @@ class Run(chc.Run):
             page.locator('#js-feedback-confirm [data-action="cancel"]').click()
             page.wait_for_function("() => !document.querySelector('#js-feedback-confirm.is-open')", timeout=5000)
             self.close_panel(page)
+        # The app learns a person's language from the culture cookie: put MAIN back to English NOW (the Hebrew context is closed first - an open page keeps
+        # re-learning he-IL), or every later answer of the app to MAIN (the limit message, the pages) would be Hebrew.
+        self.drop(MAIN, "he")
+        self.restore_languages()
 
     # ------------------------------------------------------------------------------------------------------------ clean-up
     def remove_b3_fixtures(self):
