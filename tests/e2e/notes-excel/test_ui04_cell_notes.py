@@ -164,6 +164,7 @@ def run(ctx):
     ev["unexpectedFailures"] = r.unexpected
     ev["deliberateFailures"] = {f"{m} {p} {s}": n for (m, p, s), n in r.deliberate.items()}
     ev["cspReports"] = r.csp
+    ev["abortedRequests"] = {"count": r.aborted, "first": r.aborted_urls}
     ev["rateLimited429"] = r.rate_limited
     ctx.save("evidence", ev)
     sha7 = (ctx.cfg.build_sha or "unknown")[:7]

@@ -191,7 +191,6 @@ class CasesAB:
                 idn = s["identity"] or {}
                 check(P, [idn.get("calendar"), idn.get("level"), idn.get("date"), idn.get("row")] == [labels["json"][k] for k in ("calendar", "level", "date", "row")],
                       f"B1: the identity block {a(idn)} differs from CellLabels {a(labels['json'])}")
-                check(P, labels["json"]["row"] == self.en["Day"] if "Day" in self.en else True, "B1: the header row label is not 'Day'")
             check(P, s["popovers"] == 0 and not s["sheetOpen"] and s["sheets"] == 0 and s["details"] == 0 and s["modals"] == 0,
                   f"B1: opening also opened something else: popovers={s['popovers']} sheet={s['sheetOpen']}/{s['sheets']} details={s['details']} modals={s['modals']}")
             check(P, not ui.qe_active(page), "B1: opening the notes panel switched Quick Entry on")

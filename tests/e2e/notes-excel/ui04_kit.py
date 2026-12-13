@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import Error as PlaywrightError
@@ -112,7 +113,9 @@ class Section(_Section):
     def __exit__(self, et, ev, tb):
         if et is not None and issubclass(et, Exception) and not issubclass(et, (common.ConfigError, common.Skip, common.Inconclusive)):
             first = " | ".join(l.strip() for l in str(ev).splitlines()[:20] if l.strip())[:1800]
-            self.problems.append(f"{self.name}: section stopped by {et.__name__}: {first}")
+            frames = [f for f in traceback.extract_tb(tb) if os.path.basename(f.filename).startswith(("ui04_", "test_ui04"))]
+            where = f" at {os.path.basename(frames[-1].filename)}:{frames[-1].lineno}" if frames else ""
+            self.problems.append(f"{self.name}: section stopped by {et.__name__}{where}: {first}")
             return True
         return super().__exit__(et, ev, tb)
 
@@ -178,7 +181,7 @@ PANEL_JS = r"""() => {
     textDir: li.querySelector('.cal-note__text') ? li.querySelector('.cal-note__text').getAttribute('dir') : null,
     textChildren: li.querySelector('.cal-note__text') ? li.querySelector('.cal-note__text').querySelectorAll('*').length : null,
     deletedLabel: text(li.querySelector('.cal-note__deleted')), hiddenLabel: text(li.querySelector('.cal-note__hidden')),
-    actions: Array.from(li.querySelectorAll('.cal-note__actions button')).map(b => b.getAttribute('data-act')), editing: !!li.querySelector('.cal-note-editor') }));
+    actions: Array.from(li.querySelectorAll('.cal-note__actions button')).map(b => (b.getAttribute('data-act') || '').split(':')[0]), editing: !!li.querySelector('.cal-note-editor') }));
   const ed = q('.cal-note-editor');
   out.editor = ed ? { mode: ed.getAttribute('data-editor-mode'), value: ed.querySelector('textarea') ? ed.querySelector('textarea').value : null,
     maxlength: ed.querySelector('textarea') ? ed.querySelector('textarea').getAttribute('maxlength') : null, counter: text(ed.querySelector('.cal-note-editor__counter')),
@@ -265,7 +268,11 @@ class Base:
             need(res, "CellNotes_Title", "CellNotes_Close", "CellNotes_AddNote", "CellNotes_Edit", "CellNotes_Delete", "CellNotes_Restore", "CellNotes_History",
                  "CellNotes_ConfirmDeleteTitle", "CellNotes_DeletedNote", "CellNotes_DeletedHidden", "CellNotes_RowUnavailable", "CellNotes_ReadOnly",
                  "CellNotes_OpenInOverview", "CellNotes_BackToCalendar", "CellNotes_NoNotes", "CellNotes_ConflictTitle", "CellNotes_ErrTooLong", "Annotation_NotesCount",
-                 "CellNotes_Saved", "CellNotes_DeletedAnnounce", "CellNotes_RestoredAnnounce", "CellNotes_ConfirmDiscardTitle", "CellNotes_Discard", "CellNotes_KeepEditing")
+                 "CellNotes_Saved", "CellNotes_DeletedAnnounce", "CellNotes_RestoredAnnounce", "CellNotes_ConfirmDiscardTitle", "CellNotes_Discard", "CellNotes_KeepEditing",
+                 "CellNotes_ErrEmpty", "CellNotes_Save", "CellNotes_Cancel", "CellNotes_Overwrite", "CellNotes_UseTheirs", "CellNotes_ChangedElsewhere", "CellNotes_ConfirmDeleteOwn",
+                 "CellNotes_ConfirmDeleteOther", "CellNotes_TextHidden", "CellNotes_HistoryTitle", "CellNotes_HideHistory", "CellNotes_RevCreated", "CellNotes_RevEdited",
+                 "CellNotes_RevDeleted", "CellNotes_RevModeratorDeleted", "CellNotes_RevRestored", "CellNotes_RestoreVersion", "CellNotes_ErrForbidden", "CellNotes_Gone",
+                 "CellNotes_AddAsNew", "CellNotes_Edited", "CellNotes_You", "CellNotes_NewNote", "CellNotes_EditNote", "CellNotes_ThisAll", "CellNotes_Loading", "CellNotes_CellGone")
         self.uid = {p: db.user_id(p) for p in set(PERSONAS.values())}
         absent = [p for p, u in self.uid.items() if u is None]
         if absent:
@@ -281,6 +288,7 @@ class Base:
         self.deliberate = collections.Counter()
         self.rate_limited = 0
         self.aborted = 0
+        self.aborted_urls = []
         self.notes = {}                       # name -> note id (created through the app's endpoint)
         self.note_ids = []
         self.switch_on = False
@@ -295,6 +303,10 @@ class Base:
         self.ev["observations"].append({"what": what, **kw})
 
     def finding(self, fid, severity, text, **kw):
+        for f in self.ev["findings"]:
+            if f["id"] == fid:
+                f["count"] = f.get("count", 1) + 1          # the same finding seen again: counted, not repeated
+                return
         self.ev["findings"].append({"id": fid, "severity": severity, "text": text, **kw})
 
     def limit(self, text):
@@ -314,14 +326,23 @@ class Base:
         return f"scope={scope}&kind={kind}&date={date}&target={target}"
 
     # ---- pages -------------------------------------------------------------------------------------------------------
-    def page(self, persona, key="main", culture=None, **ctx_kw):
-        """The persona's page for ``key`` (one browser context per (persona, key)), logged in through the real form."""
+    DOCK_OFF_JS = """(() => { const add = () => { if (document.getElementById('ui04-dock-off')) return; const st = document.createElement('style'); st.id = 'ui04-dock-off';
+        st.textContent = '.bottom-dock, .bottom-dock * { pointer-events: none !important; }'; (document.head || document.documentElement).appendChild(st); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add(); })();"""
+
+    def page(self, persona, key="main", culture=None, dock=False, **ctx_kw):
+        """The persona's page for ``key`` (one browser context per (persona, key)), logged in through the real form.
+
+        ``dock=False`` (the default) lets pointer events pass through the shell's ``.bottom-dock`` (R135: in LTR it overlaps the lower part of the aside and its toggle
+        intercepts presses on the controls below it; known, recorded by case H6 with the dock real).  ``dock=True`` keeps the dock as the app serves it."""
         k = (persona, key)
         if k not in self.pages:
             if persona not in self.langs:
                 self.langs[persona] = {"initial": preferred_language(db.user_id(persona))}
             context, page = self.ctx.login(persona, **ctx_kw)
             self.langs[persona].setdefault("afterLogin", preferred_language(db.user_id(persona)))
+            if not dock:
+                context.add_init_script(self.DOCK_OFF_JS)
             context.add_init_script("""document.addEventListener('securitypolicyviolation', e => { try { console.warn('UI04-CSP ' + e.violatedDirective + ' ' + e.blockedURI); } catch (x) {} });""")
             self._hook(page, persona)
             self.pages[k] = (context, page)
@@ -373,8 +394,10 @@ class Base:
             failure = (r.failure or "")
             if "/hubs/" in r.url or "favicon" in r.url:
                 return
-            if "ERR_ABORTED" in failure and ("/Api/Telemetry" in r.url or r.resource_type in ("document", "image", "font")):
-                self.aborted += 1        # a navigation cancels the page's own beacons / sub-resources: not a failure of the feature
+            if "ERR_ABORTED" in failure:
+                self.aborted += 1        # a navigation cancels the page's own in-flight requests / beacons: counted and listed in the evidence, not a failure of the feature
+                if len(self.aborted_urls) < 40:
+                    self.aborted_urls.append(f"{p}: {r.method} {r.url.replace(ui.base(), '')[:100]}")
                 return
             self.unexpected.append(f"{p}: request failed {r.method} {r.url.replace(ui.base(), '')[:120]} ({failure[:60]})")
         page.on("requestfailed", on_failed)
@@ -417,7 +440,9 @@ class Base:
         """The persona's page parked on the (reload-free) Shifts calendar of Oren / Alhut for API calls."""
         page = self.page(persona, key)
         if ui.path_of(page.url) != "/Calendar/Shifts":
-            ui.goto(page, self.shifts_url())
+            resp = ui.goto(page, self.shifts_url(), expect_ok=False)      # a persona of another desk / molecule may be sent elsewhere: the API calls only need a session
+            if resp is not None and resp.status >= 400:
+                self.note("actor-park-refused", persona=persona, status=resp.status)
         return page
 
     def _call(self, page, js, arg, persona, tries=4):
@@ -466,8 +491,10 @@ class Base:
     def tag(self, text):
         return f"{self.label} {text}"
 
-    def new_note(self, persona, scope, kind, date, target, text, name=None):
-        res = self.post(persona, "Note", {"scope": scope, "kind": kind, "date": date, "target": target, "text": self.tag(text)})
+    def new_note(self, persona, scope, kind, date, target, text, name=None, label_last=False):
+        """A note through ``POST Note``.  The text starts with the run label, or ENDS with it when ``label_last`` (a text whose first strong character matters)."""
+        full = f"{text} {self.label}" if label_last else self.tag(text)
+        res = self.post(persona, "Note", {"scope": scope, "kind": kind, "date": date, "target": target, "text": full})
         nid = ((res["json"] or {}).get("note") or {}).get("id")
         if res["status"] != 201 or not nid:
             raise AssertionError(f"fixture {name or text[:30]!r}: POST Note as {persona} answered {res['status']}: {res['text'][:200]}")
@@ -598,7 +625,7 @@ class Base:
         """Every row this run wrote: the notes and revisions created after the run started (ids above the starting maximum), children first."""
         label = self.label
         new_notes = db.q("SELECT Id, Text FROM CalendarCellNotes WHERE Id > ?", (self.max_note,))
-        foreign = [n["Id"] for n in new_notes if not str(n["Text"]).startswith(label)]
+        foreign = [n["Id"] for n in new_notes if label not in str(n["Text"])]
         ids = [n["Id"] for n in new_notes]
         removed = {"revisions": 0, "notes": 0}
         if ids:
@@ -625,9 +652,13 @@ def identity(test_file):
     out = {"testFile": os.path.basename(test_file)}
     with open(test_file, "rb") as f:
         out["testSha256"] = hashlib.sha256(f.read()).hexdigest()
-    kit = os.path.join(os.path.dirname(test_file), "ui04_kit.py")
-    with open(kit, "rb") as f:
-        out["kitSha256"] = hashlib.sha256(f.read()).hexdigest()
+    here = os.path.dirname(test_file)
+    out["moduleSha256"] = {}
+    for name in ("ui04_kit.py", "ui04_cases_ab.py", "ui04_cases_cde.py", "ui04_cases_fghi.py"):
+        path = os.path.join(here, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                out["moduleSha256"][name] = hashlib.sha256(f.read()).hexdigest()
     try:
         head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
         dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, timeout=30)
