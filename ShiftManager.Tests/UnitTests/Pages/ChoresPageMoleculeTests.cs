@@ -127,10 +127,11 @@ public sealed class ChoresPageMoleculeTests : IDisposable
     public async Task AMilAccount_SwitchedToItsSecondDesk_GetsThatDesksMolecule()
     {
         await _world.SeedPersonasAsync();
-        using var home = _world.As(W.PMil);
-        using var switched = _world.As(W.PMil, switchedDesk: W.Desk3);
+        // One request at a time: the fixture's HttpContextAccessor is process-wide, the caller made last is "the request".
+        using (var home = _world.As(W.PMil))
+            (await OpenAsync(home)).MoleculeId.Should().Be(W.Molecule1);
 
-        (await OpenAsync(home)).MoleculeId.Should().Be(W.Molecule1);
+        using var switched = _world.As(W.PMil, switchedDesk: W.Desk3);
         var model = await OpenAsync(switched);
 
         model.MoleculeId.Should().Be(W.Molecule2, "Desk3 is a desk of Molecule 2");
@@ -190,10 +191,10 @@ public sealed class ChoresPageMoleculeTests : IDisposable
     [Fact]
     public async Task TheOwner_WithADeskSelected_StartsOnThatDesksMolecule()
     {
-        using var home = _world.As(W.Owner);
-        using var selected = _world.As(W.Owner, switchedDesk: W.Desk4);
+        using (var home = _world.As(W.Owner))
+            (await OpenAsync(home)).MoleculeId.Should().Be(W.Molecule1);
 
-        (await OpenAsync(home)).MoleculeId.Should().Be(W.Molecule1);
+        using var selected = _world.As(W.Owner, switchedDesk: W.Desk4);
         (await OpenAsync(selected)).MoleculeId.Should().Be(W.Molecule4);
     }
 

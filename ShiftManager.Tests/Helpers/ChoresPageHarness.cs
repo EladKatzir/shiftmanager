@@ -26,6 +26,16 @@ namespace ShiftManager.Tests.Helpers;
 /// </summary>
 public static class ChoresPageHarness
 {
+    /// <summary>
+    /// The request's HttpContext, held in a field. NOT <see cref="HttpContextAccessor"/>: that one keeps the context in a
+    /// process-wide AsyncLocal, and setting it for a second accessor clears the holder the caller's own tenant resolver
+    /// reads - after the method that built the page returns, the caller's active desk would read 0.
+    /// </summary>
+    public sealed class FixedAccessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; }
+    }
+
     /// <summary>A switch that is always in one state.</summary>
     public sealed class FixedSwitch : IAnnotationFeature
     {
@@ -54,7 +64,7 @@ public static class ChoresPageHarness
 
         var services = new ServiceCollection();
         services.AddSingleton(caller.Db);
-        services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = caller.Http });
+        services.AddSingleton<IHttpContextAccessor>(new FixedAccessor { HttpContext = caller.Http });
         services.AddSingleton<ITenantResolver>(caller.Tenant);
         services.AddSingleton<IGrantService>(caller.Grants);
         services.AddSingleton<ICompanyContext, CompanyContext>();

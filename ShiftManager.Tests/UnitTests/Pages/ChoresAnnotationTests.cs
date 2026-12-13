@@ -57,14 +57,16 @@ public sealed class ChoresAnnotationTests : IDisposable
 
     // ---- the page's calendar ----------------------------------------------------------------------------------------------
 
-    private static async Task<AnnotationConfig?> ModeConfigAsync(W.Caller caller, ChoresModel model, bool switchOn = true)
+    // Not an async method: the fixture's authorizer binds the process-wide HttpContextAccessor to the caller's request, and
+    // a binding made inside an async method is undone when it returns (the caller's active desk would then read 0).
+    private static Task<AnnotationConfig?> ModeConfigAsync(W.Caller caller, ChoresModel model, bool switchOn = true)
     {
         var preferences = new Mock<ICalendarModePreferenceService>();
         preferences.Setup(p => p.GetAsync(It.IsAny<int>(), It.IsAny<string>())).ReturnsAsync(CalendarInteractionMode.Regular);
         var builder = new CalendarModeConfigBuilder(new ChoresPageHarness.FixedSwitch(switchOn), W.Resolver(caller),
             W.Authorizer(caller), W.Validator(caller.Db), preferences.Object, caller.Db, new W.FixedTime(W.D));
         // Exactly the call of Chores.cshtml.
-        return await builder.ForChoresAsync(caller.Http.User, model.MoleculeId, model.CanWriteNote, model.CanEdit, model.ActiveDraftId);
+        return builder.ForChoresAsync(caller.Http.User, model.MoleculeId, model.CanWriteNote, model.CanEdit, model.ActiveDraftId);
     }
 
     private static async Task<ChoresModel> OpenAsync(W.Caller caller, bool switchOn = true, int? asksFor = null)
