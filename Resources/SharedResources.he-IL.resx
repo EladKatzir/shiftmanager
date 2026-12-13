@@ -17598,6 +17598,75 @@
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>שונה</value>
   </data>
+  <data name="Annotation_DraftChangedLive" xml:space="preserve">
+    <value>טיוטה · השתנה בלוח</value>
+  </data>
+  <data name="DraftClash_Title" xml:space="preserve">
+    <value>הערות השתנו בזמן העבודה על הטיוטה</value>
+  </data>
+  <data name="DraftClash_Intro" xml:space="preserve">
+    <value>בחרו מה לשמור בכל אחת. דבר לא יפורסם עד לאישור.</value>
+  </data>
+  <data name="DraftClash_Again" xml:space="preserve">
+    <value>הלוח השתנה שוב. בדקו את הבחירות.</value>
+  </data>
+  <data name="DraftClash_Live" xml:space="preserve">
+    <value>בלוח כעת</value>
+  </data>
+  <data name="DraftClash_Draft" xml:space="preserve">
+    <value>הטיוטה שלך</value>
+  </data>
+  <data name="DraftClash_KeepLive" xml:space="preserve">
+    <value>להשאיר את מה שבלוח</value>
+  </data>
+  <data name="DraftClash_UseDraft" xml:space="preserve">
+    <value>להשתמש בטיוטה שלי</value>
+  </data>
+  <data name="DraftClash_Empty" xml:space="preserve">
+    <value>(ריק)</value>
+  </data>
+  <data name="DraftClash_NoteDeleted" xml:space="preserve">
+    <value>(ההערה נמחקה)</value>
+  </data>
+  <data name="DraftClash_NoteGone" xml:space="preserve">
+    <value>(ההערה כבר לא קיימת)</value>
+  </data>
+  <data name="DraftClash_DraftDeletes" xml:space="preserve">
+    <value>(מחיקת ההערה)</value>
+  </data>
+  <data name="DraftClash_KeepLiveOnly" xml:space="preserve">
+    <value>לא ניתן עוד להחיל את השינוי מהטיוטה.</value>
+  </data>
+  <data name="DraftClash_KindFreeText" xml:space="preserve">
+    <value>טקסט בתא</value>
+  </data>
+  <data name="DraftClash_KindNote" xml:space="preserve">
+    <value>הערה</value>
+  </data>
+  <data name="DraftCommit_SaveFirst" xml:space="preserve">
+    <value>חלק מהטקסט לא נשמר. שמרו או בטלו אותו, ואז שמרו שוב את הטיוטה.</value>
+  </data>
+  <data name="DraftCommit_Unknown" xml:space="preserve">
+    <value>השרת לא ענה. רעננו את הדף כדי לראות אם הטיוטה נשמרה.</value>
+  </data>
+  <data name="DraftCommit_AnnotationUnauthorized" xml:space="preserve">
+    <value>הערה לא פורסמה (אין הרשאה):</value>
+  </data>
+  <data name="DraftCommit_AnnotationRejected" xml:space="preserve">
+    <value>הערה לא פורסמה:</value>
+  </data>
+  <data name="DraftCommit_NotPublished" xml:space="preserve">
+    <value>{0} הערות מהטיוטה לא פורסמו כי ההערות כבויות.</value>
+  </data>
+  <data name="CellNotes_DraftAdd" xml:space="preserve">
+    <value>טיוטה: הערה חדשה</value>
+  </data>
+  <data name="CellNotes_DraftEdit" xml:space="preserve">
+    <value>טיוטה: נערכה</value>
+  </data>
+  <data name="CellNotes_DraftDelete" xml:space="preserve">
+    <value>טיוטה: תימחק</value>
+  </data>
   <data name="CalAccess_SheetTitle" xml:space="preserve">
     <value>טקסט והערות</value>
   </data>

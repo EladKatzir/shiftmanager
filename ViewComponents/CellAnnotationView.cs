@@ -31,8 +31,10 @@ public sealed record InheritedAnnotationView(
 }
 
 /// <summary>A Free Text value the viewer's own active draft stages for the cell (UI-06 supplies it): rendered with a
-/// "draft" marker. An empty <paramref name="Text"/> is a staged clear.</summary>
-public sealed record StagedFreeTextView(string Text, int ChangeId = 0);
+/// "draft" marker. An empty <paramref name="Text"/> is a staged clear. <paramref name="LiveChanged"/> (UI-06): the live
+/// Free Text is no longer the version the value was staged on — someone changed it live meanwhile. The staged value stays
+/// on display (it is never overwritten by the live one) and the marker says "changed live"; the commit asks which to keep.</summary>
+public sealed record StagedFreeTextView(string Text, int ChangeId = 0, bool LiveChanged = false);
 
 /// <summary>
 /// What one anchor shows (05 §9, UI-02): the viewed level's Free Text preview (server-built, FND-03) and live note
@@ -68,11 +70,19 @@ public sealed class CellAnnotationView
     /// <summary>The viewer's staged draft Free Text, when a draft session supplies one.</summary>
     public StagedFreeTextView? Staged { get; init; }
 
+    /// <summary>UI-06: how many Cell Note changes (adds, edits, deletions) the viewer's own active draft stages on this cell
+    /// and level. They are not live notes: <see cref="NoteCount"/> and <see cref="HasOwnContent"/> do not count them; the
+    /// cell only carries the "draft" marker, and the notes panel lists them.</summary>
+    public int StagedNoteChanges { get; init; }
+
+    /// <summary>The viewer's draft stages something here (a Free Text value or a note change): the "draft" marker renders.</summary>
+    public bool HasStaged => Staged is not null || StagedNoteChanges > 0;
+
     /// <summary>The viewed level has Free Text or at least one live note: the cell is "annotated" (marker, chip indicators).</summary>
     public bool HasOwnContent => !string.IsNullOrEmpty(Preview) || NoteCount > 0;
 
     /// <summary>Something to draw at all: own content, another level's text or notes, or a staged value.</summary>
-    public bool HasAnything => HasOwnContent || Staged is not null
+    public bool HasAnything => HasOwnContent || HasStaged
         || Inherited.Any(i => !string.IsNullOrEmpty(i.Preview) || i.NoteCount > 0);
 }
 
