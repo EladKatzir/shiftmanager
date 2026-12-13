@@ -68,7 +68,8 @@ public sealed class ChoresInPlaceRefreshTests : IDisposable
     [Fact]
     public void TheInPlaceScript_RoutesThroughTheInPlaceRefresh_NeverGetChoresData_NeverReloads()
     {
-        var script = InPlaceScript(PageSource());
+        // Code only: the comments of the script explain what it does NOT call.
+        var script = string.Join('\n', InPlaceScript(PageSource()).Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
 
         script.Should().Contain("function refreshCalendarData");
         script.Should().Contain("triggerCalendarRefresh");

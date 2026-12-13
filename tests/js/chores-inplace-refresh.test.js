@@ -67,8 +67,9 @@ function page(opts) {
     const o = Object.assign({ guardOn: true, legacy: false, quickEntryInput: false }, opts || {});
     const log = { fetches: [], reloads: 0, swaps: 0, events: [] };
     const timers = makeTimers();
-    const state = { grid: { id: 'g0', scrollLeft: 0, scrollTop: 0, replaceWith(n) { log.swaps++; state.grid = n; } } };
-    const fresh = () => ({ id: 'fresh', scrollLeft: 0, scrollTop: 0, querySelector() { return null; } });
+    const grid = (id) => ({ id, scrollLeft: 0, scrollTop: 0, querySelector() { return null; }, replaceWith(n) { log.swaps++; state.grid = n; } });
+    const state = { grid: grid('g0') };
+    const fresh = () => grid('fresh');
     const net = {
         gate: null,
         respond(url) {
