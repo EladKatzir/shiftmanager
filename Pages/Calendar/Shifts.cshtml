@@ -355,6 +355,14 @@
     }
     else
     {
+        // SH-01 (DEF-ROWLESS, AC 3): with the annotation switch on, a calendar without rows still draws its grid — the
+        // date headers only — so the header Free Text and notes stay reachable; the "No shifts" message below stays.
+        // A C# statement, not markup: while the rule says no (switch off, or a calendar the caller may not view) it
+        // writes nothing, and the page is byte for byte today's empty state.
+        if (ShiftManager.Pages.Calendar.ShiftsModel.RendersRowlessGrid(Model.CalendarData, modeConfig))
+        {
+            @await Component.InvokeAsync("ExcelCalendarTable", Model.CalendarData)
+        }
         <div class="cal-empty">
             <div class="cal-empty__icon">
                 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
