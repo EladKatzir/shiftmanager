@@ -79,7 +79,7 @@ class Run:
         self.rows = []
         self.victims, self.vlist = {}, []
         self.initial_switch = None
-        self.oracle, self.page_oracle = {}, {}
+        self.oracle, self.page_oracle, self.api_wider = {}, {}, []
         self.controls = {}
         self.probes = {}
         self.unproven = []
@@ -422,21 +422,44 @@ class Run:
         self.ev["oracle"] = {f"{a}|{vk}|{kind}": s for (a, vk, kind), s in sorted(self.oracle.items())}
         self.ev["oraclePageRule"] = {f"{a}|{vk}|{kind}": x for (a, vk, kind), x in sorted(self.page_oracle.items())}
         for (a, vk, kind), x in sorted(self.page_oracle.items()):
-            self.note("oracle", f"{a} -> {vk} {kind}: the data endpoint answers {x['dataEndpoint']} but the page itself offers the target ({x['page']}): a pre-existing page / data-endpoint inconsistency, the "
+            if x["dataEndpoint"] == 200:
+                continue
+            self.note("oracle", f"{a} -> {vk} {kind}: the data endpoint answers {x['dataEndpoint']} but the page {x['page']}: a pre-existing page / data-endpoint inconsistency, the "
                                 f"annotation resolver follows the page rule")
+        for alias, vk, kind, url in self.api_wider:
+            self.fail("data-reads-in-project", f"{alias} reads {url.split('&startDate')[0]} (HTTP 200) of {vk} although the page itself does not offer that calendar to it - the data endpoint is wider than "
+                                               f"the page inside ONE Project (ScopeFilterService.cs:143-148: a View*Molecule grant of any scope opens any molecule)")
+
+    def page_rule(self, kind, v, url):
+        """(page url, pattern) of the page that RENDERS the calendar of ``kind``: it offers the target as the selected option when its own rule lets the caller view it."""
+        i, start = v.ids, self.w.d(0)
+        if kind == "chores":
+            return f"/Calendar/Chores?Start={start}&MoleculeId={i['molecule']}", rf'<option value="{i["molecule"]}" selected="selected"'
+        if kind == "overview":
+            return f"/Calendar/Team?Start={start}&SelectedCompanyId={i['desk']}", rf'<option value="{i["desk"]}" selected="selected"'
+        if kind.startswith("shifts"):
+            jt = re.search(r"jobTypeId=(\d+)", url).group(1)
+            return (f"/Calendar/Shifts?Start={start}&Mode=shift&MoleculeId={i['molecule']}&JobTypeId={jt}",
+                    rf'<select[^>]*id="moleculeSelect"[^>]*>(?:(?!</select>).)*<option value="{i["molecule"]}" selected="selected"')
+        return None
 
     def oracle_one(self, actor, v, kind, url):
         r = actor.get(url, limit=2000)
         status = r.status
-        if status != 200 and kind in ("chores", "overview"):
-            # The Chores page and the Team projection offer a molecule / desk by their own rule (ViewChores / AssignChores molecules; the shift-visible desks), which the
-            # annotation resolver mirrors: the data endpoint's stricter ScopeFilterService is not the page.  The page that RENDERS the target is the oracle then.
-            page = (f"/Calendar/Chores?Start={self.w.d(0)}&MoleculeId={v.ids['molecule']}", v.ids["molecule"]) if kind == "chores" else \
-                   (f"/Calendar/Team?Start={self.w.d(0)}&SelectedCompanyId={v.ids['desk']}", v.ids["desk"])
-            pr = actor.get(page[0], limit=3_000_000)
-            if pr.status == 200 and not pr.denied_page and re.search(rf'<option value="{page[1]}" selected="selected"', pr.text or ""):
-                self.page_oracle[(actor.alias, v.key, kind)] = {"dataEndpoint": status, "page": "renders the target as selected"}
+        rule = self.page_rule(kind, v, url)
+        # The annotation resolver mirrors the PAGE's rule for a calendar (Shifts: ShiftCalendarAccess, Chores: ViewChores / AssignChores molecules, Overview: the Team projection's
+        # shift-visible desks), not the stricter / wider data endpoint behind it (ScopeFilterService).  The page that RENDERS the target is therefore the oracle; where the data
+        # endpoint disagrees, that is recorded.
+        if rule is not None and (status != 200 or kind.startswith("shifts")):
+            pr = actor.get(rule[0], limit=3_000_000)
+            offered = pr.status == 200 and not pr.denied_page and re.search(rule[1], pr.text or "", re.S) is not None
+            if status != 200 and offered:
+                self.page_oracle[(actor.alias, v.key, kind)] = {"dataEndpoint": status, "page": "offers the target (the data endpoint refuses it)"}
                 status = 200
+            elif status == 200 and not offered:
+                self.page_oracle[(actor.alias, v.key, kind)] = {"dataEndpoint": status, "page": "does not offer the target (the data endpoint serves it)"}
+                self.api_wider.append((actor.alias, v.key, kind, url))
+                status = 403
         self.oracle[(actor.alias, v.key, kind)] = status
 
     def oracle_control(self, actor, v, kind, url):
