@@ -442,12 +442,19 @@ def sec_other_calendars(E):
         E.evidence[f"cell{name}"] = c
         E.check(c["band"] is not None and c["text"] and c["text"]["text"] == text and c["marker"] and c["marker"]["text"] == "1", f"{name}: the annotated cell shows {c['text'] and c['text']['text']!r}, marker {c['marker']}")
         E.check(len(g["floating"]) == 1 and g["floating"][0]["hidden"], f"{name}: with the pointer outside the grid the one shared pencil must be hidden: {g['floating']}")
-    # Overview and Team load their annotations in their own tasks (OV-01, TM-01): the assets are linked, no layer is drawn yet
+    # Overview draws its own annotation layer since OV-01 (desk-scoped, scope "overview:{desk}"; it was "no layer yet" in the first rounds); Team loads its
+    # annotations in its own task (TM-01) and still draws none: for both the stylesheet / script are linked once each
     for path in ("/Calendar/Overview", "/Calendar/Team"):
         ui.goto(page, path)
         g = grid(page)
         info = g or {}
-        E.check(info.get("calAnnot", 0) == 0 and not info.get("hasRootAttr"), f"{path}: draws an annotation layer ({info.get('calAnnot')}) although OV-01 / TM-01 are not built")
+        if path == "/Calendar/Overview":
+            scope = (info.get("root") or {}).get("data-annotation-scope") or ""
+            E.evidence["gridOverview"] = {k: info.get(k) for k in ("root", "calAnnot", "hasRootAttr", "cssLinks", "jsSrcs")}
+            E.check(info.get("calAnnot", 0) > 0 and info.get("hasRootAttr") and re.fullmatch(r"overview:\d+", scope),
+                    f"{path}: OV-01 - the Overview must draw its annotation layer with the grid scope 'overview:<desk>': containers {info.get('calAnnot')}, root {info.get('root')}")
+        else:
+            E.check(info.get("calAnnot", 0) == 0 and not info.get("hasRootAttr"), f"{path}: draws an annotation layer ({info.get('calAnnot')}) although TM-01 is not built")
         E.check(len(info.get("cssLinks", [])) == 1 and len(info.get("jsSrcs", [])) == 1, f"{path}: with the switch on the stylesheet / script should be linked once each: {info.get('cssLinks')} {info.get('jsSrcs')}")
 
 
