@@ -346,8 +346,13 @@ public class ChoresModel : PageModel
                 .ToList())
             .Where(kvp => kvp.Value.Count > 0)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-        // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped)
-        var viewerCompanyId = _companyContext.CompanyId ?? 0;
+        // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped).
+        // CH-01 (switch on): "own company" for this desk-scoped projection is the ACTIVE desk (the tenant resolver's, the
+        // desk whose Overview the caller is working in), as on the Overview page; with the switch off it stays the login
+        // claim's desk, as it always was.
+        var viewerCompanyId = _annotationFeature is not null && await _annotationFeature.IsEnabledAsync()
+            ? ActiveDeskId() ?? 0
+            : _companyContext.CompanyId ?? 0;
         var overviewNotes = allEntriesWithType.ToDictionary(
             kvp => kvp.Key,
             kvp => kvp.Value
