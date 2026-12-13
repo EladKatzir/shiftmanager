@@ -40,6 +40,11 @@ public sealed record AnnotationRange(
     IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), CellAnnotationSummary> Cells,
     IReadOnlyDictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), int>? ClearedFreeTextVersions = null)
 {
+    /// <summary>A range with nothing in it: what a cell nobody ever wrote to reads as (SEC-1: also what a person a Team projection
+    /// does not list reads as).</summary>
+    public static AnnotationRange Empty { get; } =
+        new(new Dictionary<(AnnotationAnchorKind Kind, DateOnly Date, int Target), CellAnnotationSummary>());
+
     /// <summary>The stored version of the viewed level's cleared Free Text of that cell; 0 when there is none.</summary>
     public int ClearedVersion(AnnotationAnchorKind kind, DateOnly date, int target) =>
         ClearedFreeTextVersions is not null && ClearedFreeTextVersions.TryGetValue((kind, date, target), out var version) ? version : 0;
@@ -112,7 +117,12 @@ public sealed record CellAnnotationDetail(
     CellAnchor Anchor,
     ServerFreeText? FreeText,
     IReadOnlyList<CellNoteView> Notes,
-    IReadOnlyList<InheritedLevelDetail> Inherited);
+    IReadOnlyList<InheritedLevelDetail> Inherited)
+{
+    /// <summary>The cell as a cell nobody ever wrote to reads (SEC-1: also what a person a Team projection does not list reads as).</summary>
+    public static CellAnnotationDetail Empty(CellAnchor anchor) =>
+        new(anchor, null, Array.Empty<CellNoteView>(), Array.Empty<InheritedLevelDetail>());
+}
 
 /// <summary>One Free Text revision. Every reader of the cell may see them all (PDR-15).</summary>
 public sealed record FreeTextRevisionView(

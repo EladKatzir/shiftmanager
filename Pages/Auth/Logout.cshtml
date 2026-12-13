@@ -3,8 +3,21 @@
 @using Microsoft.Extensions.Localization
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.Annotations.IAnnotationFeature AnnotationFeature
+@inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider FileVersionProvider
 @{
     Layout = null;
+    // UI-03b: after a logout every Free Text draft kept in this browser is removed (the layout already cleared the
+    // user's own when the logout form was submitted; this also covers a logout that did not come from that form).
+    // Only while the annotation switch is on and only once the user is logged out; glued to the end of an existing
+    // line, so with the switch off the page is byte-identical (pinned by LogoutAnnotationDraftsTests).
+    var annotationDraftsScript = Microsoft.AspNetCore.Html.HtmlString.Empty;
+    if (Model.LoggedOut && await AnnotationFeature.IsEnabledAsync())
+    {
+        var draftsSrc = FileVersionProvider.AddFileVersionToPath(HttpContext.Request.PathBase, Url.Content("~/js/calendar-annotation-drafts.js"));
+        annotationDraftsScript = new Microsoft.AspNetCore.Html.HtmlString(
+            "\r\n    <script src=\"" + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(draftsSrc) + "\" data-clear-all=\"true\"></script>");
+    }
 }
 
 <!DOCTYPE html>
@@ -36,6 +49,6 @@
                 <p style="color: var(--muted);" aria-live="polite"><loc key="Auth_PleaseWaitLoggingOut" /></p>
             }
         </div>
-    </main>
+    </main>@annotationDraftsScript
 </body>
 </html>

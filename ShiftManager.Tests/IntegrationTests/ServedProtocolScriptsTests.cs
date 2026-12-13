@@ -30,6 +30,14 @@ public sealed class ServedProtocolScriptsTests
         { "calendar-realtime.js", "pagehide" },
         { "calendar-quick-entry.js", "quickEntry" },
         { "calendar-annotation-expand.js", "calendar:annotation-patched" },
+        // UI-03b: the Free Text editor, its draft store, and the period navigation that now asks the guard
+        { "calendar-freetext-editor.js", "data-ft-action" },
+        { "calendar-annotation-drafts.js", "sm.annot.draft.v1:" },
+        { "calendar-keyboard-nav.js", "CalendarEditGuard" },
+        // UI-05: touch and keyboard access, and the two consumers of the router it changed
+        { "calendar-annotation-access.js", "data-cal-access-stop" },
+        { "calendar-bottom-sheet.js", "data-calendar-modes" },
+        { "calendar-modes.js", "touchstart" },
     };
 
     [Theory]
@@ -55,6 +63,12 @@ public sealed class ServedProtocolScriptsTests
             served.Should().Contain("module.exports", "the Node guard must survive: the unit tests can run against the served file");
             served.Should().Contain("typeof module");
             served.Should().Contain("CalendarEditGuard");
+        }
+
+        if (name is "calendar-freetext-editor.js" or "calendar-annotation-drafts.js")
+        {
+            served.Should().Contain("module.exports", "the Node guard must survive: the unit tests can run against the served file");
+            served.Should().Contain("typeof module");
         }
 
         var dump = Environment.GetEnvironmentVariable("SM_TEST_SERVED_JS_OUT");

@@ -38,6 +38,9 @@ public class NoteEditModel : AnnotationEndpointModel
         if (note is null)
             return NotFound();
         var access = await Services.Authorizer.AuthorizeWriteAsync(note.Anchor, userId);
+        // SEC-1: before the read-only 403 — a note on a person the Team page does not list is the answer for an unknown id.
+        if (await Services.TeamRoster.HidesAsync(access.Context, note.Anchor))
+            return NotFound();
         if (MapGate(access) is { } refused)
             return refused;
         if (!access.Permissions.CanEditNote(note))

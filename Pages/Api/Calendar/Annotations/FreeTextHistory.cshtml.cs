@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Pages.Api.Calendar.Annotations;
 
@@ -27,7 +28,10 @@ public class FreeTextHistoryModel : AnnotationEndpointModel
         if (resolved is not { } read || !read.Permissions.CanRead(anchor))
             return NotFound();
 
-        var revisions = await Services.Annotations.GetFreeTextHistoryAsync(anchor);
+        // SEC-1: a person the Team page does not list has no history, as an unknown id has none.
+        var revisions = await Services.TeamRoster.HidesAsync(read.Context, anchor)
+            ? Array.Empty<FreeTextRevisionView>()
+            : await Services.Annotations.GetFreeTextHistoryAsync(anchor);
         return Json(revisions.Select(r => new
         {
             version = r.Version,

@@ -5,10 +5,18 @@
    UI-01 / UI-02: the scripts of the three-mode selector and of the annotation previews, linked with asp-append-version
    (never through site.css @import — DEF-STALE). The STYLESHEET is linked from each page's Styles section
    (_CalendarAnnotationStyles), so it is in the head and a late <link> cannot flash unstyled markers.
+   UI-03b: calendar-freetext-editor.js (the Free Text editor) after the router it registers its activation with.
    Null model (switch off) → writes NOTHING, so the page stays byte-identical. *@
 @if (Model is not null)
 {
 <script src="~/js/calendar-annotations.js" asp-append-version="true"></script>
 <script src="~/js/calendar-modes.js" asp-append-version="true"></script>
+<script src="~/js/calendar-freetext-editor.js" asp-append-version="true"></script>
 <script src="~/js/calendar-annotation-expand.js" asp-append-version="true"></script>
+@* UI-04: the Cell Notes panel (05 order: ... freetext-editor -> cell-notes). It takes marker clicks from the expand script
+   with a window-level capture listener and looks every other module up at call time. *@
+<script src="~/js/calendar-cell-notes.js" asp-append-version="true"></script>
+@* UI-05: touch and keyboard access (the bottom sheet's entries, chips and date headers by keyboard). It only calls the
+   modules above and calendar-assignment-details.js, all looked up at call time. *@
+<script src="~/js/calendar-annotation-access.js" asp-append-version="true"></script>
 }

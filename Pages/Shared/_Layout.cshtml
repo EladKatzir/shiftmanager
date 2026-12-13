@@ -13,6 +13,7 @@
 @inject IAreaPaletteService AreaPaletteService
 @inject AppDbContext LayoutDb
 @inject ShiftManager.Services.Annotations.IAnnotationFeature LayoutAnnotationFeature
+@inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider LayoutFileVersionProvider
 @{
     var user = HttpContextAccessor?.HttpContext?.User;
     var name = user?.FindFirst(ClaimTypes.Name)?.Value ?? "";
@@ -74,6 +75,20 @@
             "\r\n    <meta name=\"sm-build\" content=\"" + ShiftManager.Services.Annotations.AnnotationBuildStamp.Value + "\">"
             + "\r\n    <meta name=\"sm-annotations\" content=\"on\">")
         : Microsoft.AspNetCore.Html.HtmlString.Empty;
+    // UI-03b: the draft-recovery store of the Free Text editor, on every page of the layout while the switch is on (it
+    // purges old drafts and clears the user's drafts when a logout form is submitted). One constant glued to the end of
+    // an existing script line, so with the switch off the page is byte-identical (pinned by LayoutAnnotationDraftsSwitchTests).
+    // The user id is written only when it is a number.
+    var annotationDraftsScript = Microsoft.AspNetCore.Html.HtmlString.Empty;
+    if (layoutAnnotationsOn)
+    {
+        var draftsSrc = LayoutFileVersionProvider.AddFileVersionToPath(Context.Request.PathBase, Url.Content("~/js/calendar-annotation-drafts.js"));
+        var draftsUser = int.TryParse(sidebarUserId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var draftsUserId)
+            ? " data-user-id=\"" + draftsUserId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\""
+            : "";
+        annotationDraftsScript = new Microsoft.AspNetCore.Html.HtmlString(
+            "\r\n    <script defer src=\"" + System.Text.Encodings.Web.HtmlEncoder.Default.Encode(draftsSrc) + "\"" + draftsUser + "></script>");
+    }
 }
 <!DOCTYPE html>
 <html lang="@lang" dir="@direction" data-theme="light" class="@(isHebrew ? "hebrew" : "english")"@calendarModesAttr>
@@ -288,7 +303,7 @@
     @* Section 3: Friends Highlight - Calendar friend highlighting toggle *@
     <script defer src="~/js/friends-highlight.js" asp-append-version="true"></script>
     @* Task 28: Cancel-or-shorten dialog for vacation/after-derived HOME chips *@
-    <script defer src="~/js/cancel-or-shorten-dialog.js" asp-append-version="true"></script>
+    <script defer src="~/js/cancel-or-shorten-dialog.js" asp-append-version="true"></script>@annotationDraftsScript
     @* A-002: Sidebar Collapse State Persistence - Apply BEFORE first paint to prevent flash *@
     <script>
     (function() {

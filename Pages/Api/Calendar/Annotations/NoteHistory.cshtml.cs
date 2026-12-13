@@ -32,6 +32,9 @@ public class NoteHistoryModel : AnnotationEndpointModel
         var resolved = await ResolveForReadAsync(note.Anchor.Calendar.ScopeKey, userId);
         if (resolved is not { } read || !read.Permissions.CanRead(note.Anchor))
             return NotFound();
+        // SEC-1: a note on a person the Team page does not list is no note to this viewer: the answer for an unknown id.
+        if (await Services.TeamRoster.HidesAsync(read.Context, note.Anchor))
+            return NotFound();
 
         var revisions = await Services.Annotations.GetNoteHistoryAsync(noteId,
             includeDeletedText: read.Permissions.CanSeeDeletedNoteText(note));

@@ -47,4 +47,24 @@ public static class CalendarRosterQueries
         ArgumentNullException.ThrowIfNull(users);
         return users.Where(u => u.CompanyId == deskCompanyId && u.AccountType == AccountType.Standard);
     }
+
+    /// <summary>
+    /// The Team page's rows of a desk (<c>TeamModel.LoadUsersAsync</c>): the ACTIVE Standard accounts of the desk who hold one of
+    /// the given job types. The page passes the one job type the viewer picked; the cell labels of a Team projection pass every
+    /// job type the page offers for the desk's molecule (the viewer may pick any of them), so a person is named to a Team-only
+    /// viewer exactly when the Team page could show them. A person without a job type is on no Team row.
+    /// </summary>
+    /// <param name="users">The users to filter.</param>
+    /// <param name="deskCompanyId">The desk whose Team calendar it is.</param>
+    /// <param name="jobTypeIds">The job type(s) of the rows.</param>
+    public static IQueryable<AppUser> UsersForTeam(IQueryable<AppUser> users, int deskCompanyId, IReadOnlyCollection<int> jobTypeIds)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(jobTypeIds);
+        return users.Where(u => u.CompanyId == deskCompanyId
+                             && u.JobTypeId != null
+                             && jobTypeIds.Contains(u.JobTypeId.Value)
+                             && u.AccountType == AccountType.Standard
+                             && u.IsActive);
+    }
 }
