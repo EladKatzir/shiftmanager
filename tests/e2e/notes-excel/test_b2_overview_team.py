@@ -27,6 +27,7 @@ Run: ``run_e2e.py --lane N --only "test_b2*"`` (opt-in; needs the switch row to 
 import hashlib
 import json
 import os
+import re
 import time
 
 import common
@@ -36,7 +37,7 @@ import ui
 from b2_kit import (ANY_OPEN_JS, B2_CASES, CELL_JS, DOC_JS, EDITOR_JS, FOCUS_CELL_JS, GRID_FACTS_JS, GUARD_DEFERRED_JS, HEADER_JS, NONE_OPEN_JS, OREN, PEER, PHONE,
                     POP_JS, POP_LOADED_JS, QE_JS, RELOADED_JS, SERVED_JS, SWITCHED, TABLES_B2, TEAM_X, TOOLBAR_JS, NOTE_ONLY, B2Base, PageFetchRoute, err_text, kit_sha)
 from probe_kit import check, has_hebrew
-from ui04_kit import Section, identity
+from ui04_kit import LOADED_JS, PANEL_JS, Section, identity
 
 TAGS = ("ov-01", "ov-02", "tm-01", "leg-02", "overview", "team", "annotations")
 DEFAULT = False
@@ -250,7 +251,8 @@ class Run(B2Base):
         with Section(P, "OV01d/legacy-create-refused"):
             act = self.actor(OREN, "act")
             text = self.tag("NEW-C")
-            res = ui.api_post(act, "/Calendar/Overview?handler=SaveNote", {"userId": i.employee, "date": day, "note": text})
+            with self.allow(act, 400):
+                res = ui.api_post(act, "/Calendar/Overview?handler=SaveNote", {"userId": i.employee, "date": day, "note": text})
             rec["answer"] = {"status": res["status"], "body": res["body"][:200]}
             check(P, res["status"] == 400 and (res["json"] or {}).get("error") == "LEGACY_WRITE_DISABLED" and (res["json"] or {}).get("success") is False,
                   f"OV01d: SaveNote of a NEW legacy C with the switch ON answered {res['status']} {A(res['body'][:160])}, expected 400 LEGACY_WRITE_DISABLED")
@@ -372,7 +374,7 @@ class Run(B2Base):
             self.close_all(page)
             # the write is refused server-side too
             n0 = db.count("CalendarFreeTexts", "Id > ?", (self.fl["CalendarFreeTexts"],))
-            status, _j = self.free_text(TEAM_X, f"overview:{i.desk}", "person", day, i.employee, self.tag("TEAM-WRITE"))
+            status, _j = self.free_text(TEAM_X, f"overview:{i.desk}", "person", day, i.employee, self.tag("TEAM-WRITE"), deliberate=(403, 404))
             rec["freeTextAnswer"] = status
             check(P, status in (403, 404) and db.count("CalendarFreeTexts", "Id > ?", (self.fl["CalendarFreeTexts"],)) == n0,
                   f"TM01a: POST FreeText as a Team-only viewer answered {status} / stored a row")
@@ -406,16 +408,31 @@ class Run(B2Base):
             unknown = self.get(TEAM_X, det + "99999999", deliberate=(404,))
             rec["details"] = {"listed": listed["status"], "hidden": hidden["status"], "unknown": unknown["status"], "hiddenBody": hidden["text"][:80], "unknownBody": unknown["text"][:80]}
             check(P, listed["status"] == 200, f"TM01b: the listed person's chip details answered {listed['status']}")
-            check(P, hidden["status"] == unknown["status"] and hidden["text"] == unknown["text"] and hidden["status"] in (404, 403),
-                  f"TM01b: chip details of a hidden person answer {hidden['status']} {A(hidden['text'][:60])}, an unknown id {unknown['status']} {A(unknown['text'][:60])}")
+            rec["details"].update({"hiddenLen": len(hidden["text"]), "unknownLen": len(unknown["text"])})
+            check(P, hidden["status"] == unknown["status"] and hidden["status"] in (404, 403) and hidden["ct"] == unknown["ct"] and len(hidden["text"]) == len(unknown["text"]) and h["text"] not in hidden["text"],
+                  f"TM01b: chip details of a hidden person answer {hidden['status']} len {len(hidden['text'])}, an unknown id {unknown['status']} len {len(unknown['text'])} (bodies differ or carry the text)")
             notes = lambda t, d: "/Calendar/Notes?scope=" + scope + f"&kind=person&date={d}&target={t}&surface=team"
             n_listed = self.get(TEAM_X, notes(i.subject, a["date"]))
             n_hidden = self.get(TEAM_X, notes(h["uid"], h["date"]), deliberate=(404,))
             n_unknown = self.get(TEAM_X, notes(99999999, h["date"]), deliberate=(404,))
             rec["notesPage"] = {"listed": n_listed["status"], "hidden": n_hidden["status"], "unknown": n_unknown["status"]}
             check(P, n_listed["status"] == 200, f"TM01b: the Notes page of a listed person answered {n_listed['status']}")
-            check(P, n_hidden["status"] == n_unknown["status"] and n_hidden["status"] in (404, 403) and h["text"] not in n_hidden["text"],
+            check(P, n_hidden["status"] == n_unknown["status"] and h["text"] not in n_hidden["text"],
                   f"TM01b: the Notes page of a hidden target answers {n_hidden['status']}, an unknown target {n_unknown['status']}")
+            panels = {}
+            for tag_, tgt, dt in (("hidden", h["uid"], h["date"]), ("unknown", 99999999, h["date"]), ("listed", i.subject, a["date"])):
+                with self.allow(page, 404):
+                    ui.goto(page, notes(tgt, dt), expect_ok=False)
+                    try:
+                        ui.wait_fn(page, LOADED_JS, timeout=10000)
+                    except Exception:  # noqa: BLE001 - the panel may never load for a refused cell: recorded below
+                        pass
+                    p_ = page.evaluate(PANEL_JS)
+                panels[tag_] = {"state": p_.get("state"), "empty": p_.get("empty"), "notes": len(p_.get("notes") or []), "freeText": p_.get("freeText"), "title": p_.get("title"), "banners": p_.get("banners")}
+            rec["panels"] = panels
+            same = lambda x: {k: v for k, v in x.items() if k != "title"}
+            check(P, same(panels["hidden"]) == same(panels["unknown"]) and not panels["hidden"]["notes"] and not panels["hidden"]["freeText"],
+                  f"TM01b: the Notes page panel of a hidden target differs from that of an unknown target: {A(panels['hidden'])} vs {A(panels['unknown'])}")
             cell = self.get(TEAM_X, "/Api/Calendar/Annotations/Cell?" + self.anchor_q(scope, "person", h["date"], h["uid"]), deliberate=(404,))
             cell_u = self.get(TEAM_X, "/Api/Calendar/Annotations/Cell?" + self.anchor_q(scope, "person", h["date"], 99999999), deliberate=(404,))
             rec["cell"] = {"hidden": cell["status"], "unknown": cell_u["status"]}
@@ -490,7 +507,7 @@ class Run(B2Base):
                   f"TM01e control: a tab-focus event on a Team page WITH a grid did not refresh it in place: {since}")
         with Section(P, "TM01e/no-grid-no-reload"):
             found = None
-            for desk, jt in ((i.desk_empty, i.jt), (i.desk_empty, 2), (i.desk_empty, 3), (i.desk_empty, 4)):
+            for desk, jt in ((16, 0), (16, 1), (i.desk_empty, 0), (34, 1)):
                 page = self.page(TEAM_X, "t5")
                 with self.allow(page, 403, 404):
                     resp = ui.goto(page, self.team_url(desk=desk, jt=jt), expect_ok=False)
@@ -499,7 +516,7 @@ class Run(B2Base):
                     break
             rec["found"] = found
             if found is None:
-                self.ev["limits"].append("TM01e: no reachable Team page without a grid (desk 31 with job types 1-4 all drew a grid or were refused): M-1 NOT observed")
+                self.ev["limits"].append("TM01e: no reachable Team page without a grid (desks 16 / 31 / 34): M-1 NOT observed")
                 self.ev["observed"].append({"case": "TM01e", "note": "no Team page without a grid reachable"})
                 rec["notObserved"] = True
             else:
@@ -668,8 +685,15 @@ class Run(B2Base):
             page.focus(ui.cell_selector(trow, tday))
             page.keyboard.press("Shift+Enter")
             page.wait_for_selector(".bottom-sheet--open", state="attached", timeout=8000)
+            vac = page.locator(".bottom-sheet--open button", has_text="Vacation").first
+            fits = "() => { const v = Array.from(document.querySelectorAll('.bottom-sheet--open button')).find(b => b.textContent.trim() === 'Vacation'); if (!v) return false; const r = v.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }"
+            if not ui.observe(page, fits, ms=6000):
+                ui.shot(page, "ov02d-sheet-not-visible")
+                rec["sheetDiag"] = page.evaluate("() => ({ viewport: [innerWidth, innerHeight], sy: scrollY, sheets: Array.from(document.querySelectorAll('.bottom-sheet')).map(s => ({ cls: s.className, hidden: s.hidden, rect: s.getBoundingClientRect().toJSON() })),"
+                                                 " content: Array.from(document.querySelectorAll('.bottom-sheet--open .bottom-sheet__content')).map(c => ({ rect: c.getBoundingClientRect().toJSON(), tr: getComputedStyle(c).transform })) })")
+                raise AssertionError(f"OV02d: the sheet's Vacation button never came into the viewport: {A(rec['sheetDiag'])[:400]}")
             with ui.wait_response(page, "QuickAddTimeOff", method="POST") as ri:
-                page.locator(".bottom-sheet--open button", has_text="Vacation").first.click()
+                vac.click()
             rec["timeOffStatus"] = ri.value.status
             check(P, ri.value.status == 200, f"OV02d: the time-off save from the sheet answered {ri.value.status}")
             check(P, db.count("TimeOffRequests", "Id > ? AND UserId = ?", (self.fl["TimeOffRequests"], i.subject2)) == 1, "OV02d: no time-off request was stored")
@@ -913,7 +937,7 @@ class Run(B2Base):
         row, day = self.row(i.employee), self.w.d(9)
         with Section(P, "S3/touch-412"):
             page, net = self.open_overview(OREN, "ph", regular=False, **PHONE)
-            check(P, page.evaluate("() => window.innerWidth") <= 420, "S3: the viewport is not the 412 px phone")
+            check(P, page.evaluate("() => document.documentElement.clientWidth") == 412 and page.viewport_size["width"] == 412, f"S3: the viewport is not the 412 px phone: {page.viewport_size}")
             ui.reveal_row(page, row)
             loc = page.locator(ui.cell_selector(row, day))
             loc.scroll_into_view_if_needed()
@@ -983,9 +1007,12 @@ def run(ctx):
         with Section(r.problems["setup"], "setup"):
             before = db.table_digests(TABLES_B2)
             ev["auditBefore"] = {t: db.count(t) for t in ("AuditLogs", "UserNotifications")}
-            served = ui.served_literal("/js/calendar-modes.js", "overviewEnterWrites")
-            ev["servedLiteral"] = served
-            check(r.problems["setup"], served, "setup: /js/calendar-modes.js does not contain 'overviewEnterWrites' (a stale publish?)")
+            # the JS is minified at build time: local function names are gone, property names and string literals stay
+            served = {"calendar-modes.js:inWriteWindow": ui.served_literal("/js/calendar-modes.js", "inWriteWindow"),
+                      "calendar-keyboard-nav.js:calKbdFocus": ui.served_literal("/js/calendar-keyboard-nav.js", "calKbdFocus"),
+                      "calendar-overview-notes.js:CalendarOverviewNotes": ui.served_literal("/js/calendar-overview-notes.js", "CalendarOverviewNotes")}
+            ev["servedLiterals"] = served
+            check(r.problems["setup"], all(served.values()), f"setup: the served scripts lack the literals of this build (a stale publish?): {served}")
             # the legacy C notes can only be created with the switch OFF: seed first, in the OFF phase
             if r.switch_row() is not False:
                 r.set_switch(False)

@@ -101,7 +101,7 @@ class B2Base(Base):
 
     def team_url(self, desk=None, jt=None, start=None, view=None):
         i = self.ids
-        u = f"/Calendar/Team?SelectedCompanyId={desk or i.desk}&SelectedJobTypeId={jt or i.jt}&Start={start or self.start}"
+        u = f"/Calendar/Team?SelectedCompanyId={desk or i.desk}" + ("" if jt == 0 else f"&SelectedJobTypeId={jt or i.jt}") + f"&Start={start or self.start}"
         return u + (f"&ViewMode={view}" if view else "")
 
     def attach_net(self, page):
@@ -149,15 +149,20 @@ class B2Base(Base):
     def state(self, page):
         return page.evaluate(STATE_JS)
 
+    SHEET_SETTLED_JS = "() => !document.querySelector('.bottom-sheet--open, .bottom-sheet--closing') && !document.body.classList.contains('bottom-sheet-open')"
+
     def close_all(self, page, tries=5):
+        """Close whatever is open.  A bottom sheet is waited out until its own close timer has run (calendar-bottom-sheet.js ``close()`` hides the sheet 300 ms
+        later: opening it again inside that window gets it hidden again by the stale timer - a harness pacing rule, see the report)."""
         for _ in range(tries):
             if not page.evaluate(ANY_OPEN_JS):
-                return True
+                break
             if page.evaluate("() => !!document.querySelector('.bottom-sheet--open')"):
                 page.evaluate("() => { const s = document.querySelector('.bottom-sheet--open'); const c = s && (s.querySelector('.bottom-sheet__close-btn') || s.querySelector('.bottom-sheet__close')); if (c) c.click(); }")
             else:
                 page.keyboard.press("Escape")
             ui.observe(page, NONE_OPEN_JS, ms=1200)
+        ui.observe(page, self.SHEET_SETTLED_JS, ms=3000)
         return not page.evaluate(ANY_OPEN_JS)
 
     def cell(self, page, row, date):
@@ -214,9 +219,9 @@ class B2Base(Base):
         self.ev["peers"].append({"n": self.peer_n, "note": name, "id": s["id"], "text": text})
         return full
 
-    def free_text(self, persona, scope, kind, date, target, text, base_version=None):
+    def free_text(self, persona, scope, kind, date, target, text, base_version=0, deliberate=None):
         """The Free Text endpoint (fixture / probe); -> ``(status, json)``."""
-        res = self.post(persona, "FreeText", {"scope": scope, "kind": kind, "date": date, "target": target, "text": text, "baseVersion": base_version})
+        res = self.post(persona, "FreeText", {"scope": scope, "kind": kind, "date": date, "target": target, "text": text, "baseVersion": base_version}, deliberate=deliberate)
         return res["status"], res["json"]
 
     # ---- clean-up ------------------------------------------------------------------------------------------------------
