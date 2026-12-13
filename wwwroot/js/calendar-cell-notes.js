@@ -268,6 +268,18 @@
     }
 
     /**
+     * Whether the keyboard focus has to be given back to the panel (UI-04 fix round). Pure: <c>info</c> = { hasActive, isBody,
+     * insideRoot, hidden }. Lost = nothing has it, the body has it, or it sits on an element OUTSIDE the panel that is no longer
+     * shown - the FeedbackModal hides its dialog when it is answered but the browser moves the focus off the hidden button only at
+     * its next focus fixup, so at the moment the answer arrives the active element is that hidden button, not the body.
+     * An element inside the panel, or a visible one elsewhere (the user moved on), is not lost.
+     */
+    function focusLost(info) {
+        if (!info || info.hasActive !== true || info.isBody === true) return true;
+        return info.insideRoot !== true && info.hidden === true;
+    }
+
+    /**
      * What Escape does (05 §9: modal dialogs -> bottom sheet -> expand popover -> editor -> notes aside). Every upper layer
      * keeps Escape for itself; the aside acts only while focus is inside it (a pinned panel must not close because the user
      * pressed Escape in the grid), innermost first: a conflict notice, the history view, the note editor, the panel.
@@ -1444,6 +1456,7 @@
         COUNTER_FROM: COUNTER_FROM,
         normalizeText: normalizeText,
         escapeTarget: escapeTarget,
+        focusLost: focusLost,
         chooseFocusReturn: chooseFocusReturn
     };
 
@@ -1793,18 +1806,33 @@
             event.stopPropagation();
             if (what === 'keepEditing') { controller.resolveConflict('keepEditing'); s.mount.focusKey('composer'); }
             else if (what === 'closeHistory') { closeHistoryAndFocus(s); }
-            else if (what === 'cancelEditor') { controller.cancelEditor().then(function (ok) { if (!ok) refocusEditor(s); }); }
+            else if (what === 'cancelEditor') { controller.cancelEditor().then(function (ok) { if (ok) afterWrite(); else refocusEditor(s); }); }
             else if (what === 'closePanel' && s.surface === 'aside') { closePanel(); }
         });
     }
 
-    function focusLost() {
-        return !document.activeElement || document.activeElement === document.body;
+    /** True when the element, or an ancestor, is not shown: a dialog without is-open, a hidden attribute, or (a real browser) no box. */
+    function notShown(el) {
+        for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+            if (n.hidden === true) return true;
+            if (/(^|\s)modal(\s|$)/.test(n.className || '') && !/(^|\s)is-open(\s|$)/.test(n.className || '')) return true;
+        }
+        return typeof el.getClientRects === 'function' && connected(el) && el.getClientRects().length === 0;
+    }
+
+    function focusIsLost(s) {
+        var active = document.activeElement;
+        return core.focusLost({
+            hasActive: !!active,
+            isBody: !!active && active === document.body,
+            insideRoot: !!active && !!s && s.root.contains(active),
+            hidden: !!active && notShown(active)
+        });
     }
 
     /** The FeedbackModal gives the focus back to nobody: after "Keep editing" the text the user was typing in gets it. */
     function refocusEditor(s) {
-        if (s && s.root.hidden !== true && focusLost() && s.controller.getState().editor) s.mount.focusKey('composer');
+        if (s && s.root.hidden !== true && focusIsLost(s) && s.controller.getState().editor) s.mount.focusKey('composer');
     }
 
     /**
@@ -1812,7 +1840,7 @@
      * (a dialog was answered "no"): the control that was pressed if it is still there, else the editor, else the panel itself.
      */
     function afterWrite() {
-        if (!shell || shell.root.hidden === true || !focusLost()) return;
+        if (!shell || shell.root.hidden === true || !focusIsLost(shell)) return;
         var last = shell.lastAction;
         if (last && shell.root.contains(last) && connected(last)) { giveFocus(last); return; }
         if (shell.controller.getState().editor && shell.mount.focusKey('composer')) return;
