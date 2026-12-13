@@ -550,6 +550,25 @@ def identity(test_file):
 
 
 # ------------------------------------------------------------------------------------------------------------------ fixtures
+RATE_WAITS = []          # every wait for the app's /Api/Calendar budget (60 requests a minute per client key, shared by all the tests of a minute): recorded
+
+
+def api_post(page, url, body):
+    """``ui.api_post``, waiting out the limiter with a bound: a 429 is not the answer of the endpoint under test (fix round 2: the fix-round test, run
+    right after another one, met the budget while it was still building its fixtures).  At most 8 waits of the server's own ``retryAfterSeconds``
+    (capped at 12 s each); the waits are recorded in the evidence (``rateLimitWaits``)."""
+    import time
+    r = ui.api_post(page, url, body)
+    for _ in range(8):
+        if r["status"] != 429:
+            break
+        retry = (((r.get("json") or {}).get("error") or {}).get("details") or {}).get("retryAfterSeconds") or 5
+        RATE_WAITS.append({"url": url[:60], "retryAfterSeconds": retry})
+        time.sleep(min(float(retry), 12.0) + 0.5)
+        r = ui.api_post(page, url, body)
+    return r
+
+
 class Fixtures:
     """Annotations (and the few calendar rows the chip cases need) written through the app's own endpoints; removed again by id.
 
@@ -589,7 +608,7 @@ class Fixtures:
     def save_text(self, page, key, scope, kind, date, target, text):
         sk = (self.scopes[scope], kind, day_str(date), target)
         body = {"scope": sk[0], "kind": kind, "date": sk[2], "target": target, "text": text, "baseVersion": self.versions.get(sk, 0)}
-        r = ui.api_post(page, "/Api/Calendar/Annotations/FreeText", body)
+        r = api_post(page, "/Api/Calendar/Annotations/FreeText", body)
         self.written.append({"key": key, "scope": scope, "kind": kind, "date": sk[2], "target": target, "op": "freeText", "status": r["status"]})
         if r["status"] != 200 or not isinstance(r["json"], dict) or "version" not in r["json"]:
             raise AssertionError(f"fixture {key}: POST FreeText {sk[0]} {kind} {sk[2]} target {target} -> {r['status']} {r['body'][:160]!r}")
@@ -601,7 +620,7 @@ class Fixtures:
 
     def add_note(self, page, key, scope, kind, date, target, text):
         body = {"scope": self.scopes[scope], "kind": kind, "date": day_str(date), "target": target, "text": text}
-        r = ui.api_post(page, "/Api/Calendar/Annotations/Note", body)
+        r = api_post(page, "/Api/Calendar/Annotations/Note", body)
         self.written.append({"key": key, "scope": scope, "kind": kind, "date": day_str(date), "target": target, "op": "note", "status": r["status"]})
         if r["status"] != 201:
             raise AssertionError(f"fixture {key}: POST Note {self.scopes[scope]} {kind} {day_str(date)} target {target} -> {r['status']} {r['body'][:160]!r}")
@@ -627,7 +646,7 @@ class Fixtures:
 
     def add_day_note(self, page, key, date, text):
         """A legacy day note (the chip in a date header) through the app's own endpoint; removed again by id in ``cleanup``."""
-        r = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": day_str(date), "text": f"{self.label}-{key} {text}", "moleculeId": self.mol, "jobTypeId": self.jt, "tabId": None})
+        r = api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": day_str(date), "text": f"{self.label}-{key} {text}", "moleculeId": self.mol, "jobTypeId": self.jt, "tabId": None})
         if r["status"] != 200 or not r["json"] or not r["json"].get("success"):
             raise AssertionError(f"fixture {key}: QuickAddDayNote {day_str(date)} -> {r['status']} {r['body'][:160]!r}")
         self.day_notes.append(r["json"]["dayNoteId"])
@@ -665,11 +684,11 @@ class Fixtures:
         answers = []
         try:
             for a in self.assignments:
-                answers.append({"clear": a, **scn.brief(ui.api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": a}))})
+                answers.append({"clear": a, **scn.brief(api_post(page, "/Calendar/Table?handler=ClearAssignment", {"assignmentId": a}))})
             for c in self.chores:
-                answers.append({"delete": c, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteChore", {"id": c}))})
+                answers.append({"delete": c, **scn.brief(api_post(page, "/Api/Calendar/DeleteChore", {"id": c}))})
             for n in self.day_notes:
-                answers.append({"deleteDayNote": n, **scn.brief(ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": n}))})
+                answers.append({"deleteDayNote": n, **scn.brief(api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": n}))})
         except Exception as ex:  # noqa: BLE001 - recorded: the labelled deletes below still run
             answers.append({"appCleanupFailed": f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:200]}"})
         for i in self.instances:
@@ -913,6 +932,7 @@ def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES, test_file=N
     """The shared skeleton: switch off -> ``pre(env)`` -> switch on -> writer logs in, dataset built -> ``body(env)`` -> cleanup (always), switch back,
     digest equality, PreferredLanguage restored.  Returns the dict the runner stores; the caller asserts nothing else."""
     env = Env(ctx, label_name)
+    del RATE_WAITS[:]
     env.evidence.update({"build": ctx.cfg.build_sha, "window": env.w.record(), "label": env.label, "lane": common.LANE, "otherLaneAtStart": other_lane()})
     if test_file:
         env.evidence.update(identity(test_file))
@@ -962,4 +982,5 @@ def run_with_dataset(ctx, label_name, body, pre=None, tables=TABLES, test_file=N
         if diff:
             env.problems.append(f"the DB digest of the touched tables differs before / after the run: {diff}")
         env.evidence["otherLaneAtEnd"] = other_lane()
+        env.evidence["rateLimitWaits"] = list(RATE_WAITS)
     return env
