@@ -1641,6 +1641,78 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* ==========================================================================
+   UI-05: touch and keyboard access (calendar-annotation-access.js) - BEGIN
+   --------------------------------------------------------------------------
+   Three small things, all behind the annotation switch (the classes and the attribute are written only by that script,
+   which is loaded only with the switch on):
+   - the section the script appends to the bottom sheet ("Edit free text", "Notes", "Details: {name}"): full-width
+     buttons of 44 px, the size of the sheet's other touch controls. The sheet's own surface and layer are untouched;
+   - a chip that is a tab stop (the chips of the focused cell, see the script) gets NO rule here: its focus ring is the
+     app's own for every tab stop (components.css, [tabindex]:not([tabindex="-1"]):focus-visible), and this stylesheet
+     declares no border and no outline on a chip (UI-02-FX2 AF-4: the chip's box is calendar.css's);
+   - the hint that describes such a chip to a screen reader: out of sight, never out of the accessibility tree.
+   Colours are theme tokens only (a surface always states its text colour); logical properties only; no layer of its own.
+   ========================================================================== */
+.cal-access-sheet {
+    margin-block-start: var(--space-3, 0.75rem);
+}
+
+.cal-access-sheet__title {
+    margin-block-end: var(--space-2, 0.5rem);
+}
+
+.cal-access-sheet__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2, 0.5rem);
+}
+
+.cal-access-sheet__btn {
+    display: block;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding-block: var(--space-2, 0.5rem);
+    padding-inline: var(--space-3, 0.75rem);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.cal-access-sheet__btn:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 2px;
+}
+
+.cal-access-hint {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+/* UI-05 - END */
+
+/* ==========================================================================
+   LEG-04: "Notify relevant people" (calendar-annotation-notify.js)
+   The confirmation lists one person per line. The shared feedback dialog prints
+   its message as one paragraph, so the line breaks are kept here, and only while
+   the script holds this class on the body (it takes it off when the dialog is
+   answered).
+   ========================================================================== */
+body.cal-notify-dialog-open .feedback-message {
+    white-space: pre-line;
+}
+
+/* ==========================================================================
    LEG-01: legacy day notes (the date-header chips and the day-notes panel)
    --------------------------------------------------------------------------
    Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
@@ -1821,15 +1893,4 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 .assignment-details__button--danger:hover,
 .assignment-details__button--danger:focus-visible {
     border-color: var(--danger);
-}
-
-/* ==========================================================================
-   LEG-04: "Notify relevant people" (calendar-annotation-notify.js)
-   The confirmation lists one person per line. The shared feedback dialog prints
-   its message as one paragraph, so the line breaks are kept here, and only while
-   the script holds this class on the body (it takes it off when the dialog is
-   answered).
-   ========================================================================== */
-body.cal-notify-dialog-open .feedback-message {
-    white-space: pre-line;
 }

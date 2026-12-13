@@ -34,6 +34,12 @@ public sealed class ServedProtocolScriptsTests
         { "calendar-freetext-editor.js", "data-ft-action" },
         { "calendar-annotation-drafts.js", "sm.annot.draft.v1:" },
         { "calendar-keyboard-nav.js", "CalendarEditGuard" },
+        // UI-05: touch and keyboard access, and the two consumers of the router it changed
+        { "calendar-annotation-access.js", "data-cal-access-stop" },
+        { "calendar-bottom-sheet.js", "data-calendar-modes" },
+        { "calendar-modes.js", "touchstart" },
+        // LEG-04: "Notify relevant people"
+        { "calendar-annotation-notify.js", "cal-notify-dialog-open" },
     };
 
     [Theory]
