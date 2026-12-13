@@ -752,6 +752,167 @@ public sealed class AnnotationNotifyServiceTests : IAsyncLifetime
             .And.NotContain("User 20").And.NotContain("SECRET");
     }
 
+    // ---- fix round 1 ------------------------------------------------------------------------------------------------------
+
+    /// <summary>I-1: the validator accepts the row of an area-scoped shift type on a molecule's calendar, but the Shifts
+    /// page reads no assignment of a type that has no molecule (ShiftCalendarQueries.AssignmentsForCalendar). The people
+    /// of the whole area on that shift are not "people on this cell": the sender's page never shows them.</summary>
+    [Theory]
+    [InlineData(W.AreaShared)]
+    [InlineData(W.AreaAlhut)]
+    public async Task Preview_OfTheSlotOfAnAreaScopedType_NamesNobodyTheSendersCalendarDoesNotShow(int areaType)
+    {
+        // Gil (Desk2) is seeded on AreaShared on D; add people of this molecule, of another molecule and of another desk.
+        Assign(areaType, W.Desk1, W.Alice);
+        Assign(areaType, W.Desk3, W.Dan);
+        Assign(areaType, W.Desk2, W.Bob, traineeId: W.PEmployee);
+        var anchor = H.Slot(ShiftsM1, areaType);
+        var noteId = await NoteAsync(anchor);
+
+        foreach (var id in new int?[] { null, noteId })
+        {
+            var preview = await PreviewAsync(anchor, id);
+            preview.Status.Should().Be(NotifyStatus.Ok, "the cell is a row of the calendar and holds a note");
+            preview.Recipients.Should().BeEmpty("the calendar shows nobody on this cell");
+            preview.CannotSee.Should().BeEmpty("no id and no name of a person the sender's page does not show");
+            preview.Token.Should().BeNull();
+        }
+        Stored().Should().BeEmpty();
+        _kit.Mail.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Preview_OfAMoleculesOwnSlot_StillOffersThePeopleOfEveryDeskOfTheMolecule_AndNotAnotherTypesPeople()
+    {
+        Assign(W.AreaShared, W.Desk1, W.Hana);                  // an area type the same day: not this cell
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+
+        var preview = await PreviewAsync(anchor, noteId);
+
+        Ids(preview.Recipients).Should().Equal(W.Alice, W.Bob);
+        preview.CannotSee.Should().BeEmpty();
+        (await SendAsync(preview.Token)).Sent.Should().Be(2);
+        Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.Bob);
+    }
+
+    private void SeedAuditedSends(int userId, int count, DateTimeOffset at, int desk = W.Desk1)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            _world.Db.AuditLogs.Add(new AuditLog
+            {
+                CompanyId = desk, UserId = userId, UserEmail = "x@fnd01.test", UserDisplayName = "x",
+                Action = AnnotationNotifyService.AuditAction, EntityType = "CalendarCellNote", EntityId = 1,
+                Description = "seeded", Timestamp = at.UtcDateTime, IpAddress = "Unknown", UserAgent = "Unknown"
+            });
+        }
+        _world.Db.SaveChanges();
+        _world.Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>I-2 / M-2: the hourly limit is counted from the audit trail, so a restart (a new process: a new limiter,
+    /// a new service, the same database) does not hand out twenty more sends.</summary>
+    [Fact]
+    public async Task TheTwentyFirstSendOfTheHour_IsRefused_AlsoAfterARestart()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        var token = (await PreviewAsync(anchor, noteId)).Token;
+        // Twenty sends of the last hour, audited under two desks (the sender switched desks in between).
+        SeedAuditedSends(Sender, 12, _kit.Clock.Now.AddMinutes(-50));
+        SeedAuditedSends(Sender, 8, _kit.Clock.Now.AddMinutes(-5), W.Desk2);
+        SeedAuditedSends(W.PMoleculeAdmin, 30, _kit.Clock.Now.AddMinutes(-5));   // somebody else's sends
+
+        var restarted = new AnnotationNotifyTestKit();          // nothing in memory
+        restarted.Clock.Now = _kit.Clock.Now;
+        using (var caller = _world.As(Sender))
+            (await restarted.For(caller).SendAsync(token, Sender)).Status.Should().Be(NotifyStatus.RateLimited);
+        Stored().Should().BeEmpty();
+        restarted.Mail.Should().BeEmpty();
+
+        // Eleven minutes later the twelve oldest have left the sliding hour.
+        restarted.Clock.Now = restarted.Clock.Now.AddMinutes(11);
+        using (var caller = _world.As(Sender))
+        {
+            var service = restarted.For(caller);
+            (await service.SendAsync((await service.PreviewAsync(anchor, noteId, Sender)).Token, Sender)).Sent.Should().Be(2);
+        }
+    }
+
+    [Fact]
+    public async Task TwentyAuditedSendsOlderThanAnHour_DoNotCount()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        SeedAuditedSends(Sender, 40, _kit.Clock.Now.AddMinutes(-61));
+
+        (await SendAsync((await PreviewAsync(anchor, noteId)).Token)).Sent.Should().Be(2);
+    }
+
+    /// <summary>M-1: a failure for one recipient in the middle of a send does not lose the others, is audited with the
+    /// ids actually served, and a retry serves only the one that failed.</summary>
+    [Fact]
+    public async Task AFailureForOneRecipient_StillServesTheOthers_IsAuditedWithThoseServed_AndARetryServesOnlyTheRest()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        Assign(W.AlhutMorning, W.Desk1, W.PEmployee);
+        var token = (await PreviewAsync(anchor, noteId)).Token;
+        _kit.FailInAppFor = W.Bob;                              // the middle one of Alice, Bob, PEmployee
+
+        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 2, 0));
+
+        Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.PEmployee);
+        _kit.Mail.Select(m => m.RecipientUserId).Should().BeEquivalentTo(new[] { W.Alice, W.PEmployee });
+        var audit = _world.Db.AuditLogs.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Action == AnnotationNotifyService.AuditAction).ToList();
+        audit.Should().ContainSingle().Which.Description.Should()
+            .EndWith(string.Create(CultureInfo.InvariantCulture, $"recipients={W.Alice},{W.PEmployee}"));
+
+        _kit.FailInAppFor = null;
+        (await SendAsync(token)).Should().Be(new NotifySendResult(NotifyStatus.Ok, 1, 2), "the retry serves Bob only");
+        Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.Bob, W.PEmployee);
+        _kit.Mail.Should().HaveCount(3);
+        _world.Db.AuditLogs.IgnoreQueryFilters().AsNoTracking()
+            .Count(a => a.Action == AnnotationNotifyService.AuditAction).Should().Be(2);
+        _world.Db.Database.CurrentTransaction.Should().BeNull("the send's transaction is finished either way");
+    }
+
+    /// <summary>M-3: bidi and other format characters (Unicode category Cf) of a display name cannot reorder the sentence
+    /// of the notification, the mail or the preview dialog.</summary>
+    [Fact]
+    public async Task FormatCharactersOfAName_AreDropped_FromThePreviewTheNotificationAndTheMail()
+    {
+        const string rlo = "\u202E", lri = "\u2066", pdi = "\u2069", rlm = "\u200F", zwsp = "\u200B", bom = "\uFEFF";
+        Edit(Sender, u => u.DisplayName = "Eve" + rlo + "gpj.exe" + pdi);
+        Edit(W.Alice, u => u.DisplayName = lri + "Ali" + zwsp + "ce" + rlm + bom);
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+
+        var preview = await PreviewAsync(anchor, noteId);
+        preview.Recipients.Single(p => p.Id == W.Alice).Name.Should().Be("Alice");
+        (await SendAsync(preview.Token)).Sent.Should().Be(2);
+
+        var texts = Stored().SelectMany(n => new[] { n.Title, n.Message })
+            .Concat(_kit.Mail.SelectMany(m => new[] { m.Subject, m.Html })).ToList();
+        foreach (var text in texts)
+            text.Where(ch => char.GetUnicodeCategory(ch) == UnicodeCategory.Format).Should().BeEmpty();
+        Stored().First().Message.Should().Contain("Evegpj.exe");
+        _kit.Mail.Single(m => m.RecipientUserId == W.Alice).Html.Should().Contain("<strong>Alice</strong>");
+    }
+
+    /// <summary>R140: a colleague's "look at this note" is not personally actionable: a recipient in Quiet mode gets the
+    /// in-app notification and no mail; an Engaged recipient still gets both.</summary>
+    [Fact]
+    public async Task ARecipientInQuietMode_GetsTheInAppNotificationOnly()
+    {
+        var (anchor, noteId) = await SlotWithAliceAndBobAsync();
+        await new ShiftManager.Services.NotificationPreferenceService(_world.Db, Microsoft.Extensions.Logging.Abstractions.NullLogger<ShiftManager.Services.NotificationPreferenceService>.Instance)
+            .SetEngagementModeAsync(W.Alice, W.Desk1, EngagementMode.Quiet);
+        _world.Db.ChangeTracker.Clear();
+
+        (await SendAsync((await PreviewAsync(anchor, noteId)).Token)).Sent.Should().Be(2);
+
+        Stored().Select(n => n.UserId).Should().Equal(W.Alice, W.Bob);
+        _kit.Mail.Select(m => m.RecipientUserId).Should().Equal(W.Bob);
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------------------------
 
     private static byte[] FromBase64Url(string value)

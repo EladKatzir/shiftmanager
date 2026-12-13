@@ -46,6 +46,9 @@ public sealed class AnnotationNotifyTestKit
 
     public AnnotationNotifyRateLimiter Limiter { get; }
 
+    /// <summary>Fix round 1 (M-1): storing the in-app notification of this user throws (a failure in the middle of a send).</summary>
+    public int? FailInAppFor { get; set; }
+
     /// <summary>The real resource-backed localizer (en + he-IL).</summary>
     public IStringLocalizer<SharedResources> Localizer { get; }
 
@@ -83,8 +86,17 @@ public sealed class AnnotationNotifyTestKit
         }).Build();
 
         var labels = new CellLabelService(db, W.Validator(db), W.JobTypes(db), names.Object, tenant, Localizer);
-        var notifications = new NotificationService(db, NullLogger<NotificationService>.Instance, tenant, mail.Object,
+        var realNotifications = new NotificationService(db, NullLogger<NotificationService>.Instance, tenant, mail.Object,
             Localizer, configuration, Mock.Of<ILocalizationService>(), names.Object);
+        // The real service, except that FailInAppFor's notification throws. Only CreateNotificationAsync is used.
+        var notificationsMock = new Mock<INotificationService>(MockBehavior.Strict);
+        notificationsMock.Setup(n => n.CreateNotificationAsync(It.IsAny<int>(), It.IsAny<ShiftManager.Models.Support.NotificationType>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<string?>()))
+            .Returns((int userId, ShiftManager.Models.Support.NotificationType type, string title, string message, int? id, string? kind) =>
+                userId == FailInAppFor
+                    ? throw new InvalidOperationException("LEG-04 test: the notification store failed")
+                    : realNotifications.CreateNotificationAsync(userId, type, title, message, id, kind));
+        var notifications = notificationsMock.Object;
         var preferences = new NotificationPreferenceService(db, NullLogger<NotificationPreferenceService>.Instance);
         var localization = Options.Create(new RequestLocalizationOptions
         {

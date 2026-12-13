@@ -67,6 +67,8 @@ test('the preview text lists who is notified, who cannot see the cell, and that 
 
     const nobody = core.previewMessage({ recipients: [], cannotSee: [{ id: 23, name: 'Dan' }], token: null }, T);
     assert.ok(nobody.includes(T.nobody) && nobody.includes('Dan'));
+    assert.equal(/[\r\n]/.test(core.previewMessage({ recipients: [], cannotSee: [{ id: 23, name: 'Dan' }, { id: 26, name: 'Ina' }], token: null }, T)), false, 'the information dialog is one paragraph: no line breaks to lose');
+    assert.ok(core.previewMessage({ recipients: [], cannotSee: [{ id: 23, name: 'Dan' }, { id: 26, name: 'Ina' }], token: null }, T).includes('Dan, Ina'));
     assert.equal(nobody.includes(T.channels), false);
 });
 
