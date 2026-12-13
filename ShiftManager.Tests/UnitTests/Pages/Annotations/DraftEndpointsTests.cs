@@ -43,6 +43,7 @@ public sealed class DraftEndpointsTests : IAsyncLifetime
         var body = H.AnchorBody(a);
         body["draftSessionId"] = session;
         body["text"] = text;
+        body["baseVersion"] = 0; // R139: required on the staging bodies, as on the live ones
         return body;
     }
 
@@ -128,7 +129,7 @@ public sealed class DraftEndpointsTests : IAsyncLifetime
         {
             H.StatusOf(await PostFreeTextAsync(W.PMoleculeAdmin, StageBody(session, Header(), "x"))).Should().Be(404);
             H.StatusOf(await PostNoteAsync(W.PMoleculeAdmin, StageBody(session, Header(), "x"))).Should().Be(404);
-            H.StatusOf(await PostNoteEditAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note, text = "x" })).Should().Be(404);
+            H.StatusOf(await PostNoteEditAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note, text = "x", baseVersion = 1 })).Should().Be(404);
             H.StatusOf(await PostNoteDeleteAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note })).Should().Be(404);
             H.StatusOf(await GetChangesAsync(W.PMoleculeAdmin, $"?draftSessionId={session}")).Should().Be(404);
             H.StatusOf(await GetPreviewAsync(W.PMoleculeAdmin, $"?draftSessionId={session}")).Should().Be(404);
@@ -148,7 +149,7 @@ public sealed class DraftEndpointsTests : IAsyncLifetime
 
         ShouldBeDraftInactive(await PostFreeTextAsync(W.PMoleculeAdmin, StageBody(session, Header(), "x")));
         ShouldBeDraftInactive(await PostNoteAsync(W.PMoleculeAdmin, StageBody(session, Header(), "x")));
-        ShouldBeDraftInactive(await PostNoteEditAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note, text = "x" }));
+        ShouldBeDraftInactive(await PostNoteEditAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note, text = "x", baseVersion = 1 }));
         ShouldBeDraftInactive(await PostNoteDeleteAsync(W.PMoleculeAdmin, new { draftSessionId = session, noteId = note }));
         ShouldBeDraftInactive(await GetChangesAsync(W.PMoleculeAdmin, $"?draftSessionId={session}"));
         ShouldBeDraftInactive(await GetPreviewAsync(W.PMoleculeAdmin, $"?draftSessionId={session}"));
@@ -224,7 +225,7 @@ public sealed class DraftEndpointsTests : IAsyncLifetime
         var p2Note = await Harness.CreateNoteAsync(H.Header(CalendarRef.Shifts(W.Molecule4, W.P2Job)), "p2", W.PP2Manager);
 
         H.StatusOf(await PostFreeTextAsync(W.PEmployee, StageBody(session, Header(), "x"))).Should().Be(403);
-        H.StatusOf(await PostNoteEditAsync(W.PEmployee, new { draftSessionId = session, noteId = p2Note, text = "x" })).Should().Be(404);
+        H.StatusOf(await PostNoteEditAsync(W.PEmployee, new { draftSessionId = session, noteId = p2Note, text = "x", baseVersion = 1 })).Should().Be(404);
         H.StatusOf(await PostNoteDeleteAsync(W.PEmployee, new { draftSessionId = session, noteId = p2Note })).Should().Be(404);
     }
 

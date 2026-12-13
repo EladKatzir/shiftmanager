@@ -106,7 +106,7 @@ public sealed class OverviewAnnotationMarkupTests : IAsyncLifetime
         };
         var builder = new CalendarAnnotationGridBuilder(W.Resolver(caller), W.Authorizer(caller),
             new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)), new W.FixedTime(W.D),
-            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)), caller.Db);
+            teamRoster: new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)), db: caller.Db);
         var component = new ExcelCalendarTableViewComponent(Mock.Of<ICalendarRowOrderService>(),
             Mock.Of<ICalendarColumnWidthService>(), feature.Object, builder)
         {
@@ -346,5 +346,39 @@ public sealed class OverviewAnnotationMarkupTests : IAsyncLifetime
         js.Should().NotContain("alert(").And.NotContain("window.confirm(");
         foreach (var name in new[] { "openNoteModal", "closeNoteModal", "saveNote", "deleteNote" })
             js.Should().Contain($"window.{name} = {name};");
+    }
+
+    // ---- fix round 1 (merge of UI-06): the drafter's staged overlay goes through the same gate ------------------------------------
+
+    [Fact]
+    public async Task AStagedOverlay_OnATeamProjection_IsDrawnOnlyForTheListedPeople()
+    {
+        // Overview has no Draft Mode; the builder is shared, so the rule is proved here: a staged value of a person the Team
+        // page does not list is never drawn, whatever the session stages (also on a cell with no live content).
+        using var caller = World.As(W.POtherDeskDirector);
+        const int session = 9;
+        StagedAnnotationView Staged(int id, int person, DateOnly date, string text) => new(id,
+            ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet, H.Person(Desk1, person, date), null, null, text, 0, DateTime.UtcNow);
+        var staging = new Mock<IDraftAnnotationStaging>();
+        staging.Setup(s => s.CheckSessionAsync(session, W.POtherDeskDirector)).ReturnsAsync(DraftSessionAccess.Active);
+        staging.Setup(s => s.GetStagedAsync(session)).ReturnsAsync(new[]
+        {
+            Staged(1, W.Alice, W.D.AddDays(1), "STAGED-LISTED"),      // no live content on that day
+            Staged(2, W.Ina, W.D, "STAGED-HIDDEN-ON-LIVE-CELL"),      // Ina has live content on D
+            Staged(3, W.Rina, W.D.AddDays(1), "STAGED-HIDDEN-BLANK")  // nothing live on that day
+        });
+        var builder = new CalendarAnnotationGridBuilder(W.Resolver(caller), W.Authorizer(caller),
+            new CalendarAnnotationService(caller.Db, new W.FixedTime(W.D)), new W.FixedTime(W.D), staging.Object,
+            new TeamProjectionRoster(caller.Db, W.JobTypes(caller.Db)), caller.Db);
+
+        var grid = await builder.BuildAsync(
+            new AnnotationConfig { ScopeKey = Desk1.ScopeKey, CalendarKey = Desk1.CalendarKey, DraftSessionId = session },
+            W.POtherDeskDirector, W.D, W.D.AddDays(6), Desk1Roster().Select(id => $"user-{id}"));
+
+        staging.Verify(s => s.GetStagedAsync(session), Times.Once, "the overlay was read: the test is not vacuous");
+        grid!.Cell(AnnotationAnchorKind.PersonDay, W.D.AddDays(1), W.Alice)!.Staged!.Text.Should().Be("STAGED-LISTED");
+        grid.Cells.Keys.Should().NotContain(k => k.TargetId == W.Ina || k.TargetId == W.Rina,
+            "no cell, live or staged, of a person the Team page does not list");
+        grid.Cells.Values.Where(v => v.Staged is not null).Select(v => v.Staged!.Text).Should().Equal("STAGED-LISTED");
     }
 }

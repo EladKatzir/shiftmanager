@@ -20,7 +20,8 @@
  *   onChange(fn)                 — fn(effective, previousEffective) after every effective change; returns an unsubscribe;
  *   registerActivation(mode, h)  — h(event, cell) for 'freeText' (UI-03) or 'quickEntry'; returns an unregister;
  *   routeFor(event, cell)        — 'sheet' | 'quickEntry' | 'freeText' | 'none', for the bottom sheet, keyboard
- *                                  navigation and the Overview double-click (UI-05, OV-01);
+ *                                  navigation and the Overview double-click (UI-05, OV-01); on Chores a Regular click
+ *                                  or tap on a person's day answers 'freeText' too (CH-01: editor or Add note);
  *   activate(event, cell)        — routeFor + the registered handler of that route; returns the route;
  *   config()                     — the page configuration read from #calendarModeSelector.
  * }
@@ -276,6 +277,17 @@
         return '';
     }
 
+    // CH-01 (05 section 9, "Regular click / tap per calendar"): on the Chores calendar a Regular click or tap on a person's
+    // day writes - the Free Text editor on a row the caller may write, Add note on any other row (the editor's activation
+    // decides which from the row's data-anchor-writable). Only a cell of an annotation row of a calendar the caller may
+    // view (the page configuration names its scope); the + button, chips and the annotation controls never get here
+    // (their own handlers return first), so "+" still opens the sheet.
+    function choresWritesOnPress(cell) {
+        var cfg = config();
+        if (!cfg.scopeKey || cfg.calendarKey.indexOf('chores:') !== 0) return false;
+        return !!(cell && typeof cell.closest === 'function' && cell.closest('tr[data-anchor-kind]'));
+    }
+
     function routeFor(event, cell) {
         if (!cell || !modesOn()) return 'none';
         var type = (event && event.type) || '';
@@ -307,6 +319,8 @@
         }
 
         if (eff === 'freeText' && hasHandler('freeText')) return 'freeText';
+        // Chores, Regular: a click and a tap alike (Enter keeps the sheet; F2 / Shift+F2 are the keyboard's way in).
+        if (eff === 'regular' && !isKey && hasHandler('freeText') && choresWritesOnPress(cell)) return 'freeText';
         // Routing by pointerType in every mode (touchscreen laptops): a tap opens the sheet, as today.
         if (touch) return 'sheet';
         if (eff === 'quickEntry') return 'quickEntry';

@@ -193,6 +193,7 @@
     function noteActions(note, opts) {
         var actions = [];
         if (!note || typeof note !== 'object') return actions;
+        if (note.staged === 'add') return actions;               // UI-06: a note that exists only in the draft has no id to act on
         if (opts && opts.readOnlyLevel) return ['history'];
         if (note.deleted === true) {
             if (note.canRestore === true) actions.push('restore');
@@ -493,7 +494,9 @@
 
         function applyCell(result) {
             if (result.status === 200 && result.body && typeof result.body === 'object') {
-                state.cell = result.body; state.load = 'ready'; state.failedStatus = null; state.stale = false;
+                // UI-06: in a draft the hook lays the staged changes over the live answer (what the drafter sees).
+                state.cell = drafting() && typeof hook.cellView === 'function' ? (hook.cellView(result.body) || result.body) : result.body;
+                state.load = 'ready'; state.failedStatus = null; state.stale = false;
                 state.groups = groupCell(state.cell);            // startAdd below reads canAddNote
                 reconcileEditor();
                 if (queuedAdd) {
@@ -908,6 +911,9 @@
             you: L.CellNotes_You || '(you)',
             edited: L.CellNotes_Edited || 'edited',
             deletedNote: L.CellNotes_DeletedNote || 'Deleted note',
+            draftAdd: L.CellNotes_DraftAdd || 'Draft: new note',
+            draftEdit: L.CellNotes_DraftEdit || 'Draft: edited',
+            draftDelete: L.CellNotes_DraftDelete || 'Draft: will be deleted',
             deletedHidden: L.CellNotes_DeletedHidden || 'The text of a deleted note is visible only to its author and to moderators. Open its history to read it.',
             historyTitle: L.CellNotes_HistoryTitle || 'History',
             revCreated: L.CellNotes_RevCreated || 'Created',
@@ -1056,6 +1062,10 @@
         var when = c.formatTime;
         var parts = [h('bdi', { class: 'cal-note__author' }, typeof note.authorName === 'string' ? note.authorName : '')];
         if (note.mine === true) parts.push(h('span', { class: 'cal-note__you' }, t.you));
+        // UI-06: a change that is only staged in the caller's draft says so (text label, not colour alone).
+        var draftText = note.staged === 'add' ? t.draftAdd : note.staged === 'edit' ? t.draftEdit : note.staged === 'delete' ? t.draftDelete : null;
+        if (draftText) parts.push(h('span', { class: 'cal-note__draft' }, draftText));
+        if (note.staged === 'add') return h('div', { class: 'cal-note__meta', id: 'calNoteMeta-' + note.id }, parts);
         parts.push(h('time', { class: 'cal-note__time', datetime: typeof note.createdAt === 'string' ? utcIso(note.createdAt) : false }, when(note.createdAt)));
         if (typeof note.updatedAt === 'string' && note.updatedAt !== note.createdAt && note.deleted !== true) {
             parts.push(h('span', { class: 'cal-note__edited' }, t.edited + ' ' + when(note.updatedAt)));
@@ -1492,6 +1502,13 @@
     // ---- transport, dialogs, toasts ----------------------------------------------------------------------------
 
     function transport(method, url, body) {
+        // UI-06: on a page in the caller's Draft session every note write goes through the draft hook (staged). A write
+        // that reaches this live transport there (the hook is missing) is refused, never sent to the calendar.
+        if (method === 'POST') {
+            var modes = window.CalendarModes;
+            var modeConfig = modes && typeof modes.config === 'function' ? modes.config() : null;
+            if (modeConfig && modeConfig.draftSessionId) return Promise.resolve({ status: 409, body: { error: 'DRAFT_STAGING_UNAVAILABLE' } });
+        }
         var init = { method: method, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } };
         if (method === 'POST') {
             init.headers['Content-Type'] = 'application/json';

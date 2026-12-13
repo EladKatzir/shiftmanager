@@ -37,6 +37,7 @@
     //       ("not reached yet"); the sentinel and the loading row are hidden for as long as the search lasts (applyAll).
     // Whoever sets a data row's display on the Shifts calendar asks this rule: the filter (applyFilter in Shifts.cshtml ->
     // setFilter + applyAll), the group collapse and expand (toggleGroup -> applyGroup) and the loader's reveal (revealRow).
+    // The Chores filter (applyFilter in Chores.cshtml, C17) asks it the same way; Chores has no group filter and no collapse.
     // Search text and group filter are page state handed in with setFilter; a page without a filter keeps the empty one, and
     // the rule is then "not collapsed and reached by the loader". The group header counts (R96) read matchesFilter().
     var filter = { query: '', disabled: Object.create(null) };
@@ -103,11 +104,31 @@
         for (var k = 0; k < chrome.length; k++) chrome[k].style.display = filter.query ? 'none' : '';
     }
 
+    // R96, the group header counts: how many of a group's rows match the filter (matchesFilter: the search text AND the group
+    // enabled), whatever the rows' collapse and lazy state - the number is a function of the filter alone. "(total)" when every
+    // row matches, "(matching/total)" otherwise. The one copy of the count rule: Shifts reaches it through
+    // window.updateGroupCounts (excel-calendar-groups.js), Chores calls it from its filter (C17).
+    function updateCounts() {
+        var counts = document.querySelectorAll('.excel-calendar__group-count[data-group-total]');
+        for (var i = 0; i < counts.length; i++) {
+            var band = counts[i].closest('.excel-calendar__group-header');
+            if (!band) continue;
+            var total = parseInt(counts[i].getAttribute('data-group-total'), 10);
+            var rows = document.querySelectorAll('tr[data-group-id="' + band.getAttribute('data-group-id') + '"]');
+            var matching = 0;
+            for (var j = 0; j < rows.length; j++) {
+                if (!rows[j].classList.contains('excel-calendar__group-header') && matchesFilter(rows[j])) matching++;
+            }
+            counts[i].textContent = matching === total ? '(' + total + ')' : '(' + matching + '/' + total + ')';
+        }
+    }
+
     window.CalendarRowVisibility = {
         setFilter: setFilter,
         matchesFilter: matchesFilter,
         applyGroup: applyGroup,
-        applyAll: applyAll
+        applyAll: applyAll,
+        updateCounts: updateCounts
     };
 
     // Take a row out of the lazy set (the loader has reached it) and show it as the rule says: not when its group is collapsed

@@ -114,29 +114,15 @@
 })();
 
 /**
- * Recompute (matching/total) for each group band: how many of the group's rows match the
- * current filter (the search text AND the group enabled in the group filter, see
- * CalendarRowVisibility.matchesFilter in calendar-lazy-rows.js), whatever the rows' collapse and
- * lazy-loading state (R96). The number is a function of the filter alone, so a collapse, an expand
- * or a lazy reveal never changes it. Called from applyFilter / clearFilter in
- * Pages/Calendar/Shifts.cshtml (and siblings - Chores and OnCall do not load this script).
+ * Recompute (matching/total) for each group band (R96): how many of the group's rows match the
+ * current filter, whatever the rows' collapse and lazy-loading state. The rule itself lives beside
+ * the row-visibility rule (CalendarRowVisibility.updateCounts in calendar-lazy-rows.js), so that a
+ * page that does not load this script (Chores) counts the same way. Called from applyFilter /
+ * clearFilter in Pages/Calendar/Shifts.cshtml.
  *
  * - If every row of a group matches, show "(total)"
  * - Otherwise show "(matching/total)"
  */
 window.updateGroupCounts = function () {
-    const counts = document.querySelectorAll('.excel-calendar__group-count[data-group-total]');
-    counts.forEach(function (countEl) {
-        const band = countEl.closest('.excel-calendar__group-header');
-        if (!band) return;
-        const groupId = band.getAttribute('data-group-id');
-        const total = parseInt(countEl.getAttribute('data-group-total'), 10);
-        const rows = document.querySelectorAll(
-            'tr[data-group-id="' + groupId + '"]:not(.excel-calendar__group-header)'
-        );
-        const matching = Array.prototype.filter.call(rows, function (r) {
-            return window.CalendarRowVisibility.matchesFilter(r);
-        }).length;
-        countEl.textContent = matching === total ? '(' + total + ')' : '(' + matching + '/' + total + ')';
-    });
+    window.CalendarRowVisibility.updateCounts();
 };

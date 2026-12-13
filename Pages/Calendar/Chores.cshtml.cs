@@ -37,6 +37,8 @@ public class ChoresModel : PageModel
     private readonly IDraftLifecycle _draftLifecycle;
     // FND-07: FF_CALENDAR_ANNOTATIONS — annotationResolutions on a draft commit are read only while it is on.
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+    // R93: the caller's ACTIVE desk (Owner selector, a member's validated switcher cookie, else the home desk).
+    private readonly ITenantResolver? _tenantResolver;
 
     public ChoresModel(
         AppDbContext db,
@@ -52,10 +54,12 @@ public class ChoresModel : PageModel
         IJusticeService justiceService,
         IDraftChoreService draftChoreService,
         IDraftLifecycle draftLifecycle,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        ITenantResolver? tenantResolver = null)
     {
         _db = db;
         _annotationFeature = annotationFeature;
+        _tenantResolver = tenantResolver;
         _choreService = choreService;
         _choreTypeService = choreTypeService;
         _choreCategoryService = choreCategoryService;
@@ -133,8 +137,12 @@ public class ChoresModel : PageModel
         }
         CurrentUserId = currentUserId;
 
-        // Get user's company and molecule
-        var companyId = _companyContext.CompanyId;
+        // Get user's company and molecule. R93 (always on): "the caller's own molecule" is the ACTIVE desk's - the desk the
+        // tenant resolver names (Owner selector, a multi-desk member's switcher cookie validated against the login's
+        // membership claim, else the home desk) - exactly as the annotation scope resolver reads it (05 section 3), and
+        // no longer the login claim's desk. A member who switched to a desk of another molecule gets that molecule's
+        // Chores calendar; the home molecule is then offered only through a ViewChores / AssignChores grant.
+        var companyId = ActiveDeskId();
         if (!companyId.HasValue)
         {
             _logger.LogWarning("User {UserId} has no company context", currentUserId);
@@ -212,6 +220,18 @@ public class ChoresModel : PageModel
             currentUserId, MoleculeId, ViewMode);
 
         return Page();
+    }
+
+    /// <summary>
+    /// R93: the desk the request acts in. The tenant resolver is always registered in the application; a page model
+    /// built by hand without one (older unit tests of the roster and the grouping) keeps the login claim's desk.
+    /// </summary>
+    private int? ActiveDeskId()
+    {
+        if (_tenantResolver is null)
+            return _companyContext.CompanyId;
+        var active = _tenantResolver.GetCurrentTenantId();
+        return active > 0 ? active : null;
     }
 
     private void CalculateDateRange()
@@ -326,8 +346,13 @@ public class ChoresModel : PageModel
                 .ToList())
             .Where(kvp => kvp.Value.Count > 0)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-        // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped)
-        var viewerCompanyId = _companyContext.CompanyId ?? 0;
+        // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped).
+        // CH-01 (switch on): "own company" for this desk-scoped projection is the ACTIVE desk (the tenant resolver's, the
+        // desk whose Overview the caller is working in), as on the Overview page; with the switch off it stays the login
+        // claim's desk, as it always was.
+        var viewerCompanyId = _annotationFeature is not null && await _annotationFeature.IsEnabledAsync()
+            ? ActiveDeskId() ?? 0
+            : _companyContext.CompanyId ?? 0;
         var overviewNotes = allEntriesWithType.ToDictionary(
             kvp => kvp.Key,
             kvp => kvp.Value
