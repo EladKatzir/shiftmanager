@@ -1241,7 +1241,7 @@ test('M2 the re-read after a declining panel closed FAILS: the clean editor clos
 const { runScript } = require('./helpers');
 
 /** Runs the REAL calendar-annotation-drafts.js as a page would (fake window, localStorage, data-user-id) and returns window.CalendarAnnotationDrafts. */
-function browserDrafts(storage, tabId) {
+function browserDrafts(storage, tabId, clock) {
     const session = memoryStorage();
     session.setItem('sm.annot.tab', tabId || 'tababc1');       // the same tab id on every load: a reload of the tab
     const listeners = [];
@@ -1251,7 +1251,8 @@ function browserDrafts(storage, tabId) {
         addEventListener(type, fn) { listeners.push({ type, fn }); }
     };
     win.window = win; win.document = doc;
-    runScript('calendar-annotation-drafts.js', { window: win, document: doc, Date, JSON, Math, String });
+    // clock: { t } — the script's Date.now(), so a test decides which draft is the newer one
+    runScript('calendar-annotation-drafts.js', { window: win, document: doc, Date: clock ? { now: () => clock.t } : Date, JSON, Math, String });
     assert.ok(win.CalendarAnnotationDrafts, 'the script published its object');
     assert.equal(win.CalendarAnnotationDrafts.tabId, tabId || 'tababc1');
     return win.CalendarAnnotationDrafts;
@@ -1388,17 +1389,18 @@ test('storage full: "Discard draft" still removes the unparked draft, and "Use d
 test('"Use draft" removes the parked draft only once the text is in the editor AND stored as the editor\'s own draft', async () => {
     const w = await sameTabRecovery();
     const remove = w.storage.removeItem;
-    let checked = 0;
+    const seen = [];                                            // recorded here, asserted AFTER the call: the store catches what removeItem throws
     w.storage.removeItem = function (k) {
         if (/\.held\./.test(k)) {
-            checked++;
-            assert.equal(w.view.text, 'my draft', 'the text is in the editor before the parked draft goes');
-            assert.ok(w.storage.keys().some((key) => !/\.held\./.test(key) && JSON.parse(w.storage.getItem(key)).text === 'my draft'), 'and in the own slot');
+            seen.push({
+                text: w.view.text,
+                inOwnSlot: w.storage.keys().some((key) => !/\.held\./.test(key) && JSON.parse(w.storage.getItem(key)).text === 'my draft')
+            });
         }
         return remove.call(w.storage, k);
     };
     w.editor.useRecovery();
-    assert.equal(checked, 1);
+    assert.deepEqual(seen, [{ text: 'my draft', inOwnSlot: true }], 'when the parked draft went, the text was in the editor and in the own slot');
 });
 
 test('"Use draft" when the own-slot write fails (storage full) keeps the parked draft', async () => {
@@ -1440,4 +1442,122 @@ test('pinned: a save of another text that lands after the editor left (onSaved) 
     await w.editor.open(A);
     assert.equal(w.view.model.panel.type, 'recovery');
     assert.equal(w.view.model.panel.older, true);
+});
+
+// ==== fix round 5: an OLDER draft in this tab's own slot while another tab holds a newer one (rr4 I-1) ==================================
+// All through the REAL window.CalendarAnnotationDrafts (vm-loaded script), two tab ids, one localStorage.
+
+const X = 'X typed in tab A', Y = 'Y typed in tab B';
+
+/** Tab A drafts X; tab B is offered X, presses Close and types Y; tab A comes back with the same tab id and opens the cell. */
+async function twoTabs(options) {
+    options = options || {};
+    const storage = options.storage || memoryStorage();
+    const clock = { t: 1000 };
+    const tab = (id) => makeWorld({ storage, drafts: (st) => browserDrafts(st, id, clock) });
+    const a1 = tab('tabaaa1');
+    a1.write(A, 'v1');
+    await a1.editor.open(A);
+    a1.type(X);
+    a1.timers.advance(400);
+    clock.t = 2000;
+    const b = tab('tabbbb2');
+    b.write(A, 'v1');
+    await b.editor.open(A);
+    assert.equal(b.view.model.panel.draft.text, X);
+    b.editor.closePanel();                                      // decide later
+    b.type(Y);
+    b.timers.advance(400);
+    clock.t = 3000;
+    if (options.beforeReturn) options.beforeReturn(storage);
+    const w = tab('tabaaa1');                                   // back button / unload prompt / crash restore: the same tab id
+    w.write(A, options.stored || 'v1');
+    if (options.stored) w.rows.set(keyOf(A), { text: options.stored, version: 1, exists: true, by: 'Dana' });
+    await w.editor.open(A);
+    w.clock = clock; w.tab = tab;
+    return w;
+}
+
+const FIVE = {
+    'Use draft': async (w) => { w.editor.useRecovery(); },
+    'Close + Escape': async (w) => { w.editor.closePanel(); w.editor.escape(); await w.tick(); },
+    'Discard draft + Escape': async (w) => { w.editor.discardRecovery(); w.editor.escape(); await w.tick(); },
+    'typing': async (w) => { w.type('new words'); w.timers.advance(400); },
+    'pagehide': async (w) => { w.editor.flushDraft(); }
+};
+
+test('I-1 two tabs, end to end: the newer draft (Y) is offered first, the tab\'s own older draft (X) is kept and offered at the next open', async () => {
+    const w = await twoTabs();
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.view.model.panel.draft.text, Y);
+    assert.deepEqual(draftTexts(w), [X, Y]);
+    assert.ok(w.storage.keys().some((k) => /tabaaa1\.held\.1000$/.test(k)), 'X left the tab\'s own slot, with its age: ' + w.storage.keys().join(' '));
+    w.editor.discardRecovery();                                 // the user does not want Y
+    w.editor.escape();
+    await w.tick();
+    assert.deepEqual(draftTexts(w), [X]);
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.view.model.panel.draft.text, X, 'now X is offered');
+    w.editor.useRecovery();
+    assert.equal(w.view.text, X);
+    assert.equal(await w.editor.saveIfDirty(), true);
+    assert.equal(w.row(A).text, X);
+    assert.deepEqual(draftTexts(w), []);
+});
+
+for (const [name, act] of Object.entries(FIVE)) {
+    test('I-1 two tabs: the own older draft survives "' + name + '" on the offered newer one', async () => {
+        const w = await twoTabs();
+        await act(w);
+        assert.ok(draftTexts(w).includes(X), name + ': ' + JSON.stringify(draftTexts(w)));
+        if (name !== 'Discard draft + Escape' && name !== 'Use draft') assert.ok(draftTexts(w).includes(Y), 'Y is undecided too: ' + JSON.stringify(draftTexts(w)));
+    });
+    test('I-1 two tabs, storage FULL (X cannot be parked): it is protected in its slot through "' + name + '"', async () => {
+        const w = await twoTabs({ storage: quotaStorage(), beforeReturn: (st) => { st.full = true; } });
+        assert.equal(w.view.model.panel.draft.text, Y);
+        assert.ok(!w.storage.keys().some((k) => /\.held\./.test(k) && JSON.parse(w.storage.getItem(k)).text === X), 'X is still in the own slot');
+        w.storage.full = false;                                 // room again: an overwrite of the slot would now succeed
+        await act(w);
+        assert.ok(draftTexts(w).includes(X), name + ': ' + JSON.stringify(draftTexts(w)));
+    });
+}
+
+test('I-1 storage full, then room again: the protected own draft is parked at the next open and offered in its turn', async () => {
+    const w = await twoTabs({ storage: quotaStorage(), beforeReturn: (st) => { st.full = true; } });
+    w.storage.full = false;
+    w.editor.useRecovery();                                     // Y goes into the editor; the own slot (X) may not be written
+    assert.equal(w.view.text, Y);
+    assert.deepEqual(draftTexts(w), [X, Y], 'Y stays stored too until it is saved');
+    assert.equal(await w.editor.saveIfDirty(), true);
+    w.editor.escape();
+    await w.tick();
+    assert.ok(draftTexts(w).includes(X));
+    await w.editor.open(A);
+    assert.equal(w.view.model.panel.draft.text, X);
+    assert.ok(w.storage.keys().some((k) => /tabaaa1\.held\./.test(k)));
+});
+
+test('I-1 an own-slot draft that IS the stored text is removed, not parked', async () => {
+    const w = await twoTabs({ stored: X });
+    assert.deepEqual(draftTexts(w), [Y]);
+    assert.equal(w.view.model.panel.draft.text, Y);
+});
+
+test('M-3 open(anchor, { pendingText }) on a cell with a draft of the same tab: the draft is parked and offered FIRST, the pending text never overwrites it', async () => {
+    const storage = memoryStorage();
+    const clock = { t: 1000 };
+    const first = makeWorld({ storage, drafts: (st) => browserDrafts(st, 'tabaaa1', clock) });
+    first.write(A, 'v1');
+    await first.editor.open(A);
+    first.type('my draft');
+    first.timers.advance(400);
+    clock.t = 2000;
+    const w = makeWorld({ storage, drafts: (st) => browserDrafts(st, 'tabaaa1', clock) });
+    w.write(A, 'v1');
+    await w.editor.open(A, { pendingText: 'pending words' });
+    assert.equal(w.view.text, 'v1\npending words');
+    assert.equal(w.view.model.panel.type, 'recovery');
+    assert.equal(w.view.model.panel.draft.text, 'my draft');
+    assert.deepEqual(draftTexts(w), ['my draft', 'v1\npending words']);
 });

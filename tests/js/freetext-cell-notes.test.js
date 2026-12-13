@@ -53,10 +53,11 @@ function boot(options) {
     cell.appendChild(marker); row.appendChild(cell); grid.appendChild(row); doc.body.appendChild(grid);
 
     const unsaved = { on: !!options.unsaved, saveAll: 0 };
+    let hooks = null;
     win.CalendarAnnotations = {
         anchorOf: (el) => (el && typeof el.closest === 'function' && (el.closest('td[data-date]') || el === cell) ? Object.assign({ writable: true, inWriteWindow: true, cell }, ANCHOR) : null),
         view: () => ({ scopeKey: 'shifts:1:2' }),
-        setHooks() {}, failures: () => [], clearFailure() {}, isSaving: () => false, readCell: async () => ({ ok: false, reason: 'failed' }),
+        setHooks(h) { hooks = h; }, failures: () => [], clearFailure() {}, isSaving: () => false, readCell: async () => ({ ok: false, reason: 'failed' }),
         normalizeText: (x) => String(x == null ? '' : x)
     };
     win.CalendarEditGuard = {
@@ -71,6 +72,12 @@ function boot(options) {
     }
 
     // What the notes script was asked for from outside (the editor), and what it then did: one GET Cell per panel it opens.
+    // options.editorWork: the EDITOR itself has unsaved work — a save of a cell failed after its editor had moved on (the
+    // runtime tells the editor through its onSaveFailed hook; the mark stays until the user resolves it).
+    if (options.editorWork) {
+        assert.ok(hooks && typeof hooks.onSaveFailed === 'function', 'the editor registered its hooks with the runtime');
+        hooks.onSaveFailed({ scope: 'shifts:1:2', kind: 'slot', date: '2026-01-06', target: 9 }, { reason: 'failed', text: 'not saved yet' });
+    }
     const opened = [];
     if (win.CalendarCellNotes) {
         const real = win.CalendarCellNotes.addNote;
@@ -133,7 +140,7 @@ test('both scripts loaded, nothing unsaved: a marker click goes straight to the 
 });
 
 test('both scripts loaded, unsaved work: the editor holds the marker click, saves, and its REPLAYED click opens the notes panel once', async () => {
-    const p = boot({ unsaved: true });
+    const p = boot({ unsaved: true, editorWork: true });
     const first = p.send('click', p.marker);
     assert.equal(first.defaultPrevented, true);
     assert.equal(p.cellReads(), 0, 'not before the save');
@@ -148,7 +155,7 @@ test('both scripts loaded, unsaved work: the editor holds the marker click, save
 test('both scripts loaded, unsaved work, the cell re-rendered by the save: the click is replayed on the NEW marker', async () => {
     let fresh = null, freshClicks = 0;
     const p = boot({
-        unsaved: true,
+        unsaved: true, editorWork: true,
         rerender({ doc, cell, marker }) {
             cell.removeChild(marker);
             fresh = doc.createElement('button'); fresh.className = 'cal-notes-marker'; fresh.textContent = '3';
@@ -162,4 +169,14 @@ test('both scripts loaded, unsaved work, the cell re-rendered by the save: the c
     assert.equal(freshClicks, 1);
     assert.equal(p.cellReads(), 1);
     assert.equal(p.win.CalendarCellNotes.isOpen(), true);
+});
+
+test('M-1 only an unsaved NOTE in the notes panel (the editor has no work): a marker click is NOT held — the notes script decides (its own discard / keep-editing dialog)', async () => {
+    const p = boot({ unsaved: true });                          // the guard reports unsaved work; none of it is the editor's
+    const e = p.send('click', p.marker);
+    assert.equal(p.unsaved.saveAll, 0, 'the editor did not run saveAll (the notes input would refuse it and take the focus)');
+    assert.equal(e.defaultPrevented, true, 'taken by the notes script itself');
+    await settle();
+    assert.equal(p.unsaved.saveAll, 0);
+    assert.equal(p.cellReads(), 1, 'the click reached the notes script directly');
 });

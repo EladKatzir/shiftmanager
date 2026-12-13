@@ -701,3 +701,26 @@ test('draft store: park() that cannot write the new key (storage full) leaves th
     assert.deepEqual(storage.keys(), [original]);
     assert.equal(store.newest(ANCHOR_KEY).text, 'kept');
 });
+
+// ==== fix round 5 ====================================================================================================================
+
+test('draft store: parkOwn() parks whatever sits in this tab\'s own slot of the anchor, and says what it did', () => {
+    const { createDraftStore } = drafts();
+    const storage = memoryStorage();
+    const store = createDraftStore({ storage, userId: 51, tabId: 'A', now: () => 1000 });
+    assert.equal(store.parkOwn(ANCHOR_KEY), null, 'nothing in the slot');
+    store.save(ANCHOR_KEY, 'mine', 3);
+    const own = storage.keys()[0];
+    const parked = store.parkOwn(ANCHOR_KEY);
+    assert.equal(parked.text, 'mine');
+    assert.equal(parked.parked, true);
+    assert.notEqual(parked.storageKey, own);
+    assert.deepEqual(storage.keys(), [parked.storageKey]);
+    assert.equal(store.parkOwn(ANCHOR_KEY), null, 'the slot is empty again; a parked draft is not parked twice');
+
+    store.save(ANCHOR_KEY, 'again', 3);
+    const slot = storage.keys().find((k) => k !== parked.storageKey);
+    storage.setItem = () => { throw new Error('QuotaExceededError'); };
+    assert.deepEqual(store.parkOwn(ANCHOR_KEY), { storageKey: slot, text: 'again', parked: false }, 'storage full: it stays, and the caller is told');
+    assert.equal(storage.keys().length, 2);
+});
