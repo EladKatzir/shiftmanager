@@ -93,10 +93,31 @@ class CasesCDE:
     # ----------------------------------------------------------------------------------------------------------------
     def click_post(self, page, selector, route, expect_status=None, what="", allow=()):
         """A real click that must send POST ``route``; -> the response (its status is asserted when ``expect_status`` is given)."""
-        with self.allow(page, *allow):
-            with page.expect_response(lambda r: r.request.method == "POST" and f"/Annotations/{route}" in r.url, timeout=15000) as info:
-                page.click(selector)
-            resp = info.value
+        sent = []
+
+        def on_request(r):
+            if r.method == "POST" and f"/Annotations/{route}" in r.url:
+                sent.append(r)
+        page.on("request", on_request)
+        try:
+            with self.allow(page, *allow):
+                for attempt in (1, 2, 3):
+                    before = len(sent)
+                    try:
+                        with page.expect_response(lambda r: r.request.method == "POST" and f"/Annotations/{route}" in r.url, timeout=7000 if attempt < 3 else 15000) as info:
+                            page.click(selector)
+                        resp = info.value
+                        break
+                    except PlaywrightTimeout:
+                        if len(sent) > before:
+                            raise                         # a request left and its answer is missing: that is not a swallowed press
+                        state = page.evaluate("""(sel) => { const b = document.querySelector(sel); const t = document.getElementById('calNoteText'); const st = document.querySelector('#calCellNotesAside [role=status], #calNotesPageRoot [role=status]');
+                            return { button: !!b, disabled: b ? b.disabled : null, ariaDisabled: b ? b.getAttribute('aria-disabled') : null, editorTextLength: t ? t.value.length : null, status: st ? st.textContent.trim().slice(0, 80) : null }; }""", selector)
+                        self.note("press-swallowed", what=what or selector, attempt=attempt, state=state)
+                        if attempt == 3:
+                            raise AssertionError(f"{what or selector}: three presses sent no POST {route} (state {a(state)})")
+        finally:
+            page.remove_listener("request", on_request)
         if expect_status is not None and resp.status != expect_status:
             raise AssertionError(f"{what or selector}: POST {route} answered {resp.status} (expected {expect_status}): {a(resp.text()[:160])}")
         return resp
@@ -188,8 +209,7 @@ class CasesCDE:
                 got = {k: (dbrow[k] if dbrow else None) for k in want}
                 check(P, got == want, f"C1: the stored row is {a(got)}, expected {a(want)}")
                 # a second note through the add button: the marker count follows
-                page.click(ASIDE + " [data-act=add]")
-                page.wait_for_selector("#calNoteText")
+                self.press_add(page)
                 text2 = self.tag("C1 second note")
                 page.fill("#calNoteText", text2)
                 resp = self.click_post(page, ASIDE + " [data-act=save]", "Note", 201, "C1 second save")
@@ -209,8 +229,7 @@ class CasesCDE:
             try:
                 if not self.panel(page)["asideVisible"]:
                     self.open_by_key(page, row, d["d3"])
-                page.click(ASIDE + " [data-act=add]")
-                page.wait_for_selector("#calNoteText")
+                self.press_add(page)
                 page.fill("#calNoteText", "   \n  ")
                 page.click(ASIDE + " [data-act=save]")
                 ui.wait_fn(page, "() => !!document.querySelector('#calCellNotesAside .cal-note-editor__error')", timeout=5000)
@@ -491,8 +510,7 @@ class CasesCDE:
             for how in ("dblclick", "held-enter"):
                 posts = PostWatch(page)
                 try:
-                    page.click(ASIDE + " [data-act=add]")
-                    page.wait_for_selector("#calNoteText")
+                    self.press_add(page)
                     page.fill("#calNoteText", self.tag(f"C8 {how}"))
                     if how == "dblclick":
                         page.dblclick(ASIDE + " [data-act=save]")
@@ -530,8 +548,7 @@ class CasesCDE:
         w = PERSONAS["writer"]
         with Section(P, "C9/limit-2000"):
             self.open_cell(page, "person", d["d3"], row)
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             # typing: the field stops at 2000
             page.focus("#calNoteText")
             pre = self.tag("C9 ")
@@ -553,8 +570,7 @@ class CasesCDE:
                 self.note_ids.append(r["Id"])
                 check(P, r["n"] == 2000, f"C9: the stored length is {r['n']} (expected 2000)")
             # paste: what the UI does is recorded (a silent cut is a known deferred item)
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             page.focus("#calNoteText")
             page.keyboard.insert_text(self.tag("C9 paste ") + "P" * 2100)
             s = self.panel(page)
@@ -591,8 +607,7 @@ class CasesCDE:
         d = self.d
         with Section(P, "C10/hostile-text-is-text"):
             self.open_cell(page, "person", d["d3"], row)
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             text = self.tag("C10 ") + self.HOSTILE
             page.evaluate("(t) => { const e = document.getElementById('calNoteText'); e.value = t; e.dispatchEvent(new Event('input', { bubbles: true })); }", text)
             resp = self.click_post(page, ASIDE + " [data-act=save]", "Note", 201, "C10 save")

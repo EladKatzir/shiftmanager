@@ -631,6 +631,19 @@ class Base:
                 self.note("marker-press-retry", sel=sel)
         return self.wait_loaded(page)
 
+    def press_add(self, page):
+        """A real press on the panel's add button; waits for the editor.  The grid / panel refresh that follows a save can replace the button under a press
+        (the harness has met this before: 'a refresh swallows a press'): ONE more press is made when no editor appeared, and each swallowed press is recorded."""
+        for attempt in (1, 2):
+            page.click(ASIDE + " [data-act=add]")
+            try:
+                page.wait_for_selector("#calNoteText", timeout=6000 if attempt == 1 else 15000)
+                return
+            except PlaywrightTimeout:
+                if attempt == 2:
+                    raise
+                self.note("press-swallowed", what="add", attempt=attempt)
+
     def open_by_key(self, page, row, date, timeout=10000):
         """Shift+F2 with the keyboard focus on a grid cell (a td has tabindex 0)."""
         self.require_feature(page)

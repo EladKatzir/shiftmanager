@@ -251,8 +251,7 @@ class CasesAB:
             self.ev.setdefault("b", {})["closePaths"] = paths
         with Section(P, "B4/escape-ladder-and-dirty-guard"):
             s = self.open_by_marker(page, "header", d["d1"])
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             page.fill("#calNoteText", self.tag("B4 unsaved text"))
             page.keyboard.press("Escape")
             page.wait_for_selector(".modal--feedback.is-open", timeout=5000)

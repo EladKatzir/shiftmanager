@@ -43,8 +43,7 @@ class CasesFGHI:
             n = self.note_by_id(self.panel(pa), nid)
             check(P, n is not None and n["text"] == self.tag("F note added by the employee") and not n["mine"], f"F1: the new note shows {a(n)}")
         with Section(P, "F2/unsaved-text-and-focus-survive-a-remote-add"):
-            pa.click(ASIDE + " [data-act=add]")
-            pa.wait_for_selector("#calNoteText")
+            self.press_add(pa)
             typed = self.tag("F2 typing while others write")
             pa.fill("#calNoteText", typed)
             pa.focus("#calNoteText")
@@ -327,8 +326,7 @@ class CasesFGHI:
                              "(WCAG 2.4.3). The module's own comment on afterWrite() says it handles 'a dialog was answered no'; here it does not restore the focus.", where="H1")
             page.focus(btn_sel(nid, "delete"))
             # 4. Ctrl+Enter saves from the editor
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             page.fill("#calNoteText", self.tag("H1 saved with the keyboard"))
             posts = PostWatch(page)
             try:
@@ -435,8 +433,7 @@ class CasesFGHI:
                     check(P, not bad, f"H3 {lang} {width}px: axe serious/critical violations in {selector}: {a(bad)}")
                     # with the editor open and a history open too (more states in one pass)
                     if surface == "aside":
-                        page.click(ASIDE + " [data-act=add]")
-                        page.wait_for_selector("#calNoteText")
+                        self.press_add(page)
                         with self.allow_axe(page):
                             res = ui.run_axe(page, selector)
                         bad = [v for v in res["violations"] if v["impact"] in ("serious", "critical")]
@@ -470,8 +467,7 @@ class CasesFGHI:
             ui.goto(page, self.shifts_url())
             self.open_by_marker(page, "header", d["d4"])
             # a state that shows the optional parts too: an editor with an over-limit text (error + counter) and a history
-            page.click(ASIDE + " [data-act=add]")
-            page.wait_for_selector("#calNoteText")
+            self.press_add(page)
             page.evaluate("""() => { const t = document.getElementById('calNoteText'); t.removeAttribute('maxlength'); t.value = 'x'.repeat(2005); t.dispatchEvent(new Event('input', { bubbles: true })); }""")
             page.click(ASIDE + " [data-act=save]")
             ui.wait_fn(page, "() => !!document.querySelector('#calCellNotesAside .cal-note-editor__error')", timeout=5000)
