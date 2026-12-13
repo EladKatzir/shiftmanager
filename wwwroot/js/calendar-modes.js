@@ -298,9 +298,6 @@
         if (key === 'F2') {
             return !event.shiftKey && hasHandler('freeText') ? 'freeText' : 'none';
         }
-        // Double-click belongs to the Overview double-click (OV-01) — nothing by default.
-        if (type === 'dblclick') return 'none';
-
         var isKey = type === 'keydown' || type === 'keyup' || type === 'keypress';
         if (isKey && key !== 'Enter') return 'none';
         var touch = !isKey && (function (pt) {
@@ -308,9 +305,18 @@
             // UI-05 fix round 1 (I-1): a click that no pointer press announced and that names no pointer type (TalkBack,
             // switch access, a script's click()). Where no fine pointer exists at all, a press can only be a touch: it is
             // routed as one, so a cell activated by assistive technology on a phone still opens the sheet. With a mouse
-            // or trackpad present the unknown stays "not touch", as before.
-            return !pt && (type === 'click' || type === 'tap' || type === 'pointerup') && !finePointerPresent();
+            // or trackpad present the unknown stays "not touch", as before. (A double-click follows the same rule.)
+            return !pt && (type === 'click' || type === 'dblclick' || type === 'tap' || type === 'pointerup') && !finePointerPresent();
         })(pointerTypeOf(event));
+
+        // Double-click (OV-01): on an Overview calendar in Regular mode it opens the Free Text editor of the cell. Quick Entry
+        // keeps the cell for its own commands, in Free Text mode the first click already opened the editor, and no other
+        // calendar gives a double-click a meaning (Team's key is "team:…"). A touch double-tap is never one: on a touch
+        // the sheet route wins (its first tap already opened the sheet), so the editor must not open as well.
+        if (type === 'dblclick') {
+            return !touch && eff === 'regular' && config().calendarKey.indexOf('overview:') === 0 && hasHandler('freeText')
+                ? 'freeText' : 'none';
+        }
 
         if (eff === 'freeText' && hasHandler('freeText')) return 'freeText';
         // Chores, Regular: a click and a tap alike (Enter keeps the sheet; F2 / Shift+F2 are the keyboard's way in).
