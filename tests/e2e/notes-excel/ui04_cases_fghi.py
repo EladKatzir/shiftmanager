@@ -339,6 +339,7 @@ class CasesFGHI:
                 posts.stop()
             for r_ in db.q("SELECT Id FROM CalendarCellNotes WHERE Text = ?", (self.tag("H1 saved with the keyboard"),)):
                 self.note_ids.append(r_["Id"])
+            ui.wait_fn(page, "() => !document.getElementById('calNoteText')", timeout=10000)          # the save is applied: the editor is gone, nothing is left to ask about
             # 5. the history opens by key and Escape closes it (the panel stays), then Escape closes the panel
             page.focus(btn_sel(nid, "history"))
             page.keyboard.press("Enter")
@@ -349,7 +350,12 @@ class CasesFGHI:
             check(P, f and f["inAside"] and f["tag"] == "BUTTON", f"H1: Escape on the history leaves the focus on {a(f)} (expected the History button)")
             check(P, not page.evaluate(CLOSED_JS), "H1: Escape on the history closed the whole panel")
             page.keyboard.press("Escape")
-            ui.wait_fn(page, CLOSED_JS, timeout=5000)
+            try:
+                ui.wait_fn(page, CLOSED_JS, timeout=8000)
+            except PlaywrightTimeout:
+                st = page.evaluate("""() => ({ modal: !!document.querySelector('.modal--feedback.is-open'), editor: !!document.getElementById('calNoteText'), history: !!document.querySelector('#calCellNotesAside .cal-notes-history'),
+                    hidden: (document.getElementById('calCellNotesAside') || {}).hidden, active: document.activeElement ? document.activeElement.tagName + '.' + document.activeElement.className : null })""")
+                check(P, False, f"H1: the last Escape did not close the panel within 8 s: {a(st)}")
             f = page.evaluate(FOCUS_JS)
             check(P, f and f["marker"], f"H1: after the last Escape the focus is {a(f)} (expected the marker that opened the panel)")
 
