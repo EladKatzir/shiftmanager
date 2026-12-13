@@ -398,8 +398,16 @@ class Run(K.DetailsRun):
         """UI-05 on touch (replaces "the details popover on touch is the documented limit"): a tap on the legacy chip opens the cell's bottom sheet, the sheet
         offers a "Details" entry for THAT chip, and a tap on it closes the sheet and opens the read-only legacy popover with exactly one LegacyNote request
         for the note.  The popover is closed again.  -> the record."""
+        # the sheet of the tap before (tap_sheet) is closed by a click on its close button and animates out: wait until nothing of it is left over the grid
+        ui.observe(page, "() => !document.querySelector('.bottom-sheet--open') && Array.from(document.querySelectorAll('.bottom-sheet__backdrop')).every(e => getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || parseFloat(getComputedStyle(e).opacity) === 0 || e.getBoundingClientRect().width === 0)", ms=4000)
         self.grid_quiet(page, 700)
-        pick = self.aim(page, selector)
+        try:
+            pick = self.aim(page, selector)
+        except AssertionError:
+            cover = page.evaluate("""(sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect();
+                return { rect: [r.left, r.top, r.width, r.height].map(Math.round), vw: innerWidth, vh: innerHeight, covers: Array.from(document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)).slice(0, 4).map(e => e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 50)) }; }""", selector)
+            self.ev["look"].setdefault("touchAimFailure", {})[tag] = cover
+            raise AssertionError(f"{tag}: the chip cannot be pressed on the phone after the sheet was closed: {cover}")
         mark = len(self.requests)
         page.touchscreen.tap(pick["x"], pick["y"])
         rec = {"sheet": False}
