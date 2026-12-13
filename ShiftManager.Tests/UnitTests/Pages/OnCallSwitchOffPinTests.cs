@@ -49,9 +49,14 @@ public sealed class OnCallSwitchOffPinTests
     // ---- the pins (captured at BASE f44e733: that commit's OnCall.cshtml, everything else as on this branch) ------------
 
     internal const string PinEmptyBody = "12750B96FA1AD5FE27D16DF52B35D091F082F5A32BE88CBC571E0D7A77F9896E";
-    internal const string PinEmptyScripts = "CF942A2BE2712B5DA62C04C3A13B6BE0A835F8704285CACFB5235021C345F2E2";
+    // The scripts section is the BASE bytes except one block: the On-Call search filter (C17, always on, OD-01). These two pins
+    // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
+    // hold the section as it is now.
+    internal const string PinEmptyScriptsWithoutC17 = "CF942A2BE2712B5DA62C04C3A13B6BE0A835F8704285CACFB5235021C345F2E2";
     internal const string PinRichBody = "BBF1B2473E02CA55A12A1DE6128CCC00C98C0EDB9D571F343FD74A2CAE904F1B";
-    internal const string PinRichScripts = "47642F7D4FBE6E0AF9C07F8D2D0F402557A637289CFDB5C2A641042B0874736C";
+    internal const string PinRichScriptsWithoutC17 = "47642F7D4FBE6E0AF9C07F8D2D0F402557A637289CFDB5C2A641042B0874736C";
+    internal const string PinEmptyScripts = "74B30DB80142B55A2B264C0486BC8A8A6669A9AE720408126F1360CBAFEF0E09";
+    internal const string PinRichScripts = "A6D0A4301A081922F077223DC0A7116257D45E56D4A388576ADCD35591D0D1E7";
 
     private sealed record Output(string Body, string? Styles, string? Scripts);
 
@@ -70,6 +75,7 @@ public sealed class OnCallSwitchOffPinTests
 
         output.Scripts.Should().NotBeNull("the page defines a Scripts section");
         Assert(output.Scripts!, PinEmptyScripts, "scripts section");
+        Assert(PutTheBaseFilterBlockBack(output.Scripts!), PinEmptyScriptsWithoutC17, "scripts section without the C17 filter block");
     }
 
     [Fact]
@@ -90,6 +96,7 @@ public sealed class OnCallSwitchOffPinTests
         var output = await RenderAsync(rich: true);
 
         Assert(output.Scripts!, PinRichScripts, "scripts section");
+        Assert(PutTheBaseFilterBlockBack(output.Scripts!), PinRichScriptsWithoutC17, "scripts section without the C17 filter block");
     }
 
     [Theory]
@@ -115,6 +122,50 @@ public sealed class OnCallSwitchOffPinTests
         var tampered = body.Remove(firstBlankLine, 1);
 
         Sha(tampered).Should().NotBe(Sha(output.Body), "dropping a blank line changes the hash");
+    }
+
+    // ---- the C17 block ------------------------------------------------------------------------------------------------
+
+    private const string C17BlockStart = "        // The search text goes to the one row-visibility rule";
+    private const string DraftBlockStart = "        // --- Draft Mode (sub-project D)";
+
+    /// <summary>The On-Call search filter exactly as it was at BASE (before the C17 fix), as the page writes it.</summary>
+    private const string BaseFilterBlock = """
+        function applyFilter() {
+            var query = (document.getElementById('filterSearchInput').value || '').trim().toLowerCase();
+            var rows = document.querySelectorAll('[data-row-id]');
+            rows.forEach(function(row) {
+                if (row.classList.contains('excel-calendar__group-header')) return;
+                var label = (row.querySelector('.excel-calendar__row-label')?.textContent || '').toLowerCase();
+                var names = Array.from(row.querySelectorAll('.excel-calendar__assignment-name'))
+                    .map(function(el) { return el.textContent.toLowerCase(); }).join(' ');
+                var match = !query || label.indexOf(query) !== -1 || names.indexOf(query) !== -1;
+                row.style.display = match ? '' : 'none';
+            });
+            closeFilterModal();
+            window.updateGroupCounts && window.updateGroupCounts();
+        }
+
+        function clearFilter() {
+            document.querySelectorAll('[data-row-id]').forEach(function(row) {
+                if (!row.classList.contains('excel-calendar__group-header')) {
+                    row.style.display = '';
+                }
+            });
+            closeFilterModal();
+            window.updateGroupCounts && window.updateGroupCounts();
+        }
+""";
+
+    /// <summary>The output with the C17 filter block replaced by the base one: what is left must be the base bytes.</summary>
+    private static string PutTheBaseFilterBlockBack(string scripts)
+    {
+        var lf = Normalize(scripts);
+        var start = lf.IndexOf(C17BlockStart, StringComparison.Ordinal);
+        var end = lf.IndexOf(DraftBlockStart, StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0, "the page carries the C17 filter block");
+        end.Should().BeGreaterThan(start);
+        return lf[..start] + BaseFilterBlock.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n\n" + lf[end..];
     }
 
     // ---- harness ------------------------------------------------------------------------------------------------------
