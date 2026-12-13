@@ -1983,6 +1983,35 @@ body.cal-notify-dialog-open .feedback-message {
 /* end EVT-02-FX */
 
 /* ==========================================================================
+   LEG-02: legacy overview notes (type C: the note text of an Overview / Team cell, the 📋 chip of a By Person row and the 📋 badge
+   of a By Shift / On-Call cell) that open their details
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="C" (and the grid root carries
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A note that opens its details says so with a
+   pointer; the note text of an Overview / Team cell, which is plain text, also gets the dashed underline the legacy person
+   notes (LEG-03) have, so it reads as openable. Nothing here takes room or changes a colour: no padding, margin, size, border,
+   outline, background or text colour is declared (the chip and the badge keep the look they have, so there is no contrast to
+   restate), only the pointer and a decoration line of the text itself. The popover is the EVT-04 / LEG-03 one. Only logical
+   properties and existing tokens (RTL and dark mode need no override); no priority override is needed. This block sits BEFORE
+   LEG-03's, which stays the last section of the file.
+   ========================================================================== */
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="C"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__badge--note[data-legacy-note="C"] {
+    cursor: pointer;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"]:hover {
+    text-decoration-style: solid;
+}
+
+/* ==========================================================================
    LEG-03: legacy person notes (type B: the text chips and the 📝 badges) that open their details
    --------------------------------------------------------------------------
    Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries

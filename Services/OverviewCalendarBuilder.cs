@@ -73,7 +73,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         var shifts = await LoadShiftsAsync(users, startDate, endDate, companyId);
         var chores = await LoadChoresAsync(users, startDate, endDate, crossDeskProjection);
         var onDuties = await LoadOnDutiesAsync(users, startDate, endDate);
-        var notes = await LoadOverviewNotesAsync(companyId, users, startDate, endDate, crossDeskProjection);
+        var (notes, noteIds) = await LoadOverviewNotesAsync(companyId, users, startDate, endDate, crossDeskProjection);
 
         // Load quick-entry text entries for cross-visibility (📝 badge on Overview)
         var userIds = users.Select(u => u.Id);
@@ -100,7 +100,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
 
             // Build cells for each date
             row.Cells = BuildCellsForUser(user.Id, startDate, endDate, vacations, shifts, chores, onDuties, notes, quickEntries,
-                chipIdentity: crossDeskProjection);
+                chipIdentity: crossDeskProjection, noteIds: noteIds);
             rows.Add(row);
         }
 
@@ -144,33 +144,40 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
     /// users, only in the range. The caller's right to open that desk's Team was decided by the page (the picker rule) before it
     /// built the rows; a desk it may not open never reaches this builder with a person in it.
     /// </summary>
-    private async Task<Dictionary<(int UserId, DateOnly Date), string>> LoadOverviewNotesAsync(
+    /// <remarks>
+    /// LEG-02: with the switch on the read also names the id of the note whose text is shown (so the cell can open its details);
+    /// with it off the second dictionary is empty and the read is the one it always was.
+    /// </remarks>
+    private async Task<(Dictionary<(int UserId, DateOnly Date), string> Texts, Dictionary<(int UserId, DateOnly Date), int> Ids)> LoadOverviewNotesAsync(
         int companyId, IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, bool crossDeskProjection)
     {
+        var noIds = new Dictionary<(int UserId, DateOnly Date), int>();
         if (!crossDeskProjection)
-            return await _textEntryService.GetOverviewNotesForCompanyAsync(companyId, startDate, endDate);
+            return (await _textEntryService.GetOverviewNotesForCompanyAsync(companyId, startDate, endDate), noIds);
 
         var userIds = users.Select(u => u.Id).ToList();
         if (userIds.Count == 0)
-            return new Dictionary<(int UserId, DateOnly Date), string>();
+            return (new Dictionary<(int UserId, DateOnly Date), string>(), noIds);
 
         // SECURITY-AUDITED: SAFE — IgnoreQueryFilters lifts only the tenant filter (the viewer's active desk), because a Team page may
         // display another desk. The read is pinned to the DESK THE PAGE DISPLAYS (CompanyId == companyId), to the row users the page
         // already authorized and to the date range, so nothing of another desk, another person or another day is read; only the
-        // text of OverviewNote rows is selected (no author, no QuickEntry text).
+        // text and id of OverviewNote rows is selected (no author, no QuickEntry text).
         var notes = await _db.CalendarTextEntries.IgnoreQueryFilters()
             .Where(e => e.CompanyId == companyId
                 && e.EntryType == CalendarTextEntryType.OverviewNote
                 && e.Date >= startDate && e.Date <= endDate
                 && userIds.Contains(e.UserId))
-            .Select(e => new { e.UserId, e.Date, e.Text })
+            .Select(e => new { e.Id, e.UserId, e.Date, e.Text })
             .AsNoTracking()
             .ToListAsync();
 
-        // Same defensive grouping as the service: a duplicate OverviewNote row (no DB-level unique constraint) takes the first.
-        return notes
+        // Same defensive grouping as the service: a duplicate OverviewNote row (no DB-level unique constraint) takes the first
+        // (and the id is the one of that same row).
+        var firsts = notes
             .GroupBy(n => (n.UserId, n.Date))
-            .ToDictionary(g => g.Key, g => g.First().Text);
+            .ToDictionary(g => g.Key, g => g.First());
+        return (firsts.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Text), firsts.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.Id));
     }
 
     /// <summary>
@@ -418,7 +425,8 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         Dictionary<(int UserId, DateOnly Date), List<string>> onDuties,
         Dictionary<(int UserId, DateOnly Date), string> notes,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> quickEntries,
-        bool chipIdentity = false)
+        bool chipIdentity = false,
+        Dictionary<(int UserId, DateOnly Date), int>? noteIds = null)
     {
         // OV-01 (EVT-04): with the annotations switch on a chip says what it IS ("shift" | "chore" | "duty") so its details can
         // open. It has no id of its own (Id stays 0): the details are resolved by its cell (person, day) under the page's
@@ -516,6 +524,9 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             if (notes.TryGetValue(key, out var note))
             {
                 cell.Note = note;
+                // LEG-02: which note it is (switch on only; the loader leaves the ids empty with it off), so a click opens its details.
+                if (noteIds != null && noteIds.TryGetValue(key, out var noteId))
+                    cell.NoteId = noteId;
             }
 
             cells[date] = cell;

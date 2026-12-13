@@ -36,6 +36,7 @@ public class OverviewModel : PageModel
     private readonly ILogger<OverviewModel> _logger;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
     private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
+    private readonly ShiftManager.Services.Annotations.ITeamProjectionRoster? _teamRoster;
 
     public OverviewModel(
         AppDbContext db,
@@ -50,7 +51,8 @@ public class OverviewModel : PageModel
         IOverviewCalendarBuilder calendarBuilder,
         ILogger<OverviewModel> logger,
         ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
-        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null,
+        ShiftManager.Services.Annotations.ITeamProjectionRoster? teamRoster = null)
     {
         _db = db;
         _textEntryService = textEntryService;
@@ -65,6 +67,7 @@ public class OverviewModel : PageModel
         _logger = logger;
         _annotationFeature = annotationFeature;
         _scopeResolver = scopeResolver;
+        _teamRoster = teamRoster;
     }
 
     // Query parameters
@@ -336,6 +339,131 @@ public class OverviewModel : PageModel
             _logger.LogError(ex, "Error saving note for user {UserId} on {Date}", request.UserId, request.Date);
             return new JsonResult(new { success = false, error = "Failed to save note" }) { StatusCode = 500 };
         }
+    }
+
+    /// <summary>
+    /// LEG-02 (D13, D17, D40; AC 20): edits or deletes the EXISTING legacy overview note ("C") the details popover names by its id,
+    /// with the rights <see cref="OnPostSaveNoteAsync"/> has always had — the note right (<c>WriteOverviewNotes</c>) on the caller's
+    /// ACTIVE desk — and nothing more: the id must name a stored overview note, an unknown id or a missing one creates nothing (the
+    /// creation path of a C note is closed with the switch on: OV-01), and legacy last-write-wins is kept (no version check, like
+    /// the upsert). <c>SaveNote</c> stays as it is for the switch-off Overview.
+    ///
+    /// <para>The order of the checks is the row-id invariant of the annotation endpoints: the switch (404), the caller (401), the
+    /// request's own shape (400: a body, a note of at most 500 characters), then the row is loaded and the DESK IS DERIVED FROM THE
+    /// ROW: the resolver says whether the caller can open that desk's Overview (another desk of the Project that is not theirs, another
+    /// molecule, another Project, an unknown id and a person the Team page does not list are ONE answer, 404, never 403), only then the
+    /// right: a desk the caller merely sees on Team (RD-06: read-only) and a caller without the note right are 403. Last, like
+    /// <c>SaveNote</c>'s "user in company" gate, the note's person must still belong to the note's desk (moved or deleted: 404).</para>
+    ///
+    /// <para>The audit row names the REAL note id and never its text (P0-11, AC-09): ids, date, change and the text's length; the
+    /// realtime event names the person and the day and carries no text.</para>
+    /// </summary>
+    public async Task<IActionResult> OnPostSaveLegacyNoteAsync([FromBody] SaveLegacyNoteRequest? request)
+    {
+        // The switch: with it off the handler does not exist (a switch that cannot be read is "off").
+        if (_annotationFeature is null || !await _annotationFeature.IsEnabledAsync())
+            return LegacyNoteError(404, "Not found");
+
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!int.TryParse(userIdClaim, out var currentUserId))
+            return LegacyNoteError(401, "Unauthorized");
+
+        // The request's own shape, before anything stored is looked at.
+        if (request is null)
+            return LegacyNoteError(400, "Invalid request");
+        if (!string.IsNullOrWhiteSpace(request.Note) && request.Note.Length > 500)
+            return LegacyNoteError(400, "Note must not exceed 500 characters");
+        if (request.Id <= 0)
+            return LegacyNoteError(404, "Not found");
+
+        // The row first: only an existing overview note can be edited here. Its desk is a fact of the ROW.
+        var row = await _textEntryService.GetByIdAsync(request.Id);
+        if (row is null || row.EntryType != CalendarTextEntryType.OverviewNote || row.CompanyId <= 0 || _scopeResolver is null)
+            return LegacyNoteError(404, "Not found");
+
+        var desk = ShiftManager.Services.Annotations.CalendarRef.Overview(row.CompanyId);
+        var context = await _scopeResolver.ResolveAsync(desk.ScopeKey, currentUserId);
+        if (!context.CanView)
+            return LegacyNoteError(404, "Not found");
+
+        // Team lists only some of a desk's people (SEC-1): one it does not list is as unknown as an unknown id, ahead of the 403
+        // (no roster = no proof that the person is listed: closed).
+        if (context.ReadOnlyReason is ShiftManager.Services.Annotations.CalendarReadOnlyReason.TeamProjection
+            && (_teamRoster is null || await _teamRoster.HidesPersonAsync(context, desk, row.UserId)))
+            return LegacyNoteError(404, "Not found");
+
+        // A desk the caller sees only as the Team projection is read-only (RD-06); a caller without the note right cannot write.
+        if (context.ReadOnlyReason is not null)
+            return LegacyNoteError(403, "Forbidden");
+        if (!await _grantService.HasGrantAsync(currentUserId, "WriteOverviewNotes"))
+            return LegacyNoteError(403, "Forbidden");
+
+        // The same gate legacy SaveNote has ("user not in company"): the note's person must still belong to the note's desk. A note is
+        // not cleaned when its person moves to another desk or is deleted; no page of this desk shows or opens it any more, so it is
+        // as unknown as an unknown id (404, nothing written, nothing audited) rather than an edit of a colleague's orphan.
+        // SECURITY-AUDITED: SAFE — reads one user's CompanyId by the id of a note whose desk the caller was just authorized for.
+        var subjectDeskId = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.Id == row.UserId)
+            .Select(u => (int?)u.CompanyId)
+            .FirstOrDefaultAsync();
+        if (subjectDeskId != row.CompanyId)
+            return LegacyNoteError(404, "Not found");
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.Note))
+            {
+                // Delete, like SaveNote's empty text: by the id (never by a guess of person and day).
+                if (!await _textEntryService.DeleteOverviewNoteByIdAsync(row.Id, row.CompanyId))
+                    return LegacyNoteError(404, "Not found");
+
+                await _auditLogService.LogAsync(
+                    action: "OverviewNoteDeleted",
+                    entityType: "CalendarTextEntry",
+                    entityId: row.Id,
+                    description: $"Deleted overview note {row.Id} for user {row.UserId} on {row.Date:yyyy-MM-dd}");
+
+                await _notificationService.NotifyNoteChangedAsync(
+                    CalendarGroups.Overview(row.CompanyId),
+                    new CalendarNoteChangedEvent(row.UserId, row.Date, null, "deleted"));
+            }
+            else
+            {
+                var noteText = request.Note.Trim();
+                var saved = await _textEntryService.UpdateOverviewNoteByIdAsync(row.Id, row.CompanyId, noteText);
+                if (saved is null)
+                    return LegacyNoteError(404, "Not found");
+
+                // Ids, date, change and the text LENGTH only: audit readers are not necessarily readers of this cell (P0-11, AC-09).
+                await _auditLogService.LogAsync(
+                    action: "OverviewNoteUpdated",
+                    entityType: "CalendarTextEntry",
+                    entityId: saved.Id,
+                    description: $"updated overview note {saved.Id} for user {saved.UserId} on {saved.Date:yyyy-MM-dd} ({noteText.Length} characters)");
+
+                // No note text on the wire: the hub group is wider than the set of people who may read this cell.
+                await _notificationService.NotifyNoteChangedAsync(
+                    CalendarGroups.Overview(row.CompanyId),
+                    new CalendarNoteChangedEvent(saved.UserId, saved.Date, null, "updated"));
+            }
+
+            return new JsonResult(new { success = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving legacy overview note {NoteId}", request.Id);
+            return LegacyNoteError(500, "Failed to save note");
+        }
+    }
+
+    private static JsonResult LegacyNoteError(int status, string error) =>
+        new(new { success = false, error }) { StatusCode = status };
+
+    /// <summary>LEG-02: the body of <c>?handler=SaveLegacyNote</c>: the id of the EXISTING note and its new text (empty = delete).</summary>
+    public class SaveLegacyNoteRequest
+    {
+        public int Id { get; set; }
+        public string Note { get; set; } = string.Empty;
     }
 
     /// <summary>True when the desk's Overview annotation calendar (<c>overview:{desk}</c>) resolves as viewable for the

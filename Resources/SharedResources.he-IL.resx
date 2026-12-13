@@ -17769,6 +17769,9 @@
   <data name="Annotation_Team_FromOverview" xml:space="preserve">
     <value>מלוח הסקירה</value>
   </data>
+  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
+    <value>לא מתועד מי ערך את ההערה לאחרונה.</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>

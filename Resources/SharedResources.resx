@@ -17809,6 +17809,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Annotation_Team_FromOverview" xml:space="preserve">
     <value>From Overview</value>
   </data>
+  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
+    <value>Who last edited this note is not recorded.</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>Written by</value>
   </data>

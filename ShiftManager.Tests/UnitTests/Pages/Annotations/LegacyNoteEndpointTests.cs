@@ -459,11 +459,11 @@ public sealed class LegacyNoteEndpointTests : IAsyncLifetime
         StatusOf(await GetAAsync(W.PEmployee, id, "shifts:1:1:tab9999")).Should().Be(404);
     }
 
-    // ---- the dispatch: C answers 404 until LEG-02 adds its branch (B is LEG-03's: LegacyNoteTypeBEndpointTests) ------------------------
+    // ---- the dispatch: C (LEG-02: LegacyNoteTypeCEndpointTests) answers 404 for an id that is not an overview note ---------------------
 
     [Theory]
     [InlineData("C")]
-    public async Task TheTypesOfTheNextTasks_Answer404_ForNowWhateverTheIdAndScope(string type)
+    public async Task TypeC_Answers404_ForADayNotesId_OrAnUnknownId_WhateverTheScope(string type)
     {
         var id = M1Note();
 

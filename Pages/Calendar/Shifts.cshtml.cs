@@ -572,14 +572,10 @@ public class ShiftsModel : PageModel
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
         // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped)
         var viewerCompanyId = _tenantResolver.GetCurrentTenantId();
-        var overviewNotes = allEntriesWithType.ToDictionary(
-            kvp => kvp.Key,
-            kvp => kvp.Value
-                .Where(e => e.EntryType == CalendarTextEntryType.OverviewNote && e.CompanyId == viewerCompanyId)
-                .Select(e => e.Text)
-                .FirstOrDefault())
-            .Where(kvp => kvp.Value != null)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
+        // LEG-02: the rule lives in one place now (the viewer's desk, the first on a duplicate) and names the id of that entry too.
+        var loadedOverviewNotes = LegacyOverviewNotes.Collect(allEntriesWithType, viewerCompanyId);
+        var overviewNotes = loadedOverviewNotes.Texts;
+        OverviewNoteIds = loadedOverviewNotes.Ids;
 
         // Look up company names for company-scoped shift types (molecule mode shows cross-company shifts)
         var companyIds = shiftTypes
@@ -738,14 +734,10 @@ public class ShiftsModel : PageModel
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
         // SECURITY: Only show overview notes from the viewer's own company (notes are company-scoped)
         var companyId = _tenantResolver.GetCurrentTenantId();
-        var overviewNotes = allUserEntriesWithType.ToDictionary(
-            kvp => kvp.Key,
-            kvp => kvp.Value
-                .Where(e => e.EntryType == CalendarTextEntryType.OverviewNote && e.CompanyId == companyId)
-                .Select(e => e.Text)
-                .FirstOrDefault())
-            .Where(kvp => kvp.Value != null)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
+        // LEG-02: the rule lives in one place now (the viewer's desk, the first on a duplicate) and names the id of that entry too.
+        var loadedOverviewNotes = LegacyOverviewNotes.Collect(allUserEntriesWithType, companyId);
+        var overviewNotes = loadedOverviewNotes.Texts;
+        OverviewNoteIds = loadedOverviewNotes.Ids;
 
         // Pre-resolve localized names for all shift types (used in user-mode cells)
         var culture = System.Globalization.CultureInfo.CurrentUICulture.Name;
@@ -1252,6 +1244,13 @@ public class ShiftsModel : PageModel
         return result;
     }
 
+    /// <summary>
+    /// LEG-02: the ids of the legacy overview notes ("C") behind the <c>overviewNotes</c> texts, by (person, day) — filled by the
+    /// page's loader next to that dictionary, read by the cell builders so a note chip or badge can say which note it is (the
+    /// row partial writes it only with the annotation switch on). A (person, day) without an entry = no id = plain text.
+    /// </summary>
+    internal Dictionary<(int UserId, DateOnly Date), int> OverviewNoteIds { get; set; } = new();
+
     internal Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForShiftType(
         int shiftTypeId,
         List<ShiftInstance> instances,
@@ -1336,16 +1335,25 @@ public class ShiftsModel : PageModel
 
                 // Check if any assigned user has overview notes (📋 badge with aggregated tooltip)
                 var cellNoteTexts = new List<string>();
+                var cellNoteIds = new List<int>();
                 foreach (var uid in assignedUserIds)
                 {
                     if (overviewNotes.TryGetValue((uid, date), out var noteText))
+                    {
                         cellNoteTexts.Add(noteText);
+                        // LEG-02: which note it is (parallel to the texts) so a badge can open its details. Like the person notes
+                        // above, only a holder with a LIVE assignment on this shift gets an id: a holder staged in the viewer's
+                        // Draft only (a synthetic row) would open a badge the endpoint can only answer 404 for.
+                        cellNoteIds.Add(liveUserIds.Contains(uid) && OverviewNoteIds.TryGetValue((uid, date), out var noteId) ? noteId : 0);
+                    }
                 }
                 if (cellNoteTexts.Count > 0)
                 {
                     cell.Overlay ??= new ExcelCalendarOverlay();
                     cell.Overlay.HasOverviewNote = true;
                     cell.Overlay.OverviewNoteText = string.Join("\n", cellNoteTexts);
+                    cell.Overlay.OverviewNoteTexts = cellNoteTexts;
+                    cell.Overlay.OverviewNoteIds = cellNoteIds;
                 }
             }
 
@@ -1366,7 +1374,7 @@ public class ShiftsModel : PageModel
         return _tabOfShiftType.TryGetValue(shiftTypeId, out var tset) && tset.Contains(Tab.Value);
     }
 
-    private Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForUser(
+    internal Dictionary<DateOnly, ExcelCalendarCell> BuildCellsForUser(
         int userId,
         List<ShiftInstance> instances,
         List<ShiftAssignment> assignments,
@@ -1481,7 +1489,9 @@ public class ShiftsModel : PageModel
                 {
                     Id = 0,
                     Name = noteText,
-                    Role = "overview-note"
+                    Role = "overview-note",
+                    // LEG-02: which note it is, so the chip can open its details (the row partial writes it with the switch on only).
+                    OverviewNoteId = OverviewNoteIds.TryGetValue((userId, date), out var overviewNoteId) ? overviewNoteId : 0
                 });
             }
 

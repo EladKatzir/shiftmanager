@@ -16,6 +16,12 @@
  *
  * C3: Delete sends an empty note and clears the textarea only after the server confirmed the delete.
  *
+ * LEG-02: with the switch on, a legacy overview note is opened by its ID (from the details popover's Edit button, or from a
+ * double-click on its stored text, which carries data-legacy-id). The editor then remembers the id, and its Save and Delete post
+ * `{ id, note }` to `Overview?handler=SaveLegacyNote` - the handler that edits or deletes THAT stored note and creates nothing. An
+ * editor opened without an id (an empty cell, a desk whose Overview has no annotation scope, the switch off) posts
+ * `{ userId, date, note }` to `SaveNote` exactly as before.
+ *
  * The page calls CalendarOverviewNotes.init({ canEditLegacy, messages }) from its inline script. The modal's markup calls
  * openNoteModal / closeNoteModal / saveNote / deleteNote by name (inline handlers), so they stay globals.
  * No native browser dialogs: window.FeedbackModal, looked up at call time.
@@ -24,12 +30,28 @@
     'use strict';
 
     var SAVE_URL = '/Calendar/Overview?handler=SaveNote';
+    var SAVE_BY_ID_URL = '/Calendar/Overview?handler=SaveLegacyNote';
     var EDITABLE_CLASS = 'excel-calendar-cell--editable';
     // Inside a cell, these are never a request to write on the cell: controls, fields (an open editor), chips, annotation UI.
     var NOT_THE_CELL = 'button, a, input, textarea, select, [contenteditable], .excel-calendar__assignment, .cal-notes-marker';
 
     var options = { canEditLegacy: false, messages: {} };
     var busy = false;
+    var openNoteId = 0;   // LEG-02: the id of the stored note the open editor is about; 0 = none (a cell, as before)
+
+    /** A positive integer from an attribute text or a number, else 0. */
+    function positiveId(value) {
+        var text = typeof value === 'number' ? String(value) : value;
+        if (typeof text !== 'string' || !/^[0-9]{1,9}$/.test(text)) return 0;
+        var n = parseInt(text, 10);
+        return n > 0 ? n : 0;
+    }
+
+    /** The details popover (LEG-03) is not part of the editor: it goes away when the editor opens on a note. */
+    function closeDetails() {
+        var details = window.CalendarAssignmentDetails;
+        if (details && typeof details.close === 'function' && typeof details.isOpen === 'function' && details.isOpen()) details.close();
+    }
 
     function modesOn() {
         return document.documentElement.getAttribute('data-calendar-modes') === 'on';
@@ -73,9 +95,13 @@
 
     // ---- the legacy note editor -------------------------------------------------------------------------------------
 
-    function openNoteModal(userId, date, userName, existingNote) {
+    function openNoteModal(userId, date, userName, existingNote, noteId) {
         var modal = byId('noteModal');
         if (!modal) return;
+        // LEG-02: a note opened by its id saves and deletes by that id; every other opening (the inline handlers pass four
+        // arguments) forgets any earlier one.
+        openNoteId = positiveId(noteId);
+        if (openNoteId > 0) closeDetails();
         byId('noteUserId').value = userId;
         byId('noteDate').value = date;
         byId('noteUserName').textContent = userName;
@@ -94,6 +120,7 @@
         if (!modal) return;
         modal.classList.remove('is-open');
         document.body.style.overflow = '';
+        openNoteId = 0;
     }
 
     function isOpen() {
@@ -106,13 +133,15 @@
         var userId = parseInt(byId('noteUserId').value, 10);
         var date = byId('noteDate').value;
         var token = document.querySelector('input[name="__RequestVerificationToken"]');
-        return window.fetch(SAVE_URL, {
+        // LEG-02: a stored note opened by its id is saved by that id (the server never creates from it); otherwise as before.
+        var bySavedNote = openNoteId > 0;
+        return window.fetch(bySavedNote ? SAVE_BY_ID_URL : SAVE_URL, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'RequestVerificationToken': (token && token.value) || ''
             },
-            body: JSON.stringify({ userId: userId, date: date, note: note })
+            body: JSON.stringify(bySavedNote ? { id: openNoteId, note: note } : { userId: userId, date: date, note: note })
         }).then(function (response) {
             // The handler answers JSON on its refusals too ({ success: false, error }): read it when there is one.
             return response.json().then(function (result) { return result; }, function () { return null; })
@@ -186,13 +215,13 @@
         return isFinite(id) && id > 0 ? id : null;
     }
 
-    function openLegacyFor(cell, row, userId) {
+    function openLegacyFor(cell, row, userId, noteId) {
         // The name span only: the label cell also holds the reorder grip glyph and the sublabel.
         var label = row.querySelector('.excel-calendar__row-label-name');
         var userName = label ? String(label.textContent || '').trim() : '';
         // The stored note comes from server data (data-legacy-overview-note), never from the displayed (clamped) text.
         var existing = cell.getAttribute('data-legacy-overview-note') || '';
-        openNoteModal(userId, cell.getAttribute('data-date'), userName, existing);
+        openNoteModal(userId, cell.getAttribute('data-date'), userName, existing, noteId);
     }
 
     function onDoubleClick(e) {
@@ -209,9 +238,13 @@
             return;
         }
 
-        // An existing legacy note stays editable from its own text.
-        if (target.closest('.excel-calendar__note') && cell.hasAttribute('data-legacy-overview-note')) {
-            if (options.canEditLegacy) openLegacyFor(cell, row, userId);
+        // An existing legacy note stays editable from its own text - by its id when the server named it (LEG-02).
+        var noteText = target.closest('.excel-calendar__note');
+        if (noteText && cell.hasAttribute('data-legacy-overview-note')) {
+            if (options.canEditLegacy) {
+                var named = noteText.getAttribute('data-legacy-note') === 'C' ? noteText.getAttribute('data-legacy-id') : null;
+                openLegacyFor(cell, row, userId, named);
+            }
             return;
         }
         if (target.closest(NOT_THE_CELL)) return;

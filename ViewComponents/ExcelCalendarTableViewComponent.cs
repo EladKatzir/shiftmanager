@@ -204,6 +204,13 @@ public class ExcelCalendarCell
     public List<ExcelCalendarAssignment> Assignments { get; set; } = new();
     public ExcelCalendarOverlay? Overlay { get; set; }
     public string? Note { get; set; }
+
+    /// <summary>
+    /// LEG-02: the id of the legacy overview note ("C") behind <see cref="Note"/>. Set by a page builder ONLY with the annotation
+    /// switch on; the row partial then marks the note's text as a legacy note so a click opens its details. 0 (the default) = the
+    /// note has no id here: it stays plain text. Never rendered with the switch off.
+    /// </summary>
+    public int NoteId { get; set; }
     public int? Capacity { get; set; }
     public int? DefaultCapacity { get; set; }
 }
@@ -239,6 +246,13 @@ public class ExcelCalendarAssignment
     /// </summary>
     public string? DetailsType { get; set; }
     public string? AssignmentTooltip { get; set; }  // e.g. "Assigned by X on Y" — set by oncall calendar
+
+    /// <summary>
+    /// LEG-02: for the By Person chip of a legacy overview note ("C", <c>Role == "overview-note"</c>): the id of the note it shows
+    /// (its <see cref="Id"/> stays 0, so the chip is never removable). Set by a page builder that knows it; the row partial then
+    /// marks the chip as a legacy note (switch on only) so a click opens the note's details. 0 = plain read-only chip.
+    /// </summary>
+    public int OverviewNoteId { get; set; }
 
     // HOME unification (Task 22) — let the renderer compose chips with source-icon prefix.
     // IsHome is true for ShiftType.IsHome assignments; the chip then renders source/house icons + time range.
@@ -280,6 +294,22 @@ public class ExcelCalendarOverlay
     public bool HasTextEntry { get; set; }
     public bool HasOverviewNote { get; set; }
     public string? OverviewNoteText { get; set; }
+
+    /// <summary>
+    /// LEG-02: the legacy overview notes ("C") behind <see cref="OverviewNoteText"/> one by one, in the SAME order as its lines:
+    /// <c>OverviewNoteTexts[i]</c> is the text of the note <c>OverviewNoteIds[i]</c>. A By Shift or On-Call cell can hold the notes
+    /// of several people; with the annotation switch on and every id known the row partial draws one 📋 badge per note (each opens
+    /// its own details), with the switch off it draws the single aggregated badge it always drew. Empty (or of another length than
+    /// the texts) = the aggregated badge, plain.
+    /// </summary>
+    public List<string> OverviewNoteTexts { get; set; } = new();
+
+    /// <summary>LEG-02: the ids of the notes behind <see cref="OverviewNoteTexts"/> (parallel; a non-positive id = no details).</summary>
+    public List<int> OverviewNoteIds { get; set; } = new();
+
+    /// <summary>LEG-02 (R126b): the scope a badge's note opens under when it is not the grid's own (On-Call "all areas"); parallel to
+    /// <see cref="OverviewNoteTexts"/>, null entry or empty list = the grid's scope.</summary>
+    public List<string?> OverviewNoteScopeKeys { get; set; } = new();
     public List<string> OtherItems { get; set; } = new();
     public List<string> TextEntryTexts { get; set; } = new();
 
