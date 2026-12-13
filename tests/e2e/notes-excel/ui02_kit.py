@@ -160,6 +160,17 @@ POPOVER_JS = r"""() => {
     gridScroll: (document.querySelector('.excel-calendar') || {}).scrollTop || 0 };
 }"""
 
+# The background a text is really drawn on: an element's own ``background-color`` is ``rgba(0, 0, 0, 0)`` whenever it paints none, and the colour seen
+# is an ancestor's.  ``effBg`` composites the ancestors' background colours from the element outwards until the stack is opaque (the canvas is white)
+# and returns an opaque ``rgb(...)``; a colour it cannot read (``color(srgb ...)``, a gradient is not looked at) gives ``'unparsed:...'``, which
+# ``contrast`` answers with None.  Opacity and background images of the ancestors are not modelled (none on the carriers measured here).
+EFF_BG_JS = r"""const parseRgb = c => { const m = /^rgba?\(([^)]+)\)$/.exec((c || '').trim()); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(parseFloat);
+    return p.length >= 3 && p.every(isFinite) ? [p[0], p[1], p[2], p.length > 3 ? p[3] : 1] : null; };
+  const effBg = e => { let acc = [0, 0, 0, 0];
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const raw = getComputedStyle(n).backgroundColor; const c = parseRgb(raw); if (!c) return 'unparsed:' + raw;
+      const k = (1 - acc[3]) * c[3]; acc = [acc[0] + c[0] * k, acc[1] + c[1] * k, acc[2] + c[2] * k, acc[3] + k]; if (acc[3] >= 0.999) break; }
+    const k = 1 - acc[3]; return 'rgb(' + [0, 1, 2].map(i => Math.round(acc[i] + 255 * k)).join(', ') + ')'; };"""
+
 # One date header (th) of the grid with everything the F7 / N1 / names cases measure: boxes, the band's computed layout, the pencil, the day-note
 # chip row, the resizer, the thead height and the published ``--excel-calendar-header-height``.  ``Range`` rects are the TEXT's own extent.
 HEAD_JS = r"""([date]) => {
@@ -176,6 +187,9 @@ HEAD_JS = r"""([date]) => {
   const chips = Array.from(th.querySelectorAll('.excel-calendar__day-note')).map(R);
   const trigger = th.querySelector('.excel-calendar__day-notes-trigger');
   const px = v => parseFloat(v) || 0;
+  """ + EFF_BG_JS + r"""
+  const pair = e => ({ color: getComputedStyle(e).color, bg: effBg(e), bgOwn: getComputedStyle(e).backgroundColor,
+                       shown: !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0 });
   const topAt = e => { if (!e) return null; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return t === e || (t && e.contains(t)) ? 'self' : (t ? (t.className || t.tagName) + '' : null); };
   const clipChain = e => { const out = []; for (let n = e && e.parentElement; n && n !== document.documentElement; n = n.parentElement) { const cs = getComputedStyle(n);
@@ -196,9 +210,9 @@ HEAD_JS = r"""([date]) => {
                        outline: pcs.outlineStyle + ' ' + pcs.outlineWidth + ' ' + pcs.outlineOffset + ' ' + pcs.outlineColor, focused: document.activeElement === pencil,
                        focusVisible: pencil.matches(':focus-visible') } : null,
     marker: marker ? { rect: R(marker), text: marker.textContent.trim(), label: marker.getAttribute('aria-label'), tag: marker.tagName } : null,
-    expand: expand ? { rect: R(expand), label: expand.getAttribute('aria-label'), tag: expand.tagName, color: getComputedStyle(expand).color, bg: getComputedStyle(expand).backgroundColor } : null,
-    inherited: inh ? { rect: R(inh), text: inh.textContent.replace(/\s+/g, ' ').trim(), color: getComputedStyle(inh).color, bg: getComputedStyle(inh).backgroundColor } : null,
-    draft: draft ? { color: getComputedStyle(draft).color, bg: getComputedStyle(draft).backgroundColor } : null,
+    expand: expand ? Object.assign({ rect: R(expand), label: expand.getAttribute('aria-label'), tag: expand.tagName }, pair(expand)) : null,
+    inherited: inh ? Object.assign({ rect: R(inh), text: inh.textContent.replace(/\s+/g, ' ').trim() }, pair(inh)) : null,
+    draft: draft ? pair(draft) : null, dayNamePair: name ? pair(name) : null, text: q('.cal-annot__text') ? pair(q('.cal-annot__text')) : null,
     chips: chips, trigger: R(trigger), resizer: R(th.querySelector('.excel-calendar__col-resizer')),
     todayEdge: th.classList.contains('excel-calendar__header-day--today'),
     ctrlTags: band ? Array.from(band.querySelectorAll('button')).map(b => b.tagName + '.' + b.className) : [] };
@@ -230,10 +244,13 @@ CTRL_JS = r"""([rowId, date]) => {
   return {
     exists: true, dir: tdcs.direction, compact: grid.classList.contains('excel-calendar--compact'), coarse: matchMedia('(pointer: coarse)').matches,
     td: R(td), tdPad: { l: td.getBoundingClientRect().left + td.clientLeft, t: td.getBoundingClientRect().top + td.clientTop, r: td.getBoundingClientRect().left + td.clientLeft + td.clientWidth, b: td.getBoundingClientRect().top + td.clientTop + td.clientHeight },
-    band: band ? { cls: band.className, rect: R(band), position: cs(band).position } : null,
+    band: band ? { cls: band.className, rect: R(band), position: cs(band).position, padL: cs(band).paddingLeft, padR: cs(band).paddingRight, padStart: cs(band).paddingInlineStart,
+                   padEnd: cs(band).paddingInlineEnd, direction: cs(band).direction, dirAttr: band.getAttribute('dir') } : null,
+    htmlDir: document.documentElement.dir || getComputedStyle(document.documentElement).direction, cellH: td.getBoundingClientRect().height,
     text: text ? { rect: R(text), padL: tcs.paddingLeft, padR: tcs.paddingRight, padStart: tcs.paddingInlineStart, padEnd: tcs.paddingInlineEnd, direction: tcs.direction,
                    h: text.getBoundingClientRect().height, clientH: text.clientHeight, scrollH: text.scrollHeight, lineHeight: parseFloat(tcs.lineHeight) || parseFloat(tcs.fontSize) * 1.25,
-                   lines: lines(text), str: text.textContent.slice(0, 40), tag: text.tagName } : null,
+                   lines: lines(text), str: text.textContent.slice(0, 40), tag: text.tagName, dirAttr: text.getAttribute('dir'),
+                   strong: (() => { const m = /[A-Za-z\u0590-\u08FF]/.exec(text.textContent); return m ? (/[\u0590-\u08FF]/.test(m[0]) ? 'rtl' : 'ltr') : null; })() } : null,
     expand: expand ? { rect: R(expand), shown: shown(expand), hidden: expand.hidden, label: expand.getAttribute('aria-label'), top: topAt(expand) } : null,
     marker: marker ? { rect: R(marker), text: marker.textContent.trim(), label: marker.getAttribute('aria-label'), top: topAt(marker), borderTop: mcs.borderTopWidth, bgClip: mcs.backgroundClip,
                        position: mcs.position, insetStart: mcs.insetInlineStart, direction: mcs.direction, unicodeBidi: mcs.unicodeBidi, minInline: mcs.minInlineSize, blockSize: mcs.blockSize,
@@ -366,6 +383,30 @@ def click_at(page, selector, touch=False):
     return pt
 
 
+# The cell's bottom sheet (calendar-bottom-sheet.js): open = the sheet carries ``bottom-sheet--open`` / the body ``bottom-sheet-open``.  The latch
+# remembers an opening that came and went between two reads ("at every moment after the tap", UI-02-FX2 AF-3).
+SHEET_OPEN_JS = "() => !!document.querySelector('.bottom-sheet--open') || document.body.classList.contains('bottom-sheet-open')"
+SHEET_LATCH_JS = r"""() => { const open = () => !!document.querySelector('.bottom-sheet--open') || document.body.classList.contains('bottom-sheet-open');
+  window.__ui02sheet = { seen: open() }; if (window.__ui02sheetObs) window.__ui02sheetObs.disconnect();
+  window.__ui02sheetObs = new MutationObserver(() => { if (open()) window.__ui02sheet.seen = true; });
+  window.__ui02sheetObs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] }); }"""
+
+
+def sheet_after(page, act, ms=600):
+    """Run ``act()`` (a tap / key press) and watch for the cell's bottom sheet for ``ms`` of the page's clock: -> True when it was open at ANY moment
+    (a latch set by a MutationObserver plus a bounded observation; a document that navigated away has no sheet and answers False)."""
+    page.evaluate(SHEET_LATCH_JS)
+    origin = page.evaluate("() => performance.timeOrigin")
+    act()
+    try:
+        seen = ui.observe(page, SHEET_OPEN_JS, ms=ms)
+        if page.evaluate("() => performance.timeOrigin") != origin:
+            return seen
+        return bool(seen or page.evaluate("() => !!(window.__ui02sheet && window.__ui02sheet.seen)"))
+    except Exception:  # noqa: BLE001 - the tap navigated (the Notes page of a narrow screen): the old document is gone, and with it any sheet
+        return False
+
+
 def bring_into_view(page, row, date):
     """Scroll the grid so the cell is in the middle of the viewport and clear of the sticky row-label column; -> what the script found."""
     return page.evaluate(BRING_JS, [row, date])
@@ -428,14 +469,34 @@ def pairwise(rects, tol=0.5):
     return out
 
 
+def parse_rgba(c):
+    """``rgb(a)`` string -> ``(r, g, b, a)`` or None when it is not one."""
+    m = re.match(r"^\s*rgba?\(([^)]+)\)\s*$", c or "")
+    if not m:
+        return None
+    try:
+        nums = [float(x) for x in re.split(r"[ ,/]+", m.group(1).strip()) if x]
+    except ValueError:
+        return None
+    if len(nums) < 3:
+        return None
+    return nums[0], nums[1], nums[2], (nums[3] if len(nums) > 3 else 1.0)
+
+
 def contrast(fg, bg):
-    """WCAG 2.x contrast ratio of two ``rgb(a)`` strings (an opaque background; the alpha of ``fg`` is ignored)."""
+    """WCAG 2.x contrast ratio of two ``rgb(a)`` strings, or **None** when it cannot be judged: ``bg`` must be OPAQUE (alpha 1) - an element that
+    paints no background answers ``rgba(0, 0, 0, 0)``, which is not black (review rr1, Important 1: the old helper read it as black and gave white
+    text 21:1).  Pass the composited background (``effBg`` in ``HEAD_JS``).  A translucent ``fg`` is composited over ``bg``."""
+    f, b = parse_rgba(fg), parse_rgba(bg)
+    if f is None or b is None or b[3] < 0.999:
+        return None
+    f = tuple(f[i] * f[3] + b[i] * (1 - f[3]) for i in range(3))
+
     def lum(c):
-        nums = [float(x) for x in re.findall(r"[\d.]+", c)[:3]]
-        lin = [(v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4 for v in nums]
+        lin = [(v / 255) / 12.92 if v / 255 <= 0.03928 else (((v / 255) + 0.055) / 1.055) ** 2.4 for v in c[:3]]
         return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
-    a, b = lum(fg), lum(bg)
-    hi, lo = max(a, b), min(a, b)
+    x, y = lum(f), lum(b)
+    hi, lo = max(x, y), min(x, y)
     return round((hi + 0.05) / (lo + 0.05), 2)
 
 
@@ -637,16 +698,19 @@ class Fixtures:
 class Dataset:
     """The annotated cells both UI-02 tests read.  Built once per test with the switch ON, as the writer, through the app's endpoints.
 
-    Future window ``w`` (three clean weeks): ``d(n)`` = ``w.day(n)``.  Current week ``ws`` (Sunday): ``past`` = Monday, ``today``, ``quiet`` = Tuesday
-    (a chip with nothing annotated around it).  ``cells`` maps a short name to ``(rowId, isoDate)`` on the By Shift grid; ``person`` rows are
-    ``user-{Dana}``."""
+    Future window ``w`` (three clean weeks): ``d(n)`` = ``w.day(n)``.  ``today`` is in the week ``ws`` (Sunday).  ``past`` = YESTERDAY, in the week
+    ``past_ws`` - the current week from Monday on, the week before on a Sunday (fix round 2: ``past`` used to be "the Monday of the current week",
+    which is not a past day on a Sunday and IS today on a Monday, so every dimming / chip-indicator case failed on those two days of the week).
+    ``quiet`` = a day of ``past_ws`` that is neither (a chip with nothing annotated around it).  ``cells`` maps a short name to ``(rowId, isoDate)``
+    on the By Shift grid; ``person`` rows are ``user-{Dana}``."""
 
     def __init__(self, fx, ids, w, today=None):
         self.fx, self.ids, self.w = fx, ids, w
         self.today = today or datetime.date.today()
         self.ws = week_start(self.today)
-        self.past = self.ws + datetime.timedelta(days=1)
-        self.quiet = self.ws + datetime.timedelta(days=2)
+        self.past = self.today - datetime.timedelta(days=1)
+        self.past_ws = week_start(self.past)
+        self.quiet = next(self.past_ws + datetime.timedelta(days=n) for n in (2, 3, 4, 1) if self.past_ws + datetime.timedelta(days=n) not in (self.past, self.today))
         self.d = w.day
         self.morning, self.afternoon, self.night = (f"shift-{ids.st_morning}", f"shift-{ids.st_afternoon}", f"shift-{ids.st_night}")
         self.dana = f"user-{ids.subject}"
@@ -732,6 +796,8 @@ def build_fx(env):
     ds.cells["hdr1234"] = (None, day_str(d(0)))
     fx.add_day_note(page, "legacy", d(4), "legacy chip")
     ds.cells["hdr_legacy"] = (None, day_str(d(4)))
+    fx.add_day_note(page, "legacy_c", d(16), "legacy chip c")          # week c: the thead's height on / off on a week WITH a legacy chip (review rr1, F7 gap)
+    ds.cells["hdr_legacy_c"] = (None, day_str(d(16)))
     fx.save_text(page, "hdr_fri", "all", "header", d(5), 0, "Friday header text")
     ds.cells["hdr_fri"] = (None, day_str(d(5)))
     # the mixed-direction probe: week c, two rows that hold nothing else, so each cell's content decides its row's height (the expand control sits at
