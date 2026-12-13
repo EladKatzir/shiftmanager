@@ -17754,6 +17754,18 @@
   <data name="FreeText_Level_SharedTab" xml:space="preserve">
     <value>משמרת משותפת: הטקסט מופיע רק בלשונית זו ({0})</value>
   </data>
+  <data name="FreeText_Pending_Title" xml:space="preserve">
+    <value>כבר יש כאן טקסט. שום דבר לא ישתנה עד שתבחרו.</value>
+  </data>
+  <data name="FreeText_Pending_Addition" xml:space="preserve">
+    <value>תוספת מוצעת</value>
+  </data>
+  <data name="FreeText_Pending_Append" xml:space="preserve">
+    <value>הוספה</value>
+  </data>
+  <data name="FreeText_Pending_Replace" xml:space="preserve">
+    <value>החלפה</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>

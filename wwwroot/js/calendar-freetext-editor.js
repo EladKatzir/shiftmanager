@@ -22,7 +22,10 @@
  *        window.CalendarFreeTextEditor = {
  *          open(anchor, opts)   Promise<boolean>. anchor = { scope, kind, date, target } (as CalendarAnnotations.anchorOf
  *                               gives it; an optional `cell` element says where the overlay sits);
- *                               opts = { pendingText?, pendingMode? ('append' | 'replace'), readOnly?, cell? }
+ *                               opts = { pendingText?, pendingMode? ('append' | 'replace' | 'ask'), readOnly?, cell? }
+ *                               pendingMode 'ask' (SH-03, Quick Entry "Add day note"): an empty text is prefilled; a text
+ *                               that already has words is NOT touched - the saved text and the suggestion are shown apart,
+ *                               with Append / Replace / Cancel, and the text box is read-only until the user chooses
  *          isOpen(), isDirty()
  *          saveIfDirty()        Promise<boolean>: true when nothing of this editor is left unsaved
  *          close()              saves a dirty text through the queue (never discards) and closes the overlay
@@ -74,6 +77,8 @@
      *   { action: 'commit' }     Ctrl/Cmd+Enter: save and close
      *   { action: 'escape' }     discard unsaved changes (the top-most layer rule is the caller's)
      *   { action: 'swallow' }    a page shortcut: must not reach the page
+     *   { action: 'ignore' }     the auto-repeat of Enter (a key HELD down): it acts once, on the first press. Without this a
+     *                            held Enter that opened the editor (Quick Entry) would save and move on, or press a button
      *   { action: 'focus', dir: 'next' | 'prev' }   Tab moves the focus through the editor's own controls
      *   { action: 'none' }       the key is the textarea's own (also: everything during IME composition)
      * ctx = { composing, fullscreen, alert, panel }.
@@ -92,6 +97,7 @@
         }
         if (e.key === 'Escape') return { action: 'escape' };
         if (e.key === 'Enter') {
+            if (e.repeat && (e.ctrlKey || e.metaKey || (!e.altKey && !ctx.fullscreen))) return { action: 'ignore' };
             if (e.ctrlKey || e.metaKey) return { action: 'commit' };
             if (ctx.fullscreen) return none;
             if (e.altKey) return { action: 'newline' };
@@ -345,7 +351,7 @@
             notices: JSON.stringify([!!model.viewOnly, !!model.busy, !!model.tooLong, !!model.changedElsewhere, !!model.otherTab, !!model.rowGone]),
             alert: JSON.stringify([model.failure || null]),
             panel: JSON.stringify(panel ? [panel.type, panel.id || 0, panel.server ? panel.server.version : 0,
-                panel.draft ? panel.draft.savedAt : 0, !!panel.older] : null)
+                panel.draft ? panel.draft.savedAt : 0, !!panel.older, panel.type === 'pending' ? panel.text : null] : null)
         };
     }
 
@@ -554,7 +560,7 @@
                 changedElsewhere: session.changedElsewhere,
                 otherTab: session.otherTab,
                 rowGone: session.rowGone,
-                panel: session.panel,                     // null | { type: 'conflict' | 'recovery' | 'tray', ... }
+                panel: session.panel,                     // null | { type: 'conflict' | 'recovery' | 'tray' | 'pending', ... }
                 length: text.length,
                 max: max
             };
@@ -563,6 +569,9 @@
         function render() {
             if (!s) return;
             var session = s;
+            // The text box is read-only while a re-read is out and while a pending-text panel waits for the user's choice
+            // (the view adds its own view-only rule). Derived here, from the state, so no path can leave it locked.
+            safe(function () { view.setReadOnly(!!(session.viewOnly || session.busy || (session.panel && session.panel.type === 'pending'))); });
             safe(function () { view.render(modelOf(session)); });
         }
 
@@ -616,7 +625,7 @@
                 var same = s;
                 safe(function () { view.open(anchor, { text: view.getText(), viewOnly: same.viewOnly, retarget: true }); });
                 applyPending(opts);
-                render();
+                render();                                              // also puts the read-only state back (view.open reset it)
                 return Promise.resolve(true);
             }
 
@@ -699,11 +708,59 @@
 
         function applyPending(opts) {
             if (!s || s.viewOnly || typeof opts.pendingText !== 'string' || !opts.pendingText) return;
+            if (opts.pendingMode === 'ask') { askPending(opts.pendingText); return; }
             var current = view.getText();
             var next = opts.pendingMode === 'replace' ? opts.pendingText : mergeTexts(current, opts.pendingText);
             view.setText(next);
             writeDraft(s);
         }
+
+        /**
+         * SH-03: the pending text of Quick Entry's "Add day note" - a suggestion, never an overwrite.
+         *   - a newer suggestion while the panel is up replaces the panel's text (the saved text is untouched);
+         *   - no words in the text box: the suggestion is prefilled (the editor is dirty; the user saves it);
+         *   - the same words as the text box (as the server compares them): nothing to ask, nothing to do;
+         *   - text the user has typed, or another panel (draft recovery, conflict) is showing: the suggestion is added
+         *     below it, as the other modes do - nothing typed and no draft is replaced or hidden;
+         *   - a clean editor with saved words: the "pending" panel - the saved text and the suggestion side by side, Append /
+         *     Replace / Cancel. The text box is read-only until the user chooses and nothing is written.
+         */
+        function askPending(text) {
+            var cur = s;
+            var wanted = normalizeText(text);
+            if (!wanted) return;
+            if (cur.panel && cur.panel.type === 'pending') {
+                cur.panel = { type: 'pending', text: text, stored: cur.panel.stored };
+                return;
+            }
+            var current = view.getText();
+            var have = normalizeText(current);
+            if (!have) {
+                view.setText(text);
+                writeDraft(cur);
+                return;
+            }
+            if (have === wanted && !isDirty()) return;
+            if (isDirty() || cur.panel || cur.failure || cur.busy) {
+                view.setText(mergeTexts(current, text));
+                writeDraft(cur);
+                return;
+            }
+            cur.panel = { type: 'pending', text: text, stored: cur.stored };
+        }
+
+        /** Append (the saved text, then the suggestion) or Replace (the suggestion alone). The user still saves; nothing is posted here. */
+        function usePending(mode) {
+            if (!s || s.busy || !s.panel || s.panel.type !== 'pending') return false;
+            var text = s.panel.text;
+            s.panel = null;
+            view.setText(mode === 'replace' ? text : mergeTexts(view.getText(), text));
+            writeDraft(s);
+            render();
+            return true;
+        }
+        function pendingAppend() { return usePending('append'); }
+        function pendingReplace() { return usePending('replace'); }
 
         // Draft recovery: the newest draft of the anchor across tab ids is offered whenever it differs from what is
         // stored. It is never applied by itself: the panel shows the stored text beside it and the user chooses.
@@ -908,6 +965,7 @@
         function move(dir) {
             if (!s || s.busy) return Promise.resolve(false);
             var cur = s;
+            if (cur.panel && cur.panel.type === 'pending') return Promise.resolve(false);   // Append / Replace / Cancel is a choice the user makes
             if (cur.viewOnly) {
                 // Nothing to save: the key just goes on to the next cell (R136), or closes at the end of the grid.
                 var onward = safe(function () { return view.next(cur.anchor, dir); }) || null;
@@ -935,6 +993,7 @@
         function commit() {
             if (!s || s.busy) return Promise.resolve(false);
             var cur = s;
+            if (cur.panel && cur.panel.type === 'pending') return Promise.resolve(false);   // ... and so is leaving the panel
             if (cur.viewOnly || !isDirty()) {
                 release('commit');
                 scheduleReopen();
@@ -1163,8 +1222,8 @@
             }
             if (typeof state.version !== 'number' || typeof state.text !== 'string') return;   // a note or another level
             if (s.busy || isDirty()) return;
-            if (s.panel && (s.panel.type === 'recovery' || s.panel.type === 'tray')) {
-                // The panel shows "Saved now" beside the draft / tray text, and the user is choosing against THAT text.
+            if (s.panel && (s.panel.type === 'recovery' || s.panel.type === 'tray' || s.panel.type === 'pending')) {
+                // The panel shows "Saved now" beside the draft / tray / suggested text, and the user is choosing against THAT text.
                 // Adopting the newer one underneath would let "Use draft" overwrite a text they never saw. The opening
                 // keeps its base: their choice then saves into a 409 and the conflict panel shows both texts.
                 s.changedElsewhere = true;
@@ -1284,6 +1343,8 @@
             useTray: useTray,
             discardTray: discardTray,
             closePanel: closePanel,
+            pendingAppend: pendingAppend,
+            pendingReplace: pendingReplace,
             onInput: onInput,
             flushDraft: flushDraft,
             setComposing: setComposing,
@@ -1480,6 +1541,7 @@
     // ---- the overlay -------------------------------------------------------------------------------------------------
 
     var overlay = null, whereEl, levelEl, draftEl, unsavedEl, counterEl, noticesEl, alertEl, textarea, panelEl, actionsEl;
+    var pendingAppendEl = null;                    // SH-03: the pending panel's Append button (it takes the focus when the panel appears)
     var trayEl = null;
     var shown = null;             // { anchor, cell, rowId, viewOnly, cellFixed } while the overlay is open
     var fullscreen = false;
@@ -1550,6 +1612,9 @@
         textarea.addEventListener('keydown', onEditorKeydown);
         overlay.addEventListener('keydown', function (e) {
             if (e.target === textarea) return;                  // the textarea has its own handler
+            // A held Enter acts once: the repeat of the key that opened the editor (Quick Entry) must not press the focused
+            // Append / Save / Replace button (a button is pressed by Enter on keydown).
+            if (e.key === 'Enter' && e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
             // Escape on a button of the overlay: the editor is the top-most layer here.
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); controller.escape().then(refocus); return; }
             // Tab on a button: on through the editor's controls and round again (never out to the page behind it).
@@ -1781,6 +1846,15 @@
             buttons.appendChild(button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_Tray_Use', 'Use this text'), 'useTray'));
             buttons.appendChild(button('cal-ft-editor__btn', t('FreeText_Tray_Discard', 'Discard'), 'discardTray', panel.id));
             buttons.appendChild(button('cal-ft-editor__btn', t('Close', 'Close'), 'closePanel'));
+        } else if (panel.type === 'pending') {
+            // SH-03: the saved text and the suggested addition, apart; nothing is written or typed until a button is pressed.
+            panelEl.appendChild(el('p', 'cal-ft-editor__panel-title', t('FreeText_Pending_Title', 'There is already text here. Nothing changes until you choose.')));
+            panelEl.appendChild(quoted(t('FreeText_StoredNow', 'Saved now'), panel.stored.text, panel.stored.by, panel.stored.at));
+            panelEl.appendChild(quoted(t('FreeText_Pending_Addition', 'Suggested addition'), panel.text, null, null));
+            pendingAppendEl = button('cal-ft-editor__btn cal-ft-editor__btn--primary', t('FreeText_Pending_Append', 'Append'), 'pendingAppend');
+            buttons.appendChild(pendingAppendEl);
+            buttons.appendChild(button('cal-ft-editor__btn', t('FreeText_Pending_Replace', 'Replace'), 'pendingReplace'));
+            buttons.appendChild(button('cal-ft-editor__btn', t('Cancel', 'Cancel'), 'escape'));
         }
         panelEl.appendChild(buttons);
     }
@@ -1798,21 +1872,26 @@
         if (save) save.hidden = model.viewOnly;       // switched off with the other lockable buttons, below
         var cancel = actionsEl.querySelector('.cal-ft-editor__cancel');
         if (cancel) cancel.textContent = model.viewOnly ? t('Close', 'Close') : t('Cancel', 'Cancel');
+        var pendingPanel = !!(model.panel && model.panel.type === 'pending');
+        actionsEl.hidden = pendingPanel;              // the panel has its own Cancel; Save has nothing to save yet
 
         // Each region is rebuilt only when what IT shows changes: typing or a save going out must not replace a focused
         // button, and an alert region that is rebuilt is announced again.
         var signature = renderSignatures(model);
-        var lostFocus = false;
+        var lostFocus = false, panelDrawn = false;
         function rebuild(name, region, draw) {
             if (signature[name] === rendered[name]) return;
             rendered[name] = signature[name];
             if (region.contains(document.activeElement)) lostFocus = true;
+            if (name === 'panel') panelDrawn = true;
             draw(model);
         }
         rebuild('notices', noticesEl, renderNotices);
         rebuild('alert', alertEl, renderAlert);
         rebuild('panel', panelEl, renderPanel);
         if (lostFocus) textarea.focus({ preventScroll: true });
+        // SH-03: the choice is the next thing to do - the focus goes to Append once, when the panel appears (the text box is read-only).
+        if (panelDrawn && pendingPanel && pendingAppendEl && pendingAppendEl.isConnected) pendingAppendEl.focus({ preventScroll: true });
 
         // The buttons that act on the editor's opening are dead while its save or re-read is out (§15 item 6) — switched
         // in place, without rebuilding their region.
@@ -2055,6 +2134,7 @@
         var act = keyAction(e, { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden });
         if (act.action === 'none') return;
         e.stopPropagation();                        // the page's own Escape / Enter handlers must not act on this key too
+        if (act.action === 'ignore') { e.preventDefault(); return; }     // a held Enter: it acted once, on the first press
         if (act.action === 'swallow') {
             if (e.altKey) e.preventDefault();       // Alt+Arrow would otherwise be the browser's Back / Forward
             return;
@@ -2351,6 +2431,8 @@
             case 'discardRecovery': controller.discardRecovery(); refocus(); break;
             case 'useTray': controller.useTray(); refocus(); break;
             case 'closePanel': controller.closePanel(); refocus(); break;
+            case 'pendingAppend': controller.pendingAppend(); refocus(); break;
+            case 'pendingReplace': controller.pendingReplace(); refocus(); break;
             case 'restoreTray': controller.restoreTray(id); break;
             case 'discardTray': controller.discardTray(id); refocus(); break;
             default: break;
