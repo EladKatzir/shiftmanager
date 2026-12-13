@@ -79,7 +79,7 @@ class Run:
         self.rows = []
         self.victims, self.vlist = {}, []
         self.initial_switch = None
-        self.oracle = {}
+        self.oracle, self.page_oracle = {}, {}
         self.controls = {}
         self.probes = {}
         self.unproven = []
@@ -218,6 +218,8 @@ class Run:
             sweeps[alias] = self.safe(f"sweep {alias}", self.sweep_one, world.actor(alias), v2, sweep["P2"])
         sweeps[K.P2_ALIAS] = self.safe("sweep p2 manager", self.sweep_one, world.actor(K.P2_ALIAS), v1, sweep["P1M1"])
         self.ev["existingWrites"] = sweeps
+        if "axe" in self.stages:
+            self.safe("axe pages, switch off", self.axe_pages_off)
         listed = collections.defaultdict(list)
         for alias, res in sweeps.items():
             for name, row in (res or {}).items():
@@ -253,13 +255,33 @@ class Run:
                         res[kind]["class"] = "C34"
                     else:
                         res[kind]["class"] = "UNLISTED"
-                        self.fail("data-reads", f"{alias} reads {kind} data of {v.key} (HTTP 200): not a listed crossing (C34 is overview for Owner / Director / AreaAdmin / ViewOverview*)")
+                        via = self.holds(alias, f"View{kind.title()}Molecule") if kind in ("shifts", "chores") else []
+                        res[kind]["viaGrant"] = via
+                        self.fail("data-reads", f"{alias} reads {kind} data of {v.key} (HTTP 200): not a listed crossing (C34 is overview for Owner / Director / AreaAdmin / ViewOverview*); "
+                                                f"the persona holds {via or 'no View*Molecule grant'} - ScopeFilterService.ValidateScopeAccessAsync lets ANY scope level of View{kind.title()}Molecule (or the Owner / Director role) open ANY molecule")
                 elif r.status == 200:
                     res[kind]["class"] = "DEF-PRJ" if (("read", kind) in DEF_PRJ_LISTED or kind == "overview") else "DEF-PRJ-extension"
                     if res[kind]["class"] == "DEF-PRJ-extension":
                         self.note("data-reads", f"Owner reads {kind} data of Project 2 (HTTP 200): a DEF-PRJ row not recorded before (the Owner's unscoped AdminAccess)")
             out[f"{alias}->{v.key}"] = res
         self.ev["dataReads"] = out
+
+    @staticmethod
+    def holds(alias, key):
+        """The scopes at which ``alias`` holds the grant ``key`` (project / area / molecule / company / department ids)."""
+        if alias == K.P2_ALIAS:
+            return []
+        rows = db.q("SELECT g.ProjectId p, g.AreaId a, g.MoleculeId m, g.CompanyId c, g.DepartmentId d FROM Grants g JOIN GrantTypes gt ON gt.Id = g.GrantTypeId WHERE g.UserId = ? AND gt.Key = ?",
+                    (db.user_id(alias), key))
+        out = []
+        for r in rows:
+            for name in ("p", "a", "m", "c", "d"):
+                if r[name] is not None:
+                    out.append(f"{ {'p': 'project', 'a': 'area', 'm': 'molecule', 'c': 'company', 'd': 'department'}[name] }:{r[name]}")
+                    break
+            else:
+                out.append("unscoped")
+        return out
 
     def page_urls(self, v):
         s, i = self.w.d(0), v.ids
@@ -285,7 +307,12 @@ class Run:
                 legacy_marker = bool(re.search(r"QA01" + v.tag + r"\w* legacy", r.text or ""))
                 res[name] = {"status": r.status, "final": r.path.split("?")[0], "denied": r.denied_page, "leak": leak, "legacyMarker": legacy_marker}
                 if leak and alias != OWNER:
-                    self.fail(f"pages-{phase}", f"{alias} -> {v.key} {name}: the page holds {leak}")
+                    if name == "oncall" and self.holds(alias, "ViewAllAreas"):
+                        res[name]["class"] = "DEF-OCAREA"
+                        self.note(f"pages-{phase}", f"{alias} -> {v.key} oncall: the page holds {sorted(set(leak))} - DEF-OCAREA (listed: the On-Call area list is unscoped for ViewAllAreas holders, "
+                                                    f"{', '.join(self.holds(alias, 'ViewAllAreas'))}; On-Duty is global, so the duties of that area follow)")
+                    else:
+                        self.fail(f"pages-{phase}", f"{alias} -> {v.key} {name}: the page holds {leak}")
             out[f"{alias}->{v.key}"] = res
         self.ev.setdefault("pageViews", {})[phase] = out
         own = out.get(f"{OWNER}->P2")
@@ -392,10 +419,24 @@ class Run:
                 queues[actor].append(partial(self.oracle_control, actor, v, kind, url))
         K.run_queues(queues)
         self.ev["oracle"] = {f"{a}|{vk}|{kind}": s for (a, vk, kind), s in sorted(self.oracle.items())}
+        self.ev["oraclePageRule"] = {f"{a}|{vk}|{kind}": x for (a, vk, kind), x in sorted(self.page_oracle.items())}
+        for (a, vk, kind), x in sorted(self.page_oracle.items()):
+            self.note("oracle", f"{a} -> {vk} {kind}: the data endpoint answers {x['dataEndpoint']} but the page itself offers the target ({x['page']}): a pre-existing page / data-endpoint inconsistency, the "
+                                f"annotation resolver follows the page rule")
 
     def oracle_one(self, actor, v, kind, url):
         r = actor.get(url, limit=2000)
-        self.oracle[(actor.alias, v.key, kind)] = r.status
+        status = r.status
+        if status != 200 and kind in ("chores", "overview"):
+            # The Chores page and the Team projection offer a molecule / desk by their own rule (ViewChores / AssignChores molecules; the shift-visible desks), which the
+            # annotation resolver mirrors: the data endpoint's stricter ScopeFilterService is not the page.  The page that RENDERS the target is the oracle then.
+            page = (f"/Calendar/Chores?Start={self.w.d(0)}&MoleculeId={v.ids['molecule']}", v.ids["molecule"]) if kind == "chores" else \
+                   (f"/Calendar/Team?Start={self.w.d(0)}&SelectedCompanyId={v.ids['desk']}", v.ids["desk"])
+            pr = actor.get(page[0], limit=3_000_000)
+            if pr.status == 200 and not pr.denied_page and re.search(rf'<option value="{page[1]}" selected="selected"', pr.text or ""):
+                self.page_oracle[(actor.alias, v.key, kind)] = {"dataEndpoint": status, "page": "renders the target as selected"}
+                status = 200
+        self.oracle[(actor.alias, v.key, kind)] = status
 
     def oracle_control(self, actor, v, kind, url):
         r = actor.get(url, limit=2000)
@@ -411,6 +452,8 @@ class Run:
             return None, "no-oracle"
         if st != 200:
             return (404,), f"page-refused({st})"
+        if p.kind == "write" and (actor.alias, v.key, p.scope_kind) in self.page_oracle and p.scope_kind == "overview":
+            return (403, 404), "team-projection(read-only)"      # a desk the caller reaches only through Team is read-only (RD-06): the write is refused, never stored
         return None, "page-allows"
 
     def attack_one(self, actor, v, p, cross):
@@ -709,9 +752,18 @@ class Run:
         self.ev["notify"] = res
 
     # ------------------------------------------------------------------------------------------------- axe over the chip details
+    def axe_runner(self):
+        if getattr(self, "_axe_run", None) is None:
+            self._axe_run = AxeRun(self.ctx, self.world)
+        return self._axe_run
+
+    def axe_pages_off(self):
+        """The three calendar pages under axe with the switch OFF, same persona and data: what is NOT caused by the switch (the attribution of the switch-ON page violations)."""
+        self.ev["axeOff"] = self.axe_runner().pages_only()
+
     def axe(self):
-        run = AxeRun(self.ctx, self.world)
-        self.ev["axe"] = run.go(self.problems, self.notes)
+        run = self.axe_runner()
+        self.ev["axe"] = run.go(self.problems, self.notes, off=self.ev.get("axeOff") or {})
 
 
     def finish(self):
@@ -749,7 +801,7 @@ AXE_JS = """async (sel) => {
   const clip = (t) => (t || '').replace(/\\s+/g, ' ').slice(0, 170);
   return { version: window.axe.version, passes: r.passes.length, incomplete: r.incomplete.length,
            violations: r.violations.map(v => ({ rule: v.id, impact: v.impact, nodes: v.nodes.length,
-             first: v.nodes.slice(0, 2).map(n => ({ target: (n.target || []).join(' ').slice(0, 120), html: clip(n.html) })) })) };
+             first: v.nodes.slice(0, 6).map(n => ({ target: (n.target || []).join(' ').slice(0, 120), html: clip(n.html) })) })) };
 }"""
 
 
@@ -774,8 +826,17 @@ class AxeRun(DetailsRun):
         ui.inject_axe(page)
         return page.evaluate(AXE_JS, selector)
 
-    def go(self, problems, notes):
+    def pages_only(self):
+        self.start = self.world.w.d(0)
+        out = {}
+        for view in ("shift", "chores", "oncall"):
+            self.open_view(PERSONA, view)
+            out[view] = self.axe(self.page(PERSONA), None)
+        return out
+
+    def go(self, problems, notes, off=None):
         ids, w = self.ids, self.world.w
+        off = off or {}
         targets = [("shift", "shift", f"shift-{ids.st_afternoon}", w.d(5)), ("chore", "chores", f"user-{ids.subject}", w.d(1)), ("duty", "oncall", "dutytype-0", w.d(2))]
         self.start = w.d(0)
         out = {}
@@ -805,9 +866,19 @@ class AxeRun(DetailsRun):
                     problems.append(f"[axe] {label}: the details popover has axe violations {[(v['rule'], v['impact'], v['nodes']) for v in scoped['violations']]}")
                 if new:
                     problems.append(f"[axe] {label}: opening the popover adds axe violations to the {view} page: {res['newWithPopover']}")
-                if before["violations"]:
-                    notes.append(f"[axe] the {view} page WITHOUT the popover (switch ON) already has axe violations {[(v['rule'], v['impact'], v['nodes']) for v in before['violations']]} "
-                                 "(the e02fd55 baseline, switch OFF, has none): not caused by the details")
+                was = {v["rule"]: v["nodes"] for v in (off.get(view) or {}).get("violations", [])}
+                if view in off:
+                    pre = [(v["rule"], v["impact"], v["nodes"]) for v in before["violations"] if v["rule"] in was]
+                    fresh = [(v["rule"], v["impact"], v["nodes"]) for v in before["violations"] if v["nodes"] > was.get(v["rule"], 0)]
+                    res["pageViolationsAlsoWithSwitchOff"] = pre
+                    res["pageViolationsOnlyWithSwitchOn"] = fresh
+                    if pre:
+                        notes.append(f"[axe] the {view} page has axe violations {pre} with the switch OFF as well (same persona, same data): not caused by the annotations or the details "
+                                     "(host disk-space alert banner, toolbar date input, group counts)")
+                    if fresh:
+                        problems.append(f"[axe] {label}: the {view} page (no popover open) has axe violations only with the switch ON: {fresh}")
+                elif before["violations"]:
+                    notes.append(f"[axe] the {view} page without the popover has axe violations {[(v['rule'], v['impact'], v['nodes']) for v in before['violations']]} (no switch-OFF page pass to attribute them)")
                 page.keyboard.press("Escape")
             except Exception as ex:  # noqa: BLE001 - recorded: the evidence of the other chips stays
                 problems.append(f"[axe] {label}: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:200]}")
