@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { jsPath } = require('./helpers');
 const { createPage, loadScripts, domContentLoaded, node } = require('./helpers/page_dom.js');
+const { withRealClassList } = require('./helpers/real_classlist.js');
 
 const editorCore = () => require(jsPath('calendar-freetext-editor.js'));
 const settle = async (n) => { for (let i = 0; i < (n || 10); i++) await new Promise((r) => setImmediate(r)); };
@@ -60,35 +61,6 @@ test('fullscreenBox: a missing or non-numeric offset counts as 0', () => {
 });
 
 // ---- 2. the real script on a touch page whose layout viewport is wider than the screen -----------------------------------------
-
-/**
- * The shared fake page's classList.toggle has no `force` argument and loses its `this` (a bug of the helper, harmless to the tests that
- * never reach a toggle). The editor toggles its full-screen class with `force`, so the elements of THIS page get a real classList.
- * Per instance on purpose: the helper's prototype is shared by every test file of the process.
- */
-function withRealClassList(doc) {
-    const create = doc.createElement.bind(doc);
-    doc.createElement = (tag) => {
-        const element = create(tag);
-        Object.defineProperty(element, 'classList', {
-            get() {
-                const list = () => element.className.split(/\s+/).filter(Boolean);
-                const api = {
-                    contains: (c) => list().includes(c),
-                    add: (c) => { if (!list().includes(c)) element.className = list().concat(c).join(' '); },
-                    remove: (c) => { element.className = list().filter((x) => x !== c).join(' '); },
-                    toggle: (c, force) => {
-                        const on = force === undefined ? !list().includes(c) : !!force;
-                        if (on) api.add(c); else api.remove(c);
-                        return on;
-                    }
-                };
-                return api;
-            }
-        });
-        return element;
-    };
-}
 
 /** A touch page (the editor is full screen there) with one writable cell; `visual` is window.visualViewport (null = unsupported). */
 async function openOnTouchPage(visual) {
