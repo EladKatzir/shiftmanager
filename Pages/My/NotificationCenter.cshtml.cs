@@ -111,7 +111,7 @@ public class NotificationCenterModel : LocalizedPageModel
                 CssClass = GetNotificationCssClass(n.Type),
                 RelatedEntityId = n.RelatedEntityId,
                 RelatedEntityType = n.RelatedEntityType,
-                DeepLink = GetDeepLink(n.Type, n.RelatedEntityId)
+                DeepLink = GetDeepLink(n.Type, n.RelatedEntityId, n.RelatedEntityType)
             }).ToList();
 
             UnreadCount = notifications.Count(n => !n.IsRead);
@@ -305,12 +305,15 @@ public class NotificationCenterModel : LocalizedPageModel
         _ => "notification-default"
     };
 
-    private static string? GetDeepLink(NotificationType type, int? entityId)
+    internal static string? GetDeepLink(NotificationType type, int? entityId, string? entityType = null)
     {
         if (!entityId.HasValue) return null;
 
         return type switch
         {
+            // LEG-04: ids only; /Calendar/NoteLink authorizes whoever follows the link and 404s when the switch is off.
+            NotificationType.CalendarNoteNotify
+                => ShiftManager.Services.Annotations.AnnotationNotifyService.DeepLinkFor(entityType, entityId),
             NotificationType.SwapRequestApproved or NotificationType.SwapRequestDeclined
                 => $"/Requests?tab=swap&highlight={entityId.Value}",
             NotificationType.TimeOffApproved or NotificationType.TimeOffDeclined

@@ -38,7 +38,12 @@ public interface ICalendarAnnotationAuthorizer
     /// <summary>
     /// LEG-04: the distinct, active recipients among <paramref name="userIds"/> who can read <paramref name="anchor"/>
     /// with their OWN permissions — each resolved against their own home desk (a recipient opens the link in a session
-    /// of their own, not the sender's switched desk), in input order.
+    /// of their own, not the sender's switched desk), in input order. SEC-1: a recipient for whom the cell is a person
+    /// the Team page does not list (<see cref="ITeamProjectionRoster.HidesAsync"/> in the recipient's own context) is not a
+    /// reader. It fails closed: an unknown, inactive or desk-less id, a calendar the recipient cannot view and a cell
+    /// they cannot read are all dropped. Known limit (FND-04 D-3 / R-e): one resolve per candidate (not batched), and only
+    /// against the recipient's HOME desk, so a member of several desks who could read the cell only through another desk
+    /// is dropped (under-notified, never over-notified).
     /// </summary>
     Task<IReadOnlyList<int>> FilterRecipientsAsync(CellAnchor anchor, IEnumerable<int> userIds);
 }

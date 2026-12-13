@@ -19,6 +19,8 @@
 @* UI-05: touch and keyboard access (the bottom sheet's entries, chips and date headers by keyboard). It only calls the
    modules above and calendar-assignment-details.js, all looked up at call time. *@
 <script src="~/js/calendar-annotation-access.js" asp-append-version="true"></script>
+@* LEG-04: "Notify relevant people" (preview + confirm). The panel looks window.CalendarAnnotationNotify up when its button is pressed. *@
+<script src="~/js/calendar-annotation-notify.js" asp-append-version="true"></script>
 @* UI-06: the commit clash dialog, then draft staging + the commit flow (it hands the notes panel and the editor their
    draft hooks, and calendar-annotations.js looks window.CalendarDraftStaging up at call time). *@
 <script src="~/js/calendar-clash-dialog.js" asp-append-version="true"></script>

@@ -59,7 +59,10 @@ public enum NotificationType
     SwapRequestSubmitted = 29,
     CalendarEntryAdded = 30,
     CalendarEntryRemoved = 31,
-    GenericInfo = 32
+    GenericInfo = 32,
+
+    /// <summary>LEG-04: somebody explicitly pointed the recipient at a calendar note or Free Text (never carries the text).</summary>
+    CalendarNoteNotify = 33
 }
 
 /// <summary>
