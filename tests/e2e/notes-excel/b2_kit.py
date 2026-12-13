@@ -20,8 +20,8 @@ from ch_kit import ANY_OPEN_JS, DOC_JS, GUARD_DEFERRED_JS, NONE_OPEN_JS, STATE_J
 from probe_kit import check  # noqa: F401
 from ui04_kit import Base
 
-B2_CASES = ("setup", "OV01a", "OV01b", "OV01c", "OV01d", "LEG02a", "LEG02b", "LEG02c", "TM01a", "TM01b", "TM01c", "TM01d", "TM01e",
-            "OV02a", "OV02b", "OV02c", "OV02d", "OV02e", "OV02f", "OV02g", "OV02h", "OV02i", "OV02off", "S1", "S2", "S3")
+B2_CASES = ("setup", "OV01a", "OV01b", "OV01c", "OV01d", "LEG02a", "LEG02b", "LEG02c", "LEG02d", "TM01a", "TM01b", "TM01c", "TM01d", "TM01e",
+            "OV02a", "OV02b", "OV02c", "OV02d", "OV02e", "OV02f", "OV02g", "OV02h", "OV02i", "OV02j", "OV02off", "S1", "S2", "S3")
 
 OREN = "moladmin_oren"        # writer + time-off (MoleculeAdmin, desk 1): the actor under test (S1)
 PEER = "kabar_tzafona"        # second writer, desk 1: the peer that fires the realtime event
@@ -111,11 +111,11 @@ class B2Base(Base):
         net.url = page.url.split("#")[0]
         return net
 
-    def open_overview(self, persona, key="main", start=None, view="2weeks", culture=None, regular=True, realtime=True, **ctx_kw):
+    def open_overview(self, persona, key="main", start=None, view="2weeks", culture=None, regular=True, realtime=True, extra="", **ctx_kw):
         """The persona's Overview on a fresh load (realtime joined, recorder attached); the mode is put back to Regular (a stored preference)."""
         page = self.page(persona, key, culture=culture, **ctx_kw)
         self.pace(persona, 8)
-        ui.goto(page, self.overview_url(start, view))
+        ui.goto(page, self.overview_url(start, view, extra))
         if realtime:
             ui.wait_realtime(page)
         net = self.attach_net(page)

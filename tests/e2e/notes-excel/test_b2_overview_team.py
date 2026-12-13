@@ -344,6 +344,46 @@ class Run(B2Base):
             check(P, res["status"] in (403, 404) and db.scalar("SELECT Text FROM CalendarTextEntries WHERE Id = ?", (s["id"],)) == before,
                   f"LEG02c: SaveLegacyNote as a Team-only viewer answered {res['status']} / changed the note")
 
+    def case_leg02d(self):
+        P = self.problems["LEG02d"]
+        rec = self.ev["cases"].setdefault("LEG02d", {})
+        i = self.ids
+        s = self.seed["A"]
+        row = self.row(s["uid"])
+        with Section(P, "LEG02d/clipboard-chip-on-shifts-by-person"):
+            page = self.page(OREN, "ctl")
+            ui.goto(page, self.shifts_url(mode="user"))
+            ui.reveal_row(page, row)
+            chip = page.locator(ui.cell_selector(row, s["date"]) + ' [data-legacy-note="C"]').first
+            check(P, chip.count() == 1, "LEG02d: the stored C note is not drawn as a clickable chip on the Shifts By Person row")
+            chip.scroll_into_view_if_needed()
+            chip.click()
+            pop = self.popover(page)
+            rec["byPerson"] = pop
+            check(P, s["text"] in pop["noteText"] and any(a.startswith(self.en["LastUpdated"]) for a in pop["authors"]) and any(a.startswith(self.en["CreatedBy"]) for a in pop["authors"]),
+                  f"LEG02d: the details of the Shifts chip lack the text / Last updated / Created by: {A(pop['authors'])}")
+            check(P, not any("dit" in b for b in pop["buttons"]), f"LEG02d: the Shifts page (no note editor) offers Edit: {A(pop['buttons'])}")
+            self.close_popover(page)
+        with Section(P, "LEG02d/clipboard-badge-on-shifts-by-shift"):
+            act = self.actor(OREN, "act")
+            res = scn.post_override(act, "/Calendar/Table?handler=AssignEmployee", {"shiftTypeId": i.st_morning, "date": s["date"], "userId": s["uid"]})
+            check(P, res["status"] == 200, f"LEG02d fixture: AssignEmployee answered {res}")
+            ui.goto(page, self.shifts_url(mode="shift"))
+            srow = f"shift-{i.st_morning}"
+            ui.reveal_row(page, srow)
+            badge = page.locator(ui.cell_selector(srow, s["date"]) + ' [data-legacy-note="C"]').first
+            n = badge.count()
+            rec["byShiftBadges"] = n
+            check(P, n == 1, f"LEG02d: the By Shift cell of the assigned person has {n} clipboard badge(s) with data-legacy-note=C, expected 1")
+            if n:
+                badge.scroll_into_view_if_needed()
+                badge.click()
+                pop = self.popover(page)
+                rec["byShift"] = pop
+                check(P, s["text"] in pop["noteText"] and any(a.startswith(self.en["CreatedBy"]) for a in pop["authors"]), f"LEG02d: the By Shift badge details lack the note / Created by: {A(pop['authors'])}")
+                self.close_popover(page)
+            self.drop(OREN, "ctl")
+
     # ------------------------------------------------------------------------------------------------------------ TM-01
     def case_tm01a(self):
         P = self.problems["TM01a"]
@@ -505,10 +545,24 @@ class Run(B2Base):
             rec["control"] = since
             check(P, since["grid"] >= 1 and since["navs"] == 0 and ui.doc_origin(page) == origin and page.evaluate("() => window.__m1") == 1,
                   f"TM01e control: a tab-focus event on a Team page WITH a grid did not refresh it in place: {since}")
+        with Section(P, "TM01e/zero-row-grid"):
+            page, net, _ = self.open_team(TEAM_X, "t5", desk=16, jt=0)
+            facts = page.evaluate(GRID_FACTS_JS)
+            rec["zeroRow"] = {"grid": facts is not None, "rows": facts and len(facts["rows"])}
+            check(P, facts is not None and not facts["rows"], f"TM01e: desk 16 was expected to draw a zero-row Team grid: {A(rec['zeroRow'])}")
+            page.evaluate("() => { window.__m1 = 1; }")
+            origin, mark = ui.doc_origin(page), net.mark()
+            page.evaluate(fire)
+            moved = ui.observe(page, RELOADED_JS, arg=origin, ms=3000)
+            since = net.since(mark)
+            rec["zeroRowSince"] = since
+            check(P, not moved and ui.doc_origin(page) == origin and since["navs"] == 0 and since["doc"] == 0 and page.evaluate("() => window.__m1") == 1,
+                  f"TM01e: a zero-row Team grid reloaded on tab focus: {since}")
         with Section(P, "TM01e/no-grid-no-reload"):
+            # M-1 needs a Team page that draws NO grid at all (a desk without a molecule / job type); the only such desk of the snapshot (30) is refused for every persona
             found = None
-            for desk, jt in ((16, 0), (16, 1), (i.desk_empty, 0), (34, 1)):
-                page = self.page(TEAM_X, "t5")
+            for desk, jt in ((30, 0),):
+                page = self.page(TEAM_X, "t6")
                 with self.allow(page, 403, 404):
                     resp = ui.goto(page, self.team_url(desk=desk, jt=jt), expect_ok=False)
                 if resp is not None and resp.status == 200 and not page.evaluate("() => !!document.querySelector('.excel-calendar')"):
@@ -516,8 +570,7 @@ class Run(B2Base):
                     break
             rec["found"] = found
             if found is None:
-                self.ev["limits"].append("TM01e: no reachable Team page without a grid (desks 16 / 31 / 34): M-1 NOT observed")
-                self.ev["observed"].append({"case": "TM01e", "note": "no Team page without a grid reachable"})
+                self.ev["limits"].append("TM01e: M-1 (a Team page with NO grid must not reload on tab focus) is NOT observed: with the switch on every reachable desk draws a (zero-row) grid, and the only desk without a molecule (30) answers 403 for every persona")
                 rec["notObserved"] = True
             else:
                 net = self.attach_net(page)
@@ -883,6 +936,52 @@ class Run(B2Base):
             check(P, len(net.writes()) == writes0 and not db.count("CalendarFreeTexts", "Id > ? AND Text = ''", (self.fl["CalendarFreeTexts"],)),
                   f"OV02i: a held Enter on empty editors wrote something ({net.writes()[writes0:]})")
 
+    def case_ov02j(self):
+        P = self.problems["OV02j"]
+        rec = self.ev["cases"].setdefault("OV02j", {})
+        b = self.seed["B"]
+        with Section(P, "OV02j/zero-to-n-rows-observed"):
+            # Just Mine for a Mil account (excluded from the desk's Standard roster) = a zero-row Overview
+            page, net = self.open_overview(SWITCHED, "z", extra="&JustMine=true", regular=False)
+            n = page.evaluate("() => document.querySelectorAll('tbody tr[data-row-id]').length")
+            zero = "JustMine" if n == 0 else None
+            rec["zeroFilter"] = zero
+            if zero is None:
+                self.ev["limits"].append("OV02j: JustMine for a Mil account does not give a zero-row Overview on this snapshot: M5 (0 -> N rows) NOT observed")
+                rec["notObserved"] = True
+                return
+            self.watch(page)
+            before = page.evaluate("() => ({ rows: document.querySelectorAll('tbody tr[data-row-id]').length, empty: /No users found/i.test(document.body.innerText), modal: !!document.getElementById('noteModal'), grid: !!document.querySelector('.excel-calendar') })")
+            other = self.overview_url(extra="&JustMine=false")
+            def handler(route):
+                req = route.request
+                if req.method == "GET" and req.resource_type in ("fetch", "xhr") and req.url.split("#")[0] == page.url.split("#")[0]:
+                    route.fulfill(response=route.fetch(url=ui.base() + other))     # the desk now has rows (a person was activated)
+                else:
+                    route.continue_()
+            matcher = lambda url: url.split("#")[0] == page.url.split("#")[0]
+            page.route(matcher, handler)
+            try:
+                origin = ui.doc_origin(page)
+                self.peer_edit("B", "peer-j")
+                self.wait_event(page, origin)
+                ui.observe(page, "() => document.querySelectorAll('tbody tr[data-row-id]').length > 0", ms=8000)
+                after = page.evaluate("() => ({ rows: document.querySelectorAll('tbody tr[data-row-id]').length, empty: /No users found/i.test(document.body.innerText), modal: !!document.getElementById('noteModal'), grid: !!document.querySelector('.excel-calendar') })")
+                dbl_ok = False
+                if after["rows"]:
+                    try:
+                        self.open_editor_dbl(page, self.row(self.ids.employee), self.w.d(11))
+                        dbl_ok = True
+                        self.close_all(page)
+                    except Exception:  # noqa: BLE001 - observed only
+                        dbl_ok = False
+            finally:
+                page.unroute(matcher, handler)
+            rec["observed"] = {"before": before, "after": after, "doubleClickWorksAfterSwap": dbl_ok}
+            self.ev["observed"].append({"case": "OV02j", "review": "M5", "before": before, "after": after, "doubleClickWorksAfterSwap": dbl_ok})
+            self.ev["limits"].append(f"OV02j (review M5, accepted): 0 -> N rows by an in-place swap: rows {before['rows']} -> {after['rows']}, 'No users found' block still shown: {after['empty']}, #noteModal on page: {after['modal']}, a double-click then opens the editor: {dbl_ok}")
+            check(P, after["grid"], "OV02j: no grid after the swap")
+
     # ------------------------------------------------------------------------------------------------------------ Should
     def case_s1(self):
         P = self.problems["S1"]
@@ -918,7 +1017,7 @@ class Run(B2Base):
                   const c = document.querySelector('.excel-calendar__cell[data-row-id="' + row + '"][data-date="' + date + '"]'); const t = c && c.querySelector('.cal-annot__text');
                   const vis = e => !!e && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
                   return { grid: r ? { w: r.width, h: r.height } : null, text: t ? t.textContent : null, textVisible: vis(t),
-                           pencils: Array.from(document.querySelectorAll('.cal-annot__edit')).filter(vis).length, plus: Array.from(document.querySelectorAll('.excel-calendar__add-btn')).filter(vis).length,
+                           pencils: Array.from(document.querySelectorAll('.cal-annot__edit')).filter(vis).length, plus: Array.from(document.querySelectorAll('.excel-calendar__add-btn')).filter(vis).length, plusOpacity: (document.querySelector('.excel-calendar__add-btn') ? getComputedStyle(document.querySelector('.excel-calendar__add-btn')).opacity : null),
                            editors: document.querySelectorAll('.cal-ft-editor').length, hscroll: document.documentElement.scrollWidth - document.documentElement.clientWidth }; }""",
                                      [self.row(i.employee), self.w.d(5)])
                 rec["print"] = facts
@@ -928,7 +1027,7 @@ class Run(B2Base):
             check(P, facts["grid"] and facts["grid"]["w"] > 100 and facts["grid"]["h"] > 100, f"S2: the grid is not laid out in print: {facts['grid']}")
             check(P, facts["text"] == self.ft_main and facts["textVisible"], f"S2: the Free Text of the cell is not visible in print: {A(facts)[:200]}")
             check(P, facts["editors"] == 0, "S2: a Free Text editor is on the printed page")
-            self.ev["observed"].append({"case": "S2", "printPencilsVisible": facts["pencils"], "printPlusVisible": facts["plus"], "hscroll": facts["hscroll"]})
+            self.ev["observed"].append({"case": "S2", "printPencilsVisible": facts["pencils"], "printPlusLaidOut": facts["plus"], "printPlusOpacity": facts["plusOpacity"], "hscroll": facts["hscroll"]})
 
     def case_s3(self):
         P = self.problems["S3"]
@@ -959,12 +1058,13 @@ class Run(B2Base):
             self.close_all(page)
             hs = page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
             rec["hscroll"] = hs
+            self.ev["observed"].append({"case": "S3", "pageHorizontalOverflowPx": hs})
 
 
 # --------------------------------------------------------------------------------------------------------------------------------- driver
 OFF_CASES = ("OV02off",)
-ON_CASES = ("OV01a", "OV01b", "OV01c", "OV01d", "LEG02a", "LEG02b", "LEG02c", "TM01a", "TM01b", "TM01c", "TM01d", "TM01e",
-            "OV02a", "OV02b", "OV02c", "OV02d", "OV02e", "OV02f", "OV02g", "OV02h", "OV02i", "S1", "S2", "S3")
+ON_CASES = ("OV01a", "OV01b", "OV01c", "OV01d", "LEG02a", "LEG02b", "LEG02c", "LEG02d", "TM01a", "TM01b", "TM01c", "TM01d", "TM01e",
+            "OV02a", "OV02b", "OV02c", "OV02d", "OV02e", "OV02f", "OV02g", "OV02h", "OV02i", "OV02j", "S1", "S2", "S3")
 ALL = OFF_CASES + ON_CASES
 
 
