@@ -405,7 +405,7 @@
      * The editor's state machine. Everything it touches is injected:
      *   deps.api()      -> window.CalendarAnnotations  ({ readCell, clearFailure, setHooks })
      *   deps.guard()    -> window.CalendarEditGuard    ({ register, unregister })
-     *   deps.drafts()   -> window.CalendarAnnotationDrafts | null   ({ tabId, save, remove, removeKey, newest, park })
+     *   deps.drafts()   -> window.CalendarAnnotationDrafts | null   ({ tabId, save, remove, removeKey, newest, park, parkOwn })
      *                      (tests/js/freetext-contract.test.js checks every member used here against the real page objects)
      *   deps.view       the overlay:
      *       open(anchor, { text, viewOnly })   show the overlay over the anchor's cell with this text
@@ -656,8 +656,8 @@
                     failed[key] = anchor;                              // still unsaved: the mark stays until it is resolved
                     safe(function () { view.markFailed(anchor, true); });
                 } else if (!viewOnly) {
+                    offerDraft(session);          // FIRST: it takes this tab's draft out of the slot applyPending writes
                     applyPending(opts);
-                    offerDraft(session);
                 }
                 render();
                 safe(function () { if (typeof deps.onActivated === 'function') deps.onActivated(anchor); });
@@ -679,16 +679,28 @@
             var store = drafts();
             if (!store) return;
             delete heldInOwnSlot[session.key];
-            var draft = store.newest(session.key);
-            if (!draft || typeof draft.text !== 'string') return;
-            // Compared as the server compares (its "no change" rule): a draft that is the stored text but for a
-            // trailing line break or outer spaces is nothing to recover.
-            var drafted = normalizeText(draft.text);
             var storedNow = normalizeText(session.opening.text);
-            if (drafted === storedNow || drafted === normalizeText(view.getText())) {
-                if (drafted === storedNow) store.removeKey(draft.storageKey);
-                return;
+            // This tab's own slot first, whatever is offered below: the draft offered may be ANOTHER tab's newer one,
+            // and an older draft of this tab (the tab came back: Back, an unload prompt, a crash restore) would stay in
+            // the slot this editor writes and clears. It is parked (and offered when it is the newest left), removed when
+            // it is the stored text, and protected in place when it cannot be parked.
+            if (typeof store.parkOwn === 'function') {
+                var own = store.parkOwn(session.key);
+                if (own && normalizeText(own.text) === storedNow) store.removeKey(own.storageKey);
+                else if (own && !own.parked) heldInOwnSlot[session.key] = true;
             }
+            var draft = null, drafted = null;
+            for (var guardCount = 0; guardCount < 50; guardCount++) {
+                draft = store.newest(session.key);
+                if (!draft || typeof draft.text !== 'string') return;
+                // Compared as the server compares (its "no change" rule): a draft that is the stored text but for a
+                // trailing line break or outer spaces is nothing to recover — it is removed, and the next one is looked at.
+                drafted = normalizeText(draft.text);
+                if (drafted !== storedNow) break;
+                store.removeKey(draft.storageKey);
+                if (store.newest(session.key) && store.newest(session.key).storageKey === draft.storageKey) return;   // could not be removed
+            }
+            if (drafted === storedNow || drafted === normalizeText(view.getText())) return;
             // From here the draft is the user's to decide: only "Use draft" / "Discard draft" end it. A draft of this very
             // tab (a reload) sits in the slot this editor writes and clears while it works — typing, a clean close, a
             // re-read, pagehide — so it is parked under a key of its own first. "Close" (decide later) keeps it; it is
@@ -1014,14 +1026,16 @@
             s.forcedDirty = true;
             s.mustConfirm = true;
             s.panel = null;
-            delete heldInOwnSlot[s.key];
             var store = drafts();
             if (store) {
+                var offeredOwnSlot = draft.tabId === store.tabId;       // the offered draft itself sits (unparked) in the slot
+                if (offeredOwnSlot) delete heldInOwnSlot[s.key];
                 // The text is in the editor; its copy in the store moves to the editor's own slot. The offered draft goes
                 // only once that write succeeded — with the storage full it stays until the save lands (then it equals
-                // the stored text and the next open removes it).
-                var written = store.save(s.key, text, s.opening.version);
-                if (written && draft.tabId !== store.tabId) store.removeKey(draft.storageKey);
+                // the stored text and the next open removes it). A slot that still protects ANOTHER undecided draft of
+                // this tab is not written: the offered draft then stays as the stored copy of this text.
+                var written = !heldInOwnSlot[s.key] && store.save(s.key, text, s.opening.version);
+                if (written && !offeredOwnSlot) store.removeKey(draft.storageKey);
             }
             render();
             return true;
@@ -1030,8 +1044,10 @@
         function discardRecovery() {
             if (!s || !s.panel || s.panel.type !== 'recovery') return false;
             var store = drafts();
-            if (store) store.removeKey(s.panel.draft.storageKey);
-            delete heldInOwnSlot[s.key];
+            if (store) {
+                if (s.panel.draft.tabId === store.tabId) delete heldInOwnSlot[s.key];   // the slot held THIS draft
+                store.removeKey(s.panel.draft.storageKey);
+            }
             s.panel = null;
             render();
             showCurrent(s);
@@ -2185,7 +2201,10 @@
         // 3. In-grid actions and the Draft buttons: stop, save the whole queue, close the editor, replay the click.
         var action = closestOf(e.target, ACTION_SELECTOR);
         if (action) {
-            if (!needsGuard()) return;
+            // A notes marker is held only for the EDITOR's own work. With just an unsaved note in the notes panel the
+            // click belongs to calendar-cell-notes.js, which asks "discard / keep editing" itself; saveAll would only
+            // be refused by that note and move the focus.
+            if (!(action.classList.contains('cal-notes-marker') ? controller.hasWork() : needsGuard())) return;
             e.preventDefault();
             e.stopImmediatePropagation();
             var actionCell = closestOf(action, HOST_SELECTOR);

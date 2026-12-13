@@ -21,7 +21,7 @@
  *     sm.annot.draft.v1:* entry.
  *
  * window.CalendarAnnotationDrafts = { userId, tabId, save(anchorKey, text, baseVersion), remove(anchorKey),
- *     removeKey(storageKey), newest(anchorKey), park(storageKey), onOtherTab(fn(anchorKey, editing)), clearUser(),
+ *     removeKey(storageKey), newest(anchorKey), park(storageKey), parkOwn(anchorKey), onOtherTab(fn(anchorKey, editing)), clearUser(),
  *     clearAll() }
  * The editor (calendar-freetext-editor.js) looks it up at call time; without it the editor works, without recovery.
  *
@@ -143,6 +143,22 @@
             }
         }
 
+        /**
+         * Parks whatever sits in THIS tab's own slot of the anchor, whatever its age (the editor calls it before it offers
+         * any draft: the draft offered may be another tab's newer one, and this tab's older one must not stay in the slot
+         * the editor is about to write and clear). Returns null when the slot is empty, else
+         * { storageKey, text, parked } — parked false when it could not be moved (storage full): it is still in the slot.
+         */
+        function parkOwn(anchorKey) {
+            if (userId === null || !anchorKey) return null;
+            var ownKey = draftKey(userId, anchorKey, tabId);
+            var value = null;
+            try { value = parseValue(storage.getItem(ownKey)); } catch (e) { value = null; }
+            if (!value) return null;
+            var key = park(ownKey);
+            return { storageKey: key, text: value.text, parked: key !== ownKey };
+        }
+
         /** Removes THIS tab's draft of the anchor (another tab's draft is that tab's unsaved text). */
         function remove(anchorKey) {
             if (userId === null || !anchorKey) return;
@@ -202,7 +218,7 @@
 
         return {
             userId: userId, tabId: tabId,
-            save: save, remove: remove, removeKey: removeKey, newest: newest, park: park,
+            save: save, remove: remove, removeKey: removeKey, newest: newest, park: park, parkOwn: parkOwn,
             purge: purge, clearUser: clearUser, clearAll: clearAll
         };
     }
@@ -288,6 +304,7 @@
         removeKey: store.removeKey,
         newest: store.newest,
         park: store.park,
+        parkOwn: store.parkOwn,
         clearUser: function () { return store.clearUser(); },
         clearAll: store.clearAll,
         onOtherTab: function (fn) { if (typeof fn === 'function') otherTabListeners.push(fn); }
