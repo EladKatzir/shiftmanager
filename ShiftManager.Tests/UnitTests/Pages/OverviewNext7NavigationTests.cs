@@ -25,10 +25,6 @@ public sealed class OverviewNext7NavigationTests : IDisposable
 
     private static string Page() => CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Overview.cshtml").Replace("\r\n", "\n");
 
-    /// <summary>Read by name, so a missing member is a failed assertion of this test and not a build error of the whole suite.</summary>
-    private static bool? Inert(OverviewModel model) =>
-        (bool?)typeof(OverviewModel).GetProperty("PeriodNavigationInert")?.GetValue(model);
-
     [Theory]
     [InlineData("next7", true)]
     [InlineData("week", false)]
@@ -43,8 +39,7 @@ public sealed class OverviewNext7NavigationTests : IDisposable
 
         (await model.OnGetAsync()).Should().BeOfType<Microsoft.AspNetCore.Mvc.RazorPages.PageResult>();
 
-        Inert(model).Should().NotBeNull("OverviewModel tells the template when the period navigation does nothing");
-        Inert(model).Should().Be(inert, viewMode);
+        model.PeriodNavigationInert.Should().Be(inert, viewMode);
         if (inert)
         {
             model.PreviousStart.Should().Be(model.NextStart, "the premise of 'inert': both links lead to the page that is already shown");
