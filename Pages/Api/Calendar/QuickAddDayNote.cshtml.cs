@@ -42,6 +42,8 @@ public class QuickAddDayNoteModel : PageModel
     private readonly ITenantResolver _tenantResolver;
     private readonly ILogger<QuickAddDayNoteModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    // SH-03: FF_CALENDAR_ANNOTATIONS. While it is on, this legacy create endpoint writes nothing (05 section 6, MIG-04).
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     public QuickAddDayNoteModel(
         AppDbContext db,
@@ -52,8 +54,10 @@ public class QuickAddDayNoteModel : PageModel
         ICalendarNotificationService notificationService,
         ITenantResolver tenantResolver,
         ILogger<QuickAddDayNoteModel> logger,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
+        _annotationFeature = annotationFeature;
         _db = db;
         _dayNoteService = dayNoteService;
         _auditLogService = auditLogService;
