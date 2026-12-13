@@ -442,8 +442,9 @@ def sec_other_calendars(E):
         E.evidence[f"cell{name}"] = c
         E.check(c["band"] is not None and c["text"] and c["text"]["text"] == text and c["marker"] and c["marker"]["text"] == "1", f"{name}: the annotated cell shows {c['text'] and c['text']['text']!r}, marker {c['marker']}")
         E.check(len(g["floating"]) == 1 and g["floating"][0]["hidden"], f"{name}: with the pointer outside the grid the one shared pencil must be hidden: {g['floating']}")
-    # Overview draws its own annotation layer since OV-01 (desk-scoped, scope "overview:{desk}"; it was "no layer yet" in the first rounds); Team loads its
-    # annotations in its own task (TM-01) and still draws none: for both the stylesheet / script are linked once each
+    # Overview draws its own annotation layer since OV-01 (desk-scoped, scope "overview:{desk}"; it was "no layer yet" in the first rounds); since TM-01 Team
+    # draws the desk's Overview text as a READ-ONLY projection (scope "overview:{desk}", surface "team", every row writable=false, no pencil; QA-02b1 updated the
+    # old "Team draws no layer" assertion): for both the stylesheet / script are linked once each
     for path in ("/Calendar/Overview", "/Calendar/Team"):
         ui.goto(page, path)
         g = grid(page)
@@ -454,7 +455,13 @@ def sec_other_calendars(E):
             E.check(info.get("calAnnot", 0) > 0 and info.get("hasRootAttr") and re.fullmatch(r"overview:\d+", scope),
                     f"{path}: OV-01 - the Overview must draw its annotation layer with the grid scope 'overview:<desk>': containers {info.get('calAnnot')}, root {info.get('root')}")
         else:
-            E.check(info.get("calAnnot", 0) == 0 and not info.get("hasRootAttr"), f"{path}: draws an annotation layer ({info.get('calAnnot')}) although TM-01 is not built")
+            surface = page.evaluate("() => (document.querySelector('.excel-calendar') || {getAttribute: () => null}).getAttribute('data-calendar-surface')")
+            scope = (info.get("root") or {}).get("data-annotation-scope") or ""
+            E.evidence["gridTeam"] = {k: info.get(k) for k in ("root", "calAnnot", "pencils", "hasRootAttr", "cssLinks", "jsSrcs")} | {"surface": surface, "rows": len(info.get("rows") or [])}
+            E.check(info.get("hasRootAttr") and surface == "team" and re.fullmatch(r"overview:\d+", scope),
+                    f"{path}: TM-01 - Team must draw the desk's Overview text as a projection with the grid scope 'overview:<desk>' and surface 'team': root {info.get('root')}, surface {surface!r}")
+            E.check(info.get("rows") and all(r["writable"] == "false" for r in info["rows"]) and info.get("pencils", 0) == 0,
+                    f"{path}: the Team projection is read-only: every row writable=false and no pencil, got pencils {info.get('pencils')}, rows {[r['writable'] for r in (info.get('rows') or [])][:5]}")
         E.check(len(info.get("cssLinks", [])) == 1 and len(info.get("jsSrcs", [])) == 1, f"{path}: with the switch on the stylesheet / script should be linked once each: {info.get('cssLinks')} {info.get('jsSrcs')}")
 
 
