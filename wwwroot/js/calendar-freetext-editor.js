@@ -305,6 +305,24 @@
     }
 
     /**
+     * What a chip's contextual indicator opens (pure; SH-02). A chip of a By Person row (`user-{id}`) links to the SLOT of its
+     * shift type on the cell's date, a chip of a By Shift row (`shift-{id}`) to the DAY of the person on the chip, both on the
+     * level the grid shows. Two chips of one slot therefore lead to the same anchor (the same key). chip = { shiftTypeId,
+     * userId } as the DOM attributes read (strings). Null when there is nothing to open: a foreign row, a missing or
+     * non-positive / non-numeric id (a note, chore or duty chip links nothing), no date, no scope.
+     */
+    function linkedAnchorOf(rowId, chip, date, scopeKey) {
+        var id = String(rowId || '');
+        var bySlot = id.indexOf('user-') === 0;
+        if (!bySlot && id.indexOf('shift-') !== 0) return null;
+        var raw = chip ? (bySlot ? chip.shiftTypeId : chip.userId) : null;
+        if (raw === null || raw === undefined || !/^\d+$/.test(String(raw))) return null;
+        var target = parseInt(raw, 10);
+        if (!isFinite(target) || target <= 0 || !date || !scopeKey) return null;
+        return { scope: scopeKey, kind: bySlot ? 'slot' : 'person', date: String(date), target: target };
+    }
+
+    /**
      * "Edit merged": the user's text, then the stored one; a side that is empty or the same text (as the server compares
      * them) is not repeated.
      */
@@ -1289,6 +1307,7 @@
         normalizeText: normalizeText,
         fmt: fmt,
         levelLabelOf: levelLabelOf,
+        linkedAnchorOf: linkedAnchorOf,
         renderSignatures: renderSignatures,
         CELL_BODY_IGNORE: CELL_BODY_IGNORE,
         ignoresCellClick: ignoresCellClick,
@@ -2128,14 +2147,14 @@
     function linkedAnchor(indicator) {
         var chip = closestOf(indicator, '[data-assignment-id]');
         var cell = closestOf(indicator, CELL_SELECTOR);
-        var rowId = rowIdOf(cell) || '';
         var view = annotations().view ? annotations().view() : null;
         if (!chip || !cell || !view) return null;
-        var bySlot = rowId.indexOf('user-') === 0;
-        if (!bySlot && rowId.indexOf('shift-') !== 0) return null;
-        var target = parseInt(chip.getAttribute(bySlot ? 'data-shift-type-id' : 'data-user-id'), 10);
-        if (!isFinite(target) || target < 0) return null;
-        return { scope: view.scopeKey, kind: bySlot ? 'slot' : 'person', date: cell.getAttribute('data-date'), target: target, cell: cell };
+        var anchor = linkedAnchorOf(rowIdOf(cell), {
+            shiftTypeId: chip.getAttribute('data-shift-type-id'),
+            userId: chip.getAttribute('data-user-id')
+        }, cell.getAttribute('data-date'), view.scopeKey);
+        if (anchor) anchor.cell = cell;
+        return anchor;
     }
 
     // ---- the shared floating pencil (R116) ---------------------------------------------------------------------------------
