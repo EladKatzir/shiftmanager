@@ -17598,24 +17598,6 @@
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>שונה</value>
   </data>
-  <data name="LegacyNote_WrittenBy" xml:space="preserve">
-    <value>נכתבה על ידי</value>
-  </data>
-  <data name="LegacyNote_AddedOn" xml:space="preserve">
-    <value>נוספה</value>
-  </data>
-  <data name="LegacyNote_Delete" xml:space="preserve">
-    <value>מחיקת הערה</value>
-  </data>
-  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
-    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
-  </data>
-  <data name="LegacyNote_LoadFailed" xml:space="preserve">
-    <value>לא ניתן לטעון את ההערה.</value>
-  </data>
-  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
-    <value>לא ניתן היה למחוק את ההערה.</value>
-  </data>
   <data name="CalendarNotify_Title" xml:space="preserve">
     <value>הערה בלוח מחכה לעיונך</value>
   </data>
@@ -17669,5 +17651,23 @@
   </data>
   <data name="CalendarNotify_Failed" xml:space="preserve">
     <value>לא ניתן היה לשלוח את ההתראה.</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>נכתבה על ידי</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>נוספה</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>מחיקת הערה</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את ההערה.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
 </root>

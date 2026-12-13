@@ -17638,24 +17638,6 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CellNotes_FtRevUnknown" xml:space="preserve">
     <value>Changed</value>
   </data>
-  <data name="LegacyNote_WrittenBy" xml:space="preserve">
-    <value>Written by</value>
-  </data>
-  <data name="LegacyNote_AddedOn" xml:space="preserve">
-    <value>Added</value>
-  </data>
-  <data name="LegacyNote_Delete" xml:space="preserve">
-    <value>Delete note</value>
-  </data>
-  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
-    <value>Delete this note? This cannot be undone.</value>
-  </data>
-  <data name="LegacyNote_LoadFailed" xml:space="preserve">
-    <value>The note could not be loaded.</value>
-  </data>
-  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
-    <value>The note could not be deleted.</value>
-  </data>
   <data name="CalendarNotify_Title" xml:space="preserve">
     <value>A calendar note needs your attention</value>
   </data>
@@ -17709,5 +17691,23 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="CalendarNotify_Failed" xml:space="preserve">
     <value>The notification could not be sent.</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>Written by</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>Delete note</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>Delete this note? This cannot be undone.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>The note could not be loaded.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
   </data>
 </root>
