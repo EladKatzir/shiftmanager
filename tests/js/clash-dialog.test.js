@@ -167,6 +167,55 @@ test('dialog: focus starts inside and Tab never leaves it', () => {
     assert.strictEqual(d.root.fire('keydown', { key: 'Tab', shiftKey: false, target: second }).defaultPrevented, false);
 });
 
+/** A key pressed while the focus is NOT in the dialog: only the document's listeners hear it. */
+function keyOnDocument(doc, init) {
+    const event = Object.assign({ type: 'keydown', target: doc.body, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} }, init);
+    (doc.listeners.keydown || []).slice().forEach((fn) => fn(event));
+    return event;
+}
+
+test('dialog (M-2): a press on the backdrop does not take the focus out of the dialog', () => {
+    const d = open([FREE]);
+    const backdrop = byClass(d.doc.body, 'cal-clash-backdrop')[0];
+    const inside = d.doc.activeElement;
+    const press = backdrop.fire('mousedown', {});
+    assert.strictEqual(press.defaultPrevented, true, 'the press does not move the focus to the page');
+    assert.strictEqual(d.doc.activeElement, inside);
+
+    // Should the focus be outside all the same (another script, a browser that ignores the cancel): the press brings it back.
+    d.doc.activeElement = d.doc.body;
+    backdrop.fire('mousedown', {});
+    assert.ok(d.root.contains(d.doc.activeElement), 'focus is back in the dialog');
+});
+
+test('dialog (M-2): with the focus outside the dialog, Escape still cancels and Tab goes into the dialog, never through the page behind', async () => {
+    const a = open([FREE]);
+    a.doc.activeElement = a.doc.body;
+    const tab = keyOnDocument(a.doc, { key: 'Tab', shiftKey: false });
+    assert.strictEqual(tab.defaultPrevented, true);
+    assert.strictEqual(a.doc.activeElement, a.radios()[0], 'Tab enters at the first stop');
+    a.doc.activeElement = a.doc.body;
+    const back = keyOnDocument(a.doc, { key: 'Tab', shiftKey: true });
+    assert.strictEqual(back.defaultPrevented, true);
+    assert.strictEqual(a.doc.activeElement, a.cancel(), 'Shift+Tab enters at the last stop');
+
+    a.doc.activeElement = a.doc.body;
+    const escape = keyOnDocument(a.doc, { key: 'Escape' });
+    assert.strictEqual(escape.defaultPrevented, true);
+    assert.strictEqual(await a.promise, null);
+    assert.strictEqual(byClass(a.doc.body, 'cal-clash').length, 0);
+    assert.strictEqual((a.doc.listeners.keydown || []).length, 0, 'the document listener goes with the dialog');
+});
+
+test('dialog (M-2): a key pressed inside the dialog is handled once (the document listener leaves it to the dialog\'s own)', () => {
+    const d = open([FREE]);
+    const second = d.radios()[1];
+    d.doc.activeElement = second;
+    // In the middle of the dialog Tab is the browser's: neither listener intercepts it.
+    assert.strictEqual(keyOnDocument(d.doc, { key: 'Tab', shiftKey: false, target: second }).defaultPrevented, false);
+    assert.strictEqual(d.doc.activeElement, second);
+});
+
 test('dialog: asked again, it says so and keeps only the answers whose live version did not move', async () => {
     const other = Object.assign({}, FREE, { changeId: 40 });
     const moved = Object.assign({}, FREE, { live: Object.assign({}, FREE.live, { version: 7 }) });

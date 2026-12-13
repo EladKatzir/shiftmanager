@@ -59,7 +59,7 @@ test('browser: on a draft page the editor reads the staged value and its save is
     assert.equal(result.ok, true);
     const posts = calls.filter((c) => c.method === 'POST');
     assert.deepEqual(posts.map((c) => c.url), ['/Api/Calendar/Annotations/Draft/FreeText']);
-    assert.deepEqual(posts[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'typed in the draft' });
+    assert.deepEqual(posts[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'typed in the draft', baseVersion: 5 });
     assert.equal(calls.some((c) => c.url.split('?')[0] === '/Api/Calendar/Annotations/FreeText'), false);
     assert.equal(await win.CalendarEditGuard.saveAll(), true);
 });
@@ -94,14 +94,106 @@ test('browser: a draft page without the staging script refuses the save — the 
     assert.equal(await win.CalendarEditGuard.saveAll(), false, 'a commit is held while the text is not stored');
 });
 
-test('browser: the notes panel\'s live transport refuses a write on a draft page (the hook is the only way to write there)', async () => {
-    const { win, calls } = page(7, () => ({ status: 200, body: {} }), ['calendar-annotations.js', 'calendar-cell-notes.js']);
-    assert.equal(typeof win.CalendarCellNotes.setDraftHook, 'function');
-    // No hook was set (calendar-draft-commit.js is not on this page): a note write must not reach /Note. The transport is
-    // private to the browser part, so this pins its guard in the source; the browser check is in the Phase B list.
-    assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
-    const source = require('node:fs').readFileSync(path.join(__dirname, '..', '..', 'wwwroot', 'js', 'calendar-cell-notes.js'), 'utf8');
-    assert.match(source, /function transport\(method, url, body\) \{[\s\S]{0,700}draftSessionId\) return Promise\.resolve\(\{ status: 409/);
+// ---- the REAL notes panel on a page (M-1): a note is typed and saved through the panel's own buttons -------------------------
+
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { FakeDocument, FakeEvent } = require('./fake-dom');
+
+/** A page with a grid cell and its notes marker, and the given real scripts in the order of _CalendarModeAssets. */
+function notesPage(draftSessionId, scripts) {
+    const doc = new FakeDocument();
+    doc.documentElement.setAttribute('data-calendar-modes', 'on');
+    doc.readyState = 'complete';
+    const requests = [];
+    const windowListeners = [];
+    const win = {
+        innerWidth: 1280,
+        location: { pathname: '/Calendar/Shifts', search: '', hash: '', origin: 'http://x', assign() {}, replace() {} },
+        history: { state: null, length: 2, replaceState() {} },
+        sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        addEventListener(type, fn, capture) { windowListeners.push({ type, fn, capture: capture === true }); },
+        removeEventListener() {},
+        AppLocalizer: {}, Logger: { warn() {} },
+        CalendarModes: { config: () => ({ draftSessionId }) }
+    };
+    win.window = win;
+    const cellBody = { anchor: {}, level: 'calendar', freeText: null, notes: [], inherited: [], permissions: { canAddNote: true, canOpenSource: false } };
+    const sandbox = {
+        window: win, document: doc, console, Promise, setTimeout, clearTimeout, Intl, Date, URLSearchParams, JSON, Object, Array, String, Number, Math, parseInt, isNaN,
+        encodeURIComponent, RegExp, Error,
+        CustomEvent: class CustomEvent extends FakeEvent { constructor(type, init) { super(type, init); this.detail = init && init.detail; } },
+        fetch: async (url, init) => {
+            const method = (init && init.method) || 'GET';
+            const u = String(url).split('?')[0];
+            requests.push({ method, url: u, query: String(url).split('?')[1] || '', body: init && init.body ? JSON.parse(init.body) : null });
+            let status = 404, body = null;
+            if (u === '/Api/Calendar/Annotations/Cell') { status = 200; body = draftSessionId && /draftSessionId=/.test(String(url)) ? Object.assign({}, cellBody, { staged: { freeText: null, notes: [] } }) : cellBody; }
+            else if (u === '/Api/Calendar/Annotations/CellLabels') { status = 200; body = { calendar: 'Alhut', level: 'Whole calendar', date: 'Monday', row: 'Morning' }; }
+            else if (u === '/Api/Calendar/Annotations/Draft/Note') { status = 200; body = { changeId: 5, staged: true }; }
+            else if (u === '/Api/Calendar/Annotations/Note') { status = 201; body = { note: { id: 1, text: 'x', version: 1, mine: true } }; }
+            const text = body ? JSON.stringify(body) : '';
+            return { status, ok: status < 300, headers: { get: () => 'application/json' }, json: async () => body, text: async () => text };
+        }
+    };
+    vm.createContext(sandbox);
+
+    const grid = doc.createElement('div'); grid.className = 'excel-calendar'; grid.setAttribute('data-annotations-enabled', ''); grid.setAttribute('data-annotation-scope', ANCHOR.scope); grid.setAttribute('tabindex', '-1');
+    const row = doc.createElement('tr'); row.setAttribute('data-anchor-kind', 'slot'); row.setAttribute('data-anchor-target', String(ANCHOR.target));
+    const cell = doc.createElement('td'); cell.setAttribute('data-date', ANCHOR.date); cell.setAttribute('tabindex', '0');
+    const marker = doc.createElement('button'); marker.className = 'cal-notes-marker';
+    cell.appendChild(marker); row.appendChild(cell); grid.appendChild(row); doc.body.appendChild(grid);
+    const refreshed = [];
+    win.CalendarAnnotations = {
+        anchorOf: (el) => (el && typeof el.closest === 'function' && el.closest('td[data-date]') ? Object.assign({ writable: true, cell }, ANCHOR) : null),
+        view: () => ({ scopeKey: ANCHOR.scope }),
+        refreshAnchor: (anchor) => refreshed.push(anchor)
+    };
+    for (const name of scripts) vm.runInContext(fs.readFileSync(jsPath(name), 'utf8'), sandbox, { filename: name });
+
+    function click(target) {
+        const e = new FakeEvent('click', { button: 0 });
+        e.target = target;
+        for (const l of windowListeners.filter((x) => x.type === 'click' && x.capture)) { l.fn.call(win, e); if (e.cancelBubble) return e; }
+        target.dispatch(e);
+        return e;
+    }
+
+    /** Marker -> Add -> type -> Save: the user's own path to a note write. */
+    async function addNoteThroughThePanel(text) {
+        click(marker); await settle();
+        const aside = doc.getElementById('calCellNotesAside');
+        click(aside.querySelector('[data-act="add"]')); await settle();
+        const area = aside.querySelector('textarea');
+        area.value = text; area.dispatch(new FakeEvent('input'));
+        click(aside.querySelector('[data-act="save"]')); await settle();
+        return aside;
+    }
+    return { win, doc, requests, refreshed, addNoteThroughThePanel, posts: () => requests.filter((r) => r.method === 'POST') };
+}
+
+test('browser (M-1): on a draft page a note saved in the real panel is ONE POST to Draft/Note with the session id - the live /Note endpoint is never called', async () => {
+    const p = notesPage(7, ['calendar-cell-notes.js', 'calendar-clash-dialog.js', 'calendar-draft-commit.js']);
+    await p.addNoteThroughThePanel('typed in the draft');
+    assert.deepEqual(p.posts().map((r) => r.url), ['/Api/Calendar/Annotations/Draft/Note']);
+    assert.deepEqual(p.posts()[0].body, { draftSessionId: 7, scope: ANCHOR.scope, kind: 'slot', date: ANCHOR.date, target: 100, text: 'typed in the draft' });
+    assert.equal(p.requests.some((r) => r.url === '/Api/Calendar/Annotations/Note'), false);
+    assert.match(p.requests.find((r) => r.url === '/Api/Calendar/Annotations/Cell').query, /draftSessionId=7$/);
+    assert.equal(p.refreshed.length, 1, 'the grid cell is refreshed for its draft marker');
+});
+
+test('browser (M-1): a draft page WITHOUT the staging script refuses the same save - nothing is posted, the typed text stays in the panel', async () => {
+    const p = notesPage(7, ['calendar-cell-notes.js']);
+    const aside = await p.addNoteThroughThePanel('typed in the draft');
+    assert.deepEqual(p.posts(), [], 'neither live nor staged');
+    assert.equal(aside.querySelector('textarea').value, 'typed in the draft', 'the editor stays open with the text');
+});
+
+test('browser (M-1): the control - off draft the very same steps write live (the write in the two tests above is real)', async () => {
+    const p = notesPage(null, ['calendar-cell-notes.js', 'calendar-clash-dialog.js', 'calendar-draft-commit.js']);
+    await p.addNoteThroughThePanel('a live note');
+    assert.deepEqual(p.posts().map((r) => r.url), ['/Api/Calendar/Annotations/Note']);
+    assert.equal(p.posts()[0].body.draftSessionId, undefined);
 });
 
 // ---- the notes controller with the real hook ------------------------------------------------------------------------------
