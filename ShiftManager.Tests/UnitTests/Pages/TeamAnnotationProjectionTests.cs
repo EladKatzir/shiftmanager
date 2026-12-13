@@ -554,7 +554,53 @@ public sealed class TeamAnnotationProjectionTests : IAsyncLifetime
         model.ReadOnly.Should().BeTrue("a narrow screen reaches the notes of a Team cell through this page: it must be read-only as well");
         AttributesOf(model.OptionalAttributes).Should().Contain("data-surface=\"team\"").And.Contain("data-read-only=\"1\"");
         model.SourceHref.Should().Be("/Calendar/Overview", "the viewer's own desk: the link stays");
-        model.BackHref.Should().Be("/Calendar/Team");
+        model.BackHref.Should().Be("/Calendar/Team?SelectedCompanyId=1", "back goes to the Team page of the desk the cell belongs to (the scope the page already resolved)");
+    }
+
+    [Fact]
+    public async Task TheNotesPage_WithSurfaceTeam_BacksToTheViewedDesk_WithThePeriodAndJobTypeItWasGiven()
+    {
+        // Fix round 1 (review M-3): a cross-desk viewer coming back from the notes of desk 1 must land on desk 1's Team, in the week and
+        // job type they were looking at, not on their own default desk. The desk is the one of the scope; the rest is what the Team
+        // page itself passed along (the values of its own address), re-formatted by the server from the parsed values.
+        var (result, model) = await NotesPageAsync(Director, "&surface=team&teamJobType=2&teamView=2weeks&teamStart=2026-12-06");
+
+        result.Should().BeOfType<PageResult>();
+        model.BackHref.Should().Be("/Calendar/Team?SelectedCompanyId=1&SelectedJobTypeId=2&ViewMode=2weeks&Start=2026-12-06");
+    }
+
+    [Fact]
+    public async Task TheNotesPage_WithSurfaceTeam_WithoutAContext_BacksToTheViewedDeskOnly()
+    {
+        var (_, model) = await NotesPageAsync(Director, "&surface=team");
+
+        model.BackHref.Should().Be("/Calendar/Team?SelectedCompanyId=1");
+    }
+
+    [Theory]
+    [InlineData("&teamJobType=abc")]
+    [InlineData("&teamJobType=0")]
+    [InlineData("&teamJobType=-3")]
+    [InlineData("&teamJobType=1&teamJobType=2")]
+    [InlineData("&teamView=%3Cscript%3E")]
+    [InlineData("&teamView=year")]
+    [InlineData("&teamStart=2026-02-30")]
+    [InlineData("&teamStart=12/06/2026")]
+    [InlineData("&teamStart=%22%3E%3Cx")]
+    public async Task TheNotesPage_WithSurfaceTeam_DropsAMalformedContext_NeverEchoesIt_AndStaysAPage(string context)
+    {
+        var (result, model) = await NotesPageAsync(Director, "&surface=team" + context);
+
+        result.Should().BeOfType<PageResult>("the context is cosmetic: a bad value is dropped, it does not refuse the page");
+        model.BackHref.Should().Be("/Calendar/Team?SelectedCompanyId=1");
+    }
+
+    [Fact]
+    public async Task TheNotesPage_WithoutSurfaceTeam_IgnoresTheContext_AndKeepsItsOwnBackLink()
+    {
+        var (_, model) = await NotesPageAsync(DeskWriter, "&teamJobType=2&teamView=month&teamStart=2026-12-06");
+
+        model.BackHref.Should().Be("/Calendar/Overview");
     }
 
     [Theory]

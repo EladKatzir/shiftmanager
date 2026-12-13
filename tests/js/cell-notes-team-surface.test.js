@@ -84,6 +84,36 @@ test('the Notes page link of a Team cell carries the surface, after the anchor a
     assert.equal(core.notesPageUrl(ANCHOR), '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20');
 });
 
+// ---- fix round 1 (review M-3): Back from the Notes page returns to the viewed desk, period and job type -------------------------
+
+test('teamBackContext: the job type, view mode and start the Team page has in its own address, shape-checked', () => {
+    assert.deepEqual(core.teamBackContext('?SelectedCompanyId=1&SelectedJobTypeId=2&ViewMode=2weeks&Start=2026-12-06&ViewId=9'),
+        { jobType: '2', view: '2weeks', start: '2026-12-06' }, 'the desk comes from the scope, the saved view is not carried');
+    assert.deepEqual(core.teamBackContext('?SelectedJobTypeId=2'), { jobType: '2' });
+    assert.deepEqual(core.teamBackContext(''), {});
+    assert.deepEqual(core.teamBackContext(null), {});
+    assert.deepEqual(core.teamBackContext('?SelectedJobTypeId=abc&ViewMode=year&Start=12%2F06%2F2026'), {}, 'nothing that is not the right shape');
+    assert.deepEqual(core.teamBackContext('?SelectedJobTypeId=0&SelectedJobTypeId=2'), {}, 'a repeated or non-positive id is not one value');
+    for (const view of ['week', 'next7', '2weeks', 'month']) assert.equal(core.teamBackContext('?ViewMode=' + view).view, view);
+});
+
+test('the Notes page link of a Team cell carries the Team context after the surface, only when the surface is team', () => {
+    const back = { jobType: '2', view: 'week', start: '2026-12-06' };
+    assert.equal(core.notesPageUrl(ANCHOR, { surface: 'team', back }),
+        '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20&surface=team&teamJobType=2&teamView=week&teamStart=2026-12-06');
+    assert.equal(core.notesPageUrl(ANCHOR, { add: true, surface: 'team', back: { jobType: '2' } }),
+        '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20&add=1&surface=team&teamJobType=2');
+    assert.equal(core.notesPageUrl(ANCHOR, { surface: 'team', back: {} }), '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20&surface=team');
+    assert.equal(core.notesPageUrl(ANCHOR, { back }), '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20', 'no surface, no context');
+    assert.equal(core.notesPageUrl(ANCHOR, { surface: 'team', back: { jobType: '2&x=1', view: '<b>', start: '2026-02-30x' } }),
+        '/Calendar/Notes?scope=overview%3A1&kind=person&date=2026-01-05&target=20&surface=team', 'a value of the wrong shape is never put in a URL');
+});
+
+test('source: goToPage hands the Team page address to the link, and only for the team surface', () => {
+    const source = fs.readFileSync(path.join(JS_DIR, 'calendar-cell-notes.js'), 'utf8');
+    assert.ok(/teamBackContext\(/.test(source.slice(source.indexOf('function goToPage'))));
+});
+
 test('source: the panel reads the surface from the grid root (data-calendar-surface) and the Notes page from its own root (data-surface)', () => {
     const source = fs.readFileSync(path.join(JS_DIR, 'calendar-cell-notes.js'), 'utf8');
     assert.ok(/data-calendar-surface/.test(source), 'openPanel asks the grid of the anchor\'s scope');

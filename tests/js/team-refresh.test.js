@@ -38,7 +38,7 @@ function projectionSource() {
  * `net.respond` (default: an OK page with a grid).
  */
 function page(opts) {
-    const o = Object.assign({ guardOn: true, visibility: 'visible' }, opts || {});
+    const o = Object.assign({ guardOn: true, visibility: 'visible', noGrid: false }, opts || {});
     const log = { fetches: [], reloads: 0, swaps: 0, events: [] };
     const timers = makeTimers();
     const grid = (id) => ({ id, scrollLeft: 0, scrollTop: 0, querySelector() { return null; }, replaceWith(n) { log.swaps++; state.grid = n; } });
@@ -58,7 +58,7 @@ function page(opts) {
         querySelectorAll() { return []; },
         documentElement: { lang: 'en', getAttribute() { return null; } },
         activeElement: null, body: {},
-        querySelector(sel) { return sel === '.excel-calendar' ? state.grid : null; },
+        querySelector(sel) { return sel === '.excel-calendar' && !o.noGrid ? state.grid : null; },
         dispatchEvent(e) { log.events.push(e.type); }
     };
     const window = {
@@ -220,6 +220,45 @@ test('repeated events coalesce - one in flight plus one trailing', async () => {
     assert.equal(p.log.fetches.length, 2, 'exactly one trailing refresh');
     assert.equal(p.log.swaps, 2);
     assert.equal(p.log.reloads, 0);
+});
+
+// ---- fix round 1 (review M-1): a Team page without a grid ------------------------------------------------------------------------
+
+// A switch-on Team page for a desk with no molecule / no job type renders no grid. calendar-inline-edit.js then falls back to
+// location.reload() (nothing to swap), which would lose what the user typed into the page's own inputs (the saved-view name, the
+// add-table dialog). With the switch off nothing refreshes at all, so the page must not start to.
+
+test('no grid on the page: a tab becoming visible fetches nothing and reloads nothing (typed text on the page survives)', async () => {
+    for (const guardOn of [true, false]) {
+        const p = page({ noGrid: true, guardOn, visibility: 'hidden' });
+        p.becomeVisible();
+        await settle();
+        assert.equal(p.log.fetches.length, 0, 'guardOn=' + guardOn + ': nothing is fetched');
+        assert.equal(p.log.swaps, 0);
+        assert.equal(p.log.reloads, 0, 'guardOn=' + guardOn + ': no location.reload()');
+    }
+});
+
+test('no grid on the page: a bfcache restore reloads nothing either', async () => {
+    const p = page({ noGrid: true });
+    p.pageshow(true);
+    await settle();
+    assert.equal(p.log.fetches.length, 0);
+    assert.equal(p.log.reloads, 0);
+});
+
+test('with a grid the refresh still runs (the early return is only for a page without one)', async () => {
+    const p = page({ noGrid: false });
+    p.becomeVisible();
+    await settle();
+    assert.equal(p.log.swaps, 1);
+    assert.equal(p.log.reloads, 0);
+});
+
+test('source: the script looks for the grid before it refreshes', () => {
+    const code = projectionSource().split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+    assert.ok(/querySelector\(\s*['"]\.excel-calendar['"]\s*\)/.test(code), 'refreshProjection asks for .excel-calendar');
+    assert.ok(code.indexOf('.excel-calendar') < code.indexOf('triggerCalendarRefresh'), 'and decides before it calls triggerCalendarRefresh');
 });
 
 // ---- the page's source -----------------------------------------------------------------------------------------------------------
