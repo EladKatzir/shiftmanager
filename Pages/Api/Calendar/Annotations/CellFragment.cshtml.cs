@@ -79,21 +79,28 @@ public class CellFragmentModel : AnnotationEndpointModel
         var canWrite = writable && permissions.CanWriteFreeText(anchor, subject);
         var canAddNote = writable && permissions.CanCreateNote(anchor);
 
-        StagedFreeTextView? staged = null;
-        if (draftSessionId is int draftId)
-        {
-            var last = (await StagedForCellAsync(_staging!, draftId, anchor))
-                .LastOrDefault(v => v.Op == DraftAnnotationOp.FreeTextSet);
-            if (last is not null)
-                staged = new StagedFreeTextView(last.Text ?? string.Empty, last.ChangeId);
-        }
-
         var culture = CultureInfo.CurrentUICulture;
         var summary = range.Cells.TryGetValue((anchor.Kind, anchor.Date, anchor.TargetId), out var found) ? found : null;
+        var liveVersion = summary?.FreeTextVersion ?? range.ClearedVersion(anchor.Kind, anchor.Date, anchor.TargetId);
+
+        // UI-06: the drafter's overlay of this cell, grouped and drawn by the grid's own code (staged Free Text with its
+        // "changed live" flag when the live version moved under it; staged note changes only mark the cell as draft).
+        StagedFreeTextView? staged = null;
+        var stagedNoteChanges = 0;
+        if (draftSessionId is int draftId)
+        {
+            var stagedCells = CalendarAnnotationGridBuilder.GroupStaged(
+                await StagedForCellAsync(_staging!, draftId, anchor), anchor.Calendar.ScopeKey);
+            if (stagedCells.TryGetValue((anchor.Kind, anchor.Date, anchor.TargetId), out var stagedHere))
+            {
+                staged = CalendarAnnotationGridBuilder.StagedView(stagedHere, liveVersion);
+                stagedNoteChanges = stagedHere.NoteChanges;
+            }
+        }
+
         var view = summary is null
-            ? CalendarAnnotationGridBuilder.Blank(canWrite, canAddNote, staged,
-                range.ClearedVersion(anchor.Kind, anchor.Date, anchor.TargetId))
-            : CalendarAnnotationGridBuilder.From(summary, canWrite, canAddNote, culture, staged);
+            ? CalendarAnnotationGridBuilder.Blank(canWrite, canAddNote, staged, liveVersion, stagedNoteChanges)
+            : CalendarAnnotationGridBuilder.From(summary, canWrite, canAddNote, culture, staged, stagedNoteChanges);
 
         // UI-02-FX F3: the grid's own gate (Default.cshtml for a header, _CalendarRow.cshtml for a cell). A cell has a layer only when
         // there is something to show (own text, a live note, an inherited level, a staged value): a writer's EMPTY or cleared-only

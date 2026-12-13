@@ -1776,7 +1776,25 @@
         return query;
     }
 
+    // UI-06: on a page in the caller's own Draft session (the server renders its id; CalendarModes reads it) the three
+    // transports below go through calendar-draft-commit.js: a save is STAGED, and the reads carry the session id so the
+    // staged value is what is shown. Looked up at call time. If that script is missing on a draft page, a save is
+    // refused rather than written live: nothing typed in a draft goes straight to the calendar.
+    function pageDraftId() {
+        var modes = window.CalendarModes;
+        var config = modes && typeof modes.config === 'function' ? modes.config() : null;
+        return config && config.draftSessionId ? config.draftSessionId : null;
+    }
+
+    function draftStaging() {
+        var staging = window.CalendarDraftStaging;
+        return staging && typeof staging.isActive === 'function' && staging.isActive() ? staging : null;
+    }
+
     function postFreeText(anchor, text, baseVersion, signal) {
+        var staging = draftStaging();
+        if (staging) return staging.postFreeText(anchor, text, baseVersion, signal);
+        if (pageDraftId() !== null) return Promise.resolve({ status: 409, body: { error: 'DRAFT_STAGING_UNAVAILABLE' } });
         return fetch(API_BASE + 'FreeText', {
             method: 'POST',
             signal: signal,
@@ -1793,6 +1811,8 @@
 
     // GET Cell: the stored text and version of the viewed level (the core's readCell shapes the answer).
     function fetchCell(anchor, signal) {
+        var staging = draftStaging();
+        if (staging) return staging.fetchCell(anchor, signal);
         return fetch(API_BASE + 'Cell?' + anchorQuery(anchor).toString(), {
             signal: signal,
             credentials: 'same-origin',
@@ -1804,12 +1824,14 @@
     function fetchFragment(anchor, view, signal) {
         var query = anchorQuery(anchor);
         if (view && view.compact && anchor.kind !== 'header') query.set('compact', '1');
-        return fetch(API_BASE + 'CellFragment?' + query.toString(), {
+        var staging = draftStaging();
+        var fetched = staging ? staging.fetchFragment(anchor, view, signal) : fetch(API_BASE + 'CellFragment?' + query.toString(), {
             signal: signal,
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        }).then(readJson).then(function (answer) {
+        }).then(readJson);
+        return fetched.then(function (answer) {
             return answer.status === 200 && answer.body && typeof answer.body.version === 'number' ? answer.body : null;
         });
     }

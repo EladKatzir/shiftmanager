@@ -34,7 +34,7 @@ public class DraftNoteModel : DraftAnnotationEndpointModel
         if (!TryParseAnchor(body.Scope, body.Kind, body.Date, body.Target, out var anchor, out var invalid))
             return invalid;
 
-        return StageResultOf(await Staging.StageNoteAddAsync(body.DraftSessionId.Value, anchor, body.Text, userId));
+        return StageResultOf(await Staging.StageNoteAddAsync(body.DraftSessionId.Value, anchor, body.Text, userId), userId);
     }
 
     private sealed class StageRequest

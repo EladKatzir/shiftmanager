@@ -1641,6 +1641,179 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* ==========================================================================
+   UI-06: draft staging — the "changed live" marker, the staged labels of the notes panel and the commit clash dialog
+   --------------------------------------------------------------------------
+   Linked only with the annotation switch on. Logical properties only (RTL); every background comes with its text colour;
+   the dialog sits above the page's modals (FeedbackModal uses --z-modal + 1 / + 2) because it is opened by the commit.
+   ========================================================================== */
+
+/* A staged value whose live text changed meanwhile: the staged text stays, the marker says so (a solid warning line and
+   the words - never colour alone). */
+.cal-annot__draft--live-changed {
+    border-style: solid;
+    border-color: var(--warning);
+    text-transform: none;
+}
+
+.cal-annot--header .cal-annot__draft--live-changed {
+    border-color: currentColor;
+    border-style: double;
+    border-width: 3px;
+}
+
+/* Notes panel: a change that exists only in the caller's draft. */
+.cal-note__draft {
+    display: inline-block;
+    padding-inline: var(--space-1);
+    border: 1px dashed var(--text);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-tiny);
+    font-weight: 700;
+}
+
+.cal-clash-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal, 1050) + 3);
+    background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.cal-clash {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal, 1050) + 4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    inline-size: min(40rem, calc(100vw - 2 * var(--space-3)));
+    block-size: fit-content;
+    max-block-size: calc(100vh - 2 * var(--space-3));
+    margin: auto;                     /* fixed + inset 0 + a fitted size: centred on both axes, in either direction */
+    padding: var(--space-4);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+}
+
+.cal-clash:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-clash__title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-body);
+    font-weight: 700;
+}
+
+.cal-clash__intro,
+.cal-clash__again,
+.cal-clash__where,
+.cal-clash__only,
+.cal-clash__text {
+    margin: 0;
+}
+
+.cal-clash__again {
+    padding: var(--space-2);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-clash__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.cal-clash__item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-clash__where {
+    font-weight: 700;
+}
+
+.cal-clash__side {
+    padding: var(--space-2);
+    border-inline-start: 3px solid var(--border-strong);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-clash__side--draft {
+    border-inline-start-style: dashed;
+}
+
+.cal-clash__label {
+    display: block;
+    color: var(--text);
+    font-size: var(--text-small);
+    font-weight: 600;
+}
+
+.cal-clash__text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
+.cal-clash__text--none {
+    font-style: italic;
+}
+
+.cal-clash__only {
+    font-size: var(--text-small);
+    font-weight: 600;
+}
+
+.cal-clash__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+}
+
+.cal-clash__choice {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 2rem;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.cal-clash__radio:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-clash__footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+/* ==========================================================================
    UI-05: touch and keyboard access (calendar-annotation-access.js) - BEGIN
    --------------------------------------------------------------------------
    Three small things, all behind the annotation switch (the classes and the attribute are written only by that script,

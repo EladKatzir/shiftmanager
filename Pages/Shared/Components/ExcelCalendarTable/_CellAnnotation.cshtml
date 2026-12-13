@@ -30,6 +30,11 @@
         (text, hasMore) = AnnotationTextNormalizer.BuildPreview(staged.Text ?? string.Empty);
     }
     var hasText = !string.IsNullOrEmpty(text);
+    // UI-06: the "draft" marker — for a staged Free Text value and for staged note changes. When someone changed the live
+    // text under a staged value the staged text stays and the marker says so ("changed live"); the commit asks which to keep.
+    var hasStaged = a.HasStaged;
+    var draftModifier = staged is { LiveChanged: true } ? " cal-annot__draft--live-changed" : "";
+    var draftLabel = staged is { LiveChanged: true } ? Localizer["Annotation_DraftChangedLive"].Value : Localizer["Annotation_Draft"].Value;
     var notes = a.NoteCount;
     // The marker DISPLAYS at most "99+" (a 3-digit count widened the 16-20 px pill and overlapped the + again in the month column);
     // the full count stays in the accessible name below. Up to 99 the bytes are exactly the bare count, as before. Over 99 Razor's
@@ -45,7 +50,7 @@
     var showTextLabel = new HtmlContentBuilder().AppendHtml(" aria-label=\"").Append(Localizer["Annotation_ShowText"].Value).AppendHtml("\"");
     var containerClass = "cal-annot"
         + (isHeader ? " cal-annot--header" : isCompact ? " cal-annot--compact" : "")
-        + (staged is not null ? " cal-annot--draft" : "");
+        + (hasStaged ? " cal-annot--draft" : "");
 
     // data-anchor-*: the anchor's identity, kind in its wire spelling. A full grid render carries them on the row (and the
     // header cell), so the per-cell container only has its version; a fragment is standalone and carries them all.
@@ -98,9 +103,9 @@
 {
 <button type="button" class="cal-annot__expand" aria-label="@Localizer["Annotation_ShowText"]"><bdi class="cal-annot__text" aria-hidden="true">@text</bdi></button>
 }
-@if (staged is not null)
+@if (hasStaged)
 {
-<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {
@@ -121,9 +126,9 @@ else if (isCompact)
 {
 <button type="button" class="cal-notes-marker" aria-label="@string.Format(culture, Localizer["Annotation_NotesCount"].Value, notes)">@notesShown</button>
 }
-@if (staged is not null)
+@if (hasStaged)
 {
-<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {
@@ -145,9 +150,9 @@ else
 <bdi class="cal-annot__text">@text</bdi>
 <button type="button" class="cal-annot__expand"@(hasMore ? showTextLabel : HiddenAttribute)></button>
 }
-@if (staged is not null)
+@if (hasStaged)
 {
-<span class="cal-annot__draft">@Localizer["Annotation_Draft"]</span>
+<span class="cal-annot__draft@(draftModifier)">@draftLabel</span>
 }
 @if (a.CanWrite)
 {
