@@ -20,6 +20,9 @@ namespace ShiftManager.Pages.Calendar;
 /// is consulted, and the labels are derived on the server from that scope only after the viewer is allowed to read the
 /// cell (<see cref="ICellLabelService"/> names a person only when the roster validator accepts them). A GET writes nothing
 /// and the answer is <c>no-store</c>.</para>
+/// <para>TM-01: an optional <c>surface=team</c> (once, no other value; anything else is the same 404) marks the cell as opened from
+/// the Team grid: the page is read-only for everyone (<c>data-read-only</c>, <c>data-surface="team"</c>), and its back link is the
+/// Team page. It only narrows: the "Open in Overview" rule is unchanged.</para>
 /// </summary>
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -54,6 +57,9 @@ public class NotesModel : PageModel
 
     public bool AddRequested { get; private set; }
 
+    /// <summary>TM-01: opened from the Team grid (<c>surface=team</c>): read-only, and back goes to the Team page.</summary>
+    public bool TeamSurface { get; private set; }
+
     /// <summary>The configuration <c>_CalendarModeAssets</c> needs to link the annotation scripts (the page is only reachable
     /// with the switch on, so it is always enabled here).</summary>
     public AnnotationConfig AssetsConfig { get; private set; } = null!;
@@ -80,6 +86,9 @@ public class NotesModel : PageModel
         // "add" is optional, but when present it is exactly add=1 once: anything else is as malformed as a bad date.
         if (Request.Query.ContainsKey("add") && Query("add") != "1")
             return NotFound();
+        // TM-01: "surface" is optional too; when present it is exactly surface=team once (the Team page's read-only surface).
+        if (Request.Query.ContainsKey("surface") && Query("surface") != "team")
+            return NotFound();
 
         var context = await _resolver.ResolveAsync(anchor.Calendar.ScopeKey, userId);
         if (!context.CanView)
@@ -90,9 +99,12 @@ public class NotesModel : PageModel
 
         Anchor = anchor;
         Labels = await _labels.GetLabelsAsync(anchor, context);
-        ReadOnly = context.ReadOnlyReason is not null;
+        TeamSurface = Query("surface") == "team";
+        // A Team surface has no write path: its notes are read-only even on the viewer's own desk (where the scope is writable
+        // for them on their Overview). The panel's flags come from GET Cell with the same surface=team.
+        ReadOnly = context.ReadOnlyReason is not null || TeamSurface;
         AddRequested = Request.Query.ContainsKey("add");
-        BackHref = anchor.Calendar.Kind switch
+        BackHref = TeamSurface ? "/Calendar/Team" : anchor.Calendar.Kind switch
         {
             AnnotationCalendarKind.Shifts => "/Calendar/Shifts",
             AnnotationCalendarKind.Chores => "/Calendar/Chores",
@@ -125,6 +137,7 @@ public class NotesModel : PageModel
 
         Add("data-add", AddRequested ? "1" : null);
         Add("data-read-only", ReadOnly ? "1" : null);
+        Add("data-surface", TeamSurface ? "team" : null);
         Add("data-source-href", SourceHref);
         var calendar = anchor.Calendar;
         switch (calendar.Kind)

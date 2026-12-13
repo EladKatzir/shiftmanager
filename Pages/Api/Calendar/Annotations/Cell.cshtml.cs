@@ -18,6 +18,10 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations;
 /// text }] }</c>. An unknown or another user's session is 404, the caller's own inactive session 409
 /// <c>DRAFT_INACTIVE</c>, a malformed id 400 — checked right after the anchor, before the resolver. Without
 /// <c>draftSessionId</c> the answer is exactly FND-05's.</para>
+/// <para>TM-01: <c>surface=team</c> (exactly one such parameter, no other value) is what the Team page's read-only panel
+/// asks with. It only narrows the answer — every write flag false, <c>canDelete</c> too, notes not editable or restorable —
+/// and never widens it; <c>canOpenSource</c> is the same as without it. A person the Team page does not list has no staged
+/// overlay either (SEC-1): with a <c>draftSessionId</c> the answer is the one for an unknown id.</para>
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
@@ -55,8 +59,18 @@ public class CellModel : AnnotationEndpointModel
         // Write flags need the validator's facts (roster, desk of the subject); a read-only level never writes.
         var (writable, subject) = await WriteFactsAsync(read.Context, anchor);
 
+        // TM-01: the Team page's read-only panel asks with surface=team (exactly one such parameter). It can only NARROW the answer:
+        // on the viewer's own desk the scope is writable for them (their Overview), but a Team surface has no write path, so
+        // no write flag is offered (canOpenSource is not touched). Any other value, or a repeated one, is ignored.
+        var teamSurface = Query("surface") == "team";
+        if (teamSurface)
+            (writable, subject) = (false, SubjectFacts.None);
+
         // SEC-1: a person the Team page does not list is a person with nothing stored, as an unknown id is answered.
-        var cell = await Services.TeamRoster.HidesAsync(read.Context, anchor)
+        // The staged overlay below follows the same gate (TM-01, carried from the OV-01 re-review): a hidden person is an
+        // unknown id, staged values included.
+        var hidden = await Services.TeamRoster.HidesAsync(read.Context, anchor);
+        var cell = hidden
             ? CellAnnotationDetail.Empty(anchor)
             : await Services.Annotations.GetCellAsync(anchor);
         var notes = cell.Notes.Select(n =>
@@ -74,7 +88,7 @@ public class CellModel : AnnotationEndpointModel
                 deleted = n.Deleted,
                 canEdit = writable && permissions.CanEditNote(facts),
                 // R111: delete needs no valid cell (as POST NoteDelete) — only a writable level and the delete rule.
-                canDelete = read.Context.ReadOnlyReason is null && permissions.CanDeleteNote(facts).Allowed,
+                canDelete = !teamSurface && read.Context.ReadOnlyReason is null && permissions.CanDeleteNote(facts).Allowed,
                 canRestore = writable && permissions.CanRestoreNote(facts)
             };
         });
@@ -124,7 +138,10 @@ public class CellModel : AnnotationEndpointModel
             return Json(body);
 
         // The drafter's staged values for exactly this level and cell (UI-02's CellFragment reuses this overlay).
-        var staged = await StagedForCellAsync(_staging!, draftId, anchor);
+        // A person the Team page does not list has no staged overlay either (SEC-1): the answer of an unknown id.
+        var staged = hidden
+            ? Array.Empty<StagedAnnotationView>()
+            : await StagedForCellAsync(_staging!, draftId, anchor);
         var stagedFreeText = staged.LastOrDefault(v => v.Op == ShiftManager.Models.Annotations.DraftAnnotationOp.FreeTextSet);
         return Json(new
         {

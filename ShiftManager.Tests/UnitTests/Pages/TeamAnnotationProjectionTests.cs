@@ -216,7 +216,10 @@ public sealed class TeamAnnotationProjectionTests : IAsyncLifetime
         {
             using var page = new TeamPageKit(World, Director, jobTypeId: jobType);
             var (_, model, _) = await page.RenderAsync();
-            everything.Append(Serialize(model.CalendarData));
+            // The grid view model holds tuple-keyed dictionaries (not serializable): its rows and the annotation views separately.
+            everything.Append(Serialize(model.CalendarData.Rows));
+            if (model.CalendarData.Annotations is { } drawn)
+                everything.Append(Serialize(drawn.Cells.Values.ToList())).Append(Serialize(drawn.Rows));
             foreach (var row in model.CalendarData.Rows)
                 notes[int.Parse(row.Id["user-".Length..], CultureInfo.InvariantCulture)] = row.Cells.TryGetValue(W.D, out var cell) ? cell.Note : null;
         }

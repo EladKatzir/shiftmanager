@@ -26,7 +26,10 @@ namespace ShiftManager.Services.Annotations;
 /// <item><b>On-Duty</b>: a duty by id when it is not canceled, its type is valid
 /// (<see cref="AnnotationAnchorKind.DutySlot"/> accepted) and its assignee's desk belongs to the area (the page's own
 /// filter). Nothing by (user, date): a duty chip there has its own id.</item>
-/// <item><b>Overview</b> (and Team): nothing yet — those chips are OV-01 / TM-01's.</item>
+/// <item><b>Overview</b> and the <b>Team</b> projection of it: a person's shift, chore or duty on the day, by (user, date), only what the
+/// cell already draws (see <c>ForOverviewAsync</c>). On a Team projection (TM-01) the person must also be one the Team page lists
+/// (<see cref="ITeamProjectionRoster.HidesPersonAsync"/>): a hidden or unknown person is the same not-found, and a service built
+/// without the roster answers nothing for a projection.</item>
 /// </list>
 /// Reads never write; every <c>IgnoreQueryFilters()</c> is re-scoped by the calendar's own predicate or by one
 /// explicit id, because a molecule's assignments, chores and people span desks the request's tenant filter would hide.
@@ -92,8 +95,8 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
     /// rule: a Standard account whose home desk is the calendar's desk), and what is answered is what
     /// <see cref="OverviewCalendarBuilder"/> draws in that cell: the desk-stamped shift assignments the person holds
     /// (as assignee or trainee), their chores and their duties of that day.
-    /// A Team projection (another desk's Overview seen through the Team page) answers nothing here: Team chips and
-    /// their roster rule are TM-01's.
+    /// A Team projection (another desk's Overview seen through the Team page, TM-01) answers the same minimal details, but only
+    /// for a person the Team page lists (the SEC-1 roster gate); a hidden or unknown person is the same not-found.
     /// <para>Fix round 1 (Important 1): an Overview answer carries ONLY what the cell already draws — the chip's name
     /// (the shift type's name, the chore type's name or else the chore's title, the duty type's name), the day, the
     /// person of the cell, and the hours of a HOME chip. Never the note, the chore's own title beside a type, the chore
@@ -105,9 +108,15 @@ public sealed class AssignmentDetailsService : IAssignmentDetailsService
     private async Task<AssignmentDetailsResult> ForOverviewAsync(CalendarContext ctx, CalendarRef calendar, string type,
         int? id, int? userId, DateOnly? date)
     {
-        if (id.HasValue || ctx.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
-            || calendar.DeskCompanyId is not int deskId)
+        if (id.HasValue || calendar.DeskCompanyId is not int deskId)
             return AssignmentDetailsResult.NotFound;
+        if (ctx.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection)
+        {
+            // TM-01 (SEC-1): the chips of a Team projection open for the people the Team page lists, and for nobody else (a hidden
+            // person is answered as an unknown id). Without the roster gate there is nothing to decide with: nothing opens.
+            if (_teamRoster is null || userId is not int viewed || await _teamRoster.HidesPersonAsync(ctx, calendar, viewed))
+                return AssignmentDetailsResult.NotFound;
+        }
         var person = userId!.Value;
         var day = date!.Value;
         if (!await IsPersonOfTheLevelAsync(calendar, person, day))

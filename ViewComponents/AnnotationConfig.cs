@@ -81,8 +81,36 @@ public sealed class AnnotationConfig
     public static AnnotationConfig? ForOnDuty(int? areaId) =>
         areaId is > 0 ? From(CalendarRef.OnDuty(areaId.Value)) : null;
 
-    /// <summary>TM-01 (RED stub): the grid configuration of the Team page.</summary>
-    public static AnnotationConfig? ForTeamGrid(AnnotationConfig? modeConfig, int? deskCompanyId) => null;
+    /// <summary>
+    /// TM-01: the configuration the Team page hands its GRID (the page's own <paramref name="modeConfig"/> keeps feeding the mode
+    /// selector and the assets). A copy of the page's mode configuration whose scope is the Overview of the viewed desk
+    /// (<c>overview:{desk}</c>: the projection the grid reads) while the calendar key stays <c>team:{desk}</c> — so the grid is
+    /// <see cref="IsTeam"/> and read-only for every viewer, and the client keeps the Team mode key. The copy never carries a draft
+    /// session: nothing is staged on Team. Null (the grid then renders as it does today) when the page has no mode configuration
+    /// (the switch is off), when it is not the Team page's configuration, or when it names another desk than
+    /// <paramref name="deskCompanyId"/>.
+    /// </summary>
+    public static AnnotationConfig? ForTeamGrid(AnnotationConfig? modeConfig, int? deskCompanyId)
+    {
+        if (modeConfig is null || deskCompanyId is not > 0)
+            return null;
+        if (!CalendarModePreferenceService.TryParseTeamKey(modeConfig.CalendarKey, out var keyDesk) || keyDesk != deskCompanyId.Value)
+            return null;
+        return new AnnotationConfig
+        {
+            ScopeKey = CalendarRef.Overview(deskCompanyId.Value).ScopeKey,
+            CalendarKey = modeConfig.CalendarKey,
+            TabId = null,
+            Enabled = modeConfig.Enabled,
+            UserId = modeConfig.UserId,
+            Mode = modeConfig.Mode,
+            FreeTextModeAvailable = modeConfig.FreeTextModeAvailable,
+            QuickEntryAvailable = modeConfig.QuickEntryAvailable,
+            CanAssign = modeConfig.CanAssign,
+            LegacyChoreNoteMode = modeConfig.LegacyChoreNoteMode,
+            DraftSessionId = null
+        };
+    }
 
     private static AnnotationConfig From(CalendarRef calendar) => new()
     {

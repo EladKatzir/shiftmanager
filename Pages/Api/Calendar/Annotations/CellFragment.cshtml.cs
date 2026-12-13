@@ -73,7 +73,10 @@ public class CellFragmentModel : AnnotationEndpointModel
 
         // The same range read the grid uses (two annotation queries), narrowed to this one day and anchor.
         // SEC-1: a person the Team page does not list is a person with nothing stored, as an unknown id is answered.
-        var range = await Services.TeamRoster.HidesAsync(read.Context, anchor)
+        // The staged overlay below follows the same gate (TM-01, carried from the OV-01 re-review): a hidden person is an
+        // unknown id, staged values included.
+        var hidden = await Services.TeamRoster.HidesAsync(read.Context, anchor);
+        var range = hidden
             ? AnnotationRange.Empty
             : await Services.Annotations.GetRangeAsync(anchor.Calendar, anchor.Date, anchor.Date);
         var canWrite = writable && permissions.CanWriteFreeText(anchor, subject);
@@ -87,7 +90,7 @@ public class CellFragmentModel : AnnotationEndpointModel
         // "changed live" flag when the live version moved under it; staged note changes only mark the cell as draft).
         StagedFreeTextView? staged = null;
         var stagedNoteChanges = 0;
-        if (draftSessionId is int draftId)
+        if (draftSessionId is int draftId && !hidden)
         {
             var stagedCells = CalendarAnnotationGridBuilder.GroupStaged(
                 await StagedForCellAsync(_staging!, draftId, anchor), anchor.Calendar.ScopeKey);

@@ -14,6 +14,13 @@
     // UI-01: the three-mode selector's page configuration; null while FF_CALENDAR_ANNOTATIONS is off, and then both
     // partials (_CalendarModeSelector, _CalendarModeAssets) write nothing, so the page renders exactly as before.
     var modeConfig = await ModeConfigBuilder.ForTeamAsync(User, Model.SelectedCompanyId, Model.CanEnterTimeOff);
+    // The Team projection (TM-01): the grid shows the Overview annotations of the desk this page displays, READ-ONLY: it is handed its own copy of the
+    // configuration (scope overview:{desk}, calendar key team:{desk} - ForTeamGrid); the selector and the assets keep modeConfig.
+    // The grid builder and the SEC-1 roster gate decide what is drawn. Null (switch off): untouched, nothing is read.
+    if (modeConfig is not null)
+    {
+        Model.CalendarData.AnnotationConfig = AnnotationConfig.ForTeamGrid(modeConfig, Model.SelectedCompanyId);
+    }
 }
 
 @* Breadcrumb *@
@@ -198,6 +205,12 @@
     }
     else
     {
+        @* TM-01: with the annotation switch on, the grid's header row renders even when no person is listed, so the date headers
+           keep the desk's projected Free Text. Code only while the switch is off: the markup below is unchanged. *@
+        if (modeConfig is not null && Model.SelectedJobTypeId.HasValue)
+        {
+            <text>@await Component.InvokeAsync("ExcelCalendarTable", Model.CalendarData)</text>
+        }
         <div class="cal-empty">
             <div class="cal-empty__icon">
                 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -283,6 +296,35 @@
             }
         });
     </script>
+    @* TM-01: Team joins no realtime channel, so with the switch on what it projects of the Overview annotations is refreshed when the
+       tab becomes visible again and when the page comes back from the back/forward cache. Emitted only when the page has a mode
+       configuration (that is: the switch is on), so with the switch off the Scripts section is today's bytes. *@
+    @if (modeConfig is not null)
+    {
+        <script>
+            // TM-01 (switch on): one in-place swap of the grid through triggerCalendarRefresh (calendar-inline-edit.js), routed through
+            // window.CalendarEditGuard (calendar-annotations.js): while the Quick Entry time-off input holds text the refresh is
+            // deferred and replayed once after it closes, and a failed fetch reloads the page only when nothing is being typed.
+            // The first paint is the server render; a page restored from the bfcache shows an older one, so it refreshes too.
+            (function () {
+                function refreshProjection() {
+                    if (typeof triggerCalendarRefresh === 'function') {
+                        triggerCalendarRefresh();
+                    }
+                }
+                document.addEventListener('visibilitychange', function () {
+                    if (document.visibilityState === 'visible') {
+                        refreshProjection();
+                    }
+                });
+                window.addEventListener('pageshow', function (e) {
+                    if (e && e.persisted) {
+                        refreshProjection();
+                    }
+                });
+            })();
+        </script>
+    }
 }
 
 @section Styles {<partial name="_CalendarAnnotationStyles" model="modeConfig" />

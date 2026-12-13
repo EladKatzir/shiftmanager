@@ -141,7 +141,8 @@ test('the page registers exactly one visibilitychange and one pageshow listener,
     const p = page();
     assert.equal((p.listeners.document.visibilitychange || []).length, 1);
     assert.equal((p.listeners.window.pageshow || []).length, 1);
-    assert.deepEqual(Object.keys(p.listeners.document).sort(), ['visibilitychange']);
+    // (calendar-inline-edit.js adds its own click handlers to the document; the page's script adds exactly these two events)
+    assert.deepEqual(Object.keys(p.listeners.document).filter((k) => k !== 'click').sort(), ['visibilitychange']);
     assert.deepEqual(Object.keys(p.listeners.window).sort(), ['pageshow']);
 });
 
