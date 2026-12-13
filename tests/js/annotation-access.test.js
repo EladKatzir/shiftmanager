@@ -165,6 +165,8 @@ function makePage(options) {
     };
     if (o.rtl) doc.documentElement.setAttribute('dir', 'rtl');
     if (o.modesOn) doc.documentElement.setAttribute('data-calendar-modes', 'on');
+    // fix round 1: `before` draws something in the page before the grid (document order matters to a search)
+    const before = typeof o.before === 'function' ? o.before({ doc }) : null;
     const g = buildGrid(doc, o);
     const calls = [];
     const has = (name) => o.modules.includes(name);
@@ -189,7 +191,7 @@ function makePage(options) {
     loadScripts(page, o.sheet ? [SHEET, ACCESS] : [ACCESS]);
     domContentLoaded(page);
     return Object.assign(page, g, {
-        calls,
+        calls, mirror: before,
         entries: () => doc.querySelectorAll('.bottom-sheet [data-cal-access]'),
         entry: (action, index) => doc.querySelectorAll('.bottom-sheet [data-cal-access="' + action + '"]')[index || 0] || null,
         sheetOpen: () => !!page.win.CalendarBottomSheet.isOpen(),
@@ -483,5 +485,100 @@ describe('D. arrow keys reach the controls of the date headers', () => {
         p.focus(p.cell);
         assert.equal(p.key(p.cell, 'ArrowUp').defaultPrevented, false);
         assert.equal(p.doc.activeElement, p.cell);
+    });
+});
+
+// ---- fix round 1 --------------------------------------------------------------------------------------------------------------
+
+describe('fix round 1 (M-2): the sheet\'s entries act on the cell that was tapped', () => {
+    /** The same row id and date drawn a second time, EARLIER in the document (a mirrored / repeated row), anchored elsewhere. */
+    function mirror(p) {
+        const cell = node(p.doc, 'td', { class: 'excel-calendar__cell excel-calendar__cell--readonly', 'data-date': '2026-12-21', tabindex: '0' }, []);
+        const row = node(p.doc, 'tr', { 'data-row-id': 'shift-1', 'data-anchor-kind': 'slot', 'data-anchor-target': '9', 'data-anchor-writable': 'true' }, [cell]);
+        p.doc.body.appendChild(node(p.doc, 'div', { class: 'excel-calendar', 'data-annotation-scope': 'shifts:1:1', 'data-annotations-enabled': '' },
+            [node(p.doc, 'table', {}, [node(p.doc, 'tbody', {}, [row])])]));
+        // first in the document: a search for "row shift-1, 21 December" finds this one
+        return { cell, isFirst: () => p.doc.querySelectorAll('td.excel-calendar__cell[data-date]')[0] === cell };
+    }
+
+    it('a row drawn twice: "Notes" and "Edit free text" open the tapped cell, not the first cell with that row id and date', () => {
+        const p = makePage({ before: mirror });
+        assert.equal(p.mirror.isFirst(), true, 'the other cell is the first match in the document');
+        p.doc.tap(p.content);
+        p.doc.dispatch('click', p.entry('notes'));
+        assert.equal(p.calls[0][1].target, 1);
+        assert.equal(p.calls[0][2].opener, p.cell);
+        p.doc.tap(p.content);
+        p.doc.dispatch('click', p.entry('freeText'));
+        assert.equal(p.calls[1][1].target, 1);
+        assert.equal(p.calls[1][2].cell, p.cell);
+        assert.equal(p.entries().length > 2, true, 'and the chips of the tapped cell are offered');
+    });
+
+    it('a sheet opened without a cell (CalendarBottomSheet.open with plain data): the cell is found by row id and date, as before', () => {
+        const p = makePage();
+        p.win.CalendarBottomSheet.open({ rowId: 'shift-1', date: '2026-12-21', rowLabel: 'Morning', isReadOnly: true, assignments: [] });
+        p.doc.dispatch('click', p.entry('notes'));
+        assert.equal(p.calls[0][2].opener, p.cell);
+    });
+
+    it('a cell that is no longer in the page when the sheet is filled is not used', () => {
+        const p = makePage();
+        const gone = node(p.doc, 'td', { class: 'excel-calendar__cell', 'data-date': '2026-12-21' }, []);
+        p.win.CalendarBottomSheet.open({ rowId: 'shift-1', date: '2026-12-21', rowLabel: 'Morning', isReadOnly: true, assignments: [], cell: gone });
+        p.doc.dispatch('click', p.entry('notes'));
+        assert.equal(p.calls[0][2].opener, p.cell, 'falls back to the cell the data names');
+    });
+});
+
+describe('fix round 1: a chip that is a tab stop has a role and a name (WCAG 4.1.2)', () => {
+    it('while armed: role="group" and aria-label "Details: {name}" (the page\'s string); both gone when the focus leaves the cell', () => {
+        const p = makePage({ sheet: false });
+        assert.equal(p.bob.hasAttribute('role'), false, 'at rest the chip is the server\'s markup');
+        assert.equal(p.bob.hasAttribute('aria-label'), false);
+        p.focus(p.cell);
+        assert.equal(p.bob.getAttribute('role'), 'group');
+        assert.equal(p.bob.getAttribute('aria-label'), 'Details: Bob');
+        assert.equal(p.eve.getAttribute('role'), 'group');
+        assert.equal(p.eve.getAttribute('aria-label'), 'Details: <b>Eve</b>', 'the name is text');
+        assert.equal(p.ghost.hasAttribute('role'), false);
+        assert.equal(p.plain.hasAttribute('role'), false);
+        p.focus(p.row1cells[1]);
+        for (const chip of [p.bob, p.eve]) {
+            for (const name of ['role', 'aria-label', 'tabindex', 'aria-describedby', 'data-cal-access-stop']) {
+                assert.equal(chip.hasAttribute(name), false, name + ' is taken back');
+            }
+        }
+    });
+
+    it('the label is the page\'s language', () => {
+        const p = makePage({ sheet: false, localizer: { CalAccess_Details: 'פרטים: {0}' } });
+        p.focus(p.cell);
+        assert.equal(p.bob.getAttribute('aria-label'), 'פרטים: Bob');
+    });
+
+    it('a role or a label the chip already has is the server\'s: never replaced, never removed', () => {
+        const p = makePage({ sheet: false });
+        p.bob.setAttribute('role', 'listitem');
+        p.eve.setAttribute('aria-label', 'Eve, morning shift');
+        p.focus(p.cell);
+        assert.equal(p.bob.getAttribute('role'), 'listitem');
+        assert.equal(p.bob.getAttribute('aria-label'), 'Details: Bob');
+        assert.equal(p.eve.getAttribute('role'), 'group');
+        assert.equal(p.eve.getAttribute('aria-label'), 'Eve, morning shift');
+        p.focus(p.row1cells[1]);
+        assert.equal(p.bob.getAttribute('role'), 'listitem');
+        assert.equal(p.bob.hasAttribute('aria-label'), false);
+        assert.equal(p.eve.hasAttribute('role'), false);
+        assert.equal(p.eve.getAttribute('aria-label'), 'Eve, morning shift');
+    });
+
+    it('switch off: a focused cell\'s chips get nothing at all (the markup is the server\'s)', () => {
+        const p = makePage({ sheet: false, modesOn: false });
+        p.focus(p.cell);
+        for (const name of ['role', 'aria-label', 'tabindex', 'aria-describedby', 'data-cal-access-stop']) {
+            assert.equal(p.bob.hasAttribute(name), false);
+        }
+        assert.equal(p.doc.getElementById('calAccessChipHint'), null);
     });
 });

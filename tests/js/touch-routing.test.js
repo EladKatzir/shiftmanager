@@ -149,3 +149,133 @@ describe('UI-05: with the switch off the bottom sheet is what it was', () => {
         assert.equal(p.sheetOpen(), true);
     });
 });
+
+// ---- fix round 1 --------------------------------------------------------------------------------------------------------------
+
+describe('UI-05 fix round 1 (I-1): a click that no pointer press announced (assistive technology, a script)', () => {
+    // TalkBack, switch access and a synthetic click() activate a cell with a click alone: no pointerdown before it, no pointerType
+    // on it. On the base such a click opened the sheet on a touch device; a router that reads "unknown" as "not touch" took that away.
+    it('touch-only device (no fine pointer), Regular mode, a bare click on a cell: the sheet opens', () => {
+        const p = makePage();
+        const e = p.doc.dispatch('click', p.content);
+        assert.deepEqual(e.errors, []);
+        assert.equal(p.sheetOpen(), true);
+        assert.equal(e.defaultPrevented, true);
+    });
+
+    it('touch-only device, a click that says its pointer type is empty (Chrome: a PointerEvent with pointerType ""): the sheet opens', () => {
+        const p = makePage();
+        p.doc.dispatch('click', p.content, { pointerType: '' });
+        assert.equal(p.sheetOpen(), true);
+    });
+
+    it('a device with a fine pointer (desktop, touchscreen laptop), a bare click: unchanged - no sheet, nothing swallowed', () => {
+        const p = makePage({ finePointer: true });
+        const e = p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), false);
+        assert.equal(e.defaultPrevented, false);
+        assert.equal(e.cancelBubble, false);
+    });
+
+    it('a device with a fine pointer, Quick Entry mode, a bare click: Quick Entry\'s (the router does not call it a touch)', () => {
+        const p = makePage({ finePointer: true, mode: 'quickEntry' });
+        const cell = p.cell;
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'click' }, cell), 'quickEntry');
+    });
+
+    it('touch-only device: a press that DID announce a mouse stays a mouse (only the unknown is read as touch)', () => {
+        const p = makePage();
+        p.press(p.content, 'mouse');
+        assert.equal(p.sheetOpen(), false);
+    });
+
+    it('touch-only device: keys are not presses - Enter is the sheet as before, another key is nothing', () => {
+        const p = makePage();
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'keydown', key: 'Enter' }, p.cell), 'sheet');
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'keydown', key: 'a' }, p.cell), 'none');
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'dblclick' }, p.cell), 'none');
+    });
+
+    it('switch off, touch-only device, a bare click: the sheet opens (unchanged)', () => {
+        const p = makePage({ modesOn: false });
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), true);
+    });
+
+    it('switch off, desktop without touch: no sheet module behaviour to change (a bare click opens nothing)', () => {
+        const page = createPage({ touch: false });
+        const content = node(page.doc, 'div', { class: 'excel-calendar__cell-content' }, []);
+        page.doc.body.appendChild(node(page.doc, 'table', {}, [node(page.doc, 'tr', { 'data-row-id': 'shift-1' },
+            [node(page.doc, 'td', { class: 'excel-calendar__cell excel-calendar__cell--readonly', 'data-date': '2026-12-21' }, [content])])]));
+        loadScripts(page, [SHEET]);
+        domContentLoaded(page);
+        const e = page.doc.dispatch('click', content);
+        assert.deepEqual(e.errors, []);
+        assert.equal(!!page.win.CalendarBottomSheet.isOpen(), false);
+    });
+});
+
+describe('UI-05 fix round 1 (M-1): a browser without Pointer Events tells a touch from a mouse by time', () => {
+    /** The page's clock (calendar-modes.js reads Date.now of the page). */
+    function clock(p, start) {
+        let now = start;
+        const real = p.win.Date;
+        p.win.Date = Object.assign(function () { return new real(now); }, { now: () => now });
+        return { advance(ms) { now += ms; } };
+    }
+    // The clock is replaced before the scripts read it: Date.now is looked up at call time.
+
+    it('a tap: touchstart, touchend, then the mouse events the browser makes up, then the click - the sheet', () => {
+        const p = makePage({ pointerEvents: false, finePointer: true });
+        const t = clock(p, 1000000);
+        p.doc.dispatch('touchstart', p.content);
+        t.advance(80);
+        p.doc.dispatch('touchend', p.content);
+        t.advance(10);
+        p.doc.dispatch('mousedown', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), true);
+    });
+
+    it('a tap HELD longer than a second is still a touch (the time is taken when the finger lifts too)', () => {
+        const p = makePage({ pointerEvents: false, finePointer: true });
+        const t = clock(p, 1000000);
+        p.doc.dispatch('touchstart', p.content);
+        t.advance(1500);
+        p.doc.dispatch('touchend', p.content);
+        t.advance(10);
+        p.doc.dispatch('mousedown', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), true);
+    });
+
+    it('a real mouse press, long after the last touch: a mouse - no sheet', () => {
+        const p = makePage({ pointerEvents: false, finePointer: true });
+        const t = clock(p, 1000000);
+        p.doc.dispatch('touchstart', p.content);
+        p.doc.dispatch('touchend', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), true);
+        p.win.CalendarBottomSheet.close();
+        t.advance(5000);
+        p.doc.dispatch('mousedown', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), false);
+    });
+
+    it('a mouse press with no touch ever before it: a mouse', () => {
+        const p = makePage({ pointerEvents: false, finePointer: true });
+        clock(p, 1000000);
+        p.doc.dispatch('mousedown', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), false);
+    });
+
+    it('with Pointer Events the fallback is not listening: a mousedown changes nothing about a touch press', () => {
+        const p = makePage({ finePointer: true });
+        p.doc.dispatch('pointerdown', p.content, { pointerType: 'touch' });
+        p.doc.dispatch('mousedown', p.content);
+        p.doc.dispatch('click', p.content);
+        assert.equal(p.sheetOpen(), true);
+    });
+});
