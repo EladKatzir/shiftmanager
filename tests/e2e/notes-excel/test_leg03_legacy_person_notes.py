@@ -10,7 +10,7 @@ own x is offered by the same per-viewer rule.  With the switch OFF nothing of th
 Cases (each is a ``Section`` list: a failure is recorded and the run continues, so a RED build lists everything that is missing):
 
 * ``A``  switch OFF: no ``data-legacy-*`` anywhere, a click on a chip / badge opens nothing and requests nothing, Overview and Team load no details script,
-         ``LegacyNote`` answers 404 for everything, the delete RULE of the server (``DeleteTextEntry``: own row, own note, assign tier) per persona.  The
+         ``LegacyNote`` answers 404 for everything (the per-persona ``DeleteTextEntry`` rule is probed in ``D``, not here).  The
          grid markup of nine views is hashed (``offBaseline``); ``--arg compare=<other build's evidence json>`` compares it with a run on the build BEFORE
          LEG-03 (strict: the OFF markup must be byte-identical).
 * ``B``  switch ON, per view (By Person, By Shift, By Shift under a tab, Chores, On-Call area, On-Call all areas, Overview, Overview "inactive", Team): the
@@ -28,8 +28,9 @@ Cases (each is a ``Section`` list: a failure is recorded and the run continues, 
          under a deactivated tab (readable, read-only).
 * ``G``  security probes through the browser session: ``onduty:all`` 400, an edited ``data-legacy-scope`` 404 like an unknown id, a viewer of one area, another
          molecule / desk / Project 404 (never 403), anonymous 401.
-* ``H``  legacy look: the box of the chip and the badge unchanged against the switch OFF, in light, dark and RTL, contrast, axe on the popover and a cell, English
-         and Hebrew, 1440 and 412 px; touch emulation (the bottom sheet's x follows ``data-removable``).
+* ``H``  legacy look: the BOX of the chip and the badge unchanged against the switch OFF (the colours and the name's dashed underline are the intended
+         change), in light, dark and RTL; UI-02-FX2 AF-4: the chip has no border on any side, ON and OFF; contrast, axe on the popover and a cell, English and
+         Hebrew, 1440 and 412 px; touch emulation (a read-only cell's sheet opens without an x; UI-05: the sheet's "Details" entry opens the popover).
 * ``I``  the served minified script holds the new code's string literals.
 
 Fixtures: every note is created through the app (``POST /Api/Calendar/QuickAddTextEntry``), a live assignment through ``AssignEmployee``, a duty through
@@ -38,7 +39,11 @@ deactivated person (the app refuses to write one), the deactivated tab, and the 
 again; the digest of the tables it can write (``TABLES``) is the same before and after.
 
 Run: ``run_e2e.py [--lane N] --only "leg03*" [--arg compare=<evidence json of the other build>] [--arg cases=A,B]`` (opt-in; ``cases`` is for development:
-a run that names cases is not a verdict).  Messages hold ASCII only (the console is not UTF-8).
+a run that names cases is not a verdict: it is tagged ``partial`` and FAILS).  Messages hold ASCII only (the console is not UTF-8).
+
+Fix round 1 (GREEN build e67e360): review-LEG-03-B I-1 (F1's live-holder control asserted), I-2 (the shown time against the DB ``CreatedAt``), I-3 (the By
+Shift / On-Call badge delete as the desk's Lead), I-4 (``retry_report``), M-1 (same 404 = body + content type + cache-control), M-2 (G4's before-move
+control), M-3, M-4; case H asserts UI-02-FX2 AF-4 with the pre-fix border style injected as its negative control; the touch case follows UI-05.
 """
 import hashlib
 import json
@@ -193,7 +198,8 @@ LOOK_JS = "(sel) => {" + COLOR_JS + r"""
   return { w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100, mt: num(cs.marginTop), mr: num(cs.marginRight), mb: num(cs.marginBottom), ml: num(cs.marginLeft),
            pt: num(cs.paddingTop), pr: num(cs.paddingRight), pb: num(cs.paddingBottom), pl: num(cs.paddingLeft), bw: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(' '),
            bs: [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle].join(' '), fs: cs.fontSize + '/' + cs.fontWeight, fst: cs.fontStyle, td: cs.textDecorationLine + ' ' + cs.textDecorationStyle, ff: cs.fontFamily.slice(0, 40),
-           disp: cs.display, pos: cs.position, dir: cs.direction, radius: cs.borderRadius, fg: fg.map(Math.round), bg: bg.map(Math.round) }; }"""
+           disp: cs.display, pos: cs.position, dir: cs.direction, radius: cs.borderRadius, fg: fg.map(Math.round), bg: bg.map(Math.round),
+           nameTd: (() => { const n = e.querySelector('.excel-calendar__assignment-name'); if (!n) return null; const c = getComputedStyle(n); return c.textDecorationLine + ' ' + c.textDecorationStyle; })() }; }"""
 
 RAWPOST_JS = r"""async ([url, body]) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
   credentials: 'same-origin', body: JSON.stringify(body) }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { }
@@ -381,6 +387,55 @@ class Run(K.DetailsRun):
         return page.evaluate(ITEMS_JS)
 
     # ---- fixtures --------------------------------------------------------------------------------------------------
+    # UI-05: the bottom sheet of a cell lists, under "Text and notes", one "Details: <name>" entry per chip that has details - a legacy type B note included
+    ENTRY_JS = """(sel) => { const chip = document.querySelector(sel); const cell = chip && chip.closest('.excel-calendar__cell'); if (!cell) return null;
+        const chips = Array.from(cell.querySelectorAll('.excel-calendar__assignment[data-details-type], [data-legacy-note="B"]')); const idx = chips.indexOf(chip);
+        const all = Array.from(document.querySelectorAll('.bottom-sheet--open .cal-access-sheet [data-cal-access]')).map(b => ({ action: b.getAttribute('data-cal-access'), text: b.textContent.trim(), h: Math.round(b.getBoundingClientRect().height) }));
+        const b = document.querySelector('.bottom-sheet--open .cal-access-sheet [data-cal-access="details"][data-cal-access-index="' + idx + '"]'); const r = b ? b.getBoundingClientRect() : null;
+        return { index: idx, chipsWithDetails: chips.length, entries: all, entry: b ? { text: b.textContent.trim(), x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height } : null }; }"""
+
+    def tap_sheet_details(self, P, tag, page, selector, nid):
+        """UI-05 on touch (replaces "the details popover on touch is the documented limit"): a tap on the legacy chip opens the cell's bottom sheet, the sheet
+        offers a "Details" entry for THAT chip, and a tap on it closes the sheet and opens the read-only legacy popover with exactly one LegacyNote request
+        for the note.  The popover is closed again.  -> the record."""
+        self.grid_quiet(page, 700)
+        pick = self.aim(page, selector)
+        mark = len(self.requests)
+        page.touchscreen.tap(pick["x"], pick["y"])
+        rec = {"sheet": False}
+        try:
+            page.wait_for_selector(".bottom-sheet--open", state="attached", timeout=5000)
+            rec["sheet"] = True
+        except PlaywrightTimeout:
+            pass
+        if not check(P, rec["sheet"], f"{tag}: tapping the legacy chip opened no bottom sheet"):
+            return rec
+        try:
+            page.wait_for_function("() => document.getAnimations().length === 0", timeout=3000)
+        except PlaywrightTimeout:
+            pass
+        info = page.evaluate(self.ENTRY_JS, selector)
+        rec.update({"entries": (info or {}).get("entries"), "index": (info or {}).get("index"), "entry": (info or {}).get("entry"), "requestsBeforeEntry": len(self.details_requests_since(mark))})
+        check(P, rec["requestsBeforeEntry"] == 0 and not self.popover_open(page), f"{tag}: the tap on the chip itself already asked for / opened the details (the sheet is what a tap opens)")
+        if not check(P, info is not None and info["entry"] is not None, f"{tag}: UI-05 - the sheet offers no 'Details' entry for the legacy note {nid} (entries {(info or {}).get('entries')})"):
+            page.evaluate("() => { const b = document.querySelector('.bottom-sheet--open .bottom-sheet__close-btn'); if (b) b.click(); }")
+            return rec
+        check(P, info["entry"]["h"] >= 43.5, f"{tag}: UI-05 - the 'Details' entry is {info['entry']['h']}px high (want a 44 px target)")
+        page.touchscreen.tap(info["entry"]["x"], info["entry"]["y"])
+        opened = ui.observe(page, "() => !!document.querySelector('.assignment-details')", ms=6000)
+        ui.observe(page, "() => !document.querySelector('.bottom-sheet--open')", ms=3000)
+        reqs = self.details_requests_since(mark)
+        rec.update({"popover": opened, "sheetStillOpen": page.evaluate("() => !!document.querySelector('.bottom-sheet--open')"), "legacyGets": [r[2] for r in reqs]})
+        check(P, opened and not rec["sheetStillOpen"], f"{tag}: UI-05 - a tap on the sheet's 'Details' entry must close the sheet and open the legacy popover: {rec}")
+        check(P, len(reqs) == 1 and f"id={nid}&" in reqs[0][2] + "&" and "type=B" in reqs[0][2], f"{tag}: UI-05 - the entry must ask for exactly this note (type=B&id={nid}) once: {rec['legacyGets']}")
+        if opened:
+            pop = page.evaluate("() => { const p = document.querySelector('.assignment-details'); return { text: p.textContent, inputs: p.querySelectorAll('input, textarea, select').length }; }")
+            rec["popoverHasNote"] = self.note_info[nid]["text"] in pop["text"]
+            check(P, rec["popoverHasNote"] and pop["inputs"] == 0, f"{tag}: the popover opened from the sheet does not show the note read-only (text there {rec['popoverHasNote']}, inputs {pop['inputs']})")
+            page.keyboard.press("Escape")
+            ui.observe(page, "() => !document.querySelector('.assignment-details')", ms=3000)
+        return rec
+
     def add_note(self, name, author, user_id, date, text=None, hostile=False):
         body = f"{self.label} {name}" + (f" {text}" if text else "") + (f" {HOSTILE}" if hostile else "")
         assert len(body) <= 200, f"note text of '{name}' is {len(body)} characters (the endpoint's limit is 200)"
@@ -460,7 +515,7 @@ class Run(K.DetailsRun):
         return T
 
     def view_page(self, persona):
-        """The persona's view page; ``owner_all`` is the Test Company owner with a selected desk (the only way to the On-Call "all areas" view, see ``case_b``)."""
+        """The persona's view page; ``owner_all`` is the Test Company owner with a selected desk (the only way to the On-Call "all areas" view, see ``targets``)."""
         if persona != "owner_all":
             return self.page(persona)
         if persona not in self.pages:
@@ -721,7 +776,11 @@ class Run(K.DetailsRun):
         self.ev["compare"]["compared"] = compared
 
     # ---- B + C: switch ON, per view -----------------------------------------------------------------------------------
-    def expect_popover(self, P, tag, got, t, nid, lang="en-US", delete=None):
+    # the popover formats the note's time as the app does (calendar-assignment-details.js: a zone-less server timestamp is UTC, shown in the browser's zone
+    # with the page's language) - computed here from the DATABASE value, in the same page, so a UTC / local slip shows as another hour
+    TIME_JS = "(iso) => ({ text: new Date(iso).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }), offsetMinutes: new Date(iso).getTimezoneOffset(), lang: document.documentElement.lang })"
+
+    def expect_popover(self, P, tag, got, t, nid, lang="en-US", delete=None, page=None):
         """The facts of one opened popover: request, answer, content (text only), the author and the time, no other editor."""
         res = self.en if lang.startswith("en") else self.he
         info = self.note_info[nid]
@@ -753,6 +812,18 @@ class Run(K.DetailsRun):
               f"{tag}: the author line is {pop['authors'][:1]}, expected '{res['LegacyNote_WrittenBy']}: {author}'")
         added = pop["authors"][1] if len(pop["authors"]) == 2 else ""
         check(P, added.startswith(f"{res['LegacyNote_AddedOn']}: ") and re.search(r"\d", added) is not None, f"{tag}: the time line is {added!r}")
+        if page is not None:
+            # review I-2: not "any digit" - the very minute the row was created, from the DB (UTC), as this browser shows it
+            created = str(db.scalar("SELECT CreatedAt FROM CalendarTextEntries WHERE Id = ?", (nid,)) or "")
+            m = re.match(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d{1,3})?", created)
+            if check(P, m is not None, f"{tag}: CreatedAt of note {nid} in the DB is {created!r}: not a timestamp"):
+                want = page.evaluate(self.TIME_JS, f"{m.group(1)}T{m.group(2)}{m.group(3) or ''}Z")
+                wrong = page.evaluate(self.TIME_JS, f"{m.group(1)}T{m.group(2)}{m.group(3) or ''}")          # the same digits read as LOCAL time: what a UTC slip would show
+                self.ev.setdefault("timeChecks", []).append({"tag": tag, "db": created, "shown": added, "expected": want["text"], "asLocalWouldBe": wrong["text"], "offsetMinutes": want["offsetMinutes"]})
+                check(P, added == f"{res['LegacyNote_AddedOn']}: {want['text']}",
+                      f"{tag}: the time line is {added!r}, expected '{res['LegacyNote_AddedOn']}: {want['text']}' (DB CreatedAt {created} UTC, browser offset {want['offsetMinutes']} min, page lang {want['lang']!r})")
+                if want["offsetMinutes"] == 0:
+                    self.note("time-check-utc-browser", tag=tag, why="the browser's zone is UTC: the UTC and the local reading of the timestamp are the same text, a slip would not show here")
         check(P, "T" in (j.get("createdAt") or "") and not re.search(r"(Z|[+-]\d\d:\d\d)$", j.get("createdAt") or ""), f"{tag}: createdAt {j.get('createdAt')!r} is not the UTC-without-offset form")
         if delete is not None:
             check(P, bool(pop["del"]) == delete and bool(j.get("actions", {}).get("canDelete")) == delete,
@@ -788,7 +859,7 @@ class Run(K.DetailsRun):
                 before = self.others(page)
                 mark = len(self.requests)
                 got = self.open_note(page, nid, f"B {key}")
-                self.expect_popover(PB, f"B {key}", got, t, nid, lang=facts["lang"], delete=(None if t["persona"] == "owner_all" else True))
+                self.expect_popover(PB, f"B {key}", got, t, nid, lang=facts["lang"], delete=(None if t["persona"] == "owner_all" else True), page=page)
                 check(PB, self.others(page) == before, f"B {key}: opening the popover also opened/changed something else: {before} -> {self.others(page)}")
                 check(PB, not self.writes_since(mark), f"B {key}: the press wrote: {self.writes_since(mark)}")
                 check(PB, len(self.details_requests_since(mark)) == 1, f"B {key}: the press sent {len(self.details_requests_since(mark))} LegacyNote requests")
@@ -1050,7 +1121,8 @@ class Run(K.DetailsRun):
             real = self.get(page, f"{ENDPOINT}?type=B&id={self.notes['D team_cross_desk_a']}&scope={self.scope_of('team')}")
             self.ev["delete"]["teamCrossDesk"] = {"unknown": {"status": unknown["status"], "text": unknown["text"][:80]}, "real": {"status": real["status"]}}
             check(P, unknown["status"] == 404, f"D team_cross_desk: an unknown id answered {unknown['status']}")
-            check(P, real["status"] in (200, 404) and (real["status"] == 200 or real["text"] == unknown["text"]),
+            same = (K.norm(real["text"]), real["ct"], real["cc"]) == (K.norm(unknown["text"]), unknown["ct"], unknown["cc"])
+            check(P, real["status"] in (200, 404) and (real["status"] == 200 or same),
                   f"D team_cross_desk: the cross-desk viewer's request answered {real['status']} {real['text'][:80]!r}, expected 200 or the same 404 as an unknown id")
     # ---- E: delete from a badge -----------------------------------------------------------------------------------------------
     CANCEL = ".assignment-details__actions button:not(.assignment-details__button--danger)"
@@ -1080,7 +1152,9 @@ class Run(K.DetailsRun):
         for key, row in (("shift", f"shift-{i.st_morning}"), ("oncall", "dutytype-0"), ("overview", f"user-{self.S2}"), ("team", f"user-{self.S2}")):
             tag = f"E1 {key}"
             with Section(P, tag):
-                persona = "kabar_hir" if key == "team" else "moladmin_oren"
+                # review I-3: By Shift and On-Call as the desk's LEAD (a foreign note he may delete, case D), not only as the molecule admin
+                persona = {"team": "kabar_hir", "shift": "mgr_alhut_tz", "oncall": "mgr_alhut_tz"}.get(key, "moladmin_oren")
+                out.setdefault("personas", {})[key] = persona
                 nid = self.add_note(f"e_del_{key}", "moladmin_oren", self.S2, d["d3"])
                 page = self.page(persona)
                 html, facts = self.open_page(persona, key, page=page)
@@ -1319,6 +1393,10 @@ class Run(K.DetailsRun):
                 # the holder who IS on duty (the live duty of S1, day 1) is still a legacy badge in the same draft view
                 live = self.item(page, self.notes["main"])
                 out["oncallDraft"]["liveHolderBadge"] = live
+                # review I-1: the control - without it "the staged holder's badge is plain" also passes on a page that draws NO legacy badge at all
+                check(P, live is not None and live["kind"] == "B" and facts["legacyScope"] == f"onduty:{i.area}",
+                      f"F1: in the same draft view the holder who IS on duty must keep the openable legacy badge (kind B, grid scope onduty:{i.area}): badge {live}, grid scope {facts['legacyScope']!r}")
+                check(P, out["oncallDraft"]["draftOnPage"], "F1: the On-Call page shows no sign of the draft (no draft bar / session id): the view measured is not the draft view")
             finally:
                 if draft:
                     out["oncallDraftDiscard"] = self.api(oren, "/Calendar/OnCall?handler=DiscardDraft", {"draftSessionId": draft})
@@ -1391,6 +1469,7 @@ class Run(K.DetailsRun):
         now = "2026-12-12 00:00:00"
         w = lambda sql, params: db.fixture_write(sql, params, label=self.label)[1]
         qa = {"mol2Area": db.scalar("SELECT AreaId FROM Molecules WHERE Id = 2")}
+        self.qa = qa                                 # before the inserts (review M-3): a failure half-way must leave the cleanup something to read
         qa["area"] = w("INSERT INTO Areas (ProjectId, Name, DisplayName, IsActive, CreatedAt, SortOrder) VALUES (1, ?, ?, 1, ?, 99)", (f"{self.label}-a", f"{self.label}-a", now))
         qa["project"] = w("INSERT INTO Projects (Name, DisplayName, IsActive, CreatedAt) VALUES (?, ?, 1, ?)", (f"{self.label}-p", f"{self.label}-p", now))
         qa["projectArea"] = w("INSERT INTO Areas (ProjectId, Name, DisplayName, IsActive, CreatedAt, SortOrder) VALUES (?, ?, ?, 1, ?, 99)", (qa["project"], f"{self.label}-pa", f"{self.label}-pa", now))
@@ -1414,7 +1493,8 @@ class Run(K.DetailsRun):
 
     def probe(self, page, nid, scope, type_="B"):
         got = self.get(page, f"{ENDPOINT}?type={type_}&id={nid}&scope={scope}")
-        return {"status": got["status"], "norm": K.norm(got["text"]), "ct": got["ct"], "json": got["json"]}
+        # ``norm``: what "the same answer" compares (review M-1) - the body without the antiforgery token, the content type and the cache-control header
+        return {"status": got["status"], "norm": (K.norm(got["text"]), got["ct"], got["cc"]), "ct": got["ct"], "cc": got["cc"], "json": got["json"]}
 
     def case_g(self):
         P = self.problems["G"]
@@ -1549,6 +1629,12 @@ class Run(K.DetailsRun):
         unknown = {"viewer": self.probe(viewer_page, 99999999, f"onduty:{i.area}"), "ella": self.probe(ella_page, 99999999, f"onduty:{i.area}")}
         before = {"viewer area1": self.probe(viewer_page, nid, f"onduty:{i.area}")["status"], "ella area1": self.probe(ella_page, nid, f"onduty:{i.area}")["status"]}
         out["areaViewer"] = {"before": before}
+        # review M-2: the positive control - BEFORE the move the same viewer's On-Call page draws an openable badge for that holder (so "no openable badge"
+        # after the move is something that changed, not something that never was)
+        html, facts = self.open_page(viewer, "oncall", page=viewer_page)
+        ui.reveal_row(viewer_page, "dutytype-0")
+        out["areaViewer"]["viewerPageBefore"] = {"legacyForHolder": viewer_page.locator(self.sel(nid)).count(), "gridScope": facts["legacyScope"]}
+        check(P, viewer_page.locator(self.sel(nid)).count() >= 1, f"G4: before the move the viewer of Area {i.area} sees no openable badge of the holder's note {nid} on On-Call: the after-move check would prove nothing")
         moved = False
         try:
             db.fixture_write("UPDATE Molecules SET AreaId = ? WHERE Id = 2", (qa["area"],), label=self.label)
@@ -1617,8 +1703,22 @@ class Run(K.DetailsRun):
                             m = page.evaluate(LOOK_JS, sel)
                             if not check(P, m is not None, f"look {state} {tag}: no {t['kind']} at {t['row']} {t['date']}"):
                                 continue
-                            m["lang"], m["theme"] = lang, theme
+                            m["lang"], m["theme"], m["kind"] = lang, theme, t["kind"]
                             cells[tag] = m
+                            if state == "on" and t["kind"] == "chip" and key == "user":
+                                if lang == "en-US":
+                                    page.locator(ui.cell_selector(t["row"], t["date"])).first.screenshot(path=os.path.join(common.evid_dir(), f"leg03_chip_zoom_{theme}.png"), scale="device")
+                                    self.ev["look"].setdefault("zoom", {})[theme] = f"leg03_chip_zoom_{theme}.png"
+                                if lang == "en-US" and theme == "light":
+                                    # the negative control of the AF-4 assertions (new in fix round 1): the PRE-FIX declaration (calendar-annotations.css gave the
+                                    # chip `border-inline-start-style: dashed`, which revived the 3px `medium` edge) is put on the live chip, measured, and removed
+                                    page.evaluate("(s) => document.querySelector(s).style.setProperty('border-inline-start-style', 'dashed')", sel)
+                                    bad = page.evaluate(LOOK_JS, sel)
+                                    page.evaluate("(s) => document.querySelector(s).style.removeProperty('border-inline-start-style')", sel)
+                                    back = page.evaluate(LOOK_JS, sel)
+                                    self.ev["look"]["af4NegativeControl"] = {"injected": "border-inline-start-style: dashed", "bw": bad["bw"], "w": bad["w"], "bwAfterRemoval": back["bw"], "wAfterRemoval": back["w"]}
+                                    check(P, bad["bw"] != "0px 0px 0px 0px" and back["bw"] == m["bw"] and back["w"] == m["w"],
+                                          f"H1 negative control: with the pre-fix border style injected the chip measures border widths {bad['bw']!r} (after removal {back['bw']!r}, it was {m['bw']!r}): the AF-4 assertion cannot fail")
         finally:
             try:
                 page.evaluate("() => localStorage.removeItem('theme')")
@@ -1655,6 +1755,18 @@ class Run(K.DetailsRun):
                     else:
                         P.append(f"H1 {tag}: contrast {r_on} < {AA} on a colour the switch changed")
             check(P, compared >= 20, f"H1: only {compared} of {len(on)} ON measurements could be compared with the OFF ones")
+            # UI-02-FX2 AF-4 (the app fix for this test's finding F1): the type B chip declares NO border - 0px on all four sides with the switch ON and OFF,
+            # in both directions and themes; its box is the OFF box within half a pixel; the legacy mark is the dashed underline of the NAME (ON only)
+            chips = {tag: m for tag, m in on.items() if m.get("kind") == "chip"}
+            check(P, len(chips) >= 8, f"H1 AF-4: only {len(chips)} chip measurements (two chip views x two languages x two themes = 8 expected)")
+            for tag, m in chips.items():
+                o = off.get(tag) or {}
+                check(P, m.get("bw") == "0px 0px 0px 0px" and o.get("bw") == "0px 0px 0px 0px", f"H1 AF-4 {tag}: the chip's border widths are ON {m.get('bw')!r} / OFF {o.get('bw')!r} (want 0px on all four sides in both)")
+                gap = {f: round(abs((m.get(f) or 0) - (o.get(f) or 0)), 2) for f in ("w", "h", "mt", "mr", "mb", "ml") if o}
+                check(P, bool(o) and all(v <= 0.5 for v in gap.values()), f"H1 AF-4 {tag}: the chip's box differs from the switch-OFF one by {gap} px (want <= 0.5)")
+                check(P, m.get("nameTd") == "underline dashed", f"H1 AF-4 {tag}: the chip name's text-decoration is {m.get('nameTd')!r} with the switch ON (want 'underline dashed')")
+                check(P, o.get("nameTd") != "underline dashed", f"H1 AF-4 {tag}: the chip name is already 'underline dashed' with the switch OFF ({o.get('nameTd')!r}): the mark is not the switch's")
+                check(P, m.get("fst") == "italic", f"H1 AF-4 {tag}: the chip's font-style is {m.get('fst')!r} (want italic)")
             for tag, m in on.items():
                 if tag.startswith("he-IL/"):
                     check(P, m.get("dir") == "rtl", f"H1 {tag}: the element's direction is {m.get('dir')!r}")
@@ -1741,8 +1853,9 @@ class Run(K.DetailsRun):
         return sheet
 
     def touch_case(self, P):
-        """Touch emulation: a tap on a cell opens the bottom sheet, and its delete x follows the chip's data-removable (an explicit false wins; a read-only cell never has one).
-        The details popover is not what a tap opens there - recorded as the documented limit, not a failure."""
+        """Touch emulation: a tap on a legacy chip opens the cell's bottom sheet (never the popover directly); a READ-ONLY cell's sheet offers no delete x
+        (what is asserted is "the sheet opens, no x" - the sheet's own rule; the x never follows data-removable there, review LEG-03-B).  UI-05 (replaces
+        the first round's "the details popover on touch is the documented limit"): the sheet's "Details" entry of the chip opens the legacy popover."""
         d = self.d
         out = self.ev["look"].setdefault("touch", {})
         foreign = self.add_note("h_touch_foreign", "moladmin_oren", self.S1, d["d4"])
@@ -1764,10 +1877,10 @@ class Run(K.DetailsRun):
             if check(P, sheet is not None, f"H3 {label}: tapping the cell opened no bottom sheet"):
                 check(P, sheet["items"] >= 1, f"H3 {label}: the bottom sheet lists no entry")
                 if not want_removable:
-                    check(P, sheet["removes"] == 0, f"H3 {label}: the chip says data-removable=false but the bottom sheet offers {sheet['removes']} x button(s)")
+                    check(P, sheet["removes"] == 0, f"H3 {label}: the read-only cell's bottom sheet offers {sheet['removes']} x button(s) (want: the sheet opens, no x)")
                 else:
                     self.note("touch-readonly-cell", label=label, removes=sheet["removes"], why="a read-only cell's bottom sheet never offers a delete x (the sheet's own rule, unchanged by LEG-03), whatever the chip says")
-            self.note("touch-details", label=label, popoverOpened=self.popover_open(page), why="a tap on a cell opens the bottom sheet; the details popover on touch is the documented limit")
+            out[label]["details"] = self.tap_sheet_details(P, f"H3 {label}", page, self.sel(nid), nid)
         # An EDITABLE cell (molecule admin): its sheet is the add-assignment sheet, which does not list a type B note at all - with the switch OFF as well (measured here, both ways).
         context, page = self.ctx.login("moladmin_oren", has_touch=True, is_mobile=True, viewport={"width": 412, "height": 915})
         self.contexts.append(context)
@@ -1810,7 +1923,8 @@ def run(ctx):
     ev["initialSwitch"] = initial
     tables = [t for t in TABLES if K.has_table(t)]           # a build before the annotation tables lacks some of them
     ev["digestTables"] = tables
-    ev["port5198ListeningAtStart"] = bool(common.listening_pids(5198))
+    ev["lane"] = common.LANE
+    ev["otherLanesListeningAtStart"] = common.other_lane_listeners()          # {lane: [pids]} read from the socket table: nothing of another lane is touched
     before = after = None
     leftovers = None
     try:
@@ -1843,10 +1957,12 @@ def run(ctx):
         for context in r.contexts:
             ctx.close_context(context, "leg03 context")
         ev["finalSwitch"] = r.switch_row()
-        ev["port5198ListeningAtEnd"] = bool(common.listening_pids(5198))
+        ev["otherLanesListeningAtEnd"] = common.other_lane_listeners()
     ev["cleanup"] = leftovers
     diff = db.diff_digests(before, after) if before is not None and after is not None else {"unknown": True}
     ev["digestDiff"] = diff
+    # review I-4: the press retries of the run go into the evidence (zero included) and a case that needed more than one repeat is a problem of that case
+    r.retry_report(r.problems)
     cases = {c: {"result": "PASS" if not probs else "FAIL", "problems": probs} for c, probs in r.problems.items() if c in wanted or c == "setup"}
     ev["cases"] = cases
     problems = [p for probs in r.problems.values() for p in probs]
@@ -1862,6 +1978,11 @@ def run(ctx):
         problems.append(f"the DB digest of the touched tables differs after the cleanup: {diff}")
     if r.switch_row() != initial and not (initial is None and r.switch_row() is False):
         problems.append(f"the switch is {r.switch_row()}, it was {initial} when the run started")
+    # review M-4: a run of some cases only (--arg cases=) is a development run - it is tagged and never ends like a verdict
+    partial = sorted(set(CASES) - set(wanted))
+    ev["partial"] = partial
+    if partial:
+        problems.append(f"PARTIAL run (--arg cases={','.join(wanted)}): the cases {partial} did not run - not a verdict on the build")
     ev["problems"] = problems
     ev["pageErrors"] = r.page_errors
     ev["dialogs"] = r.dialogs
