@@ -40,12 +40,14 @@ function tick() { return new Promise((resolve) => setImmediate(resolve)); }
  *   editor     the Free Text editor registered with the router
  */
 function makePage(options) {
-    const o = Object.assign({ modesOn: true, mode: 'regular', calendar: 'overview', canEdit: true, writable: true, editor: true, modal: true },
+    const o = Object.assign({ modesOn: true, mode: 'regular', calendar: 'overview', canEdit: true, writable: true, editor: true, modal: true, surface: true, writeWindow: null, touchOnly: false },
         options || {});
     const page = createPage({ touch: false, pathname: '/Calendar/Overview' });
     const doc = page.doc;
-    page.win.matchMedia = (query) => ({ matches: /any-pointer:\s*fine/.test(query) });   // a desktop: a mouse is present
-    const key = o.calendar === 'shifts' ? 'shifts:1:1' : o.calendar + ':1';
+    // a desktop: a mouse is present; touchOnly: a phone (no fine pointer at all)
+    page.win.matchMedia = (query) => ({ matches: o.touchOnly ? /pointer:\s*coarse/.test(query) : /any-pointer:\s*fine/.test(query) });
+    // surface: false = the desk's Overview scope does not resolve (a desk without a molecule): the selector has no key, the grid no scope
+    const key = !o.surface ? '' : o.calendar === 'shifts' ? 'shifts:1:1' : o.calendar + ':1';
     if (o.modesOn) {
         doc.documentElement.setAttribute('data-calendar-modes', 'on');
         const option = (mode) => node(doc, 'button', { type: 'button', role: 'radio', 'data-calendar-mode-option': mode });
@@ -61,7 +63,11 @@ function makePage(options) {
     const tbody = node(doc, 'tbody', {}, []);
     const grid = node(doc, 'div', { class: 'excel-calendar', 'data-calendar-type': o.calendar === 'shifts' ? 'shifts' : 'overview' },
         [node(doc, 'table', {}, [tbody])]);
-    if (o.modesOn) grid.setAttribute('data-annotation-scope', key);
+    if (o.modesOn && o.surface) grid.setAttribute('data-annotation-scope', key);
+    if (o.writeWindow) {
+        grid.setAttribute('data-annotation-write-from', o.writeWindow.from);
+        grid.setAttribute('data-annotation-write-to', o.writeWindow.to);
+    }
     doc.body.appendChild(grid);
 
     /** A row of the grid as _CalendarRow.cshtml draws it; `note` = the stored legacy note of its one cell. */
@@ -85,7 +91,7 @@ function makePage(options) {
         const label = node(doc, 'span', { class: 'excel-calendar__row-label-name' });
         label.textContent = name;
         const rowAttrs = { 'data-row-id': o.calendar === 'shifts' ? 'shift-' + userId : 'user-' + userId };
-        if (o.modesOn) {
+        if (o.modesOn && o.surface) {
             rowAttrs['data-anchor-kind'] = 'person';
             rowAttrs['data-anchor-target'] = String(userId);
             rowAttrs['data-anchor-writable'] = o.writable ? 'true' : 'false';
@@ -422,5 +428,76 @@ describe('OV-01: the legacy editor - save, delete (C3), close', () => {
         assert.deepEqual(e.errors, []);
         const k = p.doc.dispatch('keydown', p.content, { key: 'Escape' });
         assert.deepEqual(k.errors, []);
+    });
+});
+
+describe('OV-01 fix round 1: touch, the write window, a desk without an annotation scope', () => {
+    it('a touch double-tap is not a Free Text request: on a touch the sheet route wins (UI-05)', () => {
+        const p = makePage();
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'dblclick', pointerType: 'touch' }, p.cell), 'none');
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'dblclick', pointerType: 'pen' }, p.cell), 'none');
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'dblclick', pointerType: 'mouse' }, p.cell), 'freeText');
+        const e = p.doc.dispatch('dblclick', p.content, { pointerType: 'touch' });
+        assert.equal(p.editorOpened.length, 0);
+        assert.equal(e.defaultPrevented, false);
+    });
+
+    it('a double-click that follows a touch press (no pointer type of its own) is a touch too', () => {
+        const p = makePage();
+        p.doc.dispatch('pointerdown', p.content, { pointerType: 'touch' });
+        const e = p.doc.dispatch('dblclick', p.content);
+        assert.equal(p.editorOpened.length, 0);
+        assert.equal(e.defaultPrevented, false);
+        p.doc.dispatch('pointerdown', p.content, { pointerType: 'mouse' });
+        p.doc.dispatch('dblclick', p.content);
+        assert.equal(p.editorOpened.length, 1, 'the next press with a mouse is a mouse again');
+    });
+
+    it('on a touch-only device a double-click no pointer announced is read as a touch', () => {
+        const p = makePage({ touchOnly: true });
+        assert.equal(p.win.CalendarModes.routeFor({ type: 'dblclick' }, p.cell), 'none');
+        p.doc.dispatch('dblclick', p.content);
+        assert.equal(p.editorOpened.length, 0);
+    });
+
+    it('a cell outside the grid\'s write window opens nothing and swallows nothing', () => {
+        const before = makePage({ writeWindow: { from: '2026-12-22', to: '2028-12-22' } });
+        const e = before.dbl(before.content);
+        assert.equal(before.editorOpened.length, 0);
+        assert.equal(e.defaultPrevented, false);
+        assert.equal(before.cell.classList.contains('excel-calendar-cell--editable'), false, 'no editable hint on a day that cannot be written');
+
+        const after = makePage({ writeWindow: { from: '2020-01-01', to: '2026-12-20' } });
+        after.dbl(after.content);
+        assert.equal(after.editorOpened.length, 0);
+    });
+
+    it('a cell inside the write window (its ends included) opens the editor', () => {
+        const p = makePage({ writeWindow: { from: '2026-12-21', to: '2026-12-21' } });
+        p.dbl(p.content);
+        assert.equal(p.editorOpened.length, 1);
+        assert.equal(p.cell.classList.contains('excel-calendar-cell--editable'), true);
+    });
+
+    it('switch on, but the desk has no annotation scope: the double-click is the legacy editor, as with the switch off', () => {
+        const p = makePage({ surface: false, note: 'stored note' });
+        const e = p.dbl(p.content);
+        assert.deepEqual(e.errors, []);
+        assert.equal(p.modalOpen(), true);
+        assert.equal(p.el.noteText.value, 'stored note');
+        assert.equal(p.editorOpened.length, 0);
+        assert.equal(p.cell.classList.contains('excel-calendar-cell--editable'), true, 'every cell is marked, as with the switch off');
+    });
+
+    it('...on an empty cell too (a new legacy note is the only text such a desk can write), and not for a reader', () => {
+        const p = makePage({ surface: false });
+        p.dbl(p.content);
+        assert.equal(p.modalOpen(), true);
+        assert.equal(p.el.deleteNoteBtn.hidden, true);
+
+        const reader = makePage({ surface: false, canEdit: false });
+        const e = reader.dbl(reader.content);
+        assert.deepEqual(e.errors, []);
+        assert.equal(reader.cell.classList.contains('excel-calendar-cell--editable'), false);
     });
 });

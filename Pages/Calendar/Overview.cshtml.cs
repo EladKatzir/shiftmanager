@@ -35,6 +35,7 @@ public class OverviewModel : PageModel
     private readonly IOverviewCalendarBuilder _calendarBuilder;
     private readonly ILogger<OverviewModel> _logger;
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+    private readonly ShiftManager.Services.Annotations.ICalendarScopeResolver? _scopeResolver;
 
     public OverviewModel(
         AppDbContext db,
@@ -48,7 +49,8 @@ public class OverviewModel : PageModel
         ICalendarNotificationService notificationService,
         IOverviewCalendarBuilder calendarBuilder,
         ILogger<OverviewModel> logger,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        ShiftManager.Services.Annotations.ICalendarScopeResolver? scopeResolver = null)
     {
         _db = db;
         _textEntryService = textEntryService;
@@ -62,6 +64,7 @@ public class OverviewModel : PageModel
         _calendarBuilder = calendarBuilder;
         _logger = logger;
         _annotationFeature = annotationFeature;
+        _scopeResolver = scopeResolver;
     }
 
     // Query parameters

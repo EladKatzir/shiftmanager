@@ -117,7 +117,7 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
             feature.Object);
         var model = new OverviewModel(caller.Db, new CalendarTextEntryService(caller.Db), caller.Grants, Mock.Of<ICompanyContext>(),
             localizer.Object, Names(), caller.Tenant, Mock.Of<IAuditLogService>(), Mock.Of<ICalendarNotificationService>(),
-            builder, NullLogger<OverviewModel>.Instance, feature.Object)
+            builder, NullLogger<OverviewModel>.Instance, feature.Object, W.Resolver(caller))
         {
             PageContext = new PageContext { HttpContext = caller.Http },
             Start = W.D.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -317,7 +317,7 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
         var localizer = Localizer();
         return new OverviewModel(caller.Db, new CalendarTextEntryService(caller.Db), caller.Grants, Mock.Of<ICompanyContext>(),
             localizer.Object, Names(), caller.Tenant, Mock.Of<IAuditLogService>(), Mock.Of<ICalendarNotificationService>(),
-            Mock.Of<IOverviewCalendarBuilder>(), NullLogger<OverviewModel>.Instance, Switch(switchOn).Object)
+            Mock.Of<IOverviewCalendarBuilder>(), NullLogger<OverviewModel>.Instance, Switch(switchOn).Object, W.Resolver(caller))
         {
             PageContext = new PageContext { HttpContext = caller.Http }
         };
@@ -447,8 +447,10 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
 
         shift.Status.Should().Be(AssignmentDetailsStatus.Ok);
         shift.Items.Should().ContainSingle().Which.Anchor.Should().Be(H.Person(Desk1, W.Alice));
-        chore.Items.Should().ContainSingle().Which.Note.Should().Be("the long corridor");
-        duty.Items.Should().ContainSingle().Which.Note.Should().Be("bring the phone");
+        // Fix round 1 (Important 1): the details of an Overview chip say what the cell already draws, never the note.
+        shift.Items[0].Note.Should().BeNull();
+        chore.Items.Should().ContainSingle().Which.Note.Should().BeNull();
+        duty.Items.Should().ContainSingle().Which.Note.Should().BeNull();
     }
 
     [Fact]
@@ -475,6 +477,126 @@ public sealed class OverviewAnnotationTests : IAsyncLifetime
         (await DetailsAsync(W.POtherDeskDirector, "overview:1", "chore", W.Alice)).Status.Should().Be(AssignmentDetailsStatus.NotFound);
         // ...while their own desk answers.
         (await DetailsAsync(W.POtherDeskDirector, "overview:2", "chore", W.Bob)).Items.Should().ContainSingle()
-            .Which.Note.Should().Be("desk two chore");
+            .Which.Title.Should().Be("Mop");
+    }
+
+    // ---- fix round 1, Important 1: the details never say more than the Overview cell draws ------------------------------------------
+
+    [Fact]
+    public async Task ATrainee_OpeningAChoreChipStampedByAnotherMolecule_GetsTheChipsName_NotItsNoteTypeTitleOrTimes()
+    {
+        // Alice (Desk1) has a chore another molecule's desk stamped (EVT-03 draws its chip on Desk1's Overview). The Chores
+        // calendar of that molecule is not viewable for a Trainee of Desk1: nothing beyond the chip may come back.
+        World.Db.ChoreTypes.Add(new ChoreType
+        {
+            Id = 77, MoleculeId = W.Molecule2, Name = "Kitchen", DisplayName = "Kitchen", NameEn = "Kitchen", NameHe = "מטבח",
+            CreatedByUserId = W.Owner
+        });
+        World.Db.Chores.Add(new Chore
+        {
+            CompanyId = W.Desk3, MoleculeId = W.Molecule2, UserId = W.Alice, Date = W.D, Title = "SECRET-TITLE", Notes = "SECRET-NOTE",
+            ChoreTypeId = 77, StartTime = new TimeOnly(9, 0), EndTime = new TimeOnly(11, 0), CreatedBy = W.Owner, CreatedAt = DateTime.UtcNow
+        });
+        World.Db.SaveChanges();
+        World.Db.ChangeTracker.Clear();
+        using (var trainee = World.As(W.PTrainee))
+            (await W.Resolver(trainee).ResolveAsync("chores:2", W.PTrainee)).CanView.Should().BeFalse("the fixture: the source calendar is closed to the viewer");
+
+        var result = await DetailsAsync(W.PTrainee, "overview:1", "chore", W.Alice);
+
+        var item = result.Items.Should().ContainSingle().Subject;
+        item.Title.Should().Be("Kitchen", "the chip draws the chore type's name");
+        item.Note.Should().BeNull();
+        item.TypeName.Should().BeNull();
+        item.StartTime.Should().BeNull();
+        item.EndTime.Should().BeNull();
+        System.Text.Json.JsonSerializer.Serialize(result.Items).Should().NotContain("SECRET");
+    }
+
+    [Fact]
+    public async Task ATrainee_OpeningAShiftChipOfAJobTypeCalendarTheyCannotOpen_GetsTheChipsName_NotItsNoteTimesOrTrainee()
+    {
+        // A desk-stamped assignment of Alice on a shift type of Molecule 2 (its Shifts calendar is closed to a Trainee of Desk1).
+        var instance = new ShiftInstance { CompanyId = W.Desk1, ShiftTypeId = W.M2Alhut, WorkDate = W.D, Name = "OV01", StaffingRequired = 1 };
+        World.Db.ShiftInstances.Add(instance);
+        World.Db.SaveChanges();
+        World.Db.ShiftAssignments.Add(new ShiftAssignment
+        {
+            ShiftInstanceId = instance.Id, CompanyId = W.Desk1, UserId = W.Alice, TraineeUserId = W.Carol, Note = "SECRET-SHIFT-NOTE"
+        });
+        World.Db.SaveChanges();
+        World.Db.ChangeTracker.Clear();
+        using (var trainee = World.As(W.PTrainee))
+            (await W.Resolver(trainee).ResolveAsync("shifts:2:1", W.PTrainee)).CanView.Should().BeFalse("the fixture: the source calendar is closed to the viewer");
+
+        var onAssignee = (await DetailsAsync(W.PTrainee, "overview:1", "shift", W.Alice)).Items.Should().ContainSingle().Subject;
+        var onTrainee = (await DetailsAsync(W.PTrainee, "overview:1", "shift", W.Carol)).Items.Should().ContainSingle().Subject;
+
+        onAssignee.Title.Should().Be("FND_M2_ALHUT");
+        onAssignee.Note.Should().BeNull();
+        onAssignee.StartTime.Should().BeNull("a non-HOME chip draws no times on Overview");
+        onAssignee.EndTime.Should().BeNull();
+        onAssignee.TraineeName.Should().BeNull("the assignee's chip does not name the trainee");
+        onTrainee.Note.Should().BeNull();
+        onTrainee.AssigneeName.Should().Be(World.Db.Users.IgnoreQueryFilters().Single(u => u.Id == W.Carol).DisplayName,
+            "the trainee's own chip is about the trainee: it does not name the assignee");
+        onTrainee.TraineeName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AViewerWhoCanOpenTheSourceCalendar_GetsTheSameAnswer_NoNoteOnOverviewForAnybody()
+    {
+        // Ruling (fix round 1): the details service is not told who asks (it gets a resolved context, not a viewer), so there is
+        // no existing check to reuse per source calendar. Overview therefore answers the chip's own fields to everybody; the note
+        // is read on the source calendar.
+        Chore(W.Alice, "Sweep", "the long corridor");
+        Duty(W.Alice, "bring the phone");
+        using (var admin = World.As(W.PMoleculeAdmin))
+            (await W.Resolver(admin).ResolveAsync("chores:1", W.PMoleculeAdmin)).CanView.Should().BeTrue();
+
+        var chore = (await DetailsAsync(W.PMoleculeAdmin, "overview:1", "chore", W.Alice)).Items.Should().ContainSingle().Subject;
+        var duty = (await DetailsAsync(W.PMoleculeAdmin, "overview:1", "duty", W.Alice)).Items.Should().ContainSingle().Subject;
+
+        chore.Title.Should().Be("Sweep", "a chore without a type draws its title");
+        chore.Note.Should().BeNull();
+        duty.Note.Should().BeNull();
+    }
+
+    // ---- fix round 1, Important 2: a desk whose Overview scope does not resolve keeps the legacy note ------------------------------
+
+    private void DetachDesk1FromItsMolecule()
+    {
+        var desk = World.Db.Companies.IgnoreQueryFilters().Single(c => c.Id == W.Desk1);
+        desk.MoleculeId = null;
+        World.Db.SaveChanges();
+        World.Db.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task SaveNote_WithTheSwitchOn_OnADeskWithoutAMolecule_StillCreatesTheLegacyNote()
+    {
+        DetachDesk1FromItsMolecule();
+        using (var caller = World.As(W.PEmployee))
+            (await W.Resolver(caller).ResolveAsync("overview:1", W.PEmployee)).CanView.Should().BeFalse("the fixture: no annotation scope for this desk");
+
+        var result = await SaveAsync(W.PEmployee, W.Alice, "the only text this desk can write", switchOn: true);
+
+        result.StatusCode.Should().BeNull("with no Free Text to write instead, the legacy create is not refused");
+        Json(result).Should().Contain("\"success\":true");
+        OverviewNotes().Should().ContainSingle().Which.Text.Should().Be("the only text this desk can write");
+    }
+
+    [Fact]
+    public async Task ADeskWithoutAMolecule_HasNoAnnotationSurface_AndItsPageStaysTheLegacyOne()
+    {
+        DetachDesk1FromItsMolecule();
+
+        using var caller = World.As(W.PEmployee);
+        var page = await PageAsync(caller);
+
+        page.CanEditNotes.Should().BeTrue();
+        page.CalendarData.AnnotationConfig!.ScopeKey.Should().BeNullOrEmpty();
+        page.CalendarData.AnnotationConfig.Enabled.Should().BeFalse("the grid draws no annotation surface: the script falls back to the legacy editor");
+        page.CalendarData.Annotations.Should().BeNull();
     }
 }

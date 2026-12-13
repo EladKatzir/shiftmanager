@@ -329,7 +329,7 @@ public sealed class OverviewAnnotationMarkupTests : IAsyncLifetime
         var page = CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Overview.cshtml");
 
         var script = page.IndexOf("<script src=\"~/js/calendar-overview-notes.js\" asp-append-version=\"true\"></script>", StringComparison.Ordinal);
-        var init = page.IndexOf("CalendarOverviewNotes.init({", StringComparison.Ordinal);
+        var init = page.IndexOf("window.CalendarOverviewNotes && window.CalendarOverviewNotes.init({", StringComparison.Ordinal);
         var modeAssets = page.IndexOf("<partial name=\"_CalendarModeAssets\" model=\"modeConfig\" />", StringComparison.Ordinal);
         script.Should().BeGreaterThan(0);
         init.Should().BeGreaterThan(script, "the inline init runs after the file that defines it");

@@ -633,7 +633,7 @@ public sealed class AssignmentDetailsServiceTests : IDisposable
         ShouldBeNotFound(await GetAsync("overview:1", type, id: id));
         var byCell = await GetAsync("overview:1", type, user: W.Alice, date: W.D);
         byCell.Status.Should().Be(AssignmentDetailsStatus.Ok);
-        byCell.Items.Should().ContainSingle().Which.Note.Should().Be("n");
+        byCell.Items.Should().ContainSingle().Which.Note.Should().BeNull("fix round 1: an Overview answer never carries the note");
     }
 
     [Theory]
