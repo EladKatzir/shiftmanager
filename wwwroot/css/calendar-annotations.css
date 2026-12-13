@@ -744,6 +744,401 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 }
 
 /* ==========================================================================
+   UI-03b: the Free Text editor (calendar-freetext-editor.js) — BEGIN
+   --------------------------------------------------------------------------
+   The overlay and the tray are portaled to <body>. They sit one step above the fixed page chrome and BELOW every
+   dialog (--z-modal and the FeedbackModal above it), so a confirmation or an error dialog always covers the editor.
+   Every surface states its own background AND text colour from the theme tokens (--surface / --text hold in light and
+   dark); the coloured states are borders and edges, never a coloured fill behind text. Logical properties only.
+   No priority override is used: the [hidden] rule below is more specific than every display rule of the elements the
+   script hides, and the print rule comes last.
+   ========================================================================== */
+
+.cal-ft-editor {
+    position: fixed;
+    z-index: calc(var(--z-fixed) + 1);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 220px;
+    max-inline-size: calc(100vw - 8px);
+    max-block-size: calc(100vh - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-2);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 2px solid var(--primary);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    line-height: 1.4;
+    text-align: start;
+}
+
+.cal-ft-editor[hidden],
+.cal-ft-editor [hidden],
+.cal-ft-tray[hidden] {
+    display: none;
+}
+
+.cal-ft-editor--unsaved {
+    border-color: var(--danger);
+}
+
+.cal-ft-editor--view {
+    border-color: var(--border-strong);
+}
+
+/* The cell scrolled out of the visible grid: the editor waits at the edge, visibly not on its cell. */
+.cal-ft-editor--detached {
+    border-style: dashed;
+}
+
+.cal-ft-editor__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-editor__where {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__draft,
+.cal-ft-editor__unsaved {
+    padding-inline: var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__unsaved {
+    border-color: var(--danger);
+}
+
+.cal-ft-editor__counter {
+    margin-inline-start: auto;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.cal-ft-editor__counter--over {
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--danger);
+}
+
+.cal-ft-editor__input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 3.2em;
+    max-block-size: 240px;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    resize: none;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    line-height: 1.4;
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-editor__input:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 1px;
+}
+
+.cal-ft-editor__input[readonly] {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-ft-editor__notices,
+.cal-ft-editor__alert,
+.cal-ft-editor__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.cal-ft-editor__notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-soft);
+    color: var(--text);
+    border-inline-start: 3px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+
+.cal-ft-editor__notice--error {
+    border-inline-start-color: var(--danger);
+}
+
+.cal-ft-editor__notice--warning {
+    border-inline-start-color: var(--warning);
+}
+
+.cal-ft-editor__notice-text {
+    flex: 1 1 12em;
+}
+
+.cal-ft-editor__panel {
+    padding: var(--space-2);
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+
+.cal-ft-editor__panel-title {
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__quote {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cal-ft-editor__quote-label {
+    color: var(--text);              /* on the panel's soft surface: the muted tone is under 4.5:1 there */
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-editor__quote-text {
+    margin: 0;
+    max-block-size: 8em;
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-editor__panel-actions,
+.cal-ft-editor__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* Save / Cancel are the full-screen (mobile) editor's; the in-grid overlay is driven by the keys and autosave. */
+.cal-ft-editor__actions {
+    display: none;
+}
+
+.cal-ft-editor--view .cal-ft-editor__actions,
+.cal-ft-editor--unsaved .cal-ft-editor__actions,
+.cal-ft-editor--fullscreen .cal-ft-editor__actions {
+    display: flex;
+}
+
+.cal-ft-editor__btn {
+    appearance: none;
+    min-block-size: 28px;
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cal-ft-editor__btn:hover {
+    background: var(--surface-hover, var(--surface-soft));
+    color: var(--text);
+}
+
+.cal-ft-editor__btn--primary {
+    border-color: var(--primary);
+    border-width: 2px;
+}
+
+.cal-ft-editor__btn:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 1px;
+}
+
+.cal-ft-editor__btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* Full screen (touch and narrow viewports): Enter is a newline, Save / Cancel are explicit. No body scroll lock is
+   taken: the editor covers the viewport and keeps its own scrolling to itself. */
+.cal-ft-editor--fullscreen {
+    inset: 0;
+    inline-size: auto;
+    max-inline-size: none;
+    max-block-size: none;
+    padding: var(--space-3);
+    gap: var(--space-2);
+    border: 0;
+    border-radius: 0;
+    font-size: var(--text-body, 1rem);
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__input {
+    flex: 1 1 auto;
+    min-block-size: 6em;
+    max-block-size: none;
+    font-size: 1rem;
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__actions {
+    justify-content: flex-end;
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__btn {
+    min-block-size: 44px;
+    padding-inline: var(--space-4);
+}
+
+/* ---- the tray: texts that could not be saved through their editor ---- */
+
+.cal-ft-tray {
+    position: fixed;
+    z-index: calc(var(--z-fixed) + 1);
+    inset-block-end: var(--space-3);
+    inset-inline-start: var(--space-3);
+    box-sizing: border-box;
+    inline-size: min(420px, calc(100vw - 2 * var(--space-3)));
+    max-block-size: 45vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 2px solid var(--danger);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    text-align: start;
+}
+
+.cal-ft-tray__title {
+    margin: 0 0 var(--space-2);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.cal-ft-tray__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cal-ft-tray__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.cal-ft-tray__where {
+    flex: 1 1 100%;
+    color: var(--text-muted);
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-tray__text {
+    flex: 1 1 100%;
+    max-block-size: 6em;
+    overflow-y: auto;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-tray--flash {
+    animation: cal-ft-tray-flash 0.6s ease-out 2;
+}
+
+@keyframes cal-ft-tray-flash {
+    50% { box-shadow: 0 0 0 4px var(--danger); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cal-ft-tray--flash {
+        animation: none;
+        outline: 4px solid var(--danger);
+    }
+}
+
+/* ---- a cell whose text is waiting unsaved (its editor moved on, or was closed) ---- */
+
+.excel-calendar__cell[data-ft-unsaved],
+.excel-calendar__header-day[data-ft-unsaved] {
+    outline: 2px dashed var(--danger);
+    outline-offset: -2px;
+}
+
+.excel-calendar__cell[data-ft-unsaved]::after,
+.excel-calendar__header-day[data-ft-unsaved]::after {
+    content: attr(data-ft-unsaved);
+    display: block;
+    inline-size: fit-content;
+    margin-block-start: 2px;
+    padding-inline: var(--space-1);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+/* ---- the shared pencil once the editor's script has moved it into the hovered / focused empty cell ---- */
+
+.excel-calendar__cell > .cal-annot__edit--floating {
+    inset-block-start: auto;
+    inset-inline-start: auto;
+    inset-block-end: 2px;
+    inset-inline-end: 2px;
+}
+
+@media print {
+    .cal-ft-editor,
+    .cal-ft-tray,
+    .excel-calendar__cell[data-ft-unsaved]::after,
+    .excel-calendar__header-day[data-ft-unsaved]::after {
+        display: none;
+    }
+}
+
+/* UI-03b: the Free Text editor — END */
+
+/* ==========================================================================
    UI-04: the Cell Notes panel (calendar-cell-notes.js) and the full-screen Notes page (Pages/Calendar/Notes.cshtml)
    --------------------------------------------------------------------------
    Everything below belongs to ONE feature and ships behind FF_CALENDAR_ANNOTATIONS: the aside is created by the script

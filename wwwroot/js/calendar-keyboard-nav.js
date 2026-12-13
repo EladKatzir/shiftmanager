@@ -114,7 +114,11 @@
         try {
             sessionStorage.setItem(FOCUS_HINT_KEY, JSON.stringify({ rowId: rowId || null, edge: edge }));
         } catch (e) { /* private mode / quota — navigation still works, just no focus restore */ }
-        window.location.assign(anchor.href);
+        // UI-03b: with the annotation switch on, every navigation goes through the edit guard (an open Free Text editor
+        // is saved first; a failed save keeps the page). The guard exists only then: otherwise exactly as before.
+        var guard = window.CalendarEditGuard;
+        if (guard && typeof guard.navigate === 'function') guard.navigate(anchor.href);
+        else window.location.assign(anchor.href);
     }
 
     function handleHorizontal(cell, key) {

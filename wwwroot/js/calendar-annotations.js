@@ -1966,6 +1966,7 @@
     api.refreshAnchor = function (anchor) { return runtime.patcher.refreshAnchor(anchor); };
     api.onEvent = function (fn) { runtime.patcher.onEvent(fn); };
     api.anchorKey = anchorKey;
+    api.normalizeText = normalizeText;      // the server's rule (see DOTNET_TRIM): the editor compares texts with it
     api.anchorOf = anchorOf;
     api.view = getView;
 })();

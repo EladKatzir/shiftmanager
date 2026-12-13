@@ -32,6 +32,7 @@ public sealed class JsLocalizationAllowlistTests
         new(StringComparer.Ordinal)
         {
             ["calendar-bottom-sheet.js"] = new[] { "loc", "mkBtn" },
+            ["calendar-freetext-editor.js"] = new[] { "t" },
             ["calendar-quick-entry.js"] = new[] { "getLocalizedLabel", "qeFormatLabel" },
             ["eligibility-chip.js"] = new[] { "loc" },
             ["feedback-modal.js"] = new[] { "loc" },
