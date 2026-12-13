@@ -98,17 +98,46 @@ test('staging: inactive without a session id; active with one', () => {
     assert.strictEqual(staging(() => ({ status: 200, body: {} })).s.isActive(), true);
 });
 
+const CELL = { freeText: { text: 'live', version: 4, updatedByName: 'Dana', updatedAt: 'x' }, notes: [], permissions: { canWriteFreeText: true }, staged: { freeText: null, notes: [] } };
+
 test('staging: a Free Text save goes to Draft/FreeText with the session id and never to the live endpoint; the answer is shaped for the queue', async () => {
-    const { s, srv } = staging(() => ({ status: 200, body: { changeId: 9, staged: true } }));
+    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: CELL } : { status: 200, body: { changeId: 9, staged: true } }));
     const answer = await s.postFreeText(ANCHOR, 'hello', 4);
-    assert.strictEqual(srv.calls.length, 1);
-    assert.strictEqual(srv.calls[0].method, 'POST');
-    assert.strictEqual(srv.calls[0].url, '/Api/Calendar/Annotations/Draft/FreeText');
-    assert.deepStrictEqual(srv.calls[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'hello' });
+    const posts = srv.calls.filter((c) => c.method === 'POST');
+    assert.strictEqual(posts.length, 1);
+    assert.strictEqual(posts[0].url, '/Api/Calendar/Annotations/Draft/FreeText');
+    assert.deepStrictEqual(posts[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'hello' });
+    assert.ok(srv.calls.every((c) => c.url !== '/Api/Calendar/Annotations/FreeText'));
     assert.strictEqual(answer.status, 200);
     assert.strictEqual(answer.body.version, 4, 'the live version does not move: the queue keeps its base');
     assert.strictEqual(answer.body.staged, true);
     assert.strictEqual(answer.body.changeId, 9);
+});
+
+test('staging: text typed over an OLDER live version is not staged the first time — it comes back as the live conflict (the server would record the newer version as its base and the commit would not ask)', async () => {
+    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: CELL } : { status: 200, body: { changeId: 9, staged: true } }));
+    const answer = await s.postFreeText(ANCHOR, 'typed on v3', 3);
+    assert.strictEqual(answer.status, 409);
+    assert.deepStrictEqual(answer.body, { server: CELL.freeText });
+    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0, 'nothing was staged');
+    assert.match(srv.calls[0].url, /Cell\?.*draftSessionId=7$/);
+
+    // The user saw the live text and chose to overwrite: the base is now the live version, and it is staged.
+    assert.strictEqual((await s.postFreeText(ANCHOR, 'typed on v3', 4)).status, 200);
+});
+
+test('staging: once the anchor has a staged value its base is the first staging\'s — a later live change does not stop the drafter saving again (the commit asks)', async () => {
+    const moved = Object.assign({}, CELL, { freeText: Object.assign({}, CELL.freeText, { version: 6 }), staged: { freeText: { changeId: 9, text: 'mine', baseVersion: 4 }, notes: [] } });
+    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: moved } : { status: 200, body: { changeId: 9, staged: true } }));
+    const answer = await s.postFreeText(ANCHOR, 'mine, again', 4);
+    assert.strictEqual(answer.status, 200);
+    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 1);
+});
+
+test('staging: a cell that cannot be read is not staged blind', async () => {
+    const { s, srv } = staging((method) => (method === 'GET' ? { status: 403, body: null } : { status: 200, body: { changeId: 9, staged: true } }));
+    assert.strictEqual((await s.postFreeText(ANCHOR, 'x', 0)).status, 403);
+    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0);
 });
 
 test('staging: DRAFT_INACTIVE on a save is handed back as a failure with the server message, said once; later saves still never go live', async () => {
@@ -116,10 +145,18 @@ test('staging: DRAFT_INACTIVE on a save is handed back as a failure with the ser
     const first = await s.postFreeText(ANCHOR, 'typed', 0);
     const second = await s.postFreeText(ANCHOR, 'typed more', 0);
     assert.strictEqual(first.status, 409);
+    assert.strictEqual(first.body.error, 'DRAFT_INACTIVE');
     assert.strictEqual(second.status, 409);
     assert.deepStrictEqual(notices, ['The draft is no longer active.']);
-    assert.ok(srv.calls.every((c) => c.url === '/Api/Calendar/Annotations/Draft/FreeText'));
+    assert.ok(srv.calls.every((c) => c.url.indexOf('draftSessionId=7') !== -1 || c.url.indexOf('/Draft/') !== -1), 'nothing is asked of a live endpoint');
     assert.strictEqual(s.isActive(), true, 'the page still stages: nothing typed in a draft is ever written live');
+
+    // The session ends between the read and the stage: the POST's refusal is handed back the same way.
+    const late = staging((method) => (method === 'GET' ? { status: 200, body: CELL } : { status: 409, body: { error: 'DRAFT_INACTIVE', message: 'gone' } }));
+    const answer = await late.s.postFreeText(ANCHOR, 'typed', 4);
+    assert.strictEqual(answer.status, 409);
+    assert.deepStrictEqual(late.notices, ['gone']);
+    assert.ok(late.srv.calls.every((c) => c.url !== '/Api/Calendar/Annotations/FreeText'));
 });
 
 test('staging: GET Cell carries the session id and comes back overlaid; a session that ended reads the live cell instead', async () => {

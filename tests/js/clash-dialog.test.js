@@ -157,6 +157,14 @@ test('dialog: focus starts inside and Tab never leaves it', () => {
     assert.strictEqual(d.doc.activeElement, first);
     assert.strictEqual(d.root.fire('keydown', { key: 'Tab', shiftKey: true, target: first }).defaultPrevented, true);
     assert.strictEqual(d.doc.activeElement, last);
+    // The second radio of the first group (reached with the arrow keys) is the same tab stop: Shift+Tab wraps too.
+    const second = d.radios()[1];
+    d.doc.activeElement = second;
+    assert.strictEqual(d.root.fire('keydown', { key: 'Tab', shiftKey: true, target: second }).defaultPrevented, true);
+    assert.strictEqual(d.doc.activeElement, last);
+    // In the middle nothing is intercepted: the browser moves the focus.
+    d.doc.activeElement = second;
+    assert.strictEqual(d.root.fire('keydown', { key: 'Tab', shiftKey: false, target: second }).defaultPrevented, false);
 });
 
 test('dialog: asked again, it says so and keeps only the answers whose live version did not move', async () => {
