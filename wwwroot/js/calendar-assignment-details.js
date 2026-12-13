@@ -52,6 +52,17 @@
  * else its cell, else the grid root of the same view. A grid that names only a legacy scope (`data-legacy-note-scope`, the
  * Overview and Team grids have no annotation scope yet) is a view of that scope for this purpose.
  *
+ * LEG-02 (D13, D17, D40; AC 20): the same popover opens the details of a legacy OVERVIEW NOTE (type C: the note text of an Overview
+ * or Team cell, the 📋 chip of a By Person row, the 📋 badge of a By Shift or On-Call cell). The server marks it
+ * `data-legacy-note="C" data-legacy-id="{entry id}"` (the same two attributes, the same conditions) and the script asks
+ *     GET /Api/Calendar/Annotations/LegacyNote?type=C&id=&scope=[&surface=team]
+ * It shows who the note is about, its text, WHEN IT WAS LAST UPDATED and who first created it, labelled as the creator: nothing
+ * records who last edited an overview note, so a note that was edited says so and no writer is ever named. Only when the server
+ * says `actions.canEdit` (the Overview of the note's own desk, a holder of the note right, never the Team page) is there an
+ * Edit button: it closes the popover and opens the Overview's own note editor (calendar-overview-notes.js, the "noteModal") on
+ * the note, by its id, whose Save and Delete go to `Overview?handler=SaveLegacyNote`. A page without that editor never shows
+ * the button. A grid that says `data-calendar-surface="team"` adds `surface=team`, which only ever narrows the actions.
+ *
  * Node (tests/js) gets the DOM-free pieces through module.exports and nothing else (it has no page to wire): the focus
  * helpers (tests/js/assignment_details_focus_test.js) and the legacy-note request, timestamp, delete eligibility and view of
  * the response (tests/js/legacy-note-details.test.js). In a browser the file wires itself.
@@ -81,6 +92,8 @@
 
     var LEGACY_ENDPOINT = '/Api/Calendar/Annotations/LegacyNote';
     var LEGACY_CHIP_SELECTOR = '[data-legacy-note="B"]';
+    // LEG-02: a legacy OVERVIEW note (C) opens the same popover; every opener of the popover is a person note OR an overview note.
+    var LEGACY_NOTE_SELECTOR = LEGACY_CHIP_SELECTOR + ',[data-legacy-note="C"]';
     var LEGACY_GRID_SELECTOR = '.excel-calendar[data-legacy-note-scope]';
     // A calendar view for the focus return: a grid that names an annotation scope or a legacy-note scope (Overview and Team
     // have only the second until they get an annotation config of their own).
@@ -90,17 +103,29 @@
     var LEGACY_SCOPE_PATTERN = /^[a-z]+:[A-Za-z0-9]+(?::[A-Za-z0-9]+)*$/;
     var TIMESTAMP_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$/;
 
-    /** `type=B&id=&scope=` for a flagged note, or null when the element does not say enough (nothing is then sent). */
-    function legacyNoteQuery(idText, scope) {
+    /**
+     * `type=B&id=&scope=` for a flagged note (`type` = 'B' by default, or 'C' for a legacy overview note, LEG-02), or null when the
+     * element does not say enough (nothing is then sent). `surface` = 'team' (the Team page's grid) adds `surface=team`, which only
+     * ever narrows what the server offers; any other value adds nothing.
+     */
+    function legacyNoteQuery(idText, scope, type, surface) {
         if (typeof idText !== 'string' || !/^[0-9]{1,9}$/.test(idText)) return null;
         var id = parseInt(idText, 10);
         if (!(id > 0)) return null;
         if (typeof scope !== 'string' || scope.length === 0 || scope.length > 100 || !LEGACY_SCOPE_PATTERN.test(scope)) return null;
+        var kind = type === undefined || type === null ? 'B' : type;
+        if (kind !== 'B' && kind !== 'C') return null;
         var params = new URLSearchParams();
-        params.set('type', 'B');
+        params.set('type', kind);
         params.set('id', String(id));
         params.set('scope', scope);
+        if (surface === 'team') params.set('surface', 'team');
         return params.toString();
+    }
+
+    /** Which legacy kind a flagged element is: 'C' for `data-legacy-note="C"`, else 'B'. */
+    function noteKindOf(el) {
+        return el && typeof el.getAttribute === 'function' && el.getAttribute('data-legacy-note') === 'C' ? 'C' : 'B';
     }
 
     /** The server sends the stored UTC time with no offset ("2026-12-12T09:30:00"): that is UTC, not the browser's local
@@ -120,20 +145,38 @@
             && !!data.actions && typeof data.actions === 'object' && data.actions.canDelete === true;
     }
 
-    /** What the popover shows, from a LegacyNote?type=B response: plain data only (the DOM code uses textContent). */
+    /** LEG-02: whether the response offers Edit: only an explicit `actions.canEdit === true` on a note that has an id. */
+    function offersEdit(data) {
+        return !!data && typeof data === 'object' && Number.isInteger(data.id) && data.id > 0
+            && !!data.actions && typeof data.actions === 'object' && data.actions.canEdit === true;
+    }
+
+    /** What the popover shows, from a LegacyNote?type=B|C response: plain data only (the DOM code uses textContent). */
     function noteView(data) {
         var d = data && typeof data === 'object' ? data : {};
         var text = typeof d.text === 'string' ? d.text : '';
+        var subject = d.subject && typeof d.subject === 'object' ? d.subject : {};
+        var creator = d.creator && typeof d.creator === 'object' ? d.creator : {};
         return {
+            // LEG-02: 'C' for a legacy overview note (its response has no author: it names the creator and the last update)
+            kind: d.type === 'C' ? 'C' : 'B',
             id: Number.isInteger(d.id) && d.id > 0 ? d.id : 0,
-            subject: d.subject && typeof d.subject === 'object' && typeof d.subject.name === 'string' ? d.subject.name : '',
+            subject: typeof subject.name === 'string' ? subject.name : '',
+            subjectId: Number.isInteger(subject.id) && subject.id > 0 ? subject.id : 0,
             text: text,
             hasText: text.trim() !== '',
             author: typeof d.authorName === 'string' ? d.authorName : '',
             authorDeleted: d.authorDeleted === true,
             date: typeof d.date === 'string' ? d.date : '',
             created: parseCreatedAt(d.createdAt),
-            canDelete: offersDelete(d)
+            lastUpdated: parseCreatedAt(d.lastUpdatedAt),
+            edited: d.edited === true,
+            // only an explicit true says the last editor is known (an unedited note was written by its creator)
+            editorRecorded: d.editorRecorded === true,
+            creator: typeof creator.name === 'string' ? creator.name : '',
+            creatorDeleted: creator.deleted === true,
+            canDelete: offersDelete(d),
+            canEdit: offersEdit(d)
         };
     }
 
@@ -164,6 +207,8 @@
         parseCreatedAt: parseCreatedAt,
         offersDelete: offersDelete,
         noteView: noteView,
+        offersEdit: offersEdit,
+        noteKindOf: noteKindOf,
         // EVT-04-FX: the DOM-free focus helpers (function declarations, defined below)
         focusIsLost: focusIsLost,
         giveFocus: giveFocus,
@@ -270,6 +315,11 @@
             deleteConfirm: L.LegacyNote_DeleteConfirm || 'Delete this note? This cannot be undone.',
             legacyLoadFailed: L.LegacyNote_LoadFailed || 'The note could not be loaded.',
             deleteFailed: L.LegacyNote_DeleteFailed || 'The note could not be deleted.',
+            // LEG-02: a legacy overview note says when it was last updated and who first created it (never who wrote it)
+            lastUpdated: L.LastUpdated || 'Last updated',
+            createdBy: L.CreatedBy || 'Created by',
+            editorNotRecorded: L.LegacyNote_EditorNotRecorded || 'Who last edited this note is not recorded.',
+            editNote: L.EditNote || 'Edit note',
             del: L.Delete || 'Delete',
             cancel: L.Cancel || 'Cancel'
         };
@@ -290,7 +340,7 @@
     }
 
     function isLegacyNote(el) {
-        return !!el && !!el.matches && el.matches(LEGACY_CHIP_SELECTOR);
+        return !!el && !!el.matches && el.matches(LEGACY_NOTE_SELECTOR);
     }
 
     function positiveInt(text) {
@@ -337,7 +387,7 @@
         var target = event.target;
         if (!target || !target.closest) return null;
 
-        var chip = target.closest(CHIP_SELECTOR + ',' + LEGACY_CHIP_SELECTOR);
+        var chip = target.closest(CHIP_SELECTOR + ',' + LEGACY_NOTE_SELECTOR);
         if (!chip || chip.classList.contains('is-busy-elsewhere')) return null;
 
         // A control inside the chip (the x, the trainee +, ...) keeps its own meaning.
@@ -510,7 +560,7 @@
                 if (!c) return null;
                 if (ref.legacyId) {
                     // LEG-03: a person note is the same note by its entry id, whatever it is drawn as (chip or badge)
-                    var notes = c.querySelectorAll(LEGACY_CHIP_SELECTOR);
+                    var notes = c.querySelectorAll(LEGACY_NOTE_SELECTOR);
                     for (var n = 0; n < notes.length; n++) {
                         if (notes[n].getAttribute('data-legacy-id') === ref.legacyId) return notes[n];
                     }
@@ -801,6 +851,26 @@
         return actions;
     }
 
+    /**
+     * LEG-02: Edit, for a legacy overview note the server says the caller may edit (`actions.canEdit`) - and only on a page that
+     * has the Overview's note editor (the modal of calendar-overview-notes.js). The popover closes first (the focus goes back to the
+     * note that opened it), then the editor opens on THIS note by its id, so its Save and Delete reach exactly this note.
+     */
+    function canOpenNoteEditor() {
+        var notes = window.CalendarOverviewNotes;
+        return !!notes && typeof notes.open === 'function' && !!document.getElementById('noteModal');
+    }
+
+    function renderEditActions(view, S) {
+        var actions = el('div', 'assignment-details__actions');
+        actions.appendChild(button('', S.editNote, function () {
+            if (!canOpenNoteEditor()) return;
+            close();
+            window.CalendarOverviewNotes.open(view.subjectId, view.date, view.subject, view.text, view.id);
+        }));
+        return actions;
+    }
+
     function renderLegacyNote(view, S) {
         var section = el('section', 'assignment-details__item');
         // Who the note is about, then what it says: the subject is the title, the text is the note.
@@ -818,6 +888,16 @@
         text.setAttribute('dir', 'auto');
         note.appendChild(text);
         section.appendChild(note);
+
+        if (view.kind === 'C') {
+            // DEF-COVR: when it was last updated, who first created it (labelled as the creator) and, once it was edited, that
+            // nobody records the editor. Never "written by": any holder of the note right may overwrite a colleague's note.
+            if (view.lastUpdated) section.appendChild(el('p', 'assignment-details__author', S.lastUpdated + ': ' + formatWhen(view.lastUpdated)));
+            if (view.creator) section.appendChild(el('p', 'assignment-details__author', S.createdBy + ': ' + view.creator));
+            if (view.edited && !view.editorRecorded) section.appendChild(el('p', 'assignment-details__author', S.editorNotRecorded));
+            if (view.canEdit && canOpenNoteEditor()) section.appendChild(renderEditActions(view, S));
+            return section;
+        }
 
         if (view.author) section.appendChild(el('p', 'assignment-details__author', S.writtenBy + ': ' + view.author));
         if (view.created) section.appendChild(el('p', 'assignment-details__author', S.addedOn + ': ' + formatWhen(view.created)));
@@ -838,7 +918,10 @@
         // A badge may name its own scope (On-Call "all areas": the holder's own area); one that is malformed opens nothing,
         // it never falls back to the grid's scope.
         var ownScope = chip.getAttribute('data-legacy-scope');
-        var query = legacyNoteQuery(chip.getAttribute('data-legacy-id'), ownScope ? ownScope : grid.getAttribute('data-legacy-note-scope'));
+        // LEG-02: the Team page's grid says so; the server then offers no action (it only ever narrows).
+        var surface = grid.getAttribute('data-calendar-surface') === 'team' ? 'team' : null;
+        var query = legacyNoteQuery(chip.getAttribute('data-legacy-id'), ownScope ? ownScope : grid.getAttribute('data-legacy-note-scope'),
+            noteKindOf(chip), surface);
         if (!query) return false;
         var S = labels();
         present(chip, S, S.legacyDialog, LEGACY_ENDPOINT + '?' + query,

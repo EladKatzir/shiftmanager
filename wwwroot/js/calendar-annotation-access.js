@@ -110,8 +110,9 @@
     var HEADER_SELECTOR = 'th.excel-calendar__header-day[data-date]';
     var HEADER_CONTROL_SELECTOR = '.cal-annot__edit, .cal-notes-marker, .cal-annot__expand';
     var ANNOTATED_GRID_SELECTOR = '.excel-calendar[data-annotations-enabled]';
-    // The chips calendar-assignment-details.js opens: an assignment that says what it is, or a legacy person note.
-    var DETAIL_CHIP_SELECTOR = '.excel-calendar__assignment[data-details-type], [data-legacy-note="B"]';
+    // The chips calendar-assignment-details.js opens: an assignment that says what it is, a legacy person note (B) or a legacy
+    // overview note (C, LEG-02).
+    var DETAIL_CHIP_SELECTOR = '.excel-calendar__assignment[data-details-type], [data-legacy-note="B"], [data-legacy-note="C"]';
     var STOP_ATTR = 'data-cal-access-stop';
     var ENTRY_ATTR = 'data-cal-access';
     var HINT_ID = 'calAccessChipHint';
@@ -156,7 +157,10 @@
 
     function nameOf(chip) {
         var nameEl = chip.querySelector('.excel-calendar__assignment-name');
-        return chipName((nameEl || chip).textContent);
+        var name = chipName((nameEl || chip).textContent);
+        // LEG-02: the 📋 badge of an overview note is an icon with the note's text only in its title: that is its name.
+        if (name === '' && typeof chip.getAttribute === 'function') name = chipName(chip.getAttribute('title'));
+        return name;
     }
 
     // ---- 1. the bottom sheet's entries -------------------------------------------------------------------------------

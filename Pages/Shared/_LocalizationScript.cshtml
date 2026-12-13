@@ -427,6 +427,11 @@
         "LegacyNote_DeleteConfirm": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["LegacyNote_DeleteConfirm"].Value)),
         "LegacyNote_LoadFailed": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["LegacyNote_LoadFailed"].Value)),
         "LegacyNote_DeleteFailed": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["LegacyNote_DeleteFailed"].Value)),
+        // The legacy overview-note details (calendar-assignment-details.js, LEG-02): "last updated", the creator, no recorded editor, Edit
+        "LastUpdated": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["LastUpdated"].Value)),
+        "CreatedBy": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CreatedBy"].Value)),
+        "LegacyNote_EditorNotRecorded": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["LegacyNote_EditorNotRecorded"].Value)),
+        "EditNote": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["EditNote"].Value)),
         // The reload prompt after a deploy or a switch flip (calendar-annotations.js, UI-03a)
         "Annotation_ReloadPrompt_Title": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Annotation_ReloadPrompt_Title"].Value)),
         "Annotation_ReloadPrompt_Message": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Annotation_ReloadPrompt_Message"].Value)),
