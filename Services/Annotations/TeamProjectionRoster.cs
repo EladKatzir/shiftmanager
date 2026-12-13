@@ -21,7 +21,8 @@ namespace ShiftManager.Services.Annotations;
 public interface ITeamProjectionRoster
 {
     /// <summary>True when <paramref name="calendar"/> as seen through <paramref name="context"/> is a Team projection: the
-    /// resolver marked the level <see cref="CalendarReadOnlyReason.TeamProjection"/> and it is an Overview desk. Pure.</summary>
+    /// resolver marked the level <see cref="CalendarReadOnlyReason.TeamProjection"/>, it is an Overview desk, and it is the desk
+    /// the context was resolved for (a context says nothing about another desk's roster). Pure.</summary>
     bool IsTeamProjection(CalendarContext context, CalendarRef calendar);
 
     /// <summary>True when the cell is the cell of a person (<see cref="AnnotationAnchorKind.PersonDay"/>) of a Team projection that
@@ -29,11 +30,13 @@ public interface ITeamProjectionRoster
     Task<bool> HidesAsync(CalendarContext context, CellAnchor anchor);
 
     /// <summary>True when <paramref name="userId"/> is a person of a Team projection that the Team page does not list (false when
-    /// <paramref name="context"/> is no Team projection). For a note or legacy note, whose person comes from the stored row.</summary>
+    /// <paramref name="context"/> is no Team projection). For a note or legacy note, whose person comes from the stored row.
+    /// Fails closed: a Team projection context asked about a calendar that is not the one it was resolved for hides everybody.</summary>
     Task<bool> HidesPersonAsync(CalendarContext context, CalendarRef calendar, int userId);
 
     /// <summary>The ids of the people the Team page lists for the desk of <paramref name="calendar"/>, or null when
-    /// <paramref name="context"/> is no Team projection (no narrowing). For a read that returns many cells at once.</summary>
+    /// <paramref name="context"/> is no Team projection (no narrowing); empty (nobody) for a Team projection context asked about
+    /// a calendar that is not the one it was resolved for. For a read that returns many cells at once.</summary>
     Task<IReadOnlySet<int>?> ListedPeopleAsync(CalendarContext context, CalendarRef calendar);
 }
 
@@ -56,7 +59,9 @@ public sealed class TeamProjectionRoster : ITeamProjectionRoster
         ArgumentNullException.ThrowIfNull(calendar);
         return context.ReadOnlyReason == CalendarReadOnlyReason.TeamProjection
                && calendar.Kind == AnnotationCalendarKind.Overview
-               && calendar.DeskCompanyId is not null;
+               && calendar.DeskCompanyId is not null
+               && context.Ref is { Kind: AnnotationCalendarKind.Overview } resolved
+               && resolved.DeskCompanyId == calendar.DeskCompanyId;
     }
 
     /// <inheritdoc/>
@@ -69,14 +74,25 @@ public sealed class TeamProjectionRoster : ITeamProjectionRoster
     }
 
     /// <inheritdoc/>
-    public async Task<bool> HidesPersonAsync(CalendarContext context, CalendarRef calendar, int userId) =>
-        IsTeamProjection(context, calendar) && !await IsListedAsync(calendar.DeskCompanyId!.Value, userId);
+    public async Task<bool> HidesPersonAsync(CalendarContext context, CalendarRef calendar, int userId)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(calendar);
+        if (context.ReadOnlyReason != CalendarReadOnlyReason.TeamProjection)
+            return false;
+        // A Team projection context for a calendar that is not its own (or no Overview desk at all): fail closed.
+        return !IsTeamProjection(context, calendar) || !await IsListedAsync(calendar.DeskCompanyId!.Value, userId);
+    }
 
     /// <inheritdoc/>
     public async Task<IReadOnlySet<int>?> ListedPeopleAsync(CalendarContext context, CalendarRef calendar)
     {
-        if (!IsTeamProjection(context, calendar))
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(calendar);
+        if (context.ReadOnlyReason != CalendarReadOnlyReason.TeamProjection)
             return null;
+        if (!IsTeamProjection(context, calendar))
+            return new HashSet<int>();
         var jobTypeIds = await JobTypeIdsOfDeskAsync(calendar.DeskCompanyId!.Value);
         if (jobTypeIds.Count == 0)
             return new HashSet<int>();

@@ -126,6 +126,9 @@ public sealed class TeamProjectionTeamPageMarkupTests : IAsyncLifetime
 
             page.SelectedCompanyId.Should().Be(W.Desk1);
             page.SelectedJobTypeId.Should().Be(jobTypeId, "the page offers every job type of the desk's molecule");
+            // Review m4: the real parity with the Team page - the job types IT offers for the desk are exactly the set looped over
+            // here (and the gate uses), not a set this test derived on its own.
+            page.AvailableJobTypes.Select(j => j.Id).Should().BeEquivalentTo(jobTypes, "the picker of the Team page is the molecule's job types");
             foreach (var row in page.CalendarData.Rows)
                 rowPeople.Add(int.Parse(row.Id["user-".Length..], System.Globalization.CultureInfo.InvariantCulture));
             everything.Append(Serialize(page.CalendarData));

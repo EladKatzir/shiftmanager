@@ -186,7 +186,7 @@ public class LegacyNoteModel : AnnotationEndpointModel
         // The row first: its subject and day decide whether the given calendar displays it (row-id invariant). An overview
         // note (type C) is never a person note.
         var row = await _textEntries.GetByIdAsync(id);
-        if (row is null || !await LegacyTextEntryScope.IsDisplayedInAsync(Services.Db, Services.Validator, row, given))
+        if (row is null)
             return NotFound();
 
         // Not viewable (nonexistent level, another molecule's calendar, another Project): one 404, before any detail.
@@ -195,8 +195,13 @@ public class LegacyNoteModel : AnnotationEndpointModel
             return NotFound();
 
         // SEC-1: a Team projection shows what the Team page lists. The Overview roster also holds inactive people and people
-        // without a job type, and this endpoint would name them and return their note: one 404, before a name or a text is read.
+        // without a job type, and this endpoint would name them and return their note: one 404, before the display rule (whose
+        // validator work differs for such a member), a name or a text is read. Every refusal here is the same 404, so the order
+        // of the three checks is not observable in the answer.
         if (await Services.TeamRoster.HidesPersonAsync(context, given, row.UserId))
+            return NotFound();
+
+        if (!await LegacyTextEntryScope.IsDisplayedInAsync(Services.Db, Services.Validator, row, given))
             return NotFound();
 
         // Who the note is about and who wrote it. The calendar spans desks and shows deactivated people (Overview's
