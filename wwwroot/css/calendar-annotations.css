@@ -1875,6 +1875,17 @@ html[data-calendar-modes="on"] .quick-entry-toggle {
 /* UI-05 - END */
 
 /* ==========================================================================
+   LEG-04: "Notify relevant people" (calendar-annotation-notify.js)
+   The confirmation lists one person per line. The shared feedback dialog prints
+   its message as one paragraph, so the line breaks are kept here, and only while
+   the script holds this class on the body (it takes it off when the dialog is
+   answered).
+   ========================================================================== */
+body.cal-notify-dialog-open .feedback-message {
+    white-space: pre-line;
+}
+
+/* ==========================================================================
    LEG-01: legacy day notes (the date-header chips and the day-notes panel)
    --------------------------------------------------------------------------
    Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off

@@ -17685,6 +17685,63 @@
   <data name="CalAccess_ChipHint" xml:space="preserve">
     <value>הקישו Enter לפתיחת הפרטים</value>
   </data>
+  <data name="CalendarNotify_Title" xml:space="preserve">
+    <value>הערה בלוח מחכה לעיונך</value>
+  </data>
+  <data name="CalendarNotify_Message" xml:space="preserve">
+    <value>{0} מבקש/ת את תשומת לבך להערה ב-{1}: {2}, {3}.</value>
+  </data>
+  <data name="CalendarNotify_EmailOpen" xml:space="preserve">
+    <value>פתיחת ההערה</value>
+  </data>
+  <data name="CalendarNotify_NoText" xml:space="preserve">
+    <value>מטעמי פרטיות ההודעה אינה כוללת את תוכן ההערה. יש לפתוח את הלוח כדי לקרוא אותה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOT_OFFERED" xml:space="preserve">
+    <value>לא ניתן לשלוח התראה על כותרת תאריך.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_NOTHING" xml:space="preserve">
+    <value>אין בתא הערה או טקסט שמורים שאפשר להתריע עליהם.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_INVALID_TOKEN" xml:space="preserve">
+    <value>האישור אינו תקף. יש לפתוח שוב את התצוגה המקדימה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_STALE" xml:space="preserve">
+    <value>האנשים או הטקסט השתנו מאז התצוגה המקדימה. יש לבדוק שוב את הרשימה.</value>
+  </data>
+  <data name="ANNOTATION_NOTIFY_RATE_LIMITED" xml:space="preserve">
+    <value>שלחת יותר מדי התראות בשעה האחרונה. אפשר לנסות שוב מאוחר יותר.</value>
+  </data>
+  <data name="CalendarNotify_Action" xml:space="preserve">
+    <value>הודעה לאנשים הרלוונטיים</value>
+  </data>
+  <data name="CalendarNotify_WillNotify" xml:space="preserve">
+    <value>האנשים הבאים יקבלו התראה:</value>
+  </data>
+  <data name="CalendarNotify_CannotSee" xml:space="preserve">
+    <value>האנשים הבאים אינם רואים את התא ולא יקבלו התראה:</value>
+  </data>
+  <data name="CalendarNotify_Nobody" xml:space="preserve">
+    <value>אין למי לשלוח התראה עבור תא זה.</value>
+  </data>
+  <data name="CalendarNotify_Channels" xml:space="preserve">
+    <value>הם יקבלו התראה באפליקציה, ודוא"ל בהתאם להגדרות שלהם. תוכן ההערה אינו נכלל.</value>
+  </data>
+  <data name="CalendarNotify_Send" xml:space="preserve">
+    <value>שליחת התראה</value>
+  </data>
+  <data name="CalendarNotify_Sent" xml:space="preserve">
+    <value>ההתראה נשלחה ל-{0} אנשים.</value>
+  </data>
+  <data name="CalendarNotify_AlreadySent" xml:space="preserve">
+    <value>כל מי שברשימה כבר קיבל התראה על הטקסט הזה.</value>
+  </data>
+  <data name="CalendarNotify_Failed" xml:space="preserve">
+    <value>לא ניתן היה לשלוח את ההתראה.</value>
+  </data>
+  <data name="CalendarNotify_Partial" xml:space="preserve">
+    <value>ההתראה נשלחה ל-{0} אנשים. לא ניתן היה להודיע ל-{1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
+  </data>
   <data name="LegacyWrite_Disabled" xml:space="preserve">
     <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
   </data>

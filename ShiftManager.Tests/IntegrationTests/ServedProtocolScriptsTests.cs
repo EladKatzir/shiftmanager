@@ -38,6 +38,8 @@ public sealed class ServedProtocolScriptsTests
         { "calendar-annotation-access.js", "data-cal-access-stop" },
         { "calendar-bottom-sheet.js", "data-calendar-modes" },
         { "calendar-modes.js", "touchstart" },
+        // LEG-04: "Notify relevant people"
+        { "calendar-annotation-notify.js", "cal-notify-dialog-open" },
     };
 
     [Theory]
