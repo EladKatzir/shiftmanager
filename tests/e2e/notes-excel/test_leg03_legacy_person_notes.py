@@ -398,8 +398,7 @@ class Run(K.DetailsRun):
         """UI-05 on touch (replaces "the details popover on touch is the documented limit"): a tap on the legacy chip opens the cell's bottom sheet, the sheet
         offers a "Details" entry for THAT chip, and a tap on it closes the sheet and opens the read-only legacy popover with exactly one LegacyNote request
         for the note.  The popover is closed again.  -> the record."""
-        # the sheet of the tap before (tap_sheet) is closed by a click on its close button and animates out: wait until nothing of it is left over the grid
-        ui.observe(page, "() => !document.querySelector('.bottom-sheet--open') && Array.from(document.querySelectorAll('.bottom-sheet__backdrop')).every(e => getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden' || parseFloat(getComputedStyle(e).opacity) === 0 || e.getBoundingClientRect().width === 0)", ms=4000)
+        self.wait_sheet_gone(page, "before the details tap")        # the sheet of the tap before (tap_sheet) animates out for 300 ms
         self.grid_quiet(page, 700)
         try:
             pick = self.aim(page, selector)
@@ -561,7 +560,11 @@ class Run(K.DetailsRun):
         self.settle_frames(page)
         pick = page.evaluate(PICK_JS, selector)
         if pick is None or pick["kind"] == "none":
-            raise AssertionError(f"no point of {selector} can be pressed: {pick}")
+            cover = page.evaluate("""(sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect();
+                const at = (x, y) => Array.from(document.elementsFromPoint(x, y)).slice(0, 4).map(e => e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 50));
+                return { rect: [r.left, r.top, r.width, r.height].map(Math.round), vw: innerWidth, vh: innerHeight, sheetOpen: !!document.querySelector('.bottom-sheet--open'),
+                         popover: !!document.querySelector('.assignment-details'), centre: at(r.left + r.width / 2, r.top + r.height / 2), left: at(r.left + 10, r.top + r.height / 2) }; }""", selector)
+            raise AssertionError(f"no point of {selector} can be pressed: {pick}; what is there: {cover}")
         return pick
 
     def open_note(self, page, nid, tag):
@@ -637,7 +640,9 @@ class Run(K.DetailsRun):
         if not check(P, st["openerFound"], f"{tag}: the note {nid} is not in the page after the close - the focus check has nothing to look at"):
             return st
         check(P, st["onOpener"], f"{tag}: after the close the focus is on {st['active']}, not on the note that opened the popover (body={st['onBody']})")
-        check(P, st["tabindex"] == "-1", f"{tag}: the opener carries tabindex={st['tabindex']!r}, the temporary tabindex=-1 is what keeps the focus on a plain element")
+        # UI-05 (calendar-annotation-access.js): with the switch ON every chip / badge is a keyboard stop of its own (tabindex 0); the details module leaves an
+        # element that has a tabindex as it is (it was a temporary -1 on a plain element before), so the focus stays on the opener with tabindex 0
+        check(P, st["tabindex"] == "0", f"{tag}: the opener carries tabindex={st['tabindex']!r} (UI-05: every note chip / badge is a keyboard stop, tabindex 0)")
         if want_last is not None:
             check(P, st["last"] in want_last, f"{tag} (extra): lastFocusReturn() is {st['last']!r}, expected one of {want_last}")
         hold = page.evaluate(K.FOCUS_HOLD_JS, [self.sel(nid), 0, 800])
@@ -837,7 +842,9 @@ class Run(K.DetailsRun):
                       f"{tag}: the time line is {added!r}, expected '{res['LegacyNote_AddedOn']}: {want['text']}' (DB CreatedAt {created} UTC, browser offset {want['offsetMinutes']} min, page lang {want['lang']!r})")
                 if want["offsetMinutes"] == 0:
                     self.note("time-check-utc-browser", tag=tag, why="the browser's zone is UTC: the UTC and the local reading of the timestamp are the same text, a slip would not show here")
-        check(P, "T" in (j.get("createdAt") or "") and not re.search(r"(Z|[+-]\d\d:\d\d)$", j.get("createdAt") or ""), f"{tag}: createdAt {j.get('createdAt')!r} is not the UTC-without-offset form")
+        # UI-04 fix 1 (UtcDateTimeJsonConverter on the annotation endpoint family): the wire says what the value is - a UTC instant ending in Z (it was a zone-less
+        # string, which a browser reads as LOCAL time); the popover's time line is compared with the DB value as UTC in expect_popover
+        check(P, re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", j.get("createdAt") or "") is not None, f"{tag}: createdAt {j.get('createdAt')!r} is not a UTC instant ending in Z")
         if delete is not None:
             check(P, bool(pop["del"]) == delete and bool(j.get("actions", {}).get("canDelete")) == delete,
                   f"{tag}: Delete offered={bool(pop['del'])} canDelete={j.get('actions')} expected {delete}")
@@ -1852,8 +1859,20 @@ class Run(K.DetailsRun):
     SHEET_JS = """() => ({ removes: document.querySelectorAll('.bottom-sheet--open .bottom-sheet__remove-btn').length, items: document.querySelectorAll('.bottom-sheet--open .bottom-sheet__assignment-item').length,
         names: Array.from(document.querySelectorAll('.bottom-sheet--open .bottom-sheet__assignment-name')).map(e => e.textContent.trim()) })"""
 
+    SHEET_GONE_JS = """() => !document.querySelector('.bottom-sheet--open, .bottom-sheet--closing') && Array.from(document.querySelectorAll('.bottom-sheet__content, .bottom-sheet__backdrop')).every(e => {
+        const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return cs.visibility === 'hidden' || cs.display === 'none' || r.top >= innerHeight - 1 || (e.classList.contains('bottom-sheet__backdrop') && parseFloat(cs.opacity) === 0); })"""
+
+    def wait_sheet_gone(self, page, tag):
+        """A closed bottom sheet is on the screen until its 300 ms transition has ended: wait until none of it can take a press, record what is left when it never goes."""
+        if not ui.observe(page, self.SHEET_GONE_JS, ms=5000):
+            left = page.evaluate("""() => Array.from(document.querySelectorAll('[class*="bottom-sheet"]')).slice(0, 8).map(e => { const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+                return { cls: String(e.className).slice(0, 70), vis: cs.visibility, op: cs.opacity, top: Math.round(r.top), tr: cs.transform.slice(0, 40) }; })""")
+            self.ev["look"].setdefault("sheetNotGone", []).append({"tag": tag, "left": left})
+            self.note("bottom-sheet-not-gone", tag=tag, left=left)
+
     def tap_sheet(self, page, selector):
         """A real touch tap on the body of ``selector``; -> what the bottom sheet that opens offers (None when none opens), and the sheet is closed again."""
+        self.wait_sheet_gone(page, "before the tap")
         self.grid_quiet(page, 700)
         pick = self.aim(page, selector)                              # a point of the chip's body, measured just before the tap (lazy rows move the cells)
         page.touchscreen.tap(pick["x"], pick["y"])
