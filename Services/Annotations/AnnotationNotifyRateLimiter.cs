@@ -11,7 +11,7 @@ public sealed class AnnotationNotifyRateLimiter
     /// <summary>The sends one user may make per hour (the brief's value).</summary>
     public const int MaxSendsPerHour = 20;
 
-    private static readonly TimeSpan Window = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan Window = TimeSpan.FromHours(1);
 
     private readonly TimeProvider _time;
     private readonly object _gate = new();

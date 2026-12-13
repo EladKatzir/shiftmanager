@@ -122,8 +122,9 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
         if (resolved.Status != NotifyStatus.Ok)
             return NotifyPreview.Refused(resolved.Status, resolved.Rejection);
 
-        var recipients = resolved.Recipients.Select(p => new NotifyPerson(p.Id, p.Name)).ToList();
-        var cannotSee = resolved.CannotSee.Select(p => new NotifyPerson(p.Id, p.Name)).ToList();
+        // Names go to a dialog: one plain line each, without bidi / format characters (Plain).
+        var recipients = resolved.Recipients.Select(p => new NotifyPerson(p.Id, Plain(p.Name))).ToList();
+        var cannotSee = resolved.CannotSee.Select(p => new NotifyPerson(p.Id, Plain(p.Name))).ToList();
         if (recipients.Count == 0)
             return new NotifyPreview(NotifyStatus.Ok, recipients, cannotSee, null, null);
 
@@ -150,10 +151,19 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
         if (source != token.Source || recipientIds.Count == 0 || !recipientIds.SequenceEqual(token.RecipientIds))
             return NotifySendResult.Refused(NotifyStatus.Stale);
 
+        // One send of a sender at a time in this process (a double click, two tabs).
         var gate = SenderLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
         try
         {
+            // The dedupe check, the hourly count, the inserts and the audit row share ONE transaction. On SQLite a
+            // transaction takes the database's write lock when it begins (BEGIN IMMEDIATE), so a second worker process
+            // sending the same event waits here and then reads the rows this one wrote. Without a unique index this
+            // still rests on that lock: see the release notes (one worker process).
+            await using var transaction = _db.Database.CurrentTransaction is null
+                ? await _db.Database.BeginTransactionAsync()
+                : null;
+
             var eventKey = EventKey(source, userId);
             // SECURITY-AUDITED: SAFE — existence only, of this very event's notifications of the explicit recipients
             // just resolved (a notification is stored under its recipient's desk, not the sender's).
@@ -165,8 +175,11 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
             if (fresh.Count == 0)
                 return new NotifySendResult(NotifyStatus.Ok, 0, already.Count);
 
-            // Only a send that reaches somebody counts against the hourly limit (a retry notifies nobody new).
-            if (!_limiter.TryAcquire(userId))
+            // Only a send that reaches somebody counts against the hourly limit (a retry notifies nobody new). The count
+            // that holds across restarts and processes is the audit trail's; the in-memory limiter is the backstop for a
+            // send whose audit row could not be written.
+            if (await AuditedSendsOfTheLastHourAsync(userId) >= AnnotationNotifyRateLimiter.MaxSendsPerHour
+                || !_limiter.TryAcquire(userId))
                 return NotifySendResult.Refused(NotifyStatus.RateLimited);
 
             // SECURITY-AUDITED: SAFE — the display name of the sender (the authenticated caller) by explicit id; the
@@ -175,21 +188,52 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
                 .Where(u => u.Id == userId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? string.Empty;
 
             var notified = new List<int>();
-            foreach (var recipient in fresh)
+            try
             {
-                if (await DeliverAsync(recipient, token.Anchor, resolved.Context!, source, eventKey, senderName))
-                    notified.Add(recipient.Id);
+                foreach (var recipient in fresh)
+                {
+                    try
+                    {
+                        if (await DeliverAsync(recipient, token.Anchor, resolved.Context!, source, eventKey, senderName))
+                            notified.Add(recipient.Id);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // One recipient's failure does not lose the others; a retry serves whoever is still missing.
+                        _logger.LogError(ex, "Annotation notify: notifying user {UserId} failed", recipient.Id);
+                        foreach (var entry in _db.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).ToList())
+                            entry.State = EntityState.Detached;
+                    }
+                }
             }
-
-            await _audit.LogAsync(AuditAction, source.Kind == NoteSource ? "CalendarCellNote" : "CalendarFreeText", source.Id,
-                string.Create(CultureInfo.InvariantCulture,
-                    $"{AuditAction}: scope={token.Anchor.Calendar.ScopeKey} anchor={(int)token.Anchor.Kind} date={token.Anchor.Date:yyyy-MM-dd} target={token.Anchor.TargetId} version={source.Version} recipients={string.Join(',', notified)}"));
+            finally
+            {
+                // Whatever happened in the loop: the audit row names the people actually served, and what was served
+                // is committed (their mail is already queued).
+                await _audit.LogUserActionAsync(userId, AuditAction,
+                    source.Kind == NoteSource ? "CalendarCellNote" : "CalendarFreeText", source.Id,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"{AuditAction}: scope={token.Anchor.Calendar.ScopeKey} anchor={(int)token.Anchor.Kind} date={token.Anchor.Date:yyyy-MM-dd} target={token.Anchor.TargetId} version={source.Version} recipients={string.Join(',', notified)}"));
+                if (transaction is not null)
+                    await transaction.CommitAsync();
+            }
             return new NotifySendResult(NotifyStatus.Ok, notified.Count, already.Count);
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    /// <summary>The sender's audited sends of the last sliding hour, whatever desk was active when each was sent.</summary>
+    private async Task<int> AuditedSendsOfTheLastHourAsync(int userId)
+    {
+        var since = _time.GetUtcNow().UtcDateTime - AnnotationNotifyRateLimiter.Window;
+        // SECURITY-AUDITED: SAFE — a COUNT of the caller's own audit rows of this one action. An audit row is stored
+        // under the desk that was active when it was written, so the request's desk filter would let a sender who
+        // switches desks start a new hour. Nothing of a row is read.
+        return await _db.AuditLogs.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(a => a.UserId == userId && a.Action == AuditAction && a.Timestamp > since);
     }
 
     // ---- the one resolution -------------------------------------------------------------------------------------------
@@ -300,10 +344,16 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
 
             case AnnotationAnchorKind.ShiftSlot:
             {
-                // SECURITY-AUDITED: SAFE — the user ids on ONE shift type on ONE date; the validator has confirmed the
-                // type is a row of the calendar the sender may write notes on (and of its tab). Assignments of a
+                if (anchor.Calendar.MoleculeId is not int moleculeId)
+                    return new List<int>();
+                // SECURITY-AUDITED: SAFE — explicit scope: the calendar's molecule and job type, through the Shifts
+                // page's OWN read (ShiftCalendarQueries.AssignmentsForCalendar, as ShiftCalendarService.GetAssignmentsAsync
+                // calls it), narrowed to one shift type on one date. "The people on the cell" are the people this
+                // calendar shows on it: the validator also accepts the row of an area-scoped type, whose assignments
+                // (of the whole area) the page does not read - such a cell has no candidates. Assignments of a
                 // molecule's calendar span its desks, so the request's desk filter must not hide them. Ids only.
-                var rows = await _db.ShiftAssignments.IgnoreQueryFilters().AsNoTracking()
+                var rows = await ShiftCalendarQueries.AssignmentsForCalendar(
+                        _db.ShiftAssignments.IgnoreQueryFilters().AsNoTracking(), moleculeId, anchor.Calendar.JobTypeId)
                     .Where(sa => sa.ShiftInstance.ShiftTypeId == target && sa.ShiftInstance.WorkDate == date)
                     .Select(sa => new { sa.UserId, sa.TraineeUserId })
                     .ToListAsync();
@@ -357,13 +407,14 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
                 source.Id, eventKey))
             return false;
 
-        // Mail: per the recipient's existing preferences (engagement mode, category mute); a failing mail never
-        // undoes the in-app notification.
+        // Mail: per the recipient's existing preferences (engagement mode, category mute). R140: a colleague's "look at
+        // this note" is not personally actionable, so a recipient in Quiet mode gets no mail for it. A failing mail
+        // never undoes the in-app notification.
         try
         {
             if (!string.IsNullOrWhiteSpace(recipient.Email)
                 && await _preferences.ShouldSendEmailAsync(recipient.Id, recipient.CompanyId, NotificationCategory.CalendarEntry,
-                    personallyActionable: true, securityCritical: false))
+                    personallyActionable: false, securityCritical: false))
             {
                 var html = BuildMail(recipient.Name, title, message, DeepLinkFor(eventKey, source.Id));
                 await _mail.SendMailAsync(recipient.Email, title, html, recipientUserId: recipient.Id);
@@ -409,7 +460,9 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
     }
 
     /// <summary>One line of plain text: every control character (line breaks first of all - a mail subject is a header)
-    /// becomes a space, runs of spaces collapse, and the result is cut to <paramref name="maxLength"/>.</summary>
+    /// becomes a space, runs of spaces collapse, format characters (Unicode category Cf: the bidi overrides, isolates and
+    /// marks, zero-width characters) are dropped so a name cannot reorder the sentence around it, and the result is cut to
+    /// <paramref name="maxLength"/>.</summary>
     internal static string Plain(string? value, int maxLength = int.MaxValue)
     {
         if (string.IsNullOrEmpty(value))
@@ -423,6 +476,8 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
                 space = builder.Length > 0;
                 continue;
             }
+            if (char.GetUnicodeCategory(ch) == UnicodeCategory.Format)
+                continue;
             if (space)
                 builder.Append(' ');
             space = false;
