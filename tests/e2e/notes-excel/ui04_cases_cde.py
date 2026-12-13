@@ -229,10 +229,18 @@ class CasesCDE:
             try:
                 if not self.panel(page)["asideVisible"]:
                     self.open_by_key(page, row, d["d3"])
-                self.press_add(page)
-                page.fill("#calNoteText", "   \n  ")
-                page.click(ASIDE + " [data-act=save]")
-                ui.wait_fn(page, "() => !!document.querySelector('#calCellNotesAside .cal-note-editor__error')", timeout=5000)
+                for attempt in (1, 2):
+                    if not page.evaluate("() => !!document.getElementById('calNoteText')"):
+                        self.press_add(page)
+                    page.fill("#calNoteText", "   \n  ")
+                    page.click(ASIDE + " [data-act=save]")
+                    try:
+                        ui.wait_fn(page, "() => !!document.querySelector('#calCellNotesAside .cal-note-editor__error')", timeout=5000)
+                        break
+                    except Exception:
+                        if attempt == 2:
+                            raise
+                        self.note("press-swallowed", what="empty-save", attempt=attempt)
                 s = self.panel(page)
                 check(P, s["editor"] is not None and s["editor"]["error"] == self.en["CellNotes_ErrEmpty"], f"C2: the error is {a(s['editor'] and s['editor']['error'])}, expected {a(self.en['CellNotes_ErrEmpty'])}")
                 check(P, len(posts.routes()) == 0, f"C2: an empty note was posted ({[p['route'] for p in posts.routes()]})")

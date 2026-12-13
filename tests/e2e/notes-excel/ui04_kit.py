@@ -618,16 +618,16 @@ class Base:
         sel = self.marker_sel(kind, date, row)
         if row:
             ui.reveal_row(page, row)
-        loc = page.locator(sel).first
-        loc.scroll_into_view_if_needed()
         for attempt in (1, 2):
-            loc.click()
             try:
+                loc = page.locator(sel).first
+                loc.scroll_into_view_if_needed()
+                loc.click()
                 page.wait_for_selector(ASIDE + ":not([hidden])", timeout=timeout if attempt == 2 else 5000)
                 break
-            except PlaywrightTimeout:
+            except (PlaywrightTimeout, PlaywrightError) as ex:
                 if attempt == 2:
-                    raise AssertionError(f"a press on the marker {sel} opened no panel (the grid may have refreshed under the press twice)")
+                    raise AssertionError(f"a press on the marker {sel} opened no panel (the grid may have refreshed under the press twice): {str(ex)[:120]}")
                 self.note("marker-press-retry", sel=sel)
         return self.wait_loaded(page)
 
