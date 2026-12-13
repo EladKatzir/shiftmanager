@@ -100,44 +100,42 @@ test('staging: inactive without a session id; active with one', () => {
 
 const CELL = { freeText: { text: 'live', version: 4, updatedByName: 'Dana', updatedAt: 'x' }, notes: [], permissions: { canWriteFreeText: true }, staged: { freeText: null, notes: [] } };
 
-test('staging: a Free Text save goes to Draft/FreeText with the session id and never to the live endpoint; the answer is shaped for the queue', async () => {
-    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: CELL } : { status: 200, body: { changeId: 9, staged: true } }));
+test('staging: a Free Text save is ONE request - Draft/FreeText with the session id and the version the editor was opened on - never the live endpoint, never a read first; the answer is shaped for the queue', async () => {
+    const { s, srv } = staging(() => ({ status: 200, body: { changeId: 9, staged: true } }));
     const answer = await s.postFreeText(ANCHOR, 'hello', 4);
-    const posts = srv.calls.filter((c) => c.method === 'POST');
-    assert.strictEqual(posts.length, 1);
-    assert.strictEqual(posts[0].url, '/Api/Calendar/Annotations/Draft/FreeText');
-    assert.deepStrictEqual(posts[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'hello' });
-    assert.ok(srv.calls.every((c) => c.url !== '/Api/Calendar/Annotations/FreeText'));
+    assert.strictEqual(srv.calls.length, 1, 'no client pre-check: the server compares the version (R139)');
+    assert.strictEqual(srv.calls[0].method, 'POST');
+    assert.strictEqual(srv.calls[0].url, '/Api/Calendar/Annotations/Draft/FreeText');
+    assert.deepStrictEqual(srv.calls[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'hello', baseVersion: 4 });
     assert.strictEqual(answer.status, 200);
     assert.strictEqual(answer.body.version, 4, 'the live version does not move: the queue keeps its base');
     assert.strictEqual(answer.body.staged, true);
     assert.strictEqual(answer.body.changeId, 9);
 });
 
-test('staging: text typed over an OLDER live version is not staged the first time — it comes back as the live conflict (the server would record the newer version as its base and the commit would not ask)', async () => {
-    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: CELL } : { status: 200, body: { changeId: 9, staged: true } }));
+test('staging: an empty cell is staged with base 0', async () => {
+    const { s, srv } = staging(() => ({ status: 200, body: { changeId: 9, staged: true } }));
+    await s.postFreeText(ANCHOR, 'first text', 0);
+    assert.strictEqual(srv.calls[0].body.baseVersion, 0);
+});
+
+test('staging: the server\'s version conflict (text typed over an OLDER live version) is handed to the queue untouched - 409 { server }, nothing said about the draft', async () => {
+    const live = { text: 'theirs', version: 4, updatedByName: 'Dana', updatedAt: 'x' };
+    const { s, srv, notices } = staging(() => ({ status: 409, body: { server: live } }));
     const answer = await s.postFreeText(ANCHOR, 'typed on v3', 3);
     assert.strictEqual(answer.status, 409);
-    assert.deepStrictEqual(answer.body, { server: CELL.freeText });
-    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0, 'nothing was staged');
-    assert.match(srv.calls[0].url, /Cell\?.*draftSessionId=7$/);
-
-    // The user saw the live text and chose to overwrite: the base is now the live version, and it is staged.
-    assert.strictEqual((await s.postFreeText(ANCHOR, 'typed on v3', 4)).status, 200);
+    assert.deepStrictEqual(answer.body, { server: live });
+    assert.strictEqual(srv.calls.length, 1);
+    assert.strictEqual(srv.calls[0].body.baseVersion, 3);
+    assert.deepStrictEqual(notices, [], 'a version conflict is not "the draft is no longer active"');
 });
 
-test('staging: once the anchor has a staged value its base is the first staging\'s — a later live change does not stop the drafter saving again (the commit asks)', async () => {
-    const moved = Object.assign({}, CELL, { freeText: Object.assign({}, CELL.freeText, { version: 6 }), staged: { freeText: { changeId: 9, text: 'mine', baseVersion: 4 }, notes: [] } });
-    const { s, srv } = staging((method) => (method === 'GET' ? { status: 200, body: moved } : { status: 200, body: { changeId: 9, staged: true } }));
-    const answer = await s.postFreeText(ANCHOR, 'mine, again', 4);
-    assert.strictEqual(answer.status, 200);
-    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 1);
-});
-
-test('staging: a cell that cannot be read is not staged blind', async () => {
-    const { s, srv } = staging((method) => (method === 'GET' ? { status: 403, body: null } : { status: 200, body: { changeId: 9, staged: true } }));
-    assert.strictEqual((await s.postFreeText(ANCHOR, 'x', 0)).status, 403);
-    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0);
+test('staging: any other refusal of a save is passed through (403, 400)', async () => {
+    for (const status of [403, 400, 404]) {
+        const { s, srv } = staging(() => ({ status, body: null }));
+        assert.strictEqual((await s.postFreeText(ANCHOR, 'x', 0)).status, status);
+        assert.strictEqual(srv.calls.length, 1);
+    }
 });
 
 test('staging: DRAFT_INACTIVE on a save is handed back as a failure with the server message, said once; later saves still never go live', async () => {
@@ -201,7 +199,7 @@ test('notes hook: create / edit / delete go to the Draft endpoints with the sess
     assert.deepStrictEqual(srv.calls.map((c) => c.url), [
         '/Api/Calendar/Annotations/Draft/Note', '/Api/Calendar/Annotations/Draft/NoteEdit', '/Api/Calendar/Annotations/Draft/NoteDelete']);
     assert.deepStrictEqual(srv.calls[0].body, { draftSessionId: 7, scope: 'shifts:1:1', kind: 'slot', date: '2026-12-14', target: 100, text: 'n' });
-    assert.deepStrictEqual(srv.calls[1].body, { draftSessionId: 7, noteId: 11, text: 'e' });
+    assert.deepStrictEqual(srv.calls[1].body, { draftSessionId: 7, noteId: 11, text: 'e', baseVersion: 2 });
     assert.deepStrictEqual(srv.calls[2].body, { draftSessionId: 7, noteId: 12 });
     assert.strictEqual(refused.status, 409);
     assert.strictEqual(staged.length, 3);
@@ -210,30 +208,20 @@ test('notes hook: create / edit / delete go to the Draft endpoints with the sess
     assert.strictEqual(typeof hook.cellView, 'function');
 });
 
-test('notes hook: an edit typed over an OLDER version of the note is not staged the first time - it comes back as the live conflict; with the newer version as its base, or once the note has a staged edit, it is staged', async () => {
-    const note = (version) => ({ id: 11, text: 'theirs v' + version, version, mine: true, deleted: false, canEdit: true, canDelete: true, canRestore: false });
-    let cell = { freeText: null, notes: [note(3)], staged: { freeText: null, notes: [] } };
-    const { s, srv, staged } = staging((method) => (method === 'GET' ? { status: 200, body: cell } : { status: 200, body: { changeId: 4, staged: true } }),
-        { notesAnchor: () => ANCHOR });
+test('notes hook: the server\'s version conflict on an edit is passed to the panel untouched (409 { server: note }) and refreshes nothing; no read before the write', async () => {
+    const theirs = { id: 11, text: 'theirs v3', version: 3, mine: true, deleted: false };
+    const { s, srv, staged, notices } = staging(() => ({ status: 409, body: { server: theirs } }));
     const stale = await s.notesHook.write('edit', { noteId: 11, text: 'typed on v2', baseVersion: 2 });
     assert.strictEqual(stale.status, 409);
-    assert.deepStrictEqual(stale.body, { server: note(3) });
-    assert.strictEqual(srv.calls.filter((c) => c.method === 'POST').length, 0, 'nothing was staged');
-    assert.match(srv.calls[0].url, /Cell\?.*draftSessionId=7$/);
+    assert.deepStrictEqual(stale.body, { server: theirs });
+    assert.strictEqual(srv.calls.length, 1, 'no client pre-check');
+    assert.strictEqual(srv.calls[0].url, '/Api/Calendar/Annotations/Draft/NoteEdit');
+    assert.deepStrictEqual(srv.calls[0].body, { draftSessionId: 7, noteId: 11, text: 'typed on v2', baseVersion: 2 });
     assert.strictEqual(staged.length, 0);
+    assert.deepStrictEqual(notices, []);
 
-    assert.strictEqual((await s.notesHook.write('edit', { noteId: 11, text: 'typed on v2', baseVersion: 3 })).status, 200);
-    assert.deepStrictEqual(srv.calls.filter((c) => c.method === 'POST')[0].body, { draftSessionId: 7, noteId: 11, text: 'typed on v2' });
-
-    // The note already has a staged edit (its base is the first staging's): a later live change does not stop the drafter.
-    cell = { freeText: null, notes: [note(5)], staged: { freeText: null, notes: [{ changeId: 4, op: 'noteEdit', noteId: 11, text: 'typed on v2' }] } };
-    assert.strictEqual((await s.notesHook.write('edit', { noteId: 11, text: 'again', baseVersion: 3 })).status, 200);
-
-    // A cell that cannot be read is not staged blind; a note that is gone is left to the staging endpoint (404).
-    const blind = staging((method) => (method === 'GET' ? { status: 500, body: null } : { status: 200, body: { changeId: 4, staged: true } }), { notesAnchor: () => ANCHOR });
-    assert.strictEqual((await blind.s.notesHook.write('edit', { noteId: 11, text: 'x', baseVersion: 2 })).status, 500);
-    assert.strictEqual(blind.srv.calls.filter((c) => c.method === 'POST').length, 0);
-    const gone = staging((method) => (method === 'GET' ? { status: 200, body: { freeText: null, notes: [], staged: { freeText: null, notes: [] } } } : { status: 404, body: null }), { notesAnchor: () => ANCHOR });
+    // A note that is gone is the staging endpoint's own answer.
+    const gone = staging(() => ({ status: 404, body: null }));
     assert.strictEqual((await gone.s.notesHook.write('edit', { noteId: 11, text: 'x', baseVersion: 2 })).status, 404);
 });
 
@@ -291,6 +279,31 @@ test('runtime: an editor opened in a draft shows the staged text, and its save i
     assert.strictEqual(applied.length, 1, 'the cell is patched from the draft fragment');
     assert.match(applied[0].html, /new draft text/);
     assert.strictEqual(await runtime.guard.saveAll(), true);
+});
+
+test('runtime: the server\'s version conflict on a staged save is the live conflict - the typed text is kept, the live value is handed over, a commit is held; "keep mine" on the shown version is staged', async () => {
+    let live = { text: 'theirs', version: 6, updatedByName: 'Dana', updatedAt: '2026-12-13T08:00:00Z' };
+    const { runtime, st } = runtimeOver((method, url, body) => {
+        if (method === 'POST') return body.baseVersion < live.version ? { status: 409, body: { server: live } } : { status: 200, body: { changeId: 3, staged: true } };
+        return { status: 200, body: { freeText: { text: 'old', version: 5 }, notes: [], permissions: { canWriteFreeText: true }, staged: { freeText: null, notes: [] } } };
+    });
+    const cell = await runtime.readCell(ANCHOR);
+    const result = await cell.opening.save('typed on v5');
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.reason, 'conflict');
+    assert.strictEqual(result.text, 'typed on v5');
+    assert.strictEqual(result.server.text, 'theirs');
+    assert.strictEqual(result.server.version, 6);
+    assert.strictEqual(await runtime.guard.saveAll(), false, 'a commit is held while the conflict is open');
+    assert.deepStrictEqual(st.notices, []);
+    const posts = () => st.srv.calls.filter((c) => c.method === 'POST');
+    assert.strictEqual(posts().length >= 1, true);
+    assert.ok(posts().every((c) => c.url === '/Api/Calendar/Annotations/Draft/FreeText'));
+    assert.strictEqual(posts()[0].body.baseVersion, 5);
+
+    const kept = await cell.opening.save('typed on v5', { overwrite: result.server.version });
+    assert.strictEqual(kept.ok, true);
+    assert.strictEqual(posts()[posts().length - 1].body.baseVersion, 6, 'the overwrite is staged on the version the user was shown');
 });
 
 test('runtime: a draft that ended keeps the typed text as a failed save (saveAll false), never a live write', async () => {

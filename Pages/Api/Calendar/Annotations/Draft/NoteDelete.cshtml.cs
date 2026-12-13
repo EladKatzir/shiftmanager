@@ -32,7 +32,7 @@ public class DraftNoteDeleteModel : DraftAnnotationEndpointModel
         if (body.DraftSessionId is not > 0 || body.NoteId is not int noteId)
             return BadRequestError("INVALID_REQUEST", "draftSessionId and noteId are required.");
 
-        return StageResultOf(await Staging.StageNoteDeleteAsync(body.DraftSessionId.Value, noteId, userId));
+        return StageResultOf(await Staging.StageNoteDeleteAsync(body.DraftSessionId.Value, noteId, userId), userId);
     }
 
     private sealed class StageRequest
