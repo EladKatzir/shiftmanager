@@ -447,30 +447,29 @@
             modal.style.display = 'none';
         }
 
+        // The search text goes to the one row-visibility rule (CalendarRowVisibility, calendar-lazy-rows.js, loaded above): a
+        // row is shown only when it matches the search AND its group is not collapsed AND the lazy loader has reached it; a
+        // search lifts the lazy window (and hides the loader's "N more rows" row while it lasts); the group headers show
+        // (matches/total). Chores has no group filter, so no group is ever disabled here.
         function applyFilter() {
-            var query = (document.getElementById('filterSearchInput').value || '').trim().toLowerCase();
-            var rows = document.querySelectorAll('[data-row-id]');
-            rows.forEach(function(row) {
-                if (row.classList.contains('excel-calendar__group-header')) return;
-                var label = (row.querySelector('.excel-calendar__row-label')?.textContent || '').toLowerCase();
-                var names = Array.from(row.querySelectorAll('.excel-calendar__assignment-name'))
-                    .map(function(el) { return el.textContent.toLowerCase(); }).join(' ');
-                var match = !query || label.indexOf(query) !== -1 || names.indexOf(query) !== -1;
-                row.style.display = match ? '' : 'none';
-            });
+            var query = document.getElementById('filterSearchInput').value || '';
+            window.CalendarRowVisibility.setFilter(query, []);
+            window.CalendarRowVisibility.applyAll();
+            window.CalendarRowVisibility.updateCounts();
             closeFilterModal();
-            window.updateGroupCounts && window.updateGroupCounts();
         }
 
         function clearFilter() {
-            document.querySelectorAll('[data-row-id]').forEach(function(row) {
-                if (!row.classList.contains('excel-calendar__group-header')) {
-                    row.style.display = '';
-                }
-            });
-            closeFilterModal();
-            window.updateGroupCounts && window.updateGroupCounts();
+            document.getElementById('filterSearchInput').value = '';
+            applyFilter();
         }
+
+        // An in-place grid refresh swaps the rows in: the search in force (kept by the rule, not read from the box again: opening
+        // the dialog empties the box) is applied to the new rows. The loader's own listener, registered first, has run by then.
+        document.addEventListener('calendar:grid-refreshed', function () {
+            window.CalendarRowVisibility.applyAll();
+            window.CalendarRowVisibility.updateCounts();
+        });
 
         // --- Draft Mode (Spec C): the active sandbox id (read by calendar-inline-edit.js to stage chores) ---
         window.__draftSessionId = @(Model.DraftMode && Model.ActiveDraftId != null ? Model.ActiveDraftId.Value.ToString() : "null");

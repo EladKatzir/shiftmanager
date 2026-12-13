@@ -2070,11 +2070,30 @@
 
     // ---- opening from the grid -------------------------------------------------------------------------------------------
 
-    function openOn(host) {
+    // CH-01 (05 section 9): on the Chores calendar a routed press (click / tap) on a row the caller may not write opens
+    // Add note instead of a dead end - silently in Regular mode (there the press MEANS "write here", the editor or a
+    // note), after the hint in Free Text mode. Not for F2 (Shift+F2 is the Add note key) and not for a date outside the
+    // write window. The notes panel asks the server what the caller may do; nothing is decided here.
+    function choresAddNote(anchor, host) {
+        var modes = window.CalendarModes;
+        var notes = window.CalendarCellNotes;
+        if (anchor.writable || !anchor.inWriteWindow) return null;      // outside the write window: the hint only
+        if (!modes || typeof modes.config !== 'function' || typeof modes.effective !== 'function') return null;
+        if (String(modes.config().calendarKey || '').indexOf('chores:') !== 0) return null;
+        if (!notes || typeof notes.addNote !== 'function') return null;
+        return {
+            silent: modes.effective() === 'regular',
+            open: function () { notes.addNote(anchor, { opener: host }); }
+        };
+    }
+
+    function openOn(host, routed) {
         var anchor = annotations().anchorOf(host);
         if (!anchor) return false;
         if (!anchor.writable || !anchor.inWriteWindow) {
-            hint('readOnly');
+            var note = routed ? choresAddNote(anchor, host) : null;
+            if (!note || !note.silent) hint('readOnly');
+            if (note) note.open();
             return false;
         }
         controller.open(anchor, {});
@@ -2396,7 +2415,7 @@
         wrapNavigationFunctions();
         var modes = window.CalendarModes;
         if (modes && typeof modes.registerActivation === 'function') {
-            modes.registerActivation('freeText', function (event, cell) { openOn(cell); });
+            modes.registerActivation('freeText', function (event, cell) { openOn(cell, true); });
             // A mode switch saved everything first (CalendarModes.set awaits CalendarEditGuard.saveAll — NT-18); the
             // editor of the old mode then closes. close() never discards: a text typed meanwhile is saved.
             if (typeof modes.onChange === 'function') modes.onChange(function () { controller.close(); });

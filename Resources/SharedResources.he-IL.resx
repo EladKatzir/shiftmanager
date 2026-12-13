@@ -17685,6 +17685,9 @@
   <data name="CalAccess_ChipHint" xml:space="preserve">
     <value>הקישו Enter לפתיחת הפרטים</value>
   </data>
+  <data name="LegacyWrite_Disabled" xml:space="preserve">
+    <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
+  </data>
   <data name="LegacyNote_WrittenBy" xml:space="preserve">
     <value>נכתבה על ידי</value>
   </data>
