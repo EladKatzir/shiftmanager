@@ -233,6 +233,7 @@
                     if (!open) return;
                     open = false;
                     root.removeEventListener('keydown', onKey);
+                    if (typeof doc.removeEventListener === 'function') doc.removeEventListener('keydown', onKeyOutside, true);
                     root.remove();
                     backdrop.remove();
                     if (typeof deps.unlockScroll === 'function') { try { deps.unlockScroll(); } catch (e) { /* the page keeps its own lock */ } }
@@ -263,12 +264,30 @@
                     else if (!event.shiftKey && (at === -1 || at === stops.length - 1)) { event.preventDefault(); first.focus(); }
                 }
 
+                /**
+                 * A key pressed while the focus is NOT in the dialog (it was taken by a press on the backdrop or by
+                 * another script): Escape still cancels, and Tab enters the dialog instead of walking the page behind
+                 * it. Keys pressed inside are the dialog's own listener's (onKey), not handled twice.
+                 */
+                function onKeyOutside(event) {
+                    if (!open || (event.target && typeof root.contains === 'function' && root.contains(event.target))) return;
+                    if (event.key === 'Escape' || event.key === 'Tab') onKey(event);
+                }
+
+                // A press on the backdrop is not a way out: it does not take the focus, and brings it back if it left.
+                backdrop.addEventListener('mousedown', function (event) {
+                    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+                    if (typeof root.contains === 'function' && root.contains(doc.activeElement)) return;
+                    (tabStops()[0] || root).focus();
+                });
+
                 confirmButton.addEventListener('click', function () {
                     var answer = resolutionsOf(clashes, choices);
                     if (answer !== null) close(answer);
                 });
                 cancel.addEventListener('click', function () { close(null); });
                 root.addEventListener('keydown', onKey);
+                if (typeof doc.addEventListener === 'function') doc.addEventListener('keydown', onKeyOutside, true);
 
                 sync();
                 doc.body.appendChild(backdrop);
