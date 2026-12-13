@@ -35,7 +35,9 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
     /// D ± this many days on a shift type the tab shows. That is exactly the union of the Shifts views that can show
     /// (person, D): week and next-7 span 7 days, 2-weeks 14, month the days of StartDate's month (at most 31), and
     /// StartDate is free (Shifts.cshtml.cs:424-469, CalculateDateRange) — every such view starts in D-30..D and ends
-    /// by D+30.
+    /// by D+30. SH-02 ties the number to the page: <c>ShiftsCrossOverWindowTests</c> runs the page's own date arithmetic over
+    /// every view mode and four years of start dates and requires the longest span to EQUAL this constant (a longer view makes
+    /// that test fail until this window follows it).
     /// </summary>
     public const int CrossOverWindowDays = 30;
 

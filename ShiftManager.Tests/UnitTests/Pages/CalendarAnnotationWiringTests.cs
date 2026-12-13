@@ -54,7 +54,7 @@ public sealed class CalendarAnnotationWiringTests
     [InlineData("Shifts", true)]
     [InlineData("Chores", true)]
     [InlineData("OnCall", true)]
-    [InlineData("Overview", false)]
+    [InlineData("Overview", true)]
     [InlineData("Team", false)]
     public void TheGridPages_HandTheirLevelToTheGrid_OverviewAndTeamLoadTheirOwnLater(string page, bool mergesConfig)
     {

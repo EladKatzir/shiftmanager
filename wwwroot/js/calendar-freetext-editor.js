@@ -291,6 +291,38 @@
     }
 
     /**
+     * The level the text is written on, for the editor's header (pure).
+     * state: { hasTabs, tabName (null on the calendar level "All"), shared }; strings: { tab, calendar, sharedTab, sharedCalendar }.
+     * An ordinary row: "This tab: Geo" / "Whole calendar", and nothing on a calendar without tabs (UI-03b). A SHARED row
+     * (SH-01, PDR-10: another Shifts calendar draws the same shift; the server marks its row) always says where its text
+     * lives — "only on this calendar" / "only on this tab (Geo)" — also where the calendar has no tabs.
+     */
+    function levelLabelOf(state, strings) {
+        var onTab = state.tabName !== null && state.tabName !== undefined;
+        if (state.shared) return onTab ? fmt(strings.sharedTab, state.tabName) : strings.sharedCalendar;
+        if (!state.hasTabs) return '';
+        return onTab ? fmt(strings.tab, state.tabName) : strings.calendar;
+    }
+
+    /**
+     * What a chip's contextual indicator opens (pure; SH-02). A chip of a By Person row (`user-{id}`) links to the SLOT of its
+     * shift type on the cell's date, a chip of a By Shift row (`shift-{id}`) to the DAY of the person on the chip, both on the
+     * level the grid shows. Two chips of one slot therefore lead to the same anchor (the same key). chip = { shiftTypeId,
+     * userId } as the DOM attributes read (strings). Null when there is nothing to open: a foreign row, a missing or
+     * non-positive / non-numeric id (a note, chore or duty chip links nothing), no date, no scope.
+     */
+    function linkedAnchorOf(rowId, chip, date, scopeKey) {
+        var id = String(rowId || '');
+        var bySlot = id.indexOf('user-') === 0;
+        if (!bySlot && id.indexOf('shift-') !== 0) return null;
+        var raw = chip ? (bySlot ? chip.shiftTypeId : chip.userId) : null;
+        if (raw === null || raw === undefined || !/^\d+$/.test(String(raw))) return null;
+        var target = parseInt(raw, 10);
+        if (!isFinite(target) || target <= 0 || !date || !scopeKey) return null;
+        return { scope: scopeKey, kind: bySlot ? 'slot' : 'person', date: String(date), target: target };
+    }
+
+    /**
      * "Edit merged": the user's text, then the stored one; a side that is empty or the same text (as the server compares
      * them) is not repeated.
      */
@@ -1274,6 +1306,8 @@
         nextFocusIndex: nextFocusIndex,
         normalizeText: normalizeText,
         fmt: fmt,
+        levelLabelOf: levelLabelOf,
+        linkedAnchorOf: linkedAnchorOf,
         renderSignatures: renderSignatures,
         CELL_BODY_IGNORE: CELL_BODY_IGNORE,
         ignoresCellClick: ignoresCellClick,
@@ -1320,7 +1354,8 @@
     var ACTION_CLASSES = ['excel-calendar__add-btn', 'excel-calendar__day-notes-trigger', 'excel-calendar__remove-btn',
         'excel-calendar__trainee-remove-btn', 'cal-notes-marker'];
     var OWN_SELECTOR = '.cal-ft-editor, .cal-ft-tray';
-    var DIALOG_SELECTOR = '.modal, .modal-backdrop, .toast, .toast-container';
+    // .cal-clash / .cal-clash-backdrop: the Draft commit's clash dialog (UI-06) opens over a clean, still open editor.
+    var DIALOG_SELECTOR = '.modal, .modal-backdrop, .toast, .toast-container, .cal-clash, .cal-clash-backdrop';
     var NAV_FUNCTIONS = ['updateCalendarFilters', 'navigateToDate'];
 
     function warn(message, err) {
@@ -1417,15 +1452,24 @@
         return parts.filter(function (p) { return !!p; }).join(', ');
     }
 
-    /** The level the text is written on: "This tab: Geo" / "Whole calendar" (only where the calendar has tabs). */
-    function levelLabel() {
-        if (!document.querySelector('.cal-tab')) return '';
+    /**
+     * The level the text is written on: "This tab: Geo" / "Whole calendar" (only where the calendar has tabs); on a row that
+     * another Shifts calendar draws too (SH-01: the server's data-annot-shared on the row) "only on this calendar / this tab".
+     * cell: the cell the editor sits on (null for an anchor opened from a chip, or a date header: never a shared row).
+     */
+    function levelLabel(cell) {
         var view = annotations().view ? annotations().view() : null;
-        if (view && view.tabId) {
-            var active = document.querySelector('.cal-tab.cal-tab--active');
-            return fmt(t('FreeText_Level_Tab', 'This tab: {0}'), textOf(active));
-        }
-        return t('FreeText_Level_Calendar', 'Whole calendar');
+        var row = closestOf(cell, 'tr[data-row-id]');
+        return levelLabelOf({
+            hasTabs: !!document.querySelector('.cal-tab'),
+            tabName: view && view.tabId ? textOf(document.querySelector('.cal-tab.cal-tab--active')) : null,
+            shared: !!row && row.hasAttribute('data-annot-shared')
+        }, {
+            tab: t('FreeText_Level_Tab', 'This tab: {0}'),
+            calendar: t('FreeText_Level_Calendar', 'Whole calendar'),
+            sharedTab: t('FreeText_Level_SharedTab', 'Shared shift: this text is only on this tab ({0})'),
+            sharedCalendar: t('FreeText_Level_SharedCalendar', 'Shared shift: this text is only on this calendar')
+        });
     }
 
     function wantsFullscreen() {
@@ -1935,7 +1979,7 @@
             textarea.readOnly = !!state.viewOnly;
             var where = describe(anchor, fixed ? null : cell);
             whereEl.textContent = where;
-            levelEl.textContent = levelLabel();
+            levelEl.textContent = levelLabel(fixed ? null : cell);
             levelEl.hidden = !levelEl.textContent;
             // UI-05 (05 §15): the text box carries the same name as the dialog around it ("Free text: {row}, {date}"); a screen
             // reader in forms mode reads the focused text box, not the dialog, so the place must be on the box too.
@@ -2069,11 +2113,30 @@
 
     // ---- opening from the grid -------------------------------------------------------------------------------------------
 
-    function openOn(host) {
+    // CH-01 (05 section 9): on the Chores calendar a routed press (click / tap) on a row the caller may not write opens
+    // Add note instead of a dead end - silently in Regular mode (there the press MEANS "write here", the editor or a
+    // note), after the hint in Free Text mode. Not for F2 (Shift+F2 is the Add note key) and not for a date outside the
+    // write window. The notes panel asks the server what the caller may do; nothing is decided here.
+    function choresAddNote(anchor, host) {
+        var modes = window.CalendarModes;
+        var notes = window.CalendarCellNotes;
+        if (anchor.writable || !anchor.inWriteWindow) return null;      // outside the write window: the hint only
+        if (!modes || typeof modes.config !== 'function' || typeof modes.effective !== 'function') return null;
+        if (String(modes.config().calendarKey || '').indexOf('chores:') !== 0) return null;
+        if (!notes || typeof notes.addNote !== 'function') return null;
+        return {
+            silent: modes.effective() === 'regular',
+            open: function () { notes.addNote(anchor, { opener: host }); }
+        };
+    }
+
+    function openOn(host, routed) {
         var anchor = annotations().anchorOf(host);
         if (!anchor) return false;
         if (!anchor.writable || !anchor.inWriteWindow) {
-            hint('readOnly');
+            var note = routed ? choresAddNote(anchor, host) : null;
+            if (!note || !note.silent) hint('readOnly');
+            if (note) note.open();
             return false;
         }
         controller.open(anchor, {});
@@ -2084,14 +2147,14 @@
     function linkedAnchor(indicator) {
         var chip = closestOf(indicator, '[data-assignment-id]');
         var cell = closestOf(indicator, CELL_SELECTOR);
-        var rowId = rowIdOf(cell) || '';
         var view = annotations().view ? annotations().view() : null;
         if (!chip || !cell || !view) return null;
-        var bySlot = rowId.indexOf('user-') === 0;
-        if (!bySlot && rowId.indexOf('shift-') !== 0) return null;
-        var target = parseInt(chip.getAttribute(bySlot ? 'data-shift-type-id' : 'data-user-id'), 10);
-        if (!isFinite(target) || target < 0) return null;
-        return { scope: view.scopeKey, kind: bySlot ? 'slot' : 'person', date: cell.getAttribute('data-date'), target: target, cell: cell };
+        var anchor = linkedAnchorOf(rowIdOf(cell), {
+            shiftTypeId: chip.getAttribute('data-shift-type-id'),
+            userId: chip.getAttribute('data-user-id')
+        }, cell.getAttribute('data-date'), view.scopeKey);
+        if (anchor) anchor.cell = cell;
+        return anchor;
     }
 
     // ---- the shared floating pencil (R116) ---------------------------------------------------------------------------------
@@ -2395,7 +2458,7 @@
         wrapNavigationFunctions();
         var modes = window.CalendarModes;
         if (modes && typeof modes.registerActivation === 'function') {
-            modes.registerActivation('freeText', function (event, cell) { openOn(cell); });
+            modes.registerActivation('freeText', function (event, cell) { openOn(cell, true); });
             // A mode switch saved everything first (CalendarModes.set awaits CalendarEditGuard.saveAll — NT-18); the
             // editor of the old mode then closes. close() never discards: a text typed meanwhile is saved.
             if (typeof modes.onChange === 'function') modes.onChange(function () { controller.close(); });

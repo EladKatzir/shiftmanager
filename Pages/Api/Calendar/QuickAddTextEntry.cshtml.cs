@@ -24,6 +24,8 @@ public class QuickAddTextEntryModel : PageModel
     private readonly AppDbContext _db;
     private readonly ILogger<QuickAddTextEntryModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    // CH-01: FF_CALENDAR_ANNOTATIONS. While it is on, this legacy create endpoint writes nothing (05 section 6, MIG-04).
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     public QuickAddTextEntryModel(
         ICalendarTextEntryService textEntryService,
@@ -33,8 +35,10 @@ public class QuickAddTextEntryModel : PageModel
         INotificationService persistentNotifications,
         AppDbContext db,
         ILogger<QuickAddTextEntryModel> logger,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
+        _annotationFeature = annotationFeature;
         _textEntryService = textEntryService;
         _auditLogService = auditLogService;
         _grantService = grantService;
@@ -47,6 +51,20 @@ public class QuickAddTextEntryModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        // CH-01 / MIG-04: with the annotation switch on, person-day text is written as Free Text or a Cell Note; no new
+        // type-B entry is created. A browser tab that still runs the old script gets 400 with a localized "reload" message
+        // (the status the old client shows verbatim), before the body is read: nothing is validated, nothing is written.
+        if (_annotationFeature is not null && await _annotationFeature.IsEnabledAsync())
+        {
+            return new JsonResult(new
+            {
+                success = false,
+                error = "LEGACY_WRITE_DISABLED",
+                message = _localizer["LegacyWrite_Disabled"].Value
+            })
+            { StatusCode = 400 };
+        }
+
         try
         {
             using var reader = new StreamReader(Request.Body);

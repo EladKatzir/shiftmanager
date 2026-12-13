@@ -193,6 +193,7 @@
     function noteActions(note, opts) {
         var actions = [];
         if (!note || typeof note !== 'object') return actions;
+        if (note.staged === 'add') return actions;               // UI-06: a note that exists only in the draft has no id to act on
         if (opts && opts.readOnlyLevel) return ['history'];
         if (note.deleted === true) {
             if (note.canRestore === true) actions.push('restore');
@@ -234,6 +235,7 @@
             deleted: notes.filter(function (n) { return n.deleted === true; }),
             others: others,
             canAddNote: permissions.canAddNote === true,
+            canNotify: permissions.canNotify === true,   // LEG-04: the explicit "Notify relevant people"
             canOpenSource: permissions.canOpenSource === true,
             readOnlyHint: permissions.canAddNote !== true && !actionable
         };
@@ -263,6 +265,18 @@
     function decideLeave(state) {
         if (!state || state.open !== true || state.sameAnchor === true) return 'proceed';
         return state.dirty === true ? 'confirm' : 'proceed';
+    }
+
+    /**
+     * Whether the keyboard focus has to be given back to the panel (UI-04 fix round). Pure: <c>info</c> = { hasActive, isBody,
+     * insideRoot, hidden }. Lost = nothing has it, the body has it, or it sits on an element OUTSIDE the panel that is no longer
+     * shown - the FeedbackModal hides its dialog when it is answered but the browser moves the focus off the hidden button only at
+     * its next focus fixup, so at the moment the answer arrives the active element is that hidden button, not the body.
+     * An element inside the panel, or a visible one elsewhere (the user moved on), is not lost.
+     */
+    function focusLost(info) {
+        if (!info || info.hasActive !== true || info.isBody === true) return true;
+        return info.insideRoot !== true && info.hidden === true;
     }
 
     /**
@@ -493,7 +507,9 @@
 
         function applyCell(result) {
             if (result.status === 200 && result.body && typeof result.body === 'object') {
-                state.cell = result.body; state.load = 'ready'; state.failedStatus = null; state.stale = false;
+                // UI-06: in a draft the hook lays the staged changes over the live answer (what the drafter sees).
+                state.cell = drafting() && typeof hook.cellView === 'function' ? (hook.cellView(result.body) || result.body) : result.body;
+                state.load = 'ready'; state.failedStatus = null; state.stale = false;
                 state.groups = groupCell(state.cell);            // startAdd below reads canAddNote
                 reconcileEditor();
                 if (queuedAdd) {
@@ -896,6 +912,7 @@
             noNotes: L.CellNotes_NoNotes || 'No notes yet.',
             deletedNotes: L.CellNotes_DeletedNotes || 'Deleted notes',
             addNote: L.CellNotes_AddNote || 'Add note',
+            notify: L.CalendarNotify_Action || 'Notify relevant people',
             newNote: L.CellNotes_NewNote || 'New note',
             editNote: L.CellNotes_EditNote || 'Edit note',
             save: L.CellNotes_Save || 'Save',
@@ -908,6 +925,9 @@
             you: L.CellNotes_You || '(you)',
             edited: L.CellNotes_Edited || 'edited',
             deletedNote: L.CellNotes_DeletedNote || 'Deleted note',
+            draftAdd: L.CellNotes_DraftAdd || 'Draft: new note',
+            draftEdit: L.CellNotes_DraftEdit || 'Draft: edited',
+            draftDelete: L.CellNotes_DraftDelete || 'Draft: will be deleted',
             deletedHidden: L.CellNotes_DeletedHidden || 'The text of a deleted note is visible only to its author and to moderators. Open its history to read it.',
             historyTitle: L.CellNotes_HistoryTitle || 'History',
             revCreated: L.CellNotes_RevCreated || 'Created',
@@ -965,7 +985,7 @@
 
     // ---- actions -----------------------------------------------------------------------------------------------
 
-    var SIMPLE_ACTIONS = { close: true, retry: true, add: true, save: true, cancel: true, addAsNew: true, closeHistory: true, freeTextHistory: true };
+    var SIMPLE_ACTIONS = { close: true, retry: true, add: true, save: true, cancel: true, addAsNew: true, closeHistory: true, freeTextHistory: true, notify: true };
     var ID_ACTIONS = { edit: true, 'delete': true, restore: true, history: true };
     var CHOICES = { overwrite: true, useTheirs: true, keepEditing: true };
 
@@ -1056,6 +1076,10 @@
         var when = c.formatTime;
         var parts = [h('bdi', { class: 'cal-note__author' }, typeof note.authorName === 'string' ? note.authorName : '')];
         if (note.mine === true) parts.push(h('span', { class: 'cal-note__you' }, t.you));
+        // UI-06: a change that is only staged in the caller's draft says so (text label, not colour alone).
+        var draftText = note.staged === 'add' ? t.draftAdd : note.staged === 'edit' ? t.draftEdit : note.staged === 'delete' ? t.draftDelete : null;
+        if (draftText) parts.push(h('span', { class: 'cal-note__draft' }, draftText));
+        if (note.staged === 'add') return h('div', { class: 'cal-note__meta', id: 'calNoteMeta-' + note.id }, parts);
         parts.push(h('time', { class: 'cal-note__time', datetime: typeof note.createdAt === 'string' ? utcIso(note.createdAt) : false }, when(note.createdAt)));
         if (typeof note.updatedAt === 'string' && note.updatedAt !== note.createdAt && note.deleted !== true) {
             parts.push(h('span', { class: 'cal-note__edited' }, t.edited + ' ' + when(note.updatedAt)));
@@ -1203,6 +1227,11 @@
             kids.push(h('ul', { class: 'cal-notes-list cal-notes-list--deleted' }, g.deleted.map(function (n) { return noteItem(n, c, {}); })));
         }
         if (state.history) kids.push(historyBlock(state, c));
+        // LEG-04: nothing is sent by a save; this button opens the preview of who would be notified. Only when the server allows
+        // it, never for a date header, never while editing, and only when the cell has something stored to point at.
+        if (!e && g.canNotify === true && state.anchor && state.anchor.kind !== 'header' && (g.freeText || g.live.length > 0)) {
+            kids.push(h('div', { class: 'cal-notes-addrow' }, [actionButton(t, 'notify', t.notify, false)]));
+        }
         return h('section', { key: 'own', class: 'cal-notes-section cal-notes-section--own' }, kids);
     }
 
@@ -1427,6 +1456,7 @@
         COUNTER_FROM: COUNTER_FROM,
         normalizeText: normalizeText,
         escapeTarget: escapeTarget,
+        focusLost: focusLost,
         chooseFocusReturn: chooseFocusReturn
     };
 
@@ -1492,6 +1522,13 @@
     // ---- transport, dialogs, toasts ----------------------------------------------------------------------------
 
     function transport(method, url, body) {
+        // UI-06: on a page in the caller's Draft session every note write goes through the draft hook (staged). A write
+        // that reaches this live transport there (the hook is missing) is refused, never sent to the calendar.
+        if (method === 'POST') {
+            var modes = window.CalendarModes;
+            var modeConfig = modes && typeof modes.config === 'function' ? modes.config() : null;
+            if (modeConfig && modeConfig.draftSessionId) return Promise.resolve({ status: 409, body: { error: 'DRAFT_STAGING_UNAVAILABLE' } });
+        }
         var init = { method: method, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } };
         if (method === 'POST') {
             init.headers['Content-Type'] = 'application/json';
@@ -1715,6 +1752,14 @@
         return shell;
     }
 
+    /** LEG-04: the preview-and-confirm of calendar-annotation-notify.js (looked up at call time) for the panel's cell. */
+    function openNotify(controller) {
+        var notify = window.CalendarAnnotationNotify;
+        var state = controller.getState();
+        if (!notify || typeof notify.open !== 'function' || !state || !state.anchor) return;
+        notify.open(state.anchor);
+    }
+
     function wireShell(s) {
         var controller = s.controller;
         s.mount.onAction(function (action, el) {
@@ -1734,6 +1779,7 @@
                 case 'freeTextHistory': controller.showFreeTextHistory().then(function () { s.mount.focusKey('history-close'); }); break;
                 case 'closeHistory': closeHistoryAndFocus(s); break;
                 case 'restoreRev': controller.restoreRevision(action.id, action.version).then(afterWrite); break;
+                case 'notify': openNotify(controller); break;
                 default: break;
             }
         });
@@ -1760,18 +1806,33 @@
             event.stopPropagation();
             if (what === 'keepEditing') { controller.resolveConflict('keepEditing'); s.mount.focusKey('composer'); }
             else if (what === 'closeHistory') { closeHistoryAndFocus(s); }
-            else if (what === 'cancelEditor') { controller.cancelEditor().then(function (ok) { if (!ok) refocusEditor(s); }); }
+            else if (what === 'cancelEditor') { controller.cancelEditor().then(function (ok) { if (ok) afterWrite(); else refocusEditor(s); }); }
             else if (what === 'closePanel' && s.surface === 'aside') { closePanel(); }
         });
     }
 
-    function focusLost() {
-        return !document.activeElement || document.activeElement === document.body;
+    /** True when the element, or an ancestor, is not shown: a dialog without is-open, a hidden attribute, or (a real browser) no box. */
+    function notShown(el) {
+        for (var n = el; n && n.nodeType === 1; n = n.parentNode) {
+            if (n.hidden === true) return true;
+            if (/(^|\s)modal(\s|$)/.test(n.className || '') && !/(^|\s)is-open(\s|$)/.test(n.className || '')) return true;
+        }
+        return typeof el.getClientRects === 'function' && connected(el) && el.getClientRects().length === 0;
+    }
+
+    function focusIsLost(s) {
+        var active = document.activeElement;
+        return core.focusLost({
+            hasActive: !!active,
+            isBody: !!active && active === document.body,
+            insideRoot: !!active && !!s && s.root.contains(active),
+            hidden: !!active && notShown(active)
+        });
     }
 
     /** The FeedbackModal gives the focus back to nobody: after "Keep editing" the text the user was typing in gets it. */
     function refocusEditor(s) {
-        if (s && s.root.hidden !== true && focusLost() && s.controller.getState().editor) s.mount.focusKey('composer');
+        if (s && s.root.hidden !== true && focusIsLost(s) && s.controller.getState().editor) s.mount.focusKey('composer');
     }
 
     /**
@@ -1779,7 +1840,7 @@
      * (a dialog was answered "no"): the control that was pressed if it is still there, else the editor, else the panel itself.
      */
     function afterWrite() {
-        if (!shell || shell.root.hidden === true || !focusLost()) return;
+        if (!shell || shell.root.hidden === true || !focusIsLost(shell)) return;
         var last = shell.lastAction;
         if (last && shell.root.contains(last) && connected(last)) { giveFocus(last); return; }
         if (shell.controller.getState().editor && shell.mount.focusKey('composer')) return;
