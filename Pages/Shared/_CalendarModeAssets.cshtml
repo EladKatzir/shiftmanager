@@ -16,6 +16,9 @@
 @* UI-04: the Cell Notes panel (05 order: ... freetext-editor -> cell-notes). It takes marker clicks from the expand script
    with a window-level capture listener and looks every other module up at call time. *@
 <script src="~/js/calendar-cell-notes.js" asp-append-version="true"></script>
+@* UI-05: touch and keyboard access (the bottom sheet's entries, chips and date headers by keyboard). It only calls the
+   modules above and calendar-assignment-details.js, all looked up at call time. *@
+<script src="~/js/calendar-annotation-access.js" asp-append-version="true"></script>
 @* UI-06: the commit clash dialog, then draft staging + the commit flow (it hands the notes panel and the editor their
    draft hooks, and calendar-annotations.js looks window.CalendarDraftStaging up at call time). *@
 <script src="~/js/calendar-clash-dialog.js" asp-append-version="true"></script>

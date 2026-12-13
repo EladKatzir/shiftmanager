@@ -1938,7 +1938,11 @@
             whereEl.textContent = where;
             levelEl.textContent = levelLabel();
             levelEl.hidden = !levelEl.textContent;
-            overlay.setAttribute('aria-label', t('FreeText_Editor_Label', 'Free text') + (where ? ': ' + where : ''));
+            // UI-05 (05 §15): the text box carries the same name as the dialog around it ("Free text: {row}, {date}"); a screen
+            // reader in forms mode reads the focused text box, not the dialog, so the place must be on the box too.
+            var label = t('FreeText_Editor_Label', 'Free text') + (where ? ': ' + where : '');
+            overlay.setAttribute('aria-label', label);
+            textarea.setAttribute('aria-label', label);
             // Never aria-modal, also not full screen: the page behind is not made inert, and saying so would hide it from
             // a screen reader's browse mode while it is still there. Tab is kept inside the editor by its key handling.
             rendered = { notices: '', alert: '', panel: '' };

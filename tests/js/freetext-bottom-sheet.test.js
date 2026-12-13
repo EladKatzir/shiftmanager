@@ -28,7 +28,8 @@ function touchPage(scripts) {
         normalizeText: (x) => String(x == null ? '' : x)
     };
     page.win.CalendarEditGuard = { register() { }, unregister() { }, hasUnsavedWork: () => false, saveAll: async () => true, navigate: async () => true };
-    page.win.CalendarModes = { registerActivation() { }, onChange() { }, routeFor: () => 'none', activate() { } };
+    // UI-05: the bottom sheet asks the router. Outside Free Text mode a touch tap on a cell is 'sheet' (calendar-modes.js routeFor).
+    page.win.CalendarModes = { registerActivation() { }, onChange() { }, routeFor: () => 'sheet', activate() { } };
     loadScripts(page, scripts);
     domContentLoaded(page);
     return Object.assign(page, { pencil, cell, content, reads, sheetStarted: () => doc.querySelectorAll('.bottom-sheet').length > 0 });
