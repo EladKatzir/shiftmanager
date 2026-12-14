@@ -1467,7 +1467,7 @@
         // The same "ignore the controls that act" selector list as calendar-assignment-details.js; it swallows nothing (no preventDefault,
         // no stopPropagation), so the handlers of those controls, whenever they were registered, still get the click. These classes are
         // written only by the annotation layer (the switch-on markup and the expand script), so a page with the switch off never matches.
-        var ANNOTATION_CONTROLS = '.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind, .cal-annot-popover';
+        var ANNOTATION_CONTROLS = '.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind';
 
         // Listen for taps on calendar cells
         document.addEventListener('click', function (e) {
