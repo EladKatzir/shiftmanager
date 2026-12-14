@@ -148,8 +148,10 @@ test.describe('Module T: Page Handler API Coverage', () => {
       const sd = today.toISOString().split('T')[0];
       const ed = new Date(today.getTime() + 7 * 86400000).toISOString().split('T')[0];
 
+      // FX-1 (C34): the endpoint answers only for the caller's ACTIVE desk, so no companyId is passed
+      // (omitted = the active desk); a hard-coded companyId=1 is a 403 for any caller whose active desk is not 1.
       const response = await page.request.get(
-        `${BASE_URL}/Api/Calendar/GetOverviewData?companyId=1&startDate=${sd}&endDate=${ed}`
+        `${BASE_URL}/Api/Calendar/GetOverviewData?startDate=${sd}&endDate=${ed}`
       );
       const status = response.status();
       const body = await response.text();
