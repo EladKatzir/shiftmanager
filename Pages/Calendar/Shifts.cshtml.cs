@@ -399,6 +399,9 @@ public class ShiftsModel : PageModel
         return Page();
     }
 
+    /// <summary>FX-6 (QA-02b1 D1): compile-only stub for the RED run; the rule follows in the GREEN commit.</summary>
+    public static bool ShowsNoJobTypesHint(AnnotationConfig? annotationConfig, int? moleculeId, bool isTechMolecule, int offeredJobTypes) => false;
+
     /// <summary>
     /// SH-01 (DEF-ROWLESS, AC 3): whether a calendar WITHOUT rows still draws its grid (the date headers only), so the
     /// header annotations stay reachable. Only with the annotation switch on (<paramref name="annotationConfig"/> is null
