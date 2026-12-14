@@ -47,6 +47,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     private readonly IDraftAnnotationStaging? _staging;
     private readonly ITeamProjectionRoster? _teamRoster;
     private readonly AppDbContext? _db;
+    private readonly ICalendarRenderAccessCache? _access;
 
     /// <param name="resolver">The Project-bounded scope resolver.</param>
     /// <param name="authorizer">The annotation authorizer.</param>
@@ -57,6 +58,9 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
     /// <param name="teamRoster">OV-01 / SEC-1: the Team projection roster gate; with <paramref name="db"/> it decides which
     /// Overview rows are anchors. Optional for the same reason — without both an Overview grid has no surface.</param>
     /// <param name="db">OV-01: the desk's roster read for the desk's own Overview.</param>
+    /// <param name="access">ANN-PERF (R162): the request's scope-and-permission cache (registered scoped). The page's mode
+    /// configuration has already resolved this calendar for this viewer, so the grid reuses that answer instead of asking the
+    /// resolver and the authorizer again. Without it the two are asked directly, as before.</param>
     public CalendarAnnotationGridBuilder(
         ICalendarScopeResolver resolver,
         ICalendarAnnotationAuthorizer authorizer,
@@ -64,7 +68,8 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         TimeProvider time,
         IDraftAnnotationStaging? staging = null,
         ITeamProjectionRoster? teamRoster = null,
-        AppDbContext? db = null)
+        AppDbContext? db = null,
+        ICalendarRenderAccessCache? access = null)
     {
         _resolver = resolver;
         _authorizer = authorizer;
@@ -73,6 +78,7 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         _staging = staging;
         _teamRoster = teamRoster;
         _db = db;
+        _access = access;
     }
 
     /// <inheritdoc/>
@@ -84,10 +90,14 @@ public sealed class CalendarAnnotationGridBuilder : ICalendarAnnotationGridBuild
         if (userId <= 0 || lastDay < firstDay || !CalendarRef.TryParse(config.ScopeKey, out var calendar))
             return null;
 
-        var context = await _resolver.ResolveAsync(calendar.ScopeKey, userId);
+        var context = _access is not null
+            ? await _access.ResolveAsync(calendar.ScopeKey, userId)
+            : await _resolver.ResolveAsync(calendar.ScopeKey, userId);
         if (!context.CanView)
             return null;
-        var permissions = await _authorizer.GetPermissionsAsync(context, userId);
+        var permissions = _access is not null
+            ? await _access.GetPermissionsAsync(context, userId)
+            : await _authorizer.GetPermissionsAsync(context, userId);
         if (!permissions.CanView)
             return null;
 

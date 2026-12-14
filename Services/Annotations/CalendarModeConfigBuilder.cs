@@ -24,6 +24,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     private readonly AppDbContext _db;
     private readonly TimeProvider _time;
     private readonly IDraftSessionRequestCache? _sessions;
+    private readonly ICalendarRenderAccessCache? _access;
 
     /// <param name="feature">The annotation switch (<c>FF_CALENDAR_ANNOTATIONS</c>).</param>
     /// <param name="resolver">Resolves the calendar a page shows into the scope the permissions are computed for.</param>
@@ -35,6 +36,9 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     /// <param name="sessions">FX-5 (R143): the request's draft-session cache (registered scoped). The page's own lookup of its
     /// draft has already put the session there, so the check of the caller's own draft needs no read; without it (a caller that
     /// builds this class by hand) the session is read here, as before.</param>
+    /// <param name="access">ANN-PERF (R162): the request's scope-and-permission cache (registered scoped), shared with the grid
+    /// builder, so the page render resolves the calendar and evaluates the viewer's permissions once. Without it (a caller that
+    /// builds this class by hand) the resolver and the authorizer are asked directly, as before.</param>
     public CalendarModeConfigBuilder(
         IAnnotationFeature feature,
         ICalendarScopeResolver resolver,
@@ -43,7 +47,8 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         ICalendarModePreferenceService preferences,
         AppDbContext db,
         TimeProvider time,
-        IDraftSessionRequestCache? sessions = null)
+        IDraftSessionRequestCache? sessions = null,
+        ICalendarRenderAccessCache? access = null)
     {
         _feature = feature;
         _resolver = resolver;
@@ -53,6 +58,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         _db = db;
         _time = time;
         _sessions = sessions;
+        _access = access;
     }
 
     /// <inheritdoc/>
@@ -120,7 +126,9 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         if (!await _feature.IsEnabledAsync() || !TryGetUserId(user, out var userId))
             return null;
 
-        var context = calendar is null ? null : await _resolver.ResolveAsync(calendar.ScopeKey, userId);
+        var context = calendar is null ? null
+            : _access is not null ? await _access.ResolveAsync(calendar.ScopeKey, userId)
+            : await _resolver.ResolveAsync(calendar.ScopeKey, userId);
         if (calendar is null || context is not { CanView: true })
         {
             // No calendar the caller may view: nothing can be stored for it (the Mode endpoint would answer 404) and no
@@ -136,7 +144,9 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
             };
         }
 
-        var permissions = await _authorizer.GetPermissionsAsync(context, userId);
+        var permissions = _access is not null
+            ? await _access.GetPermissionsAsync(context, userId)
+            : await _authorizer.GetPermissionsAsync(context, userId);
         return new AnnotationConfig
         {
             ScopeKey = calendar.ScopeKey,

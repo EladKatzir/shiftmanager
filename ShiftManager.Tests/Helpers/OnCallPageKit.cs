@@ -35,7 +35,11 @@ internal sealed class OnCallPageKit : IDisposable
 {
     private readonly W.Caller _caller;
 
-    public OnCallPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null)
+    /// <param name="renderCache">ANN-PERF: give the mode configuration and the grid builder the request's
+    /// <see cref="CalendarRenderAccessCache"/>, as the application's DI does (default). False builds them without it (the
+    /// pre-ANN-PERF read path), for the before/after comparison.</param>
+    public OnCallPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null,
+        bool renderCache = true)
     {
         SwitchOn = switchOn;
         _caller = world.As(userId, switchedDesk);
@@ -47,7 +51,12 @@ internal sealed class OnCallPageKit : IDisposable
         Staging = new DraftAnnotationStaging(Db, Resolver(), Authorizer(), new CalendarAnnotationService(Db, new W.FixedTime(W.D)),
             Mock.Of<ShiftManager.Hubs.ICalendarNotificationService>(), Mock.Of<IAuditLogService>(),
             new TeamProjectionRoster(Db, W.JobTypes(Db)), new W.FixedTime(W.D), NullLogger<DraftAnnotationStaging>.Instance);
+        Access = renderCache ? new CalendarRenderAccessCache(Resolver(), Authorizer()) : null;
     }
+
+    /// <summary>ANN-PERF: the request's scope-and-permission cache shared by the mode configuration and the grid builder
+    /// (null when built with <c>renderCache: false</c>).</summary>
+    public CalendarRenderAccessCache? Access { get; }
 
     /// <summary>The request's real staging service (what the grid builder overlays from).</summary>
     public DraftAnnotationStaging Staging { get; }
@@ -115,14 +124,14 @@ internal sealed class OnCallPageKit : IDisposable
     /// <summary>What <c>OnCall.cshtml</c> does first: the mode configuration of the page (null with the switch off).</summary>
     public Task<AnnotationConfig?> ModeConfigAsync(OnCallModel model) =>
         new CalendarModeConfigBuilder(new ChoresPageHarness.FixedSwitch(SwitchOn), Resolver(), Authorizer(), W.Validator(Db),
-                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D))
+                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D), access: Access)
             .ForOnDutyAsync(_caller.Http.User, model.AreaId, model.CanWriteNote, model.CanEdit, model.ActiveDraftId);
 
     /// <summary>The grid component's invocation on the page's grid (it loads the annotations; nothing is rendered).</summary>
     public async Task InvokeGridAsync(ExcelCalendarTableViewModel grid)
     {
         var builder = new CalendarAnnotationGridBuilder(Resolver(), Authorizer(),
-            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D), Staging);
+            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D), Staging, access: Access);
         var rowOrder = new Mock<ICalendarRowOrderService>();
         rowOrder.Setup(r => r.GetOrderMapAsync(It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync(new Dictionary<(string GroupId, string RowId), int>());

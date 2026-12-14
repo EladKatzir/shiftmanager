@@ -327,6 +327,9 @@ builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarScopeResol
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnchorValidator, ShiftManager.Services.Annotations.CalendarAnchorValidator>();
 // FND-04: the annotation permission rules of 05 §7 (one rule set for endpoints and view models).
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationAuthorizer, ShiftManager.Services.Annotations.CalendarAnnotationAuthorizer>();
+// ANN-PERF (R162): one scope resolution + one permission evaluation per (calendar, viewer) per request, shared by the mode
+// configuration and the grid builder of a page render (both take it through an optional constructor parameter).
+builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarRenderAccessCache, ShiftManager.Services.Annotations.CalendarRenderAccessCache>();
 // FND-03: Free Text, Cell Notes and history (data rules and optimistic concurrency; authorization is the caller's).
 builder.Services.AddScoped<ShiftManager.Services.Annotations.ICalendarAnnotationService, ShiftManager.Services.Annotations.CalendarAnnotationService>();
 // FND-05: the shared dependencies of the annotation endpoints under /Api/Calendar/Annotations (one scoped bundle).
