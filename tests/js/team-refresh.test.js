@@ -280,8 +280,13 @@ test('source: one TM-01 script, inside `@if (modeConfig is not null)` (the switc
     assert.ok(gate > before.lastIndexOf('function navigateToDate'), 'after the page\'s own inline script');
 });
 
-test('source: Team still joins no realtime channel (no hub, no calendar-realtime.js) - the two events are its only refresh', () => {
-    assert.ok(!/calendar-realtime\.js|signalr/i.test(PAGE));
+test('source: the realtime channel (FX-2 round 3) exists only inside the switch gate - with the switch off Team loads no hub and no calendar-realtime.js', () => {
+    const gate = PAGE.lastIndexOf('@if (modeConfig is not null)\n    {\n        <script');
+    assert.ok(gate > 0);
+    for (const needle of [/calendar-realtime\.js/i, /signalr/i]) {
+        const match = needle.exec(PAGE);
+        assert.ok(match && match.index > gate, String(needle) + ' appears only after the switch gate');
+    }
 });
 
 test('source: the grid script that makes the guard available is linked on Team (calendar-annotations.js through the mode assets)', () => {

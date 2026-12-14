@@ -48,7 +48,7 @@
     /**
      * Initialize calendar real-time updates.
      * @param {Object} options - Configuration options
-     * @param {string} options.calendarType - 'shifts', 'chores', 'oncall', 'overview'
+     * @param {string} options.calendarType - 'shifts', 'chores', 'oncall', 'overview', 'team'
      * @param {Object} options.scope - Scope parameters (moleculeId, jobTypeId, areaId, companyId)
      * @param {Function} options.onRefresh - Callback to refresh calendar data
      * @param {Object} options.handlers - Event handlers for each event type
@@ -90,6 +90,9 @@
                 return `oncall-${scope.areaId}`;
             case 'overview':
                 return `overview-${scope.companyId}`;
+            case 'team':
+                // FX-2 round 3: the Team page (/Calendar/Team) - what a desk's Overview group receives is copied to team-{companyId}.
+                return `team-${scope.companyId}`;
             default:
                 throw new Error(`Unknown calendar type: ${calendarType}`);
         }

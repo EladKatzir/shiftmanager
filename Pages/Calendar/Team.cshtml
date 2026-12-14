@@ -296,11 +296,15 @@
             }
         });
     </script>
-    @* TM-01: Team joins no realtime channel, so with the switch on what it projects of the Overview annotations is refreshed when the
-       tab becomes visible again and when the page comes back from the back/forward cache. Emitted only when the page has a mode
-       configuration (that is: the switch is on), so with the switch off the Scripts section is today's bytes. *@
+    @* TM-01: with the switch on what Team projects of the Overview annotations is refreshed when the tab becomes visible again and
+       when the page comes back from the back/forward cache; FX-2 round 3 adds the live channel team-{companyId} (the hub joins it by
+       this page's own desk rule; what the desk's Overview group receives is copied to it), whose events refresh the same way. Emitted
+       only when the page has a mode configuration (that is: the switch is on), so with the switch off the Scripts section is today's bytes. *@
     @if (modeConfig is not null)
     {
+        <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+        <script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
+        <script>window.CalendarTeamRealtime = { companyId: @(Model.SelectedCompanyId ?? 0) };</script>
         <script>
             // TM-01 (switch on): one in-place swap of the grid through triggerCalendarRefresh (calendar-inline-edit.js), routed through
             // window.CalendarEditGuard (calendar-annotations.js): while the Quick Entry time-off input holds text the refresh is
@@ -327,6 +331,23 @@
                         refreshProjection();
                     }
                 });
+
+                // FX-2 round 3 (Team realtime): the live channel of the viewed desk. No handler of its own: every event falls through to
+                // onRefresh, which is the guarded in-place refresh above - never a reload. A page with no grid (a desk without a molecule
+                // or job type) has nothing to refresh, so it joins nothing.
+                var realtime = window.CalendarTeamRealtime;
+                if (realtime && realtime.companyId > 0 && window.CalendarRealtime) {
+                    document.addEventListener('DOMContentLoaded', function () {
+                        if (!document.querySelector('.excel-calendar')) {
+                            return;
+                        }
+                        window.CalendarRealtime.initialize({
+                            calendarType: 'team',
+                            scope: { companyId: realtime.companyId },
+                            onRefresh: refreshProjection
+                        });
+                    });
+                }
             })();
         </script>
     }

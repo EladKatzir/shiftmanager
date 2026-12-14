@@ -91,6 +91,26 @@ public sealed class CalendarTeamMirrorTests
     }
 
     [Fact]
+    public async Task TheAnnotationCopy_IsAddressedToTheTeamGrid_SoItsOwnAnnotationModulePatchesTheCell()
+    {
+        // The Team page's grid shows the desk's Overview scope under the calendar key team:{desk}; the client level filter compares the
+        // event's CalendarKey with the page's, so a copy that kept overview:{desk} would be ignored there. The scope (the level) is kept.
+        var (service, sent) = Publisher(switchOn: true);
+        var changed = new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "cell", Day, 7, "note", 3, "edited");
+        var bulk = new AnnotationsBulkChangedEvent("overview:5", Day, Day.AddDays(6));
+
+        await service.NotifyAnnotationChangedAsync("overview-5", changed);
+        await service.NotifyAnnotationsBulkChangedAsync("overview-5", bulk);
+
+        ((CalendarAnnotationChangedEvent)sent.Single(s => s.Group == "overview-5" && s.Method == "AnnotationChanged").Args[0]!).Should().Be(changed, "the Overview copy is untouched");
+        ((AnnotationsBulkChangedEvent)sent.Single(s => s.Group == "overview-5" && s.Method == "AnnotationsBulkChanged").Args[0]!).Should().Be(bulk);
+        ((CalendarAnnotationChangedEvent)sent.Single(s => s.Group == "team-5" && s.Method == "AnnotationChanged").Args[0]!)
+            .Should().Be(changed with { CalendarKey = "team:5" });
+        ((AnnotationsBulkChangedEvent)sent.Single(s => s.Group == "team-5" && s.Method == "AnnotationsBulkChanged").Args[0]!)
+            .Should().Be(bulk with { CalendarKey = "team:5" });
+    }
+
+    [Fact]
     public async Task SwitchOff_OrNoFeature_NothingIsMirrored()
     {
         foreach (bool? switchOn in new bool?[] { false, null })
