@@ -53,6 +53,28 @@ def molecule_calendar(page):
     return cfg["moleculeId"], cfg.get("jobTypeId")
 
 
+def annotations_switch_on():
+    row = db.q("SELECT IsEnabled FROM FeatureFlags WHERE Name = 'FF_CALENDAR_ANNOTATIONS' AND CompanyId IS NULL AND UserId IS NULL")
+    return bool(row and row[0]["IsEnabled"])
+
+
+def _insert_display_fixtures_switch_on(have, window, subject, mol, jt, text_a, text_b, text_c):
+    import datetime
+    now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f") + "0"
+    writer = db.user_id(common.DEFAULT_PERSONA)
+    desk = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (writer,))
+    subject_desk = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (subject,))
+    if not have["A"]:
+        db.fixture_write("INSERT INTO CalendarDayNotes (CompanyId, CreatedAt, CreatedByUserId, Date, JobTypeId, MoleculeId, TabId, Text) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
+                         (desk, now, writer, window.d(1), jt, mol, text_a), label="QA-A")
+    if not have["B"]:
+        db.fixture_write("INSERT INTO CalendarTextEntries (UserId, Date, Text, CompanyId, CreatedByUserId, CreatedAt, EntryType) VALUES (?, ?, ?, ?, ?, ?, 0)",
+                         (subject, window.d(1), text_b, subject_desk, writer, now), label="QA-B")
+    if not have["C"]:
+        db.fixture_write("INSERT INTO CalendarTextEntries (UserId, Date, Text, CompanyId, CreatedByUserId, CreatedAt, EntryType) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                         (subject, window.d(2), text_c, subject_desk, writer, now), label="QA-C")
+
+
 def ensure_display_fixtures(browser, window, suffix=""):
     """A/B/C display fixtures on the first week of ``window`` (research: Mon / Mon / Tue of the persona-matrix week).
 
@@ -73,12 +95,16 @@ def ensure_display_fixtures(browser, window, suffix=""):
         ui.goto_actor_page(page, f"?Start={window.d(0)}&Mode=shift&Tab=0")
         mol, jt = molecule_calendar(page)
         res = {}
-        if not have["A"]:
+        if annotations_switch_on():
+            # QA-02b1: with FF_CALENDAR_ANNOTATIONS ON (the release seed) the app refuses every legacy write (400 LEGACY_WRITE_DISABLED), so the three rows a build with
+            # older data would hold are INSERTed into the isolated DB copy by labelled ``db.fixture_write`` calls (the columns the endpoints write); the switch-OFF path is unchanged.
+            _insert_display_fixtures_switch_on(have, window, subject, mol, jt, text_a, text_b, text_c)
+        elif not have["A"]:
             res["A"] = ui.api_post(page, "/Api/Calendar/QuickAddDayNote",
                                    {"date": window.d(1), "text": text_a, "moleculeId": mol, "jobTypeId": jt, "tabId": None})
-        if not have["B"]:
+        if not annotations_switch_on() and not have["B"]:
             res["B"] = ui.api_post(page, "/Api/Calendar/QuickAddTextEntry", {"userId": subject, "date": window.d(1), "text": text_b})
-        if not have["C"]:
+        if not annotations_switch_on() and not have["C"]:
             # Overview reloads itself on live events (reload rule) - the POST is fired from the Shifts page; the
             # SaveNote handler is a page handler of /Calendar/Overview, reachable from any page of the same origin.
             res["C"] = ui.api_post(page, "/Calendar/Overview?handler=SaveNote", {"userId": subject, "date": window.d(2), "note": text_c})

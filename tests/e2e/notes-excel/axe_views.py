@@ -87,27 +87,37 @@ def capture(ctx, window):
                 ui.goto(page, ids.shifts(window.d(0), "shift"))
                 out["names"]["byshift"] = page.evaluate(NAMES_JS)
                 out["names"]["byshift_grid_axe"] = _violations(page, ".excel-calendar")
-                # Overview note modal
-                ui.goto(page, f"/Calendar/Overview?Start={window.d(0)}")
-                ui.qe_off(page)
-                ui.click_cell_body(page, ids.row_user(), window.d(3), dbl=True)
-                opened = ui.observe(page, "() => !!document.querySelector('#noteModal.is-open')", ms=5000)
-                out["names"]["overview_modal_axe"] = _violations(page, "#noteModal") if opened else "modal not open"
-                out["names"]["overview_modal"] = page.evaluate("""() => { const m = document.querySelector('#noteModal'); if (!m) return null;
-                    return {role: m.getAttribute('role'), ariaModal: m.getAttribute('aria-modal'), labelledby: m.getAttribute('aria-labelledby'),
-                            textareaLabel: (() => { const t = m.querySelector('textarea'); if (!t) return null; const l = t.id && document.querySelector('label[for="' + t.id + '"]');
-                                return {aria: t.getAttribute('aria-label'), label: l ? l.textContent.trim() : null, placeholder: t.placeholder}; })(),
-                            focusInside: m.contains(document.activeElement)}; }""")
-                page.keyboard.press("Escape")
-                # Chores note box
-                ui.goto(page, f"/Calendar/Chores?Start={window.d(0)}")
-                ui.qe_off(page)
-                ui.click_cell_body(page, ids.row_user(), window.d(4))
-                wait_input(page)
-                out["names"]["chores_notebox"] = page.evaluate("""() => { const t = Array.from(document.querySelectorAll('textarea, input[type=text]')).find(e => e.offsetParent && /note|הערה/i.test(e.placeholder || ''));
-                    return t ? {aria: t.getAttribute('aria-label'), labelledby: t.getAttribute('aria-labelledby'), placeholder: t.placeholder, focused: document.activeElement === t} : null; }""")
-                out["names"]["chores_aria_snapshot_row"] = aria_snapshot(page, f'tr[data-row-id="{ids.row_user()}"]')
-                page.keyboard.press("Escape")
+                switch_on = bv11_fixtures.annotations_switch_on()
+                if switch_on:
+                    # QA-02b1: with FF_CALENDAR_ANNOTATIONS ON the legacy Overview note modal and the legacy Chores note box are not offered (Cell Notes / Free Text replace them): the two
+                    # probes are recorded as not applicable (strings: ``violation_map`` compares dicts only), the row's accessible tree is still taken
+                    out["names"]["overview_modal_axe"] = "n/a: the legacy Overview note modal is not offered with the switch ON"
+                    out["names"]["overview_modal"] = None
+                    out["names"]["chores_notebox"] = None
+                    ui.goto(page, f"/Calendar/Chores?Start={window.d(0)}")
+                    out["names"]["chores_aria_snapshot_row"] = aria_snapshot(page, f'tr[data-row-id="{ids.row_user()}"]')
+                else:
+                    # Overview note modal
+                    ui.goto(page, f"/Calendar/Overview?Start={window.d(0)}")
+                    ui.qe_off(page)
+                    ui.click_cell_body(page, ids.row_user(), window.d(3), dbl=True)
+                    opened = ui.observe(page, "() => !!document.querySelector('#noteModal.is-open')", ms=5000)
+                    out["names"]["overview_modal_axe"] = _violations(page, "#noteModal") if opened else "modal not open"
+                    out["names"]["overview_modal"] = page.evaluate("""() => { const m = document.querySelector('#noteModal'); if (!m) return null;
+                        return {role: m.getAttribute('role'), ariaModal: m.getAttribute('aria-modal'), labelledby: m.getAttribute('aria-labelledby'),
+                                textareaLabel: (() => { const t = m.querySelector('textarea'); if (!t) return null; const l = t.id && document.querySelector('label[for="' + t.id + '"]');
+                                    return {aria: t.getAttribute('aria-label'), label: l ? l.textContent.trim() : null, placeholder: t.placeholder}; })(),
+                                focusInside: m.contains(document.activeElement)}; }""")
+                    page.keyboard.press("Escape")
+                    # Chores note box
+                    ui.goto(page, f"/Calendar/Chores?Start={window.d(0)}")
+                    ui.qe_off(page)
+                    ui.click_cell_body(page, ids.row_user(), window.d(4))
+                    wait_input(page)
+                    out["names"]["chores_notebox"] = page.evaluate("""() => { const t = Array.from(document.querySelectorAll('textarea, input[type=text]')).find(e => e.offsetParent && /note|הערה/i.test(e.placeholder || ''));
+                        return t ? {aria: t.getAttribute('aria-label'), labelledby: t.getAttribute('aria-labelledby'), placeholder: t.placeholder, focused: document.activeElement === t} : null; }""")
+                    out["names"]["chores_aria_snapshot_row"] = aria_snapshot(page, f'tr[data-row-id="{ids.row_user()}"]')
+                    page.keyboard.press("Escape")
                 # informational: the CURRENT week (past columns and today) - depends on the data of the day, so it is
                 # evidence in meta, never part of the compared payload
                 this_week = common.week_start(datetime.date.today())
