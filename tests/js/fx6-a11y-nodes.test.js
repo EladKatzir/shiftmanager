@@ -25,7 +25,7 @@ function text(doc, tag, attrs, value) { const e = node(doc, tag, attrs); e.textC
 
 /** A page with the layout's <main id="main-content"> (or without), an annotated grid with one chip that has details. */
 function makePage(options) {
-    const o = Object.assign({ main: true, sheet: false }, options || {});
+    const o = Object.assign({ main: true, sheet: false, modesOn: true }, options || {});
     const page = createPage({ touch: true, localizer: {} });
     const doc = page.doc;
     // The bottom sheet empties its body with `innerHTML = ''` before it fills it again; the fake DOM has no markup parser.
@@ -36,7 +36,7 @@ function makePage(options) {
         Object.defineProperty(el, 'innerHTML', { get: () => html, set: (value) => { html = String(value); el.nodes = []; el.text = ''; } });
         return el;
     };
-    doc.documentElement.setAttribute('data-calendar-modes', 'on');
+    if (o.modesOn) doc.documentElement.setAttribute('data-calendar-modes', 'on');
     const root = o.main ? node(doc, 'main', { id: 'main-content', class: 'app-content', tabindex: '-1' }) : doc.body;
     if (o.main) doc.body.appendChild(root);
     const chip = node(doc, 'div', { class: 'excel-calendar__assignment', 'data-assignment-id': '11', 'data-details-type': 'shift', 'data-details-id': '11' },
@@ -101,6 +101,22 @@ describe('FX-6 a11y: headings in the dialogs are h2, not h3', () => {
         assert.equal(title.tagName, 'H2');
         assert.equal(title.className, 'bottom-sheet__title', 'the class that carries the look is unchanged');
         assert.equal(p.doc.querySelector('.bottom-sheet').getAttribute('aria-labelledby'), 'bottom-sheet-title');
+    });
+
+    it('review FX-6 I-3: with the switch OFF the sheet title is the h3 it was at e02fd55 (the always-on file changes nothing there)', () => {
+        const p = makePage({ sheet: true, modesOn: false });
+        assert.equal(p.doc.documentElement.getAttribute('data-calendar-modes'), null, 'the layout marker is absent while the switch is off');
+        p.win.CalendarBottomSheet.open({ date: '2026-12-21', userName: 'Bob', assignments: [] });
+        const title = p.doc.querySelector('.bottom-sheet__title');
+        assert.ok(title, 'the title node exists');
+        assert.equal(title.id, 'bottom-sheet-title');
+        assert.equal(title.tagName, 'H3', 'switch-off page bytes stay the base ones');
+        assert.equal(title.className, 'bottom-sheet__title');
+    });
+
+    it('the bottom sheet builds the title from the switch marker only (no other condition)', () => {
+        const src = source(SHEET);
+        assert.match(src, /document\.createElement\(document\.documentElement\.getAttribute\('data-calendar-modes'\) === 'on' \? 'h2' : 'h3'\)/);
     });
 
     it('the details popover builds both of its titles (an assignment and a legacy-note view) as h2', () => {
