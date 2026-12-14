@@ -169,6 +169,8 @@ def cmd_killwatch(args):
     dbp = args.db or db.db_path()
     t0 = time.time()
     tl = []
+    if args.log_trigger:
+        return _killwatch_on_log(args, t0)
     first = None
     wal = dbp + "-wal"
     wal0 = None
@@ -216,6 +218,41 @@ def cmd_killwatch(args):
     return 2
 
 
+def _killwatch_on_log(args, t0):
+    """Trigger on the app's own file log instead of the database: EF writes the warning "The migration operation 'VACUUM;' from migration 'ApiKeyVacuum' cannot be
+    executed in a transaction" immediately BEFORE it runs the statement, so that line marks the start of the VACUUM; kill ``--delay`` seconds later (the VACUUM of a
+    large database is then mid-way).  Works whatever the journal mode is (a rollback-journal VACUUM locks the database for readers, so polling the history table cannot)."""
+    import glob
+    marker = "from migration 'ApiKeyVacuum'"
+    pattern = os.path.join(args.pub, "App_Data", "logs", "shiftmanager-*.log")
+    tl = []
+    while time.time() - t0 < args.timeout:
+        for f in glob.glob(pattern):
+            try:
+                with open(f, "r", encoding="utf-8", errors="replace") as fh:
+                    txt = fh.read()
+            except OSError:
+                continue
+            if marker in txt:
+                tl.append({"t": round(time.time() - t0, 3), "event": "VACUUM warning in the app log; kill in %.1fs" % args.delay})
+                time.sleep(args.delay)
+                pids = _app_pids(args.pub)
+                tl.append({"t": round(time.time() - t0, 3), "event": "kill", "pids": pids})
+                if not pids:
+                    print(json.dumps({"killed": False, "reason": "no ShiftManager.exe of --pub found", "timeline": tl}))
+                    return 4
+                for pid in pids:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+                time.sleep(1.0)
+                alive = _app_pids(args.pub)
+                tl.append({"t": round(time.time() - t0, 3), "event": "after kill", "stillAlive": alive})
+                print(json.dumps({"killed": not alive, "timeline": tl}))
+                return 0 if not alive else 5
+        time.sleep(0.05)
+    print(json.dumps({"killed": False, "reason": "timeout waiting for the VACUUM warning", "timeline": tl}))
+    return 2
+
+
 def cmd_logs(args):
     dst = _out("logs_%s" % args.name)
     os.makedirs(dst, exist_ok=True)
@@ -256,6 +293,8 @@ def main(argv=None):
     p.add_argument("--timeout", type=float, default=600.0)
     p.add_argument("--min-wal-growth", type=int, default=2 << 20)
     p.add_argument("--max-wait", type=float, default=3.0)
+    p.add_argument("--log-trigger", action="store_true", help="trigger on the 'VACUUM;' warning of the app's file log instead of polling the database")
+    p.add_argument("--delay", type=float, default=3.0, help="with --log-trigger: seconds between the warning and the kill")
     p.set_defaults(fn=cmd_killwatch)
     p = sub.add_parser("logs")
     p.add_argument("name")

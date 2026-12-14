@@ -1,7 +1,7 @@
 """QA-03b NT-66 / "a tab left open across the deploy": a daemon that holds REAL old pages (opened on the previous package) open while the server
 under them is stopped and the release build is started on the same database, then performs the old clients' writes from those old pages.
 
-    python qa03b_oldtabs.py open          # (run in the background) logs in as the molecule admin, opens Overview / Shifts / Chores, marks them, waits for commands
+    python qa03b_oldtabs.py open [--live] # (run in the background; --live leaves the old pages' own refresh/reload logic running) logs in as the molecule admin, opens Overview / Shifts / Chores, marks them, waits for commands
     python qa03b_oldtabs.py do ACTION     # status | overview-save | shifts-daynote | chores-text | quit   -> prints the daemon's JSON answer
 
 The old pages are the real thing (served by the previous build): their inline scripts and calendar-quick-entry.js / calendar-inline-edit.js are the
@@ -60,7 +60,7 @@ def pick_date(page):
     return page.evaluate("() => { const c = Array.from(document.querySelectorAll('td[data-row-id][data-date]')); return c.length ? c[Math.min(c.length - 1, 4)].dataset.date : null; }")
 
 
-def open_tabs():
+def open_tabs(freeze_refresh=True):
     out = {}
     pw = sync_playwright().start()
     browser = pw.chromium.launch(headless=True)
@@ -75,6 +75,15 @@ def open_tabs():
         scripts = page.evaluate("() => Array.from(document.scripts).map(s => s.getAttribute('src')).filter(Boolean).filter(s => /calendar/.test(s))")
         tabs[name] = page
         out[name] = {"url": page.url.replace(ui.base(), ""), "calendarScripts": scripts, "build": common.load_config().build_sha[:7]}
+        if freeze_refresh:
+            # A real old tab does NOT stay stale for long: the previous build's calendar-realtime.js refreshes the grid on every realtime event, on window focus
+            # (> 15 s since the last refresh) and on the click of an editable cell, and calendar-inline-edit.js falls back to location.reload() when that refresh
+            # fails (a stopped server) - the first attempt of this drill saw all three tabs reload themselves during the 3-minute restart and land on the release
+            # build.  To still exercise the OLD client's write path (a tab whose refresh never ran: frozen/backgrounded tab, laptop asleep over the deploy) the
+            # old module's own public dispose() is called: it removes those triggers and the connection and nothing else; the page and its scripts stay the
+            # previous build's.  Recorded in the evidence as realtimeDisposed.
+            out[name]["realtimeDisposed"] = page.evaluate("() => { try { if (window.CalendarRealtime) { window.CalendarRealtime.dispose(); return true; } return false; } catch (e) { return 'error: ' + e.message; } }")
+            page.wait_for_timeout(500)
     return pw, browser, ctx, tabs, out
 
 
@@ -174,11 +183,11 @@ def do_action(act, tabs):
     raise ValueError(act)
 
 
-def daemon():
+def daemon(freeze_refresh=True):
     os.makedirs(CTL, exist_ok=True)
     for f in os.listdir(CTL):
         os.remove(os.path.join(CTL, f))
-    pw, browser, ctx, tabs, opened = open_tabs()
+    pw, browser, ctx, tabs, opened = open_tabs(freeze_refresh)
     with open(os.path.join(CTL, "opened.json"), "w", encoding="utf-8") as f:
         json.dump(opened, f, indent=1)
     print("old tabs open:", json.dumps(opened))
@@ -233,7 +242,7 @@ def send(act, timeout=120):
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "open":
-        sys.exit(daemon())
+        sys.exit(daemon(freeze_refresh="--live" not in sys.argv))
     if len(sys.argv) >= 3 and sys.argv[1] == "do":
         sys.exit(send(sys.argv[2]))
     print(__doc__)

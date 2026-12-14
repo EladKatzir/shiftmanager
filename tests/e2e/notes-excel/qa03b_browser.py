@@ -280,7 +280,7 @@ def cmd_core(args):
                 ui.goto(page, "/Calendar/Shifts")
                 d = page.evaluate("() => { const c = Array.from(document.querySelectorAll('td[data-row-id][data-date]')); return c[Math.min(c.length - 1, 5)].dataset.date; }")
                 before = db.scalar("SELECT COUNT(*) FROM CalendarDayNotes")
-                res = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": d, "text": "QA03B-CORE legacy day note"}, allow_reload_prone=True)
+                res = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": d, "text": "QA03B-CORE legacy day note", "moleculeId": 1, "jobTypeId": 1}, allow_reload_prone=True)
                 after = db.scalar("SELECT COUNT(*) FROM CalendarDayNotes")
                 out["legacyDayNote"] = {"status": res["status"], "date": d, "rowsBefore": before, "rowsAfter": after, "body": (res.get("body") or "")[:160]}
                 ok = ok and res["status"] == 200 and after == before + 1
@@ -450,7 +450,6 @@ def cmd_nt66ab(args):
             out["B"] = {"row": row}
             if row and has_fn:
                 uid = int(row.split("-", 1)[1])
-                print("step B1 call", flush=True)
                 called = pb.evaluate("([dd, u]) => { try { window.quickAddTextEntry(dd, u, 'QA03B-NT66 old text entry'); return 'called'; } catch (e) { return 'threw ' + e; } }", [args.start, uid])
                 pb.wait_for_function("() => (window.__qa03bNet || []).some(r => r.url.indexOf('QuickAddTextEntry') >= 0 && r.status !== null && r.body !== null)", timeout=15000)
                 rec_b = pb.evaluate("() => (window.__qa03bNet || []).filter(r => r.url.indexOf('QuickAddTextEntry') >= 0).pop()")
@@ -476,6 +475,38 @@ def cmd_nt66ab(args):
     return 0 if out["pass"] else 1
 
 
+def cmd_fpdiff(args):
+    """Compare two ``fingerprint`` files (same pages, same data): scalar fields, the stylesheet/script lists and the per-class DOM counts that differ."""
+    def load(n):
+        with open(os.path.join(EVID_OUT, "fingerprint_%s.json" % n), encoding="utf-8") as f:
+            return json.load(f)
+    a, b = load(args.a), load(args.b)
+    out = {"a": args.a, "b": args.b, "buildA": a.get("build"), "buildB": b.get("build"), "personas": {}}
+    scalar = ("status", "rows", "cells", "chips", "legacyNotes", "qeToggle", "modeSelector", "annotLayer", "textLen", "textHash", "title")
+    for persona, pa in a["personas"].items():
+        pb = b["personas"].get(persona)
+        if not pb:
+            continue
+        rec = {}
+        for page, fa in pa.items():
+            if page == "_watch":
+                continue
+            fb = pb.get(page, {})
+            d = {k: {"a": fa.get(k), "b": fb.get(k)} for k in scalar if fa.get(k) != fb.get(k)}
+            for k in ("styles", "scripts", "htmlAttrs"):
+                sa, sb = set(fa.get(k) or []), set(fb.get(k) or [])
+                if sa != sb:
+                    d[k] = {"onlyA": sorted(sa - sb), "onlyB": sorted(sb - sa)}
+            ca, cb = fa.get("classCounts") or {}, fb.get("classCounts") or {}
+            cd = {c: {"a": ca.get(c, 0), "b": cb.get(c, 0)} for c in sorted(set(ca) | set(cb)) if ca.get(c, 0) != cb.get(c, 0)}
+            if cd:
+                d["classCountDiffs"] = cd
+            rec[page] = d if d else "identical"
+        out["personas"][persona] = rec
+    emit("fpdiff_%s_vs_%s" % (args.a, args.b), out)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -498,6 +529,10 @@ def main(argv=None):
     p.add_argument("--start", default="2026-12-27")
     p.add_argument("--personas", default="moladmin_oren,kabar_hir")
     p.set_defaults(fn=cmd_fingerprint)
+    p = sub.add_parser("fpdiff")
+    p.add_argument("a")
+    p.add_argument("b")
+    p.set_defaults(fn=cmd_fpdiff)
     a = ap.parse_args(argv)
     return a.fn(a) or 0
 
