@@ -63,6 +63,16 @@ public class CalendarChipNameSwitchOffRuleTests
         return string.Join("\n", bodies);
     }
 
+    /// <summary>The body of the rule(s) of <paramref name="selector"/> that declare <paramref name="property"/> (a selector may carry
+    /// more than one rule: the note's cap and its RTL direction share one).</summary>
+    private static string BodyDeclaring(string css, string selector, string property)
+    {
+        var bodies = Rules(css).Where(r => r.Selector == selector && Regex.IsMatch(r.Body, @"(?<![\w-])" + Regex.Escape(property) + @"\s*:"))
+            .Select(r => r.Body).ToList();
+        bodies.Should().NotBeEmpty($"a rule for '{selector}' declaring '{property}' must exist");
+        return string.Join("\n", bodies);
+    }
+
     private static Dictionary<string, string> Declarations(string body) =>
         Regex.Matches(body, @"(?<p>[\w-]+)\s*:\s*(?<v>[^;]+);")
             .ToDictionary(m => m.Groups["p"].Value, m => m.Groups["v"].Value.Trim());
@@ -91,7 +101,7 @@ public class CalendarChipNameSwitchOffRuleTests
     [Fact]
     public void TheAssignmentNote_OfARowChip_IsCappedAtHalfTheChip_AndGivesWayFirst_InCalendarCss()
     {
-        var note = Declarations(Body(CalendarCss, BaseNote));
+        var note = Declarations(BodyDeclaring(CalendarCss, BaseNote, "flex-shrink"));
 
         Number(note.GetValueOrDefault("max-inline-size"), "%").Should().BeInRange(1, 50, "a long note can take at most half of the chip: the name keeps the rest");
         Number(note.GetValueOrDefault("flex-shrink"), "").Should().BeGreaterThanOrEqualTo(100,
@@ -103,7 +113,8 @@ public class CalendarChipNameSwitchOffRuleTests
     public void TheBaseRules_ApplyWithTheSwitchOff_NoSwitchScope_NoImportant_LogicalPropertiesOnly()
     {
         var calendar = CalendarCss;
-        var rules = Rules(calendar).Where(r => r.Selector is BaseName or BaseNote).ToList();
+        var rules = Rules(calendar).Where(r => r.Selector is BaseName or BaseNote
+            && Regex.IsMatch(r.Body, @"flex-basis|flex-shrink")).ToList();
 
         rules.Should().HaveCount(2);
         rules.Should().OnlyContain(r => !r.Selector.Contains("data-annotations-enabled", StringComparison.Ordinal),

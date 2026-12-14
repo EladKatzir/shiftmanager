@@ -4613,15 +4613,28 @@
      - the note is capped at half of the chip and shrinks first (flex-shrink 1000: the shrink is weighted by the base size, so the
        name's share of a squeeze is about 1 in 5000 until the note is gone) - a long note gets the ellipsis, the name never does;
      - the name starts from 3ch (a soft floor: one letter and the ellipsis) and keeps its grow 1 / shrink 1, so with room to spare it
-       fills the row exactly as before and the chip's fixed controls (hover x and +, trainee badge) can still take their room.
-   The commitment chip (a column with its own rules) and the HOME chip (icons + time range) keep their own layout. */
-.excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-name {
+       fills the row exactly as before and the chip's fixed controls (hover x and +, trainee badge) can still take their room. The
+       floor is soft on purpose: a hard min-inline-size pushed those controls out of the chip in the narrow columns (EVT-02-FX).
+   The HOME chip (icons + name + time range + note) is the same name/note span pair in the same row flex box and is covered too
+   (fix round 1, review FX-B 4.1). The commitment chip is the one exception: it is a COLUMN (name over time, below), where a
+   flex-basis would be a height and a 50% cap would cut its time range, and its name cannot be squeezed by its note anyway. */
+.excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-name {
     flex-basis: 3ch;
 }
 
-.excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-note {
+.excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
     flex-shrink: 1000;
     max-inline-size: 50%;
+}
+
+/* FX-4 fix round 1 (RTL head clip): a Latin name on the RTL page is an LTR run inside an RTL block, so the ellipsis cut its HEAD
+   ("...t cleanup"). `unicode-bidi: plaintext` gives each user-text span the direction of its own first strong character: a Latin
+   name starts at the left and loses its tail, a Hebrew name starts at the right and loses its tail. The same rule as EVT-02-FX's
+   (calendar-annotations.css), now without the switch. No markup change; the commitment note stays an isolated LTR time range. */
+.excel-calendar__assignment-name,
+.excel-calendar__trainee-name,
+.excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
+    unicode-bidi: plaintext;
 }
 
 /* Capacity badge improved contrast */
