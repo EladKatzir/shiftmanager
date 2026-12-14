@@ -492,7 +492,9 @@
     function wrapElement(element, options = {}) {
         if (!element) return;
 
-        const { componentName = element.id || 'WrappedElement' } = options;
+        // FX-FINAL: not a destructuring default. The minifier (NUglify) renames `element` but leaves a name inside a destructuring
+        // default alone, so the served script threw "element is not defined" whenever no componentName was given.
+        const componentName = options.componentName === undefined ? (element.id || 'WrappedElement') : options.componentName;
 
         // Store reference to the element
         element._errorBoundaryOptions = {

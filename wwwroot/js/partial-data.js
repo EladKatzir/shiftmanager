@@ -142,12 +142,14 @@
      */
     function createSectionError(options) {
         const {
-            title = getMessage('sectionError'),
-            message = getMessage('sectionErrorDesc'),
             onRetry,
             onDismiss,
             showDismiss = false
         } = options;
+        // FX-FINAL: not destructuring defaults. The minifier (NUglify) renames getMessage but leaves a name inside a destructuring
+        // default alone, so the served script threw "getMessage is not defined" whenever the title or the message was omitted.
+        const title = options.title === undefined ? getMessage('sectionError') : options.title;
+        const message = options.message === undefined ? getMessage('sectionErrorDesc') : options.message;
 
         const culture = getCurrentCulture();
         const isRtl = culture === 'he-IL';

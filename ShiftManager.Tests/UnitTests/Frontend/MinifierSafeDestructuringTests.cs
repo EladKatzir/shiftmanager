@@ -70,7 +70,7 @@ public sealed class MinifierSafeDestructuringTests
             var isDeclaration = Regex.IsMatch(m.Value, @"^(?:const|let|var)\b");
             var isFunctionParameter = m.Value.StartsWith("function", StringComparison.Ordinal);
             var isPattern = isDeclaration
-                ? after.StartsWith('=') && !after.StartsWith("==") && !after.StartsWith("=>")          // const { a = 1 } = options;
+                ? after.StartsWith('=') && !after.StartsWith("==", StringComparison.Ordinal) && !after.StartsWith("=>", StringComparison.Ordinal)          // const { a = 1 } = options;
                 : isFunctionParameter
                     ? after.StartsWith(')') || after.StartsWith(',')                                       // function f({ a = 1 }) {}
                     : after.StartsWith(')') && after[1..].TrimStart().StartsWith("=>", StringComparison.Ordinal); // ({ a = 1 }) => {}
