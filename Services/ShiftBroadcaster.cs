@@ -329,7 +329,11 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyCompanyCalendarsAsync(int companyId, string changeType)
+    public Task NotifyCompanyCalendarsAsync(int companyId, string changeType) =>
+        NotifyCompanyCalendarsAsync(companyId, changeType, choresRosterChanged: false);
+
+    /// <inheritdoc/>
+    public async Task NotifyCompanyCalendarsAsync(int companyId, string changeType, bool choresRosterChanged)
     {
         if (companyId <= 0)
             return;
@@ -344,11 +348,11 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             // The calendars that render a desk's data: the molecule's Shifts calendars (the job-type-less one and every job-type
             // calendar that has people), its Chores calendar and the desk's own Overview / Team. One event each.
             var groups = await GroupsForShiftTypeAsync(moleculeId.Value, null);
-            if (await OverlaysOnAsync())   // the Chores calendar and the desk's Overview only draw it: switch on only (R159)
-            {
+            var overlays = await OverlaysOnAsync();   // the Chores calendar and the desk's Overview only draw it: switch on only (R159)
+            if (overlays || choresRosterChanged)      // ... unless the desk's people joined the Chores roster (its own data)
                 groups.Add(CalendarGroups.Chores(moleculeId.Value));
+            if (overlays)
                 groups.Add(CalendarGroups.Overview(companyId));
-            }
             foreach (var group in groups)
                 await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, DateOnly.FromDateTime(DateTime.Today), 0, string.Empty, changeType));
         }

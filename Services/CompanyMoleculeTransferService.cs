@@ -206,7 +206,7 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         if (_shiftBroadcaster is not null)
         {
             await _shiftBroadcaster.NotifyCalendarGroupsAsync(oldCalendars, ShiftChange.Updated);
-            await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
+            await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated, choresRosterChanged: true);
         }
         if (_choreBroadcaster is not null && sourceMoleculeId is int oldMolecule)
             await _choreBroadcaster.NotifyAsync(oldMolecule, new CalendarChoreChangedEvent(

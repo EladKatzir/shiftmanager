@@ -122,6 +122,13 @@ public interface IShiftBroadcaster
     Task NotifyCompanyCalendarsAsync(int companyId, string changeType);
 
     /// <summary>
+    /// <see cref="NotifyCompanyCalendarsAsync(int, string)"/> for a change that moved the desk's PEOPLE into the molecule (a desk moved to
+    /// another molecule): the molecule's Chores calendar then gains roster rows - its own data, not an overlay - so it is announced
+    /// even with FF_CALENDAR_ANNOTATIONS off (review rr1 m-1). Still one event per group; the desk's Overview stays an overlay (switch on only).
+    /// </summary>
+    Task NotifyCompanyCalendarsAsync(int companyId, string changeType, bool choresRosterChanged);
+
+    /// <summary>
     /// A person's job type changed (a roster change: they moved from one job-type calendar to another): one event to each Shifts calendar
     /// they are a row of NOW (home molecule + new job type, and the job-type-less calendar), to the calendar of their
     /// <paramref name="previousJobTypeId"/> they just left, and to the overlays (Chores calendar, desk Overview). One per distinct
