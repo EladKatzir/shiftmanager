@@ -226,7 +226,7 @@ public sealed class CalendarHubJoinTests : IAsyncLifetime
     [Fact]
     public async Task On_ATeamProjection_IsNotAnOverviewJoin()
     {
-        // POtherDeskDirector (active Desk2) can open Desk1 on Team, which has no realtime: no overview-1 join.
+        // POtherDeskDirector (active Desk2) can open Desk1 on Team: that is the team-1 group (CalendarHubTeamJoinTests), never an overview-1 join.
         (await JoinAsync(W.POtherDeskDirector, "overview-1", switchOn: true)).Should().BeFalse();
     }
 
@@ -285,6 +285,8 @@ public sealed class CalendarHubJoinTests : IAsyncLifetime
     [InlineData(W.PBRDirector, "shifts-2-1", null, false)]      // its DirectorHubAccess is SameAsRole (desk-scoped): no sibling molecule
     [InlineData(W.PEmployee, "overview-01", null, true)]        // legacy int.TryParse accepts a leading zero
     [InlineData(W.PEmployee, "shifts-1-01", null, true)]        // legacy parsing accepts this spelling
+    [InlineData(W.PEmployee, "team-1", null, false)]            // FX-2 round 3: the Team group exists with the switch on only
+    [InlineData(W.POtherDeskDirector, "team-1", null, false)]
     public async Task Off_LegacyJoinResultsAreUnchanged(int persona, string group, int? switchedDesk, bool expected)
     {
         (await JoinAsync(persona, group, switchOn: false, switchedDesk)).Should().Be(expected);

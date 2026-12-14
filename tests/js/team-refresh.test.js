@@ -3,8 +3,9 @@
  * TM-01 (behind FF_CALENDAR_ANNOTATIONS): the Team page refreshes the Overview annotations it projects when the tab becomes
  * visible again (visibilitychange) and when the page is restored from the back/forward cache (pageshow, persisted) - IN PLACE,
  * through triggerCalendarRefresh (calendar-inline-edit.js) and so through CalendarEditGuard: a Quick Entry time-off input that holds
- * typed text defers the refresh and replays it once, and the page is never reloaded over typed text. Team has no realtime channel
- * (it joins no hub group), so these two events are its only way to stay current; the first paint is the server render ("on load").
+ * typed text defers the refresh and replays it once, and the page is never reloaded over typed text. Since FX-2 round 3 Team also has a realtime
+ * channel (team-{companyId}, tests/js/team-realtime.test.js) whose events refresh it the same guarded way; these two events remain the
+ * fallback for a tab that was hidden or frozen, and the first paint is the server render ("on load").
  *
  * What runs here is the page's own code, cut out of Pages/Calendar/Team.cshtml: the block that starts at the "TM-01" comment inside
  * `@if (modeConfig is not null)`. The REAL calendar-inline-edit.js and the REAL CalendarEditGuard (calendar-annotations.js
