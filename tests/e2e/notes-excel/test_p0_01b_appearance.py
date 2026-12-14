@@ -51,6 +51,7 @@ import time
 
 import common
 import db
+import legacy_switch
 import scn
 import ui
 
@@ -489,6 +490,12 @@ def check_expectations(st, fx, snap):
 
 # ----------------------------------------------------------------------------------------------------------------- the test
 def run(ctx):
+    """FX-6: the legacy steps below need ``FF_CALENDAR_ANNOTATIONS`` OFF (the release seed ships it ON): ``legacy_switch`` flips it for the run and puts it back."""
+    with legacy_switch.switch_off(ctx):
+        return _run(ctx)
+
+
+def _run(ctx):
     cmp_path = ctx.args.get("compare")
     base = load_base(ctx, cmp_path) if cmp_path else None          # refusals happen here, before any write
     st = State(ctx)
