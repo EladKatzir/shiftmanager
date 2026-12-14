@@ -138,6 +138,11 @@ public class PurgeService : IPurgeService
                 _logger.LogInformation("Purge completed successfully. Deleted counts: {DeletedCounts}",
                     JsonSerializer.Serialize(result.DeletedCounts));
 
+                // FX-2 round 2: ONE refresh per calendar group that renders the desk's data (never one per deleted row), after the
+                // commit; nothing deleted, nothing to announce. Best effort (the broadcaster never throws).
+                if (_shiftBroadcaster is not null && result.DeletedCounts.Values.Sum() > 0)
+                    await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
+
                 // 8. Optional VACUUM (outside transaction)
                 if (request.RunVacuum)
                 {

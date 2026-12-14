@@ -329,6 +329,11 @@ public class MasterProgramService : IMasterProgramService
             }
         }
 
+        // FX-2 round 2: ONE event per calendar group for the whole run, however many programs and instances it generated (the
+        // generation of each program does not announce itself), after the commits. Best effort (the broadcaster never throws).
+        if (_shiftBroadcaster is not null && result.Values.Any(list => list.Count > 0))
+            await _shiftBroadcaster.NotifyInstancesAsync(result.Values.SelectMany(list => list.Select(i => i.Id)).ToList(), null, ShiftChange.Updated);
+
         var totalInstances = result.Values.Sum(list => list.Count);
         _logger.LogInformation(
             "Generated {TotalInstances} total instances from MasterProgram {MasterProgramId} across {ProgramCount} Programs ({FailureCount} program failures)",

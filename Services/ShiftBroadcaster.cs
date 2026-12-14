@@ -228,8 +228,31 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task NotifyCompanyCalendarsAsync(int companyId, string changeType)
-        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+    public async Task NotifyCompanyCalendarsAsync(int companyId, string changeType)
+    {
+        if (companyId <= 0)
+            return;
+        try
+        {
+            var moleculeId = await _db.Companies.AsNoTracking()
+                .Where(c => c.Id == companyId && c.MoleculeId != null)
+                .Select(c => c.MoleculeId)
+                .FirstOrDefaultAsync();
+            if (moleculeId is null)
+                return;
+            // The calendars that render a desk's data: the molecule's Shifts calendars (the job-type-less one and every job-type
+            // calendar that has people), its Chores calendar and the desk's own Overview / Team. One event each.
+            var groups = await GroupsForShiftTypeAsync(moleculeId.Value, null);
+            groups.Add(CalendarGroups.Chores(moleculeId.Value));
+            groups.Add(CalendarGroups.Overview(companyId));
+            foreach (var group in groups)
+                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, default, 0, string.Empty, changeType));
+        }
+        catch (Exception ex)
+        {
+            LogCompanyFailed(_logger, ex, companyId);
+        }
+    }
 
     /// <summary>
     /// F1: what these people's rows render changed, so the calendars that OVERLAY it refresh: the Chores calendar of each home molecule
@@ -306,6 +329,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     [LoggerMessage(EventId = 19422, Level = LogLevel.Warning,
         Message = "Resolving the Shifts groups of shift type {ShiftTypeId} failed; no event is sent for it")]
     private static partial void LogShiftTypeFailed(ILogger logger, Exception ex, int shiftTypeId);
+
+    [LoggerMessage(EventId = 19425, Level = LogLevel.Warning,
+        Message = "Resolving the calendars of desk {CompanyId} failed; no event is sent for it")]
+    private static partial void LogCompanyFailed(ILogger logger, Exception ex, int companyId);
 
     [LoggerMessage(EventId = 19424, Level = LogLevel.Warning,
         Message = "TabsChanged broadcast to {Group} failed; the write is stored and peers recover through the page refresh")]

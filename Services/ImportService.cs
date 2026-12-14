@@ -398,6 +398,11 @@ public partial class ImportService : IImportService
 
                 result.Success = true;
 
+                // FX-2 round 2: an import changed the desk's calendars in many places at once - ONE refresh per calendar group that
+                // renders the desk's data (never one per record), after the commit. Nothing inserted: nothing to announce.
+                if (_shiftBroadcaster is not null && result.Stats.Values.Sum(s => s.Inserted) > 0)
+                    await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
+
                 // Log audit
                 await _auditLogService.LogUserActionAsync(
                     currentUserId,

@@ -432,6 +432,10 @@ public class ShiftProgramService : IShiftProgramService
                 genResult.ErrorKey ?? "Error_ShiftProgramService_NotFound",
                 genResult.ErrorMessage ?? _localizer["Error_ShiftProgramService_NotFound"].Value);
         }
+        // FX-2 round 2: the generated instances appear on the Shifts calendars of the program's shift type - ONE event per calendar
+        // group for the whole run (never one per instance), after the commit. Best effort (the broadcaster never throws).
+        if (_shiftBroadcaster is not null && genResult.Value is { Count: > 0 } created)
+            await _shiftBroadcaster.NotifyInstancesAsync(created.Select(i => i.Id).ToList(), null, ShiftChange.Updated);
         return OperationResult<int>.Ok(genResult.Value?.Count ?? 0);
     }
 
