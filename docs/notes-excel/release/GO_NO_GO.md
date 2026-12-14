@@ -74,7 +74,7 @@ Status values: **DONE** (evidence named), **PENDING — QA-03b** (browser/lane d
 |---|---|---|---|
 | G-31 | API-key inventory statement run **on site** (RUNBOOK A.3); the user confirms which integrations write duties/chores and that the owners' grants allow it under P0-07; inactive-owner keys named in the release note | filled table | PENDING — owner |
 | G-32 | `site_counts.sql` run on site; counts compared with the rehearsal profile (re-size and re-run the rehearsal if materially different) | 13 numbers | PENDING — owner |
-| G-33 | **Production runs one in-process IIS worker** (no web garden) — confirmed on site | site configuration | PENDING — owner |
+| G-33 | **Production runs one in-process IIS worker** (Maximum Worker Processes = 1, no web garden) — confirmed on site. Why: the "Notify" duplicate guard and its 20-per-hour limit live in the memory of the process (so two workers would count separately and could double-notify), and the flag cache is per process | site configuration | PENDING — owner |
 | G-34 | `startupTimeLimit` decision (default 120 s; recommend raising to 300 s if the rehearsal first start was > 90 s) and where it is configured so a redeploy does not drop it | decision | PENDING — owner |
 | G-35 | **Switch owner** named (an Owner account) and the escalation path | fields above | PENDING — owner |
 | G-36 | **Hebrew-review owner** named | field above | PENDING — owner |
@@ -86,6 +86,7 @@ Status values: **DONE** (evidence named), **PENDING — QA-03b** (browser/lane d
 | G-42 | The user's **go** and the push/package decision (nothing has been pushed; `dev`/`release` untouched) | decision | PENDING — owner |
 | G-43 | Golden branch `ne/p0-arc-e02fd55` (`2ae1cd8`, R44a): keep (or tag) vs delete — deleting needs the owner's explicit OK | decision | PENDING — owner |
 | G-44 | **Switch-off criteria** (RUNBOOK Part D) confirmed or changed by the owner | decision | PENDING — owner |
+| G-46 | **Each site has its own `ApiKeyHmacSecret`** in its production configuration (new random value, not copied from another site, not the development constant; the application refuses to start outside Development without one). It hashes the API keys and also signs the Notify preview tokens and the busy-override tokens. Do not change it after keys were issued. The shipped template has no value; `FinalProductPublish/appsettings.Production.json` is generated and carries one concrete value that every site must replace. | site configuration (value never written into this file) | PENDING — owner |
 | G-45 | The site's real deploy procedure: plain file copy, or Owner → Backup → "Prepare for Update / Export Now" (deployment bundle restored at the next start)? The rehearsal covers a file copy only. | statement | PENDING — owner |
 
 ## F. Open owner decisions (none blocks code; each has a recommendation)
@@ -94,15 +95,18 @@ Status values: **DONE** (evidence named), **PENDING — QA-03b** (browser/lane d
 |---|---|---|
 | C1 / C1b | ImageSharp advisories: avatar decoding is already restricted to JPEG/PNG (UD-01); upgrade 3.1.11 → 4.x feasibility on the offline network | Defer the upgrade; check how NuGet packages reach the offline site first. |
 | C14 | GrantService job-type clause not bounded by the row's location (dormant: 0 of 96 job-typed AssignShifts rows in the snapshot) | Small task after release, after a read-only data check on the site data. |
-| C28 | Purge of Shifts + Swap requests rolls back on a foreign key when an old swap hangs on a removed shift | Own small task after release together with C19 (2)+(3); release note (done). |
+| C28 | Purge of Shifts + Swap requests rolled back on a foreign key when an old swap hung on a removed shift | **FIXED** (FX-3, `cc6abed`): the swap requests that point at a purged assignment are deleted first. Release note section 6 updated. |
 | C29 | Note marker 20×20 px on touch; 24 px required by WCAG 2.5.8 AA (week view fixed; month view @412 px not) | Accept the month view at 412 px as a documented exception. |
 | C31 | Keyboard path to details popovers | **Addressed by UI-05** (chips of the focused cell are tab stops, Enter/Space opens details); close it. The legacy day-note × in the header keeps `tabindex=-1` (pre-existing). |
-| C32 | By Person chip with a long note shows no shift name with the switch OFF (protected `calendar.css`) | Accept for this release; fix in `calendar.css` as the first after-release task. |
+| C32 | By Person chip with a long note showed no shift name with the switch OFF (protected `calendar.css`) | **FIXED** (FX-4, `59746b1`, `e856783`): name soft floor, the note shrinks first, also the HOME chip. Release note section 6 updated. |
 | C33 | Which browsers do the desks use? (floor Chrome/Edge 88, Firefox ESR 78; some layout refinements use `:has()`, Chrome/Edge 105+, Firefox 121+) | Owner names the browsers; only if older ones are in use, a small JS fallback task. |
-| C34 | Pre-existing: `GET /Api/Calendar/GetOverviewData?companyId=N` names all active accounts of any desk in the caller's molecule with notes, vacations, chores and quick-entry texts | Treat as intended for now, or approve a separate always-on fix (answer only for the active desk) — recommended **before or right after release**; needs approval. |
-| C35 | Chores after R93: a switched member's background refresh and live updates still check the home desk (page correct, stale until reload; no exposure) | Approve option (1): align `GetChoresData` and the hub join rule with the active desk, always on, **before release**. |
+| C34 / C41 | Pre-existing: `GET /Api/Calendar/GetOverviewData?companyId=N` named all active accounts of any desk in the caller's molecule, and the eight calendar data endpoints were wider than the pages that use them | **FIXED** (FX-1, always on): the data endpoints answer exactly for what the page offers, inside the caller's Project; `GetOverviewData` only for the active desk. Direct callers of another desk now get 403 (release note section 4.2). |
+| C35 | Chores after R93: a switched member's background refresh and live updates still checked the home desk | **FIXED** (FX-1, always on): `GetChoresData` and the legacy hub join accept the active desk's molecule. |
 | C36 / R142 | Overview writer's page Scripts section changed with the switch OFF (inline script → file + short init) | Confirm the ruling (accepted). |
-| C37 | Quick add / delete of a chore sends no live event (pre-existing) | Small always-on follow-up; in the final fix wave only if live Chores matters, otherwise after release. |
+| C37 | Quick add / delete of a chore sent no live event (pre-existing) | **FIXED** (FX-2, always on; its branch `ne/fx-2` merges separately, so this row is true once that merge is in): the chore writes and the other silent writers announce one refresh per affected calendar group after the commit. Release note section 6 updated. |
+| FX-FINAL / P0-09 concern 2 | The minified `error-states.js` threw "CONFIG is not defined" (NUglify leaves a script-local name inside a destructuring default un-renamed) | **FIXED** (always on): the three scripts with the pattern (`error-states.js`, `partial-data.js`, `error-boundary.js`) read the value in the function body; a lint test and a served-script test keep the pattern out. Found by minifying all 71 scripts with the real NUglify. |
+| FX-FINAL / client I-1 (with C42) | The Calendar Modes Guide was hardcoded bilingual JS | **FIXED**: 35 `ModesGuide_*` resx keys (both languages), one panel in the interface language (the EN / עברית tabs are gone while the feature is on). The Hebrew is the old guide's text verbatim; the owner's C42 term decisions now change it in the resx files only. `Calendar_MoreRows` ("N more rows...", feature on) is the one other new key. |
+| R158 | Owner purge and archive do not include Free Text, Cell Notes and their histories | **Decided: accepted for this release.** Recorded as DEF-ANNLIFE in `04_GAP_AND_RISK_REGISTER.md`; release note section 7. |
 | C38 | Team shows legacy Overview ("C") notes of another desk by the picker rule, not Project-bounded | Record under DEF-PRJ as accepted (confirm in QA-01) or bound the loader in the final fix wave (small). |
 | C39 | Page header 96 px too wide at 412 px (pre-existing) | Small always-on header fix with a screenshot round after the owner's play-test. |
 | R139 | Lost-update check at draft staging time is done on the server | Confirm. |
@@ -118,7 +122,7 @@ Status values: **DONE** (evidence named), **PENDING — QA-03b** (browser/lane d
 | F-H-R135-DOCK-OCCLUDES — the docked notes panel can occlude cells | UI-04 B | medium |
 | F-C-KEEP-EDITING-FOCUS, F-C-DELETE-OTHER-WORDING, F-G-TWO-H1 | UI-04 B | low |
 | F-CH-CELL-404 — `GET Annotations/Cell` 404 when a trainee-level user clicks a colleague's cell (composer still opens) | CH-B | check in the final rounds |
-| axe: 2 new moderate nodes with the switch on (heading-order `#bottom-sheet-title`, region `#calAccessChipHint`) | B3 | minor, fix wave B |
+| axe: 2 new moderate nodes with the switch on (heading-order `#bottom-sheet-title`, region `#calAccessChipHint`) | B3 | **fixed in FX-6** (the sheet title is h2 only with the switch on; the chip hint is a labelled region); re-check in the browser matrix |
 | Draft/Changes and CommitPreview need the roster gate when Overview drafts are allowed | TM-01 review M-4 | final fix wave |
 | OV-02 / OD-02 / SH-03 / TM-01 review minors; the "E. Final whole-branch review list" of `open-items.md` | reviews | final fix wave |
 | An existing legacy Overview note: confirm a keyboard/touch path exists now that LEG-02 and UI-05 are merged (earlier owner note said "mouse-only until LEG-02") | owner note | verify in QA-02 |
