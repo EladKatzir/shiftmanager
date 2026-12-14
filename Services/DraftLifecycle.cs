@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services.Annotations;
@@ -17,6 +18,7 @@ public class DraftLifecycle : IDraftLifecycle
     private readonly IReadOnlyDictionary<DraftSurface, IDraftReconciler> _reconcilers;
     private readonly IDraftAnnotationStaging? _annotationStaging;
     private readonly IAnnotationFeature? _annotationFeature;
+    private readonly ILogger<DraftLifecycle>? _logger;
 
     /// <param name="db">The request's context; the commit transaction is opened on it.</param>
     /// <param name="reconcilers">One per surface.</param>
@@ -24,14 +26,18 @@ public class DraftLifecycle : IDraftLifecycle
     /// compile unchanged; without it a commit never touches annotations.</param>
     /// <param name="annotationFeature">FND-07: FF_CALENDAR_ANNOTATIONS. Without it (or with the switch off) staged
     /// annotations are dropped and reported at commit, never applied.</param>
+    /// <param name="logger">FX-FINAL (final review M-1): where a failed best-effort send after the commit is reported.
+    /// Optional so that existing constructions compile unchanged; without it the failure is not reported.</param>
     public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers,
-        IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null)
+        IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null,
+        ILogger<DraftLifecycle>? logger = null)
     {
         _db = db;
         // One reconciler per surface. Duplicate registrations are a DI misconfiguration — fail loud.
         _reconcilers = reconcilers.ToDictionary(r => r.Surface);
         _annotationStaging = annotationStaging;
         _annotationFeature = annotationFeature;
+        _logger = logger;
     }
 
     private IDraftReconciler ReconcilerFor(DraftSurface surface) =>

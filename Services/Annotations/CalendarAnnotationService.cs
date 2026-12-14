@@ -554,7 +554,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             asModerator ? AnnotationChangeKind.ModeratorDeleted : AnnotationChangeKind.Deleted, userId, viaDraftSessionId);
     }
 
-    public async Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId)
+    public async Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId, int? baseVersion = null)
     {
         var note = await FindNoteAsync(noteId);
         if (note is null)

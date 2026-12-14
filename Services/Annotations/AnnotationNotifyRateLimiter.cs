@@ -17,6 +17,8 @@ public sealed class AnnotationNotifyRateLimiter
     private readonly object _gate = new();
     private readonly Dictionary<int, Queue<DateTimeOffset>> _sends = new();
 
+    internal int TrackedSenders { get { lock (_gate) return _sends.Count; } }
+
     public AnnotationNotifyRateLimiter(TimeProvider time)
     {
         _time = time ?? throw new ArgumentNullException(nameof(time));
