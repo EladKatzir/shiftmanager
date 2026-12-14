@@ -21,7 +21,8 @@ namespace ShiftManager.Services;
 /// <para><b>Overlays (F1).</b> A shift or leave write also changes what two other calendars render for the people concerned: the Chores
 /// calendar of their home molecule (<c>chores-{m}</c>) and the Overview / Team of their home desk (<c>overview-{c}</c>). They get the same
 /// <c>AssignmentChanged</c> (those pages answer it with their normal refresh), one per distinct group, inside the people's own
-/// molecule and desk only.</para>
+/// molecule and desk only. <b>Switch on only (round 3, R159):</b> with FF_CALENDAR_ANNOTATIONS off those pages answer any event with an
+/// unguarded reload, so the overlays wait for the switch; the Shifts calendars a write changes are announced either way.</para>
 /// </summary>
 public interface IShiftBroadcaster
 {

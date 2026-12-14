@@ -7,9 +7,13 @@ namespace ShiftManager.Services;
 
 /// <inheritdoc cref="IShiftBroadcaster"/>
 /// <remarks>
-/// <para><b>Always on.</b> These announcements fix a pre-existing bug (a shift, trainee or leave write that never reached the other
-/// open Shifts calendars), so they do not wait for FF_CALENDAR_ANNOTATIONS: every Shifts page already refreshes on
-/// <c>AssignmentChanged</c> with the switch off, as it does with it on.</para>
+/// <para><b>Always on - for the calendar the write changes.</b> These announcements fix a pre-existing bug (a shift, trainee or leave
+/// write that never reached the other open Shifts calendars), so the Shifts calendars they concern (the shift type's own, the
+/// job-type calendars a shared type renders on, a person's rows) do not wait for FF_CALENDAR_ANNOTATIONS: every Shifts page already
+/// refreshes on <c>AssignmentChanged</c> with the switch off, as it does with it on.</para>
+/// <para><b>Overlays: switch on only (FX-2 round 3, ruling R159).</b> The calendars that merely DRAW the data - the Chores calendar,
+/// the desk's Overview (and Team) - are told only while FF_CALENDAR_ANNOTATIONS is on: with it off those pages answer any event with an
+/// unguarded full reload (a typed note would be lost), with it on they swap in place through <c>CalendarEditGuard</c>.</para>
 /// <para><b>Which groups.</b> See <see cref="IShiftBroadcaster"/>: a typed shift type goes to its own calendar, a shared one to the
 /// job-type-less calendar and to every job-type calendar of the molecule that has people, a person to the calendars of their home
 /// molecule. Always inside one molecule, one event per distinct group.</para>
@@ -31,6 +35,9 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
+
+    /// <summary>R159: the overlay sends (Chores / Overview / Team) wait for the calendar annotations switch.</summary>
+    private Task<bool> OverlaysOnAsync() => _feature.IsEnabledAsync();
 
     private sealed record InstanceRow(int Id, DateOnly WorkDate, int ShiftTypeId, int MoleculeId, int? JobTypeId);
 
@@ -147,7 +154,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
                     single ? first.Id : 0, userId, null, first.WorkDate, single ? first.ShiftTypeId : 0, string.Empty, changeType));
             }
 
-            // F1: the calendars that overlay the people of these instances (Chores of their molecule, Overview of their desk).
+            // F1: the calendars that overlay the people of these instances (Chores of their molecule, Overview of their desk) -
+            // only while the switch is on (R159); with it off nothing below is read either.
+            if (!await OverlaysOnAsync())
+                return;
             var people = new HashSet<int>();
             if (userId is > 0)
                 people.Add(userId.Value);
@@ -222,8 +232,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         try
         {
             await SendPersonAsync(userId, moleculeId, jobTypeId, date, changeType);
-            // F1: the person was a row of that molecule's Chores calendar too (their desk's Overview: see NotifyDeskAsync).
-            await SendAsync(CalendarGroups.Chores(moleculeId), new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
+            // F1: the person was a row of that molecule's Chores calendar too (their desk's Overview: see NotifyDeskAsync) - an
+            // overlay, so only while the switch is on (R159).
+            if (await OverlaysOnAsync())
+                await SendAsync(CalendarGroups.Chores(moleculeId), new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
         }
         catch (Exception ex)
         {
@@ -272,7 +284,16 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     {
         if (companyId <= 0)
             return;
-        await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, date, 0, string.Empty, changeType));
+        try
+        {
+            // The desk's Overview / Team only draws what changed elsewhere: an overlay, switch on only (R159).
+            if (await OverlaysOnAsync())
+                await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, date, 0, string.Empty, changeType));
+        }
+        catch (Exception ex)
+        {
+            LogCompanyFailed(_logger, ex, companyId);
+        }
     }
 
     /// <inheritdoc/>
@@ -291,8 +312,11 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             // The calendars that render a desk's data: the molecule's Shifts calendars (the job-type-less one and every job-type
             // calendar that has people), its Chores calendar and the desk's own Overview / Team. One event each.
             var groups = await GroupsForShiftTypeAsync(moleculeId.Value, null);
-            groups.Add(CalendarGroups.Chores(moleculeId.Value));
-            groups.Add(CalendarGroups.Overview(companyId));
+            if (await OverlaysOnAsync())   // the Chores calendar and the desk's Overview only draw it: switch on only (R159)
+            {
+                groups.Add(CalendarGroups.Chores(moleculeId.Value));
+                groups.Add(CalendarGroups.Overview(companyId));
+            }
             foreach (var group in groups)
                 await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, default, 0, string.Empty, changeType));
         }
@@ -309,6 +333,8 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     /// </summary>
     private async Task SendOverlaysAsync(IReadOnlyCollection<PersonHome> homes, DateOnly date, string changeType)
     {
+        if (homes.Count == 0 || !await OverlaysOnAsync())
+            return;
         foreach (var inGroup in homes.GroupBy(h => CalendarGroups.Chores(h.MoleculeId)))
             await SendAsync(inGroup.Key, OverlayEvent(inGroup, date, changeType));
         foreach (var inGroup in homes.GroupBy(h => CalendarGroups.Overview(h.CompanyId)))

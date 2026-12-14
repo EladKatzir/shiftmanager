@@ -7,9 +7,11 @@ namespace ShiftManager.Services;
 
 /// <inheritdoc cref="IChoreBroadcaster"/>
 /// <remarks>
-/// <para><b>Always on.</b> These announcements fix a pre-existing bug (a chore write that never reached the other open Chores
-/// calendars), so they do not wait for FF_CALENDAR_ANNOTATIONS: the Chores page already listens for <c>ChoreChanged</c> with the
-/// switch off, as it does with it on.</para>
+/// <para><b>Always on - for the Chores calendar.</b> These announcements fix a pre-existing bug (a chore write that never reached the
+/// other open Chores calendars), so <c>chores-{m}</c> does not wait for FF_CALENDAR_ANNOTATIONS: the Chores page already listens for
+/// <c>ChoreChanged</c> with the switch off, as it does with it on.</para>
+/// <para><b>Overlays: switch on only (FX-2 round 3, ruling R159).</b> The Shifts calendars and the Overview / Team that merely draw
+/// the chore are told only while the switch is on (with it off the Overview page answers any event with an unguarded full reload).</para>
 /// <para><b>Which groups.</b> <c>chores-{moleculeId}</c> of the chore's own <see cref="Chore.MoleculeId"/> - the column the Chores
 /// calendar reads by (a chore without one is on no calendar and nobody is waiting for it) - and, because a chore also renders on the
 /// Shifts calendars the person is a row of and on their desk's Overview / Team (FX-2 round 2, F1), <c>shifts-{m}-{jobType}</c>,
@@ -98,6 +100,8 @@ public sealed partial class ChoreBroadcaster : IChoreBroadcaster
     {
         try
         {
+            if (!await _feature.IsEnabledAsync())   // R159: an overlay, switch on only
+                return;
             var homes = await CalendarHomes.ResolveAsync(_db, userIds);
             var byGroup = new Dictionary<string, List<int>>();
             void Add(string group, int userId)
