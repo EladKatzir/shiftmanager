@@ -62,6 +62,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
 import db
+import legacy_switch
 import scn
 import ui
 
@@ -347,6 +348,12 @@ def audit_rows(after_id, actions):
 # run
 # ----------------------------------------------------------------------------------------------------------------------
 def run(ctx):
+    """FX-6: the legacy steps below need ``FF_CALENDAR_ANNOTATIONS`` OFF (the release seed ships it ON): ``legacy_switch`` flips it for the run and puts it back."""
+    with legacy_switch.switch_off(ctx):
+        return _run(ctx)
+
+
+def _run(ctx):
     ids = scn.Ids()
     window = db.clean_window(weeks=2)
     start, day_b, day_c = window.d(0), window.d(2), window.d(3)

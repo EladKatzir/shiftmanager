@@ -355,6 +355,13 @@
     @* Calendar Table *@
     @if (Model.CalendarData.Rows.Any())
     {
+        // FX-6 (QA-02b1 D1, NT-35): a Workforce molecule without job types still lists its HOME / OFFLINE rows but has no calendar to
+        // annotate; say so, as the row-less page does. A C# statement, not markup: with the switch off (no mode configuration) it
+        // writes nothing and the page is byte for byte today's.
+        if (ShiftManager.Pages.Calendar.ShiftsModel.ShowsNoJobTypesHint(modeConfig, Model.MoleculeId, Model.IsTechMolecule, Model.AvailableJobTypes.Count))
+        {
+            <p class="cal-empty__message cal-no-jobtypes-hint" role="status" style="margin: 0.5rem 0 0.75rem; max-width: none">@Localizer["Calendar_Empty_NoJobTypes"]</p>
+        }
         @await Component.InvokeAsync("ExcelCalendarTable", Model.CalendarData)
     }
     else

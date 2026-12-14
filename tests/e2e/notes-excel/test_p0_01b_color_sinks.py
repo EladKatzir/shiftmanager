@@ -43,6 +43,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 import common
 import db
+import legacy_switch
 import scn
 import ui
 
@@ -671,6 +672,12 @@ def cleanup_and_digest(rn, before, ev):
 
 
 def run(ctx):
+    """FX-6: the legacy steps below need ``FF_CALENDAR_ANNOTATIONS`` OFF (the release seed ships it ON): ``legacy_switch`` flips it for the run and puts it back."""
+    with legacy_switch.switch_off(ctx):
+        return _run(ctx)
+
+
+def _run(ctx):
     run_ = Run(ctx)
     ev = run_.evidence
     ev.update(build=ctx.cfg.build_sha, label=LABEL, payloads=PAYLOADS, aborted=None, fixtures=empty_fixtures())

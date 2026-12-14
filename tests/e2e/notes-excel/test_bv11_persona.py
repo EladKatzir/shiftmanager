@@ -11,6 +11,7 @@ Not in the default selection (it writes fixtures and probes into the isolated DB
 import baselines
 import db
 import host_alerts
+import legacy_switch
 import persona_matrix
 from fixtures import bv11_fixtures
 
@@ -20,6 +21,12 @@ DEFAULT = False
 
 
 def run(ctx):
+    """FX-6 (SH-03 review M5): the fixtures and probes seed day notes through the LEGACY endpoint, which answers 400 LEGACY_WRITE_DISABLED with the switch ON (the release seed): ``legacy_switch`` runs the spec with it OFF and puts it back."""
+    with legacy_switch.switch_off(ctx):
+        return _run(ctx)
+
+
+def _run(ctx):
     window = db.clean_window(weeks=2)
     with host_alerts.exclude_disk_alerts() as host:      # the same capture as ``capture_baselines.py personas``: no dependence on the host's free disk (HX-03)
         fixtures = bv11_fixtures.ensure_all(ctx.browser, window)

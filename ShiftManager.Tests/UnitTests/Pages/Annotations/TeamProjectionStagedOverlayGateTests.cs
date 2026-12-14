@@ -23,7 +23,11 @@ namespace ShiftManager.Tests.UnitTests.Pages.Annotations;
 /// as for an unknown id". The two reads must agree: a hidden person is an unknown id, staged values included.
 ///
 /// <para>Overview has no draft of its own (<see cref="DraftAnnotationStaging"/> writes none), so the staged rows here are inserted
-/// raw — what a draft that predates a change of the viewer's desk, or a crafted row, would hold. Same people as
+/// raw — what a draft that predates a change of the viewer's desk, or a crafted row, would hold. FX-6 (TM-01 review M-4): this is
+/// DEFENSE IN DEPTH against a future change, not a closed live hole - all four staging entry points call <c>IsInDraft</c>, which needs
+/// the anchor to lie on the draft's own Shifts / Chores / On-Call calendar, and <c>DraftCalendarOf</c> never yields Overview, so no
+/// current path creates such a row. (<c>Draft/Changes</c> and <c>Draft/CommitPreview</c> list the owner's whole session without this
+/// gate; safe for the same reason, and they need it the day Overview drafts are allowed.) Same people as
 /// <see cref="TeamProjectionReadGateTests"/>: Alice is listed; Ina (inactive), Rina (no job type), Mila (Mil) and Bob (Desk2) are
 /// hidden; <see cref="Nobody"/> does not exist and holds no staged row.</para>
 /// </summary>

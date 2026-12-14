@@ -14,7 +14,7 @@ using ShiftManager.Services;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
 using ShiftManager.ViewComponents;
-using W =ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
+using W = ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
 
 namespace ShiftManager.Tests.UnitTests.Pages;
 

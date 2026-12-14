@@ -28,9 +28,10 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// disposed (the central directory is written then), so the recorded hash must be taken after that.
 ///
 /// These tests use REAL files in a private temp folder (never a mocked filesystem) and an independent SHA-256
-/// of the bytes on disk. Shown: on the original ordering on Windows they fail RED, because the read is refused
-/// with the sharing violation described above. Reasoning, not a shown result: <c>ZipArchive</c> writes its
-/// central directory only on dispose, so on a platform that allows the read, a hash taken before disposal would
+/// of the bytes on disk. Shown: on the original ordering on Windows the five hash / creation tests fail RED, because
+/// the read is refused with the sharing violation described above (FX-6, P0-ARC R38: the sixth, the same-name pin
+/// ARC06, passed in that RED run - it pins a name, not the hash, and does not read the file). Reasoning, not a shown
+/// result: <c>ZipArchive</c> writes its central directory only on dispose, so on a platform that allows the read, a hash taken before disposal would
 /// not match the finished file. That case was not run (this application deploys to Windows/IIS).
 /// </summary>
 public class ArchiveServiceZipHashTests : IDisposable

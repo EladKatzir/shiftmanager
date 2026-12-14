@@ -623,6 +623,8 @@
         "CalendarNotify_AlreadySent": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarNotify_AlreadySent"].Value)),
         "CalendarNotify_Failed": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarNotify_Failed"].Value)),
         "CalendarNotify_Partial": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["CalendarNotify_Partial"].Value)),
+        // FX-6 (QA-02b1 D2): a viewer on a read-only grid who picks "Add day note" on a day without header text (calendar-quick-entry.js)
+        "QuickEntry_DayNoteReadOnly": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DayNoteReadOnly"].Value)),
 </text>
 }
         "QuickEntry_DutyRowPeopleOnly": @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["QuickEntry_DutyRowPeopleOnly"].Value))

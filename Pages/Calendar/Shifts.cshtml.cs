@@ -416,6 +416,22 @@ public class ShiftsModel : PageModel
         && !string.IsNullOrEmpty(annotationConfig.ScopeKey);
 
     /// <summary>
+    /// FX-6 (QA-02b1 D1, NT-35): whether the page says "no job types are configured for this molecule" ABOVE a grid that has rows.
+    /// A Workforce molecule without job types still draws its HOME / OFFLINE rows (they belong to the molecule, not to a job type),
+    /// but it has no job-type calendar, so no annotation scope exists for it: without the hint the page shows rows and nothing
+    /// explains why no text or note can be added. The row-less page already carries the same message in its empty state. Only
+    /// with the annotation switch on (<paramref name="annotationConfig"/> is null while it is off: today's page, byte for byte)
+    /// and never for a Tech molecule (its calendar is keyed without a job type). "On" is "the page has a mode configuration", not
+    /// <c>Enabled</c>: the grid component rewrites <c>Enabled</c> on that same object once it runs (false for a calendar without a
+    /// scope), and this rule is asked before it. Static and pure, tested without rendering.
+    /// </summary>
+    public static bool ShowsNoJobTypesHint(AnnotationConfig? annotationConfig, int? moleculeId, bool isTechMolecule, int offeredJobTypes) =>
+        annotationConfig is not null
+        && moleculeId.HasValue
+        && !isTechMolecule
+        && offeredJobTypes == 0;
+
+    /// <summary>
     /// Resolves the effective active tab. Pure + static so it is unit-testable without the DB (PF10).
     /// null = the synthetic "All" pseudo-tab. Rules:
     ///   • no tabs in scope            → All (no strip).

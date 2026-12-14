@@ -113,7 +113,7 @@ test.describe('Module Q: Director Role Access', () => {
     await saveEvidence(page, EVIDENCE, 'Q-director-01-home.png', 'director');
   });
 
-  test('Q-director-02: Director sidebar has admin nav but NO Owner link', async ({ page }) => {
+  test('Q-director-02: Director sidebar has admin nav but is not the Owner (403 role proof)', async ({ page }) => {
     await login(page, 'dir.alhut@test', TEST_PASSWORD);
 
     // ASSERT: Admin-level nav is present (Director has AccessAdminNavigation)
@@ -182,7 +182,7 @@ test.describe('Module Q: Manager Role Access', () => {
     await saveEvidence(page, EVIDENCE, 'Q-manager-01-home.png', 'manager');
   });
 
-  test('Q-manager-02: Manager sidebar has admin nav (via grants), NO Owner link', async ({ page }) => {
+  test('Q-manager-02: Manager sidebar has admin nav (via grants) but is not the Owner (403 role proof)', async ({ page }) => {
     await login(page, 'mgr.alhut.tz@test', TEST_PASSWORD);
 
     // ASSERT: Calendar link is present (manager has admin nav)

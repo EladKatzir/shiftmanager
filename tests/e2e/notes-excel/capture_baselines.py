@@ -31,6 +31,7 @@ Hebrew) before any probe reads the page - see ``host_alerts.py``. Every other sy
 ``meta.hostAlerts`` (``[]`` when the host showed none) and ``meta.hostAlertsContexts``.
 """
 import argparse
+import contextlib
 import os
 import sys
 import time
@@ -39,6 +40,7 @@ import baselines
 import common
 import db
 import host_alerts
+import legacy_switch
 import run_e2e
 from common import ConfigError
 
@@ -165,6 +167,7 @@ def main(argv):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         ctx = run_e2e.Ctx(cfg, pw, browser)
+        stack = contextlib.ExitStack()
         try:
             ctx.current = "preflight"
             try:
@@ -176,6 +179,9 @@ def main(argv):
             finally:
                 ctx.close_contexts()
 
+            # FX-6: the baselines are the LEGACY surface (switch off). The release seed ships FF_CALENDAR_ANNOTATIONS ON, so it is switched off for
+            # the captures and put back when this run ends (a database without the flag - the golden build - is left alone; see legacy_switch.py).
+            stack.enter_context(legacy_switch.switch_off(ctx))
             anchor = db.first_clean_week(weeks=1)        # the session's first clean week: dates before it are frozen snapshot values
             print(f"session anchor (first clean future week): {anchor}")
             for kind in kinds:
@@ -220,8 +226,13 @@ def main(argv):
                     if res["unlisted"] or res["unused"]:
                         exit_code = 1
         finally:
-            ctx.close_contexts()
-            browser.close()
+            try:
+                # puts the switch back; it needs the browser, so before the browser is closed. The error in flight (if any) goes to the stack, so a
+                # failed restore is recorded and printed and never replaces the capture's own error (review FX-6 M-6).
+                legacy_switch.close_stack(stack, ctx, sys.exc_info())
+            finally:
+                ctx.close_contexts()
+                browser.close()
     for note in ctx.notes:
         print(f"NOTE: {note}")
     return exit_code

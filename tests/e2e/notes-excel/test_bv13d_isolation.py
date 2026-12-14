@@ -16,6 +16,7 @@ The Project-1 Owner rows (``owner1_into_p2``) are RECORDED, never asserted: they
 Not in the default selection: ``run_e2e.py --tag security`` (or ``--only bv13d*``).
 """
 import db
+import legacy_switch
 import scn
 import ui
 from fixtures import bv11_fixtures, make_second_tenant
@@ -50,6 +51,12 @@ def _listener(page, groups):
 
 
 def run(ctx):
+    """FX-6 (SH-03 review M5): the fixtures and probes seed day notes through the LEGACY endpoint, which answers 400 LEGACY_WRITE_DISABLED with the switch ON (the release seed): ``legacy_switch`` runs the spec with it OFF and puts it back."""
+    with legacy_switch.switch_off(ctx):
+        return _run(ctx)
+
+
+def _run(ctx):
     mode = ctx.args.get("iso", "fixed")
     assert mode in ("fixed", "baseline"), f"--arg iso={mode!r}: use 'fixed' or 'baseline'"
     ids = scn.Ids()

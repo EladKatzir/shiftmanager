@@ -295,7 +295,10 @@
         el.setAttribute('id', HINT_ID);
         el.className = 'cal-access-hint';
         el.textContent = strings().chipHint;
-        document.body.appendChild(el);
+        // FX-6 (QA-02b1 a11y): inside the page's <main> landmark, not loose in <body> (axe region: all content belongs to a landmark).
+        // The hint is read through aria-describedby, so where it sits changes nothing for a screen reader; a page without <main> keeps the body.
+        var landmark = document.getElementById('main-content') || document.querySelector('main');
+        (landmark || document.body).appendChild(el);
         return el;
     }
 
