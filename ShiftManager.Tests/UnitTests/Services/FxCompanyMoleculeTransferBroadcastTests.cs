@@ -85,8 +85,10 @@ public sealed class FxCompanyMoleculeTransferBroadcastTests : IDisposable
 
         await Service().MoveCompanyToMoleculeAsync(W.DeskB, W.Molecule2, W.Admin);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0" },
-            "no Chores / Overview overlay without the switch (R159)");
+        // Re-review m-1: the moved people are ROSTER rows of the new molecule's Chores calendar - its own data, so always on (like the old
+        // molecule's Chores calendar); only the desk's Overview is an overlay (R159).
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0", "chores-2" },
+            "no Overview overlay without the switch (R159), but the new Chores roster changed");
         _kit.Hub.Chore.Select(c => c.Group).Should().Equal("chores-1");
     }
 
