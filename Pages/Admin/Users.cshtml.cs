@@ -1849,7 +1849,7 @@ public partial class UsersModel : LocalizedPageModel
 
     /// <summary>
     /// FX-2: tells the peers' open calendars about assignments an admin action removed - the vacated shift slots (Shifts), the
-    /// canceled / deleted chores (Chores) and duties (On-Call). Called AFTER the data is committed; the chore and shift broadcasters are always on, the
+    /// canceled / deleted chores (Chores) and duties (On-Call). Called AFTER the data is committed; the chore and shift broadcasters announce the calendar a write changes whatever the switch says (their overlays wait for it, R159), the
     /// On-Call one keeps OD-02's switch; best effort, one event per distinct group, never broader than the molecule / area.
     /// <paramref name="dutyAreaId"/> is the area of the person's home desk when the caller captured it before the person was deleted;
     /// otherwise it is resolved here.

@@ -124,6 +124,20 @@ public sealed class FxOverlaySwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ShiftTypeAndCompanyAnnouncements_CarryToday_NotTheDefaultDate()
+    {
+        SwitchOn();
+        await _kit.SetJobTypeAsync(W.UserA, 5);
+        var shiftType = await _kit.AddShiftTypeAsync(1, 5);
+
+        await _kit.Shifts.NotifyShiftTypeAsync(shiftType, ShiftChange.Deleted);
+        await _kit.Shifts.NotifyCompanyCalendarsAsync(W.DeskA, ShiftChange.Updated);
+
+        _kit.Hub.Assignment.Should().NotBeEmpty();
+        _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.Date == DateOnly.FromDateTime(DateTime.Today), "0001-01-01 is a wire value no consumer expects (review M-7)");
+    }
+
+    [Fact]
     public async Task ChoreWrite_SwitchOff_AnnouncesOnlyTheChoresCalendar()
     {
         await _kit.SetJobTypeAsync(W.UserA, 5);

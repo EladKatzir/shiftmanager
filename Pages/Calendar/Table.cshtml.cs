@@ -34,7 +34,8 @@ public partial class TableModel : PageModel
     private readonly ITenantResolver _tenantResolver;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IAuditLogService _auditLogService;
-    // FX-2: the handlers that changed the grid without telling the peers (switch FF_CALENDAR_ANNOTATIONS, best effort).
+    // FX-2: the handlers that changed the grid without telling the peers (always on for the Shifts calendars the write changes; the
+    // Chores / Overview overlays wait for FF_CALENDAR_ANNOTATIONS, ruling R159; best effort).
     private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public TableModel(

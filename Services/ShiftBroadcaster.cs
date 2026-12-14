@@ -204,7 +204,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             if (type is null)
                 return;
             foreach (var group in await GroupsForShiftTypeAsync(type.MoleculeId, type.JobTypeId))
-                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, default, shiftTypeId, string.Empty, changeType));
+                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, DateOnly.FromDateTime(DateTime.Today), shiftTypeId, string.Empty, changeType));
         }
         catch (Exception ex)
         {
@@ -325,7 +325,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
                 groups.Add(CalendarGroups.Overview(companyId));
             }
             foreach (var group in groups)
-                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, default, 0, string.Empty, changeType));
+                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, DateOnly.FromDateTime(DateTime.Today), 0, string.Empty, changeType));
         }
         catch (Exception ex)
         {
