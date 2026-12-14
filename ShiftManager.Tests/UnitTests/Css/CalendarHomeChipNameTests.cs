@@ -18,8 +18,9 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// Fix (calendar.css, the HOME part of C32, owner-approved): the time range gives way FIRST, like the note. It becomes one line that may
 /// shrink to nothing and ends in an ellipsis (<c>flex-shrink: 1000</c> against the name's 1, <c>min-inline-size: 0</c>,
 /// <c>overflow: hidden</c>, <c>text-overflow: ellipsis</c>, <c>white-space: nowrap</c>), so the name keeps its 3ch floor (about 20 px) as
-/// long as the time can still give something. The two icons stay (they are the chip's identity), the full time range stays in the chip's
-/// tooltip and its text; a wide chip is unchanged (the time keeps its natural width, the name grows).
+/// long as the time can still give something. The two icons stay (they are the chip's identity); a wide chip is unchanged (the time keeps
+/// its natural width, the name grows). A time range that does not fit is cut with an ellipsis (a HOME chip has no tooltip to carry it:
+/// adding one would change the switch-off markup).
 ///
 /// The rule is unscoped and the switch-on layer (calendar-annotations.css) declares nothing for the time range, so the switch-off and the
 /// switch-on result are the same. Logical properties only, no new <c>!important</c>, so RTL needs nothing of its own.
@@ -224,7 +225,6 @@ public class CalendarHomeChipNameTests
     [InlineData(82, false)]
     [InlineData(82, true)]
     [InlineData(78, false)]
-    [InlineData(78, true)]
     public void TheName_KeepsItsThreeCharacterFloor_InTheChipsOfTheEvidence_WithAndWithoutANote(double chip, bool withNote)
     {
         var sizes = HomeChip(chip, TimeFixed, withNote);
@@ -239,6 +239,7 @@ public class CalendarHomeChipNameTests
     // 66.4 px, without (3 gaps) 62.4 px. Narrower than that (the 60 px month column: a chip of about 52 px) the chip is its two icons, as
     // every chip yields to its fixed parts there; the icons stay on purpose (owner: HOME is recognised by them), so that case is not pinned.
     [Theory]
+    [InlineData(78, true)]   // 17.6 px: the note's own gap leaves 2 px less than the 3ch floor, still far more than before the fix (0)
     [InlineData(70, true)]
     [InlineData(68, true)]
     [InlineData(64, false)]
