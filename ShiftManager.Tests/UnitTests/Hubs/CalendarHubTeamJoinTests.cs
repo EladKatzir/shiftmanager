@@ -38,9 +38,12 @@ public sealed class CalendarHubTeamJoinTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private async Task<bool> JoinAsync(int userId, string group, bool switchOn, int? switchedDesk = null)
+    private async Task<bool> JoinAsync(int userId, string group, bool switchOn, int? switchedDesk = null, int? forgedCookieDesk = null)
     {
         using var caller = _world.As(userId, switchedDesk);
+        // A FORGED switcher cookie: the request names a desk the caller's MemberCompanyIds claim does not list.
+        if (forgedCookieDesk is int forged)
+            caller.Http.Request.Headers["Cookie"] = string.Create(CultureInfo.InvariantCulture, $"member_selected_company={forged}");
         var feature = new Mock<IAnnotationFeature>();
         feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(switchOn);
         var rateLimiter = new Mock<IRateLimitingService>();
@@ -108,14 +111,26 @@ public sealed class CalendarHubTeamJoinTests : IAsyncLifetime
         (await JoinAsync(W.Owner, "team-4", switchOn: true)).Should().BeFalse("bounded by the active desk's Project (PDR-09)");
     }
 
-    [Fact]
-    public async Task AForgedSwitcherCookie_GainsNoTeam()
+    [Theory]
+    [InlineData(W.PEmployee, W.Desk3)]
+    [InlineData(W.PEmployee, W.Desk4)]
+    [InlineData(W.PGroupUser, W.Desk2)]
+    [InlineData(W.PGroupUser, W.Desk4)]
+    [InlineData(W.P2User, W.Desk1)]
+    public async Task AForgedSwitcherCookie_ChangesNothing_ItIsIgnoredWithoutAMembership(int persona, int forgedDesk)
     {
-        // PEmployee has no membership of Desk3 and no reach to it: the cookie is ignored, the caller stays on their own desk.
-        (await JoinAsync(W.PEmployee, "team-3", switchOn: true, switchedDesk: W.Desk3)).Should().BeFalse();
-        (await JoinAsync(W.PEmployee, "team-1", switchOn: true, switchedDesk: W.Desk3)).Should().BeTrue("the caller's real active desk");
-        // ... and a forged desk of another Project does not even open that Project.
-        (await JoinAsync(W.PEmployee, "team-4", switchOn: true, switchedDesk: W.Desk4)).Should().BeFalse();
+        // The cookie names a desk the caller has no membership of: the tenant resolver ignores it, so every Team join gives exactly
+        // the result it gives without the cookie.
+        foreach (var desk in new[] { W.Desk1, W.Desk2, W.Desk3, W.Desk4 })
+        {
+            var group = "team-" + desk.ToString(CultureInfo.InvariantCulture);
+            (await JoinAsync(persona, group, switchOn: true, forgedCookieDesk: forgedDesk))
+                .Should().Be(await JoinAsync(persona, group, switchOn: true), $"persona {persona}, forged {forgedDesk}, {group}");
+        }
+
+        // And the literal outcome that matters: a Project 1 employee never gets a Project 2 desk's Team, cookie or not.
+        (await JoinAsync(W.PEmployee, "team-4", switchOn: true, forgedCookieDesk: W.Desk4)).Should().BeFalse();
+        (await JoinAsync(W.PEmployee, "team-1", switchOn: true, forgedCookieDesk: W.Desk4)).Should().BeTrue("the caller's real active desk");
     }
 
     [Fact]
