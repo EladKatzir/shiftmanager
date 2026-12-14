@@ -556,6 +556,16 @@ def _selftest():
     assert not is_quiet({"busyProcesses": [], "cpuMeanPct": 35.0}) and not is_quiet({"busyProcesses": [], "cpuMeanPct": None})
     assert calibration_deviation(100.0, 119.0) < CALIBRATION_TOLERANCE < calibration_deviation(100.0, 125.0)
     assert 20 < cpu_calibration(1) < 3000
+    # the rate-limited /Api/Calendar/* endpoints: a 429 is no sample - wait Retry-After and ask again; the timing is that of the served request
+    served, slept = iter([(429, 90, 0.4, 2.0), (429, 90, 0.4, None), (200, 1234, 21.5, None)]), []
+    assert timed_get_limited("c", "/p", raw=lambda *a: next(served), sleep=slept.append) == (200, 1234, 21.5) and slept == [2.0, 1.0], slept
+    assert timed_get_limited("c", "/p", raw=lambda *a: (404, 0, 3.0, None), sleep=slept.append) == (404, 0, 3.0)
+    try:
+        timed_get_limited("c", "/p", raw=lambda *a: (429, 0, 0.1, 10.0), sleep=lambda s: None)
+    except AssertionError as ex:
+        assert "rate limited" in str(ex)
+    else:
+        raise AssertionError("a permanently rate-limited endpoint must fail, not loop")
     assert dataset_of({t: 0 for t in ANNOTATION_TABLES}) == "overhead"
     assert dataset_of(dict({t: 0 for t in ANNOTATION_TABLES}, CalendarCellNotes=3)) == "annotated"
     _selftest_fix_round_1()
@@ -690,6 +700,43 @@ def timed_get(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
         conn.close()
 
 
+API_LIMIT_MAX_WAIT_SEC = 120
+
+
+def _timed_get_with_retry_after(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT):
+    """-> (status, body bytes, ttfb ms, Retry-After seconds or None): ``timed_get`` that also hands back the ``Retry-After`` header of a 429."""
+    conn = http.client.HTTPConnection(host, port, timeout=60)
+    try:
+        t0 = time.perf_counter()
+        conn.request("GET", path, headers={"Cookie": cookie, "Accept": "text/html,application/json", "X-Requested-With": "XMLHttpRequest"})
+        resp = conn.getresponse()
+        ttfb = (time.perf_counter() - t0) * 1000
+        body = resp.read()
+        retry = resp.getheader("Retry-After")
+        return resp.status, len(body), ttfb, (float(retry) if retry and retry.replace(".", "", 1).isdigit() else None)
+    finally:
+        conn.close()
+
+
+def timed_get_limited(cookie, path, host="127.0.0.1", port=common.ISOLATED_PORT, raw=None, sleep=time.sleep):
+    """-> (status, body bytes, ttfb ms) for an ``/Api/Calendar/*`` endpoint (``GET Annotations/Range`` / ``CellFragment``). The UI limiter
+    (``RateLimitingMiddleware``) gives ALL ``/Api/Calendar/*`` requests of one user ONE bucket of 60 tokens a minute, refilled one a second, and answers
+    429 with ``Retry-After`` before the handler runs. ``measure`` sends 50+ requests (settle, 5 warm-ups, 30 samples) in a burst, so the first live run of
+    the Range measurement (P0-06c B, build 7d9e043 / 0ca5f0f) died on HTTP 429 after the nine minutes of page sweeps and lost them. A 429 is not a
+    sample: wait for the server's own ``Retry-After`` (a bounded condition wait on the server's state, at most ``API_LIMIT_MAX_WAIT_SEC`` per request) and
+    ask again; the timing returned is that of the request the handler served. ``raw`` / ``sleep`` are injectable for the offline self-test."""
+    raw = raw or _timed_get_with_retry_after
+    waited = 0.0
+    while True:
+        status, n, ttfb, retry = raw(cookie, path, host, port)
+        if status != 429:
+            return status, n, ttfb
+        wait = min(max(retry if retry is not None else 1.0, 1.0), 10.0)
+        waited += wait
+        assert waited <= API_LIMIT_MAX_WAIT_SEC, f"GET {path} stayed rate limited (HTTP 429) for {waited:g} s"
+        sleep(wait)
+
+
 def sweep_spreads(sweeps):
     """Pure: ``sweeps`` is a list of ``{view: summary}`` (measured sweeps) -> ``{view: (max - min) / median}`` of the sweeps' median TTFBs."""
     out = {}
@@ -767,14 +814,16 @@ def settle(cookie, path, getter=None):
     return {"rounds": len(medians), "settled": False, "medianMs": round(medians[-1], 2)}
 
 
-def measure(cookie, path):
-    state = settle(cookie, path)
+def measure(cookie, path, getter=None):
+    """5 warm-ups + 30 timed requests after the settle. ``getter`` (default ``timed_get``) is ``timed_get_limited`` for the rate-limited ``/Api/Calendar/*``."""
+    getter = getter or timed_get
+    state = settle(cookie, path, getter=getter)
     for _ in range(WARMUPS):
-        st, _n, _t = timed_get(cookie, path)
+        st, _n, _t = getter(cookie, path)
         assert st == 200, f"warm-up GET {path} -> HTTP {st}"
     sizes, times = [], []
     for _ in range(SAMPLES):
-        st, n, t = timed_get(cookie, path)
+        st, n, t = getter(cookie, path)
         assert st == 200, f"GET {path} -> HTTP {st}"
         sizes.append(n)
         times.append(t)
@@ -968,21 +1017,30 @@ def run(ctx):
     # AnnotationQueryBudgetTests); the entry that stood in for it until then is gone (the self-test checks that the xUnit test exists)
     abs_res, not_evaluated = {}, []
     rng = f"/Api/Calendar/Annotations/Range?scope={scope}&from={window.d(0)}&to={window.d(13)}"
-    probe, _n, _t = timed_get(cookie, rng)
+    abs_errors = []        # an endpoint measurement that could not be taken is a FAILURE, never a pass - but it must not throw the page sweeps away
+    probe, _n, _t = timed_get_limited(cookie, rng)
     if probe == 404:
         abs_res["range"] = "not evaluated: GET Annotations/Range answers 404 on this build / switch state"
         not_evaluated.append("GET Annotations/Range p95 (endpoint answers 404)")
     else:
-        r = measure(cookie, rng)
-        abs_res["range"] = {"ttfbMsP95": r["ttfbMsP95"], "bytesMedian": r["htmlBytesMedian"], "limit": ABS["range_p95_ms"]}
+        try:
+            r = measure(cookie, rng, getter=timed_get_limited)
+            abs_res["range"] = {"ttfbMsP95": r["ttfbMsP95"], "bytesMedian": r["htmlBytesMedian"], "limit": ABS["range_p95_ms"]}
+        except AssertionError as ex:
+            abs_res["range"] = {"error": str(ex)}
+            abs_errors.append(f"GET Annotations/Range could not be measured: {ex}")
     frag = f"/Api/Calendar/Annotations/CellFragment?scope={scope}&kind=person&date={window.d(1)}&target={ids.subject}"
-    probe, _n, _t = timed_get(cookie, frag)
+    probe, _n, _t = timed_get_limited(cookie, frag)
     if probe == 404:
         abs_res["cellFragment"] = "not evaluated: GET Annotations/CellFragment answers 404 on this build (UI-02 adds it)"
         not_evaluated.append("GET Annotations/CellFragment p95 and size (endpoint answers 404)")
     else:
-        f = measure(cookie, frag)
-        abs_res["cellFragment"] = {"ttfbMsP95": f["ttfbMsP95"], "bytesMedian": f["htmlBytesMedian"], "limits": {"ms": ABS["fragment_p95_ms"], "bytes": ABS["fragment_bytes"]}}
+        try:
+            f = measure(cookie, frag, getter=timed_get_limited)
+            abs_res["cellFragment"] = {"ttfbMsP95": f["ttfbMsP95"], "bytesMedian": f["htmlBytesMedian"], "limits": {"ms": ABS["fragment_p95_ms"], "bytes": ABS["fragment_bytes"]}}
+        except AssertionError as ex:
+            abs_res["cellFragment"] = {"error": str(ex)}
+            abs_errors.append(f"GET Annotations/CellFragment could not be measured: {ex}")
     abs_res["annotationQueriesPerRender"] = ("asserted server-side in xUnit, not measurable from outside: AnnotationQueryBudgetTests (the service: 2 commands on every "
                                              "calendar kind and level, independent of the data volume) and ShiftsPageAnnotationQueryCountTests (one render of the Shifts page: 2)")
     out["absolute"] = abs_res
@@ -998,15 +1056,16 @@ def run(ctx):
     # hard = failures that do not depend on the machine's speed; timing = failures that do; machine_state = why the timings cannot be compared with the
     # recording (comparison only); inconclusive = TTFB growths inside the measured noise band. ``judge`` turns them into pass / fail / inconclusive.
     hard, timing, machine_state, inconclusive = [], [], [], []
+    hard += abs_errors
     for key, v in out["views"].items():
         assert len(v["htmlBytesSamples"]) == SAMPLES and len(v["ttfbMsSamples"]) == SAMPLES, f"{key}: expected {SAMPLES} samples"
         if v["ttfbMsP95"] > SANITY_CEILING_MS:
             hard.append(f"{key}: p95 TTFB {v['ttfbMsP95']} ms exceeds the {SANITY_CEILING_MS} ms sanity ceiling")
     r = abs_res.get("range")
-    if isinstance(r, dict) and r["ttfbMsP95"] > ABS["range_p95_ms"]:
+    if isinstance(r, dict) and "ttfbMsP95" in r and r["ttfbMsP95"] > ABS["range_p95_ms"]:
         timing.append(f"GET Range p95 {r['ttfbMsP95']} ms > {ABS['range_p95_ms']} ms")
     f = abs_res.get("cellFragment")
-    if isinstance(f, dict):
+    if isinstance(f, dict) and "ttfbMsP95" in f:
         if f["ttfbMsP95"] > ABS["fragment_p95_ms"]:
             timing.append(f"GET CellFragment p95 {f['ttfbMsP95']} ms > {ABS['fragment_p95_ms']} ms")
         if f["bytesMedian"] > ABS["fragment_bytes"]:
