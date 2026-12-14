@@ -33,7 +33,7 @@ public sealed class AnnotationPermissionsGoldenTests : IDisposable
         W.M2ShiftViewer
     };
 
-    private static IEnumerable<CalendarRef> Calendars() => new[]
+    private static CalendarRef[] Calendars() => new[]
     {
         CalendarRef.OnDuty(W.Area1), CalendarRef.OnDuty(W.Area2), CalendarRef.OnDuty(W.Area3),
         CalendarRef.Chores(W.Molecule1), CalendarRef.Chores(W.Molecule2), CalendarRef.Chores(W.Molecule4),
