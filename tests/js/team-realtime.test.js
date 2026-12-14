@@ -60,7 +60,7 @@ function realtimeScript() {
         setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, setInterval: timers.setInterval, clearInterval: timers.clearInterval,
         Date, Math, Promise, console
     });
-    return { rt: window.CalendarRealtime, connections, timers };
+    return { rt: window.CalendarRealtime, connections, timers, window };
 }
 
 test("calendarType 'team' joins the group team-{companyId}", async () => {
@@ -91,12 +91,20 @@ test('a Team event without a page handler falls through to the page refresh (no 
     let refreshes = 0;
     p.rt.initialize({ calendarType: 'team', scope: { companyId: 7 }, onRefresh: async () => { refreshes++; }, handlers: {} });
     await settle();
-    for (const name of ['AssignmentChanged', 'NoteChanged', 'AnnotationChanged', 'ChoreChanged']) {
+    for (const name of ['AssignmentChanged', 'NoteChanged', 'ChoreChanged', 'DayNoteChanged']) {
         p.connections[0].handlers[name]({});
         p.timers.advance(5000);
         await settle();
     }
     assert.equal(refreshes, 4, 'each event refreshed the page once (debounced separately here)');
+    // The two annotation events are not a refresh: they go to the page's annotation module (which patches the one cell, or the grid for a
+    // bulk change), looked up at event time. Without the module they are ignored - nothing reloads.
+    const seen = [];
+    p.window.CalendarAnnotations = { onAnnotationChanged(e) { seen.push(['one', e]); }, onBulkChanged(e) { seen.push(['bulk', e]); } };
+    p.connections[0].handlers.AnnotationChanged({ calendarKey: 'team:7' });
+    p.connections[0].handlers.AnnotationsBulkChanged({ calendarKey: 'team:7' });
+    assert.deepEqual(seen.map((s) => s[0]), ['one', 'bulk']);
+    assert.equal(refreshes, 4);
 });
 
 // ---- the Team page's script ------------------------------------------------------------------------------------------------------
