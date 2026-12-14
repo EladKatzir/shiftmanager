@@ -22,7 +22,6 @@ public class GetOverviewDataModel : PageModel
 {
     private readonly ICalendarTextEntryService _textEntryService;
     private readonly ITenantResolver _tenantResolver;
-    private readonly IScopeFilterService _scopeFilterService;
     private readonly AppDbContext _db;
     private readonly ILogger<GetOverviewDataModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
@@ -30,14 +29,12 @@ public class GetOverviewDataModel : PageModel
     public GetOverviewDataModel(
         ICalendarTextEntryService textEntryService,
         ITenantResolver tenantResolver,
-        IScopeFilterService scopeFilterService,
         AppDbContext db,
         ILogger<GetOverviewDataModel> logger,
         IStringLocalizer<SharedResources> localizer)
     {
         _textEntryService = textEntryService;
         _tenantResolver = tenantResolver;
-        _scopeFilterService = scopeFilterService;
         _db = db;
         _logger = logger;
         _localizer = localizer;
@@ -72,40 +69,27 @@ public class GetOverviewDataModel : PageModel
                 return new JsonResult(new { success = false, message = "Invalid company" }) { StatusCode = 400 };
             }
 
-            // SECURITY: Validate user has access to the requested company
-            // User can view their own company; cross-company requires molecule or area grants.
-            // IgnoreQueryFilters: the caller's OWN record must always be findable — the tenant filter
-            // is scoped to the (possibly switched) active company, which would exclude an Owner whose
-            // home company differs from the switched tenant, wrongly yielding a 401 "User not found".
+            // SECURITY (FX-1, C34): this endpoint answers only for the caller's ACTIVE desk (switcher-aware: Owner selector,
+            // member cookie validated against the MemberCompanyIds claim) — the Overview page renders that desk and passes it
+            // as companyId. Any other desk, a sibling desk of the same molecule or another Project's, gets the unauthorized
+            // answer: the response carries the whole roster with notes, time off, chores and quick-entry text.
+            // IgnoreQueryFilters: the caller's OWN record must always be findable — the tenant filter is scoped to the
+            // (possibly switched) active company, which would exclude an Owner whose home company differs from the switched
+            // tenant, wrongly yielding a 401 "User not found".
             var currentUser = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == currentUserId);
             if (currentUser == null)
             {
                 return new JsonResult(new { success = false, message = "User not found" }) { StatusCode = 401 };
             }
-            if (currentUser.CompanyId != effectiveCompanyId)
+            if (effectiveCompanyId != _tenantResolver.GetCurrentTenantId())
             {
-                // Not their own company — check if target company is in the user's molecule or area
-                var userCompany = await _db.Companies.FindAsync(currentUser.CompanyId);
-                var targetCompany = await _db.Companies.FindAsync(effectiveCompanyId);
-                var inSameMolecule = userCompany?.MoleculeId != null && targetCompany?.MoleculeId != null
-                    && userCompany.MoleculeId == targetCompany.MoleculeId;
-
-                if (!inSameMolecule)
-                {
-                    // Check broader scope grants (molecule/area level)
-                    var hasMoleculeAccess = await _scopeFilterService.ValidateScopeAccessAsync("molecule", null, "overview");
-                    var hasAreaAccess = await _scopeFilterService.ValidateScopeAccessAsync("area", null, "overview");
-                    if (!hasMoleculeAccess && !hasAreaAccess)
-                    {
-                        _logger.LogWarning("SECURITY: User {UserId} attempted to access overview for company {CompanyId} outside their scope",
-                            currentUserId, effectiveCompanyId);
-                        return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
-                    }
-                }
+                _logger.LogWarning("SECURITY: User {UserId} attempted to access overview for company {CompanyId} outside their active desk",
+                    currentUserId, effectiveCompanyId);
+                return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
             }
 
             // Get users in the effective company, capped for memory safety
-            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above via scope/grant checks
+            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above (the caller's active desk)
             var users = await _db.Users
                 .IgnoreQueryFilters()
                 .Where(u => u.CompanyId == effectiveCompanyId && u.IsActive)
@@ -124,7 +108,7 @@ public class GetOverviewDataModel : PageModel
             }).ToList();
 
             // Get vacations (approved only)
-            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above via scope/grant checks
+            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above (the caller's active desk)
             var vacations = await _db.TimeOffRequests
                 .IgnoreQueryFilters()
                 .Where(t => t.CompanyId == effectiveCompanyId
@@ -141,7 +125,7 @@ public class GetOverviewDataModel : PageModel
                 .ToListAsync();
 
             // Get chores (active only)
-            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above via scope/grant checks
+            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above (the caller's active desk)
             var chores = await _db.Chores
                 .IgnoreQueryFilters()
                 .Where(c => c.CompanyId == effectiveCompanyId && c.Date >= start && c.Date <= end && c.CanceledAt == null)
@@ -182,7 +166,7 @@ public class GetOverviewDataModel : PageModel
                 .ToListAsync();
 
             // Get shift assignments
-            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above via scope/grant checks
+            // SECURITY-AUDITED: IgnoreQueryFilters is SAFE — effectiveCompanyId validated above (the caller's active desk)
             var shifts = await _db.ShiftAssignments
                 .IgnoreQueryFilters()
                 .Include(sa => sa.ShiftInstance)

@@ -77,19 +77,14 @@ public class GetShiftsDataModel : PageModel
                 return new JsonResult(new { success = false, message = "Invalid scope parameters" }) { StatusCode = 400 };
             }
 
-            // SECURITY: Validate user has access to the requested molecule scope
+            // SECURITY: the molecule must be one the Shifts page offers this caller (their own active desk's molecule
+            // included), inside the caller's Project — FX-1 (C41). The old own-company fallback is part of that rule now.
             var hasAccess = await _scopeFilterService.ValidateScopeAccessAsync("molecule", moleculeId, "shifts");
             if (!hasAccess)
             {
-                // Also check if the user's own company belongs to this molecule
-                var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == currentUserId);
-                var userCompany = user != null ? await _db.Companies.FindAsync(user.CompanyId) : null;
-                if (userCompany?.MoleculeId != moleculeId)
-                {
-                    _logger.LogWarning("SECURITY: User {UserId} attempted to access shifts for molecule {MoleculeId} outside their scope",
-                        currentUserId, moleculeId);
-                    return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
-                }
+                _logger.LogWarning("SECURITY: User {UserId} attempted to access shifts for molecule {MoleculeId} outside their scope",
+                    currentUserId, moleculeId);
+                return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
             }
 
             // Get company IDs for molecule scope

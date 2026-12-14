@@ -287,20 +287,14 @@ public class ChoresModel : PageModel
 
     private async Task LoadAvailableMoleculesAsync(int userId, int userMoleculeId)
     {
-        // Use grant-based scope resolution that handles all scope levels
-        // (Project → Area → Molecule → Company → Self)
-        var moleculeIds = new HashSet<int>(
-            await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewChores"));
-
-        // Also include molecules from AssignChores grant
-        foreach (var id in await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "AssignChores"))
-            moleculeIds.Add(id);
-
-        // Always include user's own molecule as fallback
-        moleculeIds.Add(userMoleculeId);
+        // Grant-based scope resolution (Project → Area → Molecule → Company → Self) for ViewChores and AssignChores, plus
+        // the user's own molecule, active only. Shared with the Chores data endpoints (ScopeFilterService, FX-1) and the
+        // annotation scope resolver, so the calendars a user can see and refresh are decided by one rule.
+        var moleculeIds = await ChoreCalendarAccess.GetViewableMoleculeIdsAsync(
+            _db, _grantService, userId, userMoleculeId);
 
         AvailableMolecules = await _db.Molecules
-            .Where(m => moleculeIds.Contains(m.Id) && m.IsActive)
+            .Where(m => moleculeIds.Contains(m.Id))
             .OrderBy(m => m.DisplayName)
             .ToListAsync();
     }
