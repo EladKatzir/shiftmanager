@@ -701,6 +701,13 @@
                 }
                 var unsaved = cell.unsaved || null;
                 var viewOnly = !unsaved && (opts.readOnly === true || cell.canWrite !== true);
+                if (viewOnly && typeof opts.pendingText === 'string' && opts.pendingText) {
+                    // FX-6 (SH-03 review M2): the opener brought a suggestion to add (Quick Entry "Add day note") but this cell cannot be written by the
+                    // caller (the page's marker was stale). A view-only editor would drop the suggestion without a word, so say why and answer false:
+                    // the opener keeps what the user typed ("it did not open (it said why); the text stays here").
+                    safe(function () { view.hint('readOnly'); });
+                    return false;
+                }
                 if (!unsaved && !cell.ok) {
                     safe(function () { view.hint('cannotOpen'); });
                     return false;

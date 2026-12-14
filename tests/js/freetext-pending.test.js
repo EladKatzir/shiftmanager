@@ -219,9 +219,13 @@ test('pending panel: the suggestion equal to the saved text (as the server compa
 test('pending panel: a read-only header (the caller cannot write it) shows no panel and no text is added', async () => {
     const w = makeWorld({ canWrite: false });
     w.write(HEADER, 'Exercise day');
-    await w.editor.open(HEADER, ASK('Fire drill 10:00'));
+    // FX-6 (SH-03 review M2): it used to open view-only and drop the suggestion without a word; now it says so (read-only hint) and answers
+    // false, so Quick Entry keeps the typed text. See fx6-freetext-pending-readonly.test.js.
+    assert.equal(await w.editor.open(HEADER, ASK('Fire drill 10:00')), false);
     assert.equal(w.panel(), null);
-    assert.equal(w.view.text, 'Exercise day');
+    assert.equal(w.view.text, '', 'no editor was opened over the saved text, and nothing was added to it');
+    assert.equal(w.row(HEADER).text, 'Exercise day');
+    assert.deepEqual(w.hints, ['readOnly']);
 });
 
 test('pending panel: a second suggestion for the open anchor replaces the first one in the panel (the newest wins), nothing is lost from the saved text', async () => {
