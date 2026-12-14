@@ -25,6 +25,13 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     private readonly TimeProvider _time;
     private readonly IDraftSessionRequestCache? _sessions;
 
+    /// <param name="feature">The annotation switch (<c>FF_CALENDAR_ANNOTATIONS</c>).</param>
+    /// <param name="resolver">Resolves the calendar a page shows into the scope the permissions are computed for.</param>
+    /// <param name="authorizer">What the caller may do on the calendar (Free Text, notes, moderation).</param>
+    /// <param name="validator">Validates the anchors the configuration names.</param>
+    /// <param name="preferences">The caller's stored mode per calendar.</param>
+    /// <param name="db">The scoped database context.</param>
+    /// <param name="time">The clock (today's date for the anchors).</param>
     /// <param name="sessions">FX-5 (R143): the request's draft-session cache (registered scoped). The page's own lookup of its
     /// draft has already put the session there, so the check of the caller's own draft needs no read; without it (a caller that
     /// builds this class by hand) the session is read here, as before.</param>

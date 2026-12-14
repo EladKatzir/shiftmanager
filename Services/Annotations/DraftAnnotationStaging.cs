@@ -43,6 +43,15 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     private readonly ILogger<DraftAnnotationStaging> _logger;
     private readonly IDraftSessionRequestCache? _sessionCache;
 
+    /// <param name="db">The scoped database context (the staged rows and the draft sessions).</param>
+    /// <param name="resolver">Resolves an anchor into the calendar scope it belongs to.</param>
+    /// <param name="authorizer">What the drafter may write, checked at staging and again at commit.</param>
+    /// <param name="annotations">The live annotation service the commit applies the staged changes through.</param>
+    /// <param name="notifications">Content-free live events after a commit.</param>
+    /// <param name="audit">The audit log (ids, kinds and lengths only, never the text).</param>
+    /// <param name="teamRoster">The Team projection roster gate.</param>
+    /// <param name="timeProvider">The clock.</param>
+    /// <param name="logger">The logger.</param>
     /// <param name="sessionCache">FX-5 (R143): the request's draft-session cache (registered scoped). Only
     /// <see cref="CheckSessionAsync"/> uses it, the read-only gate of a render and of an annotation endpoint; staging,
     /// commit and discard read the session themselves. Without it (built by hand) <see cref="CheckSessionAsync"/> reads the row, as before.</param>

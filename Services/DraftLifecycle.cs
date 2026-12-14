@@ -12,7 +12,7 @@ namespace ShiftManager.Services;
 // (Spec F §5b, §7) through the reconciler before any live write, inside the transaction.
 // FND-07 (PDR-05, the approved exception to "never change draft commit"): an annotation pass runs inside the same
 // transaction, after the scheduling cells and before the session is marked committed — see CommitAsync.
-public class DraftLifecycle : IDraftLifecycle
+public partial class DraftLifecycle : IDraftLifecycle
 {
     private readonly AppDbContext _db;
     private readonly IReadOnlyDictionary<DraftSurface, IDraftReconciler> _reconcilers;
@@ -174,8 +174,8 @@ public class DraftLifecycle : IDraftLifecycle
             {
                 // Real-time notify is best-effort: a failed broadcast must not fail an applied commit — but it is reported
                 // (FX-FINAL, final server review M-1), so a stale peer calendar can be explained from the log.
-                _logger?.LogWarning(ex, "Draft commit {DraftSessionId}: the calendar broadcast failed after the commit was applied; other open calendars stay stale until they reload",
-                    session.Id);
+                if (_logger is not null)
+                    LogBroadcastFailed(_logger, ex, session.Id);
             }
         }
 
@@ -186,8 +186,8 @@ public class DraftLifecycle : IDraftLifecycle
             catch (Exception ex)
             {
                 // Best effort, as above — the annotations are committed; only their audit rows and live events are missing.
-                _logger?.LogWarning(ex, "Draft commit {DraftSessionId}: the annotation audit rows or live events failed after the commit was applied",
-                    session.Id);
+                if (_logger is not null)
+                    LogAnnotationPublishFailed(_logger, ex, session.Id);
             }
         }
 
@@ -204,6 +204,14 @@ public class DraftLifecycle : IDraftLifecycle
                     : null
         };
     }
+
+    [LoggerMessage(EventId = 19600, Level = LogLevel.Warning,
+        Message = "Draft commit {DraftSessionId}: the calendar broadcast failed after the commit was applied; other open calendars stay stale until they reload")]
+    private static partial void LogBroadcastFailed(ILogger logger, Exception exception, int draftSessionId);
+
+    [LoggerMessage(EventId = 19601, Level = LogLevel.Warning,
+        Message = "Draft commit {DraftSessionId}: the annotation audit rows or live events failed after the commit was applied")]
+    private static partial void LogAnnotationPublishFailed(ILogger logger, Exception exception, int draftSessionId);
 
     private static CellRef Describe(DraftSurface surface, CellKey cell) =>
         new(surface, cell.RowId, cell.Date,

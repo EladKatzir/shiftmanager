@@ -104,7 +104,7 @@ public sealed class SlotAnnotationsSurviveReassignmentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheAnnotationRows_HoldNoKeyToAShiftInstanceOrAnAssignment()
+    public void TheAnnotationRows_HoldNoKeyToAShiftInstanceOrAnAssignment()
     {
         foreach (var type in new[] { typeof(CalendarFreeText), typeof(CalendarCellNote), typeof(CalendarFreeTextRevision), typeof(CalendarCellNoteRevision) })
         {

@@ -129,7 +129,7 @@ public sealed class ShiftsNoJobTypesHintMarkupTests : IAsyncLifetime
             var actionContext = new ActionContext(http, routeData, descriptor);
 
             var engine = scope.ServiceProvider.GetRequiredService<IRazorViewEngine>();
-            var found = engine.GetPage(executingFilePath: null, pagePath: pagePath);
+            var found = engine.GetPage(executingFilePath: string.Empty, pagePath: pagePath);
             found.Page.Should().NotBeNull("the compiled page is found by the view engine");
             var page = (Page)found.Page;
             var view = engine.GetView(executingFilePath: null, viewPath: pagePath, isMainPage: true).EnsureSuccessful(originalLocations: null).View!;

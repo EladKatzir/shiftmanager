@@ -35,6 +35,7 @@ public sealed class PurgeSwapRequestForeignKeyTests : IDisposable
     private const int DeskX = 1;
     private const int DeskY = 2;
     private const int CurrentUserId = 100;
+    private static readonly string[] OnlySwapRequests = { "SwapRequests" };
     private static readonly DateOnly Cutoff = new(2026, 6, 1);
     private static readonly DateOnly OldDay = new(2026, 1, 10);
     private static readonly DateOnly NewDay = new(2026, 7, 1);
@@ -366,7 +367,7 @@ public sealed class PurgeSwapRequestForeignKeyTests : IDisposable
         result.Success.Should().BeTrue(Why(result));
         SwapIds().Should().NotContain(swap);
         AssignmentIds().Should().BeEquivalentTo(before, "a swap-only purge never deletes an assignment");
-        result.DeletedCounts.Keys.Should().BeEquivalentTo(new[] { "SwapRequests" });
+        result.DeletedCounts.Keys.Should().BeEquivalentTo(OnlySwapRequests);
         result.DeletedCounts["SwapRequests"].Should().Be(1);
     }
 

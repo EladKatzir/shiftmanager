@@ -26,7 +26,7 @@ namespace ShiftManager.Services;
 ///
 /// All purge operations MUST be preceded by a verified archive (E-04).
 /// </summary>
-public class PurgeService : IPurgeService
+public partial class PurgeService : IPurgeService
 {
     private readonly AppDbContext _db;
     private readonly ITenantResolver _tenantResolver;
@@ -480,11 +480,15 @@ public class PurgeService : IPurgeService
 
         if (dependents.Count > 0)
         {
-            _logger.LogInformation("Deleted {Count} SwapRequests that pointed at ShiftAssignments this purge deletes", dependents.Count);
+            LogDependentSwapRequestsDeleted(_logger, dependents.Count);
         }
 
         return dependents.Count;
     }
+
+    [LoggerMessage(EventId = 19500, Level = LogLevel.Information,
+        Message = "Deleted {Count} SwapRequests that pointed at ShiftAssignments this purge deletes")]
+    private static partial void LogDependentSwapRequestsDeleted(ILogger logger, int count);
 
     private async Task<int> DeleteChoresAsync(int companyId, DateOnly cutoffDate)
     {

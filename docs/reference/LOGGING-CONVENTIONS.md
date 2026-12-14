@@ -45,6 +45,8 @@ in the same file don't collide with sibling files.
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |
 | 19300–19399    | `Services/ValidationService.cs`          | ✅ In use (3 of 100 IDs allocated, C30: 19300 a regex match timed out, 19301 startup warm-up done, 19302 one validator failed to warm; no input values in these lines) |
+| 19500–19599    | `Services/PurgeService.cs`               | ✅ In use (1 of 100 IDs allocated, FX-3: 19500 the swap requests that pointed at a purged assignment were deleted) |
+| 19600–19699    | `Services/DraftLifecycle.cs`             | ✅ In use (2 of 100 IDs allocated, FX-FINAL M-1: 19600 the post-commit calendar broadcast failed, 19601 the post-commit annotation audit/events failed; both best effort, the commit stays applied) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,
