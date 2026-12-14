@@ -8,8 +8,8 @@ namespace ShiftManager.Services;
 /// <c>CapacityChanged</c> to <c>shifts-{molecule}-{jobType}</c>): a chore that replaces a shift, a trainee, a swap approval, the
 /// clean-up of a person's future shifts, approved time off. The event is <c>AssignmentChanged</c>: every Shifts page answers it
 /// with one in-place grid refresh whatever the payload, so no client changes.
-/// <para>Same shape as <see cref="IOnCallBroadcaster"/> (OD-02): behind the single switch FF_CALENDAR_ANNOTATIONS
-/// (<see cref="Annotations.IAnnotationFeature"/>) - OFF means nothing is sent and nothing is read from the database. Best effort:
+/// <para>Same shape as <see cref="IOnCallBroadcaster"/> (OD-02) but ALWAYS ON (FX-2 round 2, R1): these writes never reached the
+/// peers' open calendars, which is a bug, not a feature to switch. Best effort:
 /// an implementation never throws; the write has already happened and a peer that missed the event recovers through the
 /// focus / visibility / reconnect refresh (a failed send is logged). One event per distinct group, never one per row. The event
 /// carries ids, the date, the shift type and the change type only.</para>
@@ -24,7 +24,7 @@ public interface IShiftBroadcaster
     /// <summary>
     /// Shift instances changed (a slot filled, vacated, a trainee set): one event per distinct calendar group of their shift types.
     /// <paramref name="userId"/> is the person concerned (null for several or none). Instances that do not exist send nothing.
-    /// With the switch off nothing is read or sent. Never throws.
+    /// Never throws.
     /// </summary>
     Task NotifyInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType);
 
@@ -36,7 +36,7 @@ public interface IShiftBroadcaster
     /// <summary>
     /// What a person's row renders changed (time off, ...): one event to each Shifts calendar the person is a row of
     /// (home molecule + job type, and the job-type-less calendar of that molecule). A person without a home molecule sends
-    /// nothing. With the switch off nothing is read or sent. Never throws.
+    /// nothing. Never throws.
     /// </summary>
     Task NotifyPersonAsync(int userId, DateOnly date, string changeType);
 

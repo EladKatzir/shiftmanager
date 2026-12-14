@@ -331,8 +331,8 @@ public class UserCompanyTransferService : IUserCompanyTransferService
 
     /// <summary>
     /// FX-2: committed - tells the open calendars of the OLD desk that the person's shifts, chores and duties are gone and that their
-    /// row left, and the destination's Shifts calendars that it arrived. Each broadcaster is switch-gated (FF_CALENDAR_ANNOTATIONS),
-    /// best effort and never throws.
+    /// row left, and the destination's Shifts calendars that it arrived. The chore and shift broadcasters are always on, the On-Call one keeps OD-02's switch;
+    /// all are best effort and never throw.
     /// </summary>
     private async Task AnnounceMoveAsync(int userId, IReadOnlyCollection<int> instanceIds, IReadOnlyCollection<Chore> chores,
         IReadOnlyCollection<OnDuty> duties, int? dutyAreaId, int? oldMoleculeId, int? oldJobTypeId, DateOnly today)

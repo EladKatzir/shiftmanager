@@ -1212,7 +1212,7 @@ public partial class UsersModel : LocalizedPageModel
                 return RedirectToPage();
             }
 
-            // FX-2: the person's row joined / left the Shifts rosters, and a cleared trainer left their shifts (switch-gated).
+            // FX-2: the person's row joined / left the Shifts rosters, and a cleared trainer left their shifts.
             if (_shiftBroadcaster is not null)
             {
                 await _shiftBroadcaster.NotifyPersonAsync(id, DateOnly.FromDateTime(DateTime.Today), ShiftChange.Updated);
@@ -1795,8 +1795,8 @@ public partial class UsersModel : LocalizedPageModel
 
     /// <summary>
     /// FX-2: tells the peers' open calendars about assignments an admin action removed - the vacated shift slots (Shifts), the
-    /// canceled / deleted chores (Chores) and duties (On-Call). Called AFTER the data is committed; each broadcaster is switch-gated
-    /// (FF_CALENDAR_ANNOTATIONS), best effort, one event per distinct group, never broader than the molecule / area.
+    /// canceled / deleted chores (Chores) and duties (On-Call). Called AFTER the data is committed; the chore and shift broadcasters are always on, the
+    /// On-Call one keeps OD-02's switch; best effort, one event per distinct group, never broader than the molecule / area.
     /// <paramref name="dutyAreaId"/> is the area of the person's home desk when the caller captured it before the person was deleted;
     /// otherwise it is resolved here.
     /// </summary>
@@ -1901,7 +1901,7 @@ public partial class UsersModel : LocalizedPageModel
             entityId: u.Id,
             description: $"Set DoesShifts={doesShifts} for {u.DisplayName}" + (vacated > 0 ? $"; vacated {vacated} future shift(s)" : ""));
 
-        // FX-2: the vacated slots left the peers' Shifts grids (switch-gated, best effort).
+        // FX-2: the vacated slots left the peers' Shifts grids (best effort).
         await AnnounceRemovedAsync(id, vacatedInstanceIds, Array.Empty<Chore>(), Array.Empty<OnDuty>());
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture,
@@ -1999,7 +1999,7 @@ public partial class UsersModel : LocalizedPageModel
             entityId: u.Id,
             description: $"Set DoesChores={doesChores} for {u.DisplayName}" + (canceled > 0 ? $"; canceled {canceled} future chore(s)" : ""));
 
-        // FX-2: the canceled chores left the peers' Chores calendars (switch-gated, best effort).
+        // FX-2: the canceled chores left the peers' Chores calendars (best effort).
         await AnnounceRemovedAsync(id, Array.Empty<int>(), canceledRows, Array.Empty<OnDuty>());
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture,
@@ -2633,7 +2633,7 @@ public partial class UsersModel : LocalizedPageModel
 
             await transaction.CommitAsync();
 
-            // FX-2: committed - the peers' open calendars lose the person's rows (switch-gated, best effort, never throws).
+            // FX-2: committed - the peers' open calendars lose the person's rows (best effort, never throws).
             await AnnounceRemovedAsync(id, removedInstanceIds, removedChores, removedDuties, removedDutyArea);
             if (_shiftBroadcaster is not null && homeMoleculeId is int homeMolecule)
                 await _shiftBroadcaster.NotifyPersonAtAsync(id, homeMolecule, homeJobTypeId, DateOnly.FromDateTime(DateTime.Today), ShiftChange.Updated);

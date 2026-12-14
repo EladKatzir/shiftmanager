@@ -217,7 +217,7 @@ public class ChoreApiService
         _logger.LogInformation("Chore created: Id={Id}, UserId={UserId}, Date={Date}",
             chore.Id, dto.UserId, date);
 
-        // FX-2 (C37): stored - tell the peers' open Chores calendars (switch-gated, best effort).
+        // FX-2 (C37): stored - tell the peers' open Chores calendars (best effort).
         if (_choreBroadcaster is not null)
             await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
 

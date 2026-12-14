@@ -306,7 +306,7 @@ public class SwapRequestApiService
         _logger.LogInformation("Swap request approved: Id={Id}, Reviewer={Reviewer}",
             requestId, reviewerId);
 
-        // FX-2: committed - the two shifts changed hands on the peers' Shifts grids (switch-gated, best effort).
+        // FX-2: committed - the two shifts changed hands on the peers' Shifts grids (best effort).
         if (_shiftBroadcaster is not null)
         {
             var swapped = new List<int> { swapRequest.FromAssignment!.ShiftInstanceId };

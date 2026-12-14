@@ -1,14 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Hubs;
-using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
 /// <inheritdoc cref="IShiftBroadcaster"/>
 /// <remarks>
-/// <para><b>One reader of the switch, first.</b> Every entry point asks <see cref="IAnnotationFeature"/> before it touches the database
-/// or the hub, so with FF_CALENDAR_ANNOTATIONS off a writer pays nothing and the hub sees nothing (today's behaviour).</para>
+/// <para><b>Always on.</b> These announcements fix a pre-existing bug (a shift, trainee or leave write that never reached the other
+/// open Shifts calendars), so they do not wait for FF_CALENDAR_ANNOTATIONS: every Shifts page already refreshes on
+/// <c>AssignmentChanged</c> with the switch off, as it does with it on.</para>
 /// <para><b>Which groups.</b> See <see cref="IShiftBroadcaster"/>: a typed shift type goes to its own calendar, a shared one to the
 /// job-type-less calendar and to every job-type calendar of the molecule that has people, a person to the calendars of their home
 /// molecule. Always inside one molecule, one event per distinct group.</para>
@@ -19,15 +19,12 @@ namespace ShiftManager.Services;
 public sealed partial class ShiftBroadcaster : IShiftBroadcaster
 {
     private readonly ICalendarNotificationService _notifications;
-    private readonly IAnnotationFeature _feature;
     private readonly AppDbContext _db;
     private readonly ILogger<ShiftBroadcaster> _logger;
 
-    public ShiftBroadcaster(ICalendarNotificationService notifications, IAnnotationFeature feature, AppDbContext db,
-        ILogger<ShiftBroadcaster> logger)
+    public ShiftBroadcaster(ICalendarNotificationService notifications, AppDbContext db, ILogger<ShiftBroadcaster> logger)
     {
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
-        _feature = feature ?? throw new ArgumentNullException(nameof(feature));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -42,8 +39,6 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             return;
         try
         {
-            if (!await _feature.IsEnabledAsync())
-                return;
             var ids = shiftInstanceIds.Distinct().ToList();
             // SECURITY-AUDITED: SAFE - instances by explicit id (the writer's desk filter must not hide an instance of a sibling
             // desk of the molecule); only ids, the date and the shift type's molecule / job type are selected.
@@ -90,8 +85,6 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             return;
         try
         {
-            if (!await _feature.IsEnabledAsync())
-                return;
             var type = await _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking()
                 .Where(t => t.Id == shiftTypeId && t.MoleculeId != null)
                 .Select(t => new { MoleculeId = t.MoleculeId!.Value, t.JobTypeId })
@@ -114,8 +107,6 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             return;
         try
         {
-            if (!await _feature.IsEnabledAsync())
-                return;
             // SECURITY-AUDITED: SAFE - one user by explicit id; only the molecule id of their HOME desk and their job type are
             // selected, nothing about the person. Company carries no tenant filter.
             var home = await (from u in _db.Users.IgnoreQueryFilters().AsNoTracking()
@@ -140,8 +131,6 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             return;
         try
         {
-            if (!await _feature.IsEnabledAsync())
-                return;
             await SendPersonAsync(userId, moleculeId, jobTypeId, date, changeType);
         }
         catch (Exception ex)

@@ -1,15 +1,13 @@
 using ShiftManager.Hubs;
 using ShiftManager.Models;
-using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
 /// <inheritdoc cref="IChoreBroadcaster"/>
 /// <remarks>
-/// <para><b>One reader of the switch, first.</b> Every entry point asks <see cref="IAnnotationFeature"/> before it touches the hub, so
-/// with FF_CALENDAR_ANNOTATIONS off a chore writer pays nothing and the hub sees nothing (today's behaviour). The Chores page
-/// answers <c>ChoreChanged</c> with a full <c>location.reload()</c> while the switch is off, so an event sent with it off would
-/// only make every open Chores page of the molecule flash.</para>
+/// <para><b>Always on.</b> These announcements fix a pre-existing bug (a chore write that never reached the other open Chores
+/// calendars), so they do not wait for FF_CALENDAR_ANNOTATIONS: the Chores page already listens for <c>ChoreChanged</c> with the
+/// switch off, as it does with it on.</para>
 /// <para><b>Which group.</b> <c>chores-{moleculeId}</c> of the chore's own <see cref="Chore.MoleculeId"/> - the column the Chores
 /// calendar reads by (a chore without one is on no calendar and nobody is waiting for it). No database read is needed: the writers
 /// hold the row.</para>
@@ -20,13 +18,11 @@ namespace ShiftManager.Services;
 public sealed partial class ChoreBroadcaster : IChoreBroadcaster
 {
     private readonly ICalendarNotificationService _notifications;
-    private readonly IAnnotationFeature _feature;
     private readonly ILogger<ChoreBroadcaster> _logger;
 
-    public ChoreBroadcaster(ICalendarNotificationService notifications, IAnnotationFeature feature, ILogger<ChoreBroadcaster> logger)
+    public ChoreBroadcaster(ICalendarNotificationService notifications, ILogger<ChoreBroadcaster> logger)
     {
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
-        _feature = feature ?? throw new ArgumentNullException(nameof(feature));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -38,8 +34,6 @@ public sealed partial class ChoreBroadcaster : IChoreBroadcaster
             return;
         try
         {
-            if (!await _feature.IsEnabledAsync())
-                return;
             await _notifications.NotifyChoreChangedAsync(CalendarGroups.Chores(moleculeId), evt);
         }
         catch (Exception ex)

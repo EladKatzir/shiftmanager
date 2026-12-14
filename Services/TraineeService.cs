@@ -41,7 +41,7 @@ public class TraineeService : ITraineeService
     }
 
     /// <summary>
-    /// FX-2: the trainee chip of these shifts changed - tells the peers' open Shifts calendars (switch-gated, best effort, never
+    /// FX-2: the trainee chip of these shifts changed - tells the peers' open Shifts calendars (best effort, never
     /// throws). Skipped while the caller's transaction is still open (the time-off approval cancels shadowing inside one): the
     /// caller announces after its own commit, so a peer never refreshes onto data that is not there yet.
     /// </summary>
