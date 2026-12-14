@@ -159,8 +159,8 @@
       "path": "/scenarios/bv08/overview_2w/domNodes",
       "change": "changed",
       "old": 2821,
-      "new": 2822,
-      "reason": "DEF-HC: one C note that was hidden behind a chip in the 2-week Overview is now rendered (+1 element, the .excel-calendar__note span)"
+      "new": 2823,
+      "reason": "Two always-on elements: (1) DEF-HC (P0-04): one C note that was hidden behind a chip in the 2-week Overview is now rendered (+1 element, the .excel-calendar__note span); (2) OV-01 (C36, accepted by R142, FX-6 R3 finding D3): for a user who may write Overview notes the Scripts section links calendar-overview-notes.js with the switch off too (the former ~110-line inline note script became that file plus a short inline init), +1 <script src> element. Counted by document.getElementsByTagName('*')"
     },
     {
       "id": "P0-11-golden-bv07-audit-tail-0",
