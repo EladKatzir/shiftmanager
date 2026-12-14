@@ -130,8 +130,10 @@
         closeBtn.addEventListener('click', close);
 
         // Title
-        // FX-6 (QA-02b1 a11y): h2 - the sheet opens over a page whose headings stop at h1/h2, so an h3 skipped a level (axe heading-order)
-        var title = document.createElement('h2');
+        // FX-6 (QA-02b1 a11y): h2 - the sheet opens over a page whose headings stop at h1/h2, so an h3 skipped a level (axe heading-order).
+        // Only with the annotation switch on (<html data-calendar-modes="on">): this file is served with the switch off too, where the title
+        // stays the h3 it was at e02fd55 (review FX-6 I-3: the always-on set does not include the bottom sheet).
+        var title = document.createElement(document.documentElement.getAttribute('data-calendar-modes') === 'on' ? 'h2' : 'h3');
         title.className = 'bottom-sheet__title';
         title.id = 'bottom-sheet-title';
 
