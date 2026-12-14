@@ -91,15 +91,17 @@ POINT_JS = r"""([sel, idx]) => {
 
 # ---- focus (EVT-04-FX): where the keyboard focus is after the popover closed --------------------------------------------------------
 # A chip is addressed by (selector of the cell's chips, index), never by an attribute the test put on it, because a real grid refresh replaces the element.
-NORM_CHIP_JS = "const norm = (c) => { const k = c.cloneNode(true); k.removeAttribute('data-qa-opener'); k.removeAttribute('tabindex'); return k.outerHTML; };"
+# QA-02b1: UI-05 (cd4a607) makes a chip a tab stop while the focus is inside its cell: tabindex, the stop marker and - where the server gave none - role / aria-label / aria-describedby are its,
+# so they are left out of the before / after comparison (the same normalisation runs on both sides).
+NORM_CHIP_JS = "const norm = (c) => { const k = c.cloneNode(true); ['data-qa-opener', 'tabindex', 'data-cal-access-stop', 'role', 'aria-label', 'aria-describedby'].forEach(a => k.removeAttribute(a)); return k.outerHTML; };"
 
 OPENER_STATE_JS = "([sel, i]) => { " + NORM_CHIP_JS + r"""
   const chip = document.querySelectorAll(sel)[i] || null, a = document.activeElement;
   const desc = (e) => e ? (e.tagName + '.' + (e.className || '').toString().slice(0, 50) + (e.id ? '#' + e.id : '')) : null;
   const api = window.CalendarAssignmentDetails;
-  return { chipFound: !!chip, onChip: !!chip && a === chip, active: desc(a), tabindex: chip ? chip.getAttribute('tabindex') : null,
+  return { chipFound: !!chip, onChip: !!chip && a === chip, active: desc(a), tabindex: chip ? chip.getAttribute('tabindex') : null, stop: !!chip && chip.hasAttribute('data-cal-access-stop'),
            popover: !!document.querySelector('.assignment-details'), lastReturn: api && api.lastFocusReturn ? api.lastFocusReturn() : 'no-api',
-           html: chip ? norm(chip) : null, htmlBefore: window.__qaOpenerHtml || null, hadTabindex: window.__qaOpenerHadTabindex === true }; }"""
+           html: chip ? norm(chip) : null, htmlBefore: window.__qaOpenerHtml || null, hadTabindex: window.__qaOpenerHadTabindex === true, hadStop: window.__qaOpenerHadStop === true }; }"""
 
 # Watches the focus for ``ms`` of the page's own clock, one look per animation frame: the first frame on which the chip does not hold it.
 FOCUS_HOLD_JS = r"""([sel, i, ms]) => new Promise((resolve) => {
@@ -408,7 +410,7 @@ class DetailsRun:
         """Mark the chip about to be pressed (``data-qa-opener``; the focus checks themselves address the chip by position, so a refresh does not blind them) and keep its
         markup as it is BEFORE the press: the chip must look the same once the popover is gone (apart from the temporary tabindex the focus return needs)."""
         page.evaluate("([sel, i]) => { " + NORM_CHIP_JS + """ document.querySelectorAll('[data-qa-opener]').forEach(e => e.removeAttribute('data-qa-opener'));
-            const c = document.querySelectorAll(sel)[i]; if (c) { window.__qaOpenerHtml = norm(c); window.__qaOpenerHadTabindex = c.hasAttribute('tabindex'); c.setAttribute('data-qa-opener', '1'); } }""",
+            const c = document.querySelectorAll(sel)[i]; if (c) { window.__qaOpenerHtml = norm(c); window.__qaOpenerHadTabindex = c.hasAttribute('tabindex'); window.__qaOpenerHadStop = c.hasAttribute('data-cal-access-stop'); c.setAttribute('data-qa-opener', '1'); } }""",
                       [ui.cell_selector(row_id, date) + " .excel-calendar__assignment", index])
 
     @staticmethod
@@ -461,8 +463,11 @@ class DetailsRun:
         if not check(cp, st["chipFound"], f"{tag}: the chip that opened the popover is not in the page after the close - the focus check has nothing to look at"):
             return facts
         check(cp, st["onChip"], f"{tag}: two animation frames after the close the focus is on {st['active']}, not on the chip that opened the popover")
-        check(cp, st["tabindex"] == "-1", f"{tag}: the chip carries tabindex={st['tabindex']!r}; the focus return needs the temporary tabindex=-1 for as long as the chip holds the focus")
-        check(cp, not st["hadTabindex"], f"{tag}: the chip had a tabindex of its own BEFORE the press ({st['hadTabindex']}) - the 'temporary tabindex' reading would be wrong")
+        # QA-02b1: since UI-05 a chip of the focused cell is a tab stop of its own (tabindex 0 + data-cal-access-stop): the details module leaves such a chip as it is, so the focus
+        # return needs no temporary tabindex there.  Either contract is accepted; a chip that is NOT a stop still has to carry the temporary -1.
+        own_stop = st["stop"] and st["tabindex"] == "0"
+        check(cp, st["tabindex"] == "-1" or own_stop, f"{tag}: the chip carries tabindex={st['tabindex']!r} (stop marker {st['stop']}); the focus return needs the temporary tabindex=-1, or the UI-05 tab stop of its cell, for as long as the chip holds the focus")
+        check(cp, own_stop or not st["hadTabindex"], f"{tag}: the chip had a tabindex of its own BEFORE the press ({st['hadTabindex']}) without being the UI-05 tab stop - the 'temporary tabindex' reading would be wrong")
         check(cp, st["htmlBefore"] is None or st["html"] == st["htmlBefore"], f"{tag}: the chip's markup changed over open and close (tabindex aside): before {str(st['htmlBefore'])[:300]!r} / after {str(st['html'])[:300]!r}")
         if want_return is not None:
             check(cp, st["lastReturn"] == want_return, f"{tag}: lastFocusReturn() is {st['lastReturn']!r}, expected {want_return!r}")
@@ -478,13 +483,18 @@ class DetailsRun:
         else:
             page.mouse.click(blank["x"], blank["y"])
         try:
-            page.wait_for_function("([sel, i]) => { const c = document.querySelectorAll(sel)[i]; return !c || (!c.hasAttribute('tabindex') && document.activeElement !== c); }", arg=[sel, index], timeout=5000)
+            page.wait_for_function("([sel, i]) => { const c = document.querySelectorAll(sel)[i]; return !c || (c.getAttribute('tabindex') !== '-1' && document.activeElement !== c); }", arg=[sel, index], timeout=5000)
         except PlaywrightTimeout:
             st = self.focus_state(page, sel, index)
-            cp.append(f"{tag}: after {how} the chip still has tabindex={st['tabindex']!r} / focus on {st['active']} - the temporary tabindex was not taken off when the focus left")
+            cp.append(f"{tag}: after {how} the chip still has tabindex={st['tabindex']!r} / focus on {st['active']} - the temporary tabindex was not taken off when the focus left (QA-02b1: a tab stop of the cell, tabindex 0, is allowed)")
 
     def keyboard_inert(self, cp, tag, page, sel, index):
         """With the chip focused, Enter / Space / the arrows do nothing (no popover, no request, the focus stays): a chip is not a control."""
+        if self.focus_state(page, sel, index)["stop"]:
+            # QA-02b1: since UI-05 the focused chip is a keyboard entry to its details (Enter / Space open them, the arrows move between cells): "inert" is no longer the contract
+            # (test_ui02 / B1 / UI-05 prove the key path); recorded, not asserted.
+            self.evidence["observations"].append({"keyboardInertSkipped": tag, "why": "UI-05 chip tab stop"})
+            return
         mark = len(self.requests)
         stayed = []
         for key in ("Enter", " ", "ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"):

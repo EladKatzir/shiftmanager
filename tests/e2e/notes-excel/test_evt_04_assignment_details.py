@@ -902,7 +902,7 @@ class Run(DetailsRun):
                             first = samples[0]
                             check(cp, first["onNewChipOfSameCell"] and not first["isOldElement"], f"B10 refresh: right after the module handled the refresh the focus is on {first['active']} (old chip still in page: {first['oldStillInPage']}), not the new chip of the same cell")
                             check(cp, first["lastReturn"] == "chip", f"B10 refresh: lastFocusReturn() is {first['lastReturn']!r}, expected 'chip' (the new element of the same cell)")
-                            check(cp, first["tabindex"] == "-1", f"B10 refresh: the new chip carries tabindex={first['tabindex']!r}, expected the temporary -1")
+                            check(cp, first["tabindex"] in ("-1", "0"), f"B10 refresh: the new chip carries tabindex={first['tabindex']!r}, expected the temporary -1 (or, since UI-05, the cell's tab stop 0)")
                             check(cp, not first["popover"], "B10 refresh: the popover is still open after the grid was replaced")
                         # a trailing refresh (the page coalesces two) puts the focus on the CELL (inline-edit restores a focused cell): recorded, not asserted
                         self.grid_quiet(page, 1500)
