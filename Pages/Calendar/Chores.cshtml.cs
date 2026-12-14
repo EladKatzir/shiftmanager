@@ -126,6 +126,12 @@ public class ChoresModel : PageModel
     public string PreviousStart { get; set; } = string.Empty;
     public string NextStart { get; set; } = string.Empty;
 
+    /// <summary>
+    /// FX-7 (QA-02b2 D-A): whether a Chores calendar WITHOUT rows still draws its grid (the date headers only), so the header
+    /// annotations stay reachable. RED stub: always false (today's behaviour).
+    /// </summary>
+    public static bool RendersRowlessGrid(ExcelCalendarTableViewModel? calendar, AnnotationConfig? annotationConfig) => false;
+
     public async Task<IActionResult> OnGetAsync()
     {
         // Get current user ID
