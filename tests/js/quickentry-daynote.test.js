@@ -39,11 +39,12 @@ class LiveElement extends PageElement {
  *   draft       a Shifts draft is active (window.__draftSessionId)
  *   editor / notes / annotations   false = that module is not on the page
  *   rowId       the cell's row (shift-5 = By Shift, user-51 = By Person)
+ *   readOnly    the grid carries data-readonly="true" (a viewer without write permission)
  */
 function makePage(options) {
     const o = Object.assign({
         modesOn: true, writable: true, inWriteWindow: true, draft: false, editor: true, notes: true, annotations: true,
-        rowId: 'shift-5', canEnterTimeOff: false, openResult: true
+        rowId: 'shift-5', canEnterTimeOff: false, openResult: true, readOnly: false
     }, options || {});
     const page = createPage({ touch: false, pathname: '/Calendar/Shifts' });
     const doc = page.doc;
@@ -60,7 +61,7 @@ function makePage(options) {
     const header = node(doc, 'th', { class: 'excel-calendar__header-day', 'data-date': DATE });
     const cell = node(doc, 'td', { class: 'excel-calendar__cell', 'data-date': DATE, 'data-row-id': o.rowId, tabindex: '0' });
     const cell2 = node(doc, 'td', { class: 'excel-calendar__cell', 'data-date': '2026-12-22', 'data-row-id': o.rowId, tabindex: '0' });
-    const grid = node(doc, 'div', { class: 'excel-calendar', 'data-calendar-type': 'shifts' }, [
+    const grid = node(doc, 'div', Object.assign({ class: 'excel-calendar', 'data-calendar-type': 'shifts' }, o.readOnly ? { 'data-readonly': 'true' } : {}), [
         node(doc, 'table', {}, [
             node(doc, 'thead', {}, [node(doc, 'tr', {}, [header])]),
             node(doc, 'tbody', {}, [node(doc, 'tr', { 'data-row-id': o.rowId }, [cell, cell2])])
@@ -387,5 +388,56 @@ describe('SH-03: switch off - Quick Entry is today\'s', () => {
         p.key('Enter');
         await settle();
         assert.deepEqual(p.calls.legacy, [{ date: DATE, text: 'zzqq unmatched' }]);
+    });
+});
+
+describe('FX-6 (QA-02b1 D2 / L1-13): Quick Entry "Add day note" on a read-only grid', () => {
+    /** A reader's page: the grid is read-only and the header of this day has no band, so the annotation runtime names no anchor. */
+    function readerPage(extra) {
+        const p = makePage(Object.assign({ readOnly: true, writable: false }, extra || {}));
+        p.win.CalendarAnnotations.anchorOf = () => null;
+        return p;
+    }
+
+    it('says the calendar is read-only - not "the text could not be opened, try again" - and writes or opens nothing', async () => {
+        const p = readerPage();
+        p.type('Fire drill 10:00');
+        p.pick();
+        await settle();
+        assert.equal(p.calls.toasts.length, 1);
+        assert.doesNotMatch(p.calls.toasts[0].message, /could not be opened|Try again/i, 'a reader is not asked to retry');
+        assert.match(p.calls.toasts[0].message, /read-only/i);
+        assert.equal(p.calls.toasts[0].kind, 'warning');
+        assert.deepEqual(p.calls.editor, []);
+        assert.deepEqual(p.calls.notes, []);
+        assert.deepEqual(p.calls.legacy, []);
+    });
+
+    it('uses the localized read-only message when the page carries one', async () => {
+        const p = readerPage();
+        p.win.AppLocalizer = { QuickEntry_DayNoteReadOnly: 'LOCALIZED READ-ONLY' };
+        p.type('Fire drill 10:00');
+        p.pick();
+        await settle();
+        assert.equal(p.calls.toasts[0].message, 'LOCALIZED READ-ONLY');
+    });
+
+    it('a reader whose header DOES have an anchor (a band with text) still gets Add note', async () => {
+        const p = makePage({ readOnly: true, writable: false });
+        p.type('Fire drill 10:00');
+        p.pick();
+        await settle();
+        assert.equal(p.calls.notes.length, 1, 'the read-only message is for the missing anchor only');
+        assert.deepEqual(p.calls.toasts, []);
+    });
+
+    it('a writable page with no anchor keeps the "could not be opened" hint (it is a failure there, not a permission)', async () => {
+        const p = makePage();
+        p.win.CalendarAnnotations.anchorOf = () => null;
+        p.type('Fire drill 10:00');
+        p.pick();
+        await settle();
+        assert.equal(p.calls.toasts.length, 1);
+        assert.match(p.calls.toasts[0].message, /could not be opened/i);
     });
 });
