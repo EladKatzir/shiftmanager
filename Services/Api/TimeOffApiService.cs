@@ -15,9 +15,12 @@ public class TimeOffApiService
     private readonly AppDbContext _context;
     private readonly ILogger<TimeOffApiService> _logger;
     private readonly IVacationApprovalService _vacationApprovalService;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    public TimeOffApiService(AppDbContext context, ILogger<TimeOffApiService> logger, IVacationApprovalService vacationApprovalService)
+    public TimeOffApiService(AppDbContext context, ILogger<TimeOffApiService> logger, IVacationApprovalService vacationApprovalService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _context = context;
         _logger = logger;
         _vacationApprovalService = vacationApprovalService;
