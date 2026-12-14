@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Hubs;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Services;
 
@@ -19,11 +20,13 @@ namespace ShiftManager.Services;
 public sealed partial class ShiftBroadcaster : IShiftBroadcaster
 {
     private readonly ICalendarNotificationService _notifications;
+    private readonly IAnnotationFeature _feature;
     private readonly AppDbContext _db;
     private readonly ILogger<ShiftBroadcaster> _logger;
 
-    public ShiftBroadcaster(ICalendarNotificationService notifications, AppDbContext db, ILogger<ShiftBroadcaster> logger)
+    public ShiftBroadcaster(ICalendarNotificationService notifications, IAnnotationFeature feature, AppDbContext db, ILogger<ShiftBroadcaster> logger)
     {
+        _feature = feature ?? throw new ArgumentNullException(nameof(feature));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));

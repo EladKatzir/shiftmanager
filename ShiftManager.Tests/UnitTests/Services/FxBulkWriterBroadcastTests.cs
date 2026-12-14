@@ -300,7 +300,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = "Data Source=" + DbPath }).Build();
             Service = new PurgeService(Db, tenant.Object, archive.Object, Mock.Of<IAuditLogService>(), NullLogger<PurgeService>.Instance,
-                configuration, accessor.Object, cache.Object, new ShiftBroadcaster(Hub, Db, NullLogger<ShiftBroadcaster>.Instance));
+                configuration, accessor.Object, cache.Object, new ShiftBroadcaster(Hub, new ChoresPageHarness.FixedSwitch(true), Db, NullLogger<ShiftBroadcaster>.Instance));
         }
 
         public void Dispose()

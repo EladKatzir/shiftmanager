@@ -111,7 +111,8 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
 /// FX-2: the P0-07 <see cref="OnDutyScopeWorld"/> (real SQLite; Project 1: Area 1 = Molecule 1 = {DeskA, DeskB}, Area 2 = Molecule 2 =
 /// {DeskC}; Project 2: Area 3 = Molecule 3 = {DeskP2}) with the REAL <see cref="ChoreBroadcaster"/>, <see cref="ShiftBroadcaster"/> and
 /// <see cref="OnCallBroadcaster"/> over one <see cref="RecordingCalendarHub"/>, one context for all of them as in one scoped request.
-/// <c>switchOn</c> reaches only the On-Call broadcaster (OD-02's own gate); the chore and shift broadcasters are always on (FX-2 round 2).
+/// <c>switchOn</c> reaches the On-Call broadcaster (OD-02's own gate: every send) and, since round 3 (R159), the OVERLAY sends of the chore and
+/// shift broadcasters (the Chores / Overview / Team / Shifts calendars that merely draw the data); their own-calendar sends are always on.
 /// </summary>
 internal sealed class FxBroadcastKit : IDisposable
 {
@@ -125,8 +126,8 @@ internal sealed class FxBroadcastKit : IDisposable
             InTransaction = () => World.Db.Database.CurrentTransaction is not null
         };
         var feature = new ChoresPageHarness.FixedSwitch(switchOn);
-        Chores = new ChoreBroadcaster(Hub, World.Db, NullLogger<ChoreBroadcaster>.Instance);
-        Shifts = new ShiftBroadcaster(Hub, World.Db, NullLogger<ShiftBroadcaster>.Instance);
+        Chores = new ChoreBroadcaster(Hub, feature, World.Db, NullLogger<ChoreBroadcaster>.Instance);
+        Shifts = new ShiftBroadcaster(Hub, feature, World.Db, NullLogger<ShiftBroadcaster>.Instance);
         OnCall = new OnCallBroadcaster(Hub, feature, World.Db, NullLogger<OnCallBroadcaster>.Instance);
     }
 
