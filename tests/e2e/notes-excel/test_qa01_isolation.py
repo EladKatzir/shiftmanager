@@ -13,7 +13,8 @@ What a stranger must never get, and what the run proves (the numbers of the Note
   control is refused proves nothing and fails the run as UNPROVEN.
 * ``indistinguishable``: a foreign id answers exactly like an id that does not exist (NT-54).  A foreign ``changeId`` in ``CommitDraft`` -> 400 INVALID_ANNOTATION_RESOLUTIONS and the session stays untouched.
 * ``existing non-annotation writes`` (the BV-13 set, switch OFF, every persona -> Project 2 and the Project-2 manager -> Project 1): refused for everyone; the Project-1 Owner's rows are the
-  accepted DEF-PRJ (recorded, never failures; a row that is NOT in the recorded list is noted as an extension for the owner's decision).  The Project-scoped reads of ``Get*Data`` the same way (C34).
+  accepted DEF-PRJ (recorded, never failures; a row that is NOT in the recorded list is noted as an extension for the owner's decision).  The cross-Project reads of ``Get*Data`` are NOT
+  recorded any more: FX-1 (C41 / C34, always on) answers them 403 for EVERY caller, the Owner included, so a 200 is a failure (B-FINAL).
 * ``SignalR``: listeners of both Projects join each other's groups (annotations, shifts, chores, ``oncall-{area}``, overview); after writes in both Projects the control listeners have the
   events and no stranger got any.
 * ``deep links / Team / pages``: every persona fetches the Project-2 calendar pages (Shifts, Chores, On-Call, Overview, Team) and the Project-1 Owner opens them in a real browser: the annotation
@@ -56,9 +57,10 @@ ALL_STAGES = "setup,legacy,annot,drafts,hub,pages,notify,axe"
 REDUCED = ("range/", "cell/", "ftHistory/", "noteHistory/", "details/", "legacy/", "w/freeText/", "w/note/")
 REFUSED = (400, 401, 403, 404)
 OWNER = D.OWNER_ALIAS
-# DEF-PRJ rows RECORDED before this task (bv13d, BASE and head): the Project-1 Owner's QuickAddOnDuty and GetShiftsData into Project 2
-DEF_PRJ_LISTED = {("write", "onduty"), ("read", "shifts")}
-C34_OVERVIEW_ROLES = {"owner2", "dir_alhut", "areaadmin"}       # C34: GetOverviewData?companyId reaches any desk of any Project for these (and ViewOverview* holders)
+# DEF-PRJ rows RECORDED before this task (bv13d, BASE and head): the Project-1 Owner's QuickAddOnDuty into Project 2.  The READ row (GetShiftsData) and the C34 Overview roles were
+# removed by B-FINAL: FX-1 (C41: the data endpoints answer for the molecules / areas the page offers inside the caller's Project; C34: GetOverviewData answers the ACTIVE desk only)
+# closes every cross-Project data read, the Owner's included (the owner's C41 ruling supersedes the DEF-PRJ "reads" row).
+DEF_PRJ_LISTED = {("write", "onduty")}
 
 PAGES_JS = r"""() => ({ path: location.pathname + location.search, cfg: window.CalendarPageConfig || null, text: (document.body || {}).innerText || '',
     rows: document.querySelectorAll('tbody tr[data-row-id]').length, grid: !!document.querySelector('.excel-calendar'),
@@ -233,7 +235,7 @@ class Run:
                 else:
                     self.fail("legacy-writes", f"{alias} -> {'Project 1' if alias == K.P2_ALIAS else 'Project 2'}: {name} crossed the Project boundary (HTTP {row['status']}, effect {row['effect']})")
         self.ev["ownerDefPrj"] = dict(listed)
-        # data reads of the existing page endpoints (C34 / DEF-PRJ), then the calendar pages
+        # data reads of the existing page endpoints (FX-1: 403 for everyone), then the calendar pages
         self.safe("data reads", self.data_reads)
         self.safe("page views", self.view_pages, "switch-off")
         self.cleanup_sweep()
@@ -248,22 +250,13 @@ class Run:
             for kind, url in D.oracle_urls(v, w.w).items():
                 r = actor.get(url, limit=400000)
                 res[kind] = {"status": r.status, "leak": v.leaks(r.text) if r.status == 200 else []}
-                if r.status == 200 and alias != OWNER:
-                    grants = [g["Key"] for g in db.q("SELECT gt.Key FROM Grants g JOIN GrantTypes gt ON gt.Id = g.GrantTypeId WHERE g.UserId = ? AND gt.Key LIKE 'ViewOverview%'", (db.user_id(alias),))] \
-                        if alias != K.P2_ALIAS else []
-                    if kind == "overview" and (alias in C34_OVERVIEW_ROLES or grants):
-                        res[kind]["class"] = "C34"
-                    else:
-                        res[kind]["class"] = "UNLISTED"
-                        via = self.holds(alias, f"View{kind.title()}Molecule") if kind in ("shifts", "chores") else []
-                        res[kind]["viaGrant"] = via
-                        self.fail("data-reads", f"{alias} reads {kind} data of {v.key} (HTTP 200): not a listed crossing (C34 is overview for Owner / Director / AreaAdmin / ViewOverview*); "
-                                                f"the persona holds View{kind.title()}Molecule at {via or 'no scope'} (its Director / AreaAdmin / Owner role claim passes as well) - ScopeFilterService.cs:143-148 (ValidateScopeAccessAsync) opens ANY molecule "
-                                                f"for a role claim or for a View{kind.title()}Molecule grant of ANY scope level")
-                elif r.status == 200:
-                    res[kind]["class"] = "DEF-PRJ" if (("read", kind) in DEF_PRJ_LISTED or kind == "overview") else "DEF-PRJ-extension"
-                    if res[kind]["class"] == "DEF-PRJ-extension":
-                        self.note("data-reads", f"Owner reads {kind} data of Project 2 (HTTP 200): a DEF-PRJ row not recorded before (the Owner's unscoped AdminAccess)")
+                if r.status == 200:
+                    # B-FINAL: FX-1 (C41 / C34, always on) closed EVERY cross-Project data read - the Owner's too - so a 200 here is a regression, not a recorded crossing.
+                    res[kind]["class"] = "REGRESSION"
+                    via = self.holds(alias, f"View{kind.title()}Molecule") if kind in ("shifts", "chores") else []
+                    res[kind]["viaGrant"] = via
+                    self.fail("data-reads", f"{alias} reads {kind} data of {v.key} (HTTP 200): FX-1 (C41 data endpoints bound to the page's set inside the caller's Project, C34 Overview = the active desk only) "
+                                            f"answers 403 for every caller, the Owner included; the persona holds View{kind.title()}Molecule at {via or 'no scope'}")
             out[f"{alias}->{v.key}"] = res
         self.ev["dataReads"] = out
 
@@ -295,7 +288,7 @@ class Run:
 
     def view_pages(self, phase):
         """Every persona fetches the Project-2 calendar pages; the Project-2 manager those of Project 1.  No marker of the other Project may be in a stranger's page;
-        the Owner's rows (DEF-PRJ, C34, C38) are recorded."""
+        the Owner's rows (C38) are recorded."""
         out = {}
         w = self.world
         jobs = [(a, self.victims["P2"]) for a in self.strangers()] + [(K.P2_ALIAS, self.victims["P1M1"])]
