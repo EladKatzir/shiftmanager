@@ -18,8 +18,12 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// What these tests pin (CSS text, no browser; the flex-algorithm model and the browser E2E of EVT-02-FX already prove the
 /// declared numbers, and the values here are the same numbers):
 /// <list type="bullet">
-/// <item>the base rules exist in calendar.css, unscoped (they apply with the switch off), for the row chip that is neither the
-/// commitment nor the HOME chip: the name starts from a soft 3ch floor, the note is capped at half the chip and shrinks first;</item>
+/// <item>the base rules exist in calendar.css, unscoped (they apply with the switch off), for every chip but the commitment chip,
+/// the HOME chip included (fix round 1: C32 names it, and its markup is the same name + note span pair): the name starts from a soft
+/// 3ch floor, the note is capped at half the chip and shrinks first;</item>
+/// <item>the commitment chip stays out of them on purpose: it is a COLUMN (name over time), where <c>flex-basis</c> would be a height
+/// and a 50 % cap would cut its time range, and its name cannot be squeezed by its note in the first place;</item>
+/// <item>the RTL head-clip fix of EVT-02-FX (<c>unicode-bidi: plaintext</c> on the user-text spans) applies with the switch off too;</item>
 /// <item>they declare EXACTLY the properties and values of the switch-on layer, so the switch-on cascade result cannot change
 /// (the switch-on rules out-rank them by specificity, and they would win with the same values anyway);</item>
 /// <item>they out-rank calendar.css's own 0,1,0 rules by specificity (not by !important), and stay below the switch-on layer.</item>
@@ -27,7 +31,7 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// </summary>
 public class CalendarChipNameSwitchOffRuleTests
 {
-    private const string RowChip = ".excel-calendar__assignment:not(.chip-commitment):not(.chip-home)";
+    private const string RowChip = ".excel-calendar__assignment:not(.chip-commitment)";
     private const string BaseName = RowChip + " .excel-calendar__assignment-name";
     private const string BaseNote = RowChip + " .excel-calendar__assignment-note";
 
@@ -109,11 +113,52 @@ public class CalendarChipNameSwitchOffRuleTests
     }
 
     [Fact]
-    public void TheCommitmentChip_AndTheHomeChip_AreNotCoveredByTheBaseRules()
+    public void TheHomeChip_IsCoveredByTheBaseRules_TheCommitmentChipIsNot()
     {
-        // the commitment chip is a column with its own name/note rules, the HOME chip is icons + time range (its own composition)
-        BaseName.Should().Contain(":not(.chip-commitment)").And.Contain(":not(.chip-home)");
-        BaseNote.Should().Contain(":not(.chip-commitment)").And.Contain(":not(.chip-home)");
+        // fix round 1 (review FX-B 4.1): a HOME assignment with a long note on By Person lost its shift name exactly as a shift chip
+        // did, so the HOME chip is no longer excluded; the commitment chip is (see the next test)
+        foreach (var selector in new[] { BaseName, BaseNote })
+        {
+            selector.Should().Contain(":not(.chip-commitment)");
+            selector.Should().NotContain("chip-home", "the HOME chip's name and note are the same spans in the same row flex box");
+        }
+    }
+
+    [Fact]
+    public void TheCommitmentChip_IsAColumn_ItsNameCannotBeSqueezedByItsNote_SoItStaysOutOfTheRowRules()
+    {
+        var chip = Body(CalendarCss, ".excel-calendar__assignment.chip-commitment");
+        var name = Declarations(Body(CalendarCss, ".excel-calendar__assignment.chip-commitment .excel-calendar__assignment-name"));
+
+        chip.Should().MatchRegex(@"flex-direction\s*:\s*column", "name over time: the note is on its own line, it cannot take the name's width");
+        name.GetValueOrDefault("flex").Should().Be("0 1 auto", "sized by its text, not by the row's leftover");
+        name.GetValueOrDefault("max-width").Should().Be("100%");
+        name.GetValueOrDefault("min-width").Should().Be("0");
+        // and in a column a flex-basis is a HEIGHT and a 50 % cap would cut the time range: the row rules must not reach it
+        BaseName.Should().Contain(":not(.chip-commitment)");
+        BaseNote.Should().Contain(":not(.chip-commitment)");
+    }
+
+    [Fact]
+    public void TheRtlHeadClipFix_AlsoApplies_WithTheSwitchOff_WithTheSwitchOnLayerStillInPlace()
+    {
+        // review FX-B 4.2: a long Latin name on the RTL page was cut at its HEAD with the switch off; EVT-02-FX fixed it for the switch on
+        // only (unicode-bidi: plaintext: each user-text span takes the direction of its own first strong character)
+        var selectors = new[]
+        {
+            ".excel-calendar__assignment-name",
+            ".excel-calendar__trainee-name",
+            ".excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note"
+        };
+
+        foreach (var selector in selectors)
+        {
+            Rules(CalendarCss).Where(r => r.Selector == selector).Select(r => r.Body).Should()
+                .Contain(b => Regex.IsMatch(b, @"unicode-bidi\s*:\s*plaintext\s*;") && !b.Contains("!important", StringComparison.Ordinal),
+                    $"calendar.css must give '{selector}' unicode-bidi: plaintext, unscoped (applies with the switch off)");
+            Rules(AnnotationsCss).Where(r => r.Selector == Grid + " " + selector).Select(r => r.Body).Should()
+                .Contain(b => Regex.IsMatch(b, @"unicode-bidi\s*:\s*plaintext\s*;"), "the switch-on layer keeps its copy");
+        }
     }
 
     // ---- the switch-on rendering stays exactly as it is -------------------------------------------------------------------------
@@ -142,10 +187,11 @@ public class CalendarChipNameSwitchOffRuleTests
         static int Specificity(string selector) =>
             Regex.Matches(selector, @"\.[\w-]+|\[[^\]]+\]|:not\(|:[a-z-]+").Count(m => m.Value != ":not(");
 
-        Specificity(BaseName).Should().Be(4);
-        Specificity(BaseNote).Should().Be(4);
+        Specificity(BaseName).Should().Be(3);
+        Specificity(BaseNote).Should().Be(3);
         Specificity(".excel-calendar__assignment-name").Should().Be(1, "calendar.css: flex: 1");
         Specificity(".excel-calendar__assignment-note").Should().Be(1, "calendar.css: max-width: 100%");
+        Specificity(OnName).Should().Be(5);
         Specificity(OnName).Should().BeGreaterThan(Specificity(BaseName), "the switch-on layer keeps the last word");
         Specificity(OnNote).Should().BeGreaterThan(Specificity(BaseNote));
     }
