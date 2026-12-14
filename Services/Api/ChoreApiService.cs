@@ -16,12 +16,15 @@ public class ChoreApiService
     private readonly AppDbContext _context;
     private readonly ILogger<ChoreApiService> _logger;
     private readonly IBusyService _busyService;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
 
-    public ChoreApiService(AppDbContext context, ILogger<ChoreApiService> logger, IBusyService busyService)
+    public ChoreApiService(AppDbContext context, ILogger<ChoreApiService> logger, IBusyService busyService,
+        IChoreBroadcaster? choreBroadcaster = null)
     {
         _context = context;
         _logger = logger;
         _busyService = busyService;
+        _choreBroadcaster = choreBroadcaster;
     }
 
     // V1 callers (external integrators) have historically received English-language conflict

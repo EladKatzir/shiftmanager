@@ -16,9 +16,12 @@ public class SwapRequestApiService
     private readonly AppDbContext _context;
     private readonly ILogger<SwapRequestApiService> _logger;
     private readonly ICompanyLocalizationService _localizationService;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    public SwapRequestApiService(AppDbContext context, ILogger<SwapRequestApiService> logger, ICompanyLocalizationService localizationService)
+    public SwapRequestApiService(AppDbContext context, ILogger<SwapRequestApiService> logger, ICompanyLocalizationService localizationService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _context = context;
         _logger = logger;
         _localizationService = localizationService;

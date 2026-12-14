@@ -40,6 +40,9 @@ public partial class UsersModel : LocalizedPageModel
     private readonly IShiftCategoryService _categoryService;
     private readonly ICompanyMembershipService _companyMembershipService;
     private readonly IChoreCategoryService _choreCategoryService;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
     public UsersModel(
         IStringLocalizer<SharedResources> localizer,
@@ -60,9 +63,15 @@ public partial class UsersModel : LocalizedPageModel
         IUserCompanyTransferService userCompanyTransferService,
         IShiftCategoryService categoryService,
         ICompanyMembershipService companyMembershipService,
-        IChoreCategoryService choreCategoryService)
+        IChoreCategoryService choreCategoryService,
+        IChoreBroadcaster? choreBroadcaster = null,
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IOnCallBroadcaster? onCallBroadcaster = null)
         : base(localizer)
     {
+        _choreBroadcaster = choreBroadcaster;
+        _shiftBroadcaster = shiftBroadcaster;
+        _onCallBroadcaster = onCallBroadcaster;
         _db = db;
         _logger = logger;
         _companyContext = companyContext;

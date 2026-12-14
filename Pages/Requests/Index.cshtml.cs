@@ -34,6 +34,7 @@ public partial class IndexModel : LocalizedPageModel
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly ITenantResolver _tenantResolver;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -48,9 +49,11 @@ public partial class IndexModel : LocalizedPageModel
         IVacationApprovalService vacationApprovalService,
         IFeatureFlagService featureFlagService,
         ICompanyLocalizationService companyLocalizationService,
-        ITenantResolver tenantResolver)
+        ITenantResolver tenantResolver,
+        IShiftBroadcaster? shiftBroadcaster = null)
         : base(localizer)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _assignmentService = assignmentService;
         _notificationService = notificationService;

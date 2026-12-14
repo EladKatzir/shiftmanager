@@ -14,6 +14,9 @@ public class UserCompanyTransferService : IUserCompanyTransferService
     private readonly IAuditLogService _auditLogService;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<UserCompanyTransferService> _logger;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IOnCallBroadcaster? _onCallBroadcaster;
 
     public UserCompanyTransferService(
         AppDbContext db,
@@ -21,8 +24,14 @@ public class UserCompanyTransferService : IUserCompanyTransferService
         IConcurrencyService concurrencyService,
         IAuditLogService auditLogService,
         IWebHostEnvironment env,
-        ILogger<UserCompanyTransferService> logger)
+        ILogger<UserCompanyTransferService> logger,
+        IChoreBroadcaster? choreBroadcaster = null,
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IOnCallBroadcaster? onCallBroadcaster = null)
     {
+        _choreBroadcaster = choreBroadcaster;
+        _shiftBroadcaster = shiftBroadcaster;
+        _onCallBroadcaster = onCallBroadcaster;
         _db = db;
         _grantService = grantService;
         _concurrencyService = concurrencyService;

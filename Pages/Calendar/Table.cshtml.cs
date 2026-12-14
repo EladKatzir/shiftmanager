@@ -34,6 +34,8 @@ public partial class TableModel : PageModel
     private readonly ITenantResolver _tenantResolver;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IAuditLogService _auditLogService;
+    // FX-2: the handlers that changed the grid without telling the peers (switch FF_CALENDAR_ANNOTATIONS, best effort).
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public TableModel(
         AppDbContext db,
@@ -56,8 +58,10 @@ public partial class TableModel : PageModel
         IShiftTabService shiftTabService,
         IFailureRemediationService remediation,
         IShiftAssignScope assignScope,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _annotationFeature = annotationFeature;
         _assignScope = assignScope;

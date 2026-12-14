@@ -18,6 +18,7 @@ public class TraineeService : ITraineeService
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly ILocalizationService _localization;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public TraineeService(
         AppDbContext db,
@@ -26,8 +27,10 @@ public class TraineeService : ITraineeService
         ITenantResolver tenantResolver,
         ICompanyLocalizationService localizationService,
         IStringLocalizer<SharedResources> localizer,
-        ILocalizationService localization)
+        ILocalizationService localization,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _notificationService = notificationService;

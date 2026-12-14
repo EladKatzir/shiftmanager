@@ -24,6 +24,7 @@ public class VacationApprovalService : IVacationApprovalService
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ICompanyMembershipService _membershipService;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public VacationApprovalService(
         AppDbContext context,
@@ -35,8 +36,10 @@ public class VacationApprovalService : IVacationApprovalService
         IAuditLogService auditLogService,
         IStringLocalizer<SharedResources> localizer,
         IFeatureFlagService featureFlagService,
-        ICompanyMembershipService membershipService)
+        ICompanyMembershipService membershipService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _context = context;
         _grantService = grantService;
         _logger = logger;

@@ -14,12 +14,15 @@ public class HomeTypeService : IHomeTypeService
     private readonly AppDbContext _db;
     private readonly ILogger<HomeTypeService> _logger;
     private readonly IHubContext<CalendarHub>? _hub;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public HomeTypeService(
         AppDbContext db,
         ILogger<HomeTypeService> logger,
-        IHubContext<CalendarHub>? hub = null)
+        IHubContext<CalendarHub>? hub = null,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _hub = hub;

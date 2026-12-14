@@ -31,11 +31,13 @@ public class ManageModel : LocalizedPageModel
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IShiftAssignScope _assignScope;
     private readonly ITenantResolver _tenantResolver;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
     private int _activeDeskId;
 
-    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope, ITenantResolver tenantResolver)
+    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope, ITenantResolver tenantResolver, IShiftBroadcaster? shiftBroadcaster = null)
         : base(localizer)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _assignmentService = assignmentService;
         _notificationService = notificationService;

@@ -35,6 +35,13 @@ public class ChoreService : IChoreService
     private readonly ICompanyCacheService _companyCacheService;
     private readonly IBusyService _busyService;
     private readonly IEligibilityEvaluator _eligibilityEvaluator;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+
+    // FX-2: a template stamp creates up to MaxStampChores chores through CreateChoreAsync; it announces them ONCE at the end
+    // (one ChoreChanged per molecule), so CreateChoreAsync stays silent while a stamp runs. The service is scoped to one request
+    // and the stamp loop is sequential, so a plain field is enough.
+    private bool _stamping;
 
     public ChoreService(
         AppDbContext db,
@@ -45,8 +52,12 @@ public class ChoreService : IChoreService
         ILogger<ChoreService> logger,
         ICompanyCacheService companyCacheService,
         IBusyService busyService,
-        IEligibilityEvaluator eligibilityEvaluator)
+        IEligibilityEvaluator eligibilityEvaluator,
+        IChoreBroadcaster? choreBroadcaster = null,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _choreBroadcaster = choreBroadcaster;
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _tenantResolver = tenantResolver;
         _httpContextAccessor = httpContextAccessor;
