@@ -3,8 +3,9 @@
  * TM-01 (behind FF_CALENDAR_ANNOTATIONS): the Team page refreshes the Overview annotations it projects when the tab becomes
  * visible again (visibilitychange) and when the page is restored from the back/forward cache (pageshow, persisted) - IN PLACE,
  * through triggerCalendarRefresh (calendar-inline-edit.js) and so through CalendarEditGuard: a Quick Entry time-off input that holds
- * typed text defers the refresh and replays it once, and the page is never reloaded over typed text. Team has no realtime channel
- * (it joins no hub group), so these two events are its only way to stay current; the first paint is the server render ("on load").
+ * typed text defers the refresh and replays it once, and the page is never reloaded over typed text. Since FX-2 round 3 Team also has a realtime
+ * channel (team-{companyId}, tests/js/team-realtime.test.js) whose events refresh it the same guarded way; these two events remain the
+ * fallback for a tab that was hidden or frozen, and the first paint is the server render ("on load").
  *
  * What runs here is the page's own code, cut out of Pages/Calendar/Team.cshtml: the block that starts at the "TM-01" comment inside
  * `@if (modeConfig is not null)`. The REAL calendar-inline-edit.js and the REAL CalendarEditGuard (calendar-annotations.js
@@ -280,8 +281,13 @@ test('source: one TM-01 script, inside `@if (modeConfig is not null)` (the switc
     assert.ok(gate > before.lastIndexOf('function navigateToDate'), 'after the page\'s own inline script');
 });
 
-test('source: Team still joins no realtime channel (no hub, no calendar-realtime.js) - the two events are its only refresh', () => {
-    assert.ok(!/calendar-realtime\.js|signalr/i.test(PAGE));
+test('source: the realtime channel (FX-2 round 3) exists only inside the switch gate - with the switch off Team loads no hub and no calendar-realtime.js', () => {
+    const gate = PAGE.lastIndexOf('@if (modeConfig is not null)\n    {\n        <script');
+    assert.ok(gate > 0);
+    for (const needle of [/calendar-realtime\.js/i, /signalr/i]) {
+        const match = needle.exec(PAGE);
+        assert.ok(match && match.index > gate, String(needle) + ' appears only after the switch gate');
+    }
 });
 
 test('source: the grid script that makes the guard available is linked on Team (calendar-annotations.js through the mode assets)', () => {

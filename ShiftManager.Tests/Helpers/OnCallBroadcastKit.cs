@@ -47,6 +47,7 @@ internal sealed class RecordingCalendarNotifications : ICalendarNotificationServ
     public Task NotifyTextEntryChangedAsync(string groupName, CalendarTextEntryChangedEvent evt) => Count();
     public Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt) => Count();
     public Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt) => Count();
+    public Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt) => Count();
     public Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt) => Count();
     public Task NotifyAnnotationsBulkChangedAsync(string groupName, AnnotationsBulkChangedEvent evt) => Count();
 }

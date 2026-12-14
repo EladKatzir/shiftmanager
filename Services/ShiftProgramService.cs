@@ -22,13 +22,16 @@ public class ShiftProgramService : IShiftProgramService
     private readonly ILogger<ShiftProgramService> _logger;
     private readonly ITenantResolver _tenantResolver;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public ShiftProgramService(
         AppDbContext db,
         ILogger<ShiftProgramService> logger,
         ITenantResolver tenantResolver,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _tenantResolver = tenantResolver;
@@ -429,6 +432,10 @@ public class ShiftProgramService : IShiftProgramService
                 genResult.ErrorKey ?? "Error_ShiftProgramService_NotFound",
                 genResult.ErrorMessage ?? _localizer["Error_ShiftProgramService_NotFound"].Value);
         }
+        // FX-2 round 2: the generated instances appear on the Shifts calendars of the program's shift type - ONE event per calendar
+        // group for the whole run (never one per instance), after the commit. Best effort (the broadcaster never throws).
+        if (_shiftBroadcaster is not null && genResult.Value is { Count: > 0 } created)
+            await _shiftBroadcaster.NotifyInstancesAsync(created.Select(i => i.Id).ToList(), null, ShiftChange.Updated);
         return OperationResult<int>.Ok(genResult.Value?.Count ?? 0);
     }
 

@@ -34,6 +34,7 @@ public partial class IndexModel : LocalizedPageModel
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly ITenantResolver _tenantResolver;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -48,9 +49,11 @@ public partial class IndexModel : LocalizedPageModel
         IVacationApprovalService vacationApprovalService,
         IFeatureFlagService featureFlagService,
         ICompanyLocalizationService companyLocalizationService,
-        ITenantResolver tenantResolver)
+        ITenantResolver tenantResolver,
+        IShiftBroadcaster? shiftBroadcaster = null)
         : base(localizer)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _assignmentService = assignmentService;
         _notificationService = notificationService;
@@ -366,6 +369,11 @@ public partial class IndexModel : LocalizedPageModel
             LogTimeOffSideEffectsFailed(_logger, ex, id);
         }
 
+        // FX-2 round 3 (I-2): the approved leave is drawn on the person's row (and the side effects above freed their shifts) -
+        // tell the open calendars (best effort, never throws; the side effects announced the freed instances themselves).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyPersonAsync(r.UserId, r.StartDate, ShiftChange.Updated);
+
         return RedirectToPage();
     }
 
@@ -541,6 +549,12 @@ public partial class IndexModel : LocalizedPageModel
             }
         }
         await trx.CommitAsync();
+
+        // FX-2: committed - the shift changed hands on the peers' Shifts grids (best effort). Round 3 (M-2): the person who GAVE the
+        // shift up is no longer on the slot, so their desk's Overview / molecule's Chores are told explicitly.
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyInstancesAndPeopleAsync(new[] { si.Id }, s.ToUserId,
+                originalUserId.HasValue ? new[] { originalUserId.Value } : Array.Empty<int>(), ShiftChange.Updated);
 
         // Send notification to original user (if there was one)
         if (originalUserId.HasValue)
@@ -742,6 +756,11 @@ public partial class IndexModel : LocalizedPageModel
                     return RedirectToPage();
                 }
             }
+
+            // FX-2 round 3 (I-2): the leave chip left the person's row - tell the open calendars as soon as the delete is committed
+            // (best effort, never throws), before the notification below which may.
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(request.UserId, request.StartDate, ShiftChange.Updated);
 
             // Notify the user that their time-off was deleted
             await _notificationService.CreateTimeOffDeletedNotificationAsync(

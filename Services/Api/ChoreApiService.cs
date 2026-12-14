@@ -16,12 +16,15 @@ public class ChoreApiService
     private readonly AppDbContext _context;
     private readonly ILogger<ChoreApiService> _logger;
     private readonly IBusyService _busyService;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
 
-    public ChoreApiService(AppDbContext context, ILogger<ChoreApiService> logger, IBusyService busyService)
+    public ChoreApiService(AppDbContext context, ILogger<ChoreApiService> logger, IBusyService busyService,
+        IChoreBroadcaster? choreBroadcaster = null)
     {
         _context = context;
         _logger = logger;
         _busyService = busyService;
+        _choreBroadcaster = choreBroadcaster;
     }
 
     // V1 callers (external integrators) have historically received English-language conflict
@@ -214,6 +217,10 @@ public class ChoreApiService
         _logger.LogInformation("Chore created: Id={Id}, UserId={UserId}, Date={Date}",
             chore.Id, dto.UserId, date);
 
+        // FX-2 (C37): stored - tell the peers' open Chores calendars (best effort).
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
+
         var result = await GetChoreAsync(companyId, chore.Id);
         return (result, null);
     }
@@ -255,6 +262,10 @@ public class ChoreApiService
 
         _logger.LogInformation("Chore updated: Id={Id}", choreId);
 
+        // FX-2 (C37): stored - the title / notes the peers' calendars render changed.
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Updated);
+
         var result = await GetChoreAsync(companyId, choreId);
         return (result, null);
     }
@@ -285,6 +296,10 @@ public class ChoreApiService
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Chore canceled: Id={Id}, CanceledBy={CanceledBy}", choreId, canceledBy);
+
+        // FX-2 (C37): stored - the chore left the peers' Chores calendars.
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Unassigned);
 
         return true;
     }

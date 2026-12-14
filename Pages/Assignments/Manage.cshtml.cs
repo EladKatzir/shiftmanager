@@ -31,11 +31,13 @@ public class ManageModel : LocalizedPageModel
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IShiftAssignScope _assignScope;
     private readonly ITenantResolver _tenantResolver;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
     private int _activeDeskId;
 
-    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope, ITenantResolver tenantResolver)
+    public ManageModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IShiftAssignmentService assignmentService, INotificationService notificationService, ILogger<ManageModel> logger, ICompanyContext companyContext, ITraineeService traineeService, IBusyUserService busyUserService, IConcurrencyService concurrencyService, IAuditLogService auditLogService, ICompanyLocalizationService localizationService, IShiftAssignScope assignScope, ITenantResolver tenantResolver, IShiftBroadcaster? shiftBroadcaster = null)
         : base(localizer)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _assignmentService = assignmentService;
         _notificationService = notificationService;
@@ -285,6 +287,10 @@ public class ManageModel : LocalizedPageModel
             }
         }
 
+        // FX-2: committed - the slot is filled on the peers' open Shifts calendars (best effort, never throws).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyInstancesAsync(new[] { Instance.Id }, SelectedUserId.Value, ShiftChange.Assigned);
+
         // Send notification to the assigned user
         var assignedShiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(Type!, selectedUser.CompanyId, CultureInfo.CurrentUICulture.Name);
         await _notificationService.CreateShiftAddedNotificationAsync(
@@ -352,6 +358,10 @@ public class ManageModel : LocalizedPageModel
                 }
             }
             _logger.LogInformation("Successfully removed assignment {AssignmentId}", assignmentId);
+
+            // FX-2: committed - the slot left the peers' open Shifts calendars (best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { a.ShiftInstanceId }, a.UserId, ShiftChange.Unassigned);
         }
         else
         {

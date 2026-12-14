@@ -1,7 +1,5 @@
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
-using ShiftManager.Hubs;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 
@@ -12,18 +10,18 @@ public class HomeMaterialiserService : IHomeMaterialiserService
     private readonly AppDbContext _db;
     private readonly ILogger<HomeMaterialiserService> _logger;
     private readonly IHomeTypeService _homeTypeService;
-    private readonly IHubContext<CalendarHub>? _hub;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public HomeMaterialiserService(
         AppDbContext db,
         ILogger<HomeMaterialiserService> logger,
         IHomeTypeService homeTypeService,
-        IHubContext<CalendarHub>? hub = null)
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
         _db = db;
         _logger = logger;
         _homeTypeService = homeTypeService;
-        _hub = hub;
+        _shiftBroadcaster = shiftBroadcaster;
     }
 
     public async Task SyncMaterialisedHomeRowsAsync(int timeOffRequestId)
@@ -103,25 +101,18 @@ public class HomeMaterialiserService : IHomeMaterialiserService
             _db.ShiftAssignments.RemoveRange(rotationToRemove);
         }
 
+        var changedRows = _db.ChangeTracker.HasChanges();   // a request that desires nothing new and has nothing to remove writes nothing
         await _db.SaveChangesAsync();
         if (ownsTransaction) await tx!.CommitAsync();
 
         _logger.LogInformation("Materialised TimeOffRequest {Id}: {DesiredCount} desired rows", timeOffRequestId, desired.Count);
 
-        // SignalR broadcast (best-effort)
-        if (_hub != null)
-        {
-            try
-            {
-                var moleculeId = await _db.Companies.IgnoreQueryFilters()
-                    .Where(c => c.Id == req.CompanyId).Select(c => (int?)c.MoleculeId).FirstOrDefaultAsync();
-                if (moleculeId.HasValue)
-                {
-                    await _hub.Clients.All.SendAsync("ShiftsUpdated", new { moleculeId = moleculeId.Value });
-                }
-            }
-            catch (Exception ex) { _logger.LogWarning(ex, "SignalR broadcast failed (non-fatal)"); }
-        }
+        // FX-2 round 2: this used to send a "ShiftsUpdated" event to EVERY connected client (Clients.All) that no page listens
+        // for (nothing in wwwroot or the pages registers it): removed. The peers' Shifts calendars are told through the scoped
+        // broadcaster instead - and only when this method owns the transaction (inside a caller's transaction the caller
+        // announces after its own commit). The person's row carries the HOME rows, one event per calendar group.
+        if (_shiftBroadcaster is not null && ownsTransaction && changedRows)
+            await _shiftBroadcaster.NotifyPersonAsync(req.UserId, req.StartDate, ShiftChange.Updated);
     }
 
     private static List<(DateOnly WorkDate, string ShiftTypeKey)> ComputeDesiredRows(TimeOffRequest req)

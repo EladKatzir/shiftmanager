@@ -24,6 +24,7 @@ public class MasterProgramService : IMasterProgramService
     private readonly IShiftProgramService _shiftProgramService;
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public MasterProgramService(
         AppDbContext db,
@@ -31,8 +32,10 @@ public class MasterProgramService : IMasterProgramService
         ITenantResolver tenantResolver,
         IShiftProgramService shiftProgramService,
         ICompanyLocalizationService localizationService,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _tenantResolver = tenantResolver;
@@ -325,6 +328,11 @@ public class MasterProgramService : IMasterProgramService
                     ValidationCategory.Persistence));
             }
         }
+
+        // FX-2 round 2: ONE event per calendar group for the whole run, however many programs and instances it generated (the
+        // generation of each program does not announce itself), after the commits. Best effort (the broadcaster never throws).
+        if (_shiftBroadcaster is not null && result.Values.Any(list => list.Count > 0))
+            await _shiftBroadcaster.NotifyInstancesAsync(result.Values.SelectMany(list => list.Select(i => i.Id)).ToList(), null, ShiftChange.Updated);
 
         var totalInstances = result.Values.Sum(list => list.Count);
         _logger.LogInformation(

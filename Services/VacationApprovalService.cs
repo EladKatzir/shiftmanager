@@ -24,6 +24,7 @@ public class VacationApprovalService : IVacationApprovalService
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ICompanyMembershipService _membershipService;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public VacationApprovalService(
         AppDbContext context,
@@ -35,8 +36,10 @@ public class VacationApprovalService : IVacationApprovalService
         IAuditLogService auditLogService,
         IStringLocalizer<SharedResources> localizer,
         IFeatureFlagService featureFlagService,
-        ICompanyMembershipService membershipService)
+        ICompanyMembershipService membershipService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _context = context;
         _grantService = grantService;
         _logger = logger;
@@ -497,6 +500,11 @@ public class VacationApprovalService : IVacationApprovalService
                         request.LeaveGroupId, requestId);
                 }
             }
+
+            // FX-2: approved time off is drawn on the person's row (and the side effects above freed their shifts) - tell the
+            // peers' open Shifts calendars (best effort, never throws). A pending / declined request draws nothing.
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(request.UserId, request.StartDate, ShiftChange.Updated);
         }
 
         return (true, "VacationApproval_Approved");
@@ -901,6 +909,10 @@ public class VacationApprovalService : IVacationApprovalService
             await _auditLogService.LogAsync("TimeOffRequestDatesUpdated", "TimeOffRequest", req.Id,
                 $"Shortened from {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} to {newStart:yyyy-MM-dd}..{newEnd:yyyy-MM-dd} by user {actorUserId}");
 
+            // FX-2: committed - the days no longer covered are drawn normally again (best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(req.UserId, oldStart, ShiftChange.Updated);
+
             _logger.LogInformation(
                 "Request {RequestId} dates shortened by user {ActorUserId}: {OldStart}..{OldEnd} → {NewStart}..{NewEnd}",
                 requestId, actorUserId, oldStart, oldEnd, newStart, newEnd);
@@ -1066,6 +1078,10 @@ public class VacationApprovalService : IVacationApprovalService
                                     && si.WorkDate <= request.EndDate
                                  select a).ToListAsync();
 
+        // FX-2 round 3 (M-4): remember WHICH instances lose a person - the calendars they are on (a shared shift type renders on
+        // every job-type calendar of the molecule) are told once the deletion is saved, below.
+        var vacatedInstanceIds = assignments.Select(a => a.ShiftInstanceId).Distinct().ToList();
+
         if (assignments.Any())
         {
             _context.ShiftAssignments.RemoveRange(assignments);
@@ -1088,6 +1104,12 @@ public class VacationApprovalService : IVacationApprovalService
         }
 
         await _context.SaveChangesAsync();
+
+        // FX-2 round 3 (M-4): the shifts the approval just freed vanish from the open Shifts calendars (best effort, never throws; every
+        // caller runs this outside its own transaction, after the approval is committed). The person's own row (leave chip) is announced
+        // by the caller, which owns the request's start date.
+        if (_shiftBroadcaster is not null && vacatedInstanceIds.Count > 0)
+            await _shiftBroadcaster.NotifyInstancesAsync(vacatedInstanceIds, request.UserId, ShiftChange.Unassigned);
 
         // 3. Send approval notification (after save so DB state is consistent)
         await _notificationService.CreateTimeOffNotificationAsync(
@@ -1195,6 +1217,10 @@ public class VacationApprovalService : IVacationApprovalService
 
         await _auditLogService.LogAsync("TimeOffEnteredOnCalendar", "TimeOffRequest", request.Id,
             $"Manual {type} for user {targetUserId} on {startDate:yyyy-MM-dd}..{endDate:yyyy-MM-dd} by user {actorUserId}");
+
+        // FX-2: the leave is drawn on the person's row on the peers' open Shifts calendars (best effort).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyPersonAsync(targetUserId, startDate, ShiftChange.Updated);
 
         return (true, request.Id, null);
     }

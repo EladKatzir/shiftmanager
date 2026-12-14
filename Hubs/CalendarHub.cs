@@ -204,6 +204,10 @@ public class CalendarHub : Hub
                 }
                 return false;
 
+            case "team":
+                // FX-2 round 3: the Team page's live channel exists with the switch on only; the legacy rule set has no such group.
+                return false;
+
             default:
                 _logger.LogWarning("Unknown group type '{GroupType}' in group name '{GroupName}'", groupType, groupName);
                 return false;
@@ -216,8 +220,10 @@ public class CalendarHub : Hub
     /// <list type="bullet">
     /// <item><c>overview-{c}</c>: <c>c</c> is the caller's ACTIVE desk (switcher-aware — Owner selector, or the member
     /// cookie validated against the MemberCompanyIds claim), through <see cref="ICalendarScopeResolver"/>. A desk the
-    /// caller only sees as a Team projection is refused: the Overview page renders the active desk only, and Team has no
-    /// realtime.</item>
+    /// caller only sees as a Team projection is refused: the Overview page renders the active desk only.</item>
+    /// <item><c>team-{c}</c> (FX-2 round 3): the same resolver scope as the Overview, but the Team projection's read-only state is
+    /// ALLOWED - the active desk or a desk in <c>GetShiftVisibleCompanyIdsAsync</c>, inside the active desk's Project, which is
+    /// the Team page's own picker rule.</item>
     /// <item><c>shifts-{m}-{jt}</c>: molecule <c>m</c> is active, in the active desk's Project, and viewable by
     /// <see cref="ShiftCalendarAccess"/> (ViewShifts reach plus the active desk's molecule) — the Shifts page's rule.
     /// Decided per molecule (the job type part may be 0 for shared rows and Tech), as every event of the group concerns
@@ -252,13 +258,18 @@ public class CalendarHub : Hub
         var scopeKey = group.Kind switch
         {
             "overview" => "overview:" + id,
+            // Team (FX-2 round 3): the same desk scope - the Team page's own rule, evaluated by the one resolver.
+            TeamGroupKind => "overview:" + id,
             "chores" => "chores:" + id,
             _ => "onduty:" + id
         };
         var context = await _scopeResolver.ResolveAsync(scopeKey, userId);
         if (!context.CanView)
             return false;
-        // Overview: the active desk only (a Team projection is read-only and has no live page).
+        // Team: the active desk or a desk the caller can open on Team - the projection's read-only state is exactly what Team shows.
+        if (group.Kind == TeamGroupKind)
+            return true;
+        // Overview: the active desk only (a Team projection is read-only and has no live Overview page).
         return context.Ref.Kind != AnnotationCalendarKind.Overview || context.ReadOnlyReason is null;
     }
 
@@ -280,7 +291,10 @@ public class CalendarHub : Hub
 
     private const string ShiftsGroupKind = "shifts";
 
-    /// <summary>A canonical group name's parts: <see cref="Kind"/> "shifts" | "overview" | "chores" | "oncall";
+    /// <summary>FX-2 round 3: the Team page's group kind (<c>team-{companyId}</c>).</summary>
+    private const string TeamGroupKind = "team";
+
+    /// <summary>A canonical group name's parts: <see cref="Kind"/> "shifts" | "overview" | "chores" | "oncall" | "team";
     /// <see cref="Id"/> the molecule (shifts) or the single id, as written (1-10 ASCII digits, no leading zero, not
     /// range-checked); <see cref="JobType"/> the Shifts job-type part ("0" or digits), null for the other kinds.</summary>
     internal readonly record struct CanonicalGroupName(string Kind, string Id, string? JobType);
@@ -324,6 +338,8 @@ public class CalendarHub : Hub
             kind = "chores";
         else if (TrySkip(ref rest, "oncall-"))
             kind = "oncall";
+        else if (TrySkip(ref rest, TeamGroupKind + "-"))
+            kind = TeamGroupKind;
         else
             return false;
         if (!TryReadId(ref rest, out var id) || !rest.IsEmpty)
@@ -489,6 +505,18 @@ public record CalendarDayNoteChangedEvent(
     string ChangeType // "created" | "deleted"
 );
 
+/// <summary>
+/// FX-2 round 2: the calendar tabs of one Shifts calendar (molecule + job type) changed - a tab was created, renamed, deleted, or its
+/// desks / shift types were re-chosen. Ids and the change type only (never a tab name). Sent as <c>TabsChanged</c> to that
+/// calendar's own group; the Shifts page answers with a (guarded) reload, because the tab strip sits outside the swapped grid.
+/// </summary>
+public record CalendarTabsChangedEvent(
+    int MoleculeId,
+    int? JobTypeId,
+    int? TabId,
+    string ChangeType // "created" | "updated" | "deleted"
+);
+
 public record CalendarChoreChangedEvent(
     int ChoreId,
     int? UserId,
@@ -550,6 +578,8 @@ public interface ICalendarNotificationService
     Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt);
     Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt);
     Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt);
+    /// <summary>FX-2 round 2: sends the <c>TabsChanged</c> event (the calendar tabs of a Shifts calendar changed) to <paramref name="groupName"/>.</summary>
+    Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt);
     /// <summary>FND-05: sends the content-free <c>AnnotationChanged</c> event to <paramref name="groupName"/>.</summary>
     Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt);
     /// <summary>FND-05: sends the content-free <c>AnnotationsBulkChanged</c> event to <paramref name="groupName"/>.</summary>
@@ -560,67 +590,136 @@ public class CalendarNotificationService : ICalendarNotificationService
 {
     private readonly IHubContext<CalendarHub> _hubContext;
     private readonly ILogger<CalendarNotificationService> _logger;
+    private readonly IAnnotationFeature? _annotationFeature;
 
     public CalendarNotificationService(
         IHubContext<CalendarHub> hubContext,
-        ILogger<CalendarNotificationService> logger)
+        ILogger<CalendarNotificationService> logger,
+        IAnnotationFeature? annotationFeature = null)
     {
         _hubContext = hubContext;
         _logger = logger;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task NotifyAssignmentChangedAsync(string groupName, CalendarAssignmentChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of assignment change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AssignmentChanged", evt);
+        await MirrorToTeamAsync(groupName, "AssignmentChanged", _ => evt with { UserId = null, UserDisplayName = null });
     }
 
     public async Task NotifyCapacityChangedAsync(string groupName, CalendarCapacityChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of capacity change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("CapacityChanged", evt);
+        await MirrorToTeamAsync(groupName, "CapacityChanged", _ => evt);
     }
 
     public async Task NotifyNoteChangedAsync(string groupName, CalendarNoteChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of note change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("NoteChanged", evt);
+        await MirrorToTeamAsync(groupName, "NoteChanged", _ => evt with { UserId = 0, Note = null });
     }
 
     public async Task NotifyTextEntryChangedAsync(string groupName, CalendarTextEntryChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of text entry change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("TextEntryChanged", evt);
+        await MirrorToTeamAsync(groupName, "TextEntryChanged", _ => evt with { UserId = 0, Text = null });
     }
 
     public async Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of day note change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("DayNoteChanged", evt);
+        await MirrorToTeamAsync(groupName, "DayNoteChanged", _ => evt);
     }
 
     public async Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of chore change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("ChoreChanged", evt);
+        await MirrorToTeamAsync(groupName, "ChoreChanged", _ => evt with { UserId = null });
     }
 
     public async Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of on-call change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("OnCallChanged", evt);
+        await MirrorToTeamAsync(groupName, "OnCallChanged", _ => evt with { PrimaryUserId = null, BackupUserId = null });
+    }
+
+    public async Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt)
+    {
+        _logger.LogDebug("Notifying group {GroupName} of calendar tabs change: {Event}", groupName, evt);
+        await _hubContext.Clients.Group(groupName).SendAsync("TabsChanged", evt);
+        await MirrorToTeamAsync(groupName, "TabsChanged", _ => evt);
     }
 
     public async Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of annotation change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AnnotationChanged", evt);
+        if (string.Equals(evt.AnchorKind, "person", StringComparison.OrdinalIgnoreCase))
+        {
+            // A person cell of the Overview (its TargetId is a person id): the Overview roster is wider than the Team roster (inactive
+            // people, Group users, people with no job type of the molecule), so naming the person would tell a Team viewer about someone
+            // the page does not list. The copy is the content-free "this day changed": one guarded grid refresh, which then reads through
+            // the endpoints that apply the Team page's own roster gate.
+            await MirrorToTeamAsync(groupName, "AnnotationsBulkChanged", desk => new AnnotationsBulkChangedEvent(TeamCalendarKey(desk), evt.Date, evt.Date));
+            return;
+        }
+        await MirrorToTeamAsync(groupName, "AnnotationChanged", desk => evt with { CalendarKey = TeamCalendarKey(desk) });
     }
 
     public async Task NotifyAnnotationsBulkChangedAsync(string groupName, AnnotationsBulkChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of bulk annotation change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AnnotationsBulkChanged", evt);
+        await MirrorToTeamAsync(groupName, "AnnotationsBulkChanged", desk => evt with { CalendarKey = TeamCalendarKey(desk) });
+    }
+
+    /// <summary>
+    /// FX-2 round 3 (Team realtime): what a desk's <c>overview-{c}</c> group receives is copied to <c>team-{c}</c> - the group of the Team
+    /// page, which shows the same desk's data read-only. Only while FF_CALENDAR_ANNOTATIONS is on (the hub refuses a Team join
+    /// otherwise, so nobody could be listening); only for an Overview group; free text is already stripped by the caller. Best effort
+    /// after the primary send: a failing copy (or a failing switch read) is logged and never fails the send that already happened.
+    /// Round 4 (re-review I-A, SEC-1): the Overview roster is wider than the Team roster, so a copy never names a person - every person id
+    /// and display name is blanked by the callers above (the Team page reads none of them: every event is a guarded refresh), and a
+    /// person-cell annotation event becomes a content-free <c>AnnotationsBulkChanged</c> of its day.
+    /// </summary>
+    private async Task MirrorToTeamAsync<T>(string groupName, string method, Func<int, T> copyFor)
+    {
+        if (_annotationFeature is null || !TryGetOverviewDesk(groupName, out var companyId))
+            return;
+        try
+        {
+            if (!await _annotationFeature.IsEnabledAsync())
+                return;
+            await _hubContext.Clients.Group(CalendarGroups.Team(companyId)).SendAsync(method, copyFor(companyId));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Mirroring {Method} from {GroupName} to the Team group failed", method, groupName);
+        }
+    }
+
+    /// <summary>
+    /// The calendar key the Team page's grid carries for a desk (<c>team:{desk}</c>, <c>CalendarModeConfigBuilder</c>): the client's
+    /// annotation level filter compares an event's calendar key with the page's, so the annotation copies are addressed to it (their
+    /// scope - the level - stays the Overview's, which is what that grid reads).
+    /// </summary>
+    private static string TeamCalendarKey(int companyId) => string.Create(CultureInfo.InvariantCulture, $"team:{companyId}");
+
+    /// <summary>The desk of a canonical <c>overview-{companyId}</c> group name (digits only, no leading zero).</summary>
+    private static bool TryGetOverviewDesk(string groupName, out int companyId)
+    {
+        companyId = 0;
+        if (!CalendarHub.TryParseCanonicalGroup(groupName, out var group) || group.Kind != "overview")
+            return false;
+        return int.TryParse(group.Id, NumberStyles.None, CultureInfo.InvariantCulture, out companyId) && companyId > 0;
     }
 }
 
@@ -633,6 +732,12 @@ public static class CalendarGroups
     public static string Chores(int moleculeId) => $"chores-{moleculeId}";
     public static string OnCall(int areaId) => $"oncall-{areaId}";
     public static string Overview(int companyId) => $"overview-{companyId}";
+
+    /// <summary>
+    /// FX-2 round 3: the group of the Team page (<c>/Calendar/Team</c>) for one desk - what the desk's <see cref="Overview"/> group
+    /// receives is copied to it (<see cref="CalendarNotificationService"/>). Joinable with the switch on only (<c>ValidateViewAccessAsync</c>).
+    /// </summary>
+    public static string Team(int companyId) => $"team-{companyId}";
 
     /// <summary>FND-05: the existing group of an annotation calendar — a tab level shares its calendar's group.</summary>
     public static string For(CalendarRef calendar)

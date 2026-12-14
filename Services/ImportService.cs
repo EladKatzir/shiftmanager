@@ -32,14 +32,18 @@ public partial class ImportService : IImportService
     /// </summary>
     private static readonly JsonSerializerOptions ManifestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+
     public ImportService(
         AppDbContext db,
         ITenantResolver tenantResolver,
         IAuditLogService auditLogService,
         ILogger<ImportService> logger,
         IHttpContextAccessor httpContextAccessor,
-        ICompanyCacheService companyCacheService)
+        ICompanyCacheService companyCacheService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _tenantResolver = tenantResolver;
         _auditLogService = auditLogService;
@@ -393,6 +397,11 @@ public partial class ImportService : IImportService
                 await transaction.CommitAsync();
 
                 result.Success = true;
+
+                // FX-2 round 2: an import changed the desk's calendars in many places at once - ONE refresh per calendar group that
+                // renders the desk's data (never one per record), after the commit. Nothing inserted: nothing to announce.
+                if (_shiftBroadcaster is not null && result.Stats.Values.Sum(s => s.Inserted) > 0)
+                    await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
 
                 // Log audit
                 await _auditLogService.LogUserActionAsync(

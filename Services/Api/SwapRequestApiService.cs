@@ -16,9 +16,12 @@ public class SwapRequestApiService
     private readonly AppDbContext _context;
     private readonly ILogger<SwapRequestApiService> _logger;
     private readonly ICompanyLocalizationService _localizationService;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    public SwapRequestApiService(AppDbContext context, ILogger<SwapRequestApiService> logger, ICompanyLocalizationService localizationService)
+    public SwapRequestApiService(AppDbContext context, ILogger<SwapRequestApiService> logger, ICompanyLocalizationService localizationService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _context = context;
         _logger = logger;
         _localizationService = localizationService;
@@ -219,6 +222,7 @@ public class SwapRequestApiService
         }
 
         // Wrap swap in transaction to prevent conflicting concurrent approvals
+        var previousHolders = new List<int>();
         using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {
@@ -239,6 +243,9 @@ public class SwapRequestApiService
             }
 
             // Perform the swap
+            // FX-2 round 3 (M-2): who held the slots BEFORE - a one-sided removal leaves nobody on the slot to read them off.
+            previousHolders = new[] { swapRequest.FromAssignment?.UserId, swapRequest.ToAssignment?.UserId }
+                .Where(u => u.HasValue).Select(u => u!.Value).Distinct().ToList();
             if (swapRequest.FromAssignment == null)
             {
                 await transaction.RollbackAsync();
@@ -302,6 +309,15 @@ public class SwapRequestApiService
 
         _logger.LogInformation("Swap request approved: Id={Id}, Reviewer={Reviewer}",
             requestId, reviewerId);
+
+        // FX-2: committed - the two shifts changed hands on the peers' Shifts grids (best effort).
+        if (_shiftBroadcaster is not null)
+        {
+            var swapped = new List<int> { swapRequest.FromAssignment!.ShiftInstanceId };
+            if (swapRequest.ToAssignment is not null)
+                swapped.Add(swapRequest.ToAssignment.ShiftInstanceId);
+            await _shiftBroadcaster.NotifyInstancesAndPeopleAsync(swapped.Distinct().ToList(), null, previousHolders, ShiftChange.Updated);
+        }
 
         var result = await GetSwapRequestAsync(companyId, requestId);
         return (result, null);

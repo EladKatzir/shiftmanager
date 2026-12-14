@@ -199,6 +199,8 @@ public class IndexModel : LocalizedPageModel
         }
 
         await tx.CommitAsync();
+        // FX-2 round 3 (review C-1): ONE event for the whole create, after the commit (the service stays silent inside the transaction).
+        await _tabService.AnnounceTabChangedAsync(created.Id, ShiftChange.Created);
         await _auditLogService.LogAsync("ShiftTabCreated", "ShiftTab", created.Id,
             $"Created tab '{created.NameEn}' in molecule {MoleculeId.Value}, jobtype {JobTypeId?.ToString() ?? "none"}.");
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_Success_Created"], created.NameEn);
@@ -226,6 +228,8 @@ public class IndexModel : LocalizedPageModel
         { TempError("Tabs_Error_InvalidSelection"); return Redirect(); } // tx disposed uncommitted → full rollback
 
         await tx.CommitAsync();
+        // FX-2 round 3 (review C-1): ONE event for the whole update, after the commit.
+        await _tabService.AnnounceTabChangedAsync(tab.Id, ShiftChange.Updated);
         await _auditLogService.LogAsync("ShiftTabUpdated", "ShiftTab", tab.Id, $"Updated tab '{NameEn.Trim()}'.");
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_Success_Updated"], NameEn.Trim());
         return Redirect();

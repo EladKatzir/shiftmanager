@@ -480,6 +480,10 @@ builder.Services.AddSignalR();
 builder.Services.AddScoped<ICalendarNotificationService, CalendarNotificationService>();
 // OD-02: the on-call duty writers tell the area's calendars that a duty changed (switch FF_CALENDAR_ANNOTATIONS, best effort).
 builder.Services.AddScoped<IOnCallBroadcaster, OnCallBroadcaster>();
+// FX-2: the chore and shift writers outside the calendars' own handlers tell the peers' calendars (always on for the calendar a write
+// changes; the overlays - Chores / Overview / Team - wait for the same switch, ruling R159; best effort).
+builder.Services.AddScoped<IChoreBroadcaster, ChoreBroadcaster>();
+builder.Services.AddScoped<IShiftBroadcaster, ShiftBroadcaster>();
 builder.Services.AddScoped<ICalendarRowOrderService, CalendarRowOrderService>();
 builder.Services.AddScoped<ICalendarColumnWidthService, CalendarColumnWidthService>();
 builder.Services.AddScoped<IWhoIsOnShiftService, WhoIsOnShiftService>();

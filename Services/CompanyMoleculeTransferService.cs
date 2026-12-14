@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Hubs;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 
@@ -19,14 +20,20 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
     private readonly IConcurrencyService _concurrencyService;
     private readonly IAuditLogService _auditLogService;
     private readonly ILogger<CompanyMoleculeTransferService> _logger;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
 
     public CompanyMoleculeTransferService(
         AppDbContext db,
         IGrantService grantService,
         IConcurrencyService concurrencyService,
         IAuditLogService auditLogService,
-        ILogger<CompanyMoleculeTransferService> logger)
+        ILogger<CompanyMoleculeTransferService> logger,
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IChoreBroadcaster? choreBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
+        _choreBroadcaster = choreBroadcaster;
         _db = db;
         _grantService = grantService;
         _concurrencyService = concurrencyService;
@@ -70,6 +77,12 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         if (company.MoleculeId == targetMoleculeId) return new CompanyMoveResult(false, "Error_MoveSameMolecule");
 
         var sourceMoleculeId = company.MoleculeId;
+
+        // FX-2 round 3 (M-8): the old molecule's Shifts calendars as they are BEFORE the move (a job-type calendar whose only people
+        // were on this desk has none afterwards); announced after the commit. Never throws.
+        IReadOnlyList<string> oldCalendars = _shiftBroadcaster is null || sourceMoleculeId is not int sourceMolecule
+            ? Array.Empty<string>()
+            : await _shiftBroadcaster.CaptureMoleculeCalendarsAsync(sourceMolecule);
 
         // Users whose PRIMARY company is this one — they move with the company.
         var userIds = await _db.Users.IgnoreQueryFilters()
@@ -179,7 +192,6 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
                 $"Company {companyId} moved from molecule {sourceMoleculeId} to {targetMoleculeId}", detail);
 
             await tx.CommitAsync();
-            return new CompanyMoveResult(true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -187,5 +199,18 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
             try { await tx.RollbackAsync(); } catch { /* tx already done */ }
             return new CompanyMoveResult(false, "Error_MoveFailed");
         }
+
+        // FX-2 round 3 (M-8): committed - the open calendars of both molecules (best effort; the broadcasters never throw). The old
+        // molecule lost the desk's shifts, chores and people (its Shifts calendars captured above, its Chores calendar); the new one
+        // and the desk's Overview are told as for any company-wide change.
+        if (_shiftBroadcaster is not null)
+        {
+            await _shiftBroadcaster.NotifyCalendarGroupsAsync(oldCalendars, ShiftChange.Updated);
+            await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated, choresRosterChanged: true);
+        }
+        if (_choreBroadcaster is not null && sourceMoleculeId is int oldMolecule)
+            await _choreBroadcaster.NotifyAsync(oldMolecule, new CalendarChoreChangedEvent(
+                0, null, DateOnly.FromDateTime(DateTime.Today), 0, string.Empty, ChoreChange.Updated));
+        return new CompanyMoveResult(true);
     }
 }

@@ -1,8 +1,6 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
-using ShiftManager.Hubs;
 using ShiftManager.Models;
 
 namespace ShiftManager.Services;
@@ -13,16 +11,16 @@ public class HomeTypeService : IHomeTypeService
 {
     private readonly AppDbContext _db;
     private readonly ILogger<HomeTypeService> _logger;
-    private readonly IHubContext<CalendarHub>? _hub;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public HomeTypeService(
         AppDbContext db,
         ILogger<HomeTypeService> logger,
-        IHubContext<CalendarHub>? hub = null)
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
-        _hub = hub;
     }
 
     public async Task<List<HomeTypeDto>> GetHomeTypesAsync(int moleculeId)
@@ -413,18 +411,15 @@ public class HomeTypeService : IHomeTypeService
         _logger.LogInformation("Generated {Created} HOME shifts for HomeType {HomeTypeId}, skipped {Skipped}, conflicts {Conflicts}",
             created, homeTypeId, skipped, conflicts.Count);
 
-        // SignalR broadcast (best-effort)
-        if (_hub != null)
-        {
-            try
-            {
-                await _hub.Clients.All.SendAsync("ShiftsUpdated", new { moleculeId = homeType.MoleculeId });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "SignalR broadcast failed for HomeType {Id} (non-fatal)", homeType.Id);
-            }
-        }
+        // FX-2 round 2: the "ShiftsUpdated" event this used to send to EVERY connected client (Clients.All) had no listener in
+        // any page or script, so it is removed; the peers' calendars are told below through the scoped broadcaster.
+
+        // FX-2: the shared HOME shift type of this molecule changed (rows added, or replaced in OverwriteAll mode) - tell the
+        // peers' open Shifts calendars of THAT molecule (best effort, never throws). Inside a caller's transaction
+        // (the vacation materialiser's) the caller announces after its own commit.
+        if (_shiftBroadcaster is not null && (created > 0 || mode == RegenerationMode.OverwriteAll)
+            && _db.Database.CurrentTransaction is null)
+            await _shiftBroadcaster.NotifyShiftTypeAsync(homeShiftType.Id, ShiftChange.Updated);
 
         return new GenerationResult(created, skipped, conflicts);
     }

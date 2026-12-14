@@ -627,10 +627,71 @@ else
                 onRefresh: triggerCalendarRefresh,
                 handlers: {
                     onAssignmentChanged: handleAssignmentChanged,
-                    onCapacityChanged: handleCapacityChanged
+                    onCapacityChanged: handleCapacityChanged,
+                    onTabsChanged: handleTabsChanged
                 }
             });
         });
+
+        // FX-2 round 2 (kept ABOVE the assignment / capacity handlers on purpose: those must never reload - shifts-chip-indicators
+        // pins that - this one reloads deliberately): the calendar tabs of this calendar changed in the admin (created / renamed / deleted / re-scoped). The tab
+        // strip (.cal-tabs) sits OUTSIDE the grid that triggerCalendarRefresh swaps in place, so this page reloads - but never over
+        // work in progress (review FX-2 M-1), and once per burst of events:
+        //   - switch on: CalendarEditGuard.deferRefresh waits until no registered input holds typed text, then CalendarEditGuard.navigate
+        //     saves what is dirty, waits for the whole Free Text save queue and reloads only when everything saved (a failed save keeps
+        //     the page and the text; the next event tries again);
+        //   - switch off (no guard): an open Quick Entry input is not destroyed - the reload waits (polling once a second) until it closes;
+        //   - a hidden tab does not reload in the background: it reloads when it becomes visible.
+        function handleTabsChanged(evt) {
+            if (handleTabsChanged.waiting) {
+                return;
+            }
+            handleTabsChanged.waiting = true;
+            var guard = window.CalendarEditGuard;
+            var guarded = !!(guard && typeof guard.navigate === 'function' && typeof guard.deferRefresh === 'function');
+
+            function reloadNow() {
+                if (!guarded) {
+                    location.reload();
+                    return;
+                }
+                var retry = function () { handleTabsChanged.waiting = false; };
+                guard.navigate(function () { location.reload(); }).then(function (saved) {
+                    if (!saved) {
+                        retry();
+                    }
+                }, retry);
+            }
+
+            function whenVisible() {
+                if (document.visibilityState !== 'hidden') {
+                    reloadNow();
+                    return;
+                }
+                var onShow = function () {
+                    if (document.visibilityState === 'hidden') {
+                        return;
+                    }
+                    document.removeEventListener('visibilitychange', onShow);
+                    reloadNow();
+                };
+                document.addEventListener('visibilitychange', onShow);
+            }
+
+            function whenQuiet() {
+                if (document.querySelector('.quick-entry-input')) {
+                    setTimeout(whenQuiet, 1000);
+                    return;
+                }
+                whenVisible();
+            }
+
+            if (guarded) {
+                guard.deferRefresh(whenVisible);
+            } else {
+                whenQuiet();
+            }
+        }
 
         // Handle real-time assignment change (Bug 4 / PF3): ALWAYS refresh — even when the broadcast
         // instance id isn't yet in this peer's DOM (User A filled an empty hole → a brand-new instance).

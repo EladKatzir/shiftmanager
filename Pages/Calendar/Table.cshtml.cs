@@ -34,6 +34,9 @@ public partial class TableModel : PageModel
     private readonly ITenantResolver _tenantResolver;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IAuditLogService _auditLogService;
+    // FX-2: the handlers that changed the grid without telling the peers (always on for the Shifts calendars the write changes; the
+    // Chores / Overview overlays wait for FF_CALENDAR_ANNOTATIONS, ruling R159; best effort).
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public TableModel(
         AppDbContext db,
@@ -56,8 +59,10 @@ public partial class TableModel : PageModel
         IShiftTabService shiftTabService,
         IFailureRemediationService remediation,
         IShiftAssignScope assignScope,
-        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _annotationFeature = annotationFeature;
         _assignScope = assignScope;
@@ -476,6 +481,7 @@ public partial class TableModel : PageModel
                                           si.WorkDate == request.Date);
 
             bool isNew = instance == null;
+            bool announce = isNew; // FX-2: a new instance, or slots added to an existing one, changes the grid; an unchanged call does not
 
             if (instance == null)
             {
@@ -552,8 +558,13 @@ public partial class TableModel : PageModel
                         () => _db.SaveChangesAsync(), "ShiftInstance", instance.Id);
                     if (!saveResult3.Success)
                         return new JsonResult(new { success = false, error = saveResult3.ErrorMessage }) { StatusCode = 409 };
+                    announce = true;
                 }
             }
+
+            // FX-2: committed - tell the peers' open Shifts calendars (best effort, never throws).
+            if (announce && _shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { instance.Id }, null, ShiftChange.Updated);
 
             if (isNew)
             {
@@ -651,6 +662,10 @@ public partial class TableModel : PageModel
 
                 await _auditLogService.LogAsync("ShiftInstanceCreated", "ShiftInstance", instance.Id,
                     FormattableString.Invariant($"Created shift instance for type {request.ShiftTypeId} on {request.Date:yyyy-MM-dd} with {request.StaffingRequired} slots"));
+
+                // FX-2: committed - tell the peers' open Shifts calendars (best effort, never throws).
+                if (_shiftBroadcaster is not null)
+                    await _shiftBroadcaster.NotifyInstancesAsync(new[] { instance.Id }, null, ShiftChange.Updated);
 
                 return new JsonResult(new
                 {
@@ -795,6 +810,10 @@ public partial class TableModel : PageModel
 
             await _auditLogService.LogAsync("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to slot on {shiftDate:yyyy-MM-dd}"));
+
+            // FX-2: committed - the slot is filled on the peers' Shifts grids (best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { assignment.ShiftInstanceId }, request.UserId, ShiftChange.Assigned);
 
             return new JsonResult(new
             {
@@ -971,6 +990,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "AssignEmployee");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instance.Id }, People(request.UserId), ShiftChange.Assigned);
 
             await _auditLogService.LogAsync("ShiftAssigned", "ShiftAssignment", result.AssignmentId,
                 FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to shift type {request.ShiftTypeId} on {instance.WorkDate:yyyy-MM-dd}"));
@@ -1048,6 +1071,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "UnassignEmployee");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instanceId }, People(removedUserId, assignment.TraineeUserId), ShiftChange.Unassigned);
 
             await _auditLogService.LogAsync("ShiftUnassigned", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Unassigned user {removedUserId} ({removedUserName}) from shift on {workDate:yyyy-MM-dd}"));
@@ -1084,6 +1111,8 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
             // Clear user and trainee without deleting the assignment slot
+            var clearedUserId = assignment.UserId;
+            var clearedTraineeId = assignment.TraineeUserId;
             assignment.UserId = null;
             assignment.TraineeUserId = null;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
@@ -1115,6 +1144,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "ClearAssignment");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstanceId }, People(clearedUserId, clearedTraineeId), ShiftChange.Unassigned);
 
             await _auditLogService.LogAsync("ShiftCleared", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Cleared assignment on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
@@ -1162,6 +1195,7 @@ public partial class TableModel : PageModel
                 .CountAsync(a => a.ShiftInstanceId == instance.Id);
 
             var difference = request.StaffingRequired - currentStaffing;
+            var vacatedByStaffing = new List<int>();   // people a forced reduction removes (their desks' overlays refresh too)
 
             if (difference > 0)
             {
@@ -1221,6 +1255,7 @@ public partial class TableModel : PageModel
                         .Take(remaining)
                         .ToListAsync();
 
+                    vacatedByStaffing.AddRange(assignedToRemove.SelectMany(a => People(a.UserId, a.TraineeUserId)));
                     _db.ShiftAssignments.RemoveRange(assignedToRemove);
                 }
             }
@@ -1257,6 +1292,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "UpdateShiftStaffing");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instance.Id }, vacatedByStaffing.ToArray(), ShiftChange.Updated);
 
             await _auditLogService.LogAsync("StaffingUpdated", "ShiftInstance", instance.Id,
                 FormattableString.Invariant($"Updated staffing to {request.StaffingRequired} on {instance.WorkDate:yyyy-MM-dd}"));
@@ -1359,6 +1398,11 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "DeleteShiftInstance");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfShiftTypeAsync(deletedShiftTypeId, deletedWorkDate,
+                    People(assignments.SelectMany(a => new[] { a.UserId, a.TraineeUserId }).ToArray()), ShiftChange.Updated);
 
             return new JsonResult(new { success = true });
         }
@@ -1461,6 +1505,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "AddTrainee");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(request.TraineeUserId), ShiftChange.Updated);
 
             await _auditLogService.LogAsync("TraineeAdded", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Added trainee {request.TraineeUserId} ({trainee?.DisplayName}) to assignment on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
@@ -1534,6 +1582,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "RemoveTrainee");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(removedTraineeId), ShiftChange.Updated);
 
             await _auditLogService.LogAsync("TraineeRemoved", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Removed trainee {removedTraineeId} from assignment on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
@@ -1605,6 +1657,7 @@ public partial class TableModel : PageModel
             }
 
             // Change primary user
+            var previousUserId = assignment.UserId;
             assignment.UserId = request.NewUserId;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "ShiftAssignment", request.AssignmentId);
@@ -1638,6 +1691,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "ChangeUser");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(request.NewUserId, previousUserId), ShiftChange.Assigned);
 
             await _auditLogService.LogAsync("ShiftUserChanged", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Changed user to {request.NewUserId} ({user?.DisplayName}) on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
@@ -1714,6 +1771,10 @@ public partial class TableModel : PageModel
 
             await _auditLogService.LogAsync("ShiftMetadataUpdated", "ShiftType", request.ShiftTypeId,
                 $"Updated shift type name to '{request.Name}', times {request.StartTime}-{request.EndTime}");
+
+            // FX-2: committed - the renamed / re-timed shift type is on the peers' Shifts grids (best effort).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyShiftTypeAsync(request.ShiftTypeId, ShiftChange.Updated);
 
             return new JsonResult(new { success = true });
         }
@@ -1814,6 +1875,10 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "CreateCustomShiftType");
             }
+            // FX-2 round 2: the handler above announced the shift type's OWN calendar group; a SHARED type (HOME, OFFLINE, ...) also renders on
+            // the job-type calendars, and the person's Chores calendar / desk Overview overlay the write. Best effort (never throws).
+            if (_shiftBroadcaster is not null && shiftType.MoleculeId != null)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfShiftTypeAsync(shiftType.Id, DateOnly.FromDateTime(DateTime.Today), Array.Empty<int>(), ShiftChange.Updated);
 
             var localizedShiftName = await LocalizeShiftTypeName(shiftType);
             return new JsonResult(new
@@ -2219,6 +2284,10 @@ public partial class TableModel : PageModel
                 $"Reset to program {instance.OriginalProgramId} defaults");
 
             LogShiftInstanceReset(_logger, request.ShiftInstanceId, instance.OriginalProgramId);
+
+            // FX-2: committed - the instance is back on its program's slots on the peers' Shifts grids (best effort).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { request.ShiftInstanceId }, null, ShiftChange.Updated);
 
             return new JsonResult(new { success = true });
         }
@@ -2795,6 +2864,7 @@ public partial class TableModel : PageModel
             LogFillRangeCompleted(_logger, createdCount, updatedCount, request.Mode);
 
             // Send real-time notification (fire-and-forget) — one aggregated notification for the fill operation
+            var filledAny = new List<int>();
             try
             {
                 var shiftType = sourceInstance.ShiftType;
@@ -2814,6 +2884,7 @@ public partial class TableModel : PageModel
                                 .FirstOrDefaultAsync(si => si.ShiftTypeId == sourceInstance.ShiftTypeId && si.WorkDate == parsedNotifyDate);
                             if (filledInstance != null)
                             {
+                                filledAny.Add(filledInstance.Id);
                                 await _calendarNotification.NotifyAssignmentChangedAsync(groupName,
                                     new CalendarAssignmentChangedEvent(
                                         ShiftInstanceId: filledInstance.Id,
@@ -2833,6 +2904,11 @@ public partial class TableModel : PageModel
             {
                 LogCalendarNotificationFailed(_logger, notifyEx, "FillRange");
             }
+
+            // FX-2 round 2: one coalesced refresh per OTHER calendar group for the whole fill (a shared type's job-type calendars, the
+            // Chores calendar and desk Overviews of the people filled in) - not one per filled date. Best effort (never throws).
+            if (_shiftBroadcaster is not null && filledAny.Count > 0)
+                await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(filledAny, Array.Empty<int>(), ShiftChange.Updated);
 
             await _auditLogService.LogAsync("ShiftRangeFilled", "ShiftInstance", request.SourceInstanceId,
                 $"Filled {createdCount + updatedCount} shifts (created: {createdCount}, updated: {updatedCount}) mode: {request.Mode}");
@@ -3030,6 +3106,9 @@ public partial class TableModel : PageModel
     /// own scope and job type, never the caller's desk and never an instance's stamped desk (legacy instances can carry
     /// a desk outside their type's scope). A missing shift type is never assignable.
     /// </summary>
+    /// <summary>FX-2 round 2: the real (positive, distinct) person ids among the given nullable ones.</summary>
+    private static int[] People(params int?[] ids) => ids.Where(i => i is > 0).Select(i => i!.Value).Distinct().ToArray();
+
     private async Task<bool> CanAssignForShiftTypeAsync(int userId, ShiftType? shiftType)
         => shiftType != null && await _assignScope.CanAssignAsync(userId, shiftType);
 

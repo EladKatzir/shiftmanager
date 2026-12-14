@@ -12,8 +12,27 @@ namespace ShiftManager.Services;
 public class ShiftTabService : IShiftTabService
 {
     private readonly AppDbContext _db;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    public ShiftTabService(AppDbContext db) => _db = db;
+    public ShiftTabService(AppDbContext db, IShiftBroadcaster? shiftBroadcaster = null)
+    {
+        _db = db;
+        _shiftBroadcaster = shiftBroadcaster;
+    }
+
+    /// <summary>FX-2 round 2: tells the peers that have this tab's Shifts calendar open (that calendar's own group, never another) that
+    /// its tab strip changed. After the commit, best effort (the broadcaster never throws); a service built without one stays silent.
+    /// FX-2 round 3 (review C-1): while a transaction is open on the context (the Tabs admin page wraps Create / Update in one, which
+    /// can still roll back) it stays silent as well - the caller announces ONCE after its commit
+    /// (<see cref="AnnounceTabChangedAsync"/>), exactly like TraineeService / HomeTypeService.</summary>
+    private Task AnnounceAsync(int moleculeId, int? jobTypeId, int tabId, string changeType)
+        => _shiftBroadcaster is null || _db.Database.CurrentTransaction is not null
+            ? Task.CompletedTask
+            : _shiftBroadcaster.NotifyTabsAsync(moleculeId, jobTypeId, tabId, changeType);
+
+    /// <inheritdoc/>
+    public Task AnnounceTabChangedAsync(int tabId, string changeType)
+        => _shiftBroadcaster is null ? Task.CompletedTask : _shiftBroadcaster.NotifyTabChangedAsync(tabId, changeType);
 
     // ---- Tab queries ----
 
@@ -63,6 +82,7 @@ public class ShiftTabService : IShiftTabService
         };
         _db.ShiftTabs.Add(tab);
         await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tab.Id, ShiftChange.Created);
         return tab;
     }
 
@@ -88,6 +108,7 @@ public class ShiftTabService : IShiftTabService
         tab.PrioritizeCompanyUsers = prioritizeCompanyUsers;
         tab.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
         return true;
     }
 
@@ -106,6 +127,7 @@ public class ShiftTabService : IShiftTabService
         // rather than moving user-written text silently.
         _db.ShiftTabs.Remove(tab);
         await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Deleted);
         return true;
     }
 
@@ -148,6 +170,7 @@ public class ShiftTabService : IShiftTabService
             _db.ShiftTabCompanies.Add(new ShiftTabCompany { ShiftTabId = tabId, CompanyId = cid });
 
         await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
         return true;
     }
 
@@ -175,6 +198,7 @@ public class ShiftTabService : IShiftTabService
             _db.ShiftTabShiftTypes.Add(new ShiftTabShiftType { ShiftTabId = tabId, ShiftTypeId = sid });
 
         await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
         return true;
     }
 
