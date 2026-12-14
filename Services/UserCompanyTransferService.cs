@@ -100,6 +100,23 @@ public class UserCompanyTransferService : IUserCompanyTransferService
         var sourceCompanyId = user.CompanyId;
         var copiedDestPaths = new List<string>(); // dest avatar files copied pre-commit; cleaned up if the tx rolls back
 
+        // FX-2: what the move takes off the OLD desk's calendars, captured BEFORE the move (the rows are deleted / canceled and the
+        // person's home changes below) and announced after the commit. Reads only; live and future rows only - what is rendered.
+        var movedInstanceIds = await _db.ShiftAssignments.IgnoreQueryFilters().AsNoTracking()
+            .Where(sa => (sa.UserId == userId && sa.ShiftInstance!.WorkDate >= today) || sa.TraineeUserId == userId)
+            .Select(sa => sa.ShiftInstanceId).Distinct().ToListAsync();
+        var movedChores = await _db.Chores.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.UserId == userId && c.Date >= today && c.CanceledAt == null).ToListAsync();
+        var movedDuties = await _db.OnDuties.IgnoreQueryFilters().AsNoTracking()
+            .Where(o => o.UserId == userId && o.Date >= today && o.CanceledAt == null).ToListAsync();
+        var oldDutyArea = _onCallBroadcaster is not null && movedDuties.Count > 0
+            ? await _onCallBroadcaster.ResolveAreaAsync(userId)
+            : null;
+        // SECURITY-AUDITED: SAFE - Company carries no tenant filter; only the molecule id of the OLD home desk is read.
+        var oldMoleculeId = await _db.Companies.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == sourceCompanyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
+        var oldJobTypeId = user.JobTypeId;
+
         using var tx = await _db.Database.BeginTransactionAsync();
         try
         {
@@ -287,6 +304,8 @@ public class UserCompanyTransferService : IUserCompanyTransferService
 
             await tx.CommitAsync();
 
+            await AnnounceMoveAsync(userId, movedInstanceIds, movedChores, movedDuties, oldDutyArea, oldMoleculeId, oldJobTypeId, today);
+
             // Post-commit: remove old-folder avatar copies (DB is already correct; best-effort).
             if (!string.IsNullOrEmpty(user.AvatarFileName))
             {
@@ -307,6 +326,35 @@ public class UserCompanyTransferService : IUserCompanyTransferService
             try { await tx.RollbackAsync(); } catch { /* tx already done */ }
             CleanupCopiedFiles(copiedDestPaths); // a rolled-back move must not leave orphan files in the dest folder
             return new MoveResult(false, "Error_MoveFailed");
+        }
+    }
+
+    /// <summary>
+    /// FX-2: committed - tells the open calendars of the OLD desk that the person's shifts, chores and duties are gone and that their
+    /// row left, and the destination's Shifts calendars that it arrived. Each broadcaster is switch-gated (FF_CALENDAR_ANNOTATIONS),
+    /// best effort and never throws.
+    /// </summary>
+    private async Task AnnounceMoveAsync(int userId, IReadOnlyCollection<int> instanceIds, IReadOnlyCollection<Chore> chores,
+        IReadOnlyCollection<OnDuty> duties, int? dutyAreaId, int? oldMoleculeId, int? oldJobTypeId, DateOnly today)
+    {
+        if (_shiftBroadcaster is not null && instanceIds.Count > 0)
+            await _shiftBroadcaster.NotifyInstancesAsync(instanceIds, userId, ShiftChange.Unassigned);
+        if (_choreBroadcaster is not null && chores.Count > 0)
+            await _choreBroadcaster.NotifyChoresAsync(chores, ChoreChange.Unassigned);
+        if (_onCallBroadcaster is not null && duties.Count > 0 && dutyAreaId is int area)
+        {
+            var first = duties.OrderBy(d => d.Date).First();
+            var single = duties.Count == 1;
+            await _onCallBroadcaster.NotifyAsync(area, new Hubs.CalendarOnCallChangedEvent(
+                single ? first.Id : 0, userId, null, first.Date, single ? (int)first.Type : 0, string.Empty, OnCallChange.Unassigned));
+        }
+        if (_shiftBroadcaster is not null)
+        {
+            // The row left the old home's calendars (the database no longer says where it was) ...
+            if (oldMoleculeId is int oldMolecule)
+                await _shiftBroadcaster.NotifyPersonAtAsync(userId, oldMolecule, oldJobTypeId, today, ShiftChange.Updated);
+            // ... and appears on the destination's (the user row now points at it).
+            await _shiftBroadcaster.NotifyPersonAsync(userId, today, ShiftChange.Updated);
         }
     }
 
