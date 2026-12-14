@@ -46,7 +46,7 @@ import ui
 import ui02_kit as K
 from b1_kit import B1_TABLES, CELL_TEXT_JS, CHIP_IND_JS, LABELS_JS, OWNER, PEER, ROW_IDS_JS, WRITER, B1Base, PlaywrightError, PlaywrightTimeout, err_text
 from ch_kit import MODES_JS
-from probe_kit import check
+from probe_kit import check, preferred_language, set_culture
 from ui04_kit import DEFAULT_LANG, EXPECTED_LANG, FOCUS_JS, identity
 from ui04_kit import Section as _KitSection
 
@@ -1483,6 +1483,31 @@ class Gap(B1Base):
     def case_l112(self):
         P, rec = self.problems["L1-12"], self.ev["cases"].setdefault("L1-12", {})
         from fixtures import make_second_tenant as mst
+        # the fixture drives the admin pages by their English button texts: the owner persona (a Hebrew run of L1-02 stored he-IL for it) must read en-US first
+        uid_o = db.user_id(common.OWNER_PERSONA)
+        self.langs.setdefault(common.OWNER_PERSONA, {"initial": preferred_language(uid_o), "afterLogin": preferred_language(uid_o)})
+        if preferred_language(uid_o) != "en-US":
+            lctx, lpage = self.ctx.login(common.OWNER_PERSONA)
+            try:
+                set_culture(lctx, "en-US")
+                lpage.goto(ui.base() + "/My", wait_until="domcontentloaded", timeout=60000)
+                db.wait_for(lambda: preferred_language(uid_o) == "en-US", timeout=20.0, interval=0.5, what="the stored language of the owner persona to read en-US")
+            finally:
+                self.ctx.close_context(lctx, "l112 owner language")
+        orig_submit = mst._submit
+
+        def spy_submit(pg, form_sel, button_text):
+            try:
+                return orig_submit(pg, form_sel, button_text)
+            except Exception:  # noqa: BLE001 - evidence of where the admin page was, then the failure goes on
+                try:
+                    rec.setdefault("tenantSubmitDiag", []).append(pg.evaluate("() => ({ url: location.pathname + location.search, title: document.title, forms: Array.from(document.querySelectorAll('form')).map(f => f.getAttribute('action')).slice(0, 8), "
+                                                                              "heading: (document.querySelector('h1, h2') || {}).textContent, alerts: Array.from(document.querySelectorAll('.alert, [role=alert]')).map(a => (a.textContent || '').trim().slice(0, 100)).slice(0, 3) })"))
+                    ui.shot(pg, "l112_tenant_create_project")
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+        mst._submit = spy_submit
         try:
             t = mst.ensure_second_tenant(self.ctx.browser)
         except PlaywrightTimeout as ex:
@@ -1491,6 +1516,8 @@ class Gap(B1Base):
                 raise
             rec["tenantFirstAttemptFailed"] = err_text(ex)[:300]
             t = mst.ensure_second_tenant(self.ctx.browser)
+        finally:
+            mst._submit = orig_submit
         rec["tenant"] = {"created": t.get("created"), "moleculeId": t.get("moleculeId"), "areaId": t.get("areaId")}
         mol = t["moleculeId"]
         jts = db.count("JobTypes", "AreaId = ?", (t["areaId"],))
