@@ -227,7 +227,10 @@ public class OnDutyService : IOnDutyService
             .Select(u => new { u.Id, u.CompanyId })
             .ToDictionaryAsync(u => u.Id, u => u.CompanyId);
 
-        var verdicts = new Dictionary<(int Desk, bool IsSelf), bool>();
+        // One representative request per (desk, isSelf) group: the group's first target, as before (the answer of
+        // HasGrantWithScopeAsync depends on the target id only through "is it the actor").
+        var groupOf = new Dictionary<int, (int Desk, bool IsSelf)>();
+        var representative = new Dictionary<(int Desk, bool IsSelf), (int CompanyId, int? TargetUserId)>();
         foreach (var targetId in targets)
         {
             // No desk → no scope to check. Never fall back to an all-null scope.
@@ -235,21 +238,30 @@ public class OnDutyService : IOnDutyService
                 continue;
 
             var group = (desk, targetId == actorUserId);
-            if (!verdicts.TryGetValue(group, out var verdict))
-            {
-                verdict = false;
-                foreach (var key in heldKeys)
-                {
-                    if (await _grantService.HasGrantWithScopeAsync(actorUserId, key, companyId: desk, targetUserId: targetId))
-                    {
-                        verdict = true;
-                        break;
-                    }
-                }
-                verdicts[group] = verdict;
-            }
+            groupOf[targetId] = group;
+            representative.TryAdd(group, (desk, targetId));
+        }
 
-            if (verdict)
+        // OC-PERF: a group is allowed when ANY held key covers it - the same OR as asking each key per group in turn,
+        // but one batched evaluation per held key (a constant number of queries, whatever the number of desks).
+        var allowedGroups = new HashSet<(int Desk, bool IsSelf)>();
+        foreach (var key in heldKeys)
+        {
+            var undecided = representative.Where(kv => !allowedGroups.Contains(kv.Key)).ToList();
+            if (undecided.Count == 0)
+                break;
+
+            var matched = await _grantService.GetCompanyScopeMatchesAsync(actorUserId, key, undecided.Select(kv => kv.Value));
+            foreach (var kv in undecided)
+            {
+                if (matched.Contains(kv.Value))
+                    allowedGroups.Add(kv.Key);
+            }
+        }
+
+        foreach (var targetId in targets)
+        {
+            if (groupOf.TryGetValue(targetId, out var group) && allowedGroups.Contains(group))
                 allowed.Add(targetId);
         }
 

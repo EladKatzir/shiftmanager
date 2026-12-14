@@ -32,7 +32,7 @@ public class OnDutyCrudTests : MasterTestBase
         var httpContextMock = CreateHttpContextAccessor(currentUserId, tenantCompanyId);
         var directorService = Mock.Of<IDirectorService>();
 
-        var grantMock = new Mock<IGrantService>();
+        var grantMock = new Mock<IGrantService> { CallBase = true }; // OC-PERF: GetCompanyScopeMatchesAsync is a default interface method over HasGrantWithScopeAsync
         grantMock.Setup(g => g.HasGrantAsync(currentUserId, "AssignHakamDuties"))
             .ReturnsAsync(canManageHakam);
         grantMock.Setup(g => g.HasGrantAsync(currentUserId, "AssignKatzinDuties"))

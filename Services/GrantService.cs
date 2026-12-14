@@ -177,6 +177,72 @@ public class GrantService : IGrantService
             }
         }
 
+        return MatchesAnyGrant(grants, userId, userContext, projectId, areaId, moleculeId, departmentId, companyId,
+            jobTypeId, targetUserId, requestedMoleculeArea, requestedCompanyMolecule, requestedCompanyArea);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlySet<(int CompanyId, int? TargetUserId)>> GetCompanyScopeMatchesAsync(int userId,
+        string grantKey, IEnumerable<(int CompanyId, int? TargetUserId)> requests)
+    {
+        // OC-PERF: the same reads as HasGrantWithScopeAsync(userId, grantKey, companyId: c, targetUserId: t) - the grant
+        // type, the caller's hierarchy context, the caller's rows of that grant type, the (Molecule, Area) of the requested
+        // desk - done ONCE for every request instead of once per request, then the same MatchesAnyGrant decision per request.
+        var matched = new HashSet<(int CompanyId, int? TargetUserId)>();
+        var pending = requests.Distinct().ToList();
+        if (pending.Count == 0)
+            return matched;
+
+        var grantType = await GetGrantTypeByKeyAsync(grantKey);
+        if (grantType == null)
+            return matched;
+
+        if (!_hierarchyCache.TryGetValue(userId, out var userContext))
+        {
+            userContext = await _hierarchyService.GetUserHierarchyContextAsync(userId);
+            _hierarchyCache[userId] = userContext;
+        }
+
+        var grants = await _db.Grants
+            .Where(g => g.UserId == userId && g.GrantTypeId == grantType.Id && g.CanOwn)
+            .ToListAsync();
+
+        // The per-call lookup is `c.Id == companyId && c.Molecule != null` -> (MoleculeId, Molecule.AreaId); a desk that is
+        // not found (or has no molecule) leaves both null, exactly as there.
+        var companyIds = pending.Select(r => r.CompanyId).Distinct().ToList();
+        var desks = await _db.Companies.IgnoreQueryFilters()
+            .Where(c => companyIds.Contains(c.Id) && c.Molecule != null)
+            .Select(c => new { c.Id, c.MoleculeId, AreaId = (int?)c.Molecule!.AreaId })
+            .ToDictionaryAsync(c => c.Id);
+
+        foreach (var request in pending)
+        {
+            int? requestedCompanyMolecule = null;
+            int? requestedCompanyArea = null;
+            if (desks.TryGetValue(request.CompanyId, out var desk))
+            {
+                requestedCompanyMolecule = desk.MoleculeId;
+                requestedCompanyArea = desk.AreaId;
+            }
+
+            if (MatchesAnyGrant(grants, userId, userContext, projectId: null, areaId: null, moleculeId: null,
+                    departmentId: null, companyId: request.CompanyId, jobTypeId: null, targetUserId: request.TargetUserId,
+                    requestedMoleculeArea: null, requestedCompanyMolecule, requestedCompanyArea))
+                matched.Add(request);
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    /// The scope decision of <see cref="HasGrantWithScopeAsync"/> over already-loaded inputs (no I/O): does any of
+    /// <paramref name="grants"/> (the caller's CanOwn rows of one grant type) cover the requested scope? Shared verbatim by
+    /// <see cref="GetCompanyScopeMatchesAsync"/> so the batched form can never answer differently.
+    /// </summary>
+    private static bool MatchesAnyGrant(List<Grant> grants, int userId, UserHierarchyContext? userContext,
+        int? projectId, int? areaId, int? moleculeId, int? departmentId, int? companyId, int? jobTypeId,
+        int? targetUserId, int? requestedMoleculeArea, int? requestedCompanyMolecule, int? requestedCompanyArea)
+    {
         foreach (var grant in grants)
         {
             // A-10: Self scope — match when target user equals the requesting user

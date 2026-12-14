@@ -34,7 +34,7 @@ public sealed class DraftDutyServiceTests
 
     private static IGrantService OnCallGrant(bool authorized = true)
     {
-        var g = new Mock<IGrantService>();
+        var g = new Mock<IGrantService> { CallBase = true }; // OC-PERF: GetCompanyScopeMatchesAsync is a default interface method over HasGrantWithScopeAsync
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "AssignHakamDuties")).ReturnsAsync(authorized);
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "AssignKatzinDuties")).ReturnsAsync(authorized);
         g.Setup(x => x.HasGrantAsync(It.IsAny<int>(), "ManageOnDuty")).ReturnsAsync(authorized);

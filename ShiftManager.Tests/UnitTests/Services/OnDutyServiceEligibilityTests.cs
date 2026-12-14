@@ -29,7 +29,7 @@ public class OnDutyServiceEligibilityTests : IDisposable
         _db = new AppDbContext(options);
         _db.Database.EnsureCreated();
         var mockFeatureFlagService = new Mock<IFeatureFlagService>();
-        var mockGrantService = new Mock<IGrantService>();
+        var mockGrantService = new Mock<IGrantService> { CallBase = true }; // OC-PERF: GetCompanyScopeMatchesAsync is a default interface method over HasGrantWithScopeAsync
         _service = new OnDutyService(_db, null!, null!, mockGrantService.Object, NullLogger<OnDutyService>.Instance, mockFeatureFlagService.Object, BusyServiceMockFactory.NoOp());
 
         // Seed test users with explicit Email values

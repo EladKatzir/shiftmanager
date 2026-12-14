@@ -50,7 +50,7 @@ public class MilitaryRankIntegrationTests : IDisposable
         _mockFeatureFlagService = new Mock<IFeatureFlagService>();
         _mockHttpContextAccessor = new Mock<IHttpContextAccessor>();
         _mockDirectorService = new Mock<IDirectorService>();
-        _mockGrantService = new Mock<IGrantService>();
+        _mockGrantService = new Mock<IGrantService> { CallBase = true }; // OC-PERF: GetCompanyScopeMatchesAsync is a default interface method over HasGrantWithScopeAsync
 
         // Setup default grant behavior for Manager user
         _mockGrantService.Setup(g => g.HasGrantAsync(ManagerUserId, It.IsAny<string>())).ReturnsAsync(true);

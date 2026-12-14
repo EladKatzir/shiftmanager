@@ -12,6 +12,24 @@ public interface IGrantService
         int? targetUserId = null);
 
     /// <summary>
+    /// OC-PERF: the batched form of <c>HasGrantWithScopeAsync(userId, grantKey, companyId: CompanyId, targetUserId: TargetUserId)</c>
+    /// for many requests: returns exactly the requests for which that call answers true. <see cref="GrantService"/> reads the
+    /// grant rows and the desks' hierarchy once for the whole batch (and decides with the same matcher); this default body is
+    /// the definition - one call per request - and is what any other implementation (a test double) gets.
+    /// </summary>
+    async Task<IReadOnlySet<(int CompanyId, int? TargetUserId)>> GetCompanyScopeMatchesAsync(int userId, string grantKey,
+        IEnumerable<(int CompanyId, int? TargetUserId)> requests)
+    {
+        var matched = new HashSet<(int CompanyId, int? TargetUserId)>();
+        foreach (var request in requests.Distinct())
+        {
+            if (await HasGrantWithScopeAsync(userId, grantKey, companyId: request.CompanyId, targetUserId: request.TargetUserId))
+                matched.Add(request);
+        }
+        return matched;
+    }
+
+    /// <summary>
     /// Checks if the user has any calendar editing grant (shift, chore, or on-duty assignment).
     /// Used by text entry endpoints where multiple grant types authorize the same action.
     /// </summary>
