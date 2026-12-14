@@ -215,9 +215,11 @@ public class ScopeFilterService : IScopeFilterService
     }
 
     /// <summary>
-    /// FX-1 (C41): an area request is bounded by the caller's Project as well. On-Call follows the areas the On-Call page
-    /// offers; any other calendar type (the legacy Day/Week/Month scope switcher) keeps its role / View*Area grant rule
-    /// inside the Project.
+    /// FX-1 (C41, review I-1): an area request is bounded by the caller's Project as well. On-Call follows the areas the
+    /// On-Call page offers. Any other calendar type is the legacy Day/Week/Month scope switcher, which offers
+    /// <c>scope=area</c> WITHOUT an id — the caller's own area, resolved from the home desk's hierarchy path — so a concrete
+    /// area id there is answered only for that own area (and only with the <c>View{Type}Area</c> grant), plus any area of
+    /// the Project for the Owner (DEF-PRJ). Another area of the same Project is refused.
     /// </summary>
     private async Task<bool> CanViewAreaDataAsync(int userId, int areaId, string calendarType, bool isOwner)
     {
@@ -239,7 +241,12 @@ public class ScopeFilterService : IScopeFilterService
         if (isOwner)
             return true;
 
-        return await _grantService.HasGrantAsync(userId, $"View{ToTitleCase(calendarType)}Area");
+        if (!await _grantService.HasGrantAsync(userId, $"View{ToTitleCase(calendarType)}Area"))
+            return false;
+
+        // The same area the switcher's id-less area scope resolves to (GetCompanyIdsForAreaAsync with a null id).
+        var ownArea = (await _hierarchyService.GetUserHierarchyContextAsync(userId))?.Path?.Area;
+        return ownArea is not null && ownArea.Id == areaId;
     }
 
     /// <inheritdoc />
