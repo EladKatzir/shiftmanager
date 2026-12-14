@@ -425,7 +425,8 @@
         var section = el('section', 'assignment-details__item');
         var kindLabel = ({ shift: S.shift, chore: S.chore, duty: S.duty })[item.type] || item.type;
         section.appendChild(el('span', 'assignment-details__kind', kindLabel));
-        section.appendChild(el('h3', 'assignment-details__title', item.title));
+        // FX-6 (QA-02b1 a11y): h2, not h3 - the details panel is a dialog opened from a page whose last heading is an h1/h2, so an h3 skipped a level (axe heading-order)
+        section.appendChild(el('h2', 'assignment-details__title', item.title));
 
         var facts = el('dl', 'assignment-details__facts');
         fact(facts, S.date, item.date);
@@ -874,7 +875,7 @@
     function renderLegacyNote(view, S) {
         var section = el('section', 'assignment-details__item');
         // Who the note is about, then what it says: the subject is the title, the text is the note.
-        section.appendChild(el('h3', 'assignment-details__title', view.subject));
+        section.appendChild(el('h2', 'assignment-details__title', view.subject));
 
         var facts = el('dl', 'assignment-details__facts');
         fact(facts, S.date, view.date);

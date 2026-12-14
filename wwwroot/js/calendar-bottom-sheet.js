@@ -130,7 +130,8 @@
         closeBtn.addEventListener('click', close);
 
         // Title
-        var title = document.createElement('h3');
+        // FX-6 (QA-02b1 a11y): h2 - the sheet opens over a page whose headings stop at h1/h2, so an h3 skipped a level (axe heading-order)
+        var title = document.createElement('h2');
         title.className = 'bottom-sheet__title';
         title.id = 'bottom-sheet-title';
 
