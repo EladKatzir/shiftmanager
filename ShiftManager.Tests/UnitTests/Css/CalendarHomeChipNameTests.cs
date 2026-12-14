@@ -34,6 +34,8 @@ public class CalendarHomeChipNameTests
     private const string TimeSelector = ".excel-calendar__assignment.chip-home .chip-time";
     private const string RowChipName = ".excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-name";
 
+    private static readonly string[] ImportantProperties = { "color" };
+
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static string Strip(string file) => CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", file), "");
@@ -85,7 +87,7 @@ public class CalendarHomeChipNameTests
         time.Should().Contain(new KeyValuePair<string, string>("font-size", "0.7rem"));
         time.Should().Contain(new KeyValuePair<string, string>("margin-inline-start", "0.25rem"));
         time.Keys.Should().NotContain(k => Regex.IsMatch(k, @"^(min|max)-width$|(margin|padding)-(left|right)$|^(left|right)$"), "RTL-first: logical properties only");
-        time.Where(p => p.Value.Contains("!important", StringComparison.Ordinal)).Select(p => p.Key).Should().BeEquivalentTo(new[] { "color" },
+        time.Where(p => p.Value.Contains("!important", StringComparison.Ordinal)).Select(p => p.Key).Should().BeEquivalentTo(ImportantProperties,
             "the colour was already !important (the HOME palette contrast); nothing else may be");
     }
 
