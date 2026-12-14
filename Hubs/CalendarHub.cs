@@ -606,70 +606,70 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of assignment change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AssignmentChanged", evt);
-        await MirrorToTeamAsync(groupName, "AssignmentChanged", evt);
+        await MirrorToTeamAsync(groupName, "AssignmentChanged", _ => evt);
     }
 
     public async Task NotifyCapacityChangedAsync(string groupName, CalendarCapacityChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of capacity change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("CapacityChanged", evt);
-        await MirrorToTeamAsync(groupName, "CapacityChanged", evt);
+        await MirrorToTeamAsync(groupName, "CapacityChanged", _ => evt);
     }
 
     public async Task NotifyNoteChangedAsync(string groupName, CalendarNoteChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of note change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("NoteChanged", evt);
-        await MirrorToTeamAsync(groupName, "NoteChanged", evt with { Note = null });
+        await MirrorToTeamAsync(groupName, "NoteChanged", _ => evt with { Note = null });
     }
 
     public async Task NotifyTextEntryChangedAsync(string groupName, CalendarTextEntryChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of text entry change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("TextEntryChanged", evt);
-        await MirrorToTeamAsync(groupName, "TextEntryChanged", evt with { Text = null });
+        await MirrorToTeamAsync(groupName, "TextEntryChanged", _ => evt with { Text = null });
     }
 
     public async Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of day note change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("DayNoteChanged", evt);
-        await MirrorToTeamAsync(groupName, "DayNoteChanged", evt);
+        await MirrorToTeamAsync(groupName, "DayNoteChanged", _ => evt);
     }
 
     public async Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of chore change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("ChoreChanged", evt);
-        await MirrorToTeamAsync(groupName, "ChoreChanged", evt);
+        await MirrorToTeamAsync(groupName, "ChoreChanged", _ => evt);
     }
 
     public async Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of on-call change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("OnCallChanged", evt);
-        await MirrorToTeamAsync(groupName, "OnCallChanged", evt);
+        await MirrorToTeamAsync(groupName, "OnCallChanged", _ => evt);
     }
 
     public async Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of calendar tabs change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("TabsChanged", evt);
-        await MirrorToTeamAsync(groupName, "TabsChanged", evt);
+        await MirrorToTeamAsync(groupName, "TabsChanged", _ => evt);
     }
 
     public async Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of annotation change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AnnotationChanged", evt);
-        await MirrorToTeamAsync(groupName, "AnnotationChanged", evt);
+        await MirrorToTeamAsync(groupName, "AnnotationChanged", desk => evt with { CalendarKey = TeamCalendarKey(desk) });
     }
 
     public async Task NotifyAnnotationsBulkChangedAsync(string groupName, AnnotationsBulkChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of bulk annotation change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AnnotationsBulkChanged", evt);
-        await MirrorToTeamAsync(groupName, "AnnotationsBulkChanged", evt);
+        await MirrorToTeamAsync(groupName, "AnnotationsBulkChanged", desk => evt with { CalendarKey = TeamCalendarKey(desk) });
     }
 
     /// <summary>
@@ -678,7 +678,7 @@ public class CalendarNotificationService : ICalendarNotificationService
     /// otherwise, so nobody could be listening); only for an Overview group; free text is already stripped by the caller. Best effort
     /// after the primary send: a failing copy (or a failing switch read) is logged and never fails the send that already happened.
     /// </summary>
-    private async Task MirrorToTeamAsync<T>(string groupName, string method, T evt)
+    private async Task MirrorToTeamAsync<T>(string groupName, string method, Func<int, T> copyFor)
     {
         if (_annotationFeature is null || !TryGetOverviewDesk(groupName, out var companyId))
             return;
@@ -686,13 +686,20 @@ public class CalendarNotificationService : ICalendarNotificationService
         {
             if (!await _annotationFeature.IsEnabledAsync())
                 return;
-            await _hubContext.Clients.Group(CalendarGroups.Team(companyId)).SendAsync(method, evt);
+            await _hubContext.Clients.Group(CalendarGroups.Team(companyId)).SendAsync(method, copyFor(companyId));
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Mirroring {Method} from {GroupName} to the Team group failed", method, groupName);
         }
     }
+
+    /// <summary>
+    /// The calendar key the Team page's grid carries for a desk (<c>team:{desk}</c>, <c>CalendarModeConfigBuilder</c>): the client's
+    /// annotation level filter compares an event's calendar key with the page's, so the annotation copies are addressed to it (their
+    /// scope - the level - stays the Overview's, which is what that grid reads).
+    /// </summary>
+    private static string TeamCalendarKey(int companyId) => string.Create(CultureInfo.InvariantCulture, $"team:{companyId}");
 
     /// <summary>The desk of a canonical <c>overview-{companyId}</c> group name (digits only, no leading zero).</summary>
     private static bool TryGetOverviewDesk(string groupName, out int companyId)
