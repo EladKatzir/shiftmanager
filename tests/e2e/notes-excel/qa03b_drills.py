@@ -33,7 +33,7 @@ import db  # noqa: E402
 TEMP = common.TEMP_DIR
 SCRATCH = os.path.join(TEMP, "sm-qa03b")
 SENTINELS = os.path.join(SCRATCH, "sentinels.json")
-EVID_OUT = os.environ.get("QA03B_OUT") or r"C:\Users\katzi\Downloads\ShiftManager\.superpowers\sdd\06_IMPLEMENTATION_PLAN\qa-03b-evidence"
+EVID_OUT = os.environ.get("QA03B_OUT") or os.path.join(common.TEMP_DIR, "sm-qa03b", "evidence")
 
 
 def _out(*parts):

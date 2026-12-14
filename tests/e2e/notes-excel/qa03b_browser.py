@@ -31,12 +31,13 @@ from playwright.sync_api import sync_playwright, Error as PlaywrightError  # noq
 import common  # noqa: E402
 import db  # noqa: E402
 import ui  # noqa: E402
+from qa03b_oldtabs import RECORDER_JS  # noqa: E402
 
 TEMP = common.TEMP_DIR
 SCRATCH = os.path.join(TEMP, "sm-qa03b")
 OFFSERVER = os.path.join(SCRATCH, "offserver")
 CTL = os.path.join(SCRATCH, "ctl")
-EVID_OUT = os.environ.get("QA03B_OUT") or r"C:\Users\katzi\Downloads\ShiftManager\.superpowers\sdd\06_IMPLEMENTATION_PLAN\qa-03b-evidence"
+EVID_OUT = os.environ.get("QA03B_OUT") or os.path.join(common.TEMP_DIR, "sm-qa03b", "evidence")
 
 
 def write_out(name, obj):
@@ -322,6 +323,159 @@ def cmd_fingerprint(args):
     return 0
 
 
+# ---------------------------------------------------------------------------------------------------------------------------- Appendix 1 through the real console
+def runbook_statements():
+    """Every statement of RUNBOOK Appendix 1 exactly as written (the fenced one-liners after a bold heading)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "docs", "notes-excel", "release", "RUNBOOK.md")
+    txt = open(path, encoding="utf-8").read()
+    txt = txt[txt.index("## Appendix 1"):txt.index("## Appendix 2")]
+    out = {}
+    for m in re.finditer(r"\*\*([^*\n]+)\*\*[^\n]*\n\n```\n(.+?)\n```", txt):
+        out[m.group(1).strip()] = m.group(2).strip()
+    return out
+
+
+def cmd_console(args):
+    stmts = runbook_statements()
+    out = {"name": args.name, "build": common.load_config().build_sha[:7], "statements": {}}
+    ok = True
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        ctx, page = ui.open_persona(browser, "owner2")
+        try:
+            for title, sql in stmts.items():
+                ui.goto(page, "/Owner/DatabaseConsole")
+                page.fill("#Query", sql)
+                t0 = time.monotonic()
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    page.locator('form:has(#Query) button[type="submit"]').first.click()
+                page.wait_for_load_state("networkidle")
+                cols = page.locator(".results-table thead th").all_inner_texts()
+                rows = [r for r in page.locator(".results-table tbody tr").all()]
+                shown = []
+                for r in rows[:5]:
+                    shown.append([c.strip()[:60] for c in r.locator("td").all_inner_texts()])
+                msg = page.evaluate("() => (document.querySelector('.feedback, .alert, [role=alert], .toast') || {}).innerText || ''")
+                rec = {"sql": sql[:90] + ("..." if len(sql) > 90 else ""), "columns": cols, "rowCount": len(rows), "firstRows": shown, "seconds": round(time.monotonic() - t0, 2), "message": msg.strip()[:160]}
+                if not cols:       # a statement with no rows renders no table: record what the page says instead
+                    rec["pageSaid"] = (page.evaluate("() => (document.querySelector('main') || document.body).innerText") or "").replace("\n", " ")[-260:]
+                rec["ok"] = bool(cols) or ("error" not in rec.get("pageSaid", "").lower() and "failed" not in rec.get("pageSaid", "").lower())
+                ok = ok and rec["ok"]
+                out["statements"][title] = rec
+        finally:
+            ctx.close()
+            browser.close()
+    out["pass"] = ok
+    emit("console_%s" % args.name, out)
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- NT-66 A / B (route interception)
+def git_show(commit, path):
+    import subprocess
+    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    return subprocess.run(["git", "-C", repo, "show", f"{commit}:{path}"], capture_output=True, check=True).stdout
+
+
+def cmd_nt66ab(args):
+    """NT-66 clauses A and B on the CURRENT instance (release build, switch ON): the page's own scripts are replaced by the previous package's
+    (``git show e02fd55:...``) through route interception, the way a browser with cached old JS behaves.  A = the old Quick Entry 'day note' of Shifts,
+    B = the old text entry of Chores (the stale ``quickAddTextEntry``).  Expect: HTTP 400 LEGACY_WRITE_DISABLED, the server's localized reload message for
+    A, a generic error for B, and no row written (legacy and annotation tables unchanged)."""
+    import faulthandler
+    faulthandler.dump_traceback_later(170, exit=True)        # a hang must end in a traceback, never in a silent wait
+    old = "e02fd55"
+    qe_old, ie_old = git_show(old, "wwwroot/js/calendar-quick-entry.js"), git_show(old, "wwwroot/js/calendar-inline-edit.js")
+    tables = ["CalendarDayNotes", "CalendarTextEntries", "Chores", "ShiftAssignments", "CalendarFreeTexts", "CalendarCellNotes", "DraftAnnotationChanges", "UserCalendarModePreferences"]
+    before = {t: db.count(t) for t in tables}
+    out = {"build": common.load_config().build_sha[:7], "oldScripts": old, "sha256": {"quickEntry": hashlib.sha256(qe_old).hexdigest()[:16], "inlineEdit": hashlib.sha256(ie_old).hexdigest()[:16]},
+           "switchOn": db.scalar("SELECT IsEnabled FROM FeatureFlags WHERE Name = 'FF_CALENDAR_ANNOTATIONS' AND CompanyId IS NULL AND UserId IS NULL"), "before": before, "checks": {}}
+    served = []
+
+    def serve(route):
+        url = route.request.url
+        served.append(url.replace(ui.base(), "")[:80])
+        route.fulfill(status=200, content_type="application/javascript", body=qe_old if "calendar-quick-entry.js" in url else ie_old)
+
+    def check(name, ok, detail=None):
+        out["checks"][name] = {"pass": bool(ok), "detail": detail}
+        print(("PASS " if ok else "FAIL ") + name + (f"  {detail}" if not ok else ""), flush=True)
+
+    toasts_js = "() => Array.from(document.querySelectorAll('.toast')).map(t => (t.textContent || '').replace(/Dismiss\\d*$/, '').replace(/\\s+/g, ' ').trim().slice(0, 200))"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            ctx = ui.new_context(browser)
+            w = Watch(ctx, "nt66ab")
+            page = login_retry(ctx, "moladmin_oren")
+            for pat in ("**/js/calendar-quick-entry.js*", "**/js/calendar-inline-edit.js*"):
+                page.route(pat, serve)
+            dialogs = []
+            page.on("dialog", lambda d: (dialogs.append({"type": d.type, "message": common.redact(d.message)[:160], "url": page.url.replace(ui.base(), "")[:60]}), d.dismiss()))
+            out["dialogs"] = dialogs
+            # ---- A: the old Quick Entry day note on Shifts
+            ui.goto(page, f"/Calendar/Shifts?Start={args.start}&Mode=shift&MoleculeId=1&JobTypeId=1&Tab=0")
+            check("A/old-scripts-served", any("quick-entry" in h for h in served) and any("inline-edit" in h for h in served), served)
+            page.locator("#quickEntryToggle").dispatch_event("click")        # the old script binds its own toggle; the switched-on page hides the button, so the click is dispatched
+            page.wait_for_function("() => window.quickEntryActive === true", timeout=10000)
+            cell = page.evaluate("""() => { const td = Array.from(document.querySelectorAll('tbody td.excel-calendar__cell[data-row-id][data-date]')).find(t => { const tr = t.closest('tr'); return tr && tr.style.display !== 'none' && !t.querySelector('.cal-annot__text'); }); return td ? { row: td.getAttribute('data-row-id'), date: td.getAttribute('data-date') } : null; }""")
+            ui.click_cell_body(page, cell["row"], cell["date"])
+            page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
+            page.locator("input.quick-entry-input").press_sequentially("QA03B-NT66 old day note")
+            page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
+            with ui.wait_response(page, "QuickAddDayNote", method="POST") as info:
+                page.locator(".quick-entry-dropdown .quick-entry-item--day-note").click()
+            body = None
+            try:
+                body = info.value.json()
+            except Exception:       # noqa: BLE001 - recorded as such
+                body = None
+            ui.observe(page, "() => !!document.querySelector('.toast')", ms=4000)
+            toasts = page.evaluate(toasts_js)
+            out["A"] = {"cell": cell, "status": info.value.status, "error": (body or {}).get("error") if isinstance(body, dict) else None, "serverMessage": (body or {}).get("message") if isinstance(body, dict) else None, "toasts": toasts}
+            check("A/answer-400-LEGACY_WRITE_DISABLED", info.value.status == 400 and isinstance(body, dict) and body.get("error") == "LEGACY_WRITE_DISABLED", out["A"])
+            check("A/user-sees-the-servers-reload-message", bool(body) and bool(body.get("message")) and any(body["message"][:30] in t for t in toasts), out["A"])
+            page.screenshot(path=os.path.join(EVID_OUT, "d5_nt66_A_old_day_note.png"))
+            # ---- B: the old text entry on Chores (its own page, as the QA-02 case does: a clean page, the stale scripts routed again)
+            page.close()
+            pb = ctx.new_page()
+            pb.add_init_script(RECORDER_JS)         # the page's own record of its fetch calls: reading a response body through Playwright (Response.json()) blocks for good on this page
+            for pat in ("**/js/calendar-quick-entry.js*", "**/js/calendar-inline-edit.js*"):
+                pb.route(pat, serve)
+            pb.on("dialog", lambda d: (dialogs.append({"type": d.type, "message": common.redact(d.message)[:160], "url": pb.url.replace(ui.base(), "")[:60]}), d.dismiss()))
+            ui.goto(pb, f"/Calendar/Chores?Start={args.start}")
+            row = pb.evaluate("() => { const r = Array.from(document.querySelectorAll('tbody tr[data-row-id^=\"user-\"]')).find(t => t.style.display !== 'none'); return r ? r.getAttribute('data-row-id') : null; }")
+            has_fn = pb.evaluate("() => typeof window.quickAddTextEntry === 'function'")
+            check("B/old-script-exposes-quickAddTextEntry", bool(row) and has_fn, {"row": row, "hasFn": has_fn})
+            out["B"] = {"row": row}
+            if row and has_fn:
+                uid = int(row.split("-", 1)[1])
+                print("step B1 call", flush=True)
+                called = pb.evaluate("([dd, u]) => { try { window.quickAddTextEntry(dd, u, 'QA03B-NT66 old text entry'); return 'called'; } catch (e) { return 'threw ' + e; } }", [args.start, uid])
+                pb.wait_for_function("() => (window.__qa03bNet || []).some(r => r.url.indexOf('QuickAddTextEntry') >= 0 && r.status !== null && r.body !== null)", timeout=15000)
+                rec_b = pb.evaluate("() => (window.__qa03bNet || []).filter(r => r.url.indexOf('QuickAddTextEntry') >= 0).pop()")
+                ui.observe(pb, "() => !!document.querySelector('.toast')", ms=8000)
+                try:
+                    body_b = json.loads(rec_b["body"])
+                except Exception:       # noqa: BLE001 - recorded as such
+                    body_b = None
+                out["B"].update({"call": called, "status": rec_b["status"], "error": body_b.get("error") if isinstance(body_b, dict) else None, "toasts": pb.evaluate(toasts_js)})
+                check("B/answer-400-LEGACY_WRITE_DISABLED", rec_b["status"] == 400 and isinstance(body_b, dict) and body_b.get("error") == "LEGACY_WRITE_DISABLED", out["B"])
+                check("B/user-sees-an-error-message", bool(out["B"]["toasts"]), out["B"])
+                pb.screenshot(path=os.path.join(EVID_OUT, "d5_nt66_B_old_text_entry.png"))
+            out["watch"] = w.summary()
+            ctx.close()
+        finally:
+            browser.close()
+    after = {t: db.count(t) for t in tables}
+    out["after"] = after
+    check("nothing-written", after == before, {"before": before, "after": after})
+    out["pass"] = all(c["pass"] for c in out["checks"].values())
+    write_out("d5_nt66_AB", out)
+    print("NT-66 A/B:", "PASS" if out["pass"] else "FAIL", flush=True)
+    return 0 if out["pass"] else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -333,6 +487,12 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--legacy", action="store_true")
     p.set_defaults(fn=cmd_core)
+    p = sub.add_parser("nt66ab")
+    p.add_argument("--start", default="2026-12-27")
+    p.set_defaults(fn=cmd_nt66ab)
+    p = sub.add_parser("console")
+    p.add_argument("name")
+    p.set_defaults(fn=cmd_console)
     p = sub.add_parser("fingerprint")
     p.add_argument("name")
     p.add_argument("--start", default="2026-12-27")

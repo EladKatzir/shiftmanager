@@ -26,7 +26,7 @@ import ui  # noqa: E402
 
 SCRATCH = os.path.join(common.TEMP_DIR, "sm-qa03b")
 CTL = os.path.join(SCRATCH, "ctl")
-EVID_OUT = os.environ.get("QA03B_OUT") or r"C:\Users\katzi\Downloads\ShiftManager\.superpowers\sdd\06_IMPLEMENTATION_PLAN\qa-03b-evidence"
+EVID_OUT = os.environ.get("QA03B_OUT") or os.path.join(common.TEMP_DIR, "sm-qa03b", "evidence")
 MARK = "qa03b-old-tab"
 TEXT = "QA03B-OLDTAB"
 # Passive recorder installed in every tab BEFORE its first load: wraps window.fetch and keeps {url, method, status, body} of every call in
