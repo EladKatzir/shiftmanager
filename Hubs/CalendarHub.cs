@@ -182,6 +182,14 @@ public class CalendarHub : Hub
                 {
                     if (await MoleculeBelongsToCompanyAsync(choresMoleculeId, userCompanyId))
                         return true;
+                    // FX-1 (C35): since R93 the Chores page shows a switched member the ACTIVE desk's molecule, so its live
+                    // updates must reach them too. The tenant resolver validates the switch (Owner selector; member cookie
+                    // against the MemberCompanyIds claim). The claim desk stays accepted above (nobody loses a join) and
+                    // when no active desk can be established the rule is exactly the legacy one.
+                    var activeDeskId = ActiveDeskIdOrZero();
+                    if (activeDeskId > 0 && activeDeskId != userCompanyId
+                        && await MoleculeBelongsToCompanyAsync(choresMoleculeId, activeDeskId))
+                        return true;
                     return await DirectorHasMoleculeAccessAsync(choresMoleculeId);
                 }
                 return false;
@@ -231,12 +239,8 @@ public class CalendarHub : Hub
             return false;
         }
 
-        // The tenant resolver reads the switcher state from the HttpContext. A WebSocket or SSE connection still runs in
-        // its request's flow; a long-polling one may not, so the connection's own HttpContext is supplied here — inside
-        // this invocation only (an async method's AsyncLocal writes do not flow back to its caller). Without either the
-        // active desk is 0 and the join is refused (fail closed).
-        if (_httpContextAccessor.HttpContext is null && Context.GetHttpContext() is { } connectionHttp)
-            _httpContextAccessor.HttpContext = connectionHttp;
+        // Without an HttpContext anywhere the active desk is 0 and the join is refused (fail closed).
+        EnsureHttpContextForTenantResolver();
 
         if (group.Kind == ShiftsGroupKind)
         {
@@ -256,6 +260,22 @@ public class CalendarHub : Hub
             return false;
         // Overview: the active desk only (a Team projection is read-only and has no live page).
         return context.Ref.Kind != AnnotationCalendarKind.Overview || context.ReadOnlyReason is null;
+    }
+
+    /// <summary>The tenant resolver reads the switcher state from the HttpContext. A WebSocket or SSE connection still
+    /// runs in its request's flow; a long-polling one may not, so the connection's own HttpContext is supplied here — inside
+    /// this invocation only (an async method's AsyncLocal writes do not flow back to its caller).</summary>
+    private void EnsureHttpContextForTenantResolver()
+    {
+        if (_httpContextAccessor.HttpContext is null && Context.GetHttpContext() is { } connectionHttp)
+            _httpContextAccessor.HttpContext = connectionHttp;
+    }
+
+    /// <summary>The caller's ACTIVE (switcher-aware) desk; 0 when it cannot be established.</summary>
+    private int ActiveDeskIdOrZero()
+    {
+        EnsureHttpContextForTenantResolver();
+        return _tenantResolver.GetCurrentTenantId();
     }
 
     private const string ShiftsGroupKind = "shifts";
@@ -338,15 +358,7 @@ public class CalendarHub : Hub
     /// <summary>The Shifts page's molecule rule, Project-bounded like every annotation read (PDR-09).</summary>
     private async Task<bool> CanViewShiftsMoleculeAsync(int userId, int moleculeId)
     {
-        var activeDeskId = _tenantResolver.GetCurrentTenantId();
-        if (activeDeskId <= 0)
-            return false;
-
-        // Company, Molecule and Area have no tenant query filter.
-        var activeDesk = await _db.Companies
-            .Where(c => c.Id == activeDeskId && c.Molecule != null)
-            .Select(c => new { MoleculeId = c.MoleculeId!.Value, c.Molecule!.Area.ProjectId })
-            .FirstOrDefaultAsync();
+        var activeDesk = await CalendarActiveDesk.ResolveAsync(_db, _tenantResolver);
         if (activeDesk is null)
             return false;
 
