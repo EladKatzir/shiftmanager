@@ -1954,8 +1954,10 @@ body.cal-notify-dialog-open .feedback-message {
    The name keeps calendar.css's grow 1 / shrink 1: with the room to spare it fills the row exactly as today, and with a shrink
    factor of 1 it can absorb a squeeze alone once the note is gone (the flex algorithm distributes only the fraction of the free
    space that the unfrozen shrink factors sum to, when that sum is below one).
-   The commitment chip (a column: name over time) and the HOME chip (icons + time range, its own composition) keep their own
-   layout and are left out; the note of a commitment chip is a time range that calendar.css isolates as LTR.
+   The commitment chip (a column: name over time) keeps its own layout and is left out; the note of a commitment chip is a time
+   range that calendar.css isolates as LTR. The HOME chip (icons + name + time range + note) is the same name/note span pair in the
+   same row flex box and IS covered (FX-4 fix round 1, review FX-B 4.1; calendar.css carries the same two rules and the RTL fix
+   without the switch, so this layer now only out-ranks them with identical values).
    Full texts stay in the chip's details popover (EVT-04) and, where the chip has one, its tooltip.
 
    RTL-BADGE-HEAD-CLIP. A Latin name on the RTL page is an LTR run inside an RTL block: the block is start-aligned at the right
@@ -1966,11 +1968,11 @@ body.cal-notify-dialog-open .feedback-message {
    No markup attribute is added, so the chip markup budget and the switch-off bytes do not change.
    Logical properties only; no !important; no media query and no :hover (the soft floor needs neither).
    ========================================================================== */
-.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-name {
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-name {
     flex-basis: 3ch;
 }
 
-.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment):not(.chip-home) .excel-calendar__assignment-note {
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
     flex-shrink: 1000;
     max-inline-size: 50%;
 }

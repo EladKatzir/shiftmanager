@@ -377,6 +377,10 @@ builder.Services.AddScoped<IShiftTabService, ShiftTabService>();
 builder.Services.AddScoped<IChoreCategoryService, ChoreCategoryService>();
 // Draft Mode (Spec F): one DraftModeService instance per scope serves BOTH the shifts staging/overlay surface
 // (IDraftModeService) and the shifts commit reconciler (IDraftReconciler) that the shared lifecycle drives.
+// FX-5 (R143): one DraftSessions read per request, shared by the page's own lookup of its draft, the calendar mode
+// configuration, the grid builder and the Draft-commit hook (the three services below seed it; the builder, the staging
+// service and the hook read it).
+builder.Services.AddScoped<IDraftSessionRequestCache, DraftSessionRequestCache>();
 builder.Services.AddScoped<DraftModeService>();
 builder.Services.AddScoped<IDraftModeService>(sp => sp.GetRequiredService<DraftModeService>());
 builder.Services.AddScoped<IDraftReconciler>(sp => sp.GetRequiredService<DraftModeService>());

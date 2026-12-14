@@ -23,7 +23,11 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
     private readonly ICalendarModePreferenceService _preferences;
     private readonly AppDbContext _db;
     private readonly TimeProvider _time;
+    private readonly IDraftSessionRequestCache? _sessions;
 
+    /// <param name="sessions">FX-5 (R143): the request's draft-session cache (registered scoped). The page's own lookup of its
+    /// draft has already put the session there, so the check of the caller's own draft needs no read; without it (a caller that
+    /// builds this class by hand) the session is read here, as before.</param>
     public CalendarModeConfigBuilder(
         IAnnotationFeature feature,
         ICalendarScopeResolver resolver,
@@ -31,7 +35,8 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         ICalendarAnchorValidator validator,
         ICalendarModePreferenceService preferences,
         AppDbContext db,
-        TimeProvider time)
+        TimeProvider time,
+        IDraftSessionRequestCache? sessions = null)
     {
         _feature = feature;
         _resolver = resolver;
@@ -40,6 +45,7 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         _preferences = preferences;
         _db = db;
         _time = time;
+        _sessions = sessions;
     }
 
     /// <inheritdoc/>
@@ -190,19 +196,26 @@ public sealed class CalendarModeConfigBuilder : ICalendarModeConfigBuilder
         if (draftId is not > 0)
             return null;
 
-        var drafts = _db.DraftSessions.AsNoTracking()
-            .Where(d => d.Id == draftId.Value && d.OwnerUserId == userId && d.Status == DraftSessionStatus.Active);
-        drafts = calendar.Kind switch
+        // FX-5 (R143): the session the page already read (one read per request, shared with the grid builder and the
+        // Draft-commit hook), checked in memory; read here only when this builder has no request cache or the page did not
+        // read this session.
+        var session = _sessions is not null
+            ? await _sessions.GetAsync(draftId.Value)
+            : await _db.DraftSessions.AsNoTracking().FirstOrDefaultAsync(d => d.Id == draftId.Value);
+        if (session is null || session.OwnerUserId != userId || session.Status != DraftSessionStatus.Active)
+            return null;
+
+        var ofThisCalendar = calendar.Kind switch
         {
-            AnnotationCalendarKind.Shifts => drafts.Where(d => d.Surface == DraftSurface.Shifts
-                && d.MoleculeId == calendar.MoleculeId && d.JobTypeId == calendar.JobTypeId),
-            AnnotationCalendarKind.Chores => drafts.Where(d => d.Surface == DraftSurface.Chores
-                && d.MoleculeId == calendar.MoleculeId),
-            AnnotationCalendarKind.OnDuty => drafts.Where(d => d.Surface == DraftSurface.OnCall
-                && d.AreaId == calendar.AreaId),
-            _ => drafts.Where(_ => false)
+            AnnotationCalendarKind.Shifts => session.Surface == DraftSurface.Shifts
+                && session.MoleculeId == calendar.MoleculeId && session.JobTypeId == calendar.JobTypeId,
+            AnnotationCalendarKind.Chores => session.Surface == DraftSurface.Chores
+                && session.MoleculeId == calendar.MoleculeId,
+            AnnotationCalendarKind.OnDuty => session.Surface == DraftSurface.OnCall
+                && session.AreaId == calendar.AreaId,
+            _ => false
         };
-        return await drafts.AnyAsync() ? draftId : null;
+        return ofThisCalendar ? draftId : null;
     }
 
     private static bool TryGetUserId(ClaimsPrincipal? user, out int userId) =>

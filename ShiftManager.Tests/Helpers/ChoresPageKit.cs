@@ -42,6 +42,10 @@ internal sealed class ChoresPageKit : IDisposable
 
     public bool SwitchOn { get; }
 
+    /// <summary>FX-7: whether the last <see cref="RenderAsync"/> drew the grid, as <c>Chores.cshtml</c> decides it: a calendar with
+    /// rows always, a calendar without rows only through <see cref="ChoresModel.RendersRowlessGrid"/>.</summary>
+    public bool GridDrawn { get; private set; }
+
     /// <summary>The request's context (counted when an interceptor was given).</summary>
     public AppDbContext Db { get; }
 
@@ -100,7 +104,8 @@ internal sealed class ChoresPageKit : IDisposable
 
     /// <summary>
     /// The whole render, in the page's order: <c>OnGetAsync</c> -> the mode configuration -> (as <c>Chores.cshtml</c> does) the
-    /// grid takes that configuration -> the grid component. Returns the page model and the configuration.
+    /// grid takes that configuration -> the grid component, when the page draws one (<see cref="GridDrawn"/>). Returns the page model
+    /// and the configuration.
     /// </summary>
     public async Task<(ChoresModel Model, AnnotationConfig? Config)> RenderAsync(int? moleculeId = null)
     {
@@ -112,7 +117,9 @@ internal sealed class ChoresPageKit : IDisposable
         var config = await ModeConfigAsync(model);
         if (config is not null)
             model.CalendarData.AnnotationConfig = config;
-        await InvokeGridAsync(model.CalendarData);
+        GridDrawn = model.CalendarData.Rows.Count > 0 || ChoresModel.RendersRowlessGrid(model.CalendarData, config);
+        if (GridDrawn)
+            await InvokeGridAsync(model.CalendarData);
         return (model, config);
     }
 }

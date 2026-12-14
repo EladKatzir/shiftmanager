@@ -34,7 +34,9 @@ namespace ShiftManager.Tests.UnitTests.Css;
 public class CalendarChipNameProtectionTests
 {
     private const string Grid = ".excel-calendar[data-annotations-enabled]";
-    private const string RowChip = Grid + " .excel-calendar__assignment:not(.chip-commitment):not(.chip-home)";
+    // FX-4 fix round 1: the HOME chip is a row chip like the others (the same name/note span pair in the same row flex box), so only the
+    // commitment chip (a column) is left out of the name floor and the note cap
+    private const string RowChip = Grid + " .excel-calendar__assignment:not(.chip-commitment)";
     private const string NameSelector = RowChip + " .excel-calendar__assignment-name";
     private const string NoteSelector = RowChip + " .excel-calendar__assignment-note";
 
@@ -181,13 +183,13 @@ public class CalendarChipNameProtectionTests
     [Fact]
     public void TheOverride_OutRanksCalendarCss_BySpecificity_NotByOrder()
     {
-        // 0,6,0: .excel-calendar + [attr] + .assignment + :not(.a) + :not(.b) + .name; calendar.css's own rules for the same elements are 0,1,0
+        // 0,5,0: .excel-calendar + [attr] + .assignment + :not(.a) + .name; calendar.css's own rules for the same elements are 0,1,0
         // (the commitment rules, 0,3,0, belong to a chip the selector excludes)
         static int Specificity(string selector) =>
             Regex.Matches(selector, @"\.[\w-]+|\[[^\]]+\]|:not\(|:[a-z-]+").Count(m => m.Value != ":not(");
 
-        Specificity(NameSelector).Should().Be(6);
-        Specificity(NoteSelector).Should().Be(6);
+        Specificity(NameSelector).Should().Be(5);
+        Specificity(NoteSelector).Should().Be(5);
         Specificity(".excel-calendar__assignment-name").Should().Be(1);
         Specificity(".excel-calendar__assignment-note").Should().Be(1);
         Specificity(NameSelector).Should().BeGreaterThan(Specificity(".excel-calendar__assignment.chip-commitment .excel-calendar__assignment-name"));

@@ -126,6 +126,17 @@ public class ChoresModel : PageModel
     public string PreviousStart { get; set; } = string.Empty;
     public string NextStart { get; set; } = string.Empty;
 
+    /// <summary>
+    /// FX-7 (QA-02b2 D-A, S3): whether a Chores calendar WITHOUT rows (a molecule with no chore participants) still draws its
+    /// grid (the date headers only), so the header Free Text and notes stay reachable. The same rule as the Shifts page's
+    /// (SH-01, <see cref="ShiftsModel.RendersRowlessGrid"/>), kept in one place: only with the annotation switch on
+    /// (<paramref name="annotationConfig"/> is null while it is off, and then the page is exactly today's empty state), only
+    /// for a calendar the caller may view (no scope otherwise), and only when the page built a calendar with dates. A calendar
+    /// with rows never comes here: it draws its grid as always. Static and pure so it is tested without rendering the page.
+    /// </summary>
+    public static bool RendersRowlessGrid(ExcelCalendarTableViewModel? calendar, AnnotationConfig? annotationConfig) =>
+        ShiftsModel.RendersRowlessGrid(calendar, annotationConfig);
+
     public async Task<IActionResult> OnGetAsync()
     {
         // Get current user ID
