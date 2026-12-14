@@ -217,6 +217,10 @@ public class ChoreApiService
         _logger.LogInformation("Chore created: Id={Id}, UserId={UserId}, Date={Date}",
             chore.Id, dto.UserId, date);
 
+        // FX-2 (C37): stored - tell the peers' open Chores calendars (switch-gated, best effort).
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
+
         var result = await GetChoreAsync(companyId, chore.Id);
         return (result, null);
     }
@@ -258,6 +262,10 @@ public class ChoreApiService
 
         _logger.LogInformation("Chore updated: Id={Id}", choreId);
 
+        // FX-2 (C37): stored - the title / notes the peers' calendars render changed.
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Updated);
+
         var result = await GetChoreAsync(companyId, choreId);
         return (result, null);
     }
@@ -288,6 +296,10 @@ public class ChoreApiService
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Chore canceled: Id={Id}, CanceledBy={CanceledBy}", choreId, canceledBy);
+
+        // FX-2 (C37): stored - the chore left the peers' Chores calendars.
+        if (_choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Unassigned);
 
         return true;
     }

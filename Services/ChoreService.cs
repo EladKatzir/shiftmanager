@@ -38,11 +38,6 @@ public class ChoreService : IChoreService
     private readonly IChoreBroadcaster? _choreBroadcaster;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    // FX-2: a template stamp creates up to MaxStampChores chores through CreateChoreAsync; it announces them ONCE at the end
-    // (one ChoreChanged per molecule), so CreateChoreAsync stays silent while a stamp runs. The service is scoped to one request
-    // and the stamp loop is sequential, so a plain field is enough.
-    private bool _stamping;
-
     public ChoreService(
         AppDbContext db,
         ITenantResolver tenantResolver,
@@ -252,7 +247,7 @@ public class ChoreService : IChoreService
     /// <summary>
     /// Create a new chore assignment
     /// </summary>
-    public async Task<(bool Success, string Message, Chore? Chore, BusyValidation? Validation, string? OverrideToken)> CreateChoreAsync(
+    public Task<(bool Success, string Message, Chore? Chore, BusyValidation? Validation, string? OverrideToken)> CreateChoreAsync(
         int assigneeId,
         DateOnly date,
         string title,
@@ -264,6 +259,26 @@ public class ChoreService : IChoreService
         TimeOnly? startTime = null,
         TimeOnly? endTime = null,
         int? weightOverride = null)
+        => CreateChoreCoreAsync(assigneeId, date, title, notes, forceAssign, moleculeId, choreTypeId, overrideToken,
+            startTime, endTime, weightOverride, announce: true);
+
+    /// <summary>
+    /// The create itself. <paramref name="announce"/> sends the chore's own ChoreChanged after the commit (FX-2, C37); a template
+    /// stamp passes false and announces all of its chores once at the end.
+    /// </summary>
+    private async Task<(bool Success, string Message, Chore? Chore, BusyValidation? Validation, string? OverrideToken)> CreateChoreCoreAsync(
+        int assigneeId,
+        DateOnly date,
+        string title,
+        string? notes,
+        bool forceAssign,
+        int? moleculeId,
+        int? choreTypeId,
+        string? overrideToken,
+        TimeOnly? startTime,
+        TimeOnly? endTime,
+        int? weightOverride,
+        bool announce)
     {
         var currentUserId = GetCurrentUserId();
         int? companyId = null;
@@ -395,6 +410,10 @@ public class ChoreService : IChoreService
                     chore.Id, currentUserId, assigneeId, date);
             }
 
+            // FX-2 (C37): committed - tell the peers' open Chores calendars. Best effort, never throws.
+            if (announce && _choreBroadcaster is not null)
+                await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
+
             return (true, "Chore created successfully.", chore, validation, null);
         }
         catch (DbUpdateException ex)
@@ -462,6 +481,10 @@ public class ChoreService : IChoreService
             _logger.LogInformation("Chore {ChoreId} canceled by user {CanceledBy}. Reason: {Reason}",
                 choreId, currentUserId, reason ?? "None");
 
+            // FX-2 (C37): committed - tell the peers' open Chores calendars.
+            if (_choreBroadcaster is not null)
+                await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Unassigned);
+
             return (true, "Chore canceled successfully.");
         }
         catch (DbUpdateException ex)
@@ -506,6 +529,11 @@ public class ChoreService : IChoreService
             await _db.SaveChangesAsync();
 
             _logger.LogInformation("Chore {ChoreId} restored (undo) by user {UserId}", choreId, currentUserId);
+
+            // FX-2 (C37): committed - the chore is back on the peers' Chores calendars.
+            if (_choreBroadcaster is not null)
+                await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
+
             return (true, "Chore restored successfully.");
         }
         catch (Exception ex)
@@ -608,6 +636,12 @@ public class ChoreService : IChoreService
             _logger.LogInformation("Shift {ShiftAssignmentId} replaced with chore {ChoreId} by user {UserId}",
                 shiftAssignmentId, chore.Id, currentUserId);
 
+            // FX-2: committed - the chore appears on the Chores calendar and the shift leaves the Shifts grid.
+            if (_choreBroadcaster is not null)
+                await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Assigned);
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { shiftAssignment.ShiftInstanceId }, assigneeId, ShiftChange.Unassigned);
+
             return (true, "Shift replaced with chore successfully.", chore);
         }
         catch (DbUpdateException ex)
@@ -695,6 +729,12 @@ public class ChoreService : IChoreService
 
             _logger.LogInformation("Chore {ChoreId} replaced with shift on instance {ShiftInstanceId} by user {UserId}",
                 choreId, shiftInstanceId, currentUserId);
+
+            // FX-2: committed - the chore leaves the Chores calendar and the shift appears on the Shifts grid.
+            if (_choreBroadcaster is not null)
+                await _choreBroadcaster.NotifyChoreAsync(chore, ChoreChange.Unassigned);
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { shiftInstanceId }, chore.UserId, ShiftChange.Assigned);
 
             return (true, "Chore replaced with shift successfully.");
         }
@@ -858,6 +898,8 @@ public class ChoreService : IChoreService
         if (prospective > MaxStampChores)
             return new StampResult(created, new[] { new StampSkipped(from, 0, "STAMP_TOO_LARGE") });
 
+        // FX-2: each stamped chore is created silently (announce: false); the stamp announces them ONCE per molecule at the end.
+        var createdRows = new List<Chore>();
         int rotateIndex = 0;
         for (var date = from; date <= to; date = date.AddDays(1))
         {
@@ -879,7 +921,7 @@ public class ChoreService : IChoreService
 
             foreach (var userId in assigneesForDate)
             {
-                var result = await CreateChoreAsync(
+                var result = await CreateChoreCoreAsync(
                     assigneeId: userId,
                     date: date,
                     title: template.DefaultTitle,
@@ -893,11 +935,13 @@ public class ChoreService : IChoreService
                     // the chore type's default / 480 fallback (resolved inside CreateChoreAsync).
                     startTime: template.StartTime,
                     endTime: template.EndTime,
-                    weightOverride: template.WeightMinutesOverride);
+                    weightOverride: template.WeightMinutesOverride,
+                    announce: false);
 
                 if (result.Success && result.Chore != null)
                 {
                     created.Add(new StampCreated(date, userId, result.Chore.Id));
+                    createdRows.Add(result.Chore);
                 }
                 else
                 {
@@ -908,6 +952,9 @@ public class ChoreService : IChoreService
                 }
             }
         }
+
+        if (createdRows.Count > 0 && _choreBroadcaster is not null)
+            await _choreBroadcaster.NotifyChoresAsync(createdRows, ChoreChange.Assigned);
 
         return new StampResult(created, skipped);
     }

@@ -312,7 +312,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task Stamp_TwoStampsOnOneService_EachAnnounceOnce()
+    public async Task Stamp_TwoStampsAndACreateOnOneService_EachAnnounceOnce()
     {
         _kit.Db.ChoreTemplates.Add(new ChoreTemplate { Id = 303, MoleculeId = W.Molecule1, Name = "Daily", DefaultTitle = "Sweep", IsActive = true, CreatedBy = W.Admin });
         await _kit.Db.SaveChangesAsync();
