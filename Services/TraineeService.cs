@@ -40,6 +40,16 @@ public class TraineeService : ITraineeService
         _localization = localization;
     }
 
+    /// <summary>
+    /// FX-2: the trainee chip of these shifts changed - tells the peers' open Shifts calendars (switch-gated, best effort, never
+    /// throws). Skipped while the caller's transaction is still open (the time-off approval cancels shadowing inside one): the
+    /// caller announces after its own commit, so a peer never refreshes onto data that is not there yet.
+    /// </summary>
+    private Task AnnounceTraineeChangeAsync(IReadOnlyCollection<int> shiftInstanceIds, int? primaryUserId)
+        => _shiftBroadcaster is null || _db.Database.CurrentTransaction is not null || shiftInstanceIds.Count == 0
+            ? Task.CompletedTask
+            : _shiftBroadcaster.NotifyInstancesAsync(shiftInstanceIds, primaryUserId, ShiftChange.Updated);
+
     /// <summary>Localized "{shiftType} on {date}" fragment used inside trainee notifications.</summary>
     private string FormatShiftInfo(string shiftTypeName, DateOnly date)
         => string.Format(_localizer["Trainee_ShiftInfo"].Value, shiftTypeName, _localization.FormatMediumDate(date));
@@ -89,6 +99,7 @@ public class TraineeService : ITraineeService
 
             assignment.TraineeUserId = traineeUserId;
             await _db.SaveChangesAsync();
+            await AnnounceTraineeChangeAsync(new[] { assignment.ShiftInstanceId }, assignment.UserId);
 
             // Send notifications
             var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, assignment.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
@@ -156,6 +167,7 @@ public class TraineeService : ITraineeService
 
             assignment.TraineeUserId = null;
             await _db.SaveChangesAsync();
+            await AnnounceTraineeChangeAsync(new[] { assignment.ShiftInstanceId }, assignment.UserId);
 
             // Send notifications
             var notificationType = reason == "RoleChanged"
@@ -382,6 +394,7 @@ public class TraineeService : ITraineeService
             }
 
             await _db.SaveChangesAsync();
+            await AnnounceTraineeChangeAsync(assignments.Select(a => a.ShiftInstanceId).Distinct().ToList(), null);
 
             _logger.LogInformation("Canceled {Count} shadowing assignments for user {UserId}. Reason: {Reason}",
                 assignments.Count, userId, reason);
@@ -469,6 +482,7 @@ public class TraineeService : ITraineeService
             }
 
             await _db.SaveChangesAsync();
+            await AnnounceTraineeChangeAsync(overlappingAssignments.Select(a => a.ShiftInstanceId).Distinct().ToList(), null);
 
             _logger.LogInformation("Canceled {Count} shadowing assignments for trainee {TraineeId} due to time off",
                 overlappingAssignments.Count, traineeUserId);

@@ -500,6 +500,11 @@ public class VacationApprovalService : IVacationApprovalService
                         request.LeaveGroupId, requestId);
                 }
             }
+
+            // FX-2: approved time off is drawn on the person's row (and the side effects above freed their shifts) - tell the
+            // peers' open Shifts calendars (switch-gated, best effort, never throws). A pending / declined request draws nothing.
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(request.UserId, request.StartDate, ShiftChange.Updated);
         }
 
         return (true, "VacationApproval_Approved");
@@ -904,6 +909,10 @@ public class VacationApprovalService : IVacationApprovalService
             await _auditLogService.LogAsync("TimeOffRequestDatesUpdated", "TimeOffRequest", req.Id,
                 $"Shortened from {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} to {newStart:yyyy-MM-dd}..{newEnd:yyyy-MM-dd} by user {actorUserId}");
 
+            // FX-2: committed - the days no longer covered are drawn normally again (switch-gated, best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(req.UserId, oldStart, ShiftChange.Updated);
+
             _logger.LogInformation(
                 "Request {RequestId} dates shortened by user {ActorUserId}: {OldStart}..{OldEnd} → {NewStart}..{NewEnd}",
                 requestId, actorUserId, oldStart, oldEnd, newStart, newEnd);
@@ -1198,6 +1207,10 @@ public class VacationApprovalService : IVacationApprovalService
 
         await _auditLogService.LogAsync("TimeOffEnteredOnCalendar", "TimeOffRequest", request.Id,
             $"Manual {type} for user {targetUserId} on {startDate:yyyy-MM-dd}..{endDate:yyyy-MM-dd} by user {actorUserId}");
+
+        // FX-2: the leave is drawn on the person's row on the peers' open Shifts calendars (switch-gated, best effort).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyPersonAsync(targetUserId, startDate, ShiftChange.Updated);
 
         return (true, request.Id, null);
     }

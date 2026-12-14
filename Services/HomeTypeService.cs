@@ -429,6 +429,13 @@ public class HomeTypeService : IHomeTypeService
             }
         }
 
+        // FX-2: the shared HOME shift type of this molecule changed (rows added, or replaced in OverwriteAll mode) - tell the
+        // peers' open Shifts calendars of THAT molecule (switch-gated, best effort, never throws). Inside a caller's transaction
+        // (the vacation materialiser's) the caller announces after its own commit.
+        if (_shiftBroadcaster is not null && (created > 0 || mode == RegenerationMode.OverwriteAll)
+            && _db.Database.CurrentTransaction is null)
+            await _shiftBroadcaster.NotifyShiftTypeAsync(homeShiftType.Id, ShiftChange.Updated);
+
         return new GenerationResult(created, skipped, conflicts);
     }
 

@@ -545,6 +545,10 @@ public partial class IndexModel : LocalizedPageModel
         }
         await trx.CommitAsync();
 
+        // FX-2: committed - the shift changed hands on the peers' Shifts grids (switch-gated, best effort).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyInstancesAsync(new[] { si.Id }, s.ToUserId, ShiftChange.Updated);
+
         // Send notification to original user (if there was one)
         if (originalUserId.HasValue)
         {
