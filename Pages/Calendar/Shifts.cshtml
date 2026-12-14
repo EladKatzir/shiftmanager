@@ -620,7 +620,8 @@ else
                 onRefresh: triggerCalendarRefresh,
                 handlers: {
                     onAssignmentChanged: handleAssignmentChanged,
-                    onCapacityChanged: handleCapacityChanged
+                    onCapacityChanged: handleCapacityChanged,
+                    onTabsChanged: handleTabsChanged
                 }
             });
         });
@@ -632,6 +633,19 @@ else
         // its if(cell) guard skipped the refresh in exactly the collision case that produced the desync.
         function handleAssignmentChanged(evt) {
             triggerCalendarRefresh();
+        }
+
+        // FX-2 round 2: the calendar tabs of this calendar changed in the admin (created / renamed / deleted / re-scoped). The tab
+        // strip (.cal-tabs) sits OUTSIDE the grid that triggerCalendarRefresh swaps in place, so this page reloads. With the annotation
+        // switch on the reload goes through CalendarEditGuard.reload(): it waits until no registered input holds typed text and then
+        // runs once (two events while typing = one reload); with it off it is a plain reload (no guarded input exists then).
+        function handleTabsChanged(evt) {
+            var guard = window.CalendarEditGuard;
+            if (guard && typeof guard.reload === 'function') {
+                guard.reload();
+                return;
+            }
+            location.reload();
         }
 
         // Handle real-time capacity change

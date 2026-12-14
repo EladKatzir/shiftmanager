@@ -244,6 +244,17 @@
             }
         });
 
+        // FX-2 round 2: the calendar tabs of this Shifts calendar changed (Admin > Organization > Tabs). The Shifts page gives
+        // onTabsChanged (a guarded reload: the tab strip sits outside the grid the shadow refresh swaps); any other page just refreshes.
+        connection.on('TabsChanged', (evt) => {
+            Logger.log('CalendarRT', 'TabsChanged:', evt);
+            if (eventHandlers.onTabsChanged) {
+                eventHandlers.onTabsChanged(evt);
+            } else {
+                triggerShadowRefresh();
+            }
+        });
+
         connection.on('OnCallChanged', (evt) => {
             Logger.log('CalendarRT', 'OnCallChanged:', evt);
             if (eventHandlers.onOnCallChanged) {
