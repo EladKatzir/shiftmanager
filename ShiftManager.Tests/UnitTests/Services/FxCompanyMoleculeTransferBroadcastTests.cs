@@ -19,6 +19,9 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxCompanyMoleculeTransferBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts10Shifts15Shifts16Shifts20Chores2Overview2 = { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0", "chores-2", "overview-2" };
+    private static readonly string[] GroupsShifts10Shifts15Shifts16Shifts20Chores2 = { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0", "chores-2" };
+
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private FxBroadcastKit _kit;
@@ -70,7 +73,7 @@ public sealed class FxCompanyMoleculeTransferBroadcastTests : IDisposable
         result.Success.Should().BeTrue();
         (await _kit.Db.Companies.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == W.DeskB)).MoleculeId.Should().Be(W.Molecule2);
         _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(
-            new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0", "chores-2", "overview-2" },
+            GroupsShifts10Shifts15Shifts16Shifts20Chores2Overview2,
             "the old molecule's Shifts calendars (incl. job type 6, which has no people left), then the new molecule and the desk's Overview");
         _kit.Hub.Chore.Select(c => c.Group).Should().Equal("chores-1");
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
@@ -87,7 +90,7 @@ public sealed class FxCompanyMoleculeTransferBroadcastTests : IDisposable
 
         // Re-review m-1: the moved people are ROSTER rows of the new molecule's Chores calendar - its own data, so always on (like the old
         // molecule's Chores calendar); only the desk's Overview is an overlay (R159).
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6", "shifts-2-0", "chores-2" },
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Shifts16Shifts20Chores2,
             "no Overview overlay without the switch (R159), but the new Chores roster changed");
         _kit.Hub.Chore.Select(c => c.Group).Should().Equal("chores-1");
     }

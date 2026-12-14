@@ -18,6 +18,12 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxBroadcasterTests
 {
+    private static readonly string[] GroupsChores1Chores2 = { "chores-1", "chores-2" };
+    private static readonly string[] GroupsShifts10Shifts15Shifts16 = { "shifts-1-0", "shifts-1-5", "shifts-1-6" };
+    private static readonly string[] GroupsShifts15Shifts25 = { "shifts-1-5", "shifts-2-5" };
+    private static readonly int[] Ids9999 = { 9999 };
+    private static readonly string[] GroupsShifts38Shifts30 = { "shifts-3-8", "shifts-3-0" };
+
     private static readonly DateOnly D = new(2027, 2, 9);
     private static readonly DateOnly D2 = new(2027, 2, 10);
     private const string SecretTitle = "SECRET-TITLE-guard-the-vault";
@@ -106,7 +112,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Chores.NotifyChoresAsync(rows, ChoreChange.Unassigned);
 
-        kit.Hub.ChoreCalendars.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-1", "chores-2" }, "one event per molecule, never one per chore");
+        kit.Hub.ChoreCalendars.Select(c => c.Group).Should().BeEquivalentTo(GroupsChores1Chores2, "one event per molecule, never one per chore");
         var m1 = kit.Hub.ChoreCalendars.Single(c => c.Group == "chores-1").Event;
         m1.ChoreId.Should().Be(0, "several chores of the molecule: no single id");
         m1.Date.Should().Be(D, "the earliest date");
@@ -173,7 +179,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyInstancesAsync(new[] { instanceId }, W.UserA, ShiftChange.Assigned);
 
-        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6" },
+        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Shifts16,
             "a shared type renders on the job-type-less calendar and on every job-type calendar that has people, inside Molecule 1");
         kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction);
     }
@@ -192,7 +198,7 @@ public sealed class FxBroadcasterTests
         kit.Hub.ShiftCalendars.Should().ContainSingle("two instances of one calendar: one event").Which.Group.Should().Be("shifts-1-5");
 
         await kit.Shifts.NotifyInstancesAsync(new[] { i1, i2, i3 }, null, ShiftChange.Unassigned);
-        kit.Hub.ShiftCalendars.Skip(1).Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-2-5" });
+        kit.Hub.ShiftCalendars.Skip(1).Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts25);
     }
 
     [Fact]
@@ -201,7 +207,7 @@ public sealed class FxBroadcasterTests
         using var kit = new FxBroadcastKit();
 
         await kit.Shifts.NotifyInstancesAsync(Array.Empty<int>(), null, ShiftChange.Unassigned);
-        await kit.Shifts.NotifyInstancesAsync(new[] { 9999 }, null, ShiftChange.Unassigned);
+        await kit.Shifts.NotifyInstancesAsync(Ids9999, null, ShiftChange.Unassigned);
         await kit.Shifts.NotifyShiftTypeAsync(9999, ShiftChange.Updated);
         await kit.Shifts.NotifyPersonAsync(W.DeletedUser, D, ShiftChange.Updated);
         await kit.Shifts.NotifyPersonAsync(W.Deskless, D, ShiftChange.Updated);
@@ -257,12 +263,13 @@ public sealed class FxBroadcasterTests
     }
 
     [Theory]
-    [InlineData(W.UserA, 5, new[] { "shifts-1-5", "shifts-1-0" })]
-    [InlineData(W.UserB, null, new[] { "shifts-1-0" })]
-    [InlineData(W.UserC, 9, new[] { "shifts-2-9", "shifts-2-0" })]
-    [InlineData(W.MultiDesk, 4, new[] { "shifts-2-4", "shifts-2-0" })] // the HOME desk decides (DeskC), not the extra membership
-    public async Task Shift_APersonsRow_GoesToTheirHomeMoleculeCalendars(int userId, int? jobTypeId, string[] expected)
+    [InlineData(W.UserA, 5, "shifts-1-5,shifts-1-0")]
+    [InlineData(W.UserB, null, "shifts-1-0")]
+    [InlineData(W.UserC, 9, "shifts-2-9,shifts-2-0")]
+    [InlineData(W.MultiDesk, 4, "shifts-2-4,shifts-2-0")] // the HOME desk decides (DeskC), not the extra membership
+    public async Task Shift_APersonsRow_GoesToTheirHomeMoleculeCalendars(int userId, int? jobTypeId, string expectedGroups)
     {
+        var expected = expectedGroups.Split(',');   // an attribute argument cannot be a shared array (CA1861)
         using var kit = new FxBroadcastKit();
         await kit.SetJobTypeAsync(userId, jobTypeId);
 
@@ -280,7 +287,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyPersonAtAsync(W.UserA, W.Molecule3, 8, D, ShiftChange.Updated);
 
-        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-3-8", "shifts-3-0" });
+        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts38Shifts30);
         kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA);
     }
 }

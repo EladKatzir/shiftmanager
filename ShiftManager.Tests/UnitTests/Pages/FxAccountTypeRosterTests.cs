@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -26,6 +27,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxAccountTypeRosterTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts10 = { "shifts-1-5", "shifts-1-0" };
+
     private FxBroadcastKit _kit;
 
     public FxAccountTypeRosterTests() => _kit = new FxBroadcastKit();
@@ -52,7 +55,7 @@ public sealed class FxAccountTypeRosterTests : IDisposable
             _kit.Chores, _kit.Shifts, _kit.OnCall);
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         };
         model.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http };
         model.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
@@ -128,7 +131,7 @@ public sealed class FxAccountTypeRosterTests : IDisposable
 
         await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.GroupUser);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" },
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts10,
             "the Overview overlay waits for the switch (R159); the Shifts rows do not");
         _kit.Hub.Chore.Should().ContainSingle().Which.Group.Should().Be("chores-1");
     }

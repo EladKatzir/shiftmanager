@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Claims;
 using System.Text.Json;
@@ -27,6 +28,12 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxBulkWriterBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts10Shifts15Shifts16 = { "shifts-1-0", "shifts-1-5", "shifts-1-6" };
+    private static readonly string[] GroupsShifts15 = { "shifts-1-5" };
+    private static readonly string[] GroupsShifts10Shifts15Shifts16Chores1Overview1 = { "shifts-1-0", "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts10Shifts15Chores1Overview1 = { "shifts-1-0", "shifts-1-5", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts10Chores1Overview1 = { "shifts-1-0", "chores-1", "overview-1" };
+
     private static readonly DateOnly Future = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private readonly FxBroadcastKit _kit = new();
@@ -137,7 +144,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
 
         await Programs().ApplyProgramToDateRangeAsync(program, Future, Future.AddDays(6));
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6" });
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Shifts16);
     }
 
     [Fact]
@@ -169,7 +176,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
 
         result.Success.Should().BeTrue();
         result.Value!.Values.Sum(v => v.Count).Should().BeGreaterThan(0);
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Equal(new[] { "shifts-1-5" }, "two programs of one shift type are ONE refresh of its calendar");
+        _kit.Hub.Assignment.Select(a => a.Group).Should().Equal(GroupsShifts15, "two programs of one shift type are ONE refresh of its calendar");
     }
 
     // ---- company-wide bulk writes: import, purge ------------------------------------------------------------------------
@@ -182,7 +189,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyCompanyCalendarsAsync(W.DeskA, ShiftChange.Updated);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" });
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Shifts16Chores1Overview1);
         _kit.Hub.Total.Should().Be(5);
     }
 
@@ -230,7 +237,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
             var lines = Enumerable.Range(1, 5).Select(i => JsonSerializer.Serialize(new
             {
                 type = "ShiftInstance",
-                data = new { id = i, workDate = Future.AddDays(i).ToString("yyyy-MM-dd"), shiftTypeKey = "MORNING", jobTypeKey = (string?)null, name = "M", staffingRequired = 1 }
+                data = new { id = i, workDate = Future.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), shiftTypeKey = "MORNING", jobTypeKey = (string?)null, name = "M", staffingRequired = 1 }
             })).ToArray();
 
             var result = await Importer().ImportArchiveAsync(new ImportRequest { ZipPath = Zip(directory, manifest, lines) });
@@ -238,7 +245,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
             result.Error.Should().BeNull();
             result.Success.Should().BeTrue();
             result.Stats["ShiftInstance"].Inserted.Should().Be(5);
-            _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "chores-1", "overview-1" },
+            _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Chores1Overview1,
                 "five imported instances are ONE refresh per group of the desk's calendars");
             _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
         }
@@ -344,7 +351,7 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
         result.Error.Should().BeNull();
         result.Success.Should().BeTrue();
         result.DeletedCounts["ShiftInstances"].Should().Be(1);
-        world.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "chores-1", "overview-1" });
+        world.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Chores1Overview1);
     }
 
     [Fact]

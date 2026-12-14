@@ -18,13 +18,15 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxUserTransferBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts10Shifts20 = { "shifts-1-5", "shifts-1-0", "shifts-2-0" };
+
     private static readonly DateOnly Future = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private FxBroadcastKit _kit = new();
 
     public void Dispose() => _kit.Dispose();
 
-    private UserCompanyTransferService Service(FxBroadcastKit kit)
+    private static UserCompanyTransferService Service(FxBroadcastKit kit)
     {
         var grants = new Mock<IGrantService>();
         grants.Setup(g => g.BuildRoleTemplateScopeAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int?>())).ReturnsAsync(new GrantScope(CompanyId: W.DeskC));
@@ -35,7 +37,7 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
             env.Object, NullLogger<UserCompanyTransferService>.Instance, kit.Chores, kit.Shifts, kit.OnCall);
     }
 
-    private async Task SeedUserAAsync(FxBroadcastKit kit)
+    private static async Task SeedUserAAsync(FxBroadcastKit kit)
     {
         await kit.SetJobTypeAsync(W.UserA, 5);
         var typeId = await kit.AddShiftTypeAsync(W.Molecule1, jobTypeId: 5);
@@ -60,7 +62,7 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
         _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-5", "the future shift left the old calendar")
             .And.Contain("shifts-1-0", "the person's row left the old Tech calendar")
             .And.Contain("shifts-2-0", "and joined the destination's");
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Distinct().Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "shifts-2-0" },
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Distinct().Should().BeEquivalentTo(GroupsShifts15Shifts10Shifts20,
             "only the two molecules the person was in / is in");
         _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction);
         _kit.Hub.ChoreCalendars.Should().OnlyContain(c => !c.InTransaction);

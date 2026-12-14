@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +29,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxLeaveWritersBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts10Chores1Overview1 = { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts10Shifts15Shifts16 = { "shifts-1-0", "shifts-1-5", "shifts-1-6" };
+
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private readonly FxBroadcastKit _kit = new();
@@ -70,7 +74,7 @@ public sealed class FxLeaveWritersBroadcastTests : IDisposable
         {
             HttpContext = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString()) }, "fx2-test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
             }
         };
         return model;
@@ -112,7 +116,7 @@ public sealed class FxLeaveWritersBroadcastTests : IDisposable
         (await _kit.Db.ShiftAssignments.CountAsync(a => a.UserId == W.UserA)).Should().Be(0, "the approval freed the person's shift");
         _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == instance && a.Event.ChangeType == "unassigned",
             "the calendar the vacated slot was on must drop the person");
-        Groups.Distinct().Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" });
+        Groups.Distinct().Should().BeEquivalentTo(GroupsShifts15Shifts10Chores1Overview1);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction, "announced after the commit");
     }
 
@@ -128,7 +132,7 @@ public sealed class FxLeaveWritersBroadcastTests : IDisposable
         await Requests(W.Admin).OnPostApproveTimeOffAsync(leave);
 
         _kit.Hub.Assignment.Where(a => a.Event.ShiftInstanceId == instance && a.Event.ChangeType == "unassigned")
-            .Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6" },
+            .Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts10Shifts15Shifts16,
                 "a shared type renders on every job-type calendar of the molecule (review M-4)");
     }
 
@@ -157,7 +161,7 @@ public sealed class FxLeaveWritersBroadcastTests : IDisposable
 
         result.Should().BeOfType<RedirectToPageResult>();
         (await _kit.Db.TimeOffRequests.IgnoreQueryFilters().CountAsync()).Should().Be(0);
-        Groups.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" }, "the leave chip left the person's row");
+        Groups.Should().BeEquivalentTo(GroupsShifts15Shifts10Chores1Overview1, "the leave chip left the person's row");
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction && a.Event.UserId == W.UserA);
     }
 
@@ -190,7 +194,7 @@ public sealed class FxLeaveWritersBroadcastTests : IDisposable
         error.Should().BeNull();
         request.Should().NotBeNull();
         _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == instance && a.Event.ChangeType == "unassigned");
-        Groups.Distinct().Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" });
+        Groups.Distinct().Should().BeEquivalentTo(GroupsShifts15Shifts10Chores1Overview1);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
     }
 

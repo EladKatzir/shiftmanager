@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -53,7 +54,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         http.Setup(h => h.HttpContext).Returns(new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+                new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         });
 
         return new ChoreService(kit.Db, Mock.Of<ITenantResolver>(), http.Object, Mock.Of<IDirectorService>(), grant.Object,
@@ -329,7 +330,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
 
     // ---- REST (ChoreApiService) ------------------------------------------------------------------------------
 
-    private ChoreApiService Api(FxBroadcastKit kit) =>
+    private static ChoreApiService Api(FxBroadcastKit kit) =>
         new(kit.Db, NullLogger<ChoreApiService>.Instance, BusyServiceMockFactory.NoOp(), kit.Chores);
 
     [Fact]
@@ -338,7 +339,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var api = Api(_kit);
 
         var (created, createError) = await api.CreateChoreAsync(W.DeskA, W.Admin,
-            new CreateChoreDto { UserId = W.UserA, Date = Day.ToString("yyyy-MM-dd"), Title = "Guard" });
+            new CreateChoreDto { UserId = W.UserA, Date = Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Title = "Guard" });
         createError.Should().BeNull();
         var id = created!.Id;
         var first = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;

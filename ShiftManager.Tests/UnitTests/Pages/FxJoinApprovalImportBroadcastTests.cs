@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using FluentAssertions;
@@ -28,6 +29,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxJoinApprovalImportBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts10Chores1Overview1 = { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts15Shifts16Chores1 = { "shifts-1-5", "shifts-1-6", "chores-1" };
+
     private readonly FxBroadcastKit _kit = new();
 
     public void Dispose() => _kit.Dispose();
@@ -64,7 +68,7 @@ public sealed class FxJoinApprovalImportBroadcastTests : IDisposable
             _kit.Chores, _kit.Shifts, _kit.OnCall);
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString()) }, "fx2-test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         };
         configureHttp?.Invoke(http);
         model.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http };
@@ -104,7 +108,7 @@ public sealed class FxJoinApprovalImportBroadcastTests : IDisposable
 
         result.Should().BeOfType<RedirectToPageResult>();
         var created = await _kit.Db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Email == "new.person@fx2.test");
-        Groups.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" });
+        Groups.Should().BeEquivalentTo(GroupsShifts15Shifts10Chores1Overview1);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction && a.Event.UserId == created.Id);
     }
 
@@ -142,7 +146,7 @@ public sealed class FxJoinApprovalImportBroadcastTests : IDisposable
         Groups.Count(g => g == "overview-1").Should().Be(1, "two people of DeskA, one event");
         Groups.Count(g => g == "overview-2").Should().Be(1);
         Groups.Count(g => g == "shifts-1-0").Should().Be(2, "once per desk that gained people (DeskA, DeskB of one molecule), not once per person");
-        Groups.Should().Contain(new[] { "shifts-1-5", "shifts-1-6", "chores-1" });
+        Groups.Should().Contain(GroupsShifts15Shifts16Chores1);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
     }
 
@@ -160,7 +164,7 @@ public sealed class FxJoinApprovalImportBroadcastTests : IDisposable
 
     // ---- a CSV import ------------------------------------------------------------------------------------------------
 
-    private static Microsoft.AspNetCore.Http.IFormFile Csv(string content, string name = "people.csv")
+    private static FormFile Csv(string content, string name = "people.csv")
     {
         var bytes = Encoding.UTF8.GetBytes(content);
         return new FormFile(new MemoryStream(bytes), 0, bytes.Length, "BulkImportFile", name);

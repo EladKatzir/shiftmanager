@@ -78,7 +78,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType)
+    public async Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly day, string changeType)
     {
         if (userId <= 0)
             return;
@@ -88,13 +88,13 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             if (home is null)
                 return;
             // The person's row of their job type's calendar and of the molecule's job-type-less one ...
-            await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, date, changeType);
+            await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, day, changeType);
             // ... the calendar of the job type they just left (their row is gone from it) ...
             if (previousJobTypeId.HasValue && previousJobTypeId != home.JobTypeId)
                 await SendAsync(CalendarGroups.Shifts(home.MoleculeId, previousJobTypeId),
-                    new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
+                    new CalendarAssignmentChangedEvent(0, userId, null, day, 0, string.Empty, changeType));
             // ... and the calendars that overlay them (Chores, the desk's Overview / Team).
-            await SendOverlaysAsync(new[] { home }, date, changeType);
+            await SendOverlaysAsync(new[] { home }, day, changeType);
         }
         catch (Exception ex)
         {
@@ -111,7 +111,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly date, IReadOnlyCollection<int> people, string changeType)
+    public async Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly day, IReadOnlyCollection<int> people, string changeType)
     {
         ArgumentNullException.ThrowIfNull(people);
         if (shiftTypeId <= 0)
@@ -126,8 +126,8 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
                 return;
             var own = CalendarGroups.Shifts(type.MoleculeId, type.JobTypeId);
             foreach (var group in (await GroupsForShiftTypeAsync(type.MoleculeId, type.JobTypeId)).Where(g => g != own))
-                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, date, shiftTypeId, string.Empty, changeType));
-            await SendOverlaysAsync(await CalendarHomes.ResolveAsync(_db, people), date, changeType);
+                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, day, shiftTypeId, string.Empty, changeType));
+            await SendOverlaysAsync(await CalendarHomes.ResolveAsync(_db, people), day, changeType);
         }
         catch (Exception ex)
         {
@@ -238,7 +238,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyPersonAsync(int userId, DateOnly date, string changeType)
+    public async Task NotifyPersonAsync(int userId, DateOnly day, string changeType)
     {
         if (userId <= 0)
             return;
@@ -247,8 +247,8 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             var home = (await CalendarHomes.ResolveAsync(_db, new[] { userId })).FirstOrDefault();
             if (home is null)
                 return;
-            await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, date, changeType);
-            await SendOverlaysAsync(new[] { home }, date, changeType);
+            await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, day, changeType);
+            await SendOverlaysAsync(new[] { home }, day, changeType);
         }
         catch (Exception ex)
         {
@@ -257,17 +257,17 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyPersonAtAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType)
+    public async Task NotifyPersonAtAsync(int userId, int moleculeId, int? jobTypeId, DateOnly day, string changeType)
     {
         if (userId <= 0 || moleculeId <= 0)
             return;
         try
         {
-            await SendPersonAsync(userId, moleculeId, jobTypeId, date, changeType);
+            await SendPersonAsync(userId, moleculeId, jobTypeId, day, changeType);
             // F1: the person was a row of that molecule's Chores calendar too (their desk's Overview: see NotifyDeskAsync) - an
             // overlay, so only while the switch is on (R159).
             if (await OverlaysOnAsync())
-                await SendAsync(CalendarGroups.Chores(moleculeId), new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
+                await SendAsync(CalendarGroups.Chores(moleculeId), new CalendarAssignmentChangedEvent(0, userId, null, day, 0, string.Empty, changeType));
         }
         catch (Exception ex)
         {
@@ -312,7 +312,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public async Task NotifyDeskAsync(int companyId, DateOnly date, string changeType)
+    public async Task NotifyDeskAsync(int companyId, DateOnly day, string changeType)
     {
         if (companyId <= 0)
             return;
@@ -320,7 +320,7 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         {
             // The desk's Overview / Team only draws what changed elsewhere: an overlay, switch on only (R159).
             if (await OverlaysOnAsync())
-                await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, date, 0, string.Empty, changeType));
+                await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, day, 0, string.Empty, changeType));
         }
         catch (Exception ex)
         {

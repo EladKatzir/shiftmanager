@@ -13,6 +13,8 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxShiftTabBroadcastTests : IDisposable
 {
+    private static readonly int[] Ids1 = { 1 };
+
     private readonly FxBroadcastKit _kit = new();
 
     public void Dispose() => _kit.Dispose();
@@ -135,7 +137,7 @@ public sealed class FxShiftTabBroadcastTests : IDisposable
         (await service.DeleteAsync(9999)).Should().BeFalse();                                         // unknown tab
         (await service.SetCompaniesForTabAsync(9999, new[] { W.DeskA })).Should().BeFalse();
         (await service.SetCompaniesForTabAsync(id, new[] { W.DeskC })).Should().BeFalse();            // a desk of another molecule
-        (await service.SetShiftTypesForTabAsync(9999, new[] { 1 })).Should().BeFalse();
+        (await service.SetShiftTypesForTabAsync(9999, Ids1)).Should().BeFalse();
 
         _kit.Hub.Total.Should().Be(0);
     }

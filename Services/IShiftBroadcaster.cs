@@ -43,13 +43,13 @@ public interface IShiftBroadcaster
     /// (home molecule + job type, and the job-type-less calendar of that molecule). A person without a home molecule sends
     /// nothing. Never throws.
     /// </summary>
-    Task NotifyPersonAsync(int userId, DateOnly date, string changeType);
+    Task NotifyPersonAsync(int userId, DateOnly day, string changeType);
 
     /// <summary>
     /// As <see cref="NotifyPersonAsync(int, DateOnly, string)"/> for a home the caller already knows (the OLD home of a person who
     /// was just moved to another desk or job type, which the database no longer says). Never throws.
     /// </summary>
-    Task NotifyPersonAtAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType);
+    Task NotifyPersonAtAsync(int userId, int moleculeId, int? jobTypeId, DateOnly day, string changeType);
 
     /// <summary>
     /// The calendar tabs of the Shifts calendar (<paramref name="moleculeId"/>, <paramref name="jobTypeId"/>) changed: one
@@ -104,14 +104,14 @@ public interface IShiftBroadcaster
     /// about the shift type itself (a new custom type): the calendars the SHARED type appears on other than its own group, plus the
     /// overlays of <paramref name="people"/>. A typed shift type has no other calendar, so only the overlays are sent. Never throws.
     /// </summary>
-    Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly date, IReadOnlyCollection<int> people, string changeType);
+    Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly day, IReadOnlyCollection<int> people, string changeType);
 
     /// <summary>
     /// What one desk's Overview / Team renders changed for a person who is no longer (or not yet) found by their home (a person just
     /// moved away from, or hard-deleted from, <paramref name="companyId"/>): one <c>AssignmentChanged</c> to <c>overview-{companyId}</c>
     /// and no other group. Never throws.
     /// </summary>
-    Task NotifyDeskAsync(int companyId, DateOnly date, string changeType);
+    Task NotifyDeskAsync(int companyId, DateOnly day, string changeType);
 
     /// <summary>
     /// A bulk write changed a desk's data in many places at once (an archive import, a purge): ONE <c>AssignmentChanged</c> to each
@@ -134,7 +134,7 @@ public interface IShiftBroadcaster
     /// <paramref name="previousJobTypeId"/> they just left, and to the overlays (Chores calendar, desk Overview). One per distinct
     /// group. A person without a home molecule sends nothing. Never throws.
     /// </summary>
-    Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType);
+    Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly day, string changeType);
 }
 
 /// <summary>The change types of <see cref="CalendarAssignmentChangedEvent.ChangeType"/> (the wire values).</summary>

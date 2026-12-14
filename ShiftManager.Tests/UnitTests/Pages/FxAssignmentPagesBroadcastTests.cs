@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +28,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// to a slot, remove a slot) and <c>/Requests</c> (a manager approves a swap) - saved and told no open Shifts calendar. They now
 /// announce through the switch-gated <see cref="IShiftBroadcaster"/>, after the commit, and only when something changed.
 /// </summary>
-public sealed class FxAssignmentPagesBroadcastTests
+public sealed class FxAssignmentPagesBroadcastTests : IDisposable
 {
     private static readonly DateOnly Date = ShiftAssignScopeWorld.D;
 
@@ -112,6 +113,8 @@ public sealed class FxAssignmentPagesBroadcastTests
 
     private readonly FxBroadcastKit _kit = new();
 
+    public void Dispose() => _kit.Dispose();
+
     private ShiftManager.Pages.Requests.IndexModel Requests(int actor)
     {
         var grant = new Mock<IGrantService>();
@@ -135,7 +138,7 @@ public sealed class FxAssignmentPagesBroadcastTests
         {
             HttpContext = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString()) }, "fx2-test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
             }
         };
         return model;
