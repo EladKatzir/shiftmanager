@@ -137,14 +137,14 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task Trainee_SwitchOff_AnnouncesNothing()
+    public async Task Trainee_SwitchOff_StillAnnounces()
     {
         Reset(switchOn: false);
         var (_, assignment) = await SeedShiftWithTraineeAvailableAsync();
 
         (await Trainees().AssignTraineeToShiftAsync(assignment, W.UserB, W.Admin)).Should().BeTrue();
 
-        _kit.Hub.Attempts.Should().Be(0);
+        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-5");
     }
 
     // ---- swap approval (REST) ---------------------------------------------------------------------------------
@@ -275,14 +275,14 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task TimeOff_SwitchOff_AnnouncesNothing()
+    public async Task TimeOff_SwitchOff_StillAnnounces()
     {
         Reset(switchOn: false);
 
         var (success, _, _) = await Vacation().CreateApprovedManualTimeOffAsync(W.UserA, TimeOffType.Vacation, Future, Future, null, W.Admin);
 
         success.Should().BeTrue();
-        _kit.Hub.Attempts.Should().Be(0);
+        _kit.Hub.Assignment.Should().NotBeEmpty();
     }
 
     // ---- HOME rotation generation -----------------------------------------------------------------------------

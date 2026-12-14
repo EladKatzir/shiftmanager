@@ -102,14 +102,14 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_SwitchOff_SendsNothing_AndStillCreates()
+    public async Task Create_SwitchOff_StillSends()
     {
         var kit = KitWith(switchOn: false);
 
         var result = await Service(kit).CreateChoreAsync(W.UserA, Day, "Guard");
 
         result.Success.Should().BeTrue();
-        kit.Hub.Attempts.Should().Be(0, "with FF_CALENDAR_ANNOTATIONS off the behaviour is today's");
+        kit.Hub.Chore.Should().ContainSingle("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
         (await kit.Db.Chores.CountAsync()).Should().Be(1);
     }
 

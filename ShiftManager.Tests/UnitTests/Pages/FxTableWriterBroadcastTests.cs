@@ -222,7 +222,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task AllFiveHandlers_SwitchOff_AnnounceNothing()
+    public async Task AllFiveHandlers_AnnounceWithTheSwitchOff_Too()
     {
         Reset(switchOn: false);
         var typeId = await _kit.AddShiftTypeAsync(W.Molecule1, jobTypeId: 5);
@@ -233,6 +233,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         Succeeded(await Table().OnPostAssignUserToSlotAsync(new TableModel.AssignUserToSlotRequest { AssignmentId = slots[0], UserId = W.UserA })).Should().BeTrue();
         Succeeded(await Table().OnPostUpdateShiftMetadataAsync(new TableModel.UpdateShiftMetadataRequest { ShiftTypeId = typeId, Name = "Early", StartTime = "06:00", EndTime = "14:00" })).Should().BeTrue();
 
-        _kit.Hub.Attempts.Should().Be(0);
+        // FX-2 round 2 (R1): a fix of a pre-existing bug, so it does not wait for FF_CALENDAR_ANNOTATIONS.
+        _kit.Hub.Assignment.Count(a => a.Group == "shifts-1-5").Should().BeGreaterThanOrEqualTo(4, "one per handler");
     }
 }

@@ -55,7 +55,7 @@ public sealed class FxBroadcasterTests
     }
 
     [Fact]
-    public async Task Chore_SwitchOff_SendsNothing()
+    public async Task Chore_SwitchOff_StillSends()
     {
         using var kit = new FxBroadcastKit(switchOn: false);
 
@@ -63,7 +63,9 @@ public sealed class FxBroadcasterTests
         await kit.Chores.NotifyChoresAsync(new[] { ChoreRow(42, W.UserA, W.Molecule1, D) }, ChoreChange.Unassigned);
         await kit.Chores.NotifyAsync(W.Molecule1, new CalendarChoreChangedEvent(1, W.UserA, D, 0, string.Empty, "updated"));
 
-        kit.Hub.Attempts.Should().Be(0);
+        // FX-2 round 2 (R1): a bug fix, so not gated by FF_CALENDAR_ANNOTATIONS.
+        kit.Hub.Chore.Should().HaveCount(3);
+        kit.Hub.Chore.Should().OnlyContain(c => c.Group == "chores-1");
     }
 
     [Theory]
@@ -208,7 +210,7 @@ public sealed class FxBroadcasterTests
     }
 
     [Fact]
-    public async Task Shift_SwitchOff_SendsNothing()
+    public async Task Shift_SwitchOff_StillSends()
     {
         using var kit = new FxBroadcastKit(switchOn: false);
         var typeId = await kit.AddShiftTypeAsync(W.Molecule1, jobTypeId: 5);
@@ -219,7 +221,8 @@ public sealed class FxBroadcasterTests
         await kit.Shifts.NotifyPersonAsync(W.UserA, D, ShiftChange.Updated);
         await kit.Shifts.NotifyPersonAtAsync(W.UserA, W.Molecule1, 5, D, ShiftChange.Updated);
 
-        kit.Hub.Attempts.Should().Be(0);
+        // FX-2 round 2 (R1): a bug fix, so not gated by FF_CALENDAR_ANNOTATIONS.
+        kit.Hub.Assignment.Count(a => a.Group == "shifts-1-5").Should().BeGreaterThanOrEqualTo(4, "one per call");
     }
 
     [Fact]

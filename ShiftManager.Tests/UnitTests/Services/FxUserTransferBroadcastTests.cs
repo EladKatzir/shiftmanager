@@ -79,7 +79,7 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task Move_SwitchOff_AnnouncesNothing_AndStillMoves()
+    public async Task Move_SwitchOff_StillAnnounces_AndMoves()
     {
         _kit.Dispose();
         _kit = new FxBroadcastKit(switchOn: false);
@@ -88,7 +88,7 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
         var result = await Service(_kit).MoveUserToCompanyAsync(W.UserA, W.DeskC, W.Admin);
 
         result.Success.Should().BeTrue();
-        _kit.Hub.Attempts.Should().Be(0);
+        _kit.Hub.Assignment.Should().NotBeEmpty("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
         (await _kit.Db.Users.AsNoTracking().SingleAsync(u => u.Id == W.UserA)).CompanyId.Should().Be(W.DeskC);
     }
 }

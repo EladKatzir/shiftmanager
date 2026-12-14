@@ -147,14 +147,17 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task AccountType_SwitchOff_AnnouncesNothing_AndStillCleansUp()
+    public async Task AccountType_SwitchOff_StillAnnouncesTheShiftsAndChores_AndCleansUp()
     {
         Reset(switchOn: false);
         await SeedUserAAsync();
 
         await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.GroupUser);
 
-        _kit.Hub.Attempts.Should().Be(0, "FF_CALENDAR_ANNOTATIONS off: today's behaviour");
+        // FX-2 round 2 (R1): the chores and shifts announcements are a bug fix, always on. The duty one goes through the OD-02
+        // On-Call broadcaster, which keeps its own switch (that decision is OD-02's).
+        _kit.Hub.Chore.Should().NotBeEmpty();
+        _kit.Hub.OnCall.Should().BeEmpty("the On-Call broadcaster keeps OD-02's switch");
         (await _kit.Db.Chores.CountAsync(c => c.CanceledAt != null)).Should().Be(1);
         (await _kit.Db.OnDuties.CountAsync(d => d.CanceledAt != null)).Should().Be(1);
     }
@@ -273,7 +276,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteUser_SwitchOff_AnnouncesNothing()
+    public async Task DeleteUser_SwitchOff_StillAnnouncesTheShiftsAndChores()
     {
         Reset(switchOn: false);
         await SeedUserAAsync();
@@ -281,6 +284,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         var result = await Model().OnPostDeleteUserAsync(W.UserA);
 
         result.Should().BeOfType<RedirectToPageResult>();
-        _kit.Hub.Attempts.Should().Be(0);
+        _kit.Hub.Chore.Should().NotBeEmpty();
+        _kit.Hub.Assignment.Should().NotBeEmpty();
     }
 }
