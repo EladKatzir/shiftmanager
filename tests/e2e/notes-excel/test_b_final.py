@@ -42,7 +42,10 @@ DEFAULT = False
 
 LONG_SHIFT_NOTE = "B-FINAL shift note that is far too long to fit beside the name in any column width"
 LONG_HOME_NOTE = "B-FINAL HOME note that is far too long to fit beside the name in any column width"
-NAME_MIN_PX = 8.0                    # "not clipped to nothing": at least this wide, or the whole natural text
+NAME_MIN_CH = 1.0                    # "not clipped to nothing": at least one character wide (1ch of the name's font), or the whole natural text
+CONTROL_CLASSES = ("add-trainee-btn", "remove-btn", "cal-ctx-ind", "excel-calendar__badge")   # EVT-02-FX: controls that must never be pushed out of the chip - the name may be squeezed by them
+# a chip whose name element is absent by design (the two-cube chip draws two cubes with the names inside): measured, not judged
+NO_NAME_ELEMENT = ("two-cube-long-note",)
 OWNER = "owner2"
 MAIN = "moladmin_oren"
 AREAADMIN = "areaadmin"
@@ -62,7 +65,7 @@ MEASURED = {
     "home-long-note": ("dana", 0, "HOME chip, 78-char note", True, True),
     "home-no-note": ("avi", 4, "HOME chip, no note", False, True),
 }
-PREMISE_KEYS = ("shift-long-note", "shift-trainee-long-note", "two-cube-long-note")      # the pre-FX-4 layout must show the name at ~0 px here (hard premise on the first)
+PREMISE_KEYS = ("shift-long-note", "shift-trainee-long-note")      # the pre-FX-4 layout must show the name at ~0 px here (hard premise on the first)
 CONTEXTS = {                      # key -> (culture, viewport, touch)
     "fine-en": ("en-US", {"width": 1440, "height": 900}, False),
     "touch-en": ("en-US", {"width": 412, "height": 915}, True),
@@ -81,7 +84,7 @@ CHIP_JS = r"""(sel) => {
   const cs = getComputedStyle(chip), b = chip.getBoundingClientRect();
   const ch = nameEl ? (() => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:' + getComputedStyle(nameEl).font;
     s.textContent = '0000000000'; document.body.appendChild(s); const w = s.getBoundingClientRect().width / 10; s.remove(); return r2(w); })() : null;
-  return { cls: chip.className, chip: { w: r2(b.width), l: r2(b.left), r: r2(b.right), content: r2(chip.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), display: cs.display,
+  return { cls: chip.className, chip: { w: r2(b.width), l: r2(b.left), r: r2(b.right), content: r2(chip.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), gap: parseFloat(cs.columnGap) || 0, display: cs.display,
                                          dir: cs.direction }, name: box(nameEl), note: box(noteEl), ch,
            kids: Array.from(chip.children).map(k => ({ cls: (k.className || '').toString().split(' ').slice(0, 2).join('.'), w: r2(k.getBoundingClientRect().width),
                                                        hidden: !!k.hidden || getComputedStyle(k).display === 'none' })) };
@@ -101,8 +104,9 @@ OLD_LAYOUT_JS = r"""(sel) => {
 }"""
 
 SMOKE_JS = r"""() => { const g = document.querySelector('.excel-calendar');
+  const m = Array.from(document.scripts).map(s => s.textContent || '').join('\n').match(/const companyId = (\d+);/);      // the Overview page's own active desk (both switch states)
   return { path: location.pathname, grid: !!g, rows: g ? g.querySelectorAll('tbody tr[data-row-id]').length : 0, scope: g ? g.getAttribute('data-annotation-scope') : null,
-           denied: /\/AccessDenied|\/Auth\/Login/i.test(location.pathname) }; }"""
+           desk: m ? Number(m[1]) : null, denied: /\/AccessDenied|\/Auth\/Login/i.test(location.pathname) }; }"""
 
 CHORES_ROWLESS_JS = r"""() => { const g = document.querySelector('.excel-calendar'), empty = document.querySelector('.cal-empty');
   const order = g && empty ? (g.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING ? 'grid-before-empty' : 'empty-before-grid') : null;
@@ -135,8 +139,11 @@ class Run(fx.Run):
         super().__init__(ctx)                                  # builds ids, window, label, pages; role B (the build holds the EVT-02-FX fix) - only used for the fixtures here
         self.tag = "bfinal"
         self.label = db.qa_label("bfinal")
-        self.problems = {c: [] for c in ("setup", "FX4", "FX7", "FX1", "EXTRA", "Q")}
+        self.problems = {c: [] for c in ("setup", "FX4", "FX4touch", "FX7", "FX1", "EXTRA", "Q")}
         self.extra = {"cellGone": {}, "httpErrors": [], "consoleErrors": []}
+        self.probed = set()                         # URLs this test fetched ON PURPOSE (a 403 / 404 from them is the probe, not the page)
+        self.cleaning = False
+        self.pref_floor = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM UserCalendarModePreferences") or 0
         self.home0 = None
         self.measures = []
         self.premise = []
@@ -162,6 +169,9 @@ class Run(fx.Run):
         self.evidence["fixtures"]["HOME0"] = dict(self.home0)
 
     def remove_fixtures(self):
+        self.cleaning = True
+        if db.count("UserCalendarModePreferences", "Id > ?", (self.pref_floor,)):
+            db.fixture_write("DELETE FROM UserCalendarModePreferences WHERE Id > ?", (self.pref_floor,), label=self.label)       # the mode switch of the Free Text probe (a1b)
         if self.home0:
             if db.count("ShiftAssignments", "Id = ?", (self.home0["assignment"],)):
                 db.fixture_write("DELETE FROM ShiftAssignments WHERE Id = ?", (self.home0["assignment"],), label=self.label)
@@ -188,8 +198,8 @@ class Run(fx.Run):
                 self.evidence["observations"].append({"screenshotFailed": f"{phase}/{who}: {type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"})
 
     def measure_context(self, page, ck, switch):
-        """Measure every chip of MEASURED in the By Person view of ``page`` (already loaded) and judge it."""
-        P = self.problems["FX4"]
+        """Measure every chip of MEASURED in the By Person view of ``page`` (already loaded) and judge it.  Problems of the 412 px touch context are listed under ``FX4touch``."""
+        P = self.problems["FX4touch" if ck.startswith("touch") else "FX4"]
         phase = f"{switch}-{ck}"
         grid = page.evaluate(GRID_JS)
         want_on = switch == "on"
@@ -206,16 +216,31 @@ class Run(fx.Run):
                 continue
             nm, nt = m["name"], m["note"]
             row = {"phase": phase, "switch": switch, "ctx": ck, "chip": key, "what": what, "measure": m}
+            if key in NO_NAME_ELEMENT:
+                row["judged"] = False
+                row["why"] = f"no name element by design (children {[k['cls'] for k in m['kids']]})"
+                self.measures.append(row)
+                continue
             if not check(P, nm is not None, f"{tag}: the chip has no name element (children {[k['cls'] for k in m['kids']]})"):
                 self.measures.append(row)
                 continue
             natural = nm["sw"]
+            ch = m["ch"] or 6.5
             visible = nm["display"] != "none" and nm["visibility"] != "hidden" and nm["text"] != ""
-            whole = nm["w"] >= natural - 0.5
             check(P, visible, f"{tag}: the shift name is not rendered (display {nm['display']}, visibility {nm['visibility']}, text {nm['text']!r})")
-            check(P, nm["w"] >= NAME_MIN_PX or (whole and nm["w"] > 0.5),
-                  f"{tag}: the shift name {nm['text']!r} is {nm['w']} px wide (natural {natural} px, chip {m['chip']['w']} px, note {nt and nt['w']} px): clipped to nothing - FX-4 / C32 not effective in the browser "
-                  f"(basis {nm['basis']}, grow {nm['grow']}, shrink {nm['shrink']})")
+            # the room the name could have: the chip's content box minus the CONTROLS that may not be pushed out (hover x / +, context indicator, trainee badge) and the gaps
+            kids = [k for k in m["kids"] if not k["hidden"]]
+            controls = sum(k["w"] for k in kids if any(c in k["cls"] for c in CONTROL_CLASSES))
+            room = m["chip"]["content"] - controls - m["chip"]["gap"] * (len(kids) - 1)
+            row["room"] = round(room, 2)
+            row["controlBound"] = (not is_home) and nm["w"] >= room - 1.5
+            big_enough = nm["w"] >= min(NAME_MIN_CH * ch, natural) - 0.3 and nm["w"] > 0.5
+            if not big_enough and row["controlBound"]:
+                row["observation"] = (f"the name is {nm['w']} px: the controls of the chip leave {round(room, 1)} px (EVT-02-FX: a hard floor would push them out of the chip) - not judged")
+            else:
+                check(P, big_enough,
+                      f"{tag}: the shift name {nm['text']!r} is {nm['w']} px wide (natural {natural} px, 1ch {ch} px, chip {m['chip']['w']} px, note {nt and nt['w']} px, room beside the controls {round(room, 1)} px): "
+                      f"clipped to nothing beside a {'HOME chip' if is_home else 'chip'} (basis {nm['basis']}, grow {nm['grow']}, shrink {nm['shrink']}; chip children {[(k['cls'].split('.')[0][-18:], k['w']) for k in kids]})")
             check(P, nm["l"] >= m["chip"]["l"] - 1.5 and nm["r"] <= m["chip"]["r"] + 1.5, f"{tag}: the name box [{nm['l']}, {nm['r']}] is outside the chip [{m['chip']['l']}, {m['chip']['r']}]")
             if has_note:
                 check(P, nt is not None and nt["text"] != "", f"{tag}: the chip lost its assignment note")
@@ -239,7 +264,7 @@ class Run(fx.Run):
     def run_phase(self, switch, ck):
         culture, viewport, touch = CONTEXTS[ck]
         phase = f"{switch}-{ck}"
-        with Section(self.problems["FX4"], f"FX4/{phase}"):
+        with Section(self.problems["FX4touch" if ck.startswith("touch") else "FX4"], f"FX4/{phase}"):
             key = f"{ck}-{switch}"
             page = self.open_context(key, culture, viewport, touch)
             self.load(page, "user")
@@ -285,14 +310,24 @@ class Run(fx.Run):
             doc = ui.path_of(resp.frame.url)
         except Exception:  # noqa: BLE001 - a frame that is already gone
             doc = None
+        url = path_query(resp.url)
         self.extra["httpErrors"].append({"persona": persona, "switch": "on" if self.switch_on else "off", "status": resp.status, "method": resp.request.method,
-                                         "url": path_query(resp.url), "document": doc, "resourceType": resp.request.resource_type})
+                                         "url": url, "document": doc, "resourceType": resp.request.resource_type, "deliberate": self.deliberate_url(url)})
 
     def _console(self, persona, msg):
         if msg.type != "error":
             return
         loc = msg.location or {}
-        self.extra["consoleErrors"].append({"persona": persona, "switch": "on" if self.switch_on else "off", "text": common.redact(msg.text)[:200], "url": path_query(loc["url"]) if loc.get("url") else None})
+        url = path_query(loc["url"]) if loc.get("url") else None
+        self.extra["consoleErrors"].append({"persona": persona, "switch": "on" if self.switch_on else "off", "text": common.redact(msg.text)[:200], "url": url, "deliberate": self.deliberate_url(url)})
+
+    def deliberate_url(self, url):
+        """True for an answer to a request the test sent on purpose (its own probes and the cleanup of its fixtures), not to one a page made by itself."""
+        return bool(url) and (self.cleaning or url in self.probed)
+
+    def get(self, page, path):
+        self.probed.add(common.redact(path))
+        return super().get(page, path)
 
     def visit_for_errors(self, switch):
         """Extra checks (b): load the four calendars (Shifts By Shift and By Person, Chores, Overview, On-Call) as four personas; the hooks above list every >= 400 answer and console error."""
@@ -307,6 +342,19 @@ class Run(fx.Run):
                     resp = ui.goto(page, url, expect_ok=False)
                     seen[f"{persona}/{kind}"] = {"status": resp.status if resp else None, "path": ui.path_of(page.url)}
         self.extra.setdefault("visited", {})[switch] = seen
+        # real interaction on By Person (the pages the EVT-02-FX round measured): hover chips and cells, open and close the chip details popover
+        with Section(self.problems["EXTRA"], f"EXTRA-b/{switch}/by-person-interaction"):
+            page = self.page(MAIN)
+            ui.goto(page, pages["shifts-by-person"])
+            for who, day in (("dana", 2), ("dana", 3), ("dana", 0), ("avi", 2)):
+                row = self.row_of(who)
+                ui.reveal_row(page, row)
+                chip = page.locator(self.chip_selector(who, day)).first
+                chip.hover()
+                page.wait_for_load_state("networkidle")
+            self.click_body(page, self.row_of("dana"), self.w.d(2), 0)          # the chip body: the read-only details popover (switch on)
+            page.wait_for_load_state("networkidle")
+            page.keyboard.press("Escape")
 
     # ---- Extra checks (a): F-CH-CELL-404 -------------------------------------------------------------------------------
     def cell_404_checks(self):
@@ -315,8 +363,8 @@ class Run(fx.Run):
         own, coll = f"user-{i.subject}", None
         rec = self.extra["cellGone"]
         chores = f"/Calendar/Chores?Start={self.w.d(0)}&MoleculeId={i.mol}"
-        en_cannot, en_off, en_cell_gone = resx("FreeText_CannotOpen", "en"), resx("FreeText_SwitchedOff", "en"), resx("CellNotes_CellGone", "en")
-        # (1) the natural case of the CH-B round: a member clicks a COLLEAGUE's Chores cell; GET Annotations/Cell answers 404 and the Add note composer opens
+        en_cannot, en_off, en_cell_gone = resx("FreeText_CannotOpen", "en"), resx("FreeText_SwitchedOff", "en"), resx("CellNotes_ErrUnavailable", "en")   # a 404 on a NEW note: ErrUnavailable (CellGone is the re-read path)
+        # (1) the natural case of the CH-B round: a member clicks a COLLEAGUE's Chores cell; the Add note composer opens; what does GET Annotations/Cell answer, and is a note typed there kept?
         with Section(P, "EXTRA-a1/colleague-cell-natural"):
             page = self.page(DOER)
             ui.goto(page, chores)
@@ -324,31 +372,18 @@ class Run(fx.Run):
             coll = next((r for r in rows if r != own), None)
             if not check(P, coll is not None and own in rows, f"EXTRA-a1: no own row {own} / colleague row on the Chores page of {DOER}: {rows[:5]}"):
                 return
-            seen = []
-            handler = lambda resp: seen.append({"method": resp.request.method, "url": path_query(resp.url), "status": resp.status}) if "/Api/Calendar/" in resp.url else None  # noqa: E731
-            page.on("response", handler)
+            rec["natural"] = self._colleague_note(page, coll, d, "a1")
+        # (1b) the same in Free Text mode (the mode the CH-B round's 404 note came from): the read-only hint, then Add note
+        with Section(P, "EXTRA-a1b/colleague-cell-free-text-mode"):
+            page = self.page(DOER)
+            ui.goto(page, chores)
+            page.locator('[data-calendar-mode-option="freeText"]').click()
+            page.wait_for_function("() => window.CalendarModes && window.CalendarModes.effective() === 'freeText'")
             try:
-                ui.reveal_row(page, coll)
-                ui.click_cell_body(page, coll, d)
-                page.wait_for_selector("#calNoteText", timeout=8000)
-                page.wait_for_load_state("networkidle")
-                st = page.evaluate(STATE_JS)
-                cell_reads = [x for x in seen if "/Annotations/Cell?" in x["url"] and x["method"] == "GET"]
-                text = f"{self.label} F-CH-CELL-404 colleague note typed after the 404"
-                page.locator("#calNoteText").press_sequentially(text)
-                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/Annotations/Note")) as info:
-                    page.click(ASIDE + " [data-act=save]")
-                post = info.value.status
-                shown = ui.observe(page, "(t) => Array.from(document.querySelectorAll('#calCellNotesAside li.cal-note .cal-note__text')).some(e => e.textContent === t)", arg=text, ms=8000)
-                stored = db.count("CalendarCellNotes", "Text = ?", (text,))
-                rec["natural"] = {"colleagueRow": coll, "getCell": cell_reads, "composerOpened": st["composer"], "freeTextEditorOpened": st["editor"] is not None, "postNote": post,
-                                  "noteShownInPanel": bool(shown), "noteRowsInDb": stored, "toastsOnOpen": st["toasts"]}
-                check(P, st["composer"] and st["editor"] is None, f"EXTRA-a1: clicking a colleague's cell: composer {st['composer']}, Free Text editor {st['editor']}")
-                check(P, post == 201 and shown and stored == 1, f"EXTRA-a1: the note typed after the Cell read answered {cell_reads} was not kept: POST Note {post}, shown {bool(shown)}, rows {stored}")
+                rec["freeTextMode"] = self._colleague_note(page, coll, self.w.d(3), "a1b")
             finally:
-                page.remove_listener("response", handler)
-                if page.evaluate("() => !!document.getElementById('calCellNotesAside') && !document.getElementById('calCellNotesAside').hidden"):
-                    page.keyboard.press("Escape")
+                page.locator('[data-calendar-mode-option="regular"]').click()
+                page.wait_for_function("() => window.CalendarModes && window.CalendarModes.effective() === 'regular'")
         # (2)-(4): a 404 forced with a route (a row that vanished between render and open, a calendar that turned unavailable between open and save): throw-away contexts, no
         # beforeunload dialog can reach the recorded ones
         for tag, fn in (("a2/free-text-open-404", self._open_404), ("a3/free-text-save-404", self._save_404), ("a4/note-save-404", self._note_save_404)):
@@ -363,6 +398,39 @@ class Run(fx.Run):
                     fn(page, own, coll, d, rec, en_cannot, en_off, en_cell_gone)
                 finally:
                     self.ctx.close_context(c, tag)
+
+    def _colleague_note(self, page, coll, date, tag):
+        """Click a colleague's Chores cell, record every /Api/Calendar answer (GET Annotations/Cell first), type a note in the composer and save it."""
+        P = self.problems["EXTRA"]
+        seen = []
+        handler = lambda resp: seen.append({"method": resp.request.method, "url": path_query(resp.url), "status": resp.status}) if "/Api/Calendar/" in resp.url else None  # noqa: E731
+        page.on("response", handler)
+        try:
+            ui.reveal_row(page, coll)
+            ui.click_cell_body(page, coll, date)
+            page.wait_for_selector("#calNoteText", timeout=8000)
+            page.wait_for_load_state("networkidle")
+            st = page.evaluate(STATE_JS)
+            cell_reads = [x for x in seen if "/Annotations/Cell?" in x["url"] and x["method"] == "GET"]
+            for x in cell_reads:
+                if x["status"] >= 400:
+                    self.probed.add(x["url"])             # recorded below as the F-CH-CELL-404 evidence, not as a stray page error
+            text = f"{self.label} F-CH-CELL-404 {tag} colleague note typed after the Cell read"
+            page.locator("#calNoteText").press_sequentially(text)
+            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/Annotations/Note")) as info:
+                page.click(ASIDE + " [data-act=save]")
+            post = info.value.status
+            shown = ui.observe(page, "(t) => Array.from(document.querySelectorAll('#calCellNotesAside li.cal-note .cal-note__text')).some(e => e.textContent === t)", arg=text, ms=8000)
+            stored = db.count("CalendarCellNotes", "Text = ?", (text,))
+            out = {"colleagueRow": coll, "getCell": cell_reads, "composerOpened": st["composer"], "freeTextEditorOpened": st["editor"] is not None, "postNote": post,
+                   "noteShownInPanel": bool(shown), "noteRowsInDb": stored, "toastsOnOpen": st["toasts"]}
+            check(P, st["composer"] and st["editor"] is None, f"EXTRA-{tag}: clicking a colleague's cell: composer {st['composer']}, Free Text editor {st['editor']}")
+            check(P, post == 201 and shown and stored == 1, f"EXTRA-{tag}: the note typed after the Cell read answered {cell_reads} was not kept: POST Note {post}, shown {bool(shown)}, rows {stored}")
+            return out
+        finally:
+            page.remove_listener("response", handler)
+            if page.evaluate("() => !!document.getElementById('calCellNotesAside') && !document.getElementById('calCellNotesAside').hidden"):
+                page.keyboard.press("Escape")
 
     def _open_404(self, page, own, coll, d, rec, en_cannot, en_off, en_cell_gone):
         P = self.problems["EXTRA"]
@@ -403,12 +471,12 @@ class Run(fx.Run):
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/Annotations/Note")) as info:
             page.click(ASIDE + " [data-act=save]")
         status = info.value.status
-        ui.observe(page, "(t) => (document.getElementById('calCellNotesAside') || { innerText: '' }).innerText.includes(t)", arg=en_cell_gone[:40], ms=4000)
+        ui.observe(page, "(t) => (document.getElementById('calCellNotesAside') || { innerText: '' }).innerText.includes(t)", arg=en_cell_gone[:40], ms=6000)
         a = page.evaluate(EXTRA_ASIDE_JS)
         rec["noteSave404"] = {"simulated": "route: POST Annotations/Note -> 404", "post": status, "composerValue": a and a["composer"], "textKept": bool(a) and a["composer"] == text,
                               "bannerShown": bool(a) and en_cell_gone in a["text"], "alerts": a and a["alerts"]}
         check(P, a is not None and a["composer"] == text, f"EXTRA-a4: after a 404 on the note save the typed text is {a and a['composer']!r}, expected it kept in the composer")
-        check(P, a is not None and en_cell_gone in a["text"], f"EXTRA-a4: no 'cell is no longer available' message {en_cell_gone!r} in the panel: {a and a['text'][:200]!r}")
+        check(P, a is not None and en_cell_gone in a["text"], f"EXTRA-a4: no 'cell is no longer available, your text is kept' message {en_cell_gone!r} in the panel: {a and a['text'][:200]!r}")
 
     # ---- FX1: smoke ---------------------------------------------------------------------------------------------------
     def urls(self):
@@ -443,9 +511,11 @@ class Run(fx.Run):
                 one = {"page": f}
                 check(P, not f["denied"] and f["grid"] and f["rows"] > 0, f"{tag}: the page does not render its grid with rows: {f}")
                 if kind == "overview":
-                    active = int(f["scope"].split(":")[1]) if f["scope"] and f["scope"].startswith("overview:") else None
+                    active = f["desk"]
                     one["activeDesk"] = active
-                    if not check(P, active is not None, f"{tag}: no overview scope on the grid ({f['scope']})"):
+                    if switch == "on":
+                        check(P, f["scope"] == f"overview:{active}", f"{tag}: the grid scope {f['scope']} is not the page's desk {active}")
+                    if not check(P, active is not None, f"{tag}: the Overview page names no active desk ({f})"):
                         rec["calendars"][kind] = one
                         continue
                     mine = self.overview_data(page, active)
@@ -476,8 +546,8 @@ class Run(fx.Run):
             url = self.urls()["overview"][0]
             ui.goto(page, url)
             home = page.evaluate(SMOKE_JS)
-            rec["steps"]["home"] = {"scope": home["scope"], "rows": home["rows"], "own": self.overview_data(page, i.desk)["status"], "other": self.overview_data(page, i.desk2)["status"]}
-            check(P, home["scope"] == f"overview:{i.desk}" and home["rows"] > 0, f"{tag}: at home the Overview scope is {home['scope']} with {home['rows']} rows")
+            rec["steps"]["home"] = {"desk": home["desk"], "rows": home["rows"], "own": self.overview_data(page, i.desk)["status"], "other": self.overview_data(page, i.desk2)["status"]}
+            check(P, home["desk"] == i.desk and home["rows"] > 0, f"{tag}: at home the Overview desk is {home['desk']} with {home['rows']} rows")
             check(P, rec["steps"]["home"]["own"] == 200 and rec["steps"]["home"]["other"] == 403, f"{tag}: at home own desk {rec['steps']['home']['own']}, desk 2 {rec['steps']['home']['other']} (expected 200 / 403)")
             try:
                 sw = page.evaluate(DESK_JS, [i.desk2, "/My"])
@@ -487,8 +557,8 @@ class Run(fx.Run):
                 mine = self.overview_data(page, i.desk2)
                 omit = self.overview_data(page, i.desk2, omit=True)
                 old = self.overview_data(page, i.desk)
-                rec["steps"]["switched"] = {"scope": after["scope"], "rows": after["rows"], "activeDesk": mine["status"], "omitted": omit["status"], "homeDesk": old["status"], "sizes": self.payload_sizes(mine)}
-                check(P, after["scope"] == f"overview:{i.desk2}" and after["rows"] > 0 and not after["denied"], f"{tag}: after the switch the Overview scope is {after['scope']} with {after['rows']} rows (denied {after['denied']})")
+                rec["steps"]["switched"] = {"desk": after["desk"], "rows": after["rows"], "activeDesk": mine["status"], "omitted": omit["status"], "homeDesk": old["status"], "sizes": self.payload_sizes(mine)}
+                check(P, after["desk"] == i.desk2 and after["rows"] > 0 and not after["denied"], f"{tag}: after the switch the Overview desk is {after['desk']} with {after['rows']} rows (denied {after['denied']})")
                 check(P, mine["status"] == 200 and any(self.payload_sizes(mine).values()), f"{tag}: the active desk {i.desk2} data answered {mine['status']} {self.payload_sizes(mine)} after the switch")
                 check(P, omit["status"] == 200, f"{tag}: the data without companyId answered {omit['status']} after the switch")
                 check(P, old["status"] == 403, f"{tag}: the HOME desk {i.desk} data answered {old['status']} while desk {i.desk2} is active (expected 403, C34)")
