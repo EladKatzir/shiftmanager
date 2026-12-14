@@ -36,6 +36,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
 
     /// <inheritdoc/>
+    public Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType)
+        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+
+    /// <inheritdoc/>
     public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, IReadOnlyCollection<int> people, string changeType)
     {
         ArgumentNullException.ThrowIfNull(people);

@@ -92,6 +92,14 @@ public interface IShiftBroadcaster
     /// one event per row. Never throws.
     /// </summary>
     Task NotifyCompanyCalendarsAsync(int companyId, string changeType);
+
+    /// <summary>
+    /// A person's job type changed (a roster change: they moved from one job-type calendar to another): one event to each Shifts calendar
+    /// they are a row of NOW (home molecule + new job type, and the job-type-less calendar), to the calendar of their
+    /// <paramref name="previousJobTypeId"/> they just left, and to the overlays (Chores calendar, desk Overview). One per distinct
+    /// group. A person without a home molecule sends nothing. Never throws.
+    /// </summary>
+    Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType);
 }
 
 /// <summary>The change types of <see cref="CalendarAssignmentChangedEvent.ChangeType"/> (the wire values).</summary>
