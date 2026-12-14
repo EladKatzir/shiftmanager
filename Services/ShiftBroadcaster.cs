@@ -47,11 +47,16 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             var ids = shiftInstanceIds.Distinct().ToList();
             // SECURITY-AUDITED: SAFE - instances by explicit id (the writer's desk filter must not hide an instance of a sibling
             // desk of the molecule); only ids, the date and the shift type's molecule / job type are selected.
-            var rows = await (from i in _db.ShiftInstances.IgnoreQueryFilters().AsNoTracking()
-                              where ids.Contains(i.Id)
-                              join t in _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking() on i.ShiftTypeId equals t.Id
-                              where t.MoleculeId != null
-                              select new InstanceRow(i.Id, i.WorkDate, i.ShiftTypeId, t.MoleculeId!.Value, t.JobTypeId)).ToListAsync();
+            var rows = new List<InstanceRow>();
+            // In chunks: a hard-deleted person can have thousands of assignments behind them.
+            foreach (var chunk in ids.Chunk(500))
+            {
+                rows.AddRange(await (from i in _db.ShiftInstances.IgnoreQueryFilters().AsNoTracking()
+                                     where chunk.Contains(i.Id)
+                                     join t in _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking() on i.ShiftTypeId equals t.Id
+                                     where t.MoleculeId != null
+                                     select new InstanceRow(i.Id, i.WorkDate, i.ShiftTypeId, t.MoleculeId!.Value, t.JobTypeId)).ToListAsync());
+            }
             if (rows.Count == 0)
                 return;
 

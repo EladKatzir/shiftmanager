@@ -253,13 +253,14 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
     [Fact]
     public async Task DeleteUser_AnnouncesEverythingTheHardDeleteRemoved_AfterTheCommit()
     {
-        var (instance, chore, duty) = await SeedUserAAsync();
+        var (_, chore, duty) = await SeedUserAAsync();
 
         var result = await Model().OnPostDeleteUserAsync(W.UserA);
 
         result.Should().BeOfType<RedirectToPageResult>();
         (await _kit.Db.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == W.UserA)).Should().BeFalse();
-        _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == instance && a.Event.ChangeType == "unassigned");
+        // the past and the future shift of the person: two instances of one calendar = one event (no single instance id)
+        _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == 0 && a.Event.UserId == W.UserA && a.Event.ChangeType == "unassigned");
         _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-0", "the person's row left the Tech calendar too");
         _kit.Hub.Chore.Should().ContainSingle(c => c.Group == "chores-1" && c.Event.ChangeType == "unassigned");
         _kit.Hub.OnCall.Should().ContainSingle(o => o.Group == "oncall-1" && o.Event.ChangeType == "unassigned");
