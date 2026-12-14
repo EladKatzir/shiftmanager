@@ -52,7 +52,9 @@ public interface ICalendarAnnotationService
     /// <summary>Restores <paramref name="version"/>'s text as a new revision and, for a deleted note, undeletes it.
     /// For a deleted note, a caller other than its author may restore only the current version (R110): that undeletes
     /// the note with exactly the deleted text; any other version → <see cref="AnnotationErrorKeys.VersionNotFound"/>,
-    /// nothing written.</summary>
+    /// nothing written. <paramref name="baseVersion"/> is the note version the caller's history panel was showing (as
+    /// <see cref="EditNoteAsync"/>'s base): when the stored version differs the restore is refused with
+    /// <see cref="NoteResult.Conflict"/> and nothing is written; null skips the check (a caller without a panel).</summary>
     Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId, int? baseVersion = null);
 
     /// <summary>A note's revisions, newest first; null when the note does not exist. For a deleted note every

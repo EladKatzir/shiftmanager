@@ -112,7 +112,7 @@ public sealed class TeamProjectionReadGateOrderTests : IAsyncLifetime
                 s => new NoteEditModel(With(s, (strict = OnlyTheNoteRow(s)).Object)), p => p.OnPostAsync()),
             "delete" => await _h.PostAsync(TeamViewer, new { noteId },
                 s => new NoteDeleteModel(With(s, (strict = OnlyTheNoteRow(s)).Object)), p => p.OnPostAsync()),
-            _ => await _h.PostAsync(TeamViewer, new { noteId, version = 1 },
+            _ => await _h.PostAsync(TeamViewer, new { noteId, version = 1, baseVersion = 1 },
                 s => new NoteRestoreModel(With(s, (strict = OnlyTheNoteRow(s)).Object)), p => p.OnPostAsync())
         };
 

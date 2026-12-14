@@ -1,5 +1,6 @@
 using System.Reflection;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ShiftManager.Pages.Api.Calendar.Annotations;
@@ -10,7 +11,7 @@ using W = ShiftManager.Tests.Helpers.CalendarAnnotationWorld;
 namespace ShiftManager.Tests.UnitTests.Pages.Annotations;
 
 /// <summary>
-/// FND-05: <c>POST /Api/Calendar/Annotations/NoteRestore</c> with <c>{ noteId, version }</c> (05 §6, §7, R107, R110): the
+/// FND-05: <c>POST /Api/Calendar/Annotations/NoteRestore</c> with <c>{ noteId, version, baseVersion }</c> (05 §6, §7, R107, R110): the
 /// author restores (and undoes their own deletion); only a moderator undoes a moderator deletion; a moderator never
 /// restores someone else's live note; a note the caller cannot see is 404.
 /// </summary>
@@ -26,9 +27,15 @@ public sealed class NoteRestoreEndpointTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private Task<IActionResult> PostAsync(int userId, int noteId, int? version, int? switchedDesk = null) =>
-        _h.PostAsync(userId, new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = version },
+    /// <summary>FX-FINAL (M-2): the panel's base version is the stored version unless a test names another one.</summary>
+    private async Task<IActionResult> PostAsync(int userId, int noteId, int? version, int? switchedDesk = null)
+    {
+        var current = await _h.World.Db.CalendarCellNotes.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.Id == noteId).Select(n => n.Version).FirstOrDefaultAsync();
+        return await _h.PostAsync(userId,
+            new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = version, ["baseVersion"] = Math.Max(current, 1) },
             s => new NoteRestoreModel(s), p => p.OnPostAsync(), switchedDesk);
+    }
 
     [Fact]
     public async Task WhileTheSwitchIsOff_Is404()

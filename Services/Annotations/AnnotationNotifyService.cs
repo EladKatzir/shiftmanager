@@ -91,7 +91,10 @@ public sealed class AnnotationNotifyService : IAnnotationNotifyService
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         // The same server secret the busy-override token is signed with (BusyService); the purpose prefix keeps the two
-        // token families apart.
+        // token families apart. The public ApiAuthenticationMiddleware.HmacSecret fallback is reachable in Development only:
+        // outside Development the host refuses to start without ApiKeyHmacSecret (Program.cs, "Configure HMAC secret"), and
+        // each site must set its own — a token signed with another site's secret is refused here (FX-FINAL, review M-3;
+        // docs/notes-excel/release/RUNBOOK.md). Same fallback as BusyService and ShiftAssignmentService, on purpose.
         _key = Encoding.UTF8.GetBytes(configuration["ApiKeyHmacSecret"] ?? Middleware.ApiAuthenticationMiddleware.HmacSecret);
         // The mail service builds its own links from the same setting (MailService.InjectOptOutFooter).
         _baseUrl = (configuration["BaseUrl"] ?? configuration["App:BaseUrl"] ?? string.Empty).TrimEnd('/');
