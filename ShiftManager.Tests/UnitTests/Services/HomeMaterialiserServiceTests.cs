@@ -51,8 +51,7 @@ public class HomeMaterialiserServiceTests : IDisposable
         _service = new HomeMaterialiserService(
             _db,
             Mock.Of<ILogger<HomeMaterialiserService>>(),
-            homeTypeService,
-            hub: null);
+            homeTypeService);
     }
 
     public void Dispose()

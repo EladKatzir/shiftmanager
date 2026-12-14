@@ -287,7 +287,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
     // ---- HOME rotation generation -----------------------------------------------------------------------------
 
-    private HomeTypeService HomeTypes() => new(_kit.Db, NullLogger<HomeTypeService>.Instance, null, _kit.Shifts);
+    private HomeTypeService HomeTypes() => new(_kit.Db, NullLogger<HomeTypeService>.Instance, _kit.Shifts);
 
     private async Task SeedHomeTypeAsync()
     {
