@@ -403,6 +403,28 @@
             async function refreshCalendarData() {
                 await triggerCalendarRefresh();
             }
+
+            // FX-6 (OV-02 review M2 / M3): the swap replaces only the grid. The toolbar (date picker, label, Prev / Next), the desk badge and
+            // the mode selector are outside it, so a grid that does not belong to them leaves the page inconsistent:
+            //   M3 another tab switched the desk (the switcher cookie is site-wide), so this refresh fetched the OTHER desk's grid;
+            //   M2 the week (or, in "Next 7 days", the day) moved on while the page stayed open, so the grid starts on a later date than the toolbar says.
+            // Then the page is reloaded, as every refresh did before OV-02: through the guard-aware reload of calendar-inline-edit.js, so nothing
+            // reloads while text is being typed (the refresh is deferred and its replay asks again). A grid or a toolbar without the attribute
+            // read here is never called stale.
+            function overviewChromeIsStale(grid) {
+                if (!grid || typeof grid.getAttribute !== 'function') return false;
+                var selector = document.getElementById('calendarModeSelector');
+                var liveScope = selector ? selector.getAttribute('data-scope') : null;
+                var freshScope = grid.getAttribute('data-annotation-scope');
+                if (liveScope && freshScope && liveScope !== freshScope) return true;
+                var picker = document.getElementById('datePickerInput');
+                var firstDay = typeof grid.querySelector === 'function' ? grid.querySelector('th.excel-calendar__header-day[data-date]') : null;
+                var freshStart = firstDay ? firstDay.getAttribute('data-date') : null;
+                return !!(picker && picker.value && freshStart && picker.value !== freshStart);
+            }
+            document.addEventListener('calendar:grid-refreshed', function (event) {
+                if (overviewChromeIsStale(event && event.detail ? event.detail.grid : null)) _calendarReloadFallback();
+            });
         </script>
     }
 }
