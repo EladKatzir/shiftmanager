@@ -37,11 +37,13 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// <list type="bullet">
 /// <item>switch on, no active draft of the caller: content 2, <c>DraftSessions</c> 1 (the page looks for its draft),
 /// <c>DraftAnnotationChanges</c> 0;</item>
-/// <item>switch on, the caller's own active draft: content still 2, <c>DraftSessions</c> 3 (the page finds the draft; the
-/// mode configuration re-checks that it is the caller's own active draft of this calendar; the grid builder asks the staging
-/// service the same before it overlays), <c>DraftAnnotationChanges</c> 1 (the staged rows, one read whatever their number);</item>
-/// <item>switch off, the caller's own active draft: content 0, preferences 0, <c>DraftSessions</c> 2 (the page; the hook's
-/// session check), <c>DraftAnnotationChanges</c> 1 (<c>HasStagedAsync</c>: one existence check, with or without staged rows).</item>
+/// <item>switch on, the caller's own active draft: content still 2, <c>DraftSessions</c> 1 (FX-5 / R143: the page finds the
+/// draft, and that ONE read is shared by the mode configuration, which re-checks that it is the caller's own active draft of
+/// this calendar, and by the grid builder, which asks the staging service the same before it overlays; it was 3 before
+/// FX-5), <c>DraftAnnotationChanges</c> 1 (the staged rows, one read whatever their number);</item>
+/// <item>switch off, the caller's own active draft: content 0, preferences 0, <c>DraftSessions</c> 1 (FX-5: the page's read,
+/// shared with the hook's session check; it was 2 before FX-5), <c>DraftAnnotationChanges</c> 1 (<c>HasStagedAsync</c>: one
+/// EXISTS, with or without staged rows; the leftover-staged-notes warning stays).</item>
 /// </list>
 /// </summary>
 public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
@@ -312,9 +314,10 @@ public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
         counter.CountFor("CalendarCellNotes").Should().Be(1);
         counter.AnnotationContentCommands.Should().HaveCount(2, "the overlay does not repeat the range read");
         counter.CountFor(Preferences).Should().Be(1);
-        // The Draft budget, on its own: three session reads (page model; mode configuration; grid builder → staging) and
-        // ONE read of the staged rows, whatever their number. The hook reads nothing with the switch on.
-        counter.CountFor(Sessions).Should().Be(3);
+        // The Draft budget, on its own (FX-5 / R143): ONE session read per request, the page model's (it found the draft), shared
+        // by the mode configuration and by the grid builder → staging, plus ONE read of the staged rows, whatever their number.
+        // The hook reads nothing with the switch on. (Before FX-5: 3 session reads.)
+        counter.CountFor(Sessions).Should().Be(1, "the mode configuration and the grid builder use the draft the page already read");
         counter.CountFor(Staged).Should().Be(1);
     }
 
@@ -360,9 +363,10 @@ public sealed class ShiftsPageAnnotationQueryCountTests : IAsyncLifetime
 
         counter.AnnotationContentCommands.Should().BeEmpty("with the switch off no annotation content is ever read");
         counter.CountFor(Preferences).Should().Be(0);
-        // The switch-off Draft budget: the page model's draft lookup + the hook's session check, and ONE existence check
-        // on the staged rows (HasStagedAsync: EXISTS, no row loaded), with or without staged rows.
-        counter.CountFor(Sessions).Should().Be(2);
+        // The switch-off Draft budget (FX-5 / R143): the page model's draft lookup, shared with the hook's session check (before
+        // FX-5 the hook read it again: 2), and ONE existence check on the staged rows (HasStagedAsync: EXISTS, no row loaded),
+        // with or without staged rows.
+        counter.CountFor(Sessions).Should().Be(1, "the hook's session check uses the draft the page already read");
         counter.CountFor(Staged).Should().Be(1);
         counter.Commands.Single(sql => sql.Contains("\"DraftAnnotationChanges\"", StringComparison.Ordinal))
             .Should().Contain("EXISTS", "it is an existence check, not a load");
