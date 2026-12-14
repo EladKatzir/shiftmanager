@@ -559,6 +559,14 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
         var note = await FindNoteAsync(noteId);
         if (note is null)
             return new NoteResult.Invalid(AnnotationErrorKeys.NoteNotFound);
+        // FX-FINAL (final server review M-2): the restore is checked against the version the history panel was showing,
+        // exactly as an edit is checked against its base version and the Free Text restore against its base. A panel that
+        // went stale (another tab or person saved meanwhile) gets the edit path's conflict — the stored note — and nothing
+        // is written. null = a caller without a panel (in-process); the NoteRestore endpoint always supplies it.
+        // Checked BEFORE the R110 rule below: a moderator whose panel went stale would otherwise hit R110's VERSION_NOT_FOUND
+        // (the version the panel names is no longer the current one) instead of the same 409 everybody else gets.
+        if (baseVersion is int expected && note.Version != expected)
+            return new NoteResult.Conflict(await ReadNoteViewAsync(noteId));
         // R110: anyone but the author (a moderator undoing a moderator deletion, R107) only undeletes. The latest
         // revision is the deletion revision, which holds the unchanged text, so the current version brings back exactly
         // what was deleted; an older version would rewrite another person's note (05 §7, NT-44) and is refused without
@@ -572,12 +580,6 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             .FirstOrDefaultAsync();
         if (revision is null)
             return new NoteResult.Invalid(AnnotationErrorKeys.VersionNotFound);
-        // FX-FINAL (final server review M-2): the restore is checked against the version the history panel was showing,
-        // exactly as an edit is checked against its base version and the Free Text restore against its base. A panel that
-        // went stale (another tab or person saved meanwhile) gets the edit path's conflict — the stored note — and nothing
-        // is written. null = a caller without a panel (in-process); the NoteRestore endpoint always supplies it.
-        if (baseVersion is int expected && note.Version != expected)
-            return new NoteResult.Conflict(await ReadNoteViewAsync(noteId));
         if (note.DeletedAt is null && string.Equals(note.Text, revision.Text, StringComparison.Ordinal))
             return new NoteResult.NoChange(await ReadNoteViewAsync(noteId));
 
