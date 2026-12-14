@@ -1054,7 +1054,7 @@ EDITOR_JS = r"""() => { const vis = e => { const r = e.getBoundingClientRect(); 
   return { count: o.length, cls: e ? e.className : null, role: e ? e.getAttribute('role') : null, parent: e ? e.parentElement.tagName : null, z: e ? getComputedStyle(e).zIndex : null,
            where: e && e.querySelector('.cal-ft-editor__where') ? e.querySelector('.cal-ft-editor__where').textContent.trim() : null,
            value: t ? t.value : null, readOnly: t ? t.readOnly : null, focused: !!t && document.activeElement === t,
-           rect: e ? (() => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })() : null, vw: window.innerWidth, vh: window.innerHeight }; }"""
+           rect: e ? (() => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })() : null, vw: window.innerWidth, vh: window.innerHeight, vvw: window.visualViewport ? window.visualViewport.width : window.innerWidth }; }"""
 EDITOR_OPEN_JS = "() => Array.from(document.querySelectorAll('.cal-ft-editor')).some(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; })"
 EDITOR_GONE_JS = "() => !(" + EDITOR_OPEN_JS[6:] + ")"
 EDITOR_VALUE_JS = "(v) => { const t = document.querySelector('.cal-ft-editor .cal-ft-editor__input'); return !!t && t.value === v; }"
@@ -1117,8 +1117,8 @@ def opens_editor(E, page, label, do_click, kind, date, target, text, touch=False
     E.check(not others and not sheet and not rec["hrefChanged"], f"{label}: something else opened with the editor: {others}, bottom sheet at any moment {sheet}, navigated {rec['hrefChanged']}")
     E.check([d for d in rec["new"]["dialogs"] if "cal-ft-editor" not in d] == [], f"{label}: another dialog opened: {rec['new']['dialogs']}")
     if touch:
-        E.check("cal-ft-editor--fullscreen" in (ed["cls"] or "") and ed["rect"] and ed["rect"]["w"] >= ed["vw"] - 1,
-                f"{label}: on a phone the editor is the full-screen one: class {ed['cls']!r}, {ed['rect']} in a {ed['vw']}x{ed['vh']} viewport")
+        E.check("cal-ft-editor--fullscreen" in (ed["cls"] or "") and ed["rect"] and ed["rect"]["w"] >= min(ed["vw"], ed["vvw"]) - 1,          # QA-02b1: the full-screen box is the VISUAL viewport since FX-UI-A (RC1a), not the layout one
+                f"{label}: on a phone the editor is the full-screen one: class {ed['cls']!r}, {ed['rect']} in a {ed['vw']}x{ed['vh']} layout viewport (visual width {ed['vvw']})")
     else:
         E.check("cal-ft-editor--fullscreen" not in (ed["cls"] or ""), f"{label}: on a desktop with a mouse the editor is the anchored overlay, not the full-screen one: {ed['cls']!r}")
     if close and ed["count"]:
