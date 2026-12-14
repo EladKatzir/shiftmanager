@@ -29,7 +29,11 @@ internal sealed class ChoresPageKit : IDisposable
 {
     private readonly W.Caller _caller;
 
-    public ChoresPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null)
+    /// <param name="renderCache">ANN-PERF: give the mode configuration and the grid builder the request's
+    /// <see cref="CalendarRenderAccessCache"/>, as the application's DI does (default). False builds them without it (the
+    /// pre-ANN-PERF read path), for the before/after comparison.</param>
+    public ChoresPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null,
+        bool renderCache = true)
     {
         SwitchOn = switchOn;
         _caller = world.As(userId, switchedDesk);
@@ -38,7 +42,12 @@ internal sealed class ChoresPageKit : IDisposable
             options.AddInterceptors(interceptor);
         Db = new AppDbContext(options.Options, _caller.Tenant);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<ShiftManager.Services.IAuditLogService>());
+        Access = renderCache ? new CalendarRenderAccessCache(Resolver(), Authorizer()) : null;
     }
+
+    /// <summary>ANN-PERF: the request's scope-and-permission cache shared by the mode configuration and the grid builder
+    /// (null when built with <c>renderCache: false</c>).</summary>
+    public CalendarRenderAccessCache? Access { get; }
 
     public bool SwitchOn { get; }
 
@@ -70,17 +79,30 @@ internal sealed class ChoresPageKit : IDisposable
         return new CalendarAnnotationAuthorizer(Db, Grants, W.JobTypes(Db), Resolver(), W.Validator(Db), assignScope, onDuty);
     }
 
+    /// <summary>The page model of this request (not yet run). <paramref name="start"/> / <paramref name="viewMode"/> as the
+    /// query string would bind them (unset: the page's defaults).</summary>
+    public ChoresModel Model(int? moleculeId = null, DateOnly? start = null, string? viewMode = null)
+    {
+        var model = ChoresPageHarness.Model(_caller, SwitchOn, Db, Grants);
+        model.MoleculeId = moleculeId;
+        if (start is { } day)
+            model.Start = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (viewMode is not null)
+            model.ViewMode = viewMode;
+        return model;
+    }
+
     /// <summary>What <c>Chores.cshtml</c> does first: the mode configuration of the page (null with the switch off).</summary>
     public Task<AnnotationConfig?> ModeConfigAsync(ChoresModel model) =>
         new CalendarModeConfigBuilder(new ChoresPageHarness.FixedSwitch(SwitchOn), Resolver(), Authorizer(), W.Validator(Db),
-                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D))
+                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D), access: Access)
             .ForChoresAsync(_caller.Http.User, model.MoleculeId, model.CanWriteNote, model.CanEdit, model.ActiveDraftId);
 
     /// <summary>The grid component's invocation on the page's grid (it loads the annotations; nothing is rendered).</summary>
     public async Task InvokeGridAsync(ExcelCalendarTableViewModel grid)
     {
         var builder = new CalendarAnnotationGridBuilder(Resolver(), Authorizer(),
-            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D));
+            new CalendarAnnotationService(Db, new W.FixedTime(W.D)), new W.FixedTime(W.D), access: Access);
         var rowOrder = new Mock<ICalendarRowOrderService>();
         rowOrder.Setup(r => r.GetOrderMapAsync(It.IsAny<int>(), It.IsAny<string>()))
             .ReturnsAsync(new Dictionary<(string GroupId, string RowId), int>());
@@ -109,8 +131,7 @@ internal sealed class ChoresPageKit : IDisposable
     /// </summary>
     public async Task<(ChoresModel Model, AnnotationConfig? Config)> RenderAsync(int? moleculeId = null)
     {
-        var model = ChoresPageHarness.Model(_caller, SwitchOn, Db, Grants);
-        model.MoleculeId = moleculeId;
+        var model = Model(moleculeId);
         var result = await model.OnGetAsync();
         if (result is not PageResult)
             throw new InvalidOperationException($"The Chores page did not render: {result.GetType().Name}");
