@@ -1794,6 +1794,17 @@ public partial class UsersModel : LocalizedPageModel
             }
         }
 
+        // FX-2 round 3 (M-3): the account type itself moves the person on or off rosters, with or without future rows to clean up -
+        // a Group user is not drawn on the Shifts calendar (nor an Overview row), only a Standard user is a Chores roster entry.
+        // Announced once the type (and any clean-up) is committed; best effort.
+        if (oldAccountType != newType)
+        {
+            if (oldAccountType == AccountType.GroupUser || newType == AccountType.GroupUser)
+                await AnnouncePersonRosterAsync(id);
+            if ((oldAccountType == AccountType.Standard) != (newType == AccountType.Standard))
+                await AnnounceChoresRosterAsync(u.CompanyId);
+        }
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture,
             _localizer["Success_JobTypeUpdated"], u.DisplayName,
             _localizer[$"AccountType_{(AccountType)accountType}"].Value);
@@ -1819,12 +1830,21 @@ public partial class UsersModel : LocalizedPageModel
     {
         if (_choreBroadcaster is null)
             return;
-        // SECURITY-AUDITED: SAFE - reads only the molecule id of one company to name the Chores group to refresh.
-        var moleculeId = await _db.Companies.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
-        if (moleculeId is int molecule)
-            await _choreBroadcaster.NotifyAsync(molecule, new CalendarChoreChangedEvent(
-                0, null, DateOnly.FromDateTime(DateTime.UtcNow), 0, string.Empty, ChoreChange.Updated));
+        // Round 3 (M-5): the read runs AFTER the commit, so it is inside the best-effort guard too - a failing read must not turn a
+        // committed write into an error page.
+        try
+        {
+            // SECURITY-AUDITED: SAFE - reads only the molecule id of one company to name the Chores group to refresh.
+            var moleculeId = await _db.Companies.IgnoreQueryFilters().AsNoTracking()
+                .Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
+            if (moleculeId is int molecule)
+                await _choreBroadcaster.NotifyAsync(molecule, new CalendarChoreChangedEvent(
+                    0, null, DateOnly.FromDateTime(DateTime.UtcNow), 0, string.Empty, ChoreChange.Updated));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Announcing the Chores roster change of company {CompanyId} failed; the write itself is committed.", companyId);
+        }
     }
 
     /// <summary>

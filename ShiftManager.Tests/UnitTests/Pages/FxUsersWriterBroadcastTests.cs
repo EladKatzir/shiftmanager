@@ -94,12 +94,13 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         var result = await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.GroupUser);
 
         result.Should().BeOfType<RedirectToPageResult>();
-        var shift = _kit.Hub.ShiftCalendars.Should().ContainSingle("only the FUTURE shift was vacated").Subject;
+        // (round 3, M-3: the type change itself is announced as a roster change too - the removals are the "unassigned" events)
+        var shift = _kit.Hub.ShiftCalendars.Where(a => a.Event.ChangeType == "unassigned").Should().ContainSingle("only the FUTURE shift was vacated").Subject;
         shift.Group.Should().Be("shifts-1-5");
         shift.Event.ShiftInstanceId.Should().Be(instance);
         shift.Event.UserId.Should().Be(W.UserA);
         shift.Event.ChangeType.Should().Be("unassigned");
-        var c = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
+        var c = _kit.Hub.ChoreCalendars.Where(x => x.Event.ChangeType == "unassigned").Should().ContainSingle().Subject;
         c.Group.Should().Be("chores-1");
         c.Event.ChoreId.Should().Be(chore);
         c.Event.ChangeType.Should().Be("unassigned");
@@ -111,7 +112,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         shift.InTransaction.Should().BeFalse();
         c.InTransaction.Should().BeFalse();
         o.InTransaction.Should().BeFalse();
-        _kit.Hub.PrimarySends.Should().Be(3);
+        _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-0" && a.Event.ChangeType == "updated", "the roster change of the type itself (round 3, M-3)");
     }
 
     [Fact]
@@ -121,8 +122,9 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.Mil);
 
-        _kit.Hub.ChoreCalendars.Should().ContainSingle().Which.Group.Should().Be("chores-1");
-        _kit.Hub.PrimarySends.Should().Be(1, "Mil keeps its shifts and its duties");
+        _kit.Hub.ChoreCalendars.Where(c => c.Event.ChangeType == "unassigned").Should().ContainSingle().Which.Group.Should().Be("chores-1");
+        _kit.Hub.Assignment.Should().BeEmpty("Mil keeps its shifts");
+        _kit.Hub.OnCall.Should().BeEmpty("Mil keeps its duties");
     }
 
     [Fact]
