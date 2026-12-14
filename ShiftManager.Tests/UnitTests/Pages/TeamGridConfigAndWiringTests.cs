@@ -193,7 +193,19 @@ public sealed class TeamGridConfigAndWiringTests
         var at = page.IndexOf("// TM-01", StringComparison.Ordinal);
         var gate = page.LastIndexOf("@if (modeConfig is not null)", at, StringComparison.Ordinal);
         gate.Should().BeGreaterThan(page.IndexOf("@section Scripts", StringComparison.Ordinal));
-        page[gate..at].Should().NotContain("}", "no block closes between the switch gate and the script");
+        // FX-2 round 3 put the realtime scripts (signalr, calendar-realtime.js, the one-line `window.CalendarTeamRealtime = { ... };` object
+        // literal) between the gate and the refresh script: braces inside them balance, so what this pins is that no `}` ever closes the
+        // gate's own block (the depth, counted from the gate's `{`, never goes below zero) before the script.
+        var gateBlock = page[gate..at];
+        var open = gateBlock.IndexOf('{');
+        open.Should().BeGreaterThan(-1, "the gate opens a block");
+        int depth = 0, lowest = 0;
+        foreach (var c in gateBlock[(open + 1)..])
+        {
+            if (c == '{') depth++;
+            else if (c == '}') lowest = Math.Min(lowest, --depth);
+        }
+        lowest.Should().Be(0, "no block closes between the switch gate and the script");
         var script = page[at..page.IndexOf("</script>", at, StringComparison.Ordinal)];
         var code = string.Join('\n', script.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
         code.Should().Contain("triggerCalendarRefresh").And.Contain("visibilitychange").And.Contain("pageshow");

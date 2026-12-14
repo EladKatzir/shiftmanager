@@ -1462,8 +1462,9 @@
         }
 
         // UI-02-FX2 AF-3: the controls of the annotation layer have an action of their own (the notes marker and the expand control open
-        // the text popover, the pencil and the chip's context indicator open the editor / the linked cell, the popover is the open text),
-        // so a tap on one is not a tap on the cell: it must not open this sheet over them (z-index 1050 covers the popover's 1031).
+        // the text popover, the pencil and the chip's context indicator open the editor / the linked cell), so a tap on one is not a tap
+        // on the cell: it must not open this sheet over them (z-index 1050 covers the popover's 1031). The open popover itself is not in
+        // the list: it is appended to document.body, outside every cell, so a click in it never gets past the cell check below.
         // The same "ignore the controls that act" selector list as calendar-assignment-details.js; it swallows nothing (no preventDefault,
         // no stopPropagation), so the handlers of those controls, whenever they were registered, still get the click. These classes are
         // written only by the annotation layer (the switch-on markup and the expand script), so a page with the switch off never matches.

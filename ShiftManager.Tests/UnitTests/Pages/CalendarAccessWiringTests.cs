@@ -104,7 +104,9 @@ public sealed class CalendarAccessWiringTests
         js.Should().Contain("getAttribute('data-calendar-modes') === 'on'");
         js.Should().Contain("routeFor(e, cell) !== 'sheet'");
         js.Should().Contain("window.CalendarAnnotationAccess");
-        js.Should().Contain("'.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind, .cal-annot-popover'",
+        // FX-FINAL review minor 10 dropped the dead '.cal-annot-popover' (the popover is appended to the body, outside every cell); the four
+        // controls inside a cell stay guarded (BottomSheetAnnotationGuardTests pins the list and the popover's place).
+        js.Should().Contain("'.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind'",
             "UI-02-FX2 AF-3: a tap on an annotation control never opens the sheet - unchanged");
     }
 
