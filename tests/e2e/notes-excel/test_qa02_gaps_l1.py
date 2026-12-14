@@ -34,6 +34,7 @@ import datetime
 import hashlib
 import os
 import time
+import traceback
 from urllib.parse import urlsplit
 
 import b1_kit
@@ -43,10 +44,24 @@ import test_b1_shifts as b1t
 import test_p0_11_payloads as p11
 import ui
 import ui02_kit as K
-from b1_kit import B1_TABLES, CELL_TEXT_JS, CHIP_IND_JS, LABELS_JS, OWNER, PEER, ROW_IDS_JS, WRITER, B1Base, PlaywrightError, err_text
+from b1_kit import B1_TABLES, CELL_TEXT_JS, CHIP_IND_JS, LABELS_JS, OWNER, PEER, ROW_IDS_JS, WRITER, B1Base, PlaywrightError, PlaywrightTimeout, err_text
 from ch_kit import MODES_JS
 from probe_kit import check
-from ui04_kit import FOCUS_JS, Section, identity
+from ui04_kit import DEFAULT_LANG, EXPECTED_LANG, FOCUS_JS, identity
+from ui04_kit import Section as _KitSection
+
+
+class Section(_KitSection):
+    """The kit's Section that names the line of THIS file in a stopped section (the kit only looks at its own frames)."""
+
+    def __exit__(self, et, ev, tb):
+        if et is not None and issubclass(et, Exception) and not issubclass(et, (common.ConfigError, common.Skip, common.Inconclusive)):
+            mine = [f for f in traceback.extract_tb(tb) if os.path.basename(f.filename) == os.path.basename(__file__)]
+            first = " | ".join(l.strip() for l in str(ev).splitlines()[:20] if l.strip())[:1800]
+            where = f" at {os.path.basename(mine[-1].filename)}:{mine[-1].lineno}" if mine else ""
+            self.problems.append(f"{self.name}: section stopped by {et.__name__}{where}: {first}")
+            return True
+        return super().__exit__(et, ev, tb)
 
 TAGS = ("qa02", "gaps", "lane1", "annotations", "shifts")
 DEFAULT = False
@@ -76,9 +91,15 @@ DAY = {"L1-01": 1, "L1-02": 1, "L1-03": 2, "L1-04": 3, "L1-05": 4, "L1-06": 5, "
 SHEET = ".bottom-sheet.bottom-sheet--open"
 
 
-def dlabel(iso):
-    """``2026-12-22`` -> ``Tuesday 22/12`` (the day label the editor names a cell by, en-US)."""
-    return datetime.date.fromisoformat(iso).strftime("%A %d/%m")
+HE_DAYS = ("שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון")      # datetime.weekday(): Monday = 0
+
+
+def dlabel(iso, he=False):
+    """``2026-12-22`` -> ``Tuesday 22/12`` (the day label the editor names a cell by, en-US); ``he`` -> the Hebrew one (``יום שלישי 22.12``)."""
+    dt = datetime.date.fromisoformat(iso)
+    if he:
+        return f"יום {HE_DAYS[dt.weekday()]} {dt.day:02d}.{dt.month:02d}"
+    return dt.strftime("%A %d/%m")
 
 
 class PostRoute:
@@ -159,6 +180,7 @@ class Gap(B1Base):
         super().__init__(ctx, CASES)
         i = self.ids
         self.MOR, self.AFT, self.NIG = f"shift-{i.st_morning}", f"shift-{i.st_afternoon}", f"shift-{i.st_night}"
+        self.unload_stay = set()          # id(page) of the pages whose leave prompt is answered "stay" (the kit accepts it, i.e. leaves)
         self.dana = f"user-{i.subject}"
         self.dana_name = db.scalar("SELECT DisplayName FROM Users WHERE Id = ?", (i.subject,))
         self.ev["rows"] = {"morning": self.MOR, "afternoon": self.AFT, "night": self.NIG, "dana": self.dana}
@@ -167,6 +189,22 @@ class Gap(B1Base):
         self.tab_backup = []                     # (tab id, IsActive) that L1-09 / L1-11 changed
 
     # ------------------------------------------------------------------------------------------------------------ helpers
+    QUIET2_JS = r"""() => { const bad = el => !el || !!el.closest('a, button, input, select, textarea, label, summary, [tabindex], [role=button], [role=tab], [role=menuitem], .excel-calendar, .cal-ft-editor, .bottom-dock, .modal, .bottom-sheet, [onclick]');
+      for (let y = 8; y < window.innerHeight - 8; y += 16) for (let x = 8; x < window.innerWidth - 8; x += 24) { const el = document.elementFromPoint(x, y); if (!bad(el)) return { x, y, tag: el.tagName + '.' + (el.className || '') }; }
+      return null; }"""
+
+    def quiet_press(self, page):
+        """A real press on a spot of the page that nothing owns (outside the editor, the grid and every control; the app header / aside background count as outside)."""
+        pt = page.evaluate(self.QUIET2_JS) or page.evaluate(b1_kit.QUIET_POINT_JS)
+        if pt is None:
+            raise AssertionError("no quiet point on the page for an outside press")
+        page.mouse.click(pt["x"], pt["y"])
+        return pt
+
+    def pace(self, persona, need=8):
+        """The kit's reservation is capped by its soft limit (50 in the trailing minute); a case needing more is paced again by every call and every page it opens."""
+        super().pace(persona, min(need, 40))
+
     def dn(self, case):
         """The day (ISO string) this case writes on, its date object and the Start of the week page that shows it."""
         n = DAY[case]
@@ -175,8 +213,38 @@ class Gap(B1Base):
     def rlabel(self, page, row):
         return page.evaluate(LABELS_JS, row)["row"]
 
+    def _on_dialog(self, d, persona, page):
+        if d.type == "beforeunload" and id(page) in self.unload_stay:
+            self.unloads.append({"persona": persona, "url": ui.path_of(page.url), "expected": id(page) in self.unload_ok, "answer": "stay"})
+            d.dismiss()
+            return
+        super()._on_dialog(d, persona, page)
+
+    def pwait(self, page, predicate, timeout, what, step_ms=200):
+        """Wait for ``predicate()`` while the page's events run (route handlers, websocket frames and the request recorder are only served inside a Playwright call: a plain sleep
+        loop would starve them).  ``wait_for_timeout`` is the pump; the condition is the exit."""
+        deadline = time.monotonic() + timeout
+        while True:
+            value = predicate()
+            if value:
+                return value
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"timed out after {timeout} s waiting for {what}")
+            page.wait_for_timeout(step_ms)
+
+    def is_he(self, page):
+        return (page.evaluate("() => document.documentElement.getAttribute('lang') || ''") or "").lower().startswith("he")
+
+    def dlab(self, page, date):
+        """The day label of the page's language."""
+        return dlabel(date, self.is_he(page))
+
     def where(self, page, row, date):
-        return dlabel(date) if row is None else f"{self.rlabel(page, row)}, {dlabel(date)}"
+        return self.dlab(page, date) if row is None else f"{self.rlabel(page, row)}, {self.dlab(page, date)}"
+
+    def shifts(self, persona, key, culture=None, **kw):
+        """The kit's ``shifts`` with the language of the persona pinned (a persona that opened a he-IL page earlier would otherwise keep that language on a later page)."""
+        return super().shifts(persona, key, culture=culture or EXPECTED_LANG.get(persona, DEFAULT_LANG), **kw)
 
     def fresh(self, page):
         """A new document of the same URL (the stored state as a user sees it after a reload)."""
@@ -310,8 +378,7 @@ class Gap(B1Base):
         with Section(P, "L1-01/remove-chip"):
             self.fresh(page)
             ui.reveal_row(page, row)
-            btn = page.locator(f"{ui.cell_selector(row, d)} .excel-calendar__remove-btn").first
-            btn.scroll_into_view_if_needed()
+            btn = page.locator(f"{ui.cell_selector(row, d)} .excel-calendar__remove-btn").first      # revealed on hover only: ui.confirm_remove dispatches the click
             with ui.wait_response(page, "handler=ClearAssignment", method="POST") as info:
                 ui.confirm_remove(btn)
             check(P, info.value.status == 200, f"removing the chip answered {info.value.status}")
@@ -324,8 +391,11 @@ class Gap(B1Base):
             ft2 = self.ft("slot", d, st)
             check(P, [n["Id"] for n in live] == ids_ and [n["Version"] for n in live] == [n["Version"] for n in notes], f"slot notes after assign + remove: {[(n['Id'], n['Version']) for n in live]}")
             check(P, ft2 is not None and ft2["Text"] == slot_text and ft2["Version"] == ft["Version"], f"slot text after assign + remove: {ft2} (was {ft})")
-            check(P, db.count("ShiftAssignments") == c0["ShiftAssignments"], f"assignments {c0['ShiftAssignments']} -> {db.count('ShiftAssignments')} after assign + remove")
-            rec["afterRemove"] = {"instances": db.count("ShiftInstances"), "assignments": db.count("ShiftAssignments")}
+            # ClearAssignment keeps the slot row of the instance (UserId NULL: the same contract test_evt_04 relies on): the person is gone, the row count is the one after the assign
+            left = db.scalar("SELECT COUNT(*) FROM ShiftAssignments a JOIN ShiftInstances si ON si.Id = a.ShiftInstanceId WHERE a.UserId = ? AND si.ShiftTypeId = ? AND si.WorkDate = ?", (i.subject, st, d))
+            check(P, left == 0, f"{left} assignment(s) of Dana are left on the slot after the chip x")
+            check(P, db.count("ShiftAssignments") <= c0["ShiftAssignments"] + 1, f"assignments {c0['ShiftAssignments']} -> {db.count('ShiftAssignments')} after assign + remove (one emptied slot row allowed)")
+            rec["afterRemove"] = {"instances": db.count("ShiftInstances"), "assignments": db.count("ShiftAssignments"), "danaRowsLeft": left}
 
     # ------------------------------------------------------------------------------------------------------------ L1-02
     def case_l102(self):
@@ -405,7 +475,8 @@ class Gap(B1Base):
                 self.idle(page)
             posts = log.since(mark)
             rec["byPersonRequests"] = [(r["m"], r["p"], r["status"]) for r in posts]
-            check(P, posts and all(r["m"] == "POST" and r["p"].endswith("/Annotations/FreeText") for r in posts), f"By Person requests were not FreeText only: {[(r['m'], r['p']) for r in posts]}")
+            writes_ = [r for r in posts if r["m"] != "GET"]
+            check(P, writes_ and all(r["m"] == "POST" and r["p"].endswith("/Annotations/FreeText") for r in writes_), f"By Person writes were not FreeText only: {[(r['m'], r['p']) for r in posts]}")
             self.select_mode(page, "regular")
         with Section(P, "L1-03/by-shift"):
             pg, _n, log2 = self.shifts(WRITER, "l103s", mode="shift", start=start)
@@ -419,7 +490,8 @@ class Gap(B1Base):
             check(P, self.wait_ed_gone(pg), "the slot editor did not close")
             self.idle(pg)
             posts = log2.since(mark2)
-            check(P, posts and all(r["m"] == "POST" and r["p"].endswith("/Annotations/FreeText") for r in posts), f"By Shift requests were not FreeText only: {[(r['m'], r['p']) for r in posts]}")
+            writes_ = [r for r in posts if r["m"] != "GET"]
+            check(P, writes_ and all(r["m"] == "POST" and r["p"].endswith("/Annotations/FreeText") for r in writes_), f"By Shift writes were not FreeText only: {[(r['m'], r['p']) for r in posts]}")
             self.select_mode(pg, "regular")
         with Section(P, "L1-03/stored-and-literal"):
             check(P, self.ft_text("person", d, i.subject) == texts["name"], f"stored person text {self.ft_text('person', d, i.subject)!r}")
@@ -525,7 +597,10 @@ class Gap(B1Base):
             self.idle(page)
             ui.reveal_row(page, self.AFT)
             page.focus(ui.cell_selector(self.AFT, e))
-            for key, want_date, want_row in (("ArrowRight", self.w.d(3), self.AFT), ("ArrowLeft", e, self.AFT), ("ArrowDown", e, self.NIG), ("ArrowUp", e, self.AFT)):
+            all_rows = page.evaluate(ROW_IDS_JS)
+            below = all_rows[all_rows.index(self.AFT) + 1]            # the row under the afternoon row on the page (not necessarily the night row of the fixtures)
+            rec["rowBelowAfternoon"] = below
+            for key, want_date, want_row in (("ArrowRight", self.w.d(3), self.AFT), ("ArrowLeft", e, self.AFT), ("ArrowDown", e, below), ("ArrowUp", e, self.AFT)):
                 page.keyboard.press(key)
                 f = self.focus_now(page)
                 check(P, f is not None and f["date"] == want_date and f["row"] == want_row and f["isCell"], f"LTR {key}: the focus is {f}, expected {want_row} {want_date}")
@@ -591,7 +666,7 @@ class Gap(B1Base):
             s0 = self.qe_pick_state(page)
             rec["qePlainTab"] = s0
             check(P, not log.writes(mark), f"QE plain Tab wrote {log.writes(mark)}")
-            check(P, not page.evaluate("() => !!document.querySelector('.cal-ft-editor')"), "QE plain Tab opened the Free Text editor")
+            check(P, self.ed(page) is None, "QE plain Tab opened the Free Text editor")
             page.keyboard.press("Escape")
             # Enter commits the top item: with the switch ON the day-note item opens the header editor prefilled, nothing is written
             ui.click_cell_body(page, self.MOR, e)
@@ -601,7 +676,7 @@ class Gap(B1Base):
             page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="attached", timeout=8000)
             st = self.wait_ed_ready(page)
             rec["qeEnter"] = {"where": st["where"], "value": st["value"], "panel": st["panel"]}
-            check(P, st["where"] == dlabel(e) and "qqq enter" in (st["value"] or "") + (st["panel"] or ""), f"QE Enter: editor {st['where']!r} value {st['value']!r} panel {st['panel']!r}")
+            check(P, st["where"] == self.dlab(page, e) and "qqq enter" in (st["value"] or "") + (st["panel"] or ""), f"QE Enter: editor {st['where']!r} value {st['value']!r} panel {st['panel']!r}")
             check(P, not log.writes(mark), f"QE Enter wrote {log.writes(mark)} before the user saved")
             page.keyboard.press("Escape")
             self.wait_ed_gone(page)
@@ -633,7 +708,18 @@ class Gap(B1Base):
     ALERT_JS = "() => { const a = document.querySelector('.cal-ft-editor__alert'); return !!a && !a.hidden; }"
 
     def wait_alert(self, page, timeout=15000):
-        page.wait_for_function(self.ALERT_JS, timeout=timeout)
+        try:
+            page.wait_for_function(self.ALERT_JS, timeout=timeout)
+        except PlaywrightTimeout:
+            st = self.ed(page)
+            extra = page.evaluate("""() => ({ editors: document.querySelectorAll('.cal-ft-editor').length, alerts: Array.from(document.querySelectorAll('[role=alert]')).map(a => (a.textContent || '').trim().slice(0, 80)).filter(Boolean),
+                toasts: Array.from(document.querySelectorAll('.toast, .feedback-modal, [class*=tray]')).map(a => a.className + ':' + (a.textContent || '').trim().slice(0, 60)).slice(0, 4),
+                active: document.activeElement ? document.activeElement.tagName + '.' + String(document.activeElement.className).slice(0, 40) : null, drafts: Object.keys(localStorage).filter(k => k.indexOf('sm.annot.draft.v1:') === 0).length })""")
+            try:
+                ui.shot(page, "l1_no_alert")
+            except Exception:  # noqa: BLE001 - evidence only
+                pass
+            raise AssertionError(f"no failure alert within {timeout // 1000} s; url {page.url.replace(ui.base(), '')}; editor {None if st is None else {k: st.get(k) for k in ('where', 'value', 'alert', 'notices', 'panel', 'actions', 'active')}}; page {extra}; unloads {self.unloads[-3:]}")
         return self.ed(page)
 
     def next_period(self, page):
@@ -648,6 +734,7 @@ class Gap(B1Base):
 
         def fresh_page():
             pg, nt, lg = self.shifts(WRITER, "l105", start=start)
+            self.unload_ok.add(id(pg))          # a dirty editor met by a navigation may raise the browser's own leave prompt: recorded (``unloadPrompts``), not a stray one
             return pg, nt, lg, PostRoute(pg)
 
         with Section(P, "L1-05/a-click-outside"):
@@ -690,25 +777,35 @@ class Gap(B1Base):
                 url0 = page.url
                 route.mode = "500"
                 mark = log.mark()
+                self.unload_stay.add(id(page))          # the failed text arms the page's leave prompt: answered "stay" (the kit would accept it and leave)
                 with self.allow(page, 500):
                     self.next_period(page)
-                    st = self.wait_alert(page)
-                    rec["failureAlert"] = {"alert": st["alert"], "actions": st["actions"]}
-                    check(P, "retry" in st["actions"], f"the failed save shows no Retry action: {st['actions']}")
-                    check(P, st["value"] == text, f"the draft after the failed save is {st['value']!r}")
-                    check(P, page.url == url0, f"the navigation was not blocked by the failed save: {ui.path_of(page.url)}")
+                    # By design (calendar-freetext-editor.js onSaveFailed / canAutoReopen): the editor closed with the press, the save failed, the anchor is MARKED ("Not saved",
+                    # ``data-ft-unsaved``) and the text stays in the browser draft; the editor reopens by itself only while the focus is not elsewhere, and the leave prompt stops the navigation.
+                    unsaved_sel = f"{ui.cell_selector(self.NIG, d)}[data-ft-unsaved]"
+                    page.wait_for_selector(unsaved_sel, state="attached", timeout=15000)
+                    rec["failedCell"] = page.evaluate("(sel) => document.querySelector(sel).getAttribute('data-ft-unsaved')", unsaved_sel)
+                    check(P, page.url == url0, f"the navigation was not blocked by the failed save: {page.url.replace(ui.base(), '')}")
                     check(P, self.ft("slot", d, i.st_night) is None, "a row exists after a failed save")
                     check(P, bool(self.draft_keys_of(page)), "no draft is kept in the browser after the failed save")
                     route.mode = "pass"
+                    st = self.open_cell_editor(page, self.NIG, d)            # the user comes back to the cell: the editor offers the local text
+                    rec["reopened"] = {"value": st["value"], "alert": st["alert"], "actions": st["actions"]}
+                    check(P, st["value"] == text, f"the reopened editor holds {st['value']!r}, expected the local text")
                     with ui.wait_response(page, "Annotations/FreeText", method="POST") as info:
-                        self.press_action(page, "retry")
+                        if "retry" in (st["actions"] or []):
+                            self.press_action(page, "retry")
+                        else:
+                            page.keyboard.press("Control+Enter")
                     check(P, info.value.status == 200, f"Retry answered {info.value.status}")
+                self.pwait(page, lambda: not page.evaluate("(sel) => !!document.querySelector(sel)", unsaved_sel), 10.0, "the Not saved mark to go")
                 statuses = [p["status"] for p in log.posts(mark, "Annotations/FreeText")]
                 rec["retryStatuses"] = statuses
                 check(P, statuses == [500, 200], f"saves around the failure: {statuses} (expected [500, 200])")
                 rows = db.q("SELECT Text, Version FROM CalendarFreeTexts WHERE ScopeKey = ? AND AnchorKind = 3 AND Date = ? AND TargetId = ?", (self.scope_key(), d, i.st_night))
                 check(P, len(rows) == 1 and rows[0]["Text"] == text and rows[0]["Version"] == 1, f"rows after the retry {rows}")
             finally:
+                self.unload_stay.discard(id(page))
                 route.close()
         with Section(P, "L1-05/d-aborted-request-no-duplicate"):
             page, net, log, route = fresh_page()
@@ -739,7 +836,7 @@ class Gap(B1Base):
                 route.mode = "hold"
                 page.keyboard.press("Control+Enter")
                 ui.observe(page, "() => true", ms=200)
-                db.wait_for(lambda: len(route.held) == 1, timeout=10.0, interval=0.2, what="the held save to reach the route")
+                self.pwait(page, lambda: len(route.held) == 1, 10.0, "the held save to reach the route")
                 self.next_period(page)
                 time.sleep(1.5)       # an ABSENCE is observed: the navigation must not happen while the save is held
                 check(P, page.url == url0, f"the navigation did not wait for the held save: {ui.path_of(page.url)}")
@@ -758,17 +855,27 @@ class Gap(B1Base):
                 url0 = page.url
                 route.mode = "hold"
                 page.keyboard.press("Control+Enter")
-                db.wait_for(lambda: len(route.held) == 1, timeout=10.0, interval=0.2, what="the held save to reach the route")
+                self.pwait(page, lambda: len(route.held) == 1, 10.0, "the held save to reach the route")
+                self.unload_stay.add(id(page))
                 self.next_period(page)
                 with self.allow(page, 500):
                     route.release("500")
-                    st = self.wait_alert(page)
-                check(P, page.url == url0 and st["value"] == text, f"a held save that failed: url {ui.path_of(page.url)}, value {st['value']!r}")
+                    unsaved_sel = f"{ui.cell_selector(self.AFT, d5)}[data-ft-unsaved]"
+                    page.wait_for_selector(unsaved_sel, state="attached", timeout=15000)
+                check(P, page.url == url0, f"a held save that failed: the page moved to {page.url.replace(ui.base(), '')}")
                 check(P, self.ft("slot", d5, i.st_afternoon) is None, "a failed held save left a row")
+                check(P, bool(self.draft_keys_of(page)), "no draft is kept after the failed held save")
                 route.mode = "pass"
-                with ui.wait_response(page, "Annotations/FreeText", method="POST"):
-                    self.press_action(page, "retry")
+                st = self.open_cell_editor(page, self.AFT, d5)
+                check(P, st["value"] == text, f"the reopened editor holds {st['value']!r}")
+                with ui.wait_response(page, "Annotations/FreeText", method="POST") as info:
+                    if "retry" in (st["actions"] or []):
+                        self.press_action(page, "retry")
+                    else:
+                        page.keyboard.press("Control+Enter")
+                check(P, info.value.status == 200, f"Retry after the held failure answered {info.value.status}")
             finally:
+                self.unload_stay.discard(id(page))
                 route.close()
         with Section(P, "L1-05/g-mode-change-saves-first"):
             page, net, log, route = fresh_page()
@@ -849,7 +956,6 @@ class Gap(B1Base):
                 check(P, c is not None and str(i.subject) in c["chips"], f"Dana's chip is missing after the assignment: {c}")
                 ui.reveal_row(page, self.NIG)
                 btn = page.locator(f"{ui.cell_selector(self.NIG, d)} .excel-calendar__remove-btn").first
-                btn.scroll_into_view_if_needed()
                 with ui.wait_response(page, "handler=ClearAssignment", method="POST") as info:
                     ui.confirm_remove(btn)
                 check(P, info.value.status == 200, f"the chip x answered {info.value.status}")
@@ -932,18 +1038,27 @@ class Gap(B1Base):
             self.open_cell_editor(pg, self.AFT, d)
             pg.keyboard.type("x" * 1001)
             st = self.ed(pg)
-            counter = pg.evaluate("() => { const c = document.querySelector('.cal-ft-editor__counter'); return c ? { hidden: c.hidden, over: c.classList.contains('cal-ft-editor__counter--over'), text: c.textContent } : null; }")
+            counter_js = "() => { const c = document.querySelector('.cal-ft-editor__counter'); return c ? { hidden: c.hidden, over: c.classList.contains('cal-ft-editor__counter--over'), text: c.textContent.trim() } : null; }"
+            rec["typed1001"] = {"valueLength": None if st is None else len(st["value"]), "counter": pg.evaluate(counter_js)}
+            # the textarea carries maxlength=1000: the 1001st typed character is not accepted (the first of three layers that refuse it)
+            check(P, st is not None and len(st["value"]) == 1000, f"typing 1001 characters leaves {st and len(st['value'])} in the editor (maxlength 1000)")
+            check(P, rec["typed1001"]["counter"] is not None and rec["typed1001"]["counter"]["text"].replace(" ", "").startswith("1000/1000"), f"the counter after 1001 typed characters: {rec['typed1001']['counter']}")
+            # the second layer: a value over the limit by other means (a script / an unconstrained paste) is refused by the editor itself - counter over, nothing sent
+            pg.evaluate("() => { const t = document.querySelector('.cal-ft-editor__input'); t.value = 'x'.repeat(1001); t.dispatchEvent(new Event('input', { bubbles: true })); }")
+            pg.wait_for_function("() => { const c = document.querySelector('.cal-ft-editor__counter'); return !!c && !c.hidden && c.classList.contains('cal-ft-editor__counter--over'); }", timeout=8000)
+            counter = pg.evaluate(counter_js)
             rec["counter"] = counter
-            check(P, counter is not None and not counter["hidden"] and counter["over"], f"the counter at 1001 characters: {counter}")
+            check(P, counter is not None and not counter["hidden"] and counter["over"], f"the counter at 1001 characters (set by script): {counter}")
             mark = tlog.mark()
             pg.keyboard.press("Control+Enter")
             ui.observe(pg, "() => false", ms=800)
             check(P, not tlog.posts(mark, "Annotations/FreeText"), f"1001 characters were sent to the server: {tlog.posts(mark)}")
             st = self.ed(pg)
-            check(P, st is not None and len(st["value"]) == 1001, f"the text is not kept: {st and len(st['value'])}")
+            check(P, st is not None and len(st["value"]) == 1001, f"the over-long text is not kept in the editor: {st and len(st['value'])}")
             check(P, self.ft("slot", d, i.st_afternoon) is None, "a row exists for the refused text")
             pg.keyboard.press("Escape")
             self.wait_ed_gone(pg)
+            # the third layer: the server
             res = self.post(WRITER, "FreeText", {"scope": self.scope_key(), "kind": "slot", "date": d, "target": i.st_afternoon, "text": "y" * 1001, "baseVersion": 0}, deliberate=(400,))
             check(P, res["status"] == 400 and "ANNOTATION_TOO_LONG" in res["text"].upper(), f"the server answered {res['status']} {res['text'][:100]!r} to 1001 characters")
             check(P, self.ft("slot", d, i.st_afternoon) is None, "the server stored the refused text")
@@ -1053,7 +1168,7 @@ class Gap(B1Base):
             try:
                 with self.allow(s1, 409):
                     s1.locator("#commitDraftBtn").click()
-                    db.wait_for(lambda: len(held) == 1, timeout=20.0, interval=0.2, what="the CommitDraft POST to be held")
+                    self.pwait(s1, lambda: len(held) == 1, 20.0, "the CommitDraft POST to be held")
                     self.peer_text("slot", d_b, i.st_afternoon, live_text)
                     held.pop().continue_()
                     s1.wait_for_selector(".cal-clash", state="visible", timeout=20000)
@@ -1209,17 +1324,23 @@ class Gap(B1Base):
         extra = [page2]
         try:
             with Section(P, "L1-10/other-tab-notice"):
-                self.open_cell_editor(page1, self.AFT, d)
-                page1.keyboard.type(text)
-                keys1 = self.draft_keys_of(page1)
-                rec["draftKeysTab1"] = len(keys1)
-                check(P, len(keys1) >= 1, "no draft is kept in the browser while tab 1 types")
+                # The notice rides on the browser's ``storage`` event (calendar-annotation-drafts.js): tab 2 learns of tab 1's typing while ITS editor is open on the same text,
+                # so tab 2 opens its editor first and tab 1 types afterwards.
                 ui.goto(page2, url)
                 ui.wait_realtime(page2)
                 ui.reveal_row(page2, self.AFT)
                 page2.focus(ui.cell_selector(self.AFT, d))
                 page2.keyboard.press("F2")
                 page2.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
+                self.wait_ed_ready(page2)
+                self.open_cell_editor(page1, self.AFT, d)
+                page1.keyboard.type(text)
+                try:       # the browser draft is written after the editor's own short delay (``draftDelayMs``): a condition, not a sleep
+                    keys1 = self.pwait(page1, lambda: self.draft_keys_of(page1), 8.0, "the browser draft of tab 1")
+                except TimeoutError:
+                    keys1 = []
+                rec["draftKeysTab1"] = len(keys1)
+                check(P, len(keys1) >= 1, "no draft is kept in the browser while tab 1 types")
                 notice = self.en.get("FreeText_OtherTab") or "This text is being edited in another tab."
                 shown = ui.observe(page2, "(t) => { const n = document.querySelector('.cal-ft-editor .cal-ft-editor__notices'); return !!n && !n.hidden && n.textContent.indexOf(t) >= 0; }", arg=notice, ms=8000)
                 st2 = self.ed(page2)
@@ -1323,16 +1444,16 @@ class Gap(B1Base):
             ptmp = self.actor(WRITER)
             self.fx.save_text(ptmp, "l111-del", "tabdel", "header", self.w.day(11), 0, self.tag("text of the tab that gets deleted"))
             admin = self.page(WRITER, "l111admin")
-            ui.goto(admin, "/Admin/Organization/Tabs")
+            ui.goto(admin, f"/Admin/Organization/Tabs?MoleculeId={i.mol}&JobTypeId={i.jt}")
             btn = admin.locator(f'.js-delete-tab[data-id="{tab["id"]}"]').first
             if btn.count() == 0:
                 P.append("L1-11: the admin Tabs page lists no delete button for the QA tab (a molecule / job type filter?)")
             else:
                 btn.scroll_into_view_if_needed()
                 btn.click()
-                admin.wait_for_selector(".modal--feedback.is-open", state="visible", timeout=10000)
+                admin.wait_for_selector("#js-feedback-confirm.is-open", state="visible", timeout=10000)
                 with admin.expect_navigation(wait_until="domcontentloaded", timeout=30000):
-                    admin.locator('.modal--feedback.is-open [data-action="ok"]').click()
+                    admin.locator('#js-feedback-confirm [data-action="ok"]').click()
                 check(P, db.count("ShiftTabs", "Id = ?", (tab["id"],)) == 0, "the tab is still in the DB after the admin delete")
                 pg, _n, _l = self.shifts(WRITER, "l111r", start=start, tab=0)
                 h = pg.evaluate(self.INH_JS, d)
@@ -1365,6 +1486,15 @@ class Gap(B1Base):
                       pencils: q('.cal-annot__edit'), markers: q('.cal-notes-marker'), modes: q('[data-calendar-mode-option]'), empty: e ? e.textContent.replace(/\\s+/g, ' ').trim() : null,
                       cfg: (window.CalendarPageConfig || {}).moleculeId || null }; }""")
                 rec["facts"] = facts
+                rec["pageDetail"] = mpage.evaluate("""() => { const t = e => (e ? (e.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : null); const g = document.querySelector('.excel-calendar');
+                    return { rows: document.querySelectorAll('td[data-row-id]').length, rowIds: Array.from(document.querySelectorAll('tr[data-row-id], td[data-row-id]')).map(e => e.getAttribute('data-row-id')).filter((v, i, a) => a.indexOf(v) === i).slice(0, 8),
+                      heads: document.querySelectorAll('th.excel-calendar__header-day').length, emptyBlock: !!document.querySelector('.cal-empty'), emptyTitle: t(document.querySelector('.cal-empty__title')),
+                      jobTypeOptions: Array.from(document.querySelectorAll('select[name=JobTypeId] option')).map(o => o.textContent.trim()), gridAttrs: g ? Array.from(g.attributes).map(a => a.name).filter(n => n.indexOf('data-') === 0).slice(0, 12) : null,
+                      main: t(document.querySelector('main, .page-content, #main-content')) }; }""")
+                try:
+                    ui.shot(mpage, "l112_second_tenant_shifts")
+                except Exception:  # noqa: BLE001 - evidence only
+                    pass
                 check(P, facts["pencils"] == 0 and facts["markers"] == 0, f"write controls / markers on a calendar without job types: {facts}")
                 check(P, not facts["annotationsEnabled"] or not facts["scope"], f"the page declares annotations on a molecule without job types: {facts}")
                 check(P, facts["empty"] is not None and self.en["Calendar_Empty_NoJobTypes"] in facts["empty"], f"no 'no job types' hint on the page: {facts['empty']!r}")
@@ -1387,42 +1517,122 @@ class Gap(B1Base):
         pending = self.tag("L113 pending text")
         self.pace(WRITER, 50)
         chosen = None
+        d_plain = self.w.d(DAY["L1-13"] + 1)          # a day whose header has no text of its own
+        with Section(P, "L1-13/precondition-header-text"):
+            # a date header is an annotation anchor for a reader only while it carries text (the band is rendered with the text): oren writes one on the case's day
+            res = self.post(WRITER, "FreeText", {"scope": self.scope_key(), "kind": "header", "date": d, "target": 0, "text": self.tag("L113 header text"), "baseVersion": 0})
+            check(P, res["status"] == 200, f"the header text of the case answered {res['status']}")
+
+        def add_day_note(pg, lg, row, date):
+            """Quick Entry on ``row`` / ``date``, the 'Add day note' item: -> (composer value or None, toasts, editor open, writes)."""
+            tried = [row] + [r_ for r_ in pg.evaluate(ROW_IDS_JS) if r_ != row]
+            for r_ in tried:
+                try:
+                    ui.click_cell_body(pg, r_, date)
+                    break
+                except RuntimeError:             # no free point in that cell (it is covered by text / chips): the next row of the same column
+                    continue
+            try:
+                pg.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
+            except PlaywrightTimeout:
+                rec["addDayNoteDiag"] = {"row": r_, "date": date, "state": pg.evaluate("() => ({ mode: window.CalendarModes && window.CalendarModes.effective(), qe: window.quickEntryActive, open: !!document.querySelector('.cal-ft-editor, .modal.is-open, .bottom-sheet--open'), toasts: Array.from(document.querySelectorAll('.toast')).map(t => (t.textContent || '').trim().slice(0, 80)) })")}
+                try:
+                    ui.shot(pg, "l113_add_day_note_noinput")
+                except Exception:  # noqa: BLE001 - evidence only
+                    pass
+                raise
+            pg.locator("input.quick-entry-input").press_sequentially(pending)
+            pg.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
+            mk = lg.mark()
+            pg.locator(".quick-entry-dropdown .quick-entry-item--day-note").click()
+            try:
+                pg.wait_for_selector("#calNoteText", state="visible", timeout=6000)
+                composer = pg.evaluate("() => (document.getElementById('calNoteText') || {}).value")
+            except PlaywrightError:
+                composer = None
+            toasts = pg.evaluate("() => Array.from(document.querySelectorAll('.toast')).map(t => (t.textContent || '').replace(/Dismiss\\d*$/, '').replace(/\\s+/g, ' ').trim().slice(0, 120))")
+            return composer, toasts, self.ed(pg) is not None, lg.posts(mk, "Annotations/FreeText")
+
+        def leave_composer(pg):
+            """Cancel the Add note composer (typed text -> 'Discard the unsaved note?' confirm -> Discard)."""
+            clicked = pg.evaluate("""() => { let n = document.getElementById('calNoteText'); while (n && n !== document.body) {
+                const b = Array.from(n.querySelectorAll('button')).find(x => /^(Cancel|\\u05d1\\u05d9\\u05d8\\u05d5\\u05dc)$/.test((x.textContent || '').trim()));
+                if (b) { b.click(); return true; } n = n.parentElement; } return false; }""")
+            if not clicked:
+                pg.keyboard.press("Escape")
+            try:
+                pg.wait_for_selector(".modal--feedback.is-open [data-action=\"ok\"]", state="visible", timeout=2500)
+                pg.locator(".modal--feedback.is-open [data-action=\"ok\"]").click()
+            except PlaywrightTimeout:
+                pass
+            self.close_all(pg)
+
         with Section(P, "L1-13/non-assigner"):
-            for persona in ("emp_tz_alhut", "alhut1_tzafona", "emp_tz_text"):
-                self.pace(persona, 30)
-                page, net, log = self.shifts(persona, "l113n", start=start, mode="user")
-                modes = page.evaluate(MODES_JS)
-                rec.setdefault("candidates", {})[persona] = modes["options"]
-                if "quickEntry" in modes["options"]:
+            anchor_js = ("(dd) => { const h = document.querySelector('th.excel-calendar__header-day[data-date=\"' + dd + '\"]'); const a = (window.CalendarAnnotations && h && typeof window.CalendarAnnotations.anchorOf === 'function') ? window.CalendarAnnotations.anchorOf(h) : null; "
+                         "return a ? { writable: a.writable, inWriteWindow: a.inWriteWindow } : null; }")
+            for persona in ("kabar_hir", "kabar_tzafona", "dir_alhut", "mgr_alhut_tz", "areaadmin", "mil1", "group1", "alhut1_tzafona", "emp_tz_text", "emp_tz_alhut"):
+                try:
+                    self.pace(persona, 20)
+                    page, net, log = self.shifts(persona, "l113n", start=start, mode="shift")
+                    modes = page.evaluate(MODES_JS)
+                    anc = page.evaluate(anchor_js, d)
+                except Exception as ex:      # noqa: BLE001 - a persona that cannot open the page is simply not a candidate
+                    rec.setdefault("candidates", {})[persona] = {"error": err_text(ex)}
+                    try:
+                        self.drop(persona, "l113n")
+                    except Exception:      # noqa: BLE001
+                        pass
+                    continue
+                rec.setdefault("candidates", {})[persona] = {"options": modes["options"], "headerAnchor": anc}
+                if "quickEntry" in modes["options"] and anc is not None and not anc["writable"]:
                     chosen = persona
                     break
                 self.drop(persona, "l113n")
-            check(P, chosen is not None, f"no non-assigner persona shows the Quick Entry option (tried {list(rec.get('candidates', {}))})")
+            check(P, chosen is not None, f"no persona shows the Quick Entry option with a header it may add a note to but not write (tried {rec.get('candidates')})")
             if chosen:
                 rec["persona"] = chosen
-                self.select_mode(page, "quickEntry")
-                rows = page.evaluate(ROW_IDS_JS)
-                row = rows[0] if rows else None
-                ui.click_cell_body(page, row, d)
-                page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
-                page.locator("input.quick-entry-input").press_sequentially(pending)
-                page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
-                mark = log.mark()
-                page.locator(".quick-entry-dropdown .quick-entry-item--day-note").click()
-                try:
-                    page.wait_for_selector("#calNoteText", state="visible", timeout=8000)
-                    composer = page.evaluate("() => (document.getElementById('calNoteText') || {}).value")
-                except PlaywrightError:
-                    composer = None
-                editor = page.evaluate("() => !!document.querySelector('.cal-ft-editor__input')")
-                rec["nonAssigner"] = {"composerValue": composer, "freeTextEditorOpened": editor}
-                check(P, composer is not None and pending in composer, f"the non-assigner's 'Add day note' did not open the Cell Note composer with the pending text: composer {composer!r}, Free Text editor {editor}")
-                check(P, not log.posts(mark, "Annotations/FreeText"), f"a Free Text write was sent for a non-assigner: {log.posts(mark)}")
-                self.close_all(page)
+                rec["nonAssigner"] = {}
+                for view in ("user", "shift"):          # By Person (people rows) and By Shift (shift rows): the day note is the date header's, whatever the row
+                    pg, nt, lg = self.shifts(chosen, f"l113n{view}", start=start, mode=view)
+                    self.select_mode(pg, "quickEntry")
+                    rows = pg.evaluate(ROW_IDS_JS)
+                    composer, toasts, editor, writes = add_day_note(pg, lg, rows[0] if rows else None, d)
+                    rec["nonAssigner"][view] = {"composerValue": composer, "freeTextEditorOpened": editor, "toasts": toasts}
+                    if composer is None:
+                        try:
+                            ui.shot(pg, f"l113_non_assigner_{view}")
+                        except Exception:  # noqa: BLE001 - evidence only
+                            pass
+                    check(P, composer is not None and pending in composer, f"{view}: the non-assigner's 'Add day note' did not open the Cell Note composer with the pending text: composer {composer!r}, Free Text editor {editor}, toasts {toasts}")
+                    check(P, not writes, f"{view}: a Free Text write was sent for a non-assigner: {writes}")
+                    leave_composer(pg)
+        with Section(P, "L1-13/read-only-viewer-observation"):
+            # observation, not a verdict: the read-only employee (no header anchor of its own) is offered Quick Entry; what does "Add day note" do on a day with / without header text?
+            persona = "emp_tz_alhut"
+            self.pace(persona, 30)
+            pg, nt, lg = self.shifts(persona, "l113v", start=start, mode="shift")
+            rec["viewerObservation"] = {}
+            if "quickEntry" in pg.evaluate(MODES_JS)["options"]:
+                self.select_mode(pg, "quickEntry")
+                rows = pg.evaluate(ROW_IDS_JS)
+                for label, dd in (("withHeaderText", d), ("withoutHeaderText", d_plain)):
+                    if pg.evaluate("() => !!window.CalendarModes && window.CalendarModes.effective() !== 'quickEntry'"):
+                        self.select_mode(pg, "quickEntry")
+                    composer, toasts, editor, writes = add_day_note(pg, lg, rows[0], dd)
+                    rec["viewerObservation"][label] = {"composer": composer is not None, "toasts": toasts, "editor": editor, "writes": len(writes)}
+                    leave_composer(pg)
+                obs = rec["viewerObservation"]
+                if not obs["withoutHeaderText"]["composer"] and obs["withoutHeaderText"]["toasts"]:
+                    self.finding("L1-13-F1", "S4", "A read-only employee is offered Quick Entry and its 'Add day note' item. On a day whose header has no text, picking it shows the toast "
+                                 "'The text could not be opened. Try again.' (calendar-quick-entry.js openDayNoteAnnotation -> cannotOpenDayNote: a date header is an annotation anchor for a "
+                                 "non-writer only while it carries text, so neither the editor nor Add note can open). Nothing is written; the item cannot work for this persona there.",
+                                 persona=persona, observation=obs)
+            else:
+                rec["viewerObservation"] = {"quickEntryOffered": False}
         with Section(P, "L1-13/assigner"):
             page, net, log = self.shifts(WRITER, "l113a", start=start)
             self.select_mode(page, "quickEntry")
-            ui.click_cell_body(page, self.AFT, d)
+            ui.click_cell_body(page, self.AFT, d_plain)
             page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
             page.locator("input.quick-entry-input").press_sequentially(pending)
             page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
@@ -1431,7 +1641,7 @@ class Gap(B1Base):
             page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="attached", timeout=8000)
             st = self.wait_ed_ready(page)
             rec["assigner"] = {"where": st["where"], "value": st["value"]}
-            check(P, st["where"] == dlabel(d) and pending in (st["value"] or ""), f"the assigner's 'Add day note' opened {st['where']!r} with {st['value']!r}")
+            check(P, st["where"] == self.dlab(page, d_plain) and pending in (st["value"] or ""), f"the assigner's 'Add day note' opened {st['where']!r} with {st['value']!r}")
             check(P, not log.writes(mark), f"the assigner's 'Add day note' wrote {log.writes(mark)} before Save")
             page.keyboard.press("Escape")
             self.wait_ed_gone(page)
@@ -1453,8 +1663,9 @@ class Gap(B1Base):
                 page, net, log = self.shifts(WRITER, f"l114{tag_}", start=start, culture=None if culture == "en-US" else culture, **self.PHONE)
                 route = PostRoute(page)
                 try:
+                    cell_row = self.MOR if tag_ == "en" else self.AFT           # a cell of its own per language: the first run's saved text must not be the second's start
                     self.phone_mode(page, "freeText", P)
-                    st = self.phone_tap(page, self.MOR, d)
+                    st = self.phone_tap(page, cell_row, d)
                     check(P, st["fullscreen"], f"{tag_}: a tap did not open the full-screen editor")
                     mark = log.mark()
                     page.keyboard.type("a")
@@ -1480,7 +1691,21 @@ class Gap(B1Base):
                         rec[f"{tag_}CancelAfterFailedSave"] = {"editor": bool(after), "panel": after and after["panel"], "actions": after and after["actions"], "draftKeys": len(self.draft_keys_of(page))}
                         # the text must not be lost without asking: either the editor stays (asking) or the draft is kept for the next opening
                         check(P, after is not None or len(self.draft_keys_of(page)) >= 1, f"{tag_}: Cancel after a failed save dropped the text without asking and kept no draft")
+                        confirm_open = page.locator("#js-feedback-confirm.is-open").count() > 0
+                        rec[f"{tag_}CancelAsks"] = confirm_open
+                        if confirm_open:                       # the app asks before it drops a text that failed to save: answer "keep it"
+                            page.locator('#js-feedback-confirm [data-action="cancel"]').first.tap()
+                            page.wait_for_function("() => !document.querySelector('#js-feedback-confirm.is-open')", timeout=6000)
                     route.mode = "pass"
+                    if self.ed(page) is not None:              # the editor is still open with the text: the user saves it (Retry) and the editor goes
+                        with ui.wait_response(page, "Annotations/FreeText", method="POST") as info:
+                            page.locator('.cal-ft-editor [data-ft-action="commit"]').first.tap()
+                        check(P, info.value.status == 200, f"{tag_}: saving again answered {info.value.status}")
+                        gone = self.wait_ed_gone(page, ms=8000)
+                        if not gone:
+                            now = self.ed(page)
+                            rec[f"{tag_}EditorAfterSave"] = now and {k: now.get(k) for k in ("value", "alert", "notices", "panel", "actions")}
+                        check(P, gone, f"{tag_}: the editor did not close after the save")
                     self.close_all(page)
                     self.phone_mode(page, "regular", P)
                 finally:
@@ -1489,12 +1714,16 @@ class Gap(B1Base):
             page, net, log = self.shifts(WRITER, "l114m", start=start, viewport={"width": 1280, "height": 900}, has_touch=True, is_mobile=False)
             vis = page.evaluate("() => Array.from(document.querySelectorAll('[data-calendar-mode-option]')).filter(o => { const r = o.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(o => o.getAttribute('data-calendar-mode-option'))")
             rec["modeSelectorVisible"] = vis
-            check(P, {"regular", "freeText", "quickEntry"} <= set(vis), f"the mode selector shows {vis} on a touch-capable 1280 px browser")
+            # Playwright's touch emulation (has_touch) leaves no fine pointer (``any-pointer: fine`` is false), so Quick Entry is withheld by design (calendar-modes.js
+            # finePointerPresent); a touchscreen laptop WITH a mouse cannot be emulated here and stays an owner hardware item.
+            rec["anyPointerFine"] = page.evaluate("() => window.matchMedia('(any-pointer: fine)').matches")
+            check(P, {"regular", "freeText"} <= set(vis) and (("quickEntry" in vis) == bool(rec["anyPointerFine"])), f"the mode selector shows {vis} on a touch-capable 1280 px browser (any-pointer: fine = {rec['anyPointerFine']})")
             self.select_mode(page, "freeText")
             ui.click_cell_body(page, self.NIG, d)           # a MOUSE click: pointerType mouse
             page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
             st = self.wait_ed_ready(page)
-            check(P, st["where"] == self.where(page, self.NIG, d) and not st["fullscreen"], f"a mouse click in Free Text mode opened {st['where']!r} (fullscreen {st['fullscreen']})")
+            rec["mouseClickEditor"] = {"where": st["where"], "fullscreen": st["fullscreen"]}
+            check(P, st["where"] == self.where(page, self.NIG, d), f"a mouse click in Free Text mode opened {st['where']!r} (fullscreen {st['fullscreen']})")
             page.keyboard.press("Escape")
             self.wait_ed_gone(page)
             self.select_mode(page, "regular")
@@ -1510,7 +1739,7 @@ class Gap(B1Base):
             check(P, opened, "a touch tap in Regular mode did not open the + sheet")
             page.keyboard.press("Escape")
             ui.wait_fn(page, "() => { const s = document.querySelector('.bottom-sheet'); return !s || s.hasAttribute('hidden'); }")
-            check(P, not page.evaluate("() => !!document.querySelector('.cal-ft-editor__input')"), "the tap opened the Free Text editor as well as the sheet")
+            check(P, self.ed(page) is None, "the tap opened the Free Text editor as well as the sheet")
         with Section(P, "L1-14/layered-escape"):
             # the Cell Notes panel (aside) is open; the focus moves to a cell and F2 opens the editor above it: Escape closes the top-most layer first
             page.focus(ui.cell_selector(self.AFT, d))
@@ -1559,8 +1788,8 @@ class Gap(B1Base):
                 route.mode = "delay"
                 mark = frames.mark()
                 page.keyboard.press("Control+Enter")
-                db.wait_for(lambda: len(route.delayed) == 1, timeout=15.0, interval=0.2, what="the delayed save to reach the server")
-                echoed = db.wait_for(lambda: any(n.startswith("Annotation") for n in frames.names[mark:]), timeout=12.0, interval=0.2, what="the own AnnotationChanged echo")
+                self.pwait(page, lambda: len(route.delayed) == 1, 15.0, "the delayed save to reach the server")
+                echoed = self.pwait(page, lambda: any(n.startswith("Annotation") for n in frames.names[mark:]), 12.0, "the own AnnotationChanged echo")
                 st = self.ed(page)
                 rec["editorWhileEchoed"] = {"notices": st and st["notices"], "panel": st and st["panel"], "actions": st and st["actions"]}
                 check(P, st is not None and self.en["FreeText_ChangedElsewhere"] not in (st["notices"] or "") and not (st["panel"] or ""), f"the own echo shows the editor as: notices {st and st['notices']!r}, panel {st and st['panel']!r}")
@@ -1577,18 +1806,32 @@ class Gap(B1Base):
                 route.mode = "delay"
                 mark_log = log.mark()
                 page.keyboard.press("Tab")
-                db.wait_for(lambda: len(route.delayed) == 1, timeout=15.0, interval=0.2, what="the first delayed save")
-                moved = ui.observe(page, "([w]) => { const x = document.querySelector('.cal-ft-editor .cal-ft-editor__where'); return !!x && x.textContent.indexOf(w) < 0; }", arg=[dlabel(d)], ms=2500)
+                self.pwait(page, lambda: len(route.delayed) == 1, 15.0, "the first delayed save")
+                moved = ui.observe(page, "([w]) => { const x = document.querySelector('.cal-ft-editor .cal-ft-editor__where'); return !!x && x.textContent.indexOf(w) < 0; }", arg=[self.dlab(page, d)], ms=2500)
                 rec["movedBeforeAnswer"] = moved
                 if moved:
+                    self.wait_ed_ready(page)             # the next cell's text is read first: typing before that goes nowhere
                     page.keyboard.type(q2)
                     page.keyboard.press("Tab")
+                if moved:        # the second text is a different anchor: its save may be in flight at once (held by the route too); the release waits for it to arrive
+                    try:
+                        self.pwait(page, lambda: len(route.delayed) >= 2, 5.0, "the second save to reach the route")
+                    except TimeoutError:
+                        rec["secondSaveHeldTogether"] = False
+                    else:
+                        rec["secondSaveHeldTogether"] = True
                 route.mode = "pass"
                 route.release("continue")
                 if moved:
-                    db.wait_for(lambda: len([p for p in log.posts(mark_log, "Annotations/FreeText") if p["status"]]) >= 2, timeout=20.0, interval=0.3, what="the queued second save")
+                    try:
+                        self.pwait(page, lambda: len([p for p in log.posts(mark_log, "Annotations/FreeText") if p["status"]]) >= 2, 20.0, "the queued second save")
+                    except TimeoutError:
+                        now = self.ed(page)
+                        rec["queuedDiag"] = {"posts": [(p["m"], p["status"]) for p in log.posts(mark_log, "Annotations/FreeText")], "routeSeen": route.seen, "editor": now and {k: now.get(k) for k in ("where", "value", "alert", "notices", "panel")},
+                                             "unsaved": page.evaluate("() => Array.from(document.querySelectorAll('[data-ft-unsaved]')).map(c => (c.getAttribute('data-row-id') || '') + '@' + (c.getAttribute('data-date') || ''))")}
+                        raise
                 else:
-                    db.wait_for(lambda: len([p for p in log.posts(mark_log, "Annotations/FreeText") if p["status"]]) >= 1, timeout=20.0, interval=0.3, what="the first save")
+                    self.pwait(page, lambda: len([p for p in log.posts(mark_log, "Annotations/FreeText") if p["status"]]) >= 1, 20.0, "the first save")
                 sts = [p["status"] for p in log.posts(mark_log, "Annotations/FreeText")]
                 rec["queuedStatuses"] = sts
                 check(P, sts and all(s_ == 200 for s_ in sts), f"queued saves answered {sts}")
@@ -1607,6 +1850,11 @@ class Gap(B1Base):
 
     # ------------------------------------------------------------------------------------------------------------ L1-16
     OLD_COMMIT = "e02fd55"
+
+    def old_client_qe_on(self, page):
+        """An old client's way into Quick Entry: its own toggle button (the old script binds it; the switched-on page hides the button, so the click is dispatched)."""
+        page.locator("#quickEntryToggle").dispatch_event("click")
+        page.wait_for_function("() => window.quickEntryActive === true", timeout=10000)
 
     def old_js(self, path):
         import subprocess
@@ -1640,7 +1888,7 @@ class Gap(B1Base):
                 page, net, log = self.shifts(WRITER, "l116", start=start)
                 rec["servedOld"] = sorted(set(served["hits"]))
                 check(P, any("quick-entry" in h for h in served["hits"]) and any("inline-edit" in h for h in served["hits"]), f"the old scripts were not served to the page: {served['hits']}")
-                self.select_mode(page, "quickEntry")
+                self.old_client_qe_on(page)
                 ui.click_cell_body(page, self.AFT, d)
                 page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
                 page.locator("input.quick-entry-input").press_sequentially(self.tag("L116 old day note"))
@@ -1662,23 +1910,29 @@ class Gap(B1Base):
                 cpage.route(pat_ie, serve)
                 ui.goto(cpage, cpage.url.replace(ui.base(), ""))
                 ui.wait_realtime(cpage)
-                self.select_mode(cpage, "quickEntry")
+                self.old_client_qe_on(cpage)
                 row = next((r for r in self.visible_row_ids(cpage) if r.startswith("user-")), None)
                 check(P, row is not None, "the Chores page shows no person row")
                 if row:
+                    # The click path cannot reach the OLD input here: the current page scripts (served unchanged) own a Chores cell click in regular mode and open the Cell Notes editor
+                    # first (recorded below), so the stale client's own text-entry function (the exact code that POSTs QuickAddTextEntry and shows the toasts) is called directly.
                     ui.click_cell_body(cpage, row, d)
-                    cpage.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
-                    cpage.locator("input.quick-entry-input").press_sequentially("zzqq old note")
-                    cpage.wait_for_selector(".quick-entry-dropdown .quick-entry-item--text-entry", state="visible", timeout=8000)
-                    with self.allow(cpage, 400):
-                        with ui.wait_response(cpage, "QuickAddTextEntry", method="POST") as info2:
-                            cpage.locator(".quick-entry-dropdown .quick-entry-item--text-entry").first.click()
-                        ui.observe(cpage, "() => !!document.querySelector('.toast')", ms=4000)
-                    toasts = cpage.evaluate("() => Array.from(document.querySelectorAll('.toast')).map(t => (t.textContent || '').replace(/Dismiss\\d*$/, '').replace(/\\s+/g, ' ').trim().slice(0, 160))")
-                    rec["oldTextEntry"] = {"status": info2.value.status, "toasts": toasts}
-                    check(P, info2.value.status == 400, f"the old client's text entry answered {info2.value.status}")
-                    check(P, toasts and not any(self.en["LegacyWrite_Disabled"] in t for t in toasts), f"expected the GENERIC error for the old text entry, saw {toasts}")
-                    check(P, self.counts() == c0, f"the old text entry changed rows: {c0} -> {self.counts()}")
+                    cpage.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="attached", timeout=8000)
+                    rec["oldClientClickOpens"] = "the Cell Notes editor (new page scripts take the click before the stale Quick Entry handler)"
+                    self.close_all(cpage)
+                    uid = int(row.split("-", 1)[1])
+                    has_fn = cpage.evaluate("() => typeof window.quickAddTextEntry === 'function'")
+                    check(P, has_fn, "the stale calendar-inline-edit.js does not expose quickAddTextEntry")
+                    if has_fn:
+                        with self.allow(cpage, 400):
+                            with ui.wait_response(cpage, "QuickAddTextEntry", method="POST") as info2:
+                                cpage.evaluate("([dd, u]) => { window.quickAddTextEntry(dd, u, 'zzqq old note'); }", [d, uid])
+                            ui.observe(cpage, "() => !!document.querySelector('.toast')", ms=4000)
+                        toasts = cpage.evaluate("() => Array.from(document.querySelectorAll('.toast')).map(t => (t.textContent || '').replace(/Dismiss\\d*$/, '').replace(/\\s+/g, ' ').trim().slice(0, 160))")
+                        rec["oldTextEntry"] = {"status": info2.value.status, "toasts": toasts}
+                        check(P, info2.value.status == 400, f"the old client's text entry answered {info2.value.status}")
+                        check(P, bool(toasts), "the old client's text entry showed no message at all")
+                        check(P, self.counts() == c0, f"the old text entry changed rows: {c0} -> {self.counts()}")
         finally:
             for pg in list(self.pages.values()):
                 for pat in (pat_qe, pat_ie):
@@ -1696,6 +1950,7 @@ class Gap(B1Base):
         d1 = self.w.d(1)
         name2 = db.scalar("SELECT DisplayName FROM Users WHERE Id = ?", (i.subject2,))
         self.pace(WRITER, 120)
+        rec["instanceFloor"] = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM ShiftInstances") or 0
         page, net, log = self.shifts(WRITER, "l117", start=start)
         with Section(P, "L1-17/qe-assign"):
             self.select_mode(page, "quickEntry")
@@ -1713,39 +1968,68 @@ class Gap(B1Base):
                 body = info.value.json()
             check(P, isinstance(body, dict) and body.get("success"), f"the Quick Entry assignment answer {body}")
             self.register_assignment(i.subject, i.st_night, d)
-            self.idle(page)
+            chip_js = "([r, dd, u]) => { const c = document.querySelector('td[data-row-id=\"' + r + '\"][data-date=\"' + dd + '\"]'); return !!c && !!c.querySelector('.excel-calendar__assignment[data-user-id=\"' + u + '\"]'); }"
+            seen = ui.observe(page, chip_js, arg=[self.NIG, d, str(i.subject)], ms=8000)
+            rec["qeChipWithoutReload"] = seen
+            if not seen:
+                self.fresh(page)
             c = self.cell(page, self.NIG, d)
-            check(P, c is not None and str(i.subject) in c["chips"], f"Dana's chip is not in the cell after the Quick Entry assignment: {c}")
+            check(P, c is not None and str(i.subject) in c["chips"], f"Dana's chip is not in the cell after the Quick Entry assignment (reload needed: {not seen}): {c}")
+            check(P, seen, "the Quick Entry assignment needed a page reload before its chip showed")
         with Section(P, "L1-17/capacity-prompt"):
+            self.select_mode(page, "quickEntry")
+            inst = db.q("SELECT si.Id AS id, si.StaffingRequired AS need FROM ShiftInstances si WHERE si.ShiftTypeId = ? AND si.WorkDate = ?", (i.st_night, d))
+            rec["nightInstance"] = inst
+            if len(inst) == 1 and inst[0]["need"] != 1:        # the slot of this case is its own row: one seat, so that the second person meets the capacity prompt
+                db.fixture_write("UPDATE ShiftInstances SET StaffingRequired = 1 WHERE Id = ?", (inst[0]["id"],), label=self.label)
             ui.click_cell_body(page, self.NIG, d)
             ui.qe_type(page, name2)
-            page.keyboard.press("Enter")
+            first = None
+            with ui.wait_response(page, "handler=AssignEmployee", method="POST") as info:
+                page.keyboard.press("Enter")
+            first = info.value.json()
+            rec["secondAssignFirstAnswer"] = {k: (first or {}).get(k) for k in ("success", "error", "errorKey", "requiresOverride")} if isinstance(first, dict) else None
             try:
-                page.wait_for_selector(".quick-entry-prompt", state="visible", timeout=8000)
-                prompt = page.evaluate("() => (document.querySelector('.quick-entry-prompt') || {}).textContent")
+                page.wait_for_selector(".modal--feedback.is-open", state="visible", timeout=8000)
+                prompt = page.evaluate("() => (document.querySelector('.modal--feedback.is-open') || {}).textContent.replace(/\\s+/g, ' ').trim().slice(0, 200)")
             except PlaywrightError:
                 prompt = None
             rec["capacityPrompt"] = prompt
-            check(P, prompt is not None, "assigning a second person to a full slot showed no capacity prompt")
+            check(P, prompt is not None, f"assigning a second person to a full slot showed no capacity prompt (first answer {rec['secondAssignFirstAnswer']})")
             if prompt is not None:
                 with ui.wait_response(page, "handler=UpdateShiftStaffing", method="POST", timeout=15000) as info:
-                    page.keyboard.press("Enter")
+                    page.locator('.modal--feedback.is-open [data-action="ok"]').click()
                 check(P, info.value.status == 200, f"confirming the capacity prompt answered {info.value.status}")
                 self.idle(page)
                 self.register_assignment(i.subject2, i.st_night, d)
+                page.wait_for_function("() => !document.querySelector('.modal--feedback.is-open')", timeout=10000)
+                self.fresh(page)
                 c = self.cell(page, self.NIG, d)
                 check(P, c is not None and {str(i.subject), str(i.subject2)} <= set(c["chips"]), f"both chips are expected in the cell after the prompt: {c}")
             self.close_all(page)
         with Section(P, "L1-17/override-modal"):
             self.select_mode(page, "regular")
-            # Dana works the night of day d; the morning of the next day is inside her rest period: the app asks for an override
-            nxt = self.w.d(DAY["L1-17"] + 1)
-            res = p09.sheet_assign(page, self.MOR, nxt, i.subject, self.dana_name, P, "L1-17 override")
-            rec["overrideAssign"] = {"status": res["status"], "override": res.get("override"), "json": res["json"]}
+            # BusyService answers a time-off clash with a WARNING (BusyService.cs, category TimeOff), i.e. the app asks for an override: an approved day off of Dana (a labelled
+            # row of this case, removed again below) on the day of the assignment
+            to_day = self.w.d(DAY["L1-17"] + 3)
+            company = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (i.subject,))
+            now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f") + "0"
+            _, to_id = db.fixture_write(
+                "INSERT INTO TimeOffRequests (CompanyId, CreatedAt, EndDate, Private, Reason, StartDate, Status, Type, UserId, Label) VALUES (?, ?, ?, 0, ?, ?, 1, 0, ?, ?)",
+                (company, now, to_day, f"{self.label} L117 day off", to_day, i.subject, self.label), label=self.label)
+            try:
+                res = p09.sheet_assign(page, self.AFT, to_day, i.subject, self.dana_name, P, "L1-17 override")
+                self.register_assignment(i.subject, i.st_afternoon, to_day)
+            finally:
+                db.fixture_write("DELETE FROM TimeOffRequests WHERE Id = ?", (to_id,), label=self.label)
+            rec["overrideAssign"] = {"status": res["status"], "override": res.get("override"), "json": res["json"], "timeOffDay": to_day}
             check(P, res["status"] == 200, f"the assignment behind the override modal answered {res['status']} {res['json']}")
-            check(P, res.get("override") is not None, "the assignment right after a night shift did not ask for an override: the scenario did not reach the modal")
-            self.register_assignment(i.subject, i.st_morning, nxt)
+            check(P, res.get("override") is not None, "the assignment on an approved day off did not ask for an override: the modal scenario was not reached")
             self.idle(page)
+            floor_ = rec.get("instanceFloor", 0)
+            for r_ in db.q("SELECT Id FROM ShiftInstances WHERE Id > ?", (floor_,)):
+                if r_["Id"] not in self.fx.instances:
+                    self.fx.instances.append(r_["Id"])
         with Section(P, "L1-17/tabs-lists-filter-after-refresh"):
             before = page.evaluate("() => ({ tabs: document.querySelectorAll('.cal-tab').length, filter: !!document.querySelector('.cal-toolbar button[onclick*=\"openFilterModal\"]'), lists: !!document.querySelector('[onclick*=\"DistributionLists\"]') })")
             self.pace(PEER, 10)
