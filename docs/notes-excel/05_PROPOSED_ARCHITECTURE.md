@@ -204,7 +204,7 @@ All endpoints: Razor Pages under `Pages/Api/Calendar/Annotations/` → URL prefi
 | `POST Note` | `{ anchor…, text }` | 201 `{ note }` |
 | `POST NoteEdit` | `{ noteId, text, baseVersion }` | 200 / 409 / 403 / 404 (foreign note) |
 | `POST NoteDelete` | `{ noteId }` | 200 `{ deletedAs: "author"|"moderator" }` |
-| `POST NoteRestore` | `{ noteId, version }` | 200 (author only) |
+| `POST NoteRestore` | `{ noteId, version, baseVersion }` (`baseVersion` = the note's current version the panel saw; required, 400 `INVALID_REQUEST` without) | 200 (author only; a moderator may undo a moderator deletion) / 409 `{ server }` when `baseVersion` is no longer current (FX-FINAL M-2) / 403 / 404 (foreign note) |
 | `GET NoteHistory` | `noteId` | revisions; the text of a deleted note's revisions only for author/moderator |
 | `POST Mode` | `{ scope /* any ScopeKey or "team:{desk}" */, mode }` | 204 (stored under the normalized key) |
 | `GET NotifyPreview` / `POST Notify` | anchor (+noteId) / `{ previewToken }` | recipients (+ "cannot see this cell" list) + channels + content summary / 200 sent count — notifications carry no annotation text |

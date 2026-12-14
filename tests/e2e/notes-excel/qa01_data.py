@@ -419,7 +419,7 @@ def build_probes(v, world, level="full"):
             ver = 2 if name == "shifts_header" else 1
             add(f"w/noteEdit/{name}", "NoteEdit", "POST", API + "NoteEdit", {"noteId": nid, "text": "{ATK}", "baseVersion": ver}, control=(200,), late=True, scope_kind=sk, kind="write", vref=("note", nid))
             add(f"w/noteDelete/{name}", "NoteDelete", "POST", API + "NoteDelete", {"noteId": nid}, control=(200,), late=True, scope_kind=sk, kind="write")
-            add(f"w/noteRestore/{name}", "NoteRestore", "POST", API + "NoteRestore", {"noteId": nid, "version": 1}, control=(200,), late=True, scope_kind=sk, kind="write")
+            add(f"w/noteRestore/{name}", "NoteRestore", "POST", API + "NoteRestore", {"noteId": nid, "version": 1, "baseVersion": ver}, control=(200,), late=True, scope_kind=sk, kind="write", vref=("note", nid))
         if "session" in v.draft and "shifts_header" in v.cells:
             sid, c = v.draft["session"], v.cells["shifts_header"]
             ver = (v.ft.get("shifts_header") or {}).get("version", 1)
