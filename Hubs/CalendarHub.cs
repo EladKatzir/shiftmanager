@@ -489,6 +489,18 @@ public record CalendarDayNoteChangedEvent(
     string ChangeType // "created" | "deleted"
 );
 
+/// <summary>
+/// FX-2 round 2: the calendar tabs of one Shifts calendar (molecule + job type) changed - a tab was created, renamed, deleted, or its
+/// desks / shift types were re-chosen. Ids and the change type only (never a tab name). Sent as <c>TabsChanged</c> to that
+/// calendar's own group; the Shifts page answers with a (guarded) reload, because the tab strip sits outside the swapped grid.
+/// </summary>
+public record CalendarTabsChangedEvent(
+    int MoleculeId,
+    int? JobTypeId,
+    int? TabId,
+    string ChangeType // "created" | "updated" | "deleted"
+);
+
 public record CalendarChoreChangedEvent(
     int ChoreId,
     int? UserId,
@@ -550,6 +562,8 @@ public interface ICalendarNotificationService
     Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt);
     Task NotifyChoreChangedAsync(string groupName, CalendarChoreChangedEvent evt);
     Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt);
+    /// <summary>FX-2 round 2: sends the <c>TabsChanged</c> event (the calendar tabs of a Shifts calendar changed) to <paramref name="groupName"/>.</summary>
+    Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt);
     /// <summary>FND-05: sends the content-free <c>AnnotationChanged</c> event to <paramref name="groupName"/>.</summary>
     Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt);
     /// <summary>FND-05: sends the content-free <c>AnnotationsBulkChanged</c> event to <paramref name="groupName"/>.</summary>
@@ -609,6 +623,12 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of on-call change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("OnCallChanged", evt);
+    }
+
+    public async Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt)
+    {
+        _logger.LogDebug("Notifying group {GroupName} of calendar tabs change: {Event}", groupName, evt);
+        await _hubContext.Clients.Group(groupName).SendAsync("TabsChanged", evt);
     }
 
     public async Task NotifyAnnotationChangedAsync(string groupName, CalendarAnnotationChangedEvent evt)

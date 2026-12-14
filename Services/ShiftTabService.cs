@@ -12,8 +12,13 @@ namespace ShiftManager.Services;
 public class ShiftTabService : IShiftTabService
 {
     private readonly AppDbContext _db;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
-    public ShiftTabService(AppDbContext db) => _db = db;
+    public ShiftTabService(AppDbContext db, IShiftBroadcaster? shiftBroadcaster = null)
+    {
+        _db = db;
+        _shiftBroadcaster = shiftBroadcaster;
+    }
 
     // ---- Tab queries ----
 

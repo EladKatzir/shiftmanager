@@ -45,6 +45,13 @@ public interface IShiftBroadcaster
     /// was just moved to another desk or job type, which the database no longer says). Never throws.
     /// </summary>
     Task NotifyPersonAtAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType);
+
+    /// <summary>
+    /// The calendar tabs of the Shifts calendar (<paramref name="moleculeId"/>, <paramref name="jobTypeId"/>) changed: one
+    /// <c>TabsChanged</c> event to that calendar's own group <c>shifts-{molecule}-{jobType ?? 0}</c> and no other (a tab belongs
+    /// to exactly one calendar). Never throws.
+    /// </summary>
+    Task NotifyTabsAsync(int moleculeId, int? jobTypeId, int? tabId, string changeType);
 }
 
 /// <summary>The change types of <see cref="CalendarAssignmentChangedEvent.ChangeType"/> (the wire values).</summary>
@@ -53,4 +60,6 @@ public static class ShiftChange
     public const string Assigned = "assigned";
     public const string Unassigned = "unassigned";
     public const string Updated = "updated";
+    public const string Created = "created";
+    public const string Deleted = "deleted";
 }

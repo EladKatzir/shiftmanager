@@ -23,6 +23,8 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
 
     public List<(string Group, CalendarOnCallChangedEvent Event, bool InTransaction)> OnCall { get; } = new();
 
+    public List<(string Group, CalendarTabsChangedEvent Event, bool InTransaction)> Tabs { get; } = new();
+
     public int Other { get; private set; }
 
     /// <summary>How many sends were attempted (a failing send counts).</summary>
@@ -34,9 +36,9 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
     public Func<bool>? InTransaction { get; set; }
 
     public IEnumerable<string> Groups =>
-        Chore.Select(c => c.Group).Concat(Assignment.Select(a => a.Group)).Concat(OnCall.Select(o => o.Group));
+        Chore.Select(c => c.Group).Concat(Assignment.Select(a => a.Group)).Concat(OnCall.Select(o => o.Group)).Concat(Tabs.Select(t => t.Group));
 
-    public int Total => Chore.Count + Assignment.Count + OnCall.Count + Other;
+    public int Total => Chore.Count + Assignment.Count + OnCall.Count + Tabs.Count + Other;
 
     private void Begin()
     {
@@ -65,6 +67,13 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
     {
         Begin();
         OnCall.Add((groupName, evt, Open()));
+        return Task.CompletedTask;
+    }
+
+    public Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt)
+    {
+        Begin();
+        Tabs.Add((groupName, evt, Open()));
         return Task.CompletedTask;
     }
 

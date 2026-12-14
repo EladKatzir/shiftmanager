@@ -139,6 +139,22 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         }
     }
 
+    /// <inheritdoc/>
+    public async Task NotifyTabsAsync(int moleculeId, int? jobTypeId, int? tabId, string changeType)
+    {
+        if (moleculeId <= 0)
+            return;
+        var group = CalendarGroups.Shifts(moleculeId, jobTypeId);
+        try
+        {
+            await _notifications.NotifyTabsChangedAsync(group, new CalendarTabsChangedEvent(moleculeId, jobTypeId, tabId, changeType));
+        }
+        catch (Exception ex)
+        {
+            LogTabsFailed(_logger, ex, group);
+        }
+    }
+
     private async Task SendPersonAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType)
     {
         // The person is a row of their job type's calendar and of the molecule's Tech (job-type-less) calendar.
@@ -195,6 +211,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     [LoggerMessage(EventId = 19422, Level = LogLevel.Warning,
         Message = "Resolving the Shifts groups of shift type {ShiftTypeId} failed; no event is sent for it")]
     private static partial void LogShiftTypeFailed(ILogger logger, Exception ex, int shiftTypeId);
+
+    [LoggerMessage(EventId = 19424, Level = LogLevel.Warning,
+        Message = "TabsChanged broadcast to {Group} failed; the write is stored and peers recover through the page refresh")]
+    private static partial void LogTabsFailed(ILogger logger, Exception ex, string group);
 
     [LoggerMessage(EventId = 19423, Level = LogLevel.Warning,
         Message = "Resolving the Shifts groups of user {UserId} failed; no event is sent for it")]
