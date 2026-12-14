@@ -18,6 +18,8 @@ namespace ShiftManager.Services;
 /// - OnDuty: Soft-delete via CanceledAt in normal ops. HARD DELETE during purge.
 /// - TimeOffRequest: HARD DELETE during purge. No soft-delete.
 /// - SwapRequest: HARD DELETE during purge. No soft-delete.
+///   C28: a swap request that points (From or To) at a ShiftAssignment this purge deletes is deleted with it, in the
+///   same transaction: see <see cref="RemoveSwapRequestsOfDeletedAssignmentsAsync"/>.
 /// - DirectorCompany: Soft-delete via IsDeleted/DeletedAt.
 /// - TeamCalendar: Soft-delete via IsDeleted.
 /// - AuditLog: HARD DELETE via retention policy (E-02). Never soft-deleted.
@@ -208,8 +210,12 @@ public class PurgeService : IPurgeService
         // 2. TimeOffRequest (EndDate < cutoff) + OFFLINE shifts auto-cleanup
         // 3. ShiftInstance (WorkDate < cutoff) → Cascades to ShiftAssignment, except an instance that still carries
         //    another desk's assignment (C19-1: kept, with those assignments)
+        //    C28: before any instance goes, the swap requests that point at an assignment being deleted are deleted
+        //    and flushed (steps 2 and 3 do it through RemoveInstancesSparingOtherDesksAssignmentsAsync)
         // 4. Chore (Date < cutoff)
         // 5. OnDuty (Date < cutoff, UserId IN companyUsers) - soft/hard per checkbox
+
+        var dependentSwaps = 0;   // C28: swap requests deleted only because their assignment goes (not picked by step 1)
 
         // 1. SwapRequest
         if ((request.Types & ArchiveDataTypes.SwapRequests) != 0)
@@ -224,20 +230,29 @@ public class PurgeService : IPurgeService
             var deletedTimeOff = await DeleteTimeOffRequestsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["TimeOffRequests"] = deletedTimeOff;
 
-            var (deletedOffline, keptOffline) = await DeleteOfflineShiftsAsync(companyId, request.CutoffDate);
+            var (deletedOffline, keptOffline, offlineSwaps) = await DeleteOfflineShiftsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["OfflineShifts"] = deletedOffline;
             if (keptOffline > 0)
                 result.KeptCounts["OfflineShifts"] = keptOffline;
+            dependentSwaps += offlineSwaps;
         }
 
         // 3. ShiftInstance (cascades to ShiftAssignment)
         if ((request.Types & ArchiveDataTypes.Shifts) != 0)
         {
-            var (deletedShifts, deletedAssignments, keptShifts) = await DeleteShiftsAsync(companyId, request.CutoffDate);
+            var (deletedShifts, deletedAssignments, keptShifts, shiftSwaps) = await DeleteShiftsAsync(companyId, request.CutoffDate);
             result.DeletedCounts["ShiftInstances"] = deletedShifts;
             result.DeletedCounts["ShiftAssignments"] = deletedAssignments;
             if (keptShifts > 0)
                 result.KeptCounts["ShiftInstances"] = keptShifts;
+            dependentSwaps += shiftSwaps;
+        }
+
+        // C28: the dependent swap requests are swap requests deleted by this purge: they join the swap count (a
+        // purge that did not select the swap type reports them under the same key, only when there were any).
+        if (dependentSwaps > 0)
+        {
+            result.DeletedCounts["SwapRequests"] = result.DeletedCounts.GetValueOrDefault("SwapRequests") + dependentSwaps;
         }
 
         // 4. Chore
@@ -293,7 +308,7 @@ public class PurgeService : IPurgeService
         return timeOffToDelete.Count;
     }
 
-    private async Task<(int removed, int kept)> DeleteOfflineShiftsAsync(int companyId, DateOnly cutoffDate)
+    private async Task<(int removed, int kept, int dependentSwaps)> DeleteOfflineShiftsAsync(int companyId, DateOnly cutoffDate)
     {
         // Auto-cleanup OFFLINE shifts when purging TimeOff
         // Resolve molecule from company for shift type lookup
@@ -306,7 +321,7 @@ public class PurgeService : IPurgeService
             : 0;
 
         if (offlineShiftTypeId == 0)
-            return (0, 0);
+            return (0, 0, 0);
 
         var offlineToDelete = await _db.ShiftInstances
             .Where(si => si.CompanyId == companyId &&
@@ -316,13 +331,13 @@ public class PurgeService : IPurgeService
 
         // C19-1: an OFFLINE instance that carries another desk's assignment is kept; this desk's own OFFLINE
         // assignments on it are still cleaned up with the TimeOff purge, as they always were.
-        var (removed, kept) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(offlineToDelete, companyId);
+        var (removed, kept, dependentSwaps) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(offlineToDelete, companyId);
 
         _logger.LogInformation("Marked {Count} OFFLINE ShiftInstances for deletion", removed);
-        return (removed, kept);
+        return (removed, kept, dependentSwaps);
     }
 
-    private async Task<(int shifts, int assignments, int kept)> DeleteShiftsAsync(int companyId, DateOnly cutoffDate)
+    private async Task<(int shifts, int assignments, int kept, int dependentSwaps)> DeleteShiftsAsync(int companyId, DateOnly cutoffDate)
     {
         // Get ShiftInstances to delete (excluding OFFLINE - handled separately)
         var molId = await _db.Companies.Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
@@ -346,12 +361,12 @@ public class PurgeService : IPurgeService
             .Where(sa => sa.CompanyId == companyId && shiftIds.Contains(sa.ShiftInstanceId))
             .CountAsync();
 
-        var (removed, kept) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(shiftsToDelete, companyId);
+        var (removed, kept, dependentSwaps) = await RemoveInstancesSparingOtherDesksAssignmentsAsync(shiftsToDelete, companyId);
 
         _logger.LogInformation("Marked {ShiftCount} ShiftInstances and {AssignmentCount} ShiftAssignments of this desk for deletion (kept {KeptCount} ShiftInstances)",
             removed, assignmentCount, kept);
 
-        return (removed, assignmentCount, kept);
+        return (removed, assignmentCount, kept, dependentSwaps);
     }
 
     /// <summary>
@@ -365,14 +380,18 @@ public class PurgeService : IPurgeService
     /// its assignments). An instance that carries any other desk's assignment is kept, with those assignments intact, and
     /// only this desk's own assignments on it are deleted. Nothing here touches the archive format or the import.
     ///
-    /// Everything is only marked on the context: the caller's transaction, after the pre-purge backup, saves it.
+    /// C28: before the instances and assignments are marked, the swap requests that point at an assignment this call
+    /// deletes are deleted and flushed (<see cref="RemoveSwapRequestsOfDeletedAssignmentsAsync"/>); the third value is
+    /// how many of those were not already picked by the swap step.
+    ///
+    /// Everything else is only marked on the context: the caller's transaction, after the pre-purge backup, saves it.
     /// A kept instance is not removed by any desk's purge: another desk's purge only sees its own instances. It goes
     /// with the next purge of this desk once the other desks' assignments on it are gone.
     /// </summary>
-    private async Task<(int removed, int kept)> RemoveInstancesSparingOtherDesksAssignmentsAsync(List<ShiftInstance> instances, int companyId)
+    private async Task<(int removed, int kept, int dependentSwaps)> RemoveInstancesSparingOtherDesksAssignmentsAsync(List<ShiftInstance> instances, int companyId)
     {
         if (instances.Count == 0)
-            return (0, 0);
+            return (0, 0, 0);
 
         var instanceIds = instances.Select(si => si.Id).ToList();
 
@@ -389,8 +408,10 @@ public class PurgeService : IPurgeService
 
         if (keptIds.Count == 0)
         {
+            // Every instance goes, with all its assignments (the cascade). All of them are this desk's.
+            var swapsOfRemoved = await RemoveSwapRequestsOfDeletedAssignmentsAsync(instanceIds, new List<int>(), companyId);
             _db.ShiftInstances.RemoveRange(instances);
-            return (instances.Count, 0);
+            return (instances.Count, 0, swapsOfRemoved);
         }
 
         // This desk's own assignments on the kept instances are in its archive: delete them explicitly, since the
@@ -398,17 +419,71 @@ public class PurgeService : IPurgeService
         var ownOnKept = await _db.ShiftAssignments
             .Where(sa => sa.CompanyId == companyId && keptIds.Contains(sa.ShiftInstanceId))
             .ToListAsync();
-        _db.ShiftAssignments.RemoveRange(ownOnKept);
 
         var keptSet = keptIds.ToHashSet();
         var removable = instances.Where(si => !keptSet.Contains(si.Id)).ToList();
+
+        var dependentSwaps = await RemoveSwapRequestsOfDeletedAssignmentsAsync(
+            removable.Select(si => si.Id).ToList(), ownOnKept.Select(sa => sa.Id).ToList(), companyId);
+
+        _db.ShiftAssignments.RemoveRange(ownOnKept);
         _db.ShiftInstances.RemoveRange(removable);
 
         _logger.LogInformation(
             "Kept {KeptCount} of {Count} ShiftInstances: they still carry other desks' ShiftAssignments, which are not in this desk's archive. Only this desk's {OwnCount} ShiftAssignments on them are marked for deletion",
             keptSet.Count, instances.Count, ownOnKept.Count);
 
-        return (removable.Count, keptSet.Count);
+        return (removable.Count, keptSet.Count, dependentSwaps);
+    }
+
+    /// <summary>
+    /// C28 (open-items C28, owner-approved 2026-12-14): deletes this desk's swap requests that point at a ShiftAssignment
+    /// the purge is about to delete, and flushes every pending swap-request delete to the database before any instance
+    /// or assignment goes. Returns how many swap requests it added (the ones the swap step already marked are not counted).
+    ///
+    /// SwapRequest has two references into ShiftAssignment. FromAssignmentId is ON DELETE CASCADE; ToAssignmentId is
+    /// optional and has NO cascade, so the database refuses to delete an assignment a swap still takes as its target
+    /// ("FOREIGN KEY constraint failed": the whole purge rolled back). The swap step only picks swap requests whose FROM
+    /// assignment is on an old shift, so a swap from a kept shift to a purged one was missed. And a swap that the swap step
+    /// did pick could still fail: EF does not know SwapRequest depends on ShiftInstance (the assignments between them go
+    /// by the database cascade, untracked), so in one batch the instance delete can run first, the cascade removes the
+    /// swap row, and EF's own DELETE of that row affects 0 rows (DbUpdateConcurrencyException).
+    ///
+    /// A swap request that points at a purged assignment can never be carried out, and nothing references a swap request,
+    /// so it is deleted (not detached: dropping the TO side would turn a swap into a different, open request). The flush
+    /// puts every swap delete before the instance and assignment deletes that the caller marks next, inside the same
+    /// transaction: a failed purge still rolls all of it back.
+    ///
+    /// The deleted assignments are every assignment on a removed instance (all of them this desk's: an instance with any
+    /// other desk's assignment is kept, C19-1) plus this desk's own assignments on a kept instance. Swap requests are
+    /// read through the tenant filter and CompanyId = this desk; the app only creates a swap between assignments of the
+    /// swap's own desk.
+    /// </summary>
+    private async Task<int> RemoveSwapRequestsOfDeletedAssignmentsAsync(List<int> removedInstanceIds, List<int> ownKeptAssignmentIds, int companyId)
+    {
+        var dependents = (await _db.SwapRequests
+                .Where(sr => sr.CompanyId == companyId &&
+                             (removedInstanceIds.Contains(sr.FromAssignment!.ShiftInstanceId) ||
+                              (sr.ToAssignment != null && removedInstanceIds.Contains(sr.ToAssignment.ShiftInstanceId)) ||
+                              ownKeptAssignmentIds.Contains(sr.FromAssignmentId) ||
+                              (sr.ToAssignmentId != null && ownKeptAssignmentIds.Contains(sr.ToAssignmentId.Value))))
+                .ToListAsync())
+            // A swap the swap step already marked comes back as the same tracked instance: it is not new work.
+            .Where(sr => _db.Entry(sr).State != EntityState.Deleted)
+            .ToList();
+
+        _db.SwapRequests.RemoveRange(dependents);
+
+        // Flush now: the swap deletes (the swap step's and these) must reach the database before the instance and
+        // assignment deletes marked next. Still inside the caller's transaction.
+        await _db.SaveChangesAsync();
+
+        if (dependents.Count > 0)
+        {
+            _logger.LogInformation("Deleted {Count} SwapRequests that pointed at ShiftAssignments this purge deletes", dependents.Count);
+        }
+
+        return dependents.Count;
     }
 
     private async Task<int> DeleteChoresAsync(int companyId, DateOnly cutoffDate)
