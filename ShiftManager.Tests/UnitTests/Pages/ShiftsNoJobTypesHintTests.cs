@@ -64,6 +64,12 @@ public sealed class ShiftsNoJobTypesHintTests : IAsyncLifetime
     }
 
     [Fact]
+    public void TheRule_DoesNotDependOnEnabled_TheGridComponentRewritesThatFlagAfterThePageAskedTheRule()
+    {
+        ShiftsModel.ShowsNoJobTypesHint(new AnnotationConfig { Enabled = false }, 7, false, 0).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AWorkforceMoleculeWithoutJobTypes_ThatStillDrawsItsHomeAndOfflineRows_GetsTheHint()
     {
         using var page = new ShiftsPageKit(_world, W.POwner);
@@ -76,7 +82,8 @@ public sealed class ShiftsNoJobTypesHintTests : IAsyncLifetime
         drawn.Should().BeTrue();
         config?.ScopeKey.Should().BeNullOrEmpty("there is no calendar to annotate");
         ShiftsModel.ShowsNoJobTypesHint(config, model.MoleculeId, model.IsTechMolecule, model.AvailableJobTypes.Count)
-            .Should().BeTrue("the rows are there and the reason nothing can be annotated is not");
+            .Should().BeTrue("the rows are there and the reason nothing can be annotated is not (config {0}, molecule {1}, tech {2}, job types {3})",
+                config is null ? "null" : $"Enabled={config.Enabled}", model.MoleculeId, model.IsTechMolecule, model.AvailableJobTypes.Count);
     }
 
     [Fact]
