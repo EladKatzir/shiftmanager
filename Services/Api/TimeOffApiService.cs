@@ -218,6 +218,10 @@ public class TimeOffApiService
             _logger.LogError(ex, "Side effects failed for approved time-off request {RequestId}. Manual remediation may be needed.", requestId);
         }
 
+        // FX-2 round 3 (I-2): the approved leave is drawn on the person's row - tell the open calendars (best effort, never throws).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyPersonAsync(request.UserId, request.StartDate, ShiftChange.Updated);
+
         var user = await _context.Users.FindAsync(request.UserId);
         return (TimeOffDto.FromEntity(request, user), null);
     }

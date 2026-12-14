@@ -369,6 +369,11 @@ public partial class IndexModel : LocalizedPageModel
             LogTimeOffSideEffectsFailed(_logger, ex, id);
         }
 
+        // FX-2 round 3 (I-2): the approved leave is drawn on the person's row (and the side effects above freed their shifts) -
+        // tell the open calendars (best effort, never throws; the side effects announced the freed instances themselves).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyPersonAsync(r.UserId, r.StartDate, ShiftChange.Updated);
+
         return RedirectToPage();
     }
 
@@ -749,6 +754,11 @@ public partial class IndexModel : LocalizedPageModel
                     return RedirectToPage();
                 }
             }
+
+            // FX-2 round 3 (I-2): the leave chip left the person's row - tell the open calendars as soon as the delete is committed
+            // (best effort, never throws), before the notification below which may.
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyPersonAsync(request.UserId, request.StartDate, ShiftChange.Updated);
 
             // Notify the user that their time-off was deleted
             await _notificationService.CreateTimeOffDeletedNotificationAsync(

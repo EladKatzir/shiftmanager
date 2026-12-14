@@ -1078,6 +1078,10 @@ public class VacationApprovalService : IVacationApprovalService
                                     && si.WorkDate <= request.EndDate
                                  select a).ToListAsync();
 
+        // FX-2 round 3 (M-4): remember WHICH instances lose a person - the calendars they are on (a shared shift type renders on
+        // every job-type calendar of the molecule) are told once the deletion is saved, below.
+        var vacatedInstanceIds = assignments.Select(a => a.ShiftInstanceId).Distinct().ToList();
+
         if (assignments.Any())
         {
             _context.ShiftAssignments.RemoveRange(assignments);
@@ -1100,6 +1104,12 @@ public class VacationApprovalService : IVacationApprovalService
         }
 
         await _context.SaveChangesAsync();
+
+        // FX-2 round 3 (M-4): the shifts the approval just freed vanish from the open Shifts calendars (best effort, never throws; every
+        // caller runs this outside its own transaction, after the approval is committed). The person's own row (leave chip) is announced
+        // by the caller, which owns the request's start date.
+        if (_shiftBroadcaster is not null && vacatedInstanceIds.Count > 0)
+            await _shiftBroadcaster.NotifyInstancesAsync(vacatedInstanceIds, request.UserId, ShiftChange.Unassigned);
 
         // 3. Send approval notification (after save so DB state is consistent)
         await _notificationService.CreateTimeOffNotificationAsync(
