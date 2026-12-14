@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { loadCore, runScript, makeTimers, makeEventTarget, settle } = require('./helpers');
+const { loadCore, runScript, makeTimers, makeEventTarget, settle, deferred } = require('./helpers');
 
 const PAGE = fs.readFileSync(path.join(__dirname, '..', '..', 'Pages', 'Calendar', 'Shifts.cshtml'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -112,51 +112,143 @@ function handlerSource() {
     return source;
 }
 
-/** The handler in a sandbox; `guardOn` installs the real edit guard whose reload() counts into `log.reloads`. */
-function shiftsPage(guardOn) {
+/**
+ * The handler in a sandbox. `guardOn` installs the real edit guard (the annotation switch on) whose navigate() counts into
+ * `log.reloads` through the page's `location.reload`; `queue` is the Free Text save queue the guard waits for; `quickEntryOpen`
+ * stands for a `.quick-entry-input` in the DOM (the switch-off Quick Entry has no guard); `visible` is document.visibilityState.
+ */
+function shiftsPage(guardOn, options) {
+    const opts = options || {};
     const log = { reloads: 0 };
     const timers = makeTimers();
     const window = {};
-    const context = vm.createContext({ window, location: { reload() { log.reloads++; } }, console });
+    const documentTarget = makeEventTarget();
+    const state = { quickEntryOpen: !!opts.quickEntryOpen, visible: opts.visible !== false };
+    const document = Object.assign(documentTarget, {
+        get visibilityState() { return state.visible ? 'visible' : 'hidden'; },
+        querySelector(selector) { return selector === '.quick-entry-input' && state.quickEntryOpen ? {} : null; }
+    });
+    const context = vm.createContext({
+        window, document, location: { reload() { log.reloads++; } }, console,
+        setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, Promise
+    });
     let guard = null;
     if (guardOn) {
         guard = loadCore().createEditGuard({
-            refresh() {}, reload() { log.reloads++; },
+            refresh() {}, reload() { log.reloads++; }, queue: opts.queue,
             setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, pollMs: 500, replayDelayMs: 300
         });
         window.CalendarEditGuard = guard;
     }
     vm.runInContext(handlerSource(), context, { filename: 'Shifts.cshtml(handleTabsChanged)' });
-    return { call: (evt) => context.handleTabsChanged(evt), log, guard, timers };
+    return {
+        call: (evt) => context.handleTabsChanged(evt), log, guard, timers, state,
+        show() { state.visible = true; documentTarget.fire('visibilitychange'); },
+        hide() { state.visible = false; documentTarget.fire('visibilitychange'); }
+    };
 }
 
 function input(state) { return { isDirty() { return !!state.dirty; }, isComposing() { return false; } }; }
+
+/** A save queue the test controls: busy until released. */
+function saveQueue() {
+    const idle = deferred();
+    return { whenIdle: () => idle.promise, isBusy: () => true, failures: () => [], release: (ok) => idle.resolve(ok) };
+}
 
 test('the Shifts page registers handleTabsChanged as onTabsChanged', () => {
     assert.ok(PAGE.includes('onTabsChanged: handleTabsChanged'));
 });
 
-test('switch off (no edit guard): the tab strip is refreshed by a page reload - today\'s path', () => {
+test('switch off (no edit guard), nothing open: the tab strip is refreshed by a page reload - today\'s path', () => {
     const p = shiftsPage(false);
     p.call({ changeType: 'created' });
     assert.equal(p.log.reloads, 1);
 });
 
-test('switch on, nothing being typed: one reload through the guard', () => {
+test('switch on, nothing being typed and the save queue idle: one reload through the guard', async () => {
     const p = shiftsPage(true);
     p.call({ changeType: 'updated' });
+    await settle();
     assert.equal(p.log.reloads, 1);
 });
 
-test('switch on, a registered input holds text: no reload while typing, ONE reload after the input closes', () => {
+test('switch on, a registered input holds text: no reload while typing, ONE reload after the input closes', async () => {
     const p = shiftsPage(true);
     const entry = p.guard.register(input({ dirty: true }));
     p.call({ changeType: 'deleted' });
     p.call({ changeType: 'updated' });
     p.timers.advance(2000);
+    await settle();
     assert.equal(p.log.reloads, 0, 'the typed text is never thrown away');
     assert.equal(p.guard.hasDeferred(), true, 'the reload is remembered');
     p.guard.unregister(entry);
     p.timers.advance(2000);
+    await settle();
     assert.equal(p.log.reloads, 1, 'two events while typing replay as one reload');
+});
+
+// ---- review FX-2 M-1: the save queue, the switch-off Quick Entry input, visibility, coalescing ----------------------------
+
+test('M-1a switch on: a Free Text save still in flight holds the reload until the queue is idle (the save is never cut off)', async () => {
+    const queue = saveQueue();
+    const p = shiftsPage(true, { queue });
+    p.call({ changeType: 'updated' });
+    await settle();
+    p.timers.advance(5000);
+    await settle();
+    assert.equal(p.log.reloads, 0, 'the POST is still in flight');
+    queue.release(true);
+    await settle();
+    assert.equal(p.log.reloads, 1, 'reloaded once the queue drained');
+});
+
+test('M-1a switch on: a save that failed keeps the page (and the text); a later event tries again', async () => {
+    const failing = saveQueue();
+    const p = shiftsPage(true, { queue: failing });
+    p.call({ changeType: 'updated' });
+    failing.release(false);
+    await settle();
+    assert.equal(p.log.reloads, 0, 'a failed save keeps the page');
+    p.guard.setQueue({ whenIdle: () => Promise.resolve(true), isBusy: () => false, failures: () => [] });
+    p.call({ changeType: 'deleted' });
+    await settle();
+    assert.equal(p.log.reloads, 1, 'the retry (a new event) reloads once the queue is healthy');
+});
+
+test('M-1b switch off: an open Quick Entry input is not destroyed - the reload waits until it closes, then runs once', () => {
+    const p = shiftsPage(false, { quickEntryOpen: true });
+    p.call({ changeType: 'created' });
+    p.call({ changeType: 'updated' });
+    p.timers.advance(10000);
+    assert.equal(p.log.reloads, 0, 'the typed text is never thrown away');
+    p.state.quickEntryOpen = false;
+    p.timers.advance(2000);
+    assert.equal(p.log.reloads, 1, 'two events = one reload, right after the input closed');
+});
+
+test('M-1c a hidden tab does not reload in the background: it reloads once when the tab becomes visible', async () => {
+    for (const guardOn of [false, true]) {
+        const p = shiftsPage(guardOn, { visible: false });
+        p.call({ changeType: 'created' });
+        p.call({ changeType: 'updated' });
+        p.timers.advance(5000);
+        await settle();
+        assert.equal(p.log.reloads, 0, 'hidden (guard ' + guardOn + ')');
+        p.show();
+        p.timers.advance(2000);
+        await settle();
+        assert.equal(p.log.reloads, 1, 'visible again (guard ' + guardOn + ')');
+    }
+});
+
+test('M-1c a burst of events is ONE reload, and nothing else is scheduled after it', async () => {
+    for (const guardOn of [false, true]) {
+        const p = shiftsPage(guardOn);
+        for (let i = 0; i < 5; i++) p.call({ changeType: 'updated' });
+        await settle();
+        p.timers.advance(5000);
+        await settle();
+        assert.equal(p.log.reloads, 1, 'guard ' + guardOn);
+    }
 });
