@@ -43,6 +43,11 @@ public interface IShiftTabService
     /// <summary>The shift types assigned to a tab (empty = no restriction).</summary>
     Task<HashSet<int>> GetShiftTypeIdsForTabAsync(int tabId);
 
+    // ---- Live refresh ----
+    /// <summary>FX-2 round 3: tells the open Shifts calendar of this tab that its tab strip changed. The writers above stay silent while a
+    /// transaction is open on the context (the admin page's Create / Update); the page calls this ONCE after its commit. Best effort.</summary>
+    Task AnnounceTabChangedAsync(int tabId, string changeType);
+
     // ---- Phase E: calendar-integration projections ----
     /// <summary>
     /// shiftTypeId → the set of tab ids whose EFFECTIVE shift-type set contains it, for one (molecule,

@@ -229,6 +229,26 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
+    public async Task NotifyTabChangedAsync(int tabId, string changeType)
+    {
+        if (tabId <= 0)
+            return;
+        try
+        {
+            var tab = await _db.ShiftTabs.AsNoTracking()
+                .Where(t => t.Id == tabId)
+                .Select(t => new { t.MoleculeId, t.JobTypeId })
+                .FirstOrDefaultAsync();
+            if (tab is not null)
+                await NotifyTabsAsync(tab.MoleculeId, tab.JobTypeId, tabId, changeType);
+        }
+        catch (Exception ex)
+        {
+            LogTabReadFailed(_logger, ex, tabId);
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task NotifyTabsAsync(int moleculeId, int? jobTypeId, int? tabId, string changeType)
     {
         if (moleculeId <= 0)
@@ -354,6 +374,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     [LoggerMessage(EventId = 19422, Level = LogLevel.Warning,
         Message = "Resolving the Shifts groups of shift type {ShiftTypeId} failed; no event is sent for it")]
     private static partial void LogShiftTypeFailed(ILogger logger, Exception ex, int shiftTypeId);
+
+    [LoggerMessage(EventId = 19426, Level = LogLevel.Warning,
+        Message = "Reading the calendar of tab {TabId} failed; no TabsChanged is sent for it")]
+    private static partial void LogTabReadFailed(ILogger logger, Exception ex, int tabId);
 
     [LoggerMessage(EventId = 19425, Level = LogLevel.Warning,
         Message = "Resolving the calendars of desk {CompanyId} failed; no event is sent for it")]

@@ -58,6 +58,13 @@ public interface IShiftBroadcaster
     Task NotifyTabsAsync(int moleculeId, int? jobTypeId, int? tabId, string changeType);
 
     /// <summary>
+    /// A tab's admin write is COMMITTED: reads the tab's calendar (molecule, job type) and sends <see cref="NotifyTabsAsync"/> for it.
+    /// The tab writer runs inside the page's transaction and stays silent there; the page calls this once after its commit. A tab that
+    /// no longer exists sends nothing. The read is inside the best-effort guard: never throws.
+    /// </summary>
+    Task NotifyTabChangedAsync(int tabId, string changeType);
+
+    /// <summary>
     /// For a writer that has ALREADY announced the shift type's own calendar group itself (the old <c>Table</c> handlers send to
     /// <c>shifts-{molecule}-{jobType ?? 0}</c> directly): announces everything else the instances change - the other Shifts calendars a
     /// SHARED shift type (HOME, OFFLINE, ...) appears on (every job-type calendar of the molecule that has people, which the direct

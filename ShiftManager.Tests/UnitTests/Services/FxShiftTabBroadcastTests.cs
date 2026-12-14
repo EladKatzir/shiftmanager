@@ -39,6 +39,35 @@ public sealed class FxShiftTabBroadcastTests : IDisposable
     }
 
     [Fact]
+    public async Task EveryWriter_StaysSilentInsideAnOpenTransaction_AndTheCallerAnnouncesAfterItsCommit()
+    {
+        await using (var tx = await _kit.Db.Database.BeginTransactionAsync())
+        {
+            var tab = await Tabs().CreateAsync(1, 5, "Alpha", "Alpha-he");
+            (await Tabs().RenameAsync(tab!.Id, "Beta", "Beta-he", null, true)).Should().BeTrue();
+            (await Tabs().SetCompaniesForTabAsync(tab.Id, new[] { W.DeskA })).Should().BeTrue();
+            (await Tabs().SetShiftTypesForTabAsync(tab.Id, Array.Empty<int>())).Should().BeTrue();
+            _kit.Hub.Attempts.Should().Be(0, "inside the transaction nothing is sent: it can still roll back");
+
+            await tx.CommitAsync();
+            await Tabs().AnnounceTabChangedAsync(tab.Id, ShiftChange.Created);
+        }
+
+        var sent = _kit.Hub.Tabs.Should().ContainSingle().Subject;
+        sent.Group.Should().Be("shifts-1-5");
+        sent.Event.ChangeType.Should().Be(ShiftChange.Created);
+        sent.InTransaction.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnnounceTabChanged_ForATabThatIsGone_SendsNothing()
+    {
+        await Tabs().AnnounceTabChangedAsync(98765, ShiftChange.Updated);
+
+        _kit.Hub.Attempts.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Create_OnTheTechCalendar_GoesToTheJobTypeLessGroup()
     {
         await Tabs().CreateAsync(1, null, "Alpha", "Alpha-he");
