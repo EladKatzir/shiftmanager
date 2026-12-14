@@ -1122,6 +1122,9 @@ public partial class UsersModel : LocalizedPageModel
             newUser.Id,
             $"Created new user '{newUser.DisplayName}' ({newUser.Email}) with role {targetRole}");
 
+        // FX-2 round 2: the new person is a row of their desk's calendars (best effort, after the commit).
+        await AnnouncePersonRosterAsync(newUser.Id);
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_UserCreated"], NewDisplayName, targetRole);
         return RedirectToPage();
     }
@@ -1612,6 +1615,10 @@ public partial class UsersModel : LocalizedPageModel
             );
         }
 
+        // FX-2 round 2: the person moved from one job-type calendar to another (best effort, after the commit).
+        if (oldJobTypeId != jobTypeId)
+            await AnnouncePersonRosterAsync(u.Id, oldJobTypeId);
+
         // Notify the affected user of their job-type change (impactful account change).
         await _notificationService.NotifyAsync(u.Id, NotificationType.JobTypeChanged,
             ShiftManager.Services.Notifications.NotificationCategory.Account,
@@ -1794,6 +1801,33 @@ public partial class UsersModel : LocalizedPageModel
     }
 
     /// <summary>
+    /// FX-2 round 2 (roster-only changes): a person's ROW of the Shifts calendars changed with no shift, chore or duty row touched - a new
+    /// person, "Participates in shifts", a job type that moved them to another calendar. Every Shifts / Chores / Overview page already
+    /// re-renders its roster on <c>AssignmentChanged</c>, so the person's calendars are told (one event per group), after the commit.
+    /// Best effort: the broadcaster never throws.
+    /// </summary>
+    private Task AnnouncePersonRosterAsync(int userId, int? previousJobTypeId = null)
+        => _shiftBroadcaster is null
+            ? Task.CompletedTask
+            : _shiftBroadcaster.NotifyPersonRosterAsync(userId, previousJobTypeId, DateOnly.FromDateTime(DateTime.UtcNow), ShiftChange.Updated);
+
+    /// <summary>
+    /// FX-2 round 2: the Chores calendar's roster is the people who participate in chores, grouped by their chore categories - a change
+    /// to either re-draws only that molecule's Chores calendar (a person-less <c>ChoreChanged</c>: no overlay, no other calendar).
+    /// </summary>
+    private async Task AnnounceChoresRosterAsync(int companyId)
+    {
+        if (_choreBroadcaster is null)
+            return;
+        // SECURITY-AUDITED: SAFE - reads only the molecule id of one company to name the Chores group to refresh.
+        var moleculeId = await _db.Companies.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == companyId).Select(c => c.MoleculeId).FirstOrDefaultAsync();
+        if (moleculeId is int molecule)
+            await _choreBroadcaster.NotifyAsync(molecule, new CalendarChoreChangedEvent(
+                0, null, DateOnly.FromDateTime(DateTime.UtcNow), 0, string.Empty, ChoreChange.Updated));
+    }
+
+    /// <summary>
     /// FX-2: tells the peers' open calendars about assignments an admin action removed - the vacated shift slots (Shifts), the
     /// canceled / deleted chores (Chores) and duties (On-Call). Called AFTER the data is committed; the chore and shift broadcasters are always on, the
     /// On-Call one keeps OD-02's switch; best effort, one event per distinct group, never broader than the molecule / area.
@@ -1904,6 +1938,9 @@ public partial class UsersModel : LocalizedPageModel
         // FX-2: the vacated slots left the peers' Shifts grids (best effort).
         await AnnounceRemovedAsync(id, vacatedInstanceIds, Array.Empty<Chore>(), Array.Empty<OnDuty>());
 
+        // FX-2 round 2: the person's row joined / left the Shifts rosters (the toggle alone, with nothing to delete, is a roster change).
+        await AnnouncePersonRosterAsync(id);
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture,
             (doesShifts ? _localizer["Users_DoesShiftsOn"] : _localizer["Users_DoesShiftsOff"]).Value, u.DisplayName);
         return RedirectToPage();
@@ -2002,6 +2039,10 @@ public partial class UsersModel : LocalizedPageModel
         // FX-2: the canceled chores left the peers' Chores calendars (best effort).
         await AnnounceRemovedAsync(id, Array.Empty<int>(), canceledRows, Array.Empty<OnDuty>());
 
+        // FX-2 round 2: the person's row joined / left the Chores roster. Canceled chores already refreshed that calendar.
+        if (canceledRows.Count == 0)
+            await AnnounceChoresRosterAsync(u.CompanyId);
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture,
             (doesChores ? _localizer["Users_DoesChoresOn"] : _localizer["Users_DoesChoresOff"]).Value, u.DisplayName);
         return RedirectToPage();
@@ -2031,6 +2072,9 @@ public partial class UsersModel : LocalizedPageModel
             entityType: "User",
             entityId: u.Id,
             description: $"Set chore categories for {u.DisplayName} to [{string.Join(",", valid)}]");
+
+        // FX-2 round 2: the Chores calendar groups its rows by chore category, so the person's row moved (best effort).
+        await AnnounceChoresRosterAsync(u.CompanyId);
 
         return new JsonResult(new { success = true, count = valid.Count });
     }
@@ -2636,7 +2680,11 @@ public partial class UsersModel : LocalizedPageModel
             // FX-2: committed - the peers' open calendars lose the person's rows (best effort, never throws).
             await AnnounceRemovedAsync(id, removedInstanceIds, removedChores, removedDuties, removedDutyArea);
             if (_shiftBroadcaster is not null && homeMoleculeId is int homeMolecule)
+            {
                 await _shiftBroadcaster.NotifyPersonAtAsync(id, homeMolecule, homeJobTypeId, DateOnly.FromDateTime(DateTime.Today), ShiftChange.Updated);
+                // FX-2 round 2: the person is gone from their desk's Overview / Team too (the row no longer says which desk that was).
+                await _shiftBroadcaster.NotifyDeskAsync(user.CompanyId, DateOnly.FromDateTime(DateTime.Today), ShiftChange.Updated);
+            }
 
             LogSuccessfullyDeletedUser(_logger, id, user.DisplayName);
 
@@ -2832,6 +2880,9 @@ public partial class UsersModel : LocalizedPageModel
 
             LogJoinRequestApproved(_logger, id, currentUserId, newUser.Id, newUser.Email, joinRequest.CompanyId);
 
+            // FX-2 round 2: the approved person is a new row of their desk's calendars (best effort, after the commit).
+            await AnnouncePersonRosterAsync(newUser.Id);
+
             TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_JoinRequestApproved"], joinRequest.DisplayName, joinRequest.Email, joinRequest.RequestedRole, joinRequest.Company?.Name);
             return RedirectToPage();
         }
@@ -2989,6 +3040,7 @@ public partial class UsersModel : LocalizedPageModel
         {
             var approvedCount = 0;
             var skippedCount = 0;
+            var approvedCompanyIds = new HashSet<int>();
             var errors = new List<string>();
 
             // ✅ SECURITY FIX (DEFECT-019): Validate request IDs before processing
@@ -3168,6 +3220,7 @@ public partial class UsersModel : LocalizedPageModel
                 );
 
                 approvedCount++;
+                approvedCompanyIds.Add(newUser.CompanyId);
             }
 
             {
@@ -3180,6 +3233,12 @@ public partial class UsersModel : LocalizedPageModel
                 }
             }
             await transaction.CommitAsync();
+
+            // FX-2 round 2: new rows on the calendars of every desk that gained people - ONE refresh per group per desk for the whole
+            // batch (never one per person), after the commit (best effort).
+            if (_shiftBroadcaster is not null)
+                foreach (var approvedCompanyId in approvedCompanyIds)
+                    await _shiftBroadcaster.NotifyCompanyCalendarsAsync(approvedCompanyId, ShiftChange.Updated);
 
             // Build success message
             var successMessage = string.Format(CultureInfo.CurrentCulture, _localizer["Success_ApprovedCount"], approvedCount);
@@ -3521,6 +3580,10 @@ public partial class UsersModel : LocalizedPageModel
                 return RedirectToPage();
             }
         }
+
+        // FX-2 round 2: the imported people are new rows of the desk's calendars - ONE refresh per group for the whole import.
+        if (created > 0 && _shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
 
         var resultParts = new List<string>();
         resultParts.Add($"Created: {created}");

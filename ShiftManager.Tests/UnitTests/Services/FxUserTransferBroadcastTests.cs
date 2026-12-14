@@ -68,6 +68,19 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
     }
 
     [Fact]
+    public async Task Move_RefreshesTheOldDesksOverview_Once_AfterTheCommit()
+    {
+        await SeedUserAAsync(_kit);
+
+        var result = await Service(_kit).MoveUserToCompanyAsync(W.UserA, W.DeskC, W.Admin);
+
+        result.Success.Should().BeTrue();
+        var oldDesk = _kit.Hub.Assignment.Where(a => a.Group == "overview-1").ToList();
+        oldDesk.Should().HaveCount(1, "the person's row left the old desk's Overview / Team: one event (round 2)");
+        oldDesk.Should().OnlyContain(a => !a.InTransaction);
+    }
+
+    [Fact]
     public async Task Move_Refused_AnnouncesNothing()
     {
         await SeedUserAAsync(_kit);

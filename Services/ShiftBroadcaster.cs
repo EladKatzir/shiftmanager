@@ -36,8 +36,29 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
 
     /// <inheritdoc/>
-    public Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType)
-        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+    public async Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType)
+    {
+        if (userId <= 0)
+            return;
+        try
+        {
+            var home = (await CalendarHomes.ResolveAsync(_db, new[] { userId })).FirstOrDefault();
+            if (home is null)
+                return;
+            // The person's row of their job type's calendar and of the molecule's job-type-less one ...
+            await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, date, changeType);
+            // ... the calendar of the job type they just left (their row is gone from it) ...
+            if (previousJobTypeId.HasValue && previousJobTypeId != home.JobTypeId)
+                await SendAsync(CalendarGroups.Shifts(home.MoleculeId, previousJobTypeId),
+                    new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
+            // ... and the calendars that overlay them (Chores, the desk's Overview / Team).
+            await SendOverlaysAsync(new[] { home }, date, changeType);
+        }
+        catch (Exception ex)
+        {
+            LogPersonFailed(_logger, ex, userId);
+        }
+    }
 
     /// <inheritdoc/>
     public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, IReadOnlyCollection<int> people, string changeType)

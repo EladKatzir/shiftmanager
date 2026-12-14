@@ -178,28 +178,32 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
     // ---- participates in shifts / chores ---------------------------------------------------------------------
 
     [Fact]
-    public async Task DoesShifts_Off_WithDelete_AnnouncesTheVacatedShift_WithoutDelete_Nothing()
+    public async Task DoesShifts_Off_WithDelete_AnnouncesTheVacatedShift_WithoutDelete_OnlyTheRosterChange()
     {
         var (instance, _, _) = await SeedUserAAsync();
 
         await Model().OnPostDoesShiftsAsync(W.UserA, doesShifts: false, deleteFutureShifts: false);
-        _kit.Hub.Attempts.Should().Be(0, "nothing was removed");
+        _kit.Hub.ShiftCalendars.Should().NotContain(a => a.Event.ChangeType == "unassigned", "nothing was removed");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" }, "only the person's row moved (round 2 roster change)");
 
+        _kit.Hub.Assignment.Clear();
         await Model().OnPostDoesShiftsAsync(W.UserA, doesShifts: false, deleteFutureShifts: true);
-        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().Contain(a => a.Event.ChangeType == "unassigned").Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
-        sent.Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
-    public async Task DoesChores_Off_WithDelete_AnnouncesTheCanceledChore_WithoutDelete_Nothing()
+    public async Task DoesChores_Off_WithDelete_AnnouncesTheCanceledChore_WithoutDelete_OnlyTheChoresRoster()
     {
         var (_, chore, _) = await SeedUserAAsync();
 
         await Model().OnPostDoesChoresAsync(W.UserA, doesChores: false, deleteFutureChores: false);
-        _kit.Hub.Attempts.Should().Be(0);
+        var roster = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
+        roster.Group.Should().Be("chores-1");
+        roster.Event.ChoreId.Should().Be(0, "a roster change, not a chore");
+        _kit.Hub.PrimarySends.Should().Be(1, "the Chores calendar only: no shift calendar, no overlay");
+        _kit.Hub.Chore.Clear();
 
         await Model().OnPostDoesChoresAsync(W.UserA, doesChores: false, deleteFutureChores: true);
         var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
@@ -273,6 +277,16 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction, "the transaction is committed before anyone is told");
         chore.Should().BeGreaterThan(0);
         duty.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task DeleteUser_RefreshesTheDesksOverview_Once()
+    {
+        await SeedUserAAsync();
+
+        await Model().OnPostDeleteUserAsync(W.UserA);
+
+        _kit.Hub.Assignment.Where(a => a.Group == "overview-1").Should().HaveCount(1, "the person left their desk's Overview / Team (round 2)");
     }
 
     [Fact]

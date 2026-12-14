@@ -304,7 +304,7 @@ public class UserCompanyTransferService : IUserCompanyTransferService
 
             await tx.CommitAsync();
 
-            await AnnounceMoveAsync(userId, movedInstanceIds, movedChores, movedDuties, oldDutyArea, oldMoleculeId, oldJobTypeId, today);
+            await AnnounceMoveAsync(userId, movedInstanceIds, movedChores, movedDuties, oldDutyArea, oldMoleculeId, oldJobTypeId, sourceCompanyId, today);
 
             // Post-commit: remove old-folder avatar copies (DB is already correct; best-effort).
             if (!string.IsNullOrEmpty(user.AvatarFileName))
@@ -335,7 +335,7 @@ public class UserCompanyTransferService : IUserCompanyTransferService
     /// all are best effort and never throw.
     /// </summary>
     private async Task AnnounceMoveAsync(int userId, IReadOnlyCollection<int> instanceIds, IReadOnlyCollection<Chore> chores,
-        IReadOnlyCollection<OnDuty> duties, int? dutyAreaId, int? oldMoleculeId, int? oldJobTypeId, DateOnly today)
+        IReadOnlyCollection<OnDuty> duties, int? dutyAreaId, int? oldMoleculeId, int? oldJobTypeId, int sourceCompanyId, DateOnly today)
     {
         if (_shiftBroadcaster is not null && instanceIds.Count > 0)
             await _shiftBroadcaster.NotifyInstancesAsync(instanceIds, userId, ShiftChange.Unassigned);
@@ -353,6 +353,8 @@ public class UserCompanyTransferService : IUserCompanyTransferService
             // The row left the old home's calendars (the database no longer says where it was) ...
             if (oldMoleculeId is int oldMolecule)
                 await _shiftBroadcaster.NotifyPersonAtAsync(userId, oldMolecule, oldJobTypeId, today, ShiftChange.Updated);
+            // ... and off the old desk's Overview / Team (F1 follow-up: the person's row no longer says which desk that was).
+            await _shiftBroadcaster.NotifyDeskAsync(sourceCompanyId, today, ShiftChange.Updated);
             // ... and appears on the destination's (the user row now points at it).
             await _shiftBroadcaster.NotifyPersonAsync(userId, today, ShiftChange.Updated);
         }

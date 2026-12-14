@@ -73,7 +73,7 @@ public sealed class FxRosterBroadcastTests : IDisposable
         groups.Should().OnlyHaveUniqueItems();
         groups.Should().BeEquivalentTo(expected);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction && a.Event.UserId == W.UserA);
-        _kit.Hub.Chore.Should().BeEmpty();
+        _kit.Hub.ChoreCalendars.Should().BeEmpty();
         _kit.Hub.OnCall.Should().BeEmpty();
     }
 
@@ -97,14 +97,26 @@ public sealed class FxRosterBroadcastTests : IDisposable
         AssertEveryGroupOnce("shifts-1-5", "shifts-1-0", "chores-1", "overview-1");
     }
 
-    [Fact]
-    public async Task DoesChores_Off_WithoutDeleting_AnnouncesThePersonsRow()
+    private void AssertOnlyTheChoresCalendar()
+    {
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
+        sent.Group.Should().Be("chores-1");
+        sent.InTransaction.Should().BeFalse();
+        sent.Event.ChoreId.Should().Be(0);
+        sent.Event.UserId.Should().BeNull("a person-less event: no overlay is sent to the Shifts calendars");
+        _kit.Hub.Total.Should().Be(1, "the Chores calendar is the only one whose rows changed");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DoesChores_Toggled_WithoutDeleting_RedrawsOnlyTheChoresCalendar(bool doesChores)
     {
         await _kit.SetJobTypeAsync(W.UserA, 5);
 
-        await Model().OnPostDoesChoresAsync(W.UserA, doesChores: false);
+        await Model().OnPostDoesChoresAsync(W.UserA, doesChores);
 
-        AssertEveryGroupOnce("shifts-1-5", "shifts-1-0", "chores-1", "overview-1");
+        AssertOnlyTheChoresCalendar();
     }
 
     [Fact]
@@ -121,13 +133,13 @@ public sealed class FxRosterBroadcastTests : IDisposable
     }
 
     [Fact]
-    public async Task ChoreCategories_Changed_AnnouncesThePersonsRow()
+    public async Task ChoreCategories_Changed_RedrawsOnlyTheChoresCalendar()
     {
         await _kit.SetJobTypeAsync(W.UserA, 5);
 
         await Model().OnPostUserChoreCategoriesAsync(new UsersModel.UserChoreCategoriesRequest { UserId = W.UserA, CategoryIds = new List<int>() });
 
-        AssertEveryGroupOnce("shifts-1-5", "shifts-1-0", "chores-1", "overview-1");
+        AssertOnlyTheChoresCalendar();
     }
 
     [Fact]
