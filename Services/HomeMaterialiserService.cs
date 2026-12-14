@@ -109,7 +109,9 @@ public class HomeMaterialiserService : IHomeMaterialiserService
         // FX-2 round 2: this used to send a "ShiftsUpdated" event to EVERY connected client (Clients.All) that no page listens
         // for (nothing in wwwroot or the pages registers it): removed. The peers' Shifts calendars are told through the scoped
         // broadcaster instead - and only when this method owns the transaction (inside a caller's transaction the caller
-        // announces after its own commit).
+        // announces after its own commit). The person's row carries the HOME rows, one event per calendar group.
+        if (_shiftBroadcaster is not null && ownsTransaction)
+            await _shiftBroadcaster.NotifyPersonAsync(req.UserId, req.StartDate, ShiftChange.Updated);
     }
 
     private static List<(DateOnly WorkDate, string ShiftTypeKey)> ComputeDesiredRows(TimeOffRequest req)
