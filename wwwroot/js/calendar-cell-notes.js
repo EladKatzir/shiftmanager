@@ -846,7 +846,8 @@
         async function restore(noteId) {
             var note = findNote(noteId);
             if (!note || noteActions(note).indexOf('restore') < 0) return false;
-            var result = await write('restore', { noteId: noteId, version: note.version });
+            // FX-FINAL (review M-2): baseVersion = the version this tab shows; a note another tab already moved on is refused (409).
+            var result = await write('restore', { noteId: noteId, version: note.version, baseVersion: note.version });
             if (result.status !== 200) {
                 failToast(result.status, 'restoreFailed');
                 if (movedOn(result.status)) await refresh();
@@ -894,10 +895,17 @@
         async function restoreRevision(noteId, version) {
             var note = findNote(noteId);
             if (!note || note.deleted === true || note.canEdit !== true) return false;
-            var result = await write('restore', { noteId: noteId, version: version });
+            // FX-FINAL (review M-2): the restore is checked against the version the HISTORY PANEL was showing (it can lag behind the
+            // note when another tab saved meanwhile): a stale panel is refused with 409 and nothing is written. The panel is then
+            // reloaded, so the next click starts from what is stored.
+            var history = state.history;
+            var shown = history && history.kind === 'note' && history.noteId === noteId && typeof history.currentVersion === 'number'
+                ? history.currentVersion : note.version;
+            var result = await write('restore', { noteId: noteId, version: version, baseVersion: shown });
             if (result.status !== 200) {
                 failToast(result.status, 'restoreFailed');
                 if (movedOn(result.status)) await refresh();
+                if (result.status === 409 && state.history && state.history.kind === 'note' && state.history.noteId === noteId) await showHistory(noteId);
                 return false;
             }
             say('restored');

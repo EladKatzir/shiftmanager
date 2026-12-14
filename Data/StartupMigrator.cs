@@ -101,6 +101,9 @@ public static partial class StartupMigrator
     /// database that exists only inside this process (in-memory, or SQLite's private temporary database). Mirrors
     /// how Microsoft.Data.Sqlite interprets the data source: plain paths (relative to the current directory),
     /// <c>|DataDirectory|</c>, and SQLite <c>file:</c> URIs.
+    /// <para>FX-FINAL (final server review M-13, DEF-DBPATH): <c>DatabaseBackupService.ExtractDbPath</c> also reads the file from a
+    /// connection string but answers differently on purpose (the raw data source, "app.db" when there is none, never null for an
+    /// in-memory database). They are not merged here; a change to how a connection string is read belongs in both.</para>
     /// </summary>
     internal static string? GetDatabaseFilePath(string connectionString)
     {

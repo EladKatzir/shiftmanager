@@ -118,7 +118,7 @@ public sealed class NoteOnStaleCellEndpointTests : IAsyncLifetime
             new Dictionary<string, object?> { ["noteId"] = noteId, ["text"] = "changed", ["baseVersion"] = 1 },
             s => new NoteEditModel(s), p => p.OnPostAsync());
         var restore = await _h.PostAsync(W.PEmployee,
-            new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = 1 },
+            new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = 1, ["baseVersion"] = 1 },
             s => new NoteRestoreModel(s), p => p.OnPostAsync());
 
         H.StatusOf(edit).Should().BeOneOf(400, 403, 404);
@@ -136,7 +136,7 @@ public sealed class NoteOnStaleCellEndpointTests : IAsyncLifetime
             new Dictionary<string, object?> { ["noteId"] = noteId, ["text"] = "changed", ["baseVersion"] = 1 },
             s => new NoteEditModel(s), p => p.OnPostAsync());
         var restore = await _h.PostAsync(W.PEmployee,
-            new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = 1 },
+            new Dictionary<string, object?> { ["noteId"] = noteId, ["version"] = 1, ["baseVersion"] = 1 },
             s => new NoteRestoreModel(s), p => p.OnPostAsync());
 
         H.ShouldBeBadRequest(edit, AnnotationErrorKeys.DateOutOfRange);

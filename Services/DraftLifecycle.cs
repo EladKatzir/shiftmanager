@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services.Annotations;
@@ -11,12 +12,13 @@ namespace ShiftManager.Services;
 // (Spec F §5b, §7) through the reconciler before any live write, inside the transaction.
 // FND-07 (PDR-05, the approved exception to "never change draft commit"): an annotation pass runs inside the same
 // transaction, after the scheduling cells and before the session is marked committed — see CommitAsync.
-public class DraftLifecycle : IDraftLifecycle
+public partial class DraftLifecycle : IDraftLifecycle
 {
     private readonly AppDbContext _db;
     private readonly IReadOnlyDictionary<DraftSurface, IDraftReconciler> _reconcilers;
     private readonly IDraftAnnotationStaging? _annotationStaging;
     private readonly IAnnotationFeature? _annotationFeature;
+    private readonly ILogger<DraftLifecycle>? _logger;
 
     /// <param name="db">The request's context; the commit transaction is opened on it.</param>
     /// <param name="reconcilers">One per surface.</param>
@@ -24,14 +26,18 @@ public class DraftLifecycle : IDraftLifecycle
     /// compile unchanged; without it a commit never touches annotations.</param>
     /// <param name="annotationFeature">FND-07: FF_CALENDAR_ANNOTATIONS. Without it (or with the switch off) staged
     /// annotations are dropped and reported at commit, never applied.</param>
+    /// <param name="logger">FX-FINAL (final review M-1): where a failed best-effort send after the commit is reported.
+    /// Optional so that existing constructions compile unchanged; without it the failure is not reported.</param>
     public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers,
-        IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null)
+        IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null,
+        ILogger<DraftLifecycle>? logger = null)
     {
         _db = db;
         // One reconciler per surface. Duplicate registrations are a DI misconfiguration — fail loud.
         _reconcilers = reconcilers.ToDictionary(r => r.Surface);
         _annotationStaging = annotationStaging;
         _annotationFeature = annotationFeature;
+        _logger = logger;
     }
 
     private IDraftReconciler ReconcilerFor(DraftSurface surface) =>
@@ -111,56 +117,78 @@ public class DraftLifecycle : IDraftLifecycle
         // the reconcile write are not separable by another writer). Per-cell skip replaces all-or-nothing abort.
         await using var tx = await _db.Database.BeginTransactionAsync();
 
-        foreach (var cell in cells)
-        {
-            if (cell.Staged == cell.Baseline) continue; // untouched-in-effect ⇒ never a conflict, nothing to apply
-            var cellRef = Describe(scope.Surface, cell.Cell);
-
-            // (a) Drift check — per-cell SKIP (do NOT abort the commit). This is the locked policy (F §2.1).
-            var live = await reconciler.ReadLiveAsync(scope, cell.Cell);
-            if (live != cell.Baseline) { skipped.Add(cellRef); continue; }
-
-            // (b) Re-authorize the cell at commit — grants are NOT trusted from stage time (F §5b, §7).
-            if (!await reconciler.AuthorizeCellAsync(actingUserId, scope, cell.Cell)) { unauthorized.Add(cellRef); continue; }
-
-            // (c) Reconcile staged→live; collect per-user hard-error skips (the rest of the cell still applies).
-            var cellIssues = await reconciler.ReconcileCellAsync(actingUserId, scope, cell);
-            if (cellIssues.Count > 0) issues.AddRange(cellIssues);
-            applied.Add(cellRef);
-            foreach (var g in reconciler.NotifyGroupsFor(scope, cell.Cell)) notifyGroups.Add(g);
-        }
-
-        // FND-07 (PDR-05): the annotation pass, inside the same transaction. Switch on: re-authorize, re-check versions
-        // and apply; an unresolved clash or a foreign resolution THROWS, so `tx` is disposed uncommitted and NOTHING of
-        // this commit is applied — scheduling cells included (the caller answers 409 / 400). Switch off: the session's
-        // staged annotations are dropped (counted for the report) and the commit is never blocked by them.
+        // FX-FINAL (final server review M-9): the rollback path of a refused commit (an unresolved annotation clash, a foreign
+        // resolution, any exception) also clears the change tracker — the rows this commit saved were rolled back with the
+        // transaction, so the scoped context must not keep tracking them. The exception, the rollback and the data are unchanged.
         AnnotationApplyResult? annotationResult = null;
         var annotationsNotPublished = 0;
-        if (_annotationStaging != null)
+        try
         {
-            if (annotationsOn)
-                annotationResult = await _annotationStaging.ApplyAsync(session,
-                    annotationResolutions ?? Array.Empty<AnnotationResolution>(), actingUserId);
-            else
-                annotationsNotPublished = await _annotationStaging.DropStagedAsync(session);
-        }
+            foreach (var cell in cells)
+            {
+                if (cell.Staged == cell.Baseline) continue; // untouched-in-effect ⇒ never a conflict, nothing to apply
+                var cellRef = Describe(scope.Surface, cell.Cell);
 
-        session.Status = DraftSessionStatus.Committed;
-        await _db.SaveChangesAsync();
-        await tx.CommitAsync();
+                // (a) Drift check — per-cell SKIP (do NOT abort the commit). This is the locked policy (F §2.1).
+                var live = await reconciler.ReadLiveAsync(scope, cell.Cell);
+                if (live != cell.Baseline) { skipped.Add(cellRef); continue; }
+
+                // (b) Re-authorize the cell at commit — grants are NOT trusted from stage time (F §5b, §7).
+                if (!await reconciler.AuthorizeCellAsync(actingUserId, scope, cell.Cell)) { unauthorized.Add(cellRef); continue; }
+
+                // (c) Reconcile staged→live; collect per-user hard-error skips (the rest of the cell still applies).
+                var cellIssues = await reconciler.ReconcileCellAsync(actingUserId, scope, cell);
+                if (cellIssues.Count > 0) issues.AddRange(cellIssues);
+                applied.Add(cellRef);
+                foreach (var g in reconciler.NotifyGroupsFor(scope, cell.Cell)) notifyGroups.Add(g);
+            }
+
+            // FND-07 (PDR-05): the annotation pass, inside the same transaction. Switch on: re-authorize, re-check versions
+            // and apply; an unresolved clash or a foreign resolution THROWS, so `tx` is disposed uncommitted and NOTHING of
+            // this commit is applied — scheduling cells included (the caller answers 409 / 400). Switch off: the session's
+            // staged annotations are dropped (counted for the report) and the commit is never blocked by them.
+            if (_annotationStaging != null)
+            {
+                if (annotationsOn)
+                    annotationResult = await _annotationStaging.ApplyAsync(session,
+                        annotationResolutions ?? Array.Empty<AnnotationResolution>(), actingUserId);
+                else
+                    annotationsNotPublished = await _annotationStaging.DropStagedAsync(session);
+            }
+
+            session.Status = DraftSessionStatus.Committed;
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
 
         // Spec F §5.6: after the commit succeeds, fire SignalR once per distinct group (best-effort).
         if (notifyGroups.Count > 0)
         {
             try { await reconciler.BroadcastAsync(notifyGroups); }
-            catch { /* real-time notify is best-effort — a failed broadcast must not fail an applied commit */ }
+            catch (Exception ex)
+            {
+                // Real-time notify is best-effort: a failed broadcast must not fail an applied commit — but it is reported
+                // (FX-FINAL, final server review M-1), so a stale peer calendar can be explained from the log.
+                if (_logger is not null)
+                    LogBroadcastFailed(_logger, ex, session.Id);
+            }
         }
 
         // FND-07: annotation audit rows and content-free events only after the transaction committed (best effort).
         if (annotationResult != null && annotationResult.Applied.Count > 0)
         {
             try { await _annotationStaging!.PublishAsync(annotationResult); }
-            catch { /* best effort, as above — the annotations are committed */ }
+            catch (Exception ex)
+            {
+                // Best effort, as above — the annotations are committed; only their audit rows and live events are missing.
+                if (_logger is not null)
+                    LogAnnotationPublishFailed(_logger, ex, session.Id);
+            }
         }
 
         return new DraftCommitResult(true, applied, skipped, unauthorized, issues, notifyGroups.ToList())
@@ -176,6 +204,14 @@ public class DraftLifecycle : IDraftLifecycle
                     : null
         };
     }
+
+    [LoggerMessage(EventId = 19600, Level = LogLevel.Warning,
+        Message = "Draft commit {DraftSessionId}: the calendar broadcast failed after the commit was applied; other open calendars stay stale until they reload")]
+    private static partial void LogBroadcastFailed(ILogger logger, Exception exception, int draftSessionId);
+
+    [LoggerMessage(EventId = 19601, Level = LogLevel.Warning,
+        Message = "Draft commit {DraftSessionId}: the annotation audit rows or live events failed after the commit was applied")]
+    private static partial void LogAnnotationPublishFailed(ILogger logger, Exception exception, int draftSessionId);
 
     private static CellRef Describe(DraftSurface surface, CellKey cell) =>
         new(surface, cell.RowId, cell.Date,

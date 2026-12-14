@@ -368,6 +368,9 @@ public partial class DatabaseBackupService : BackgroundService
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
+    // FX-FINAL (final server review M-13, DEF-DBPATH): StartupMigrator.GetDatabaseFilePath also reads the database file from a
+    // connection string, with different semantics (the resolved full path, null for an in-memory database). Not merged; a change
+    // to how a connection string is read belongs in both.
     internal static string ExtractDbPath(string connectionString)
     {
         // Use SqliteConnectionStringBuilder for robust parsing (handles Busy Timeout and other parameters)

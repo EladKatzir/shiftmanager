@@ -112,7 +112,7 @@
     // ---- staging ---------------------------------------------------------------------------------------------------------
 
     /**
-     * deps: { sessionId() -> number|null, request(method, url, body?, signal?) -> Promise<{ status, body }>,
+     * deps: { sessionId() -> number|null, request(method, url, body?, signal?, keepalive?) -> Promise<{ status, body }>,
      *         notify(message), afterNoteStaged(anchor|null), inactiveMessage() -> string }
      */
     function createStaging(deps) {
@@ -168,7 +168,7 @@
         /** A stage POST. Never a live endpoint, whatever the session's state. */
         function stage(route, body, signal) {
             body.draftSessionId = session();
-            return deps.request('POST', API + 'Draft/' + route, body, signal).then(function (answer) {
+            return deps.request('POST', API + 'Draft/' + route, body, signal, true).then(function (answer) {
                 if (isInactive(answer)) tellInactive(answer);
                 return answer;
             });
@@ -413,13 +413,16 @@
         return input ? input.value : '';
     }
 
-    function request(method, url, body, signal) {
+    // `keepalive` (FX-FINAL, client minor 3): only a staged Free Text / note save asks for it, so it survives a navigation the guard allowed
+    // (as the live save does). The commit POST does not: a keepalive body is capped at 64 KB in flight, and a commit with many clash
+    // resolutions must not fail with a TypeError that reads as "the server did not answer".
+    function request(method, url, body, signal, keepalive) {
         var headers = { 'X-Requested-With': 'XMLHttpRequest' };
         var init = { method: method, signal: signal || undefined, credentials: 'same-origin', cache: 'no-store', headers: headers };
         if (method === 'POST') {
             headers['Content-Type'] = 'application/json';
             headers.RequestVerificationToken = token();
-            init.keepalive = true;         // a staged save in flight survives a navigation the guard allowed (as the live save does)
+            if (keepalive === true) init.keepalive = true;
             init.body = JSON.stringify(body === undefined ? {} : body);
         }
         return fetch(url, init).then(function (response) {

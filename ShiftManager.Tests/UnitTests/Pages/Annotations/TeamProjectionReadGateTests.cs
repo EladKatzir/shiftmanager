@@ -368,7 +368,7 @@ public sealed class TeamProjectionReadGateTests : IAsyncLifetime
         PostAsync(viewer, new { noteId }, s => new NoteDeleteModel(s), p => p.OnPostAsync());
 
     private Task<Probe> RestoreAsync(int viewer, int noteId) =>
-        PostAsync(viewer, new { noteId, version = 1 }, s => new NoteRestoreModel(s), p => p.OnPostAsync());
+        PostAsync(viewer, new { noteId, version = 1, baseVersion = 1 }, s => new NoteRestoreModel(s), p => p.OnPostAsync());
 
     public static IEnumerable<object[]> NoteWrites()
     {

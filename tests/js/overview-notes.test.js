@@ -501,3 +501,42 @@ describe('OV-01 fix round 1: touch, the write window, a desk without an annotati
         assert.equal(reader.cell.classList.contains('excel-calendar-cell--editable'), false);
     });
 });
+
+describe('FX-FINAL (client minor 1): the legacy note editor, the scroll lock and the edit guard', () => {
+    it('closing the editor gives back the body\'s previous overflow, not an empty string', () => {
+        const p = makePage({ modesOn: false });
+        p.doc.body.style.overflow = 'scroll';
+        p.dbl(p.content);
+        assert.equal(p.doc.body.style.overflow, 'hidden');
+        p.win.closeNoteModal();
+        assert.equal(p.doc.body.style.overflow, 'scroll');
+    });
+
+    it('an editor opened over itself does not record its own lock as the previous value', () => {
+        const p = makePage({ modesOn: false });
+        p.doc.body.style.overflow = '';                // a real body starts with the empty string; the fake's style object starts empty
+        p.dbl(p.content);
+        p.win.openNoteModal(20, '2026-12-21', 'Alice', '');
+        p.win.closeNoteModal();
+        assert.equal(p.doc.body.style.overflow, '');
+    });
+
+    it('closing an editor that is not open leaves another dialog\'s lock alone', () => {
+        const p = makePage({ modesOn: false });
+        p.doc.body.style.overflow = 'hidden';          // a FeedbackModal or the notes panel holds the lock
+        p.win.closeNoteModal();
+        assert.equal(p.doc.body.style.overflow, 'hidden');
+    });
+
+    it('with the edit guard on the page a saved note reloads through it, not behind its back', async () => {
+        const p = makePage({ modesOn: false });
+        let guardReloads = 0;
+        p.win.CalendarEditGuard = { reload() { guardReloads++; return true; } };
+        p.dbl(p.content);
+        p.el.noteText.value = 'typed';
+        p.win.saveNote();
+        await tick();
+        assert.equal(guardReloads, 1);
+        assert.equal(p.state.reloads, 0);
+    });
+});

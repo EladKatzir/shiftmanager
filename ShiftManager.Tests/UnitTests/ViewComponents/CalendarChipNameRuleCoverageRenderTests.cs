@@ -18,6 +18,7 @@ namespace ShiftManager.Tests.UnitTests.ViewComponents;
 [Collection(RazorPartialRenderer.CollectionName)]
 public sealed class CalendarChipNameRuleCoverageRenderTests
 {
+    private static readonly string[] AllChipKinds = { "shift", "home", "commitment" };
     private static readonly DateOnly Day = new(2099, 1, 3);
     private const string LongNote = "an assignment note that is far longer than the chip it sits in, in any column width";
 
@@ -112,7 +113,7 @@ public sealed class CalendarChipNameRuleCoverageRenderTests
     public async Task TheHomeChip_AndTheShiftChip_NameAndNote_AreReachedByTheBaseRules_TheCommitmentChipIsNot(bool annotationsEnabled)
     {
         var chips = await RenderChipsAsync(annotationsEnabled);
-        chips.Select(c => c.Kind).Should().BeEquivalentTo(new[] { "shift", "home", "commitment" });
+        chips.Select(c => c.Kind).Should().BeEquivalentTo(AllChipKinds);
         var nameRules = SelectorsDeclaring("calendar.css", "flex-basis");
         var noteRules = SelectorsDeclaring("calendar.css", "max-inline-size");
 

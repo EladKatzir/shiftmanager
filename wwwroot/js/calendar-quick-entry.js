@@ -147,6 +147,23 @@
         return labels[key] || key;
     }
 
+    function isHexColor(value) {
+        return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value);
+    }
+
+    // '#111' or '#fff', whichever has the better contrast on the hex colour `value` (WCAG relative luminance; 0.179 is the point where
+    // black and white text contrast equally). A value that is not a hex colour gets the white text of the chip's original style.
+    function readableTextOn(value) {
+        if (!isHexColor(value)) return '#fff';
+        var hex = value.length === 4 ? value.charAt(1) + value.charAt(1) + value.charAt(2) + value.charAt(2) + value.charAt(3) + value.charAt(3) : value.slice(1);
+        function channel(offset) {
+            var c = parseInt(hex.substr(offset, 2), 16) / 255;
+            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        var luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+        return luminance > 0.179 ? '#111' : '#fff';
+    }
+
     function getCurrentMode() {
         var sel = document.querySelector('[data-role="assignee-select"]');
         if (!sel) return null;
@@ -868,7 +885,9 @@
                 el.id = dropdown.id + '-item-' + idx;
                 el.dataset.index = idx;
 
-                if (entry.item.color) {
+                // FX-FINAL (client minor 6): the colour is concatenated into cssText, so only a hex colour is let through (every source is
+                // #RRGGBB already: the server sanitises each data-color); anything else draws no dot.
+                if (entry.item.color && isHexColor(entry.item.color)) {
                     var colorDot = document.createElement('span');
                     colorDot.style.cssText = 'display:inline-block;width:10px;height:10px;border-radius:50%;background:' + entry.item.color + ';flex-shrink:0;';
                     el.appendChild(colorDot);
@@ -1776,7 +1795,9 @@
         chip.className = 'quick-entry-chip quick-entry-chip--chore';
         if (choreTypeForTitle.color) {
             chip.style.background = choreTypeForTitle.color;
-            chip.style.color = '#fff';
+            // FX-FINAL (client minor 6): with the annotation switch on the text colour follows the luminance of the type colour (a light
+            // colour keeps readable text); with it off the chip keeps the white text it always had.
+            chip.style.color = modesOn() ? readableTextOn(choreTypeForTitle.color) : '#fff';
         }
         chip.textContent = choreTypeForTitle.text;
         activeInput.parentNode.insertBefore(chip, activeInput);
@@ -2257,7 +2278,12 @@
         }
     }
 
+    function helpCloseLabel(isHe) {
+        return (window.AppLocalizer && window.AppLocalizer['Aria_CloseDialog']) || (isHe ? '\u05E1\u05D2\u05D9\u05E8\u05D4' : 'Close');
+    }
+
     function createHelpModal() {
+        if (modesOn()) return createModesHelpModal();
         var isHe = getCulture() === 'he-IL';
         var defaultLang = isHe ? 'he' : 'en';
 
@@ -2273,9 +2299,9 @@
         // Header
         var header = document.createElement('div');
         header.className = 'quick-entry-help-header';
-        var closeLabel = (window.AppLocalizer && window.AppLocalizer['Aria_CloseDialog']) || (isHe ? '\u05E1\u05D2\u05D9\u05E8\u05D4' : 'Close');
+        var closeLabel = helpCloseLabel(isHe);
         header.innerHTML =
-            '<h3 id="quickEntryHelpTitle">' + (modesOn() ? modesHelpTitle(isHe) : (isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4' : 'Quick Entry Guide')) + '</h3>' +
+            '<h3 id="quickEntryHelpTitle">' + (isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4' : 'Quick Entry Guide') + '</h3>' +
             '<button type="button" class="quick-entry-help-close" aria-label="' + closeLabel + '" onclick="window.CalendarQuickEntry.closeHelp()">&times;</button>';
         dialog.appendChild(header);
 
@@ -2304,7 +2330,7 @@
         enPanel.setAttribute('data-lang', 'en');
         enPanel.className = 'quick-entry-help-panel';
         enPanel.style.display = defaultLang === 'en' ? '' : 'none';
-        enPanel.innerHTML = modesOn() ? buildModesHelpEn() : buildHelpContentEn();
+        enPanel.innerHTML = buildHelpContentEn();
         dialog.appendChild(enPanel);
 
         // Hebrew panel
@@ -2316,7 +2342,7 @@
         hePanel.className = 'quick-entry-help-panel';
         hePanel.dir = 'rtl';
         hePanel.style.display = defaultLang === 'he' ? '' : 'none';
-        hePanel.innerHTML = modesOn() ? buildModesHelpHe() : buildHelpContentHe();
+        hePanel.innerHTML = buildHelpContentHe();
         dialog.appendChild(hePanel);
 
         modal.appendChild(dialog);
@@ -2401,94 +2427,174 @@
             '</div>';
     }
 
-    // --- Three-mode help (UI-01, DEF-B6a) - shown while the annotation switch is on ---
+    // --- Three-mode help (UI-01, DEF-B6a; FX-FINAL client I-1) - shown while the annotation switch is on ---
+    //
+    // The guide is DATA. Every sentence is a resx key (ModesGuide_*), read through getLocalizedLabel(), so the localization allowlist
+    // test sees each labelKey / nameKey and the text of both languages lives in the resx files only. ONE panel is built, in the
+    // language of the interface (no English / Hebrew tabs), out of nodes and textContent: a translation can never inject markup.
+    // `en` / `nameEn` is the English fallback of a key the page did not provide (a Node test pins every fallback to the resx value).
+    // A text may carry {0} / {1}: they stand for the keycap / code pieces of `pieces`, which are what the user presses or types and
+    // are not translated. The Quick Entry guide shown while the switch is off (buildHelpContentEn / He) is a different, untouched dialog.
+    var MODES_GUIDE = [
+        { kind: 'title', labelKey: 'ModesGuide_Section_Modes', en: 'Three modes' },
+        { kind: 'text', labelKey: 'ModesGuide_Intro', en: 'Pick a mode in the toolbar. Your choice is remembered for each calendar on your account, on any computer. Quick Entry needs a mouse or trackpad: on a touch-only screen the calendar opens in Regular and your choice is kept.' },
+        { kind: 'rows', rows: [
+            { check: false, nameKey: 'ModesGuide_Mode_Regular_Name', nameEn: 'Regular', labelKey: 'ModesGuide_Mode_Regular_Text',
+              en: '\u2014 click selects a cell; {0} or {1} opens the assignment sheet (a tap on touch screens).', pieces: [['kbd', 'Enter'], ['code', '+']]
+            },
+            { check: false, nameKey: 'ModesGuide_Mode_QuickEntry_Name', nameEn: 'Quick Entry', labelKey: 'ModesGuide_Mode_QuickEntry_Text',
+              en: '\u2014 click a cell and type a name to assign; {0} opens commands (assigners).', pieces: [['code', '/']]
+            },
+            { check: false, nameKey: 'ModesGuide_Mode_FreeText_Name', nameEn: 'Free Text', labelKey: 'ModesGuide_Mode_FreeText_Text',
+              en: '\u2014 click a cell to write free text on it; it is saved when you leave the cell.'
+            }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Commands', en: 'Quick Entry commands' },
+        { kind: 'commands', rows: [
+            { icon: '\uD83D\uDCC5', code: '/shift', labelKey: 'ModesGuide_Cmd_Shift', en: 'Assign shift' },
+            { icon: '\uD83E\uDDF9', code: '/chore', labelKey: 'ModesGuide_Cmd_Chore', en: 'Assign chore \u2192 select type \u2192 enter title' },
+            { icon: '\uD83D\uDEE1\uFE0F', code: '/duty', labelKey: 'ModesGuide_Cmd_Duty', en: 'Assign on-call duty' },
+            { icon: '\uD83C\uDFE0', code: '/home', labelKey: 'ModesGuide_Cmd_Home', en: 'HOME shift' }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Keyboard', en: 'Keyboard' },
+        { kind: 'keys', rows: [
+            { cap: 'F2', labelKey: 'ModesGuide_Key_F2', en: 'Edit the cell\'s free text (in any mode)' },
+            { cap: 'Shift+F2', labelKey: 'ModesGuide_Key_ShiftF2', en: 'Add a note to the cell' },
+            { cap: 'Enter', labelKey: 'ModesGuide_Key_Enter', en: 'Free Text: save and go to the cell below. Quick Entry: confirm' },
+            { cap: 'Tab', labelKey: 'ModesGuide_Key_Tab', en: 'Save and go to the next cell in reading direction' },
+            { cap: 'Shift+Tab', labelKey: 'ModesGuide_Key_ShiftTab', en: 'Save and go to the previous cell' },
+            { cap: 'Alt+Enter', labelKey: 'ModesGuide_Key_AltEnter', en: 'New line in free text' },
+            { cap: 'Esc', labelKey: 'ModesGuide_Key_Esc', en: 'Cancel & close' },
+            { cap: '/', labelKey: 'ModesGuide_Key_Slash', en: 'Quick Entry: open the command palette' }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Pages', en: 'Availability by Page' },
+        { kind: 'rows', rows: [
+            { check: true, nameKey: 'ModesGuide_Page_Shifts_Name', nameEn: 'Shifts', labelKey: 'ModesGuide_Page_Shifts_Text',
+              en: '\u2014 all three modes; every command'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Chores_Name', nameEn: 'Chores', labelKey: 'ModesGuide_Page_Chores_Text',
+              en: '\u2014 all three modes; {0}', pieces: [['code', '/chore']]
+            },
+            { check: true, nameKey: 'ModesGuide_Page_OnCall_Name', nameEn: 'On-Call', labelKey: 'ModesGuide_Page_OnCall_Text',
+              en: '\u2014 all three modes; Quick Entry takes people only'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Overview_Name', nameEn: 'Overview', labelKey: 'ModesGuide_Page_Overview_Text',
+              en: '\u2014 all three modes; Quick Entry enters time off'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Team_Name', nameEn: 'Team', labelKey: 'ModesGuide_Page_Team_Text',
+              en: '\u2014 Regular and Quick Entry (time off)'
+            }
+        ] },
+        { kind: 'note', labelKey: 'ModesGuide_Footnote', en: 'Free Text is offered where you can write on at least one cell.' }
+    ];
 
-    function modesHelpTitle(isHe) {
-        return isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05DE\u05E6\u05D1\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05DC\u05D5\u05D7' : 'Calendar Modes Guide';
+    function guideText(key, fallback) {
+        var value = getLocalizedLabel(key);
+        return value && value !== key ? value : fallback;
     }
 
-    function buildModesHelpEn() {
-        return '' +
-            '<div class="quick-entry-help-section-title">Three modes</div>' +
-            '<p>Pick a mode in the toolbar. Your choice is remembered for each calendar on your account, on any computer. ' +
-            'Quick Entry needs a mouse or trackpad: on a touch-only screen the calendar opens in Regular and your choice is kept.</p>' +
-            '<div class="quick-entry-help-avail">' +
-                '<div class="quick-entry-help-avail-row"><strong>Regular</strong><span>\u2014 click selects a cell; <kbd>Enter</kbd> or <code>+</code> opens the assignment sheet (a tap on touch screens).</span></div>' +
-                '<div class="quick-entry-help-avail-row"><strong>Quick Entry</strong><span>\u2014 click a cell and type a name to assign; <code>/</code> opens commands (assigners).</span></div>' +
-                '<div class="quick-entry-help-avail-row"><strong>Free Text</strong><span>\u2014 click a cell to write free text on it; it is saved when you leave the cell.</span></div>' +
-            '</div>' +
-
-            '<div class="quick-entry-help-section-title">Quick Entry commands</div>' +
-            '<div class="quick-entry-help-commands">' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDCC5</span><code>/shift</code><span>Assign shift</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83E\uDDF9</span><code>/chore</code><span>Assign chore \u2192 select type \u2192 enter title</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDEE1\uFE0F</span><code>/duty</code><span>Assign on-call duty</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83C\uDFE0</span><code>/home</code><span>HOME shift</span></div>' +
-            '</div>' +
-
-            '<div class="quick-entry-help-section-title">Keyboard</div>' +
-            '<div class="quick-entry-help-kbd-grid">' +
-                '<kbd>F2</kbd><span>Edit the cell\'s free text (in any mode)</span>' +
-                '<kbd>Shift+F2</kbd><span>Add a note to the cell</span>' +
-                '<kbd>Enter</kbd><span>Free Text: save and go to the cell below. Quick Entry: confirm</span>' +
-                '<kbd>Tab</kbd><span>Save and go to the next cell in reading direction</span>' +
-                '<kbd>Shift+Tab</kbd><span>Save and go to the previous cell</span>' +
-                '<kbd>Alt+Enter</kbd><span>New line in free text</span>' +
-                '<kbd>Esc</kbd><span>Cancel &amp; close</span>' +
-                '<kbd>/</kbd><span>Quick Entry: open the command palette</span>' +
-            '</div>' +
-
-            '<div class="quick-entry-help-section-title">Availability by Page</div>' +
-            '<div class="quick-entry-help-avail">' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Shifts</strong><span>\u2014 all three modes; every command</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Chores</strong><span>\u2014 all three modes; <code>/chore</code></span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 all three modes; Quick Entry takes people only</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Overview</strong><span>\u2014 all three modes; Quick Entry enters time off</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Team</strong><span>\u2014 Regular and Quick Entry (time off)</span></div>' +
-            '</div>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Free Text is offered where you can write on at least one cell.</p>';
+    function guideEl(tag, className, text) {
+        var el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text !== undefined) el.textContent = text;
+        return el;
     }
 
-    function buildModesHelpHe() {
-        return '' +
-            '<div class="quick-entry-help-section-title">\u05E9\u05DC\u05D5\u05E9\u05D4 \u05DE\u05E6\u05D1\u05D9\u05DD</div>' +
-            '<p>\u05D1\u05D7\u05E8\u05D5 \u05DE\u05E6\u05D1 \u05D1\u05E1\u05E8\u05D2\u05DC \u05D4\u05DB\u05DC\u05D9\u05DD. \u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E0\u05E9\u05DE\u05E8\u05EA \u05DC\u05DB\u05DC \u05DC\u05D5\u05D7 \u05D1\u05D7\u05E9\u05D1\u05D5\u05DF \u05E9\u05DC\u05DB\u05DD, \u05D1\u05DB\u05DC \u05DE\u05D7\u05E9\u05D1. ' +
-            '\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05D3\u05D5\u05E8\u05E9\u05EA \u05E2\u05DB\u05D1\u05E8 \u05D0\u05D5 \u05DE\u05E9\u05D8\u05D7 \u05DE\u05D2\u05E2: \u05D1\u05DE\u05E1\u05DA \u05DE\u05D2\u05E2 \u05D1\u05DC\u05D1\u05D3 \u05D4\u05DC\u05D5\u05D7 \u05E0\u05E4\u05EA\u05D7 \u05D1\u05DE\u05E6\u05D1 \u05E8\u05D2\u05D9\u05DC \u05D5\u05D4\u05D1\u05D7\u05D9\u05E8\u05D4 \u05E9\u05DC\u05DB\u05DD \u05E0\u05E9\u05DE\u05E8\u05EA.</p>' +
-            '<div class="quick-entry-help-avail">' +
-                '<div class="quick-entry-help-avail-row"><strong>\u05E8\u05D2\u05D9\u05DC</strong><span>\u2014 \u05DC\u05D7\u05D9\u05E6\u05D4 \u05D1\u05D5\u05D7\u05E8\u05EA \u05EA\u05D0; <kbd dir="ltr">Enter</kbd> \u05D0\u05D5 <code dir="ltr">+</code> \u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E9\u05D9\u05D1\u05D5\u05E5 (\u05D1\u05DE\u05E1\u05DA \u05DE\u05D2\u05E2: \u05D4\u05E7\u05E9\u05D4).</span></div>' +
-                '<div class="quick-entry-help-avail-row"><strong>\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</strong><span>\u2014 \u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05EA\u05D0 \u05D5\u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD \u05DB\u05D3\u05D9 \u05DC\u05E9\u05D1\u05E5; <code dir="ltr">/</code> \u05E4\u05D5\u05EA\u05D7 \u05E4\u05E7\u05D5\u05D3\u05D5\u05EA (\u05DC\u05DE\u05E9\u05D1\u05E6\u05D9\u05DD).</span></div>' +
-                '<div class="quick-entry-help-avail-row"><strong>\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9</strong><span>\u2014 \u05DC\u05D7\u05E6\u05D5 \u05E2\u05DC \u05EA\u05D0 \u05DB\u05D3\u05D9 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05D1\u05D5 \u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9; \u05D4\u05D8\u05E7\u05E1\u05D8 \u05E0\u05E9\u05DE\u05E8 \u05DB\u05E9\u05E2\u05D5\u05D6\u05D1\u05D9\u05DD \u05D0\u05EA \u05D4\u05EA\u05D0.</span></div>' +
-            '</div>' +
+    // Fills `parent` with a localized text whose {0} / {1} stand for the keycap / code pieces of `pieces`.
+    function fillGuideText(parent, template, pieces, isHe) {
+        var parts = String(template).split(/(\{\d+\})/);
+        for (var i = 0; i < parts.length; i++) {
+            if (!parts[i]) continue;
+            var m = /^\{(\d+)\}$/.exec(parts[i]);
+            var piece = m && pieces ? pieces[parseInt(m[1], 10)] : null;
+            if (piece) {
+                var el = guideEl(piece[0], '', piece[1]);
+                if (isHe) el.setAttribute('dir', 'ltr');
+                parent.appendChild(el);
+            } else {
+                parent.appendChild(document.createTextNode(parts[i]));
+            }
+        }
+    }
 
-            '<div class="quick-entry-help-section-title">\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4</div>' +
-            '<div class="quick-entry-help-commands">' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDCC5</span><code dir="ltr">/shift</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05E9\u05DE\u05E8\u05EA</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83E\uDDF9</span><code dir="ltr">/chore</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05D8\u05DC\u05D4 \u2190 \u05D1\u05D7\u05D9\u05E8\u05EA \u05E1\u05D5\u05D2 \u2190 \u05D4\u05D6\u05E0\u05EA \u05DB\u05D5\u05EA\u05E8\u05EA</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83D\uDEE1\uFE0F</span><code dir="ltr">/duty</code><span>\u05E9\u05D9\u05D1\u05D5\u05E5 \u05DE\u05E9\u05DE\u05E8\u05EA \u05E8\u05D5\u05D7\u05D1</span></div>' +
-                '<div class="quick-entry-help-cmd-row"><span class="quick-entry-help-cmd-icon">\uD83C\uDFE0</span><code dir="ltr">/home</code><span>\u05DE\u05E9\u05DE\u05E8\u05EA \u05D1\u05D9\u05EA</span></div>' +
-            '</div>' +
+    function buildModesGuidePanel(isHe) {
+        var panel = guideEl('div', 'quick-entry-help-panel');
+        panel.setAttribute('data-lang', isHe ? 'he' : 'en');
+        if (isHe) panel.setAttribute('dir', 'rtl');
+        MODES_GUIDE.forEach(function (block) {
+            var list;
+            if (block.kind === 'title') {
+                panel.appendChild(guideEl('div', 'quick-entry-help-section-title', guideText(block.labelKey, block.en)));
+            } else if (block.kind === 'text' || block.kind === 'note') {
+                var p = guideEl('p', '', guideText(block.labelKey, block.en));
+                if (block.kind === 'note') {
+                    p.style.color = 'var(--text-muted)';
+                    p.style.fontSize = '0.75rem';
+                    p.style.fontStyle = 'italic';
+                }
+                panel.appendChild(p);
+            } else if (block.kind === 'rows') {
+                list = guideEl('div', 'quick-entry-help-avail');
+                block.rows.forEach(function (row) {
+                    var line = guideEl('div', 'quick-entry-help-avail-row');
+                    if (row.check) line.appendChild(guideEl('span', 'quick-entry-help-avail-check', '\u2713'));
+                    line.appendChild(guideEl('strong', '', guideText(row.nameKey, row.nameEn)));
+                    var text = guideEl('span');
+                    fillGuideText(text, guideText(row.labelKey, row.en), row.pieces, isHe);
+                    line.appendChild(text);
+                    list.appendChild(line);
+                });
+                panel.appendChild(list);
+            } else if (block.kind === 'commands') {
+                list = guideEl('div', 'quick-entry-help-commands');
+                block.rows.forEach(function (row) {
+                    var line = guideEl('div', 'quick-entry-help-cmd-row');
+                    line.appendChild(guideEl('span', 'quick-entry-help-cmd-icon', row.icon));
+                    var code = guideEl('code', '', row.code);
+                    if (isHe) code.setAttribute('dir', 'ltr');
+                    line.appendChild(code);
+                    line.appendChild(guideEl('span', '', guideText(row.labelKey, row.en)));
+                    list.appendChild(line);
+                });
+                panel.appendChild(list);
+            } else if (block.kind === 'keys') {
+                list = guideEl('div', 'quick-entry-help-kbd-grid');
+                block.rows.forEach(function (row) {
+                    var cap = guideEl('kbd', '', row.cap);
+                    if (isHe) cap.setAttribute('dir', 'ltr');
+                    list.appendChild(cap);
+                    list.appendChild(guideEl('span', '', guideText(row.labelKey, row.en)));
+                });
+                panel.appendChild(list);
+            }
+        });
+        return panel;
+    }
 
-            '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
-            '<div class="quick-entry-help-kbd-grid">' +
-                '<kbd dir="ltr">F2</kbd><span>\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D8\u05E7\u05E1\u05D8 \u05D4\u05D7\u05D5\u05E4\u05E9\u05D9 \u05E9\u05DC \u05D4\u05EA\u05D0 (\u05D1\u05DB\u05DC \u05DE\u05E6\u05D1)</span>' +
-                '<kbd dir="ltr">Shift+F2</kbd><span>\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4 \u05DC\u05EA\u05D0</span>' +
-                '<kbd dir="ltr">Enter</kbd><span>\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9: \u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05E9\u05DE\u05EA\u05D7\u05EA. \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4: \u05D0\u05D9\u05E9\u05D5\u05E8</span>' +
-                '<kbd dir="ltr">Tab</kbd><span>\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05D4\u05D1\u05D0 \u05D1\u05DB\u05D9\u05D5\u05D5\u05DF \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4</span>' +
-                '<kbd dir="ltr">Shift+Tab</kbd><span>\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05DE\u05E2\u05D1\u05E8 \u05DC\u05EA\u05D0 \u05D4\u05E7\u05D5\u05D3\u05DD</span>' +
-                '<kbd dir="ltr">Alt+Enter</kbd><span>\u05E9\u05D5\u05E8\u05D4 \u05D7\u05D3\u05E9\u05D4 \u05D1\u05D8\u05E7\u05E1\u05D8 \u05D4\u05D7\u05D5\u05E4\u05E9\u05D9</span>' +
-                '<kbd dir="ltr">Esc</kbd><span>\u05D1\u05D9\u05D8\u05D5\u05DC \u05D5\u05E1\u05D2\u05D9\u05E8\u05D4</span>' +
-                '<kbd dir="ltr">/</kbd><span>\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4: \u05E4\u05EA\u05D9\u05D7\u05EA \u05EA\u05E4\u05E8\u05D9\u05D8 \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA</span>' +
-            '</div>' +
+    function createModesHelpModal() {
+        var isHe = getCulture() === 'he-IL';
 
-            '<div class="quick-entry-help-section-title">\u05D6\u05DE\u05D9\u05E0\u05D5\u05EA \u05DC\u05E4\u05D9 \u05D3\u05E3</div>' +
-            '<div class="quick-entry-help-avail">' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05DB\u05DC \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05D8\u05DC\u05D5\u05EA</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; <code dir="ltr">/chore</code></span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05E8\u05D5\u05D7\u05D1</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05D1\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05E1\u05E7\u05D9\u05E8\u05D4</strong><span>\u2014 \u05E9\u05DC\u05D5\u05E9\u05EA \u05D4\u05DE\u05E6\u05D1\u05D9\u05DD; \u05D1\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 \u05DE\u05D6\u05D9\u05E0\u05D9\u05DD \u05D4\u05D9\u05E2\u05D3\u05E8\u05D5\u05D9\u05D5\u05EA</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05E6\u05D5\u05D5\u05EA</strong><span>\u2014 \u05E8\u05D2\u05D9\u05DC \u05D5\u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 (\u05D4\u05D9\u05E2\u05D3\u05E8\u05D5\u05D9\u05D5\u05EA)</span></div>' +
-            '</div>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9 \u05DE\u05D5\u05E6\u05E2 \u05DB\u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05DC\u05E4\u05D7\u05D5\u05EA \u05D1\u05EA\u05D0 \u05D0\u05D7\u05D3.</p>';
+        var modal = guideEl('div', 'quick-entry-help-modal');
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'quickEntryHelpTitle');
+
+        var dialog = guideEl('div', 'quick-entry-help-dialog modal__content');
+
+        var header = guideEl('div', 'quick-entry-help-header');
+        var title = guideEl('h3', '', guideText('ModesGuide_Title', 'Calendar Modes Guide'));
+        title.setAttribute('id', 'quickEntryHelpTitle');
+        header.appendChild(title);
+        var close = guideEl('button', 'quick-entry-help-close', '\u00D7');
+        close.setAttribute('type', 'button');
+        close.setAttribute('aria-label', helpCloseLabel(isHe));
+        close.setAttribute('onclick', 'window.CalendarQuickEntry.closeHelp()');
+        header.appendChild(close);
+        dialog.appendChild(header);
+
+        dialog.appendChild(buildModesGuidePanel(isHe));
+        modal.appendChild(dialog);
+        return modal;
     }
 
     // --- Public API ---

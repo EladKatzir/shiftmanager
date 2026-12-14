@@ -554,7 +554,7 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             asModerator ? AnnotationChangeKind.ModeratorDeleted : AnnotationChangeKind.Deleted, userId, viaDraftSessionId);
     }
 
-    public async Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId)
+    public async Task<NoteResult> RestoreNoteAsync(int noteId, int version, int userId, int? baseVersion = null)
     {
         var note = await FindNoteAsync(noteId);
         if (note is null)
@@ -572,6 +572,12 @@ public sealed class CalendarAnnotationService : ICalendarAnnotationService
             .FirstOrDefaultAsync();
         if (revision is null)
             return new NoteResult.Invalid(AnnotationErrorKeys.VersionNotFound);
+        // FX-FINAL (final server review M-2): the restore is checked against the version the history panel was showing,
+        // exactly as an edit is checked against its base version and the Free Text restore against its base. A panel that
+        // went stale (another tab or person saved meanwhile) gets the edit path's conflict — the stored note — and nothing
+        // is written. null = a caller without a panel (in-process); the NoteRestore endpoint always supplies it.
+        if (baseVersion is int expected && note.Version != expected)
+            return new NoteResult.Conflict(await ReadNoteViewAsync(noteId));
         if (note.DeletedAt is null && string.Equals(note.Text, revision.Text, StringComparison.Ordinal))
             return new NoteResult.NoChange(await ReadNoteViewAsync(noteId));
 

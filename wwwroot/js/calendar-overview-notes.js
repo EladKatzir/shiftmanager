@@ -38,6 +38,7 @@
     var options = { canEditLegacy: false, messages: {} };
     var busy = false;
     var openNoteId = 0;   // LEG-02: the id of the stored note the open editor is about; 0 = none (a cell, as before)
+    var overflowBeforeOpen = '';   // the body's overflow before the open editor took the scroll lock (FX-FINAL, client minor 1)
 
     /** A positive integer from an attribute text or a number, else 0. */
     function positiveId(value) {
@@ -110,6 +111,9 @@
         byId('deleteNoteBtn').hidden = !existingNote;
 
         // Shown via .is-open (the .modal--fullscreen-wrapper pattern), not the [hidden] attribute.
+        // FX-FINAL (client minor 1): remember what the body's overflow was before the editor took the scroll lock, only on the
+        // opening that really takes it (an editor opened over itself would otherwise record its own 'hidden').
+        if (!modal.classList.contains('is-open')) overflowBeforeOpen = document.body.style.overflow;
         modal.classList.add('is-open');
         document.body.style.overflow = 'hidden';
         byId('noteText').focus();
@@ -118,8 +122,11 @@
     function closeNoteModal() {
         var modal = byId('noteModal');
         if (!modal) return;
+        var wasOpen = modal.classList.contains('is-open');
         modal.classList.remove('is-open');
-        document.body.style.overflow = '';
+        // Give back the previous value, not '': another dialog may hold the lock. A close of an editor that is not open touches nothing.
+        if (wasOpen) document.body.style.overflow = overflowBeforeOpen;
+        overflowBeforeOpen = '';
         openNoteId = 0;
     }
 
@@ -169,7 +176,10 @@
         busy = false;
         if (saved) {
             closeNoteModal();
-            window.location.reload(); // the grid shows the stored note
+            // The grid shows the stored note. With the annotation switch on the edit guard exists: the reload waits for unsaved
+            // Free Text in the tray (FX-FINAL, client minor 1); without it (switch off) the page reloads at once, as it always did.
+            if (window.CalendarEditGuard && typeof window.CalendarEditGuard.reload === 'function') window.CalendarEditGuard.reload();
+            else window.location.reload();
         }
         return saved;
     }

@@ -375,12 +375,14 @@ describe('F. with the switch off the guard cannot match, and the sheet script is
         assert.equal(p.sheetStarted(), false, 'the inline-onclick exclusion is untouched');
     });
 
-    it('the guard names five classes, all of them written only by the annotation layer; the guard line is the only one added', () => {
+    it('the guard names four classes, all of them written only by the annotation layer; the guard line is the only one added', () => {
         const source = fs.readFileSync(path.join(JS_DIR, SHEET), 'utf8');
         const m = /var ANNOTATION_CONTROLS = '([^']+)';/.exec(source);
         assert.ok(m, 'the sheet script declares ANNOTATION_CONTROLS');
         const classes = m[1].split(',').map((s) => s.trim());
-        assert.deepEqual(classes, ['.cal-notes-marker', '.cal-annot__expand', '.cal-annot__edit', '.cal-ctx-ind', '.cal-annot-popover']);
+        assert.deepEqual(classes, ['.cal-notes-marker', '.cal-annot__expand', '.cal-annot__edit', '.cal-ctx-ind']);
+        // FX-FINAL (client minor 10): the expand popover is appended to document.body, outside every cell, so a click on it never reaches the
+        // cell handler; the entry that named it was dead.
         const uses = source.split('ANNOTATION_CONTROLS').length - 1;
         assert.equal(uses, 2, 'declared once, used once');
         assert.match(source, /if \(e\.target\.closest\(ANNOTATION_CONTROLS\)\) return;/);

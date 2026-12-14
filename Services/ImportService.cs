@@ -1137,7 +1137,7 @@ public partial class ImportService : IImportService
             shiftType = null;
             if (!_byKey.TryGetValue(shiftTypeKey, out var candidates))
             {
-                reason = $"this molecule has no shift type '{shiftTypeKey}'.";
+                reason = $"this molecule has no shift type '{Printable(shiftTypeKey)}'.";
                 return false;
             }
 
@@ -1150,7 +1150,7 @@ public partial class ImportService : IImportService
                     return true;
                 }
 
-                reason = $"the archive names shift type '{shiftTypeKey}' without a job type, and this molecule has more than one shift type with that key " +
+                reason = $"the archive names shift type '{Printable(shiftTypeKey)}' without a job type, and this molecule has more than one shift type with that key " +
                          $"(job types: {JobTypesOf(candidates)}), so it cannot be told which one is meant. Export the archive again from a current build " +
                          "(it records the job type) or add jobTypeKey to the record.";
                 return false;
@@ -1164,11 +1164,35 @@ public partial class ImportService : IImportService
                 return true;
             }
 
-            var named = jobTypeKey == null ? "no job type" : $"job type '{jobTypeKey}'";
+            var named = jobTypeKey == null ? "no job type" : $"job type '{Printable(jobTypeKey)}'";
             reason = matches.Count == 0
-                ? $"this molecule has no shift type '{shiftTypeKey}' under {named} (it has that key under job types: {JobTypesOf(candidates)})."
-                : $"this molecule has more than one shift type '{shiftTypeKey}' under {named}, so it cannot be told which one is meant.";
+                ? $"this molecule has no shift type '{Printable(shiftTypeKey)}' under {named} (it has that key under job types: {JobTypesOf(candidates)})."
+                : $"this molecule has more than one shift type '{Printable(shiftTypeKey)}' under {named}, so it cannot be told which one is meant.";
             return false;
+        }
+
+        /// <summary>
+        /// FX-FINAL (final server review M-11): the keys in a failure reason come from the ARCHIVE and the reason is logged, so they
+        /// are shown as one short printable line: control characters, line and paragraph separators and format characters become '?',
+        /// and a key is cut at <see cref="MaxShownKeyLength"/> characters. A crafted key can neither start a second log line nor flood
+        /// the log. Only the text shown changes; the lookups still use the key as it is.
+        /// </summary>
+        private const int MaxShownKeyLength = 64;
+
+        private static string Printable(string key)
+        {
+            var shown = key.Length > MaxShownKeyLength ? key[..MaxShownKeyLength] : key;
+            var chars = shown.ToCharArray();
+            for (var i = 0; i < chars.Length; i++)
+            {
+                var category = char.GetUnicodeCategory(chars[i]);
+                if (char.IsControl(chars[i]) || category is System.Globalization.UnicodeCategory.LineSeparator
+                    or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.Format)
+                {
+                    chars[i] = '?';
+                }
+            }
+            return key.Length > MaxShownKeyLength ? new string(chars) + "..." : new string(chars);
         }
 
         private static string JobTypesOf(IEnumerable<Candidate> candidates)

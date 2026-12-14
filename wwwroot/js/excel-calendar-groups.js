@@ -48,7 +48,7 @@
         // Toggle rows: the one row-visibility rule (calendar-lazy-rows.js, loaded before this script) decides, now that the header
         // carries the new state. Collapsing hides every row of the group; expanding shows only the rows the rule shows - not one the
         // lazy loader has not reached yet, not one the search text or the group filter hides.
-        window.CalendarRowVisibility.applyGroup(groupId);
+        if (window.CalendarRowVisibility) window.CalendarRowVisibility.applyGroup(groupId);
     }
 
     // applyPersistedCollapse is idempotent: toggleGroup() calls classList.toggle()
@@ -124,5 +124,5 @@
  * - Otherwise show "(matching/total)"
  */
 window.updateGroupCounts = function () {
-    window.CalendarRowVisibility.updateCounts();
+    if (window.CalendarRowVisibility) window.CalendarRowVisibility.updateCounts();
 };

@@ -4767,11 +4767,24 @@ body.bottom-sheet-open {
   color: var(--shift-home-text) !important;
 }
 
+/* FX-FINAL (browser defect D-B1): the time range gives way BEFORE the name. A HOME chip is two fixed icons + the name + this range
+   (+ the note). The range had no flex rule: it could only shrink down to its longest unbreakable word (the wrapped "00:00-", 32 px) and
+   kept that plus its margin, so the name (flex 1, soft floor flex-basis 3ch from FX-4) got what was left: 5 px in a 94 px chip,
+   0 px in an 82 px one, switch off and on (the FX-4 name and note rules cannot act on the range). Now the range is ONE line that may
+   shrink to nothing and ends in an ellipsis; the shrink weight (1000 against the name's 1, scaled by the base sizes) makes it
+   (and the note, which carries the same weight) absorb a squeeze first, so the name keeps its 3ch while there is anything to give.
+   The icons stay (they are what identifies a HOME chip). A chip with room to spare is unchanged (nothing shrinks). Logical
+   properties only; the switch-on layer declares nothing for the range, so on = off. */
 .excel-calendar__assignment.chip-home .chip-time {
   opacity: 0.75;
   font-size: 0.7rem;
   margin-inline-start: 0.25rem;
   color: var(--shift-home-text) !important;
+  flex-shrink: 1000;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .excel-calendar__assignment.chip-home .excel-calendar__remove-btn {

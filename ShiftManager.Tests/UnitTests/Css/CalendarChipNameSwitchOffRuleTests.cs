@@ -39,6 +39,9 @@ public class CalendarChipNameSwitchOffRuleTests
     private const string OnName = Grid + " " + BaseName;
     private const string OnNote = Grid + " " + BaseNote;
 
+    private static readonly string[] NameRuleKeys = { "flex-basis" };
+    private static readonly string[] NoteRuleKeys = { "flex-shrink", "max-inline-size" };
+
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static string Strip(string file) => CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", file), "");
@@ -94,7 +97,7 @@ public class CalendarChipNameSwitchOffRuleTests
 
         Number(name.GetValueOrDefault("flex-basis"), "ch").Should().BeInRange(3, 6,
             "about 20 px: one letter and the ellipsis is the least that identifies a shift, and a larger start would not fit a narrow chip");
-        name.Keys.Should().BeEquivalentTo(new[] { "flex-basis" },
+        name.Keys.Should().BeEquivalentTo(NameRuleKeys,
             "only the basis is overridden: the name keeps its flex 1 (grow 1, shrink 1), and there is no HARD floor that would push the chip's own controls out");
     }
 
@@ -106,7 +109,7 @@ public class CalendarChipNameSwitchOffRuleTests
         Number(note.GetValueOrDefault("max-inline-size"), "%").Should().BeInRange(1, 50, "a long note can take at most half of the chip: the name keeps the rest");
         Number(note.GetValueOrDefault("flex-shrink"), "").Should().BeGreaterThanOrEqualTo(100,
             "the note absorbs a squeeze before the name loses anything (the shrink is weighted by the base sizes, so it has to dwarf the name's)");
-        note.Keys.Should().BeEquivalentTo(new[] { "flex-shrink", "max-inline-size" });
+        note.Keys.Should().BeEquivalentTo(NoteRuleKeys);
     }
 
     [Fact]

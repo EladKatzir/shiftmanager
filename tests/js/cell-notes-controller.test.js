@@ -72,6 +72,9 @@ function makeServer() {
             if (!(v.canRestore || (!note.deleted && note.authorId === viewer.id))) return { status: 403, body: null };
             const rev = note.revisions.find((r) => r.version === body.version);
             if (!rev) return { status: 400, body: { error: 'ANNOTATION_VERSION_NOT_FOUND', message: 'no such version' } };
+            // FX-FINAL (review M-2): NoteRestore.cshtml.cs needs the version the panel showed; a stale one is 409 { server } like NoteEdit.
+            if (typeof body.baseVersion !== 'number') return { status: 400, body: { error: 'INVALID_REQUEST', message: 'baseVersion is required' } };
+            if (body.baseVersion !== note.version) return { status: 409, body: { server: view(note, viewer) } };
             note.deleted = false; note.deletedBy = null; note.text = rev.text; note.version++;
             note.revisions.push({ version: note.version, text: note.text, changeKind: 'restored', editorName: viewer.name, editedAt: stamp() });
             return { status: 200, body: { note: view(note, viewer) } };
@@ -464,7 +467,7 @@ test('the author restores a note they deleted themselves: a new revision, the no
     await ann.controller.requestDelete(id);
     assert.equal(live(ann.controller).length, 0);
     assert.equal(await ann.controller.restore(id), true);
-    assert.deepEqual(requestsTo(server, 'NoteRestore')[0].body, { noteId: id, version: 2 }, 'the current version');
+    assert.deepEqual(requestsTo(server, 'NoteRestore')[0].body, { noteId: id, version: 2, baseVersion: 2 }, 'the current version, and the version the panel showed (M-2)');
     assert.deepEqual(live(ann.controller).map((n) => n.text), ['keep me']);
     assert.equal(ann.controller.getState().announce.key, 'restored');
 });
@@ -508,6 +511,35 @@ test('restoring an older revision from the history makes a new revision and relo
     assert.equal(await ann.controller.restoreRevision(id, 1), true);
     assert.deepEqual(live(ann.controller).map((n) => n.text), ['first']);
     assert.deepEqual(ann.controller.getState().history.rows.map((r) => r.kind), ['restored', 'edited', 'created']);
+});
+
+test('FX-FINAL M-2: a restore sends the version the history panel showed; a stale panel is refused (409), nothing is restored, and the history reloads', async () => {
+    const server = makeServer();
+    const ann = makeController(server, ANN);
+    await ann.controller.open(ANCHOR);
+    ann.controller.startAdd('v1 text'); await ann.controller.saveEditor();
+    const id = live(ann.controller)[0].id;
+    ann.controller.startEdit(id); ann.controller.setText('v2 text'); await ann.controller.saveEditor();
+    await ann.controller.showHistory(id);                                   // the panel shows version 2
+
+    // another tab saves version 3 and this tab's note state moves on, but its history panel still shows version 2
+    const stored = server.state.notes.find((n) => n.id === id);
+    stored.text = 'v3 text'; stored.version = 3;
+    stored.revisions.push({ version: 3, text: 'v3 text', changeKind: 'edited', editorName: 'Ann', editedAt: '2026-01-05T10:00:00Z' });
+    await ann.controller.refresh();
+    assert.equal(ann.controller.getState().history.currentVersion, 2, 'the panel is stale');
+
+    assert.equal(await ann.controller.restoreRevision(id, 1), false);
+    assert.deepEqual(requestsTo(server, 'NoteRestore')[0].body, { noteId: id, version: 1, baseVersion: 2 }, 'the panel\'s version, not the refreshed one');
+    assert.equal(stored.version, 3, 'nothing was written');
+    assert.equal(stored.text, 'v3 text');
+    assert.equal(ann.controller.getState().history.currentVersion, 3, 'the history was reloaded from what is stored');
+    assert.deepEqual(ann.controller.getState().history.rows.map((r) => r.version), [3, 2, 1]);
+
+    assert.equal(await ann.controller.restoreRevision(id, 1), true, 'from the reloaded panel the same click works');
+    assert.deepEqual(requestsTo(server, 'NoteRestore')[1].body, { noteId: id, version: 1, baseVersion: 3 });
+    assert.equal(stored.version, 4);
+    assert.equal(stored.text, 'v1 text');
 });
 
 test('the Free Text history is read from FreeTextHistory for the panel\'s anchor', async () => {
