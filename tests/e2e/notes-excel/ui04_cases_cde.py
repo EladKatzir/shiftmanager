@@ -440,7 +440,7 @@ class CasesCDE:
             ui.wait_fn(pe, NOTE_DELETED_JS, arg=ids["emp_a"], timeout=20000)
             ea = self.note_by_id(self.panel(pe), ids["emp_a"])
             check(P, ea["actions"] == ["history"], f"C6: the author of a moderator-deleted note is offered {ea['actions']} (only a moderator may undo it: history only)")
-            res = self.post(e, "NoteRestore", {"noteId": ids["emp_a"], "version": row_of(ids["emp_a"])["Version"]}, deliberate=(403, 404))
+            res = self.post(e, "NoteRestore", {"noteId": ids["emp_a"], "version": row_of(ids["emp_a"])["Version"], "baseVersion": row_of(ids["emp_a"])["Version"]}, deliberate=(403, 404))
             check(P, res["status"] in (403, 404), f"C6: the author's direct restore of a moderator-deleted note answered {res['status']}")
             check(P, row_of(ids["emp_a"])["DeletedAt"] is not None, "C6: the author undid a moderator deletion")
             self.note("delete-other-wording", text=q.strip().replace("\n", " ")[:260])
@@ -466,7 +466,7 @@ class CasesCDE:
             ui.wait_fn(page, NOTE_DELETED_JS, arg=ids["emp_b"], timeout=20000)
             mb = self.note_by_id(self.panel(page), ids["emp_b"])
             check(P, mb["actions"] == ["history"], f"C6: the moderator is offered {mb['actions']} on a note its author deleted (history only)")
-            res = self.post(w, "NoteRestore", {"noteId": ids["emp_b"], "version": row_of(ids["emp_b"])["Version"]}, deliberate=(403, 404))
+            res = self.post(w, "NoteRestore", {"noteId": ids["emp_b"], "version": row_of(ids["emp_b"])["Version"], "baseVersion": row_of(ids["emp_b"])["Version"]}, deliberate=(403, 404))
             check(P, res["status"] in (403, 404), f"C6: a moderator's direct restore of an author-deleted note answered {res['status']}")
             check(P, row_of(ids["emp_b"])["DeletedAt"] is not None, "C6: a moderator undid an author deletion")
             ui.wait_fn(pe, NOTE_DELETED_JS, arg=ids["emp_b"], timeout=20000)
@@ -823,10 +823,10 @@ class CasesCDE:
                      (third, "NoteEdit", {"noteId": n["De1"], "text": "hacked", "baseVersion": row_of(n["De1"])["Version"]}, "De1"),
                      (third, "NoteDelete", {"noteId": n["De1"]}, "De1"),
                      (w, "NoteEdit", {"noteId": n["De1"], "text": "hacked", "baseVersion": row_of(n["De1"])["Version"]}, "De1"),
-                     (w, "NoteRestore", {"noteId": n["De3"], "version": row_of(n["De3"])["Version"]}, "De3"),
-                     (e, "NoteRestore", {"noteId": n["De2"], "version": row_of(n["De2"])["Version"]}, "De2"),
-                     (third, "NoteRestore", {"noteId": n["De3"], "version": row_of(n["De3"])["Version"]}, "De3"),
-                     (third, "NoteRestore", {"noteId": n["De2"], "version": row_of(n["De2"])["Version"]}, "De2")]
+                     (w, "NoteRestore", {"noteId": n["De3"], "version": row_of(n["De3"])["Version"], "baseVersion": row_of(n["De3"])["Version"]}, "De3"),
+                     (e, "NoteRestore", {"noteId": n["De2"], "version": row_of(n["De2"])["Version"], "baseVersion": row_of(n["De2"])["Version"]}, "De2"),
+                     (third, "NoteRestore", {"noteId": n["De3"], "version": row_of(n["De3"])["Version"], "baseVersion": row_of(n["De3"])["Version"]}, "De3"),
+                     (third, "NoteRestore", {"noteId": n["De2"], "version": row_of(n["De2"])["Version"], "baseVersion": row_of(n["De2"])["Version"]}, "De2")]
             for persona, route, body, name in cases:
                 res = self.post(persona, route, body, deliberate=(400, 403, 404))
                 check(P, res["status"] in (403, 404), f"D3: {persona} {route} on {name} answered {res['status']} (a forbidden write must be refused with 403/404)")
@@ -854,7 +854,7 @@ class CasesCDE:
                 check(P, not differences(ref, got) and got["status"] == 404, f"D4 {persona}: NoteHistory of a foreign note differs from an unknown id: {differences(ref, got)}")
                 posts = [("NoteEdit", {"noteId": unknown_note, "text": "x", "baseVersion": 1}, {"noteId": n["De1"], "text": "x", "baseVersion": 1}),
                          ("NoteDelete", {"noteId": unknown_note}, {"noteId": n["De1"]}),
-                         ("NoteRestore", {"noteId": unknown_note, "version": 1}, {"noteId": n["De3"], "version": 2}),
+                         ("NoteRestore", {"noteId": unknown_note, "version": 1, "baseVersion": 1}, {"noteId": n["De3"], "version": 2, "baseVersion": row_of(n["De3"])["Version"]}),
                          ("Note", {"scope": "shifts:999:1", "kind": "header", "date": d["d4"], "target": 0, "text": "x"}, {"scope": sc, "kind": "header", "date": d["d4"], "target": 0, "text": "x"})]
                 before = db.count("CalendarCellNotes")
                 for route, unk, real in posts:
@@ -920,7 +920,7 @@ class CasesCDE:
                 check(P, not diff, f"D5: NoteHistory of a note on the hidden person {uid} is distinguishable from an unknown id: {diff}")
                 for route, body_u, body_r in (("NoteEdit", {"noteId": unknown_note_id(self), "text": "x", "baseVersion": 1}, {"noteId": nid, "text": "x", "baseVersion": 1}),
                                               ("NoteDelete", {"noteId": unknown_note_id(self)}, {"noteId": nid}),
-                                              ("NoteRestore", {"noteId": unknown_note_id(self), "version": 1}, {"noteId": nid, "version": 1})):
+                                              ("NoteRestore", {"noteId": unknown_note_id(self), "version": 1, "baseVersion": 1}, {"noteId": nid, "version": 1, "baseVersion": row_of(nid)["Version"]})):
                     ref = self.post(t, route, body_u, deliberate=(404, 403, 400))
                     got = self.post(t, route, body_r, deliberate=(404, 403, 400))
                     diff = differences(ref, got)
