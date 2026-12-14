@@ -929,18 +929,32 @@ class Gap(B1Base):
                 page.keyboard.type(t2)
                 route.mode = "500"
                 mark = log.mark()
+                unsaved_sel = f"{ui.cell_selector(self.AFT, d)}[data-ft-unsaved]"
                 with self.allow(page, 500):
                     plus.scroll_into_view_if_needed()
                     plus.click()
-                    st = self.wait_alert(page)
+                    # Two outcomes of one design (calendar-freetext-editor.js onSaveFailed / canAutoReopen), decided by where the focus is when the failure arrives: the editor reopens
+                    # with its alert + Retry panel, or - the + button owns the focus - it stays closed and the cell is marked "Not saved" with the text kept in the browser draft.
+                    # Both keep the text and neither may open the sheet.
+                    self.pwait(page, lambda: page.evaluate(self.ALERT_JS) or page.evaluate("(sel) => !!document.querySelector(sel)", unsaved_sel), 15.0, "the failure alert or the Not saved mark")
+                    marker = not page.evaluate(self.ALERT_JS)
                     opened = page.locator(SHEET).count() > 0
-                    rec["failedSave"] = {"alert": st["alert"], "actions": st["actions"], "sheetOpen": opened}
+                    rec["failedSave"] = {"outcome": "not-saved-mark" if marker else "alert-panel", "sheetOpen": opened}
                     check(P, not opened, "the + sheet opened although the save failed")
-                    check(P, "retry" in st["actions"] and st["value"].endswith(t2), f"the retry panel / draft after the failed save: {st['actions']} / {st['value']!r}")
                     check(P, self.ft_text("slot", d, i.st_afternoon) == t1, "the failed save changed the stored text")
+                    if marker:
+                        check(P, bool(self.draft_keys_of(page)), "no draft is kept in the browser after the failed save")
+                        st = self.open_cell_editor(page, self.AFT, d)
+                    else:
+                        st = self.ed(page)
+                    rec["failedSave"].update({"alert": st["alert"], "actions": st["actions"], "value": (st["value"] or "")[-60:]})
+                    check(P, st["value"] is not None and st["value"].endswith(t2), f"the draft after the failed save: {st['value']!r}")
                     route.mode = "pass"
                     with ui.wait_response(page, "Annotations/FreeText", method="POST") as info:
-                        self.press_action(page, "retry")
+                        if "retry" in (st["actions"] or []):
+                            self.press_action(page, "retry")
+                        else:
+                            page.keyboard.press("Control+Enter")
                     check(P, info.value.status == 200, f"Retry answered {info.value.status}")
                 self.idle(page)
                 rec["sheetAfterRetry"] = page.locator(SHEET).count() > 0
@@ -1469,7 +1483,14 @@ class Gap(B1Base):
     def case_l112(self):
         P, rec = self.problems["L1-12"], self.ev["cases"].setdefault("L1-12", {})
         from fixtures import make_second_tenant as mst
-        t = mst.ensure_second_tenant(self.ctx.browser)
+        try:
+            t = mst.ensure_second_tenant(self.ctx.browser)
+        except PlaywrightTimeout as ex:
+            # seen once on a freshly started instance (the first Create Project click never found its form); only a first-step failure - nothing created yet - may be repeated
+            if db.scalar("SELECT COUNT(*) FROM Projects WHERE Name = ?", (mst.PROJECT[0],)):
+                raise
+            rec["tenantFirstAttemptFailed"] = err_text(ex)[:300]
+            t = mst.ensure_second_tenant(self.ctx.browser)
         rec["tenant"] = {"created": t.get("created"), "moleculeId": t.get("moleculeId"), "areaId": t.get("areaId")}
         mol = t["moleculeId"]
         jts = db.count("JobTypes", "AreaId = ?", (t["areaId"],))
@@ -1497,6 +1518,10 @@ class Gap(B1Base):
                     pass
                 check(P, facts["pencils"] == 0 and facts["markers"] == 0, f"write controls / markers on a calendar without job types: {facts}")
                 check(P, not facts["annotationsEnabled"] or not facts["scope"], f"the page declares annotations on a molecule without job types: {facts}")
+                if facts["empty"] is None:
+                    self.finding("L1-12-F1", "S4", "A workforce molecule without job types shows only its Home / Offline rows: no Free Text / Cell Notes UI (correct, no :tech key) but also no hint explaining why. "
+                                 "The hint 'Calendar_Empty_NoJobTypes' is rendered only in the row-less branch (Pages/Calendar/Shifts.cshtml ~387), which is not reached while Home / Offline rows exist.",
+                                 molecule=mol, rows=rec["pageDetail"]["rowIds"])
                 check(P, facts["empty"] is not None and self.en["Calendar_Empty_NoJobTypes"] in facts["empty"], f"no 'no job types' hint on the page: {facts['empty']!r}")
                 check(P, not any(":tech" in r.lower() for r in reqs), f"a request names a tech key: {reqs[:5]}")
             with Section(P, "L1-12/no-tech-key-in-db"):
@@ -1570,7 +1595,7 @@ class Gap(B1Base):
         with Section(P, "L1-13/non-assigner"):
             anchor_js = ("(dd) => { const h = document.querySelector('th.excel-calendar__header-day[data-date=\"' + dd + '\"]'); const a = (window.CalendarAnnotations && h && typeof window.CalendarAnnotations.anchorOf === 'function') ? window.CalendarAnnotations.anchorOf(h) : null; "
                          "return a ? { writable: a.writable, inWriteWindow: a.inWriteWindow } : null; }")
-            for persona in ("kabar_hir", "kabar_tzafona", "dir_alhut", "mgr_alhut_tz", "areaadmin", "mil1", "group1", "alhut1_tzafona", "emp_tz_text", "emp_tz_alhut"):
+            for persona in ("mil1", "alhut1_tzafona", "emp_tz_text", "group1", "kabar_hir", "mgr_alhut_tz", "dir_alhut"):          # personas whose first login already happened in the snapshot (a first login writes its template grants)
                 try:
                     self.pace(persona, 20)
                     page, net, log = self.shifts(persona, "l113n", start=start, mode="shift")
@@ -2145,6 +2170,15 @@ def run(ctx):
         ev["otherLaneAfter"] = K.other_lane()
     ev["cleanup"] = leftovers
     diff = db.diff_digests(before, after) if before is not None and after is not None else {"unknown": True}
+    if "Grants" in diff:
+        # the second-tenant fixture of L1-12 (made through the admin UI, left in the lane DB by design) and its manager's first login add the manager's template grants: not a leftover of a case
+        mgr = db.scalar("SELECT Id FROM Users WHERE lower(Email) = lower(?)", (common.SECOND_TENANT_EMAIL,))
+        if mgr:
+            own = {x["Id"] for x in db.q("SELECT Id FROM Grants WHERE UserId = ?", (mgr,))}
+            diff["Grants"]["added"] = [g for g in diff["Grants"]["added"] if g not in own]
+            ev["secondTenantManagerGrantsIgnored"] = len(own)
+            if not (diff["Grants"]["added"] or diff["Grants"]["removed"] or diff["Grants"]["changed"]):
+                del diff["Grants"]
     ev["digestDiff"] = diff
     cases = {}
     for case in CASES:
