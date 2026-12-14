@@ -606,7 +606,7 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of assignment change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AssignmentChanged", evt);
-        await MirrorToTeamAsync(groupName, "AssignmentChanged", _ => evt);
+        await MirrorToTeamAsync(groupName, "AssignmentChanged", _ => evt with { UserId = null, UserDisplayName = null });
     }
 
     public async Task NotifyCapacityChangedAsync(string groupName, CalendarCapacityChangedEvent evt)
@@ -620,14 +620,14 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of note change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("NoteChanged", evt);
-        await MirrorToTeamAsync(groupName, "NoteChanged", _ => evt with { Note = null });
+        await MirrorToTeamAsync(groupName, "NoteChanged", _ => evt with { UserId = 0, Note = null });
     }
 
     public async Task NotifyTextEntryChangedAsync(string groupName, CalendarTextEntryChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of text entry change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("TextEntryChanged", evt);
-        await MirrorToTeamAsync(groupName, "TextEntryChanged", _ => evt with { Text = null });
+        await MirrorToTeamAsync(groupName, "TextEntryChanged", _ => evt with { UserId = 0, Text = null });
     }
 
     public async Task NotifyDayNoteChangedAsync(string groupName, CalendarDayNoteChangedEvent evt)
@@ -641,14 +641,14 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of chore change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("ChoreChanged", evt);
-        await MirrorToTeamAsync(groupName, "ChoreChanged", _ => evt);
+        await MirrorToTeamAsync(groupName, "ChoreChanged", _ => evt with { UserId = null });
     }
 
     public async Task NotifyOnCallChangedAsync(string groupName, CalendarOnCallChangedEvent evt)
     {
         _logger.LogDebug("Notifying group {GroupName} of on-call change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("OnCallChanged", evt);
-        await MirrorToTeamAsync(groupName, "OnCallChanged", _ => evt);
+        await MirrorToTeamAsync(groupName, "OnCallChanged", _ => evt with { PrimaryUserId = null, BackupUserId = null });
     }
 
     public async Task NotifyTabsChangedAsync(string groupName, CalendarTabsChangedEvent evt)
@@ -662,6 +662,15 @@ public class CalendarNotificationService : ICalendarNotificationService
     {
         _logger.LogDebug("Notifying group {GroupName} of annotation change: {Event}", groupName, evt);
         await _hubContext.Clients.Group(groupName).SendAsync("AnnotationChanged", evt);
+        if (string.Equals(evt.AnchorKind, "person", StringComparison.OrdinalIgnoreCase))
+        {
+            // A person cell of the Overview (its TargetId is a person id): the Overview roster is wider than the Team roster (inactive
+            // people, Group users, people with no job type of the molecule), so naming the person would tell a Team viewer about someone
+            // the page does not list. The copy is the content-free "this day changed": one guarded grid refresh, which then reads through
+            // the endpoints that apply the Team page's own roster gate.
+            await MirrorToTeamAsync(groupName, "AnnotationsBulkChanged", desk => new AnnotationsBulkChangedEvent(TeamCalendarKey(desk), evt.Date, evt.Date));
+            return;
+        }
         await MirrorToTeamAsync(groupName, "AnnotationChanged", desk => evt with { CalendarKey = TeamCalendarKey(desk) });
     }
 
@@ -677,6 +686,9 @@ public class CalendarNotificationService : ICalendarNotificationService
     /// page, which shows the same desk's data read-only. Only while FF_CALENDAR_ANNOTATIONS is on (the hub refuses a Team join
     /// otherwise, so nobody could be listening); only for an Overview group; free text is already stripped by the caller. Best effort
     /// after the primary send: a failing copy (or a failing switch read) is logged and never fails the send that already happened.
+    /// Round 4 (re-review I-A, SEC-1): the Overview roster is wider than the Team roster, so a copy never names a person - every person id
+    /// and display name is blanked by the callers above (the Team page reads none of them: every event is a guarded refresh), and a
+    /// person-cell annotation event becomes a content-free <c>AnnotationsBulkChanged</c> of its day.
     /// </summary>
     private async Task MirrorToTeamAsync<T>(string groupName, string method, Func<int, T> copyFor)
     {
