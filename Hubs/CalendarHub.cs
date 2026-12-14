@@ -574,13 +574,16 @@ public class CalendarNotificationService : ICalendarNotificationService
 {
     private readonly IHubContext<CalendarHub> _hubContext;
     private readonly ILogger<CalendarNotificationService> _logger;
+    private readonly IAnnotationFeature? _annotationFeature;
 
     public CalendarNotificationService(
         IHubContext<CalendarHub> hubContext,
-        ILogger<CalendarNotificationService> logger)
+        ILogger<CalendarNotificationService> logger,
+        IAnnotationFeature? annotationFeature = null)
     {
         _hubContext = hubContext;
         _logger = logger;
+        _annotationFeature = annotationFeature;
     }
 
     public async Task NotifyAssignmentChangedAsync(string groupName, CalendarAssignmentChangedEvent evt)

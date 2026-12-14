@@ -19,7 +19,7 @@ public sealed class CalendarHubGroupNameParseTests
 {
     // The original pattern, verbatim, as the oracle (no timeout: the oracle itself must not flake).
     private static readonly Regex Oracle = new(
-        @"\A(?:(?<kind>overview|chores|oncall)-(?<id>[1-9][0-9]{0,9})|shifts-(?<m>[1-9][0-9]{0,9})-(?<jt>0|[1-9][0-9]{0,9}))\z",
+        @"\A(?:(?<kind>overview|chores|oncall|team)-(?<id>[1-9][0-9]{0,9})|shifts-(?<m>[1-9][0-9]{0,9})-(?<jt>0|[1-9][0-9]{0,9}))\z",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, Regex.InfiniteMatchTimeout);
 
     /// <summary>What the original parse produced: null = refused; otherwise (kind, id, job type) as the hub read them.</summary>
@@ -38,12 +38,12 @@ public sealed class CalendarHubGroupNameParseTests
     private static readonly string[] Seeds =
     {
         "shifts-1-1", "shifts-1-0", "shifts-12-345", "shifts-9999999999-9999999999", "shifts-2147483647-0",
-        "overview-1", "overview-9999999999", "chores-12", "oncall-7", "oncall-2147483648"
+        "overview-1", "overview-9999999999", "chores-12", "oncall-7", "oncall-2147483648", "team-1", "team-9999999999"
     };
 
     private static readonly string[] Tokens =
     {
-        "shifts", "overview", "chores", "oncall", "notes", "-", "-", "-", "0", "1", "7", "9", "00", "01", "10",
+        "shifts", "overview", "chores", "oncall", "team", "notes", "-", "-", "-", "0", "1", "7", "9", "00", "01", "10",
         "2147483647", "2147483648", "9999999999", "99999999999", "x", " ", "Shifts", "\n", ":", "١", "１"
     };
 
@@ -111,6 +111,8 @@ public sealed class CalendarHubGroupNameParseTests
     [InlineData("overview-9999999999", "overview", "9999999999", null)]
     [InlineData("chores-1", "chores", "1", null)]
     [InlineData("oncall-2147483647", "oncall", "2147483647", null)]
+    [InlineData("team-1", "team", "1", null)]                                         // FX-2 round 3: the Team page's group
+    [InlineData("team-9999999999", "team", "9999999999", null)]
     public void TheCanonicalNames_Parse(string name, string kind, string id, string? jobType)
     {
         CalendarHub.TryParseCanonicalGroup(name, out var group).Should().BeTrue();

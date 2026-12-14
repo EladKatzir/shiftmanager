@@ -1,0 +1,166 @@
+using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using ShiftManager.Hubs;
+using ShiftManager.Services.Annotations;
+using ShiftManager.Tests.Helpers;
+using Xunit;
+
+namespace ShiftManager.Tests.UnitTests.Hubs;
+
+/// <summary>
+/// FX-2 round 3 (Team realtime): whatever the server sends to a desk's <c>overview-{c}</c> group is sent, in the same call, to that
+/// desk's <c>team-{c}</c> group too - shift / leave overlays, note and annotation events alike - so the Team page, which shows the same
+/// desk's data read-only, refreshes live. Only while FF_CALENDAR_ANNOTATIONS is on (the hub refuses a Team join otherwise), never for
+/// any other group, free text is stripped from the copy (the Team page only refreshes on an event, it never reads one), and a failing
+/// copy never breaks the primary send. Real <see cref="CalendarNotificationService"/> over a recording <c>IHubContext</c>.
+/// </summary>
+public sealed class CalendarTeamMirrorTests
+{
+    private static readonly DateOnly Day = new(2026, 12, 20);
+
+    private static (CalendarNotificationService Service, List<(string Group, string Method, object?[] Args)> Sent) Publisher(
+        bool? switchOn, Func<string, bool>? failFor = null)
+    {
+        var sent = new List<(string, string, object?[])>();
+        var hub = new Mock<IHubContext<CalendarHub>>();
+        hub.Setup(h => h.Clients.Group(It.IsAny<string>())).Returns<string>(group =>
+        {
+            var proxy = new Mock<IClientProxy>();
+            proxy.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+                .Callback<string, object?[], CancellationToken>((method, args, _) => sent.Add((group, method, args)))
+                .Returns<string, object?[], CancellationToken>((_, _, _) =>
+                    failFor is not null && failFor(group) ? Task.FromException(new InvalidOperationException("dead")) : Task.CompletedTask);
+            return proxy.Object;
+        });
+        IAnnotationFeature? feature = null;
+        if (switchOn is bool on)
+        {
+            var mock = new Mock<IAnnotationFeature>();
+            mock.Setup(f => f.IsEnabledAsync()).ReturnsAsync(on);
+            feature = mock.Object;
+        }
+        return (new CalendarNotificationService(hub.Object, NullLogger<CalendarNotificationService>.Instance, feature), sent);
+    }
+
+    private static CalendarAssignmentChangedEvent Assignment() => new(0, 7, null, Day, 3, string.Empty, "updated");
+
+    [Fact]
+    public async Task AnOverviewSend_AlsoGoesToTheTeamGroup_WhenTheSwitchIsOn()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+        var evt = Assignment();
+
+        await service.NotifyAssignmentChangedAsync("overview-12", evt);
+
+        sent.Select(s => s.Group).Should().Equal("overview-12", "team-12");
+        sent.Should().OnlyContain(s => s.Method == "AssignmentChanged");
+        sent[1].Args.Should().ContainSingle().Which.Should().Be(evt, "the very same event");
+    }
+
+    [Fact]
+    public async Task EveryEventKindOfTheOverviewGroup_IsMirrored()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+
+        await service.NotifyAssignmentChangedAsync("overview-5", Assignment());
+        await service.NotifyChoreChangedAsync("overview-5", new CalendarChoreChangedEvent(1, 7, Day, 0, string.Empty, "updated"));
+        await service.NotifyNoteChangedAsync("overview-5", new CalendarNoteChangedEvent(7, Day, "secret text", "updated"));
+        await service.NotifyTextEntryChangedAsync("overview-5", new CalendarTextEntryChangedEvent(1, 7, Day, "secret text", "created"));
+        await service.NotifyDayNoteChangedAsync("overview-5", new CalendarDayNoteChangedEvent(1, 1, null, null, Day, "created"));
+        await service.NotifyAnnotationChangedAsync("overview-5", new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "cell", Day, 7, "note", 1, "edited"));
+        await service.NotifyAnnotationsBulkChangedAsync("overview-5", new AnnotationsBulkChangedEvent("overview:5", Day, Day));
+
+        sent.Where(s => s.Group == "team-5").Select(s => s.Method).Should().Equal(
+            sent.Where(s => s.Group == "overview-5").Select(s => s.Method), "one copy of each, in the same order");
+        sent.Count(s => s.Group == "team-5").Should().Be(7);
+    }
+
+    [Fact]
+    public async Task TheCopy_CarriesNoFreeText()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+
+        await service.NotifyNoteChangedAsync("overview-5", new CalendarNoteChangedEvent(7, Day, "secret text", "updated"));
+        await service.NotifyTextEntryChangedAsync("overview-5", new CalendarTextEntryChangedEvent(1, 7, Day, "secret text", "created"));
+
+        ((CalendarNoteChangedEvent)sent.Single(s => s.Group == "overview-5" && s.Method == "NoteChanged").Args[0]!).Note.Should().Be("secret text", "the Overview copy is unchanged");
+        ((CalendarNoteChangedEvent)sent.Single(s => s.Group == "team-5" && s.Method == "NoteChanged").Args[0]!).Note.Should().BeNull();
+        ((CalendarTextEntryChangedEvent)sent.Single(s => s.Group == "team-5" && s.Method == "TextEntryChanged").Args[0]!).Text.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SwitchOff_OrNoFeature_NothingIsMirrored()
+    {
+        foreach (bool? switchOn in new bool?[] { false, null })
+        {
+            var (service, sent) = Publisher(switchOn);
+            await service.NotifyAssignmentChangedAsync("overview-12", Assignment());
+            sent.Select(s => s.Group).Should().Equal("overview-12");
+        }
+    }
+
+    [Theory]
+    [InlineData("shifts-1-5")]
+    [InlineData("chores-1")]
+    [InlineData("oncall-1")]
+    [InlineData("team-1")]
+    [InlineData("overview-")]
+    [InlineData("overview-x")]
+    [InlineData("overview-0")]
+    [InlineData("overview-12-3")]
+    [InlineData("overviews-12")]
+    public async Task OnlyAnOverviewGroup_IsMirrored(string group)
+    {
+        var (service, sent) = Publisher(switchOn: true);
+
+        await service.NotifyAssignmentChangedAsync(group, Assignment());
+
+        sent.Select(s => s.Group).Should().Equal(group);
+    }
+
+    [Fact]
+    public async Task AFailingCopy_NeverBreaksThePrimarySend()
+    {
+        var (service, sent) = Publisher(switchOn: true, failFor: g => g.StartsWith("team-", StringComparison.Ordinal));
+
+        var act = () => service.NotifyAssignmentChangedAsync("overview-12", Assignment());
+
+        await act.Should().NotThrowAsync();
+        sent.Select(s => s.Group).Should().Equal("overview-12", "team-12");
+    }
+
+    [Fact]
+    public async Task AFailingPrimary_StillSurfacesItsError_AndSendsNoCopy()
+    {
+        var (service, sent) = Publisher(switchOn: true, failFor: g => g.StartsWith("overview-", StringComparison.Ordinal));
+
+        var act = () => service.NotifyAssignmentChangedAsync("overview-12", Assignment());
+
+        await act.Should().ThrowAsync<InvalidOperationException>("the callers' best-effort guards own that");
+        sent.Select(s => s.Group).Should().Equal("overview-12");
+    }
+
+    [Fact]
+    public async Task ABrokenSwitchRead_NeverBreaksThePrimarySend()
+    {
+        var sent = new List<string>();
+        var hub = new Mock<IHubContext<CalendarHub>>();
+        hub.Setup(h => h.Clients.Group(It.IsAny<string>())).Returns<string>(group =>
+        {
+            var proxy = new Mock<IClientProxy>();
+            proxy.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+                .Callback<string, object?[], CancellationToken>((_, _, _) => sent.Add(group)).Returns(Task.CompletedTask);
+            return proxy.Object;
+        });
+        var feature = new Mock<IAnnotationFeature>();
+        feature.Setup(f => f.IsEnabledAsync()).ThrowsAsync(new InvalidOperationException("db down"));
+        var service = new CalendarNotificationService(hub.Object, NullLogger<CalendarNotificationService>.Instance, feature.Object);
+
+        var act = () => service.NotifyAssignmentChangedAsync("overview-12", Assignment());
+
+        await act.Should().NotThrowAsync();
+        sent.Should().Equal("overview-12");
+    }
+}
