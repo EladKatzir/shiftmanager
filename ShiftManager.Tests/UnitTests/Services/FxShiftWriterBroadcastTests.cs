@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
@@ -22,6 +23,9 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxShiftWriterBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts16 = { "shifts-1-5", "shifts-1-6" };
+    private static readonly string[] GroupsShifts15Shifts10 = { "shifts-1-5", "shifts-1-0" };
+
     private static readonly DateOnly Future = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private FxBroadcastKit _kit = new();
@@ -41,7 +45,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
         var localization = new Mock<ILocalizationService>();
-        localization.Setup(l => l.FormatMediumDate(It.IsAny<DateOnly>())).Returns<DateOnly>(d => d.ToString("yyyy-MM-dd"));
+        localization.Setup(l => l.FormatMediumDate(It.IsAny<DateOnly>())).Returns<DateOnly>(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         var companyLocalization = new Mock<ICompanyLocalizationService>();
         companyLocalization.Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>())).ReturnsAsync("Morning");
         return new TraineeService(_kit.Db, NullLogger<TraineeService>.Instance, Mock.Of<INotificationService>(), Mock.Of<ITenantResolver>(),
@@ -171,7 +175,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (_, error) = await api.ApproveSwapRequestAsync(W.DeskA, request, W.Admin);
 
         error.Should().BeNull();
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6" });
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts16);
         _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction && a.Event.ChangeType == "updated");
         _kit.Hub.ShiftCalendars.Single(a => a.Group == "shifts-1-5").Event.ShiftInstanceId.Should().Be(from);
         _kit.Hub.ShiftCalendars.Single(a => a.Group == "shifts-1-6").Event.ShiftInstanceId.Should().Be(to);
@@ -233,7 +237,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (success, _) = await Vacation().ApproveAsync(request, W.Admin);
 
         success.Should().BeTrue();
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts10);
         _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.Date == Future && !a.InTransaction);
         _kit.Hub.PrimarySends.Should().Be(2);
     }

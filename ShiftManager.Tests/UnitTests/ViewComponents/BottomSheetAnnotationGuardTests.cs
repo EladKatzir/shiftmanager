@@ -26,10 +26,18 @@ public sealed class BottomSheetAnnotationGuardTests
 
     private static readonly DateOnly Day = new(2026, 12, 13);
 
+    // The four controls the guard names. The open text popover (cal-annot-popover) is NOT one of them any more (FX-FINAL review minor 10): the
+    // expand script appends it to document.body, never inside a cell, so a click in it never reaches the guard (the handler returns at
+    // closest('.excel-calendar__cell') first). ThePopover_LivesOnTheBody_SoTheGuardNeedsNoEntryForIt keeps that premise pinned.
     private static readonly string[] GuardClasses =
     {
-        "cal-notes-marker", "cal-annot__expand", "cal-annot__edit", "cal-ctx-ind", "cal-annot-popover"
+        "cal-notes-marker", "cal-annot__expand", "cal-annot__edit", "cal-ctx-ind"
     };
+
+    private const string PopoverClass = "cal-annot-popover";
+
+    // Every class of the annotation layer that the switch-off markup must never carry and that no other page may write.
+    private static readonly string[] LayerClasses = GuardClasses.Append(PopoverClass).ToArray();
 
     private readonly RazorPartialRenderer _renderer;
 
@@ -47,7 +55,7 @@ public sealed class BottomSheetAnnotationGuardTests
         var declaration = Regex.Match(js, @"var ANNOTATION_CONTROLS = '(?<list>[^']+)';");
         declaration.Success.Should().BeTrue("one named selector list");
         declaration.Groups["list"].Value.Split(',').Select(s => s.Trim())
-            .Should().BeEquivalentTo(GuardClasses.Select(c => "." + c), "the marker, the expand control, the pencil, the context indicator and the open popover");
+            .Should().BeEquivalentTo(GuardClasses.Select(c => "." + c), "the marker, the expand control, the pencil and the context indicator (the open popover lives on the body, outside every cell)");
 
         var handlerStart = js.IndexOf("var cell = e.target.closest('.excel-calendar__cell');", StringComparison.Ordinal);
         handlerStart.Should().BeGreaterThan(-1, "the capture click handler of the cells");
@@ -57,6 +65,23 @@ public sealed class BottomSheetAnnotationGuardTests
         guard.Should().BeLessThan(handler.IndexOf("extractCellData(cell)", StringComparison.Ordinal), "nothing is read from the cell for a control's tap");
         guard.Should().BeLessThan(handler.IndexOf("e.preventDefault()", StringComparison.Ordinal), "the guard swallows nothing: it only returns");
         js.Split("ANNOTATION_CONTROLS").Length.Should().Be(3, "declared once, used once");
+    }
+
+    [Fact]
+    public void ThePopover_LivesOnTheBody_SoTheGuardNeedsNoEntryForIt()
+    {
+        // FX-FINAL review minor 10 removed '.cal-annot-popover' from the guard list as dead. It is dead only while the popover is never inside a
+        // cell: the sheet handler returns at closest('.excel-calendar__cell') before the guard, so a click in a popover on the body cannot
+        // reach it. If the popover were ever appended into a cell, this fails and the entry has to come back.
+        var expand = CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-annotation-expand.js");
+        Regex.Matches(expand, @"popover = el\('div', 'cal-annot-popover'\);").Count.Should().Be(1, "the one place the popover is built");
+        Regex.Matches(expand, @"\.appendChild\(popover\)").Count.Should().Be(1, "and the one place it is attached");
+        expand.Should().Contain("document.body.appendChild(popover);", "attached to the body, outside every cell");
+
+        var js = Sheet;
+        js.Should().NotContain("." + PopoverClass, "the guard no longer names the popover");
+        var handler = js[js.IndexOf("var cell = e.target.closest('.excel-calendar__cell');", StringComparison.Ordinal)..];
+        handler.IndexOf("if (!cell) return;", StringComparison.Ordinal).Should().BeInRange(0, 120, "the handler leaves at once for a click outside every cell");
     }
 
     [Fact]
@@ -80,7 +105,7 @@ public sealed class BottomSheetAnnotationGuardTests
     {
         var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests.GridView, CalendarGridSwitchOffPinTests.Grid(calendarType));
 
-        foreach (var cssClass in GuardClasses.Concat(new[] { "cal-annot" }))
+        foreach (var cssClass in LayerClasses.Concat(new[] { "cal-annot" }))
             html.Should().NotContain(cssClass, $"the switch-off markup is byte-identical to before: no '{cssClass}'");
     }
 
@@ -92,7 +117,7 @@ public sealed class BottomSheetAnnotationGuardTests
     {
         var html = await _renderer.RenderAsync(CalendarGridSwitchOffPinTests.RowView, CalendarGridSwitchOffPinTests.RowOf(index));
 
-        foreach (var cssClass in GuardClasses.Concat(new[] { "cal-annot" }))
+        foreach (var cssClass in LayerClasses.Concat(new[] { "cal-annot" }))
             html.Should().NotContain(cssClass);
     }
 
@@ -108,7 +133,7 @@ public sealed class BottomSheetAnnotationGuardTests
         var writers = Directory.EnumerateFiles(root, "*.cshtml", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                         && !f.Contains("FinalProductPublish", StringComparison.Ordinal) && !f.Contains($"{Path.DirectorySeparatorChar}ShiftManager.Tests{Path.DirectorySeparatorChar}"))
-            .Where(f => GuardClasses.Any(c => File.ReadAllText(f).Contains(c, StringComparison.Ordinal)))
+            .Where(f => LayerClasses.Any(c => File.ReadAllText(f).Contains(c, StringComparison.Ordinal)))
             .ToList();
         writers.Should().BeEquivalentTo(files, "no other page writes a guarded class");
 

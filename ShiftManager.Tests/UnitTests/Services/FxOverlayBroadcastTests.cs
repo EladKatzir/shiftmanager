@@ -18,6 +18,19 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// </summary>
 public sealed class FxOverlayBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsOverview2 = { "overview-2" };
+    private static readonly string[] GroupsChores1Overview1 = { "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts15Shifts16Chores1Overview1 = { "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" };
+    private static readonly string[] GroupsChores1Shifts15Shifts10Overview1 = { "chores-1", "shifts-1-5", "shifts-1-0", "overview-1" };
+    private static readonly string[] GroupsChores1Shifts10Overview1Overview2 = { "chores-1", "shifts-1-0", "overview-1", "overview-2" };
+    private static readonly string[] GroupsChores2Shifts20Overview3 = { "chores-2", "shifts-2-0", "overview-3" };
+    private static readonly string[] GroupsChores1 = { "chores-1" };
+    private static readonly string[] GroupsShifts15Chores1Overview1 = { "shifts-1-5", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts15Chores1Overview1Overview2 = { "shifts-1-5", "chores-1", "overview-1", "overview-2" };
+    private static readonly string[] GroupsShifts15Shifts10Chores1Overview1 = { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts20Chores2Overview3 = { "shifts-2-0", "chores-2", "overview-3" };
+    private static readonly string[] GroupsShifts15Shifts10Chores1 = { "shifts-1-5", "shifts-1-0", "chores-1" };
+
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private readonly FxBroadcastKit _kit = new();
@@ -37,7 +50,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyInstancesAsync(new[] { instance }, W.UserA, ShiftChange.Assigned);
 
-        Assignments.Should().BeEquivalentTo(new[] { "shifts-1-5", "chores-1", "overview-1" }, "own calendar + the person's overlays, one each");
+        Assignments.Should().BeEquivalentTo(GroupsShifts15Chores1Overview1, "own calendar + the person's overlays, one each");
         _kit.Hub.Assignment.Single(a => a.Group == "overview-1").Event.UserId.Should().Be(W.UserA);
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
     }
@@ -50,7 +63,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyInstancesAsync(new[] { instance }, null, ShiftChange.Updated);
 
-        Assignments.Should().BeEquivalentTo(new[] { "shifts-1-5", "chores-1", "overview-1", "overview-2" },
+        Assignments.Should().BeEquivalentTo(GroupsShifts15Chores1Overview1Overview2,
             "UserA is on DeskA and UserB on DeskB (one molecule): one Chores group, one Overview per desk");
         _kit.Hub.Assignment.Where(a => a.Group != "shifts-1-5").Should().OnlyContain(a => a.Event.UserId == null || a.Event.UserId == W.UserA || a.Event.UserId == W.UserB);
     }
@@ -75,7 +88,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyPersonAsync(W.UserA, Day, ShiftChange.Updated);
 
-        Assignments.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "chores-1", "overview-1" });
+        Assignments.Should().BeEquivalentTo(GroupsShifts15Shifts10Chores1Overview1);
     }
 
     [Fact]
@@ -83,7 +96,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
     {
         await _kit.Shifts.NotifyPersonAsync(W.UserC, Day, ShiftChange.Updated);   // DeskC, molecule 2
 
-        Assignments.Should().BeEquivalentTo(new[] { "shifts-2-0", "chores-2", "overview-3" });
+        Assignments.Should().BeEquivalentTo(GroupsShifts20Chores2Overview3);
     }
 
     [Fact]
@@ -91,7 +104,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
     {
         await _kit.Shifts.NotifyPersonAtAsync(W.UserC, 1, 5, Day, ShiftChange.Updated);   // UserC "used to be" at molecule 1 / job type 5
 
-        Assignments.Should().Contain(new[] { "shifts-1-5", "shifts-1-0", "chores-1" });
+        Assignments.Should().Contain(GroupsShifts15Shifts10Chores1);
         Assignments.Should().NotContain(g => g.StartsWith("shifts-2"), "only the old home is announced here");
     }
 
@@ -100,7 +113,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
     {
         await _kit.Shifts.NotifyDeskAsync(W.DeskB, Day, ShiftChange.Updated);
 
-        Assignments.Should().BeEquivalentTo(new[] { "overview-2" });
+        Assignments.Should().BeEquivalentTo(GroupsOverview2);
         _kit.Hub.Total.Should().Be(1);
     }
 
@@ -135,7 +148,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, new[] { W.UserA }, ShiftChange.Assigned);
 
-        Assignments.Should().BeEquivalentTo(new[] { "chores-1", "overview-1" });
+        Assignments.Should().BeEquivalentTo(GroupsChores1Overview1);
     }
 
     [Fact]
@@ -148,7 +161,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, new[] { W.UserA }, ShiftChange.Assigned);
 
-        Assignments.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" },
+        Assignments.Should().BeEquivalentTo(GroupsShifts15Shifts16Chores1Overview1,
             "the handler already sent shifts-1-0 itself");
     }
 
@@ -162,7 +175,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Chores.NotifyChoreAsync(chore, "assigned");
 
-        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-1", "shifts-1-5", "shifts-1-0", "overview-1" });
+        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(GroupsChores1Shifts15Shifts10Overview1);
         _kit.Hub.Chore.Should().OnlyContain(c => !c.InTransaction && c.Event.UserId == W.UserA);
         _kit.Hub.Assignment.Should().BeEmpty("a chore is announced with the chore event");
     }
@@ -178,7 +191,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         var groups = _kit.Hub.Chore.Select(c => c.Group).ToList();
         groups.Should().OnlyHaveUniqueItems();
-        groups.Should().BeEquivalentTo(new[] { "chores-1", "shifts-1-0", "overview-1", "overview-2" });
+        groups.Should().BeEquivalentTo(GroupsChores1Shifts10Overview1Overview2);
     }
 
     [Fact]
@@ -188,7 +201,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Chores.NotifyChoreAsync(chore, "assigned");
 
-        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-2", "shifts-2-0", "overview-3" });
+        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(GroupsChores2Shifts20Overview3);
     }
 
     [Fact]
@@ -199,6 +212,6 @@ public sealed class FxOverlayBroadcastTests : IDisposable
 
         await _kit.Chores.NotifyChoreAsync(chore, "unassigned");
 
-        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-1" });
+        _kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(GroupsChores1);
     }
 }

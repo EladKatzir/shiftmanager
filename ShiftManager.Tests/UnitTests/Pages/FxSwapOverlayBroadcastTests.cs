@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -25,6 +26,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxSwapOverlayBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Chores1Overview1 = { "shifts-1-5", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts15Chores1Overview1Overview2 = { "shifts-1-5", "chores-1", "overview-1", "overview-2" };
+
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private readonly FxBroadcastKit _kit = new();
@@ -53,7 +57,7 @@ public sealed class FxSwapOverlayBroadcastTests : IDisposable
         {
             HttpContext = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString()) }, "fx2-test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, actor.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
             }
         };
         return model;
@@ -86,7 +90,7 @@ public sealed class FxSwapOverlayBroadcastTests : IDisposable
 
         await Requests(W.Admin).OnPostApproveSwapAsync(request);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "chores-1", "overview-1", "overview-2" },
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Chores1Overview1Overview2,
             "UserA (DeskA) gave the shift to UserB (DeskB): both desks' Overview, the molecule's Chores, one event each");
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
     }
@@ -100,7 +104,7 @@ public sealed class FxSwapOverlayBroadcastTests : IDisposable
         var (_, error) = await api.ApproveSwapRequestAsync(W.DeskA, request, W.Admin);
 
         error.Should().BeNull();
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "chores-1", "overview-1" },
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Chores1Overview1,
             "the slot is empty now: the removed person's desk and molecule are told, not read off the slot");
         _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
     }

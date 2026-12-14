@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -30,6 +31,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxTableFanOutTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts16Chores1Overview1 = { "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" };
+    private static readonly string[] GroupsShifts15Shifts16 = { "shifts-1-5", "shifts-1-6" };
+
     private static readonly DateOnly Day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
 
     private readonly FxBroadcastKit _kit = new();
@@ -83,7 +87,7 @@ public sealed class FxTableFanOutTests : IDisposable
         {
             HttpContext = new DefaultHttpContext
             {
-                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
             }
         };
         return model;
@@ -220,14 +224,14 @@ public sealed class FxTableFanOutTests : IDisposable
     {
         var type = await SharedTypeAsync();
         var (source, _) = await _kit.AddInstanceAsync(type, Day, W.UserA);
-        var targets = new List<string> { Day.AddDays(1).ToString("yyyy-MM-dd"), Day.AddDays(2).ToString("yyyy-MM-dd"), Day.AddDays(3).ToString("yyyy-MM-dd") };
+        var targets = new List<string> { Day.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Day.AddDays(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Day.AddDays(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
 
         Succeeded(await Table().OnPostFillRangeAsync(new TableModel.FillRangeRequest { SourceInstanceId = source, TargetDates = targets, Mode = "exact" }));
 
         // the handler itself sends one "Filled" event per date to shifts-1-0 (existing behaviour); the fan-out adds each OTHER group once
         var others = _kit.Hub.Assignment.Select(a => a.Group).Where(g => g != "shifts-1-0").ToList();
         others.Should().OnlyHaveUniqueItems("three filled dates are one coalesced refresh per other group");
-        others.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" });
+        others.Should().BeEquivalentTo(GroupsShifts15Shifts16Chores1Overview1);
         _kit.Hub.Assignment.Count(a => a.Group == "shifts-1-0").Should().Be(3, "the pre-existing per-date events of the handler are untouched");
     }
 
@@ -242,7 +246,7 @@ public sealed class FxTableFanOutTests : IDisposable
             Name = "Evening-X", StartTime = "16:00", EndTime = "23:00", MoleculeId = W.Molecule1, JobTypeId = null
         }));
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6" },
+        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts16,
             "the handler's own CapacityChanged went to shifts-1-0; the job-type calendars that render the new shared type learn too");
     }
 

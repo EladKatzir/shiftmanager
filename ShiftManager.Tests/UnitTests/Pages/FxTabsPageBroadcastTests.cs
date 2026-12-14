@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +28,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxTabsPageBroadcastTests : IDisposable
 {
+    private static readonly int[] Ids999999 = { 999_999 };
+
     private readonly FxBroadcastKit _kit = new();
 
     public void Dispose() => _kit.Dispose();
@@ -42,7 +45,7 @@ public sealed class FxTabsPageBroadcastTests : IDisposable
             Mock.Of<IJobTypeService>(), grants.Object, Mock.Of<ICompanyContext>(), Mock.Of<IAuditLogService>());
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         };
         page.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http };
         page.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
@@ -97,7 +100,7 @@ public sealed class FxTabsPageBroadcastTests : IDisposable
     {
         await SeedScopeAsync();
 
-        var result = await CreateForm(new[] { 999_999 }).OnPostCreateAsync();   // a shift type that is not in the calendar's scope
+        var result = await CreateForm(Ids999999).OnPostCreateAsync();   // a shift type that is not in the calendar's scope
 
         result.Should().BeOfType<RedirectToPageResult>();
         (await _kit.Db.ShiftTabs.CountAsync()).Should().Be(0, "the transaction rolled the insert back");
@@ -142,7 +145,7 @@ public sealed class FxTabsPageBroadcastTests : IDisposable
     {
         await SeedScopeAsync();
         var tabId = await SeedTabAsync();
-        var page = CreateForm(new[] { 999_999 });   // the rename succeeds first, then the shift-type set is refused
+        var page = CreateForm(Ids999999);   // the rename succeeds first, then the shift-type set is refused
         page.EditTabId = tabId;
         page.NameEn = "Beta";
         page.NameHe = "Beta-he";

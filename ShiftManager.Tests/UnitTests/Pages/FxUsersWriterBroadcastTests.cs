@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -26,6 +27,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxUsersWriterBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts15Shifts10 = { "shifts-1-5", "shifts-1-0" };
+
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Today);
     private static readonly DateOnly Future = Today.AddDays(10);
     private static readonly DateOnly Past = Today.AddDays(-10);
@@ -63,7 +66,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
             _kit.Chores, _kit.Shifts, _kit.OnCall);
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         };
         model.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http };
         model.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
@@ -186,7 +189,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostDoesShiftsAsync(W.UserA, doesShifts: false, deleteFutureShifts: false);
         _kit.Hub.ShiftCalendars.Should().NotContain(a => a.Event.ChangeType == "unassigned", "nothing was removed");
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" }, "only the person's row moved (round 2 roster change)");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts10, "only the person's row moved (round 2 roster change)");
 
         _kit.Hub.Assignment.Clear();
         await Model().OnPostDoesShiftsAsync(W.UserA, doesShifts: false, deleteFutureShifts: true);
@@ -224,12 +227,12 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostToggleAsync(W.UserA);
 
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts10);
         _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.ChangeType == "updated" && !a.InTransaction);
 
         _kit.Hub.Assignment.Clear();
         await Model().OnPostToggleAsync(W.UserA);
-        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" }, "back on the roster");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts10, "back on the roster");
     }
 
     [Fact]

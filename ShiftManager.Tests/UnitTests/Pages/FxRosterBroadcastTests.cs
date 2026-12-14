@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +28,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class FxRosterBroadcastTests : IDisposable
 {
+    private static readonly string[] GroupsShifts10Chores1Overview1 = { "shifts-1-0", "chores-1", "overview-1" };
+
     private readonly FxBroadcastKit _kit = new();
 
     public void Dispose() => _kit.Dispose();
@@ -60,7 +63,7 @@ public sealed class FxRosterBroadcastTests : IDisposable
             _kit.Chores, _kit.Shifts, _kit.OnCall);
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString()) }, "fx2-test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))
         };
         model.PageContext = new Microsoft.AspNetCore.Mvc.RazorPages.PageContext { HttpContext = http };
         model.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
@@ -168,7 +171,7 @@ public sealed class FxRosterBroadcastTests : IDisposable
         var created = await _kit.Db.Users.IgnoreQueryFilters().SingleAsync(u => u.Email == "new.person@test.local");
         var groups = _kit.Hub.Assignment.Select(a => a.Group).ToList();
         groups.Should().OnlyHaveUniqueItems();
-        groups.Should().BeEquivalentTo(new[] { "shifts-1-0", "chores-1", "overview-1" });
+        groups.Should().BeEquivalentTo(GroupsShifts10Chores1Overview1);
         _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == created.Id && !a.InTransaction);
     }
 }
