@@ -64,7 +64,19 @@ public interface IShiftBroadcaster
     /// send never reached) and the overlays (see <see cref="NotifyInstancesAsync"/>) - without sending the own group a second time.
     /// One event per distinct group. Never throws.
     /// </summary>
-    Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType);
+    /// <param name="shiftInstanceIds">The instances that changed.</param>
+    /// <param name="people">People who are no longer (or not only) read off the instances' slots - the one just removed or replaced, a
+    /// cleared trainee: their desks' Overview and molecule's Chores calendar are refreshed too. May be empty; the people still on
+    /// the slots are always included.</param>
+    /// <param name="changeType">The wire change type.</param>
+    Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, IReadOnlyCollection<int> people, string changeType);
+
+    /// <summary>
+    /// As <see cref="NotifyOtherCalendarsOfInstancesAsync"/> for a change the instances no longer show (a deleted instance) or that is
+    /// about the shift type itself (a new custom type): the calendars the SHARED type appears on other than its own group, plus the
+    /// overlays of <paramref name="people"/>. A typed shift type has no other calendar, so only the overlays are sent. Never throws.
+    /// </summary>
+    Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly date, IReadOnlyCollection<int> people, string changeType);
 
     /// <summary>
     /// What one desk's Overview / Team renders changed for a person who is no longer (or not yet) found by their home (a person just

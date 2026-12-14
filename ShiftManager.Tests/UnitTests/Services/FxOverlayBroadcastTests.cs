@@ -133,7 +133,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
         var shiftType = await _kit.AddShiftTypeAsync(1, 5);
         var (instance, _) = await _kit.AddInstanceAsync(shiftType, Day, W.UserA);
 
-        await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, W.UserA, ShiftChange.Assigned);
+        await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, new[] { W.UserA }, ShiftChange.Assigned);
 
         Assignments.Should().BeEquivalentTo(new[] { "chores-1", "overview-1" });
     }
@@ -146,7 +146,7 @@ public sealed class FxOverlayBroadcastTests : IDisposable
         var shared = await _kit.AddShiftTypeAsync(1, null, "HOME");
         var (instance, _) = await _kit.AddInstanceAsync(shared, Day, W.UserA);
 
-        await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, W.UserA, ShiftChange.Assigned);
+        await _kit.Shifts.NotifyOtherCalendarsOfInstancesAsync(new[] { instance }, new[] { W.UserA }, ShiftChange.Assigned);
 
         Assignments.Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6", "chores-1", "overview-1" },
             "the handler already sent shifts-1-0 itself");

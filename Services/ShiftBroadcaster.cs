@@ -36,10 +36,40 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
 
     /// <inheritdoc/>
-    public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
-        => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: true);
+    public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, IReadOnlyCollection<int> people, string changeType)
+    {
+        ArgumentNullException.ThrowIfNull(people);
+        var distinct = people.Where(p => p > 0).Distinct().ToList();
+        return NotifyInstancesCoreAsync(shiftInstanceIds, distinct.Count == 1 ? distinct[0] : null, changeType, excludeOwnCalendar: true, distinct);
+    }
 
-    private async Task NotifyInstancesCoreAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType, bool excludeOwnCalendar)
+    /// <inheritdoc/>
+    public async Task NotifyOtherCalendarsOfShiftTypeAsync(int shiftTypeId, DateOnly date, IReadOnlyCollection<int> people, string changeType)
+    {
+        ArgumentNullException.ThrowIfNull(people);
+        if (shiftTypeId <= 0)
+            return;
+        try
+        {
+            var type = await _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking()
+                .Where(t => t.Id == shiftTypeId && t.MoleculeId != null)
+                .Select(t => new { MoleculeId = t.MoleculeId!.Value, t.JobTypeId })
+                .FirstOrDefaultAsync();
+            if (type is null)
+                return;
+            var own = CalendarGroups.Shifts(type.MoleculeId, type.JobTypeId);
+            foreach (var group in (await GroupsForShiftTypeAsync(type.MoleculeId, type.JobTypeId)).Where(g => g != own))
+                await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, date, shiftTypeId, string.Empty, changeType));
+            await SendOverlaysAsync(await CalendarHomes.ResolveAsync(_db, people), date, changeType);
+        }
+        catch (Exception ex)
+        {
+            LogShiftTypeFailed(_logger, ex, shiftTypeId);
+        }
+    }
+
+    private async Task NotifyInstancesCoreAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType, bool excludeOwnCalendar,
+        IReadOnlyCollection<int>? extraPeople = null)
     {
         ArgumentNullException.ThrowIfNull(shiftInstanceIds);
         if (shiftInstanceIds.Count == 0)
@@ -93,6 +123,8 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             var people = new HashSet<int>();
             if (userId is > 0)
                 people.Add(userId.Value);
+            if (extraPeople is not null)
+                people.UnionWith(extraPeople.Where(p => p > 0));
             foreach (var chunk in rows.Select(r => r.Id).Chunk(500))
             {
                 // SECURITY-AUDITED: SAFE - assignments of explicit instance ids; only the person ids are selected.
