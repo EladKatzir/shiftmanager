@@ -18,6 +18,10 @@ namespace ShiftManager.Services;
 /// the instances of job-type-less shift types and every person of m. So a shift type WITH a job type goes to its own calendar,
 /// a SHARED one (no job type: HOME, OFFLINE, ...) to <c>shifts-{m}-0</c> and to every job-type calendar of m that has people, and a
 /// person goes to the calendar of their home molecule and job type plus <c>shifts-{m}-0</c>. Never outside the molecule.</para>
+/// <para><b>Overlays (F1).</b> A shift or leave write also changes what two other calendars render for the people concerned: the Chores
+/// calendar of their home molecule (<c>chores-{m}</c>) and the Overview / Team of their home desk (<c>overview-{c}</c>). They get the same
+/// <c>AssignmentChanged</c> (those pages answer it with their normal refresh), one per distinct group, inside the people's own
+/// molecule and desk only.</para>
 /// </summary>
 public interface IShiftBroadcaster
 {

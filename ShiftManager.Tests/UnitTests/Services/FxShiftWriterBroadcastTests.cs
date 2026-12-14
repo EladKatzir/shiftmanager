@@ -71,13 +71,13 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         (await Trainees().AssignTraineeToShiftAsync(assignment, W.UserB, W.Admin)).Should().BeTrue();
 
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.UserId.Should().Be(W.UserA);
         sent.Event.ChangeType.Should().Be("updated");
         sent.InTransaction.Should().BeFalse();
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         (await Trainees().RemoveTraineeFromShiftAsync(assignment, "Manual", W.Admin)).Should().BeTrue();
 
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.ChangeType.Should().Be("updated");
@@ -114,7 +114,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         (await Trainees().CancelAllShadowingAssignmentsAsync(W.UserB, "RoleChanged", W.Admin)).Should().Be(1);
 
-        _kit.Hub.Assignment.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
+        _kit.Hub.ShiftCalendars.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         await SetTraineeAsync(assignment, W.UserB);
         (await Trainees().CancelShadowingForTimeOffAsync(W.UserB, Future.ToDateTime(TimeOnly.MinValue), Future.ToDateTime(TimeOnly.MinValue))).Should().Be(1);
-        _kit.Hub.Assignment.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
+        _kit.Hub.ShiftCalendars.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         (await Trainees().AssignTraineeToShiftAsync(assignment, W.UserB, W.Admin)).Should().BeTrue();
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-5");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-5");
     }
 
     // ---- swap approval (REST) ---------------------------------------------------------------------------------
@@ -171,11 +171,11 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (_, error) = await api.ApproveSwapRequestAsync(W.DeskA, request, W.Admin);
 
         error.Should().BeNull();
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6" });
-        _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction && a.Event.ChangeType == "updated");
-        _kit.Hub.Assignment.Single(a => a.Group == "shifts-1-5").Event.ShiftInstanceId.Should().Be(from);
-        _kit.Hub.Assignment.Single(a => a.Group == "shifts-1-6").Event.ShiftInstanceId.Should().Be(to);
-        _kit.Hub.Total.Should().Be(2);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-6" });
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction && a.Event.ChangeType == "updated");
+        _kit.Hub.ShiftCalendars.Single(a => a.Group == "shifts-1-5").Event.ShiftInstanceId.Should().Be(from);
+        _kit.Hub.ShiftCalendars.Single(a => a.Group == "shifts-1-6").Event.ShiftInstanceId.Should().Be(to);
+        _kit.Hub.PrimarySends.Should().Be(2);
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         _kit.Hub.Assignment.Clear();
         (await api.ApproveSwapRequestAsync(W.DeskA, request, W.Admin)).Error.Should().NotBeNull("already approved");
 
-        _kit.Hub.Assignment.Should().BeEmpty("the second approval changed nothing");
+        _kit.Hub.ShiftCalendars.Should().BeEmpty("the second approval changed nothing");
     }
 
     // ---- approved time off ------------------------------------------------------------------------------------
@@ -233,9 +233,9 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (success, _) = await Vacation().ApproveAsync(request, W.Admin);
 
         success.Should().BeTrue();
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
-        _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.Date == Future && !a.InTransaction);
-        _kit.Hub.Total.Should().Be(2);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.Date == Future && !a.InTransaction);
+        _kit.Hub.PrimarySends.Should().Be(2);
     }
 
     [Fact]
@@ -259,8 +259,8 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (success, _) = await Vacation().UpdateRequestDatesAsync(request, Future, Future.AddDays(1), W.UserA);
 
         success.Should().BeTrue();
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-0");
-        _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == W.UserA && !a.InTransaction, "announced after the commit");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-0");
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && !a.InTransaction, "announced after the commit");
     }
 
     [Fact]
@@ -270,8 +270,8 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
 
         success.Should().BeTrue(error);
         id.Should().NotBeNull();
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-0");
-        _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.Date == Future);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-0");
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.Date == Future);
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var (success, _, _) = await Vacation().CreateApprovedManualTimeOffAsync(W.UserA, TimeOffType.Vacation, Future, Future, null, W.Admin);
 
         success.Should().BeTrue();
-        _kit.Hub.Assignment.Should().NotBeEmpty();
+        _kit.Hub.ShiftCalendars.Should().NotBeEmpty();
     }
 
     // ---- HOME rotation generation -----------------------------------------------------------------------------
@@ -308,8 +308,8 @@ public sealed class FxShiftWriterBroadcastTests : IDisposable
         var result = await HomeTypes().GenerateHomeShiftsAsync(1, Future.AddDays(-1), Future.AddDays(1), new List<int> { W.UserA }, W.Admin);
 
         result.Created.Should().Be(1);
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Equal("shifts-1-0");
-        _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Equal("shifts-1-0");
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction);
     }
 
     [Fact]

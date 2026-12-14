@@ -25,6 +25,16 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
 
     public List<(string Group, CalendarTabsChangedEvent Event, bool InTransaction)> Tabs { get; } = new();
 
+    /// <summary>The Chores calendar's own <c>ChoreChanged</c> sends (group <c>chores-*</c>): the chore announcements proper. The F1 overlay
+    /// sends of the same write (to the person's Shifts calendars and desk Overview) are in <see cref="Chore"/> only.</summary>
+    public List<(string Group, CalendarChoreChangedEvent Event, bool InTransaction)> ChoreCalendars
+        => Chore.Where(c => c.Group.StartsWith("chores-", StringComparison.Ordinal)).ToList();
+
+    /// <summary>The Shifts calendars' own <c>AssignmentChanged</c> sends (group <c>shifts-*</c>). The F1 overlay sends of the same write
+    /// (to the person's Chores calendar and desk Overview) are in <see cref="Assignment"/> only.</summary>
+    public List<(string Group, CalendarAssignmentChangedEvent Event, bool InTransaction)> ShiftCalendars
+        => Assignment.Where(a => a.Group.StartsWith("shifts-", StringComparison.Ordinal)).ToList();
+
     public int Other { get; private set; }
 
     /// <summary>How many sends were attempted (a failing send counts).</summary>
@@ -37,6 +47,11 @@ internal sealed class RecordingCalendarHub : ICalendarNotificationService
 
     public IEnumerable<string> Groups =>
         Chore.Select(c => c.Group).Concat(Assignment.Select(a => a.Group)).Concat(OnCall.Select(o => o.Group)).Concat(Tabs.Select(t => t.Group));
+
+    /// <summary>The sends to the calendars a writer's own data lives on (Chores' own group, Shifts' own groups, On-Call, tabs, other kinds):
+    /// <see cref="Total"/> without the F1 overlay sends (a chore to the person's Shifts calendars and desk Overview, a shift or leave to
+    /// the Chores calendar and desk Overview).</summary>
+    public int PrimarySends => ChoreCalendars.Count + ShiftCalendars.Count + OnCall.Count + Tabs.Count + Other;
 
     public int Total => Chore.Count + Assignment.Count + OnCall.Count + Tabs.Count + Other;
 

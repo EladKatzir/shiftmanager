@@ -46,12 +46,12 @@ public sealed class FxBroadcasterTests
 
         await kit.Chores.NotifyChoreAsync(ChoreRow(41, W.UserA, W.Molecule1, D, typeId: 7), ChoreChange.Assigned);
 
-        var sent = kit.Hub.Chore.Should().ContainSingle().Subject;
+        var sent = kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("chores-1");
         sent.InTransaction.Should().BeFalse();
         sent.Event.Should().Be(new CalendarChoreChangedEvent(41, W.UserA, D, 7, string.Empty, "assigned"));
         JsonSerializer.Serialize(sent.Event).Should().NotContain(SecretTitle).And.NotContain(SecretNote);
-        kit.Hub.Total.Should().Be(1, "no other kind of event");
+        kit.Hub.PrimarySends.Should().Be(1, "no other kind of event");
     }
 
     [Fact]
@@ -64,8 +64,8 @@ public sealed class FxBroadcasterTests
         await kit.Chores.NotifyAsync(W.Molecule1, new CalendarChoreChangedEvent(1, W.UserA, D, 0, string.Empty, "updated"));
 
         // FX-2 round 2 (R1): a bug fix, so not gated by FF_CALENDAR_ANNOTATIONS.
-        kit.Hub.Chore.Should().HaveCount(3);
-        kit.Hub.Chore.Should().OnlyContain(c => c.Group == "chores-1");
+        kit.Hub.ChoreCalendars.Should().HaveCount(3);
+        kit.Hub.ChoreCalendars.Should().OnlyContain(c => c.Group == "chores-1");
     }
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class FxBroadcasterTests
         var act = () => kit.Chores.NotifyChoreAsync(ChoreRow(41, W.UserA, W.Molecule1, D), ChoreChange.Assigned);
 
         await act.Should().NotThrowAsync("the write is already committed: a dead hub is logged, not turned into an error");
-        kit.Hub.Attempts.Should().Be(1);
+        kit.Hub.Attempts.Should().Be(3, "chores-1 and the two overlays (shifts-1-0, overview-1) were each tried once; a dead send does not stop the next");
     }
 
     [Fact]
@@ -106,13 +106,13 @@ public sealed class FxBroadcasterTests
 
         await kit.Chores.NotifyChoresAsync(rows, ChoreChange.Unassigned);
 
-        kit.Hub.Chore.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-1", "chores-2" }, "one event per molecule, never one per chore");
-        var m1 = kit.Hub.Chore.Single(c => c.Group == "chores-1").Event;
+        kit.Hub.ChoreCalendars.Select(c => c.Group).Should().BeEquivalentTo(new[] { "chores-1", "chores-2" }, "one event per molecule, never one per chore");
+        var m1 = kit.Hub.ChoreCalendars.Single(c => c.Group == "chores-1").Event;
         m1.ChoreId.Should().Be(0, "several chores of the molecule: no single id");
         m1.Date.Should().Be(D, "the earliest date");
         m1.ChangeType.Should().Be("unassigned");
-        kit.Hub.Chore.Single(c => c.Group == "chores-2").Event.ChoreId.Should().Be(4, "exactly one chore of the molecule: its id");
-        kit.Hub.Total.Should().Be(2);
+        kit.Hub.ChoreCalendars.Single(c => c.Group == "chores-2").Event.ChoreId.Should().Be(4, "exactly one chore of the molecule: its id");
+        kit.Hub.PrimarySends.Should().Be(2);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class FxBroadcasterTests
         await kit.Chores.NotifyAsync(W.Molecule2, evt);
         await kit.Chores.NotifyAsync(0, evt);
 
-        kit.Hub.Chore.Should().ContainSingle().Which.Should().Be(("chores-2", evt, false));
+        kit.Hub.ChoreCalendars.Should().ContainSingle().Which.Should().Be(("chores-2", evt, false));
     }
 
     // =========================================================================================================
@@ -150,7 +150,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyInstancesAsync(new[] { instanceId }, W.UserA, ShiftChange.Unassigned);
 
-        var sent = kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.InTransaction.Should().BeFalse();
         sent.Event.ShiftInstanceId.Should().Be(instanceId);
@@ -158,7 +158,7 @@ public sealed class FxBroadcasterTests
         sent.Event.Date.Should().Be(D);
         sent.Event.ShiftTypeId.Should().Be(typeId);
         sent.Event.ChangeType.Should().Be("unassigned");
-        kit.Hub.Total.Should().Be(1);
+        kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyInstancesAsync(new[] { instanceId }, W.UserA, ShiftChange.Assigned);
 
-        kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6" },
+        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-0", "shifts-1-5", "shifts-1-6" },
             "a shared type renders on the job-type-less calendar and on every job-type calendar that has people, inside Molecule 1");
-        kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
+        kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction);
     }
 
     [Fact]
@@ -189,10 +189,10 @@ public sealed class FxBroadcasterTests
         var (i3, _) = await kit.AddInstanceAsync(t2, D, W.UserC);
 
         await kit.Shifts.NotifyInstancesAsync(new[] { i1, i2 }, null, ShiftChange.Unassigned);
-        kit.Hub.Assignment.Should().ContainSingle("two instances of one calendar: one event").Which.Group.Should().Be("shifts-1-5");
+        kit.Hub.ShiftCalendars.Should().ContainSingle("two instances of one calendar: one event").Which.Group.Should().Be("shifts-1-5");
 
         await kit.Shifts.NotifyInstancesAsync(new[] { i1, i2, i3 }, null, ShiftChange.Unassigned);
-        kit.Hub.Assignment.Skip(1).Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-2-5" });
+        kit.Hub.ShiftCalendars.Skip(1).Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-2-5" });
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class FxBroadcasterTests
         await kit.Shifts.NotifyPersonAtAsync(W.UserA, W.Molecule1, 5, D, ShiftChange.Updated);
 
         // FX-2 round 2 (R1): a bug fix, so not gated by FF_CALENDAR_ANNOTATIONS.
-        kit.Hub.Assignment.Count.Should().BeGreaterThanOrEqualTo(4, "at least one per call");
+        kit.Hub.ShiftCalendars.Count.Should().BeGreaterThanOrEqualTo(4, "at least one per call");
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyShiftTypeAsync(typed, ShiftChange.Updated);
 
-        var sent = kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftTypeId.Should().Be(typed);
         sent.Event.ChangeType.Should().Be("updated");
@@ -268,9 +268,9 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyPersonAsync(userId, D, ShiftChange.Updated);
 
-        kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(expected);
-        kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == userId && a.Event.Date == D && a.Event.ChangeType == "updated" && !a.InTransaction);
-        kit.Hub.Total.Should().Be(expected.Length);
+        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(expected);
+        kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == userId && a.Event.Date == D && a.Event.ChangeType == "updated" && !a.InTransaction);
+        kit.Hub.PrimarySends.Should().Be(expected.Length);
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class FxBroadcasterTests
 
         await kit.Shifts.NotifyPersonAtAsync(W.UserA, W.Molecule3, 8, D, ShiftChange.Updated);
 
-        kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-3-8", "shifts-3-0" });
-        kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == W.UserA);
+        kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-3-8", "shifts-3-0" });
+        kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA);
     }
 }

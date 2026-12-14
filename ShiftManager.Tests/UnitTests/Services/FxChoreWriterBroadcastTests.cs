@@ -69,7 +69,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).CreateChoreAsync(W.UserA, Day, SecretText.Title, SecretText.Note);
 
         result.Success.Should().BeTrue();
-        var sent = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("chores-1");
         sent.InTransaction.Should().BeFalse("the event goes out after the commit, never while the transaction is open");
         sent.Event.ChoreId.Should().Be(result.Chore!.Id);
@@ -77,7 +77,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         sent.Event.Date.Should().Be(Day);
         sent.Event.ChangeType.Should().Be("assigned");
         System.Text.Json.JsonSerializer.Serialize(sent.Event).Should().NotContain(SecretText.Title).And.NotContain(SecretText.Note);
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).CreateChoreAsync(W.UserC, Day, "Guard");
 
         result.Success.Should().BeTrue();
-        _kit.Hub.Chore.Should().ContainSingle().Which.Group.Should().Be("chores-2");
+        _kit.Hub.ChoreCalendars.Should().ContainSingle().Which.Group.Should().Be("chores-2");
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(kit).CreateChoreAsync(W.UserA, Day, "Guard");
 
         result.Success.Should().BeTrue();
-        kit.Hub.Chore.Should().ContainSingle("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
+        kit.Hub.ChoreCalendars.Should().ContainSingle("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
         (await kit.Db.Chores.CountAsync()).Should().Be(1);
     }
 
@@ -121,7 +121,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(kit).CreateChoreAsync(W.UserA, Day, "Guard");
 
         result.Success.Should().BeTrue("the chore is committed; a failed announcement is only logged");
-        kit.Hub.Attempts.Should().Be(1);
+        kit.Hub.Attempts.Should().Be(3, "chores-1 and the two overlays (shifts-1-0, overview-1) were each tried once");
         (await kit.Db.Chores.CountAsync()).Should().Be(1);
     }
 
@@ -135,14 +135,14 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).CancelChoreAsync(chore.Id, "no longer needed");
 
         result.Success.Should().BeTrue();
-        var sent = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("chores-1");
         sent.InTransaction.Should().BeFalse();
         sent.Event.ChoreId.Should().Be(chore.Id);
         sent.Event.UserId.Should().Be(W.UserA);
         sent.Event.Date.Should().Be(Day);
         sent.Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         _kit.Hub.Chore.Clear();
         (await svc.CancelChoreAsync(chore.Id)).Success.Should().BeFalse("already canceled");
 
-        _kit.Hub.Chore.Should().BeEmpty("the second cancel changed nothing");
+        _kit.Hub.ChoreCalendars.Should().BeEmpty("the second cancel changed nothing");
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await svc.RestoreChoreAsync(chore.Id);
 
         result.Success.Should().BeTrue();
-        var sent = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("chores-1");
         sent.Event.ChoreId.Should().Be(chore.Id);
         sent.Event.ChangeType.Should().Be("assigned");
@@ -215,12 +215,12 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).ReplaceShiftWithChoreAsync(assignments[0], "Kitchen");
 
         result.Success.Should().BeTrue();
-        var chore = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var chore = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         chore.Group.Should().Be("chores-1");
         chore.Event.ChangeType.Should().Be("assigned");
         chore.Event.ChoreId.Should().Be(result.Chore!.Id);
         chore.InTransaction.Should().BeFalse();
-        var shift = _kit.Hub.Assignment.Should().ContainSingle("the shift left the Shifts grid").Subject;
+        var shift = _kit.Hub.ShiftCalendars.Should().ContainSingle("the shift left the Shifts grid").Subject;
         shift.Group.Should().Be("shifts-1-5");
         shift.Event.ShiftInstanceId.Should().Be(instanceId);
         shift.Event.UserId.Should().Be(W.UserA);
@@ -250,11 +250,11 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).ReplaceChoreWithShiftAsync(chore.Id, instanceId);
 
         result.Success.Should().BeTrue();
-        var c = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var c = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         c.Group.Should().Be("chores-1");
         c.Event.ChoreId.Should().Be(chore.Id);
         c.Event.ChangeType.Should().Be("unassigned");
-        var s = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var s = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         s.Group.Should().Be("shifts-1-5");
         s.Event.ShiftInstanceId.Should().Be(instanceId);
         s.Event.ChangeType.Should().Be("assigned");
@@ -275,13 +275,13 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
             new[] { W.UserA, W.UserB }, rotate: false);
 
         result.CreatedCount.Should().Be(6);
-        var sent = _kit.Hub.Chore.Should().ContainSingle("six chores of one molecule are ONE announcement").Subject;
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle("six chores of one molecule are ONE announcement").Subject;
         sent.Group.Should().Be("chores-1");
         sent.Event.ChoreId.Should().Be(0, "several chores: no single id");
         sent.Event.Date.Should().Be(Day, "the earliest stamped date");
         sent.Event.ChangeType.Should().Be("assigned");
         sent.InTransaction.Should().BeFalse();
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         var result = await Service(_kit).StampTemplateAsync(301, Day, Day, Array.Empty<DayOfWeek>(), new[] { W.UserA, W.UserB }, rotate: false);
 
         result.CreatedCount.Should().Be(2);
-        _kit.Hub.Chore.Select(c => c.Group).Should().Equal("chores-1");
+        _kit.Hub.ChoreCalendars.Select(c => c.Group).Should().Equal("chores-1");
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
         // a plain create after a stamp is announced again: the stamp flag does not leak
         await svc.CreateChoreAsync(W.UserA, Day.AddDays(14), "Guard");
 
-        _kit.Hub.Chore.Should().HaveCount(3);
+        _kit.Hub.ChoreCalendars.Should().HaveCount(3);
     }
 
     // ---- REST (ChoreApiService) ------------------------------------------------------------------------------
@@ -341,21 +341,21 @@ public sealed class FxChoreWriterBroadcastTests : IDisposable
             new CreateChoreDto { UserId = W.UserA, Date = Day.ToString("yyyy-MM-dd"), Title = "Guard" });
         createError.Should().BeNull();
         var id = created!.Id;
-        var first = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var first = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         first.Group.Should().Be("chores-1");
         first.Event.ChoreId.Should().Be(id);
         first.Event.ChangeType.Should().Be("assigned");
 
         var (_, updateError) = await api.UpdateChoreAsync(W.DeskA, id, new UpdateChoreDto { Title = "Guard 2" });
         updateError.Should().BeNull();
-        _kit.Hub.Chore.Should().HaveCount(2);
-        _kit.Hub.Chore[1].Event.ChangeType.Should().Be("updated");
+        _kit.Hub.ChoreCalendars.Should().HaveCount(2);
+        _kit.Hub.ChoreCalendars[1].Event.ChangeType.Should().Be("updated");
 
         (await api.DeleteChoreAsync(W.DeskA, id, W.Admin)).Should().BeTrue();
-        _kit.Hub.Chore.Should().HaveCount(3);
-        _kit.Hub.Chore[2].Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.Chore.Should().OnlyContain(c => !c.InTransaction && c.Group == "chores-1" && c.Event.ChoreId == id && c.Event.UserId == W.UserA);
-        _kit.Hub.Total.Should().Be(3);
+        _kit.Hub.ChoreCalendars.Should().HaveCount(3);
+        _kit.Hub.ChoreCalendars[2].Event.ChangeType.Should().Be("unassigned");
+        _kit.Hub.ChoreCalendars.Should().OnlyContain(c => !c.InTransaction && c.Group == "chores-1" && c.Event.ChoreId == id && c.Event.UserId == W.UserA);
+        _kit.Hub.PrimarySends.Should().Be(3);
     }
 
     [Fact]

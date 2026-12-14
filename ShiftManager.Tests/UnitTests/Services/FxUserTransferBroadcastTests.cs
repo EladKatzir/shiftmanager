@@ -52,18 +52,18 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
         var result = await Service(_kit).MoveUserToCompanyAsync(W.UserA, W.DeskC, W.Admin);
 
         result.Success.Should().BeTrue();
-        _kit.Hub.Chore.Should().ContainSingle().Which.Group.Should().Be("chores-1");
-        _kit.Hub.Chore[0].Event.ChangeType.Should().Be("unassigned");
+        _kit.Hub.ChoreCalendars.Should().ContainSingle().Which.Group.Should().Be("chores-1");
+        _kit.Hub.ChoreCalendars[0].Event.ChangeType.Should().Be("unassigned");
         var duty = _kit.Hub.OnCall.Should().ContainSingle().Subject;
         duty.Group.Should().Be("oncall-1", "the OLD home's area, not the destination's");
         duty.Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-5", "the future shift left the old calendar")
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-5", "the future shift left the old calendar")
             .And.Contain("shifts-1-0", "the person's row left the old Tech calendar")
             .And.Contain("shifts-2-0", "and joined the destination's");
-        _kit.Hub.Assignment.Select(a => a.Group).Distinct().Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "shifts-2-0" },
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Distinct().Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0", "shifts-2-0" },
             "only the two molecules the person was in / is in");
-        _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction);
-        _kit.Hub.Chore.Should().OnlyContain(c => !c.InTransaction);
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction);
+        _kit.Hub.ChoreCalendars.Should().OnlyContain(c => !c.InTransaction);
         _kit.Hub.OnCall.Should().OnlyContain(o => !o.InTransaction, "announced after the commit");
     }
 
@@ -88,7 +88,7 @@ public sealed class FxUserTransferBroadcastTests : IDisposable
         var result = await Service(_kit).MoveUserToCompanyAsync(W.UserA, W.DeskC, W.Admin);
 
         result.Success.Should().BeTrue();
-        _kit.Hub.Assignment.Should().NotBeEmpty("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
+        _kit.Hub.ShiftCalendars.Should().NotBeEmpty("FX-2 round 2 (R1): a bug fix, not gated by FF_CALENDAR_ANNOTATIONS");
         (await _kit.Db.Users.AsNoTracking().SingleAsync(u => u.Id == W.UserA)).CompanyId.Should().Be(W.DeskC);
     }
 }

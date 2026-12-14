@@ -32,7 +32,14 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     private sealed record InstanceRow(int Id, DateOnly WorkDate, int ShiftTypeId, int MoleculeId, int? JobTypeId);
 
     /// <inheritdoc/>
-    public async Task NotifyInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
+    public Task NotifyInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
+        => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
+
+    /// <inheritdoc/>
+    public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
+        => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: true);
+
+    private async Task NotifyInstancesCoreAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType, bool excludeOwnCalendar)
     {
         ArgumentNullException.ThrowIfNull(shiftInstanceIds);
         if (shiftInstanceIds.Count == 0)
@@ -55,14 +62,24 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             if (rows.Count == 0)
                 return;
 
+            // The groups of one (molecule, job type) are looked up once, however many instances share them.
+            var groupsOfType = new Dictionary<(int Molecule, int? JobType), List<string>>();
             var byGroup = new Dictionary<string, List<InstanceRow>>();
             foreach (var row in rows)
-                foreach (var group in await GroupsForShiftTypeAsync(row.MoleculeId, row.JobTypeId))
+            {
+                if (!groupsOfType.TryGetValue((row.MoleculeId, row.JobTypeId), out var groups))
+                    groupsOfType[(row.MoleculeId, row.JobTypeId)] = groups = await GroupsForShiftTypeAsync(row.MoleculeId, row.JobTypeId);
+                // The writer already sent the shift type's own calendar itself: the others only.
+                var own = CalendarGroups.Shifts(row.MoleculeId, row.JobTypeId);
+                foreach (var group in groups)
                 {
+                    if (excludeOwnCalendar && group == own)
+                        continue;
                     if (!byGroup.TryGetValue(group, out var list))
                         byGroup[group] = list = new List<InstanceRow>();
                     list.Add(row);
                 }
+            }
 
             foreach (var (group, inGroup) in byGroup)
             {
@@ -71,6 +88,24 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
                 await SendAsync(group, new CalendarAssignmentChangedEvent(
                     single ? first.Id : 0, userId, null, first.WorkDate, single ? first.ShiftTypeId : 0, string.Empty, changeType));
             }
+
+            // F1: the calendars that overlay the people of these instances (Chores of their molecule, Overview of their desk).
+            var people = new HashSet<int>();
+            if (userId is > 0)
+                people.Add(userId.Value);
+            foreach (var chunk in rows.Select(r => r.Id).Chunk(500))
+            {
+                // SECURITY-AUDITED: SAFE - assignments of explicit instance ids; only the person ids are selected.
+                var assigned = await _db.ShiftAssignments.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => chunk.Contains(a.ShiftInstanceId))
+                    .Select(a => new { a.UserId, a.TraineeUserId }).ToListAsync();
+                foreach (var a in assigned)
+                {
+                    if (a.UserId is > 0) people.Add(a.UserId.Value);
+                    if (a.TraineeUserId is > 0) people.Add(a.TraineeUserId.Value);
+                }
+            }
+            await SendOverlaysAsync(await CalendarHomes.ResolveAsync(_db, people), rows.Min(r => r.WorkDate), changeType);
         }
         catch (Exception ex)
         {
@@ -107,16 +142,11 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
             return;
         try
         {
-            // SECURITY-AUDITED: SAFE - one user by explicit id; only the molecule id of their HOME desk and their job type are
-            // selected, nothing about the person. Company carries no tenant filter.
-            var home = await (from u in _db.Users.IgnoreQueryFilters().AsNoTracking()
-                              where u.Id == userId
-                              join c in _db.Companies.AsNoTracking() on u.CompanyId equals c.Id
-                              where c.MoleculeId != null
-                              select new { MoleculeId = c.MoleculeId!.Value, u.JobTypeId }).FirstOrDefaultAsync();
+            var home = (await CalendarHomes.ResolveAsync(_db, new[] { userId })).FirstOrDefault();
             if (home is null)
                 return;
             await SendPersonAsync(userId, home.MoleculeId, home.JobTypeId, date, changeType);
+            await SendOverlaysAsync(new[] { home }, date, changeType);
         }
         catch (Exception ex)
         {
@@ -132,6 +162,8 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         try
         {
             await SendPersonAsync(userId, moleculeId, jobTypeId, date, changeType);
+            // F1: the person was a row of that molecule's Chores calendar too (their desk's Overview: see NotifyDeskAsync).
+            await SendAsync(CalendarGroups.Chores(moleculeId), new CalendarAssignmentChangedEvent(0, userId, null, date, 0, string.Empty, changeType));
         }
         catch (Exception ex)
         {
@@ -156,12 +188,31 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     }
 
     /// <inheritdoc/>
-    public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
-        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+    public async Task NotifyDeskAsync(int companyId, DateOnly date, string changeType)
+    {
+        if (companyId <= 0)
+            return;
+        await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, date, 0, string.Empty, changeType));
+    }
 
-    /// <inheritdoc/>
-    public Task NotifyDeskAsync(int companyId, DateOnly date, string changeType)
-        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+    /// <summary>
+    /// F1: what these people's rows render changed, so the calendars that OVERLAY it refresh: the Chores calendar of each home molecule
+    /// (leave, shifts and HOME chips on a person's row) and the Overview / Team of each home desk. One <c>AssignmentChanged</c> per
+    /// distinct group - the pages answer it with their normal refresh - and never a group outside the people's own molecule and desk.
+    /// </summary>
+    private async Task SendOverlaysAsync(IReadOnlyCollection<PersonHome> homes, DateOnly date, string changeType)
+    {
+        foreach (var inGroup in homes.GroupBy(h => CalendarGroups.Chores(h.MoleculeId)))
+            await SendAsync(inGroup.Key, OverlayEvent(inGroup, date, changeType));
+        foreach (var inGroup in homes.GroupBy(h => CalendarGroups.Overview(h.CompanyId)))
+            await SendAsync(inGroup.Key, OverlayEvent(inGroup, date, changeType));
+    }
+
+    private static CalendarAssignmentChangedEvent OverlayEvent(IEnumerable<PersonHome> inGroup, DateOnly date, string changeType)
+    {
+        var people = inGroup.Select(h => h.UserId).Distinct().ToList();
+        return new CalendarAssignmentChangedEvent(0, people.Count == 1 ? people[0] : null, null, date, 0, string.Empty, changeType);
+    }
 
     private async Task SendPersonAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType)
     {

@@ -162,13 +162,13 @@ public sealed class FxAssignmentPagesBroadcastTests
 
         result.Should().BeOfType<RedirectToPageResult>();
         (await _kit.Db.SwapRequests.AsNoTracking().SingleAsync(s => s.Id == request)).Status.Should().Be(RequestStatus.Approved);
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.UserId.Should().Be(W.UserB);
         sent.Event.ChangeType.Should().Be("updated");
         sent.InTransaction.Should().BeFalse("announced after the commit");
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]

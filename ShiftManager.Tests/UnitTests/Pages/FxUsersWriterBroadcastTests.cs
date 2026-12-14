@@ -94,12 +94,12 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         var result = await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.GroupUser);
 
         result.Should().BeOfType<RedirectToPageResult>();
-        var shift = _kit.Hub.Assignment.Should().ContainSingle("only the FUTURE shift was vacated").Subject;
+        var shift = _kit.Hub.ShiftCalendars.Should().ContainSingle("only the FUTURE shift was vacated").Subject;
         shift.Group.Should().Be("shifts-1-5");
         shift.Event.ShiftInstanceId.Should().Be(instance);
         shift.Event.UserId.Should().Be(W.UserA);
         shift.Event.ChangeType.Should().Be("unassigned");
-        var c = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var c = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         c.Group.Should().Be("chores-1");
         c.Event.ChoreId.Should().Be(chore);
         c.Event.ChangeType.Should().Be("unassigned");
@@ -111,7 +111,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         shift.InTransaction.Should().BeFalse();
         c.InTransaction.Should().BeFalse();
         o.InTransaction.Should().BeFalse();
-        _kit.Hub.Total.Should().Be(3);
+        _kit.Hub.PrimarySends.Should().Be(3);
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostAccountTypeAsync(W.UserA, (int)AccountType.Mil);
 
-        _kit.Hub.Chore.Should().ContainSingle().Which.Group.Should().Be("chores-1");
-        _kit.Hub.Total.Should().Be(1, "Mil keeps its shifts and its duties");
+        _kit.Hub.ChoreCalendars.Should().ContainSingle().Which.Group.Should().Be("chores-1");
+        _kit.Hub.PrimarySends.Should().Be(1, "Mil keeps its shifts and its duties");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         // FX-2 round 2 (R1): the chores and shifts announcements are a bug fix, always on. The duty one goes through the OD-02
         // On-Call broadcaster, which keeps its own switch (that decision is OD-02's).
-        _kit.Hub.Chore.Should().NotBeEmpty();
+        _kit.Hub.ChoreCalendars.Should().NotBeEmpty();
         _kit.Hub.OnCall.Should().BeEmpty("the On-Call broadcaster keeps OD-02's switch");
         (await _kit.Db.Chores.CountAsync(c => c.CanceledAt != null)).Should().Be(1);
         (await _kit.Db.OnDuties.CountAsync(d => d.CanceledAt != null)).Should().Be(1);
@@ -186,11 +186,11 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         _kit.Hub.Attempts.Should().Be(0, "nothing was removed");
 
         await Model().OnPostDoesShiftsAsync(W.UserA, doesShifts: false, deleteFutureShifts: true);
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     [Fact]
@@ -202,11 +202,11 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         _kit.Hub.Attempts.Should().Be(0);
 
         await Model().OnPostDoesChoresAsync(W.UserA, doesChores: false, deleteFutureChores: true);
-        var sent = _kit.Hub.Chore.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ChoreCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("chores-1");
         sent.Event.ChoreId.Should().Be(chore);
         sent.Event.ChangeType.Should().Be("unassigned");
-        _kit.Hub.Total.Should().Be(1);
+        _kit.Hub.PrimarySends.Should().Be(1);
     }
 
     // ---- deactivation / hard delete --------------------------------------------------------------------------
@@ -218,12 +218,12 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostToggleAsync(W.UserA);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
-        _kit.Hub.Assignment.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.ChangeType == "updated" && !a.InTransaction);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" });
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => a.Event.UserId == W.UserA && a.Event.ChangeType == "updated" && !a.InTransaction);
 
         _kit.Hub.Assignment.Clear();
         await Model().OnPostToggleAsync(W.UserA);
-        _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" }, "back on the roster");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().BeEquivalentTo(new[] { "shifts-1-5", "shifts-1-0" }, "back on the roster");
     }
 
     [Fact]
@@ -248,9 +248,9 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
 
         await Model().OnPostToggleAsync(W.UserA);
 
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-6", "the trainer left the shift of the job-type-6 calendar")
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-6", "the trainer left the shift of the job-type-6 calendar")
             .And.Contain("shifts-1-5").And.Contain("shifts-1-0");
-        _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-6" && a.Event.ShiftInstanceId == instance);
+        _kit.Hub.ShiftCalendars.Should().Contain(a => a.Group == "shifts-1-6" && a.Event.ShiftInstanceId == instance);
     }
 
     [Fact]
@@ -263,14 +263,14 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         result.Should().BeOfType<RedirectToPageResult>();
         (await _kit.Db.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == W.UserA)).Should().BeFalse();
         // the past and the future shift of the person: two instances of one calendar = one event (no single instance id)
-        _kit.Hub.Assignment.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == 0 && a.Event.UserId == W.UserA && a.Event.ChangeType == "unassigned");
-        _kit.Hub.Assignment.Select(a => a.Group).Should().Contain("shifts-1-0", "the person's row left the Tech calendar too");
-        _kit.Hub.Chore.Should().ContainSingle(c => c.Group == "chores-1" && c.Event.ChangeType == "unassigned");
+        _kit.Hub.ShiftCalendars.Should().Contain(a => a.Group == "shifts-1-5" && a.Event.ShiftInstanceId == 0 && a.Event.UserId == W.UserA && a.Event.ChangeType == "unassigned");
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Should().Contain("shifts-1-0", "the person's row left the Tech calendar too");
+        _kit.Hub.ChoreCalendars.Should().ContainSingle(c => c.Group == "chores-1" && c.Event.ChangeType == "unassigned");
         _kit.Hub.OnCall.Should().ContainSingle(o => o.Group == "oncall-1" && o.Event.ChangeType == "unassigned");
-        _kit.Hub.Assignment.Select(a => a.Group).Distinct().Should().OnlyContain(g => g.StartsWith("shifts-1-"), "never outside the molecule");
-        _kit.Hub.Chore.Should().OnlyContain(c => !c.InTransaction);
+        _kit.Hub.ShiftCalendars.Select(a => a.Group).Distinct().Should().OnlyContain(g => g.StartsWith("shifts-1-"), "never outside the molecule");
+        _kit.Hub.ChoreCalendars.Should().OnlyContain(c => !c.InTransaction);
         _kit.Hub.OnCall.Should().OnlyContain(o => !o.InTransaction);
-        _kit.Hub.Assignment.Should().OnlyContain(a => !a.InTransaction, "the transaction is committed before anyone is told");
+        _kit.Hub.ShiftCalendars.Should().OnlyContain(a => !a.InTransaction, "the transaction is committed before anyone is told");
         chore.Should().BeGreaterThan(0);
         duty.Should().BeGreaterThan(0);
     }
@@ -284,7 +284,7 @@ public sealed class FxUsersWriterBroadcastTests : IDisposable
         var result = await Model().OnPostDeleteUserAsync(W.UserA);
 
         result.Should().BeOfType<RedirectToPageResult>();
-        _kit.Hub.Chore.Should().NotBeEmpty();
-        _kit.Hub.Assignment.Should().NotBeEmpty();
+        _kit.Hub.ChoreCalendars.Should().NotBeEmpty();
+        _kit.Hub.ShiftCalendars.Should().NotBeEmpty();
     }
 }

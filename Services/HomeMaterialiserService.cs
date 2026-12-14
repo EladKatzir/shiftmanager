@@ -101,6 +101,7 @@ public class HomeMaterialiserService : IHomeMaterialiserService
             _db.ShiftAssignments.RemoveRange(rotationToRemove);
         }
 
+        var changedRows = _db.ChangeTracker.HasChanges();   // a request that desires nothing new and has nothing to remove writes nothing
         await _db.SaveChangesAsync();
         if (ownsTransaction) await tx!.CommitAsync();
 
@@ -110,7 +111,7 @@ public class HomeMaterialiserService : IHomeMaterialiserService
         // for (nothing in wwwroot or the pages registers it): removed. The peers' Shifts calendars are told through the scoped
         // broadcaster instead - and only when this method owns the transaction (inside a caller's transaction the caller
         // announces after its own commit). The person's row carries the HOME rows, one event per calendar group.
-        if (_shiftBroadcaster is not null && ownsTransaction)
+        if (_shiftBroadcaster is not null && ownsTransaction && changedRows)
             await _shiftBroadcaster.NotifyPersonAsync(req.UserId, req.StartDate, ShiftChange.Updated);
     }
 

@@ -106,7 +106,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         var result = await Table().OnPostEnsureShiftInstanceAsync(new TableModel.EnsureShiftInstanceRequest { ShiftTypeId = typeId, Date = Future, StaffingRequired = 2 });
 
         Succeeded(result).Should().BeTrue();
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftTypeId.Should().Be(typeId);
         sent.Event.Date.Should().Be(Future);
@@ -128,7 +128,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         // a larger staffing adds a slot
         Succeeded(await Table().OnPostEnsureShiftInstanceAsync(new TableModel.EnsureShiftInstanceRequest { ShiftTypeId = typeId, Date = Future, StaffingRequired = 2 }))
             .Should().BeTrue();
-        _kit.Hub.Assignment.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
+        _kit.Hub.ShiftCalendars.Should().ContainSingle().Which.Group.Should().Be("shifts-1-5");
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         var result = await Table().OnPostCreateShiftInstanceAsync(new TableModel.CreateShiftInstanceRequest { ShiftTypeId = typeId, Date = Future, StaffingRequired = 1 });
 
         Succeeded(result).Should().BeTrue();
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-6");
         sent.InTransaction.Should().BeFalse();
     }
@@ -164,7 +164,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         var result = await Table().OnPostAssignUserToSlotAsync(new TableModel.AssignUserToSlotRequest { AssignmentId = slots[0], UserId = W.UserA });
 
         Succeeded(result).Should().BeTrue();
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.UserId.Should().Be(W.UserA);
@@ -188,7 +188,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         var result = await Table().OnPostUpdateShiftMetadataAsync(new TableModel.UpdateShiftMetadataRequest { ShiftTypeId = typeId, Name = "Early", StartTime = "06:00", EndTime = "14:00" });
 
         Succeeded(result).Should().BeTrue();
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftTypeId.Should().Be(typeId);
         sent.Event.ChangeType.Should().Be("updated");
@@ -215,7 +215,7 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         var result = await Table().OnPostResetInstanceToProgramAsync(new TableModel.ResetInstanceRequest { ShiftInstanceId = instance });
 
         Succeeded(result).Should().BeTrue();
-        var sent = _kit.Hub.Assignment.Should().ContainSingle().Subject;
+        var sent = _kit.Hub.ShiftCalendars.Should().ContainSingle().Subject;
         sent.Group.Should().Be("shifts-1-5");
         sent.Event.ShiftInstanceId.Should().Be(instance);
         sent.Event.ChangeType.Should().Be("updated");
@@ -234,6 +234,6 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         Succeeded(await Table().OnPostUpdateShiftMetadataAsync(new TableModel.UpdateShiftMetadataRequest { ShiftTypeId = typeId, Name = "Early", StartTime = "06:00", EndTime = "14:00" })).Should().BeTrue();
 
         // FX-2 round 2 (R1): a fix of a pre-existing bug, so it does not wait for FF_CALENDAR_ANNOTATIONS.
-        _kit.Hub.Assignment.Count(a => a.Group == "shifts-1-5").Should().BeGreaterThanOrEqualTo(4, "one per handler");
+        _kit.Hub.ShiftCalendars.Count(a => a.Group == "shifts-1-5").Should().BeGreaterThanOrEqualTo(4, "one per handler");
     }
 }
