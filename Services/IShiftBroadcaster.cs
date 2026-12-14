@@ -66,6 +66,19 @@ public interface IShiftBroadcaster
     Task NotifyTabChangedAsync(int tabId, string changeType);
 
     /// <summary>
+    /// For a write that takes people or data OUT of a molecule's Shifts calendars wholesale (a desk moved to another molecule): the
+    /// calendars of <paramref name="moleculeId"/> as they are NOW - the job-type-less one and every job-type calendar that has people.
+    /// Call it BEFORE the write (afterwards a calendar whose only people left no longer exists in the roster rule) and hand the result to
+    /// <see cref="NotifyCalendarGroupsAsync"/> after the commit. The group names are an opaque handle. Never throws (empty on failure).
+    /// </summary>
+    Task<IReadOnlyList<string>> CaptureMoleculeCalendarsAsync(int moleculeId);
+
+    /// <summary>
+    /// Announces the Shifts calendars captured by <see cref="CaptureMoleculeCalendarsAsync"/>: one event each, today's date. Never throws.
+    /// </summary>
+    Task NotifyCalendarGroupsAsync(IReadOnlyCollection<string> groups, string changeType);
+
+    /// <summary>
     /// As <see cref="NotifyInstancesAsync"/> (own calendars included) for a write that REPLACED or REMOVED a person on the instances, so
     /// the person who gave the slot up can no longer be read off it: <paramref name="people"/> (the previous holders) get their desks'
     /// Overview and molecules' Chores calendars refreshed too (the people still on the slots always are). Never throws.

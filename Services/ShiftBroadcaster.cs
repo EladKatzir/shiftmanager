@@ -46,6 +46,31 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>> CaptureMoleculeCalendarsAsync(int moleculeId)
+    {
+        if (moleculeId <= 0)
+            return Array.Empty<string>();
+        try
+        {
+            return await GroupsForShiftTypeAsync(moleculeId, null);
+        }
+        catch (Exception ex)
+        {
+            LogMoleculeCaptureFailed(_logger, ex, moleculeId);
+            return Array.Empty<string>();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task NotifyCalendarGroupsAsync(IReadOnlyCollection<string> groups, string changeType)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        foreach (var group in groups.Distinct())
+            await SendAsync(group, new CalendarAssignmentChangedEvent(0, null, null, today, 0, string.Empty, changeType));
+    }
+
+    /// <inheritdoc/>
     public Task NotifyInstancesAndPeopleAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, IReadOnlyCollection<int> people, string changeType)
     {
         ArgumentNullException.ThrowIfNull(people);
@@ -410,6 +435,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
     [LoggerMessage(EventId = 19422, Level = LogLevel.Warning,
         Message = "Resolving the Shifts groups of shift type {ShiftTypeId} failed; no event is sent for it")]
     private static partial void LogShiftTypeFailed(ILogger logger, Exception ex, int shiftTypeId);
+
+    [LoggerMessage(EventId = 19427, Level = LogLevel.Warning,
+        Message = "FX-2: reading the calendars of molecule {MoleculeId} before a desk move failed; its Shifts calendars will not be announced.")]
+    private static partial void LogMoleculeCaptureFailed(ILogger logger, Exception ex, int moleculeId);
 
     [LoggerMessage(EventId = 19426, Level = LogLevel.Warning,
         Message = "Reading the calendar of tab {TabId} failed; no TabsChanged is sent for it")]
