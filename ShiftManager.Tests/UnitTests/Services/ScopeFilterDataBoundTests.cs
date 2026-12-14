@@ -27,6 +27,10 @@ public sealed class ScopeFilterDataBoundTests : IAsyncLifetime
     /// <summary>An AreaAdmin (role template 10) of Area 1, home Desk1 (Molecule 1).</summary>
     private const int AreaAdmin = 90;
 
+    /// <summary>A ViewShiftsArea holder whose HOME is Area 2 (Desk7) but whose grant reaches Area 1: the legacy scope
+    /// switcher offers it its own area only.</summary>
+    private const int AreaGrantHolderHomeArea2 = 91;
+
     private W _world = null!;
 
     public async Task InitializeAsync()
@@ -48,8 +52,25 @@ public sealed class ScopeFilterDataBoundTests : IAsyncLifetime
             Rank = MilitaryRank.Seren,
             RoleTemplateId = 10
         });
+        _world.Db.Users.Add(new AppUser
+        {
+            Id = AreaGrantHolderHomeArea2,
+            CompanyId = W.Desk7,
+            Email = "u91@fx1.test",
+            DisplayName = "Area Grant Holder",
+            IsActive = true,
+            DoesShifts = true,
+            DoesChores = true,
+            AccountType = AccountType.Standard,
+            JobTypeId = W.Alhut,
+            Role = UserRole.Employee,
+            Rank = MilitaryRank.Seren,
+            RoleTemplateId = 10
+        });
         await _world.Db.SaveChangesAsync();
         var grants = new GrantService(_world.Db, new HierarchyService(_world.Db), Mock.Of<IAuditLogService>());
+        await grants.ApplyAutoGrantsAsync(AreaGrantHolderHomeArea2, 10, new GrantScope(
+            ProjectId: W.Project1, AreaId: W.Area1));
         await grants.ApplyAutoGrantsAsync(AreaAdmin, 10, new GrantScope(
             ProjectId: W.Project1, AreaId: W.Area1, MoleculeId: W.Molecule1, CompanyId: W.Desk1, JobTypeId: W.Alhut));
         _world.Db.ChangeTracker.Clear();
@@ -214,10 +235,49 @@ public sealed class ScopeFilterDataBoundTests : IAsyncLifetime
         (await CanAsync(userId, "area", areaId, "shifts")).Should().Be(expected);
     }
 
+    // The legacy Day/Week/Month scope switcher offers `scope=area` WITHOUT an id (the caller's own area, resolved from the
+    // home desk's hierarchy path). A concrete area id is therefore a hand-made request: only the caller's own area (with the
+    // View{Type}Area grant) and, for the Owner, any area of its Project (DEF-PRJ) answer - another area of the SAME Project
+    // does not (security review I-1; Area 1 and Area 2 are both in Project 1).
+    [Theory]
+    [InlineData(AreaAdmin, null, "AreaAdmin", W.Area1, true)]                  // own area
+    [InlineData(AreaAdmin, null, "AreaAdmin", W.Area2, false)]                 // another area of the same Project (I-1)
+    [InlineData(AreaAdmin, null, "AreaAdmin", W.Area3, false)]                 // another Project
+    [InlineData(AreaAdmin, null, "AreaAdmin", W.Area4Inactive, false)]
+    [InlineData(AreaGrantHolderHomeArea2, null, null, W.Area2, true)]          // own (home) area
+    [InlineData(AreaGrantHolderHomeArea2, null, null, W.Area1, false)]         // the grant reaches Area 1, the switcher offers Area 2 only
+    [InlineData(W.Employee, null, "Director", W.Area1, false)]                 // a role claim alone opens nothing
+    [InlineData(W.Employee, null, "Director", W.Area2, false)]
+    [InlineData(W.Owner, null, null, W.Area1, true)]
+    [InlineData(W.Owner, null, null, W.Area2, true)]                           // the Owner, inside its Project (DEF-PRJ)
+    [InlineData(W.Owner, null, null, W.Area3, false)]
+    [InlineData(W.Owner, null, null, W.Area4Inactive, false)]
+    [InlineData(W.Owner, W.Desk4, null, W.Area3, true)]                        // the Owner's selected desk moves its Project
+    [InlineData(W.Owner, W.Desk4, null, W.Area1, false)]
+    public async Task LegacyAreaScope_WithAConcreteArea_IsTheCallersOwnArea_OrTheOwnersProject(
+        int userId, int? switchedDesk, string? roleClaim, int areaId, bool expected)
+    {
+        (await CanAsync(userId, "area", areaId, "shifts", switchedDesk, roleClaim)).Should().Be(expected);
+    }
+
     [Fact]
     public async Task AnUnknownCalendarType_WithAConcreteMolecule_IsRefused()
     {
         (await CanAsync(W.Owner, "molecule", W.Molecule1, "payroll")).Should().BeFalse("only a calendar with a page rule can answer");
+    }
+
+    // M-5: a switcher cookie for a desk the caller is NOT a member of (no MemberCompanyIds entry) is ignored by the tenant
+    // resolver, so the Project bound and the own-molecule rule keep following the login desk.
+    [Theory]
+    [InlineData(W.Employee, W.Desk4, W.Molecule4, false)]                     // Project 2 desk forged: nothing opens
+    [InlineData(W.Employee, W.Desk3, W.Molecule2, false)]                     // a sibling molecule's desk forged: not the own molecule
+    [InlineData(W.Employee, W.Desk3, W.Molecule1, true)]                      // the login desk's molecule still answers
+    public async Task AForgedSwitcherCookie_ChangesNothing(int userId, int forgedDesk, int moleculeId, bool expected)
+    {
+        using var caller = _world.As(userId);
+        caller.Http.Request.Headers["Cookie"] = $"member_selected_company={forgedDesk}";
+        (await FxScopeHelpers.ScopeFilter(caller).ValidateScopeAccessAsync("molecule", moleculeId, "shifts"))
+            .Should().Be(expected);
     }
 
     [Fact]

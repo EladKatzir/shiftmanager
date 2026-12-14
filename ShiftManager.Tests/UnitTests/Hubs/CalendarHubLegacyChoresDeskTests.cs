@@ -147,6 +147,43 @@ public sealed class CalendarHubLegacyChoresDeskTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AForgedSwitcherCookie_NeverOpensAnotherDesksChores()
+    {
+        // M-5: member_selected_company names a desk the caller is not a member of (no MemberCompanyIds entry): ignored.
+        (await ForgedJoinAsync(W.PEmployee, "chores-2", forgedDesk: W.Desk3)).Should().BeFalse();
+        (await ForgedJoinAsync(W.PEmployee, "chores-4", forgedDesk: W.Desk4)).Should().BeFalse();
+        (await ForgedJoinAsync(W.PEmployee, "chores-1", forgedDesk: W.Desk3)).Should().BeTrue("the login desk's molecule is unchanged");
+    }
+
+    private async Task<bool> ForgedJoinAsync(int userId, string group, int forgedDesk)
+    {
+        using var caller = _world.As(userId);
+        caller.Http.Request.Headers["Cookie"] = $"member_selected_company={forgedDesk}";
+        var feature = new Mock<IAnnotationFeature>();
+        feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(false);
+        var rateLimiter = new Mock<IRateLimitingService>();
+        rateLimiter.Setup(r => r.IsAllowed(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>())).Returns(true);
+        var context = new Mock<HubCallerContext>();
+        context.SetupGet(c => c.User).Returns(caller.Http.User);
+        context.SetupGet(c => c.ConnectionId).Returns("forged-" + userId.ToString(CultureInfo.InvariantCulture));
+        var joined = new List<string>();
+        var groups = new Mock<IGroupManager>();
+        groups.Setup(g => g.AddToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, CancellationToken>((_, name, _) => joined.Add(name))
+            .Returns(Task.CompletedTask);
+
+        using var hub = new CalendarHub(NullLogger<CalendarHub>.Instance, caller.Db, rateLimiter.Object, caller.Grants,
+            feature.Object, W.Resolver(caller), caller.Tenant, new HttpContextAccessor { HttpContext = caller.Http })
+        {
+            Context = context.Object,
+            Groups = groups.Object
+        };
+
+        await hub.JoinCalendarGroup(group);
+        return joined.Count == 1;
+    }
+
+    [Fact]
     public async Task OtherLegacyGroupTypes_DoNotFollowTheSwitchedDesk()
     {
         // C35 is Chores only: shifts / overview / oncall keep the claim-desk rule (CalendarHubJoinTests pins the rest).

@@ -284,6 +284,20 @@ public sealed class DataEndpointBoundTests : IAsyncLifetime
         ShouldBeAnswered(await OverviewModel(caller).OnGetAsync(companyId, Start, End));
     }
 
+    // M-5: a member_selected_company cookie for a desk the caller is NOT a member of (no MemberCompanyIds entry) is ignored:
+    // the active desk stays the login desk, so the forged desk is the unauthorized answer and the login desk still answers.
+    [Theory]
+    [InlineData(W.Employee, W.Desk4)]
+    [InlineData(W.Employee, W.Desk3)]
+    public async Task GetOverviewData_AForgedSwitcherCookie_IsIgnored(int userId, int forgedDesk)
+    {
+        using var caller = _world.As(userId);
+        caller.Http.Request.Headers["Cookie"] = $"member_selected_company={forgedDesk}";
+
+        ShouldBeDenied(await OverviewModel(caller).OnGetAsync(forgedDesk, Start, End));
+        ShouldBeAnswered(await OverviewModel(caller).OnGetAsync(W.HomeDeskOf(userId), Start, End));
+    }
+
     [Theory]
     [InlineData(W.Employee, null, W.Desk1)]
     [InlineData(W.Owner, W.Desk4, W.Desk4)]
