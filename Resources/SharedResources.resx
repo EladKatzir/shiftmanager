@@ -17785,6 +17785,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="CalendarNotify_Partial" xml:space="preserve">
     <value>Notification sent. Recipients: {0}. Not notified: {1}. Try again to reach them.</value>
   </data>
+  <data name="QuickEntry_DayNoteReadOnly" xml:space="preserve">
+    <value>This calendar is read-only, so a day note cannot be added here.</value>
+  </data>
   <data name="LegacyWrite_Disabled" xml:space="preserve">
     <value>Notes on the calendar have changed. Reload the page and try again.</value>
   </data>

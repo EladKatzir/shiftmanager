@@ -205,9 +205,20 @@
         return anchor ? { anchor: anchor, header: header } : null;
     }
 
-    function cannotOpenDayNote() {
-        var label = getLocalizedLabel('FreeText_CannotOpen');
-        var message = label && label !== 'FreeText_CannotOpen' ? label : 'The text could not be opened. Try again.';
+    // FX-6 (QA-02b1 D2 / L1-13): a viewer without write permission has a read-only grid, and the header of a day without text has no
+    // annotation band for them (anchorOf answers null). "The text could not be opened. Try again." would send them into a retry that
+    // can never work, so that case says what is true: this calendar is read-only.
+    function isReadOnlyGrid(cell) {
+        var root = cell && typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        root = root || document.querySelector('.excel-calendar');
+        return !!root && root.getAttribute('data-readonly') === 'true';
+    }
+
+    function cannotOpenDayNote(readOnly) {
+        var key = readOnly ? 'QuickEntry_DayNoteReadOnly' : 'FreeText_CannotOpen';
+        var fallback = readOnly ? 'This calendar is read-only, so a day note cannot be added here.' : 'The text could not be opened. Try again.';
+        var label = getLocalizedLabel(key);
+        var message = label && label !== key ? label : fallback;
         if (window.showToast) window.showToast(message, 'warning');
     }
 
@@ -220,7 +231,7 @@
         var notes = window.CalendarCellNotes;
         var asEditor = !!found && !!found.anchor.writable && !!found.anchor.inWriteWindow && !!editor && typeof editor.open === 'function';
         var asNote = !!found && !asEditor && !!notes && typeof notes.addNote === 'function';
-        if (!asEditor && !asNote) { cannotOpenDayNote(); return; }
+        if (!asEditor && !asNote) { cannotOpenDayNote(!found && isReadOnlyGrid(activeCell)); return; }
 
         var input = activeInput;
         var result;
