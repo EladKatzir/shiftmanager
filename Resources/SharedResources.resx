@@ -17788,51 +17788,6 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="QuickEntry_DayNoteReadOnly" xml:space="preserve">
     <value>This calendar is read-only, so a day note cannot be added here.</value>
   </data>
-  <data name="LegacyWrite_Disabled" xml:space="preserve">
-    <value>Notes on the calendar have changed. Reload the page and try again.</value>
-  </data>
-  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
-    <value>Shared shift: this text is only on this calendar</value>
-  </data>
-  <data name="FreeText_Level_SharedTab" xml:space="preserve">
-    <value>Shared shift: this text is only on this tab ({0})</value>
-  </data>
-  <data name="FreeText_Pending_Title" xml:space="preserve">
-    <value>There is already text here. Nothing changes until you choose.</value>
-  </data>
-  <data name="FreeText_Pending_Addition" xml:space="preserve">
-    <value>Suggested addition</value>
-  </data>
-  <data name="FreeText_Pending_Append" xml:space="preserve">
-    <value>Append</value>
-  </data>
-  <data name="FreeText_Pending_Replace" xml:space="preserve">
-    <value>Replace</value>
-  </data>
-  <data name="Annotation_Team_FromOverview" xml:space="preserve">
-    <value>From Overview</value>
-  </data>
-  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
-    <value>Who last edited this note is not recorded.</value>
-  </data>
-  <data name="LegacyNote_WrittenBy" xml:space="preserve">
-    <value>Written by</value>
-  </data>
-  <data name="LegacyNote_AddedOn" xml:space="preserve">
-    <value>Added</value>
-  </data>
-  <data name="LegacyNote_Delete" xml:space="preserve">
-    <value>Delete note</value>
-  </data>
-  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
-    <value>Delete this note? This cannot be undone.</value>
-  </data>
-  <data name="LegacyNote_LoadFailed" xml:space="preserve">
-    <value>The note could not be loaded.</value>
-  </data>
-  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
-    <value>The note could not be deleted.</value>
-  </data>
   <data name="ModesGuide_Title" xml:space="preserve">
     <value>Calendar Modes Guide</value>
   </data>
@@ -17940,5 +17895,50 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Calendar_MoreRows" xml:space="preserve">
     <value>{0} more rows...</value>
+  </data>
+  <data name="LegacyWrite_Disabled" xml:space="preserve">
+    <value>Notes on the calendar have changed. Reload the page and try again.</value>
+  </data>
+  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
+    <value>Shared shift: this text is only on this calendar</value>
+  </data>
+  <data name="FreeText_Level_SharedTab" xml:space="preserve">
+    <value>Shared shift: this text is only on this tab ({0})</value>
+  </data>
+  <data name="FreeText_Pending_Title" xml:space="preserve">
+    <value>There is already text here. Nothing changes until you choose.</value>
+  </data>
+  <data name="FreeText_Pending_Addition" xml:space="preserve">
+    <value>Suggested addition</value>
+  </data>
+  <data name="FreeText_Pending_Append" xml:space="preserve">
+    <value>Append</value>
+  </data>
+  <data name="FreeText_Pending_Replace" xml:space="preserve">
+    <value>Replace</value>
+  </data>
+  <data name="Annotation_Team_FromOverview" xml:space="preserve">
+    <value>From Overview</value>
+  </data>
+  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
+    <value>Who last edited this note is not recorded.</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>Written by</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>Delete note</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>Delete this note? This cannot be undone.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>The note could not be loaded.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>The note could not be deleted.</value>
   </data>
 </root>

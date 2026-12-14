@@ -17748,51 +17748,6 @@
   <data name="QuickEntry_DayNoteReadOnly" xml:space="preserve">
     <value>הלוח הזה לקריאה בלבד, ולכן אי אפשר להוסיף כאן הערת יום.</value>
   </data>
-  <data name="LegacyWrite_Disabled" xml:space="preserve">
-    <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
-  </data>
-  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
-    <value>משמרת משותפת: הטקסט מופיע רק בלוח זה</value>
-  </data>
-  <data name="FreeText_Level_SharedTab" xml:space="preserve">
-    <value>משמרת משותפת: הטקסט מופיע רק בלשונית זו ({0})</value>
-  </data>
-  <data name="FreeText_Pending_Title" xml:space="preserve">
-    <value>כבר יש כאן טקסט. שום דבר לא ישתנה עד שתבחרו.</value>
-  </data>
-  <data name="FreeText_Pending_Addition" xml:space="preserve">
-    <value>תוספת מוצעת</value>
-  </data>
-  <data name="FreeText_Pending_Append" xml:space="preserve">
-    <value>הוספה</value>
-  </data>
-  <data name="FreeText_Pending_Replace" xml:space="preserve">
-    <value>החלפה</value>
-  </data>
-  <data name="Annotation_Team_FromOverview" xml:space="preserve">
-    <value>מלוח הסקירה</value>
-  </data>
-  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
-    <value>לא מתועד מי ערך את ההערה לאחרונה.</value>
-  </data>
-  <data name="LegacyNote_WrittenBy" xml:space="preserve">
-    <value>נכתבה על ידי</value>
-  </data>
-  <data name="LegacyNote_AddedOn" xml:space="preserve">
-    <value>נוספה</value>
-  </data>
-  <data name="LegacyNote_Delete" xml:space="preserve">
-    <value>מחיקת הערה</value>
-  </data>
-  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
-    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
-  </data>
-  <data name="LegacyNote_LoadFailed" xml:space="preserve">
-    <value>לא ניתן לטעון את ההערה.</value>
-  </data>
-  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
-    <value>לא ניתן היה למחוק את ההערה.</value>
-  </data>
   <data name="ModesGuide_Title" xml:space="preserve">
     <value>מדריך מצבי העבודה בלוח</value>
   </data>
@@ -17900,5 +17855,50 @@
   </data>
   <data name="Calendar_MoreRows" xml:space="preserve">
     <value>עוד {0} שורות...</value>
+  </data>
+  <data name="LegacyWrite_Disabled" xml:space="preserve">
+    <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
+  </data>
+  <data name="FreeText_Level_SharedCalendar" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלוח זה</value>
+  </data>
+  <data name="FreeText_Level_SharedTab" xml:space="preserve">
+    <value>משמרת משותפת: הטקסט מופיע רק בלשונית זו ({0})</value>
+  </data>
+  <data name="FreeText_Pending_Title" xml:space="preserve">
+    <value>כבר יש כאן טקסט. שום דבר לא ישתנה עד שתבחרו.</value>
+  </data>
+  <data name="FreeText_Pending_Addition" xml:space="preserve">
+    <value>תוספת מוצעת</value>
+  </data>
+  <data name="FreeText_Pending_Append" xml:space="preserve">
+    <value>הוספה</value>
+  </data>
+  <data name="FreeText_Pending_Replace" xml:space="preserve">
+    <value>החלפה</value>
+  </data>
+  <data name="Annotation_Team_FromOverview" xml:space="preserve">
+    <value>מלוח הסקירה</value>
+  </data>
+  <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
+    <value>לא מתועד מי ערך את ההערה לאחרונה.</value>
+  </data>
+  <data name="LegacyNote_WrittenBy" xml:space="preserve">
+    <value>נכתבה על ידי</value>
+  </data>
+  <data name="LegacyNote_AddedOn" xml:space="preserve">
+    <value>נוספה</value>
+  </data>
+  <data name="LegacyNote_Delete" xml:space="preserve">
+    <value>מחיקת הערה</value>
+  </data>
+  <data name="LegacyNote_DeleteConfirm" xml:space="preserve">
+    <value>למחוק את ההערה? לא ניתן לבטל פעולה זו.</value>
+  </data>
+  <data name="LegacyNote_LoadFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את ההערה.</value>
+  </data>
+  <data name="LegacyNote_DeleteFailed" xml:space="preserve">
+    <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
 </root>
