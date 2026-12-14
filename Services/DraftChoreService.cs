@@ -22,6 +22,7 @@ public class DraftChoreService : IDraftChoreService, IDraftReconciler
     private readonly IGrantService _grantService;
     private readonly INotificationService _notificationService;
     private readonly IHubContext<CalendarHub>? _hub;
+    private readonly IDraftSessionRequestCache? _sessionCache;
 
     // Post-commit side effects accumulated while ReconcileCellAsync runs (per applied cell), flushed once in
     // BroadcastAsync — chore create/cancel notifications fire in the live API pages (QuickAddChore /
@@ -35,22 +36,29 @@ public class DraftChoreService : IDraftChoreService, IDraftReconciler
         IBusyService busyService,
         IGrantService grantService,
         INotificationService notificationService,
-        IHubContext<CalendarHub>? hub = null)
+        IHubContext<CalendarHub>? hub = null,
+        IDraftSessionRequestCache? sessionCache = null)
     {
         _db = db;
         _busyService = busyService;
         _grantService = grantService;
         _notificationService = notificationService;
         _hub = hub;
+        _sessionCache = sessionCache;
     }
 
     // ===================== IDraftChoreService — chores staging + overlay =====================
 
-    public Task<DraftSession?> GetActiveChoreDraftAsync(int ownerUserId, int moleculeId, DateOnly weekStart)
-        => _db.DraftSessions.FirstOrDefaultAsync(d =>
+    public async Task<DraftSession?> GetActiveChoreDraftAsync(int ownerUserId, int moleculeId, DateOnly weekStart)
+    {
+        var session = await _db.DraftSessions.FirstOrDefaultAsync(d =>
             d.OwnerUserId == ownerUserId && d.Surface == DraftSurface.Chores
             && d.MoleculeId == moleculeId && d.WeekStart == weekStart
             && d.Status == DraftSessionStatus.Active);
+        // FX-5 (R143): the render's other consumers of this session (mode configuration, grid builder, commit hook) read it from here.
+        _sessionCache?.Remember(session);
+        return session;
+    }
 
     // Live descriptor set for a (user, date) cell → canonical string (analog of GetLiveCellUsersAsync + Encode).
     private async Task<string> GetLiveCellCanonicalAsync(int userId, DateOnly date)

@@ -32,7 +32,8 @@ namespace ShiftManager.Tests.Helpers;
 /// UI-06 — the Draft path of a render: the real <see cref="DraftModeService"/> (the page's active draft and its overlay),
 /// the real <see cref="DraftAnnotationStaging"/> (given to the grid builder AND registered in the request's services, where
 /// <see cref="DraftCommitClientHook"/> looks it up) and the real <see cref="DraftCommitClientHook.BuildAsync"/>, called with
-/// the page's own arguments. Mocked (no annotation or draft read can hide there — none of them is given the context):
+/// the page's own arguments. FX-5: one <see cref="DraftSessionRequestCache"/> per request, handed to the draft service, the
+/// mode configuration builder and the staging service, as the scoped registration does in the application. Mocked (no annotation or draft read can hide there — none of them is given the context):
 /// localisation, text entries, day notes, trainees, chore types, distribution lists, categories, justice, feature flags,
 /// row order, column widths; of the staging service only what a read never calls (realtime publisher, audit), and of the
 /// draft service only the assignment service (staging a scheduling cell — not part of a render).</para>
@@ -51,11 +52,14 @@ internal sealed class ShiftsPageKit : IDisposable
             options.AddInterceptors(interceptor);
         Db = new AppDbContext(options.Options, _caller.Tenant);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
+        // FX-5 (R143): the request's ONE draft-session cache, shared as the application's scoped registration shares it by the
+        // page's draft lookup, the mode configuration, the grid builder (through the staging service) and the hook.
+        Sessions = new DraftSessionRequestCache(Db);
         // UI-06: the hook resolves the staging service from the request's services, as in the application.
         Staging = new DraftAnnotationStaging(Db, Resolver(), Authorizer(),
             new CalendarAnnotationService(Db, new W.FixedTime(W.D)), Mock.Of<ShiftManager.Hubs.ICalendarNotificationService>(),
             Mock.Of<IAuditLogService>(), new TeamProjectionRoster(Db, W.JobTypes(Db)), new W.FixedTime(W.D),
-            NullLogger<DraftAnnotationStaging>.Instance);
+            NullLogger<DraftAnnotationStaging>.Instance, Sessions);
         _caller.Http.RequestServices = new WithStaging(_caller.Http.RequestServices, Staging);
     }
 
@@ -77,6 +81,10 @@ internal sealed class ShiftsPageKit : IDisposable
 
     /// <summary>The request's REAL staging service (what the grid builder overlays from and the hook asks).</summary>
     public DraftAnnotationStaging Staging { get; }
+
+    /// <summary>FX-5: the request's draft-session cache, the one the page's lookup, the mode configuration and the staging
+    /// service share.</summary>
+    public DraftSessionRequestCache Sessions { get; }
 
     /// <summary>The request's context (counted when an interceptor was given).</summary>
     public AppDbContext Db { get; }
@@ -137,7 +145,8 @@ internal sealed class ShiftsPageKit : IDisposable
             categoryService: categories.Object,
             tabService: new ShiftTabService(Db),
             draftService: new DraftModeService(Db, Mock.Of<IShiftAssignmentService>(),
-                new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http })),
+                new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http }),
+                sessionCache: Sessions),
             featureFlags: Mock.Of<IFeatureFlagService>());
         model.PageContext = new PageContext { HttpContext = _caller.Http };
         model.MoleculeId = moleculeId;
@@ -167,7 +176,7 @@ internal sealed class ShiftsPageKit : IDisposable
     /// <summary>What <c>Shifts.cshtml</c> does first: the mode configuration of the page (null with the switch off).</summary>
     public Task<AnnotationConfig?> ModeConfigAsync(ShiftsModel model) =>
         new CalendarModeConfigBuilder(_feature.Object, Resolver(), Authorizer(), W.Validator(Db),
-                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D))
+                new CalendarModePreferenceService(Db, new W.FixedTime(W.D)), Db, new W.FixedTime(W.D), Sessions)
             .ForShiftsAsync(_caller.Http.User, model.MoleculeId, model.JobTypeId, model.Tab, model.CanWriteNote, model.CanEdit,
                 model.ActiveDraftId);
 

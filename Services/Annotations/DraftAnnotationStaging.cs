@@ -41,7 +41,11 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
     private readonly ITeamProjectionRoster _teamRoster;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DraftAnnotationStaging> _logger;
+    private readonly IDraftSessionRequestCache? _sessionCache;
 
+    /// <param name="sessionCache">FX-5 (R143): the request's draft-session cache (registered scoped). Only
+    /// <see cref="CheckSessionAsync"/> uses it, the read-only gate of a render and of an annotation endpoint; staging,
+    /// commit and discard read the session themselves. Without it (built by hand) <see cref="CheckSessionAsync"/> reads the row, as before.</param>
     public DraftAnnotationStaging(
         AppDbContext db,
         ICalendarScopeResolver resolver,
@@ -51,7 +55,8 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         IAuditLogService audit,
         ITeamProjectionRoster teamRoster,
         TimeProvider timeProvider,
-        ILogger<DraftAnnotationStaging> logger)
+        ILogger<DraftAnnotationStaging> logger,
+        IDraftSessionRequestCache? sessionCache = null)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
@@ -62,6 +67,7 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
         _teamRoster = teamRoster ?? throw new ArgumentNullException(nameof(teamRoster));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _sessionCache = sessionCache;
     }
 
     // =================================================================================================================
@@ -70,7 +76,12 @@ public sealed class DraftAnnotationStaging : IDraftAnnotationStaging
 
     public async Task<DraftSessionAccess> CheckSessionAsync(int draftSessionId, int userId)
     {
-        var session = await LoadSessionAsync(draftSessionId);
+        // FX-5 (R143): the gate of a render (the grid builder, the Draft-commit hook) and of an annotation endpoint. The page
+        // has usually read this very session already: from the request's cache, no second read. The write paths below
+        // (BeginStageAsync, ApplyAsync, DropStagedAsync) keep reading the row themselves.
+        var session = _sessionCache is not null
+            ? await _sessionCache.GetAsync(draftSessionId)
+            : await LoadSessionAsync(draftSessionId);
         return Access(session, userId);
     }
 

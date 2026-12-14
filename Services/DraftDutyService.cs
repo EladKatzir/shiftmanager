@@ -23,6 +23,7 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
     private readonly AppDbContext _db;
     private readonly IOnDutyService _onDutyService;
     private readonly IOnCallBroadcaster? _onCallBroadcaster;
+    private readonly IDraftSessionRequestCache? _sessionCache;
 
     // OD-02: what the cells applied by THIS commit changed, for the one broadcast after it commits. One scoped instance serves
     // one request, so this is the state of one commit: ReconcileCellAsync records the area of every person it really wrote,
@@ -30,20 +31,27 @@ public class DraftDutyService : IDraftDutyService, IDraftReconciler
     private readonly Dictionary<CellKey, SortedSet<int>> _areasOfCell = new();
     private readonly SortedDictionary<int, DateOnly> _firstDateOfArea = new();
 
-    public DraftDutyService(AppDbContext db, IOnDutyService onDutyService, IOnCallBroadcaster? onCallBroadcaster = null)
+    public DraftDutyService(AppDbContext db, IOnDutyService onDutyService, IOnCallBroadcaster? onCallBroadcaster = null,
+        IDraftSessionRequestCache? sessionCache = null)
     {
         _db = db;
         _onDutyService = onDutyService;
         _onCallBroadcaster = onCallBroadcaster;
+        _sessionCache = sessionCache;
     }
 
     // ===================== IDraftDutyService — on-call staging + overlay =====================
 
-    public Task<DraftSession?> GetActiveDraftAsync(int ownerUserId, int? areaId, DateOnly weekStart)
-        => _db.DraftSessions.FirstOrDefaultAsync(d =>
+    public async Task<DraftSession?> GetActiveDraftAsync(int ownerUserId, int? areaId, DateOnly weekStart)
+    {
+        var session = await _db.DraftSessions.FirstOrDefaultAsync(d =>
             d.OwnerUserId == ownerUserId && d.Surface == DraftSurface.OnCall
             && d.AreaId == areaId
             && d.WeekStart == weekStart && d.Status == DraftSessionStatus.Active);
+        // FX-5 (R143): the render's other consumers of this session (mode configuration, grid builder, commit hook) read it from here.
+        _sessionCache?.Remember(session);
+        return session;
+    }
 
     /// <summary>
     /// GLOBAL live user set for (dutyTypeValue, date) — the active (non-canceled) OnDuty rows. IgnoreQueryFilters

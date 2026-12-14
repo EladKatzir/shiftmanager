@@ -17,26 +17,34 @@ public class DraftModeService : IDraftModeService, IDraftReconciler
     private readonly IShiftAssignmentService _assignmentService;
     private readonly IShiftAssignScope _assignScope;
     private readonly IHubContext<CalendarHub>? _hub;
+    private readonly IDraftSessionRequestCache? _sessionCache;
 
     public DraftModeService(
         AppDbContext db,
         IShiftAssignmentService assignmentService,
         IShiftAssignScope assignScope,
-        IHubContext<CalendarHub>? hub = null)
+        IHubContext<CalendarHub>? hub = null,
+        IDraftSessionRequestCache? sessionCache = null)
     {
         _db = db;
         _assignmentService = assignmentService;
         _assignScope = assignScope;
         _hub = hub;
+        _sessionCache = sessionCache;
     }
 
     // ===================== IDraftModeService — shifts staging + overlay =====================
 
-    public Task<DraftSession?> GetActiveDraftAsync(int ownerUserId, int moleculeId, int? jobTypeId, DateOnly weekStart)
-        => _db.DraftSessions.FirstOrDefaultAsync(d =>
+    public async Task<DraftSession?> GetActiveDraftAsync(int ownerUserId, int moleculeId, int? jobTypeId, DateOnly weekStart)
+    {
+        var session = await _db.DraftSessions.FirstOrDefaultAsync(d =>
             d.OwnerUserId == ownerUserId && d.Surface == DraftSurface.Shifts
             && d.MoleculeId == moleculeId && d.JobTypeId == jobTypeId
             && d.WeekStart == weekStart && d.Status == DraftSessionStatus.Active);
+        // FX-5 (R143): the render's other consumers of this session (mode configuration, grid builder, commit hook) read it from here.
+        _sessionCache?.Remember(session);
+        return session;
+    }
 
     private Task<List<int>> GetLiveCellUsersAsync(int shiftTypeId, DateOnly date)
         => _db.ShiftAssignments.IgnoreQueryFilters()
