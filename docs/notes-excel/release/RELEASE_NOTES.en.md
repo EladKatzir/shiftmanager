@@ -36,7 +36,7 @@ Hebrew version: `RELEASE_NOTES.he.md` (needs native-speaker review). In the Hebr
 
 - a text on a shared cell or on somebody else's day is a **Free Text only for assigners** (or for the person themselves on their own day);
 - everyone else uses **Cell Notes** on those cells — "Add day note" in Quick Entry opens the header's **Add note** for people who are not assigners;
-- moderators — administrators and, per calendar, the holders of its assign/manage permission (assign shifts, assign chores, manage on-duty for that area, manage that desk's Overview) — may **delete** other people's notes, never edit them;
+- moderators — administrators and, per calendar, the holders of its assign/manage permission (Shifts: assign shifts; Chores: assign chores; On-Call: manage on-call for that area; Overview: assign shifts, assign chores or manage on-call on that desk) — may **delete** other people's notes, never edit them;
 - the history of a Free Text or a note can be read by everyone who can read the cell; the **text of a deleted note** is shown only to its author and to moderators.
 
 Limits: a Free Text holds up to **1,000 characters**, a Cell Note up to **2,000**. Text is trimmed; control characters are stripped. A paste that is longer than the limit is cut at the limit without a warning.

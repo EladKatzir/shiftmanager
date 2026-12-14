@@ -17743,7 +17743,7 @@
     <value>לא ניתן היה לשלוח את ההתראה.</value>
   </data>
   <data name="CalendarNotify_Partial" xml:space="preserve">
-    <value>ההתראה נשלחה. מספר הנמענים: {0}. מספר הנמענים שלא ניתן היה להודיע להם: {1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
+    <value>ההתראה נשלחה. מספר הנמענים שהודע להם: {0}. מספר הנמענים שלא ניתן היה להודיע להם: {1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
   </data>
   <data name="QuickEntry_DayNoteReadOnly" xml:space="preserve">
     <value>הלוח הזה לקריאה בלבד, ולכן אי אפשר להוסיף כאן הערת יום.</value>

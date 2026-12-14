@@ -42,7 +42,7 @@
             sent: L.CalendarNotify_Sent || 'Notification sent. Recipients: {0}.',
             alreadySent: L.CalendarNotify_AlreadySent || 'Everyone on the list was already notified about this text.',
             failed: L.CalendarNotify_Failed || 'The notification could not be sent.',
-            partial: L.CalendarNotify_Partial || 'Notification sent. Recipients: {0}. Not notified: {1}. Try again to reach them.',
+            partial: L.CalendarNotify_Partial || 'Notification sent. Notified: {0}. Not notified: {1}. Try again to reach them.',
             close: L.Close || 'Close',
             cancel: L.Cancel || 'Cancel'
         };
