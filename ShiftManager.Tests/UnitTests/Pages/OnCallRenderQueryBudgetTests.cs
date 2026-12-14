@@ -26,6 +26,7 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 public sealed class OnCallRenderQueryBudgetTests : IDisposable
 {
     private const int FirstExtraDesk = 1000;
+    private const int NoMoleculeDesk = 900;
     private readonly CalendarAnnotationWorld _world = W.Create();
 
     public void Dispose() => _world.Dispose();
@@ -108,7 +109,7 @@ public sealed class OnCallRenderQueryBudgetTests : IDisposable
     }
 
     [Fact]
-    public async Task TheRule_SendsAtMostTwoGrantOrDeskReadsPerHeldKey()
+    public async Task TheRule_ReadsTheGrantRowsAndTheDesksOncePerHeldKey_WhateverTheNumberOfDesks()
     {
         await SeedAsync();
         AddDesks(20);
@@ -116,14 +117,21 @@ public sealed class OnCallRenderQueryBudgetTests : IDisposable
         using var page = new OnCallPageKit(_world, W.PMoleculeAdmin, switchOn: false, interceptor: counter);
         var onDuty = OnDutyServiceOf(page);
         var targets = _world.Db.Users.Select(u => u.Id).ToList();
+        var held = 0;
+        foreach (var key in new[] { "AssignHakamDuties", "AssignKatzinDuties", "ManageOnDuty", "EditOnCallCalendar" })
+            if (await NewGrants().HasGrantAsync(W.PMoleculeAdmin, key))
+                held++;
+        held.Should().BeGreaterThan(0, "the persona must reach the batched evaluation for this test to mean anything");
         counter.Reset();
 
         await onDuty.GetManageableUserIdsAsync(W.PMoleculeAdmin, targets);
 
-        // AdminAccess + 4 HasGrantAsync + home desks + grant types (cached per key) + hierarchy context, then per held key
-        // one Grants read and one Companies read. 4 keys at most: well under 25, independent of 20+ desks.
+        // Grants: the AdminAccess probe + the 4 held-key probes + ONE row read per held key (the batch). The batch can stop
+        // early once every group is allowed, hence "at most".
+        counter.CountFor("Grants").Should().BeLessThanOrEqualTo(1 + 4 + held, "one Grants read per held key, not per desk");
+        // Companies: ONE desk-hierarchy read per held key (the batch) + at most one for the caller's hierarchy context.
+        counter.CountFor("Companies").Should().BeLessThanOrEqualTo(held + 1, "one Companies read per held key, not per desk");
         counter.Commands.Count.Should().BeLessThan(25);
-        counter.CountFor("Grants").Should().BeLessThanOrEqualTo(4 + 1 + 4, "AdminAccess + held-key probes + one read per held key");
     }
 
     // ---- equivalence -----------------------------------------------------------------------------------------------
@@ -152,6 +160,16 @@ public sealed class OnCallRenderQueryBudgetTests : IDisposable
         _world.Db.Grants.Add(new Grant
         {
             UserId = persona, GrantTypeId = typeId, CompanyId = FirstExtraDesk + 1, JobTypeId = W.Text, CanOwn = true
+        });
+        // M2: a project-scoped row on a non-AdminAccess persona: covers through the caller's own Project (userContext), so it
+        // is true for the Project-2 persona and false for the Project-1 ones.
+        _world.Grant(persona, "AssignKatzinDuties", projectId: W.Project2);
+        // M1: a desk without a molecule (the batched read's `c.Molecule != null` arm), with a desk grant on it.
+        if (!_world.Db.Companies.Any(c => c.Id == NoMoleculeDesk))
+            _world.Db.Companies.Add(new Company { Id = NoMoleculeDesk, Name = "NoMol", Slug = "nomol", DisplayName = "NoMol", MoleculeId = null });
+        _world.Db.Grants.Add(new Grant
+        {
+            UserId = persona, GrantTypeId = typeId, CompanyId = NoMoleculeDesk, CanOwn = true
         });
         _world.Db.SaveChanges();
         _world.Db.ChangeTracker.Clear();

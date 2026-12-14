@@ -16,6 +16,12 @@ public interface IGrantService
     /// for many requests: returns exactly the requests for which that call answers true. <see cref="GrantService"/> reads the
     /// grant rows and the desks' hierarchy once for the whole batch (and decides with the same matcher); this default body is
     /// the definition - one call per request - and is what any other implementation (a test double) gets.
+    /// <para><b>Test doubles (Moq):</b> Moq does NOT run a default interface method unless the mock has
+    /// <c>CallBase = true</c>; without it this member returns null and <c>OnDutyService</c>'s per-target rule
+    /// (<c>EvaluateDutyScopeAsync</c>) throws a NullReferenceException. Every <c>Mock&lt;IGrantService&gt;</c> that reaches
+    /// OnDutyService with an on-call grant set up must therefore be created as
+    /// <c>new Mock&lt;IGrantService&gt; { CallBase = true }</c>, so this body reaches the mock's <c>HasGrantWithScopeAsync</c>
+    /// setups and Verifies. Do not null-coalesce the result in OnDutyService: that would hide a broken double.</para>
     /// </summary>
     async Task<IReadOnlySet<(int CompanyId, int? TargetUserId)>> GetCompanyScopeMatchesAsync(int userId, string grantKey,
         IEnumerable<(int CompanyId, int? TargetUserId)> requests)
