@@ -32,14 +32,18 @@ public partial class ImportService : IImportService
     /// </summary>
     private static readonly JsonSerializerOptions ManifestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+
     public ImportService(
         AppDbContext db,
         ITenantResolver tenantResolver,
         IAuditLogService auditLogService,
         ILogger<ImportService> logger,
         IHttpContextAccessor httpContextAccessor,
-        ICompanyCacheService companyCacheService)
+        ICompanyCacheService companyCacheService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _tenantResolver = tenantResolver;
         _auditLogService = auditLogService;

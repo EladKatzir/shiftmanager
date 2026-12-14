@@ -22,13 +22,16 @@ public class ShiftProgramService : IShiftProgramService
     private readonly ILogger<ShiftProgramService> _logger;
     private readonly ITenantResolver _tenantResolver;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public ShiftProgramService(
         AppDbContext db,
         ILogger<ShiftProgramService> logger,
         ITenantResolver tenantResolver,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _tenantResolver = tenantResolver;

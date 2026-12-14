@@ -35,6 +35,8 @@ public class PurgeService : IPurgeService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ICompanyCacheService _companyCacheService;
 
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+
     public PurgeService(
         AppDbContext db,
         ITenantResolver tenantResolver,
@@ -43,8 +45,10 @@ public class PurgeService : IPurgeService
         ILogger<PurgeService> logger,
         IConfiguration configuration,
         IHttpContextAccessor httpContextAccessor,
-        ICompanyCacheService companyCacheService)
+        ICompanyCacheService companyCacheService,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _tenantResolver = tenantResolver;
         _archiveService = archiveService;

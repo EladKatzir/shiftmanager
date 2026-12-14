@@ -227,6 +227,10 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         await SendAsync(CalendarGroups.Overview(companyId), new CalendarAssignmentChangedEvent(0, null, null, date, 0, string.Empty, changeType));
     }
 
+    /// <inheritdoc/>
+    public Task NotifyCompanyCalendarsAsync(int companyId, string changeType)
+        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+
     /// <summary>
     /// F1: what these people's rows render changed, so the calendars that OVERLAY it refresh: the Chores calendar of each home molecule
     /// (leave, shifts and HOME chips on a person's row) and the Overview / Team of each home desk. One <c>AssignmentChanged</c> per

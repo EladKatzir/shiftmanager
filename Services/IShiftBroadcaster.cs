@@ -84,6 +84,14 @@ public interface IShiftBroadcaster
     /// and no other group. Never throws.
     /// </summary>
     Task NotifyDeskAsync(int companyId, DateOnly date, string changeType);
+
+    /// <summary>
+    /// A bulk write changed a desk's data in many places at once (an archive import, a purge): ONE <c>AssignmentChanged</c> to each
+    /// group that renders that desk's data - the job-type-less Shifts calendar and every job-type calendar of the desk's molecule that
+    /// has people, the molecule's Chores calendar and the desk's own Overview / Team - and nothing outside the desk's molecule. Never
+    /// one event per row. Never throws.
+    /// </summary>
+    Task NotifyCompanyCalendarsAsync(int companyId, string changeType);
 }
 
 /// <summary>The change types of <see cref="CalendarAssignmentChangedEvent.ChangeType"/> (the wire values).</summary>

@@ -24,6 +24,7 @@ public class MasterProgramService : IMasterProgramService
     private readonly IShiftProgramService _shiftProgramService;
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
 
     public MasterProgramService(
         AppDbContext db,
@@ -31,8 +32,10 @@ public class MasterProgramService : IMasterProgramService
         ITenantResolver tenantResolver,
         IShiftProgramService shiftProgramService,
         ICompanyLocalizationService localizationService,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IShiftBroadcaster? shiftBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
         _db = db;
         _logger = logger;
         _tenantResolver = tenantResolver;
