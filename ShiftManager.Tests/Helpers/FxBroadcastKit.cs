@@ -110,7 +110,7 @@ internal sealed class FxBroadcastKit : IDisposable
             InTransaction = () => World.Db.Database.CurrentTransaction is not null
         };
         var feature = new ChoresPageHarness.FixedSwitch(switchOn);
-        Chores = new ChoreBroadcaster(Hub, NullLogger<ChoreBroadcaster>.Instance);
+        Chores = new ChoreBroadcaster(Hub, World.Db, NullLogger<ChoreBroadcaster>.Instance);
         Shifts = new ShiftBroadcaster(Hub, World.Db, NullLogger<ShiftBroadcaster>.Instance);
         OnCall = new OnCallBroadcaster(Hub, feature, World.Db, NullLogger<OnCallBroadcaster>.Instance);
     }

@@ -52,6 +52,22 @@ public interface IShiftBroadcaster
     /// to exactly one calendar). Never throws.
     /// </summary>
     Task NotifyTabsAsync(int moleculeId, int? jobTypeId, int? tabId, string changeType);
+
+    /// <summary>
+    /// For a writer that has ALREADY announced the shift type's own calendar group itself (the old <c>Table</c> handlers send to
+    /// <c>shifts-{molecule}-{jobType ?? 0}</c> directly): announces everything else the instances change - the other Shifts calendars a
+    /// SHARED shift type (HOME, OFFLINE, ...) appears on (every job-type calendar of the molecule that has people, which the direct
+    /// send never reached) and the overlays (see <see cref="NotifyInstancesAsync"/>) - without sending the own group a second time.
+    /// One event per distinct group. Never throws.
+    /// </summary>
+    Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType);
+
+    /// <summary>
+    /// What one desk's Overview / Team renders changed for a person who is no longer (or not yet) found by their home (a person just
+    /// moved away from, or hard-deleted from, <paramref name="companyId"/>): one <c>AssignmentChanged</c> to <c>overview-{companyId}</c>
+    /// and no other group. Never throws.
+    /// </summary>
+    Task NotifyDeskAsync(int companyId, DateOnly date, string changeType);
 }
 
 /// <summary>The change types of <see cref="CalendarAssignmentChangedEvent.ChangeType"/> (the wire values).</summary>

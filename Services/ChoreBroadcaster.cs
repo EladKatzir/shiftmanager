@@ -1,3 +1,4 @@
+using ShiftManager.Data;
 using ShiftManager.Hubs;
 using ShiftManager.Models;
 
@@ -18,11 +19,13 @@ namespace ShiftManager.Services;
 public sealed partial class ChoreBroadcaster : IChoreBroadcaster
 {
     private readonly ICalendarNotificationService _notifications;
+    private readonly AppDbContext _db;
     private readonly ILogger<ChoreBroadcaster> _logger;
 
-    public ChoreBroadcaster(ICalendarNotificationService notifications, ILogger<ChoreBroadcaster> logger)
+    public ChoreBroadcaster(ICalendarNotificationService notifications, AppDbContext db, ILogger<ChoreBroadcaster> logger)
     {
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+        _db = db ?? throw new ArgumentNullException(nameof(db));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 

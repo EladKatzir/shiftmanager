@@ -155,6 +155,14 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         }
     }
 
+    /// <inheritdoc/>
+    public Task NotifyOtherCalendarsOfInstancesAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, string changeType)
+        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+
+    /// <inheritdoc/>
+    public Task NotifyDeskAsync(int companyId, DateOnly date, string changeType)
+        => Task.CompletedTask;   // FX-2 round 2 scaffold (RED): wired in the GREEN commit
+
     private async Task SendPersonAsync(int userId, int moleculeId, int? jobTypeId, DateOnly date, string changeType)
     {
         // The person is a row of their job type's calendar and of the molecule's Tech (job-type-less) calendar.
