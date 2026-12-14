@@ -466,7 +466,7 @@ class Gap(B1Base):
                 if ui.reveal_row(page, row) != "visible":
                     P.append(f"row {row} is not visible on By Person")
                     continue
-                ui.click_cell_body(page, row, d)
+                self.click_body(page, row, d)
                 page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
                 self.wait_ed_ready(page)
                 status = self.type_save(page, text)
@@ -482,7 +482,7 @@ class Gap(B1Base):
             pg, _n, log2 = self.shifts(WRITER, "l103s", mode="shift", start=start)
             self.select_mode(pg, "freeText")
             mark2 = log2.mark()
-            ui.click_cell_body(pg, self.AFT, d)
+            self.click_body(pg, self.AFT, d)
             pg.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
             self.wait_ed_ready(pg)
             status = self.type_save(pg, texts["beach"])
@@ -659,7 +659,7 @@ class Gap(B1Base):
             self.idle(page)
             self.select_mode(page, "quickEntry")
             # plain Tab with no explicit choice commits nothing and moves the input to the next cell
-            ui.click_cell_body(page, self.MOR, e)
+            self.click_body(page, self.MOR, e)
             ui.qe_type(page, "qqq tab")
             mark = log.mark()
             page.keyboard.press("Tab")
@@ -669,7 +669,7 @@ class Gap(B1Base):
             check(P, self.ed(page) is None, "QE plain Tab opened the Free Text editor")
             page.keyboard.press("Escape")
             # Enter commits the top item: with the switch ON the day-note item opens the header editor prefilled, nothing is written
-            ui.click_cell_body(page, self.MOR, e)
+            self.click_body(page, self.MOR, e)
             ui.qe_type(page, "qqq enter")
             mark = log.mark()
             page.keyboard.press("Enter")
@@ -682,7 +682,7 @@ class Gap(B1Base):
             self.wait_ed_gone(page)
             self.close_all(page)
             # ArrowDown + Tab chooses an item explicitly: whichever the second item is, no LEGACY day note / text entry is written while the switch is ON
-            ui.click_cell_body(page, self.MOR, e)
+            self.click_body(page, self.MOR, e)
             items = ui.qe_type(page, "qqq arrow")
             mark = log.mark()
             page.keyboard.press("ArrowDown")
@@ -705,6 +705,29 @@ class Gap(B1Base):
             check(P, not ui.observe(rpage, "() => !!document.querySelector('.cal-ft-editor__input')", ms=1500), "the read-only viewer got a Free Text editor on F2")
 
     # ------------------------------------------------------------------------------------------------------------ L1-05
+    HOVER_FREE_JS = """([rowId, date, x, y]) => {
+      const cell = document.querySelector('.excel-calendar__cell[data-row-id="' + CSS.escape(rowId) + '"][data-date="' + CSS.escape(date) + '"]');
+      const el = cell ? document.elementFromPoint(x, y) : null;
+      return !!(el && cell.contains(el) && !el.closest('.excel-calendar__add-btn, .excel-calendar__assignment, button, a, select, .excel-calendar__badges, .excel-calendar__note, .excel-calendar__capacity-badge, .cal-notes-marker, .cal-annot__edit'));
+    }"""
+
+    def click_body(self, page, row, date):
+        """``ui.click_cell_body`` with the point taken AFTER the mouse has hovered it: the floating cell pencil appears only on hover, in the cell's bottom corner, and the at-rest
+        free point of the shared helper can sit exactly there (the click then opens Free Text instead of what the case wants).  Centre-out; RuntimeError when nothing is free."""
+        ui.reveal_row(page, row)
+        box = page.evaluate("""([rowId, date]) => { const c = document.querySelector('.excel-calendar__cell[data-row-id="' + CSS.escape(rowId) + '"][data-date="' + CSS.escape(date) + '"]');
+            if (!c) return null; c.scrollIntoView({ block: 'center', inline: 'center' }); const r = c.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }""", [row, date])
+        if not box:
+            raise RuntimeError(f"cell not found {row} {date}")
+        for fy in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85):
+            for fx in (0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8):
+                x, y = box["l"] + box["w"] * fx, box["t"] + box["h"] * fy
+                page.mouse.move(x, y)
+                if page.evaluate(self.HOVER_FREE_JS, [row, date, x, y]):
+                    page.mouse.click(x, y)
+                    return {"x": x, "y": y}
+        raise RuntimeError(f"no free body point in cell {row} {date} after hovering it")
+
     ALERT_JS = "() => { const a = document.querySelector('.cal-ft-editor__alert'); return !!a && !a.hidden; }"
 
     def wait_alert(self, page, timeout=15000):
@@ -1580,7 +1603,7 @@ class Gap(B1Base):
             tried = [row] + [r_ for r_ in pg.evaluate(ROW_IDS_JS) if r_ != row]
             for r_ in tried:
                 try:
-                    ui.click_cell_body(pg, r_, date)
+                    self.click_body(pg, r_, date)
                     break
                 except RuntimeError:             # no free point in that cell (it is covered by text / chips): the next row of the same column
                     continue
@@ -1684,7 +1707,7 @@ class Gap(B1Base):
         with Section(P, "L1-13/assigner"):
             page, net, log = self.shifts(WRITER, "l113a", start=start)
             self.select_mode(page, "quickEntry")
-            ui.click_cell_body(page, self.AFT, d_plain)
+            self.click_body(page, self.AFT, d_plain)
             page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
             page.locator("input.quick-entry-input").press_sequentially(pending)
             page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
@@ -1771,7 +1794,7 @@ class Gap(B1Base):
             rec["anyPointerFine"] = page.evaluate("() => window.matchMedia('(any-pointer: fine)').matches")
             check(P, {"regular", "freeText"} <= set(vis) and (("quickEntry" in vis) == bool(rec["anyPointerFine"])), f"the mode selector shows {vis} on a touch-capable 1280 px browser (any-pointer: fine = {rec['anyPointerFine']})")
             self.select_mode(page, "freeText")
-            ui.click_cell_body(page, self.NIG, d)           # a MOUSE click: pointerType mouse
+            self.click_body(page, self.NIG, d)           # a MOUSE click: pointerType mouse
             page.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="visible", timeout=8000)
             st = self.wait_ed_ready(page)
             rec["mouseClickEditor"] = {"where": st["where"], "fullscreen": st["fullscreen"]}
@@ -1941,7 +1964,7 @@ class Gap(B1Base):
                 rec["servedOld"] = sorted(set(served["hits"]))
                 check(P, any("quick-entry" in h for h in served["hits"]) and any("inline-edit" in h for h in served["hits"]), f"the old scripts were not served to the page: {served['hits']}")
                 self.old_client_qe_on(page)
-                ui.click_cell_body(page, self.AFT, d)
+                self.click_body(page, self.AFT, d)
                 page.wait_for_selector("input.quick-entry-input", state="visible", timeout=8000)
                 page.locator("input.quick-entry-input").press_sequentially(self.tag("L116 old day note"))
                 page.wait_for_selector(".quick-entry-dropdown .quick-entry-item--day-note", state="visible", timeout=8000)
@@ -1968,7 +1991,7 @@ class Gap(B1Base):
                 if row:
                     # The click path cannot reach the OLD input here: the current page scripts (served unchanged) own a Chores cell click in regular mode and open the Cell Notes editor
                     # first (recorded below), so the stale client's own text-entry function (the exact code that POSTs QuickAddTextEntry and shows the toasts) is called directly.
-                    ui.click_cell_body(cpage, row, d)
+                    self.click_body(cpage, row, d)
                     cpage.wait_for_selector(".cal-ft-editor .cal-ft-editor__input", state="attached", timeout=8000)
                     rec["oldClientClickOpens"] = "the Cell Notes editor (new page scripts take the click before the stale Quick Entry handler)"
                     self.close_all(cpage)
@@ -2006,7 +2029,7 @@ class Gap(B1Base):
         page, net, log = self.shifts(WRITER, "l117", start=start)
         with Section(P, "L1-17/qe-assign"):
             self.select_mode(page, "quickEntry")
-            ui.click_cell_body(page, self.NIG, d)
+            self.click_body(page, self.NIG, d)
             items = ui.qe_type(page, self.dana_name)
             mark = log.mark()
             with ui.wait_response(page, "handler=AssignEmployee", method="POST") as info:
@@ -2034,7 +2057,7 @@ class Gap(B1Base):
             rec["nightInstance"] = inst
             if len(inst) == 1 and inst[0]["need"] != 1:        # the slot of this case is its own row: one seat, so that the second person meets the capacity prompt
                 db.fixture_write("UPDATE ShiftInstances SET StaffingRequired = 1 WHERE Id = ?", (inst[0]["id"],), label=self.label)
-            ui.click_cell_body(page, self.NIG, d)
+            self.click_body(page, self.NIG, d)
             ui.qe_type(page, name2)
             first = None
             with ui.wait_response(page, "handler=AssignEmployee", method="POST") as info:
