@@ -668,7 +668,9 @@ class Run(b3.Run):
             loc = page.locator(ui.cell_selector(row, date)).first
             loc.scroll_into_view_if_needed()
             box = loc.bounding_box()
-            page.touchscreen.tap(box["x"] + box["width"] * 0.3, box["y"] + box["height"] * 0.7)
+            # at 412 px the sticky row label (164 px) can cover the left part of the cell after the scroll: tap right of it (B-FINAL: the label caught the tap, no sheet opened)
+            label_right = page.evaluate("(sel) => { const c = document.querySelector(sel); const l = c && c.parentElement.querySelector('.excel-calendar__row-label'); return l ? l.getBoundingClientRect().right : 0; }", ui.cell_selector(row, date))
+            page.touchscreen.tap(min(max(box["x"] + box["width"] * 0.3, label_right + 8), box["x"] + box["width"] - 6), box["y"] + box["height"] * 0.7)
         ui.observe(page, "() => !!document.querySelector('.cal-ft-editor .cal-ft-editor__input') || !!document.querySelector('.bottom-sheet--open')", ms=8000)
         if not page.evaluate(EDITOR_UP_JS):
             page.locator('.bottom-sheet--open [data-cal-access="freeText"], .bottom-sheet--open button:has-text("Edit free text")').first.tap()
