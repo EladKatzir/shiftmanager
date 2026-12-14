@@ -19,14 +19,20 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
     private readonly IConcurrencyService _concurrencyService;
     private readonly IAuditLogService _auditLogService;
     private readonly ILogger<CompanyMoleculeTransferService> _logger;
+    private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IChoreBroadcaster? _choreBroadcaster;
 
     public CompanyMoleculeTransferService(
         AppDbContext db,
         IGrantService grantService,
         IConcurrencyService concurrencyService,
         IAuditLogService auditLogService,
-        ILogger<CompanyMoleculeTransferService> logger)
+        ILogger<CompanyMoleculeTransferService> logger,
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IChoreBroadcaster? choreBroadcaster = null)
     {
+        _shiftBroadcaster = shiftBroadcaster;
+        _choreBroadcaster = choreBroadcaster;
         _db = db;
         _grantService = grantService;
         _concurrencyService = concurrencyService;
