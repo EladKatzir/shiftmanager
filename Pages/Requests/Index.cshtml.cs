@@ -550,9 +550,11 @@ public partial class IndexModel : LocalizedPageModel
         }
         await trx.CommitAsync();
 
-        // FX-2: committed - the shift changed hands on the peers' Shifts grids (best effort).
+        // FX-2: committed - the shift changed hands on the peers' Shifts grids (best effort). Round 3 (M-2): the person who GAVE the
+        // shift up is no longer on the slot, so their desk's Overview / molecule's Chores are told explicitly.
         if (_shiftBroadcaster is not null)
-            await _shiftBroadcaster.NotifyInstancesAsync(new[] { si.Id }, s.ToUserId, ShiftChange.Updated);
+            await _shiftBroadcaster.NotifyInstancesAndPeopleAsync(new[] { si.Id }, s.ToUserId,
+                originalUserId.HasValue ? new[] { originalUserId.Value } : Array.Empty<int>(), ShiftChange.Updated);
 
         // Send notification to original user (if there was one)
         if (originalUserId.HasValue)

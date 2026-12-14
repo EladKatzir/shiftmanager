@@ -222,6 +222,7 @@ public class SwapRequestApiService
         }
 
         // Wrap swap in transaction to prevent conflicting concurrent approvals
+        var previousHolders = new List<int>();
         using var transaction = await _context.Database.BeginTransactionAsync();
         try
         {
@@ -242,6 +243,9 @@ public class SwapRequestApiService
             }
 
             // Perform the swap
+            // FX-2 round 3 (M-2): who held the slots BEFORE - a one-sided removal leaves nobody on the slot to read them off.
+            previousHolders = new[] { swapRequest.FromAssignment?.UserId, swapRequest.ToAssignment?.UserId }
+                .Where(u => u.HasValue).Select(u => u!.Value).Distinct().ToList();
             if (swapRequest.FromAssignment == null)
             {
                 await transaction.RollbackAsync();
@@ -312,7 +316,7 @@ public class SwapRequestApiService
             var swapped = new List<int> { swapRequest.FromAssignment!.ShiftInstanceId };
             if (swapRequest.ToAssignment is not null)
                 swapped.Add(swapRequest.ToAssignment.ShiftInstanceId);
-            await _shiftBroadcaster.NotifyInstancesAsync(swapped.Distinct().ToList(), null, ShiftChange.Updated);
+            await _shiftBroadcaster.NotifyInstancesAndPeopleAsync(swapped.Distinct().ToList(), null, previousHolders, ShiftChange.Updated);
         }
 
         var result = await GetSwapRequestAsync(companyId, requestId);

@@ -66,6 +66,13 @@ public interface IShiftBroadcaster
     Task NotifyTabChangedAsync(int tabId, string changeType);
 
     /// <summary>
+    /// As <see cref="NotifyInstancesAsync"/> (own calendars included) for a write that REPLACED or REMOVED a person on the instances, so
+    /// the person who gave the slot up can no longer be read off it: <paramref name="people"/> (the previous holders) get their desks'
+    /// Overview and molecules' Chores calendars refreshed too (the people still on the slots always are). Never throws.
+    /// </summary>
+    Task NotifyInstancesAndPeopleAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, IReadOnlyCollection<int> people, string changeType);
+
+    /// <summary>
     /// For a writer that has ALREADY announced the shift type's own calendar group itself (the old <c>Table</c> handlers send to
     /// <c>shifts-{molecule}-{jobType ?? 0}</c> directly): announces everything else the instances change - the other Shifts calendars a
     /// SHARED shift type (HOME, OFFLINE, ...) appears on (every job-type calendar of the molecule that has people, which the direct

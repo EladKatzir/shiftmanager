@@ -46,6 +46,13 @@ public sealed partial class ShiftBroadcaster : IShiftBroadcaster
         => NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false);
 
     /// <inheritdoc/>
+    public Task NotifyInstancesAndPeopleAsync(IReadOnlyCollection<int> shiftInstanceIds, int? userId, IReadOnlyCollection<int> people, string changeType)
+    {
+        ArgumentNullException.ThrowIfNull(people);
+        return NotifyInstancesCoreAsync(shiftInstanceIds, userId, changeType, excludeOwnCalendar: false, people.Where(p => p > 0).Distinct().ToList());
+    }
+
+    /// <inheritdoc/>
     public async Task NotifyPersonRosterAsync(int userId, int? previousJobTypeId, DateOnly date, string changeType)
     {
         if (userId <= 0)
