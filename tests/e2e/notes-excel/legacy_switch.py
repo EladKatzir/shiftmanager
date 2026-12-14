@@ -12,8 +12,8 @@ step, and before this helper the only way to run them was to flip the flag by ha
   e02fd55 and every build before P0-05: they have no such switch, so they ARE the legacy surface) is left alone: nothing is flipped.
 * ON -> flips it OFF through the real Owner -> Feature Flags page (``set_switch.set_flag``; no restart, the cache is re-warmed in the
   process), verifies the row, and runs the block.
-* On the way out it puts the flag back to what it was (also when the block raised), verifies the row again, and records both flips in
-  ``ctx.notes``. A restore that fails is recorded as a note and, when the block itself succeeded, raised: a run must never leave the
+* On the way out it puts the flag back to what it was (also when the block raised, and also when the FIRST flip raised after the Owner page had
+  saved), verifies the row again, and records both flips in ``ctx.notes``. A restore that fails is recorded as a note and, when the block itself succeeded, raised: a run must never leave the
   shared instance in a state other than the one it found.
 * A switch that was already OFF is not touched (neither flipped nor "restored").
 
@@ -47,12 +47,14 @@ def _flip(ctx, want_on):
 def switch_off(ctx):
     """Runs the block with the switch OFF and puts it back afterwards. Yields the state the instance had (``True`` / ``False`` / ``None``)."""
     initial = switch_row()
-    flipped = False
-    if initial:
-        _flip(ctx, False)
-        flipped = True
-        ctx.notes.append(f"{FLAG} was ON (the release seed): switched OFF for the legacy steps, it is put back at the end")
+    # Review FX-6 I-2: "needs a restore" is decided BEFORE the flip. set_switch.set_flag saves through the Owner page (the row is OFF from then on)
+    # and only afterwards waits for the page and asserts what it shows, and _flip checks the row: a raise in any of those steps comes AFTER the
+    # save, so the flip's own failure must restore too. The restore is idempotent (ON -> ON changes nothing).
+    flipped = bool(initial)
     try:
+        if flipped:
+            _flip(ctx, False)
+            ctx.notes.append(f"{FLAG} was ON (the release seed): switched OFF for the legacy steps, it is put back at the end")
         yield initial
     except BaseException:
         if flipped:
@@ -61,6 +63,28 @@ def switch_off(ctx):
     else:
         if flipped:
             _restore(ctx, initial, raising=True)
+
+
+def close_stack(stack, ctx, exc_info):
+    """Closes an ``ExitStack`` that holds ``switch_off`` (``capture_baselines.py``) from the ``finally`` of the run: ``close_stack(stack, ctx, sys.exc_info())``.
+
+    ``ExitStack.close()`` would tell the switch there is no error, so a restore that fails would be RAISED and replace the error the run
+    is already dying of (review FX-6 M-6). This hands the in-flight error to the stack: the switch is put back, a failed restore is only
+    recorded, and the run's own error stays the one that propagates. Without an error in flight a failed restore is raised, as in ``switch_off``.
+    The notes are printed when something went wrong, because a propagating error skips the caller's end-of-run listing of them.
+    """
+    try:
+        stack.__exit__(*exc_info)
+    except BaseException:
+        _print_notes(ctx)
+        raise
+    if exc_info[1] is not None:
+        _print_notes(ctx)
+
+
+def _print_notes(ctx):
+    for note in ctx.notes:
+        print(f"NOTE: {note}")
 
 
 def _restore(ctx, initial, raising):

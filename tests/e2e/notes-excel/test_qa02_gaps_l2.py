@@ -95,7 +95,10 @@ PANEL_TEXT_JS = "() => (document.getElementById('calCellNotesAside') || { innerT
 RAW_KEY = re.compile(r"^[A-Z][A-Za-z0-9]+(_[A-Za-z0-9]+)+$")
 FAMILIES = re.compile(r"^(Annotation|ANNOTATION|CellNotes|CalendarNotify|CalAccess|FreeText|DraftClash|DraftCommit|CalendarMode|LegacyNote|LegacyWrite|AssignmentDetails|AssignmentManage|"
                       r"QuickEntry|CommandPalette|KeyboardShortcuts|CloseDialog)(_|$)")
-KNOWN_AXE = ("#bottom-sheet-title", "#calAccessChipHint")        # B3 recorded these two moderate nodes (touch view): not a QA-02 finding by themselves
+# B3 recorded two moderate nodes (touch view), "#bottom-sheet-title" (heading-order) and "#calAccessChipHint" (region), and this list exempted them.
+# FX-6 fixed both in the scripts (h2 with the switch on; the hint inside <main>), so nothing is exempt any more: a regression of either node is a finding.
+# (The owed browser re-run of this gap is what proves the fix; until it is green a red here means exactly that.)
+KNOWN_AXE = ()
 
 
 def norm(s):

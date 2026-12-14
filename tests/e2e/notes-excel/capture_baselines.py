@@ -227,7 +227,9 @@ def main(argv):
                         exit_code = 1
         finally:
             try:
-                stack.close()                     # puts the switch back; it needs the browser, so before the browser is closed
+                # puts the switch back; it needs the browser, so before the browser is closed. The error in flight (if any) goes to the stack, so a
+                # failed restore is recorded and printed and never replaces the capture's own error (review FX-6 M-6).
+                legacy_switch.close_stack(stack, ctx, sys.exc_info())
             finally:
                 ctx.close_contexts()
                 browser.close()
