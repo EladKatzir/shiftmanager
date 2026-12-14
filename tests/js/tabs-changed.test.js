@@ -124,10 +124,9 @@ function shiftsPage(guardOn, options) {
     const window = {};
     const documentTarget = makeEventTarget();
     const state = { quickEntryOpen: !!opts.quickEntryOpen, visible: opts.visible !== false };
-    const document = Object.assign(documentTarget, {
-        get visibilityState() { return state.visible ? 'visible' : 'hidden'; },
-        querySelector(selector) { return selector === '.quick-entry-input' && state.quickEntryOpen ? {} : null; }
-    });
+    const document = documentTarget;
+    Object.defineProperty(document, 'visibilityState', { get() { return state.visible ? 'visible' : 'hidden'; } });
+    document.querySelector = (selector) => (selector === '.quick-entry-input' && state.quickEntryOpen ? {} : null);
     const context = vm.createContext({
         window, document, location: { reload() { log.reloads++; } }, console,
         setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, Promise
