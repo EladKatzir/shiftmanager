@@ -17,6 +17,13 @@
     // Ids of the groups that are collapsed right now, among the header rows under ``root`` (a table, or the document). The group
     // collapse (excel-calendar-groups.js, toggleGroup) marks a collapsed group's header row .is-collapsed and hides the group's
     // rows; that header row is read here, so there is no second copy of the persisted state. No group headers: an empty map.
+    // "N more rows..." under the rows the loader has not reached. FX-FINAL (client minor 7): with the annotation switch on the text is the
+    // localized Calendar_MoreRows ({0} = N); with the switch off it stays the English text it always was, byte for byte.
+    function moreRowsText(count) {
+        var template = document.documentElement.getAttribute('data-calendar-modes') === 'on' && window.AppLocalizer && window.AppLocalizer['Calendar_MoreRows'];
+        return template ? String(template).replace('{0}', count) : count + ' more rows...';
+    }
+
     function collapsedGroupIds(root) {
         var ids = Object.create(null);
         var headers = root.querySelectorAll('tr.excel-calendar__group-header.is-collapsed');
@@ -216,8 +223,14 @@
             // Add loading indicator
             var loadingRow = document.createElement('tr');
             loadingRow.className = 'calendar-lazy-loading';
-            loadingRow.innerHTML = '<td colspan="100" style="text-align:center;padding:0.5rem;color:var(--muted);font-size:0.85rem;">' +
-                '<span class="calendar-lazy-loading__text">' + (rows.length - start) + ' more rows...</span></td>';
+            var loadingCell = document.createElement('td');
+            loadingCell.setAttribute('colspan', '100');
+            loadingCell.setAttribute('style', 'text-align:center;padding:0.5rem;color:var(--muted);font-size:0.85rem;');
+            var loadingText = document.createElement('span');
+            loadingText.className = 'calendar-lazy-loading__text';
+            loadingText.textContent = moreRowsText(rows.length - start);
+            loadingCell.appendChild(loadingText);
+            loadingRow.appendChild(loadingCell);
             sentinel.parentNode.insertBefore(loadingRow, sentinel.nextSibling);
             if (filter.query) {
                 // A search is active (a grid swapped in while searching): the window is lifted, see applyAll()

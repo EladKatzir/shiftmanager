@@ -17833,4 +17833,112 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>The note could not be deleted.</value>
   </data>
+  <data name="ModesGuide_Title" xml:space="preserve">
+    <value>Calendar Modes Guide</value>
+  </data>
+  <data name="ModesGuide_Section_Modes" xml:space="preserve">
+    <value>Three modes</value>
+  </data>
+  <data name="ModesGuide_Intro" xml:space="preserve">
+    <value>Pick a mode in the toolbar. Your choice is remembered for each calendar on your account, on any computer. Quick Entry needs a mouse or trackpad: on a touch-only screen the calendar opens in Regular and your choice is kept.</value>
+  </data>
+  <data name="ModesGuide_Mode_Regular_Name" xml:space="preserve">
+    <value>Regular</value>
+  </data>
+  <data name="ModesGuide_Mode_Regular_Text" xml:space="preserve">
+    <value>— click selects a cell; {0} or {1} opens the assignment sheet (a tap on touch screens).</value>
+  </data>
+  <data name="ModesGuide_Mode_QuickEntry_Name" xml:space="preserve">
+    <value>Quick Entry</value>
+  </data>
+  <data name="ModesGuide_Mode_QuickEntry_Text" xml:space="preserve">
+    <value>— click a cell and type a name to assign; {0} opens commands (assigners).</value>
+  </data>
+  <data name="ModesGuide_Mode_FreeText_Name" xml:space="preserve">
+    <value>Free Text</value>
+  </data>
+  <data name="ModesGuide_Mode_FreeText_Text" xml:space="preserve">
+    <value>— click a cell to write free text on it; it is saved when you leave the cell.</value>
+  </data>
+  <data name="ModesGuide_Section_Commands" xml:space="preserve">
+    <value>Quick Entry commands</value>
+  </data>
+  <data name="ModesGuide_Cmd_Shift" xml:space="preserve">
+    <value>Assign shift</value>
+  </data>
+  <data name="ModesGuide_Cmd_Chore" xml:space="preserve">
+    <value>Assign chore → select type → enter title</value>
+  </data>
+  <data name="ModesGuide_Cmd_Duty" xml:space="preserve">
+    <value>Assign on-call duty</value>
+  </data>
+  <data name="ModesGuide_Cmd_Home" xml:space="preserve">
+    <value>HOME shift</value>
+  </data>
+  <data name="ModesGuide_Section_Keyboard" xml:space="preserve">
+    <value>Keyboard</value>
+  </data>
+  <data name="ModesGuide_Key_F2" xml:space="preserve">
+    <value>Edit the cell's free text (in any mode)</value>
+  </data>
+  <data name="ModesGuide_Key_ShiftF2" xml:space="preserve">
+    <value>Add a note to the cell</value>
+  </data>
+  <data name="ModesGuide_Key_Enter" xml:space="preserve">
+    <value>Free Text: save and go to the cell below. Quick Entry: confirm</value>
+  </data>
+  <data name="ModesGuide_Key_Tab" xml:space="preserve">
+    <value>Save and go to the next cell in reading direction</value>
+  </data>
+  <data name="ModesGuide_Key_ShiftTab" xml:space="preserve">
+    <value>Save and go to the previous cell</value>
+  </data>
+  <data name="ModesGuide_Key_AltEnter" xml:space="preserve">
+    <value>New line in free text</value>
+  </data>
+  <data name="ModesGuide_Key_Esc" xml:space="preserve">
+    <value>Cancel &amp; close</value>
+  </data>
+  <data name="ModesGuide_Key_Slash" xml:space="preserve">
+    <value>Quick Entry: open the command palette</value>
+  </data>
+  <data name="ModesGuide_Section_Pages" xml:space="preserve">
+    <value>Availability by Page</value>
+  </data>
+  <data name="ModesGuide_Page_Shifts_Name" xml:space="preserve">
+    <value>Shifts</value>
+  </data>
+  <data name="ModesGuide_Page_Shifts_Text" xml:space="preserve">
+    <value>— all three modes; every command</value>
+  </data>
+  <data name="ModesGuide_Page_Chores_Name" xml:space="preserve">
+    <value>Chores</value>
+  </data>
+  <data name="ModesGuide_Page_Chores_Text" xml:space="preserve">
+    <value>— all three modes; {0}</value>
+  </data>
+  <data name="ModesGuide_Page_OnCall_Name" xml:space="preserve">
+    <value>On-Call</value>
+  </data>
+  <data name="ModesGuide_Page_OnCall_Text" xml:space="preserve">
+    <value>— all three modes; Quick Entry takes people only</value>
+  </data>
+  <data name="ModesGuide_Page_Overview_Name" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="ModesGuide_Page_Overview_Text" xml:space="preserve">
+    <value>— all three modes; Quick Entry enters time off</value>
+  </data>
+  <data name="ModesGuide_Page_Team_Name" xml:space="preserve">
+    <value>Team</value>
+  </data>
+  <data name="ModesGuide_Page_Team_Text" xml:space="preserve">
+    <value>— Regular and Quick Entry (time off)</value>
+  </data>
+  <data name="ModesGuide_Footnote" xml:space="preserve">
+    <value>Free Text is offered where you can write on at least one cell.</value>
+  </data>
+  <data name="Calendar_MoreRows" xml:space="preserve">
+    <value>{0} more rows...</value>
+  </data>
 </root>

@@ -17793,4 +17793,112 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <data name="ModesGuide_Title" xml:space="preserve">
+    <value>מדריך מצבי העבודה בלוח</value>
+  </data>
+  <data name="ModesGuide_Section_Modes" xml:space="preserve">
+    <value>שלושה מצבים</value>
+  </data>
+  <data name="ModesGuide_Intro" xml:space="preserve">
+    <value>בחרו מצב בסרגל הכלים. הבחירה נשמרת לכל לוח בחשבון שלכם, בכל מחשב. הקצאה מהירה דורשת עכבר או משטח מגע: במסך מגע בלבד הלוח נפתח במצב רגיל והבחירה שלכם נשמרת.</value>
+  </data>
+  <data name="ModesGuide_Mode_Regular_Name" xml:space="preserve">
+    <value>רגיל</value>
+  </data>
+  <data name="ModesGuide_Mode_Regular_Text" xml:space="preserve">
+    <value>— לחיצה בוחרת תא; {0} או {1} פותחים את חלונית השיבוץ (במסך מגע: הקשה).</value>
+  </data>
+  <data name="ModesGuide_Mode_QuickEntry_Name" xml:space="preserve">
+    <value>הקצאה מהירה</value>
+  </data>
+  <data name="ModesGuide_Mode_QuickEntry_Text" xml:space="preserve">
+    <value>— לחצו על תא והקלידו שם כדי לשבץ; {0} פותח פקודות (למשבצים).</value>
+  </data>
+  <data name="ModesGuide_Mode_FreeText_Name" xml:space="preserve">
+    <value>טקסט חופשי</value>
+  </data>
+  <data name="ModesGuide_Mode_FreeText_Text" xml:space="preserve">
+    <value>— לחצו על תא כדי לכתוב בו טקסט חופשי; הטקסט נשמר כשעוזבים את התא.</value>
+  </data>
+  <data name="ModesGuide_Section_Commands" xml:space="preserve">
+    <value>פקודות הקצאה מהירה</value>
+  </data>
+  <data name="ModesGuide_Cmd_Shift" xml:space="preserve">
+    <value>שיבוץ משמרת</value>
+  </data>
+  <data name="ModesGuide_Cmd_Chore" xml:space="preserve">
+    <value>שיבוץ מטלה ← בחירת סוג ← הזנת כותרת</value>
+  </data>
+  <data name="ModesGuide_Cmd_Duty" xml:space="preserve">
+    <value>שיבוץ משמרת רוחב</value>
+  </data>
+  <data name="ModesGuide_Cmd_Home" xml:space="preserve">
+    <value>משמרת בית</value>
+  </data>
+  <data name="ModesGuide_Section_Keyboard" xml:space="preserve">
+    <value>מקשי קיצור</value>
+  </data>
+  <data name="ModesGuide_Key_F2" xml:space="preserve">
+    <value>עריכת הטקסט החופשי של התא (בכל מצב)</value>
+  </data>
+  <data name="ModesGuide_Key_ShiftF2" xml:space="preserve">
+    <value>הוספת הערה לתא</value>
+  </data>
+  <data name="ModesGuide_Key_Enter" xml:space="preserve">
+    <value>טקסט חופשי: שמירה ומעבר לתא שמתחת. הקצאה מהירה: אישור</value>
+  </data>
+  <data name="ModesGuide_Key_Tab" xml:space="preserve">
+    <value>שמירה ומעבר לתא הבא בכיוון הקריאה</value>
+  </data>
+  <data name="ModesGuide_Key_ShiftTab" xml:space="preserve">
+    <value>שמירה ומעבר לתא הקודם</value>
+  </data>
+  <data name="ModesGuide_Key_AltEnter" xml:space="preserve">
+    <value>שורה חדשה בטקסט החופשי</value>
+  </data>
+  <data name="ModesGuide_Key_Esc" xml:space="preserve">
+    <value>ביטול וסגירה</value>
+  </data>
+  <data name="ModesGuide_Key_Slash" xml:space="preserve">
+    <value>הקצאה מהירה: פתיחת תפריט הפקודות</value>
+  </data>
+  <data name="ModesGuide_Section_Pages" xml:space="preserve">
+    <value>זמינות לפי דף</value>
+  </data>
+  <data name="ModesGuide_Page_Shifts_Name" xml:space="preserve">
+    <value>משמרות</value>
+  </data>
+  <data name="ModesGuide_Page_Shifts_Text" xml:space="preserve">
+    <value>— שלושת המצבים; כל הפקודות</value>
+  </data>
+  <data name="ModesGuide_Page_Chores_Name" xml:space="preserve">
+    <value>מטלות</value>
+  </data>
+  <data name="ModesGuide_Page_Chores_Text" xml:space="preserve">
+    <value>— שלושת המצבים; {0}</value>
+  </data>
+  <data name="ModesGuide_Page_OnCall_Name" xml:space="preserve">
+    <value>משמרות רוחב</value>
+  </data>
+  <data name="ModesGuide_Page_OnCall_Text" xml:space="preserve">
+    <value>— שלושת המצבים; בהקצאה מהירה אנשים בלבד</value>
+  </data>
+  <data name="ModesGuide_Page_Overview_Name" xml:space="preserve">
+    <value>סקירה</value>
+  </data>
+  <data name="ModesGuide_Page_Overview_Text" xml:space="preserve">
+    <value>— שלושת המצבים; בהקצאה מהירה מזינים היעדרויות</value>
+  </data>
+  <data name="ModesGuide_Page_Team_Name" xml:space="preserve">
+    <value>צוות</value>
+  </data>
+  <data name="ModesGuide_Page_Team_Text" xml:space="preserve">
+    <value>— רגיל והקצאה מהירה (היעדרויות)</value>
+  </data>
+  <data name="ModesGuide_Footnote" xml:space="preserve">
+    <value>טקסט חופשי מוצע כשאפשר לכתוב לפחות בתא אחד.</value>
+  </data>
+  <data name="Calendar_MoreRows" xml:space="preserve">
+    <value>עוד {0} שורות...</value>
+  </data>
 </root>
