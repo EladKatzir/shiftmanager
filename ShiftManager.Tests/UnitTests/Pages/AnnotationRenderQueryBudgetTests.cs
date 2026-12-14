@@ -261,17 +261,33 @@ public sealed class AnnotationRenderQueryBudgetTests : IDisposable
         (await cache.GetPermissionsAsync(context, W.PMoleculeAdmin)).Should().BeSameAs(permissions);
         counter.Commands.Count.Should().Be(once, "the second asker is answered from memory");
 
-        // Another calendar, another viewer: asked again (never matched across keys).
+        // Another calendar, same viewer: asked again (never matched across scope keys).
         var other = await cache.ResolveAsync(CalendarRef.Chores(W.Molecule1).ScopeKey, W.PMoleculeAdmin);
         other.Should().NotBeSameAs(context);
         counter.Commands.Count.Should().BeGreaterThan(once);
+
+        // Same calendar, another viewer (review M2): asked again for the resolution AND for the permissions - a cache keyed by
+        // the scope (or the context) alone would hand the MoleculeAdmin's answers to the Employee.
+        var beforeOtherViewer = counter.Commands.Count;
+        var employeeContext = await cache.ResolveAsync(scope, W.PEmployee);
+        employeeContext.Should().NotBeSameAs(context);
+        counter.Commands.Count.Should().BeGreaterThan(beforeOtherViewer, "another viewer's resolution is computed, not reused");
+
+        var beforeOtherPermissions = counter.Commands.Count;
+        var employeeOnAdminsContext = await cache.GetPermissionsAsync(context, W.PEmployee);
+        employeeOnAdminsContext.Should().NotBeSameAs(permissions);
+        employeeOnAdminsContext.UserId.Should().Be(W.PEmployee);
+        counter.Commands.Count.Should().BeGreaterThan(beforeOtherPermissions, "another viewer's permissions are computed, not reused");
+        (await cache.GetPermissionsAsync(context, W.PMoleculeAdmin)).Should().BeSameAs(permissions,
+            "the first viewer's entry is untouched");
     }
     // ---- one permission evaluation --------------------------------------------------------------------------------------
 
     // EF writes its SQL over several lines: the shapes are matched with whitespace-insensitive patterns.
     private static bool IsAllRowsGrantRead(string sql) =>
         System.Text.RegularExpressions.Regex.IsMatch(sql,
-            "FROM\\s+\"Grants\"\\s+AS\\s+\"g\"\\s+INNER\\s+JOIN\\s+\"GrantTypes\"[\\s\\S]*ORDER\\s+BY\\s+\"g0\"\\.\"Category\"");
+            "FROM\\s+\"Grants\"\\s+AS\\s+\"g\"\\s+INNER\\s+JOIN\\s+\"GrantTypes\"[\\s\\S]*WHERE\\s+\"g\"\\.\"UserId\"\\s*=\\s*@\\w+\\s*$")
+        && !IsPerKeyGrantRead(sql);
 
     private static bool IsPerKeyGrantRead(string sql) =>
         System.Text.RegularExpressions.Regex.IsMatch(sql,
@@ -320,8 +336,8 @@ public sealed class AnnotationRenderQueryBudgetTests : IDisposable
 
         await page.Access.GetPermissionsAsync(context, persona);
 
-        counter.Commands.Count(IsAllRowsGrantRead).Should().BeLessThanOrEqualTo(1,
-            "the authorizer reads the caller's grant rows once per evaluation (ANN-PERF)");
+        counter.Commands.Count(IsAllRowsGrantRead).Should().Be(context.CanView ? 1 : 0,
+            "the authorizer reads the caller's grant rows once per evaluation (ANN-PERF); a level the caller cannot view reads none");
         counter.Commands.Count(IsPerKeyGrantRead).Should().Be(consumed,
             "no grant-row read per grant key is left in the authorizer (only the consumed On-Duty check's own reads)");
     }

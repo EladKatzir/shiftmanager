@@ -17,11 +17,13 @@ namespace ShiftManager.Tests.UnitTests.Services.Annotations;
 /// Overview active desk and Team projections, other Project), plus grant shapes the role templates do not produce (desk rows
 /// with and without a job type, Project rows, Area rows, self-scoped rows, non-CanOwn rows). The canonical dump was hashed
 /// at 895e403 + 32f8c60 (the authorizer as it was, one grant read per key) BEFORE the change; the hash must not move.
+/// Review M4 (reproduced in a scratch worktree at 32f8c60 with this file copied in): the matrix without the inactive grant type
+/// hashed 07ec5c9c...118857 there and here; with it (this file), 7b2a512d...441621 there and here.
 /// On a mismatch the full dump is in the failure message.
 /// </summary>
 public sealed class AnnotationPermissionsGoldenTests : IDisposable
 {
-    private const string GoldenSha256 = "07ec5c9c8209dfa6817242c82cc6c6a83cded68e6d2537ce3c952bd96c118857";
+    private const string GoldenSha256 = "7b2a512d0572fc864d42075f3818f0ee9ef33c0e34ac99ab5031f15c34441621";
 
     private readonly CalendarAnnotationWorld _world = W.Create();
 
@@ -67,6 +69,9 @@ public sealed class AnnotationPermissionsGoldenTests : IDisposable
         _world.Db.Grants.Add(new Grant { UserId = W.PGroupUser, GrantTypeId = TypeId("ManageOnDuty"), CompanyId = W.Desk1, JobTypeId = W.Alhut, CanOwn = true });
         _world.Db.Grants.Add(new Grant { UserId = W.PGroupUser, GrantTypeId = TypeId("AssignChores"), MoleculeId = W.Molecule1, CanOwn = false });
         _world.Db.Grants.Add(new Grant { UserId = W.PGroupUser, GrantTypeId = TypeId("WriteOverviewNotes"), JobTypeId = W.Alhut, CanOwn = true });
+        // Review M4: one grant type the authorizer asks for is inactive (its rows stay), so the "no active grant type" branch
+        // of the grant read is in the matrix too (AssignKatzinDuties: an on-call key, and a seeded row of PTrainee above).
+        _world.Db.GrantTypes.Single(g => g.Key == "AssignKatzinDuties").IsActive = false;
         await _world.Db.SaveChangesAsync();
         _world.Db.ChangeTracker.Clear();
     }

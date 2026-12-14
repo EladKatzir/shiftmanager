@@ -88,7 +88,7 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
 
         // ANN-PERF (R162): the caller's grant rows are read once for this whole evaluation (on the first right that needs
         // them), not once per grant key; every right below filters them by grant type exactly as the per-key read did.
-        var rows = new GrantRows(_grantService, userId);
+        var rows = new GrantRows(_db, _grantService, userId);
         var hasNote = await HoldsInProjectAsync(rows, NoteGrant, projectId);
         var isTrainee = await IsTraineeAsync(userId);
 
@@ -375,18 +375,22 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
 
     /// <summary>
     /// ANN-PERF (R162): the caller's grant rows for ONE <see cref="GetPermissionsAsync"/> evaluation. The rows are read once,
-    /// on the first right that needs them (<see cref="IGrantService.GetUserGrantsAsync"/>: every row of the caller, with its
-    /// grant type), instead of one <see cref="IGrantService.GetUserGrantsByTypeAsync"/> per grant key. Nothing outlives the
-    /// evaluation: the next call (another request, another recipient of FilterRecipientsAsync) reads again.
+    /// on the first right that needs them (every row of the caller with its grant type: the rows
+    /// <see cref="IGrantService.GetUserGrantsByTypeAsync"/> returns, for every type at once), instead of one
+    /// <see cref="IGrantService.GetUserGrantsByTypeAsync"/> per grant key. Read-only and untracked (review M3): nothing is
+    /// added to the request's change tracker, which matters for FilterRecipientsAsync (one evaluation per recipient). Nothing
+    /// outlives the evaluation: the next call (another request, another recipient) reads again.
     /// </summary>
     private sealed class GrantRows
     {
+        private readonly AppDbContext _db;
         private readonly IGrantService _grantService;
         private readonly int _userId;
         private List<Grant>? _all;
 
-        public GrantRows(IGrantService grantService, int userId)
+        public GrantRows(AppDbContext db, IGrantService grantService, int userId)
         {
+            _db = db;
             _grantService = grantService;
             _userId = userId;
         }
@@ -398,7 +402,12 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
             var grantType = await _grantService.GetGrantTypeByKeyAsync(grantKey);
             if (grantType == null)
                 return new List<Grant>();
-            _all ??= await _grantService.GetUserGrantsAsync(_userId);
+            // The same rows as GrantService.GetUserGrantsByTypeAsync(userId, typeId) for every type (Grants of the user, with their
+            // GrantType), read untracked.
+            _all ??= await _db.Grants.AsNoTracking()
+                .Include(g => g.GrantType)
+                .Where(g => g.UserId == _userId)
+                .ToListAsync();
             return _all.Where(r => r.GrantTypeId == grantType.Id && r.CanOwn && !IsSelfScoped(r)).ToList();
         }
     }

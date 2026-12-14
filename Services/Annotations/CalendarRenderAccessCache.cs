@@ -15,8 +15,9 @@ namespace ShiftManager.Services.Annotations;
 /// the same answer from memory. It holds no authority of its own and changes no rule: the answers are the resolver's and the
 /// authorizer's, computed by them with the same arguments.
 ///
-/// <para><b>What it is for, and what it is not.</b> It serves the READ side of a render (the mode configuration and the grid,
-/// including GET CellFragment's grid). Endpoint authorization (<see cref="ICalendarAnnotationAuthorizer.AuthorizeWriteAsync"/>,
+/// <para><b>What it is for, and what it is not.</b> It serves the READ side of a page render only: the views and view
+/// components that build the mode configuration and the grid. No endpoint uses it (GET CellFragment does its own
+/// authorization and uses only the grid builder's static helpers). Endpoint authorization (<see cref="ICalendarAnnotationAuthorizer.AuthorizeWriteAsync"/>,
 /// the staging service, the notify filter, the hub) keeps calling the resolver and the authorizer directly. It is scoped like
 /// the request's <c>AppDbContext</c>, so nothing outlives the request: a grant change is seen by the next request.</para>
 /// </summary>
