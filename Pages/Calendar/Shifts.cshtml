@@ -626,16 +626,8 @@ else
             });
         });
 
-        // Handle real-time assignment change (Bug 4 / PF3): ALWAYS refresh — even when the broadcast
-        // instance id isn't yet in this peer's DOM (User A filled an empty hole → a brand-new instance).
-        // triggerCalendarRefresh() (calendar-inline-edit.js) does a server-rendered, tab-filtered full-grid
-        // swap that materializes the new cell with full chip markup; the old JSON cell-patch could not, and
-        // its if(cell) guard skipped the refresh in exactly the collision case that produced the desync.
-        function handleAssignmentChanged(evt) {
-            triggerCalendarRefresh();
-        }
-
-        // FX-2 round 2: the calendar tabs of this calendar changed in the admin (created / renamed / deleted / re-scoped). The tab
+        // FX-2 round 2 (kept ABOVE the assignment / capacity handlers on purpose: those must never reload - shifts-chip-indicators
+        // pins that - this one reloads deliberately): the calendar tabs of this calendar changed in the admin (created / renamed / deleted / re-scoped). The tab
         // strip (.cal-tabs) sits OUTSIDE the grid that triggerCalendarRefresh swaps in place, so this page reloads. With the annotation
         // switch on the reload goes through CalendarEditGuard.reload(): it waits until no registered input holds typed text and then
         // runs once (two events while typing = one reload); with it off it is a plain reload (no guarded input exists then).
@@ -646,6 +638,15 @@ else
                 return;
             }
             location.reload();
+        }
+
+        // Handle real-time assignment change (Bug 4 / PF3): ALWAYS refresh — even when the broadcast
+        // instance id isn't yet in this peer's DOM (User A filled an empty hole → a brand-new instance).
+        // triggerCalendarRefresh() (calendar-inline-edit.js) does a server-rendered, tab-filtered full-grid
+        // swap that materializes the new cell with full chip markup; the old JSON cell-patch could not, and
+        // its if(cell) guard skipped the refresh in exactly the collision case that produced the desync.
+        function handleAssignmentChanged(evt) {
+            triggerCalendarRefresh();
         }
 
         // Handle real-time capacity change
