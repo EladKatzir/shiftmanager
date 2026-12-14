@@ -287,6 +287,10 @@ public class ManageModel : LocalizedPageModel
             }
         }
 
+        // FX-2: committed - the slot is filled on the peers' open Shifts calendars (switch-gated, best effort, never throws).
+        if (_shiftBroadcaster is not null)
+            await _shiftBroadcaster.NotifyInstancesAsync(new[] { Instance.Id }, SelectedUserId.Value, ShiftChange.Assigned);
+
         // Send notification to the assigned user
         var assignedShiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(Type!, selectedUser.CompanyId, CultureInfo.CurrentUICulture.Name);
         await _notificationService.CreateShiftAddedNotificationAsync(
@@ -354,6 +358,10 @@ public class ManageModel : LocalizedPageModel
                 }
             }
             _logger.LogInformation("Successfully removed assignment {AssignmentId}", assignmentId);
+
+            // FX-2: committed - the slot left the peers' open Shifts calendars (switch-gated, best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { a.ShiftInstanceId }, a.UserId, ShiftChange.Unassigned);
         }
         else
         {

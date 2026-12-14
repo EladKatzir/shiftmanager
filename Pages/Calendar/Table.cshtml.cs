@@ -480,6 +480,7 @@ public partial class TableModel : PageModel
                                           si.WorkDate == request.Date);
 
             bool isNew = instance == null;
+            bool announce = isNew; // FX-2: a new instance, or slots added to an existing one, changes the grid; an unchanged call does not
 
             if (instance == null)
             {
@@ -556,8 +557,13 @@ public partial class TableModel : PageModel
                         () => _db.SaveChangesAsync(), "ShiftInstance", instance.Id);
                     if (!saveResult3.Success)
                         return new JsonResult(new { success = false, error = saveResult3.ErrorMessage }) { StatusCode = 409 };
+                    announce = true;
                 }
             }
+
+            // FX-2: committed - tell the peers' open Shifts calendars (switch-gated, best effort, never throws).
+            if (announce && _shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { instance.Id }, null, ShiftChange.Updated);
 
             if (isNew)
             {
@@ -655,6 +661,10 @@ public partial class TableModel : PageModel
 
                 await _auditLogService.LogAsync("ShiftInstanceCreated", "ShiftInstance", instance.Id,
                     FormattableString.Invariant($"Created shift instance for type {request.ShiftTypeId} on {request.Date:yyyy-MM-dd} with {request.StaffingRequired} slots"));
+
+                // FX-2: committed - tell the peers' open Shifts calendars (switch-gated, best effort, never throws).
+                if (_shiftBroadcaster is not null)
+                    await _shiftBroadcaster.NotifyInstancesAsync(new[] { instance.Id }, null, ShiftChange.Updated);
 
                 return new JsonResult(new
                 {
@@ -799,6 +809,10 @@ public partial class TableModel : PageModel
 
             await _auditLogService.LogAsync("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to slot on {shiftDate:yyyy-MM-dd}"));
+
+            // FX-2: committed - the slot is filled on the peers' Shifts grids (switch-gated, best effort, never throws).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { assignment.ShiftInstanceId }, request.UserId, ShiftChange.Assigned);
 
             return new JsonResult(new
             {
@@ -1719,6 +1733,10 @@ public partial class TableModel : PageModel
             await _auditLogService.LogAsync("ShiftMetadataUpdated", "ShiftType", request.ShiftTypeId,
                 $"Updated shift type name to '{request.Name}', times {request.StartTime}-{request.EndTime}");
 
+            // FX-2: committed - the renamed / re-timed shift type is on the peers' Shifts grids (switch-gated, best effort).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyShiftTypeAsync(request.ShiftTypeId, ShiftChange.Updated);
+
             return new JsonResult(new { success = true });
         }
         catch (Exception ex)
@@ -2223,6 +2241,10 @@ public partial class TableModel : PageModel
                 $"Reset to program {instance.OriginalProgramId} defaults");
 
             LogShiftInstanceReset(_logger, request.ShiftInstanceId, instance.OriginalProgramId);
+
+            // FX-2: committed - the instance is back on its program's slots on the peers' Shifts grids (switch-gated, best effort).
+            if (_shiftBroadcaster is not null)
+                await _shiftBroadcaster.NotifyInstancesAsync(new[] { request.ShiftInstanceId }, null, ShiftChange.Updated);
 
             return new JsonResult(new { success = true });
         }
