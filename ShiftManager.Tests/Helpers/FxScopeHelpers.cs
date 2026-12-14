@@ -25,6 +25,7 @@ internal static class FxScopeHelpers
             caller.Grants,
             caller.Hierarchy,
             Mock.Of<IUserPreferenceService>(),
+            caller.Tenant,
             NullLogger<ScopeFilterService>.Instance);
     }
 

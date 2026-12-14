@@ -28,10 +28,16 @@ public interface IScopeFilterService
 
     /// <summary>
     /// Validates that the current user has access to the requested scope.
+    /// <para>For a CONCRETE <c>molecule</c> or <c>area</c> (a <paramref name="scopeId"/> is given) the answer is exactly the
+    /// set the corresponding PAGE offers the caller — Shifts: <c>ViewShifts</c> reach plus the active desk's molecule;
+    /// Chores: <c>ViewChores</c> ∪ <c>AssignChores</c> plus the active desk's molecule; On-Call: the areas of the On-Call
+    /// page — and only inside the caller's Project (the Project of the active, switcher-aware desk, for an Owner too).
+    /// A Director / AreaAdmin / Owner role claim or a <c>View*Molecule</c> grant opens nothing by itself (FX-1, C41).
+    /// Without a <paramref name="scopeId"/> the question is whether the caller may use the scope level at all, as before.</para>
     /// </summary>
     /// <param name="scopeType">The scope type to validate</param>
     /// <param name="scopeId">The scope ID to validate</param>
-    /// <param name="calendarType">The calendar type for grant checking</param>
+    /// <param name="calendarType">The calendar type: "shifts", "chores" or "oncall" for a concrete molecule / area</param>
     /// <returns>True if user has access, false otherwise</returns>
     Task<bool> ValidateScopeAccessAsync(string scopeType, int? scopeId, string calendarType = "shifts");
 

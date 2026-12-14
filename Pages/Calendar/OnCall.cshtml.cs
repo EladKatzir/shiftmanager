@@ -260,64 +260,10 @@ public class OnCallModel : PageModel
 
     private async Task LoadAvailableAreasAsync(int userId)
     {
-        // Load all active areas - On-Duty is global but we allow area filtering for the view
-        // Users with Director+ role see all areas, others see their company's area
-        var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
-        if (user == null)
-        {
-            AvailableAreas = new List<Area>();
-            return;
-        }
-
-        var canViewAllAreas = await _grantService.HasGrantAsync(userId, "ViewAllAreas");
-        if (canViewAllAreas)
-        {
-            // Users with ViewAllAreas grant see all active areas
-            AvailableAreas = await _db.Areas
-                .Where(a => a.IsActive)
-                .OrderBy(a => a.DisplayName)
-                .ToListAsync();
-        }
-        else
-        {
-            // Others see areas from their grants or their own company's area (via Molecule)
-            var company = await _db.Companies
-                .Include(c => c.Molecule)
-                .FirstOrDefaultAsync(c => c.Id == user.CompanyId);
-            if (company?.Molecule?.AreaId != null)
-            {
-                var area = await _db.Areas.FirstOrDefaultAsync(a => a.Id == company.Molecule.AreaId && a.IsActive);
-                if (area != null)
-                {
-                    AvailableAreas = new List<Area> { area };
-                }
-            }
-
-            // Also add areas from grants
-            var userGrants = await _grantService.GetUserGrantsAsync(userId);
-            var grantAreaIds = userGrants
-                .Where(g => g.AreaId.HasValue)
-                .Select(g => g.AreaId!.Value)
-                .Distinct()
-                .ToList();
-
-            if (grantAreaIds.Any())
-            {
-                var grantAreas = await _db.Areas
-                    .Where(a => grantAreaIds.Contains(a.Id) && a.IsActive)
-                    .ToListAsync();
-
-                foreach (var area in grantAreas)
-                {
-                    if (!AvailableAreas.Any(a => a.Id == area.Id))
-                    {
-                        AvailableAreas.Add(area);
-                    }
-                }
-
-                AvailableAreas = AvailableAreas.OrderBy(a => a.DisplayName).ToList();
-            }
-        }
+        // On-Duty is global but the view can be filtered by area. ViewAllAreas holders see every active area; others see
+        // their home company's area plus the area of any grant row. The rule lives in OnCallCalendarAccess, shared with the
+        // On-Call data endpoints (ScopeFilterService, FX-1), so the areas a user can see and refresh are decided once.
+        AvailableAreas = await OnCallCalendarAccess.GetViewableAreasAsync(_db, _grantService, userId);
     }
 
     private async Task LoadDutyTypesAsync()

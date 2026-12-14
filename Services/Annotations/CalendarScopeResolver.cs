@@ -45,17 +45,12 @@ public sealed class CalendarScopeResolver : ICalendarScopeResolver
         if (userId <= 0 || !CalendarRef.TryParse(scopeKey, out var calendar))
             return CalendarContext.NotFound;
 
-        // The active desk is switcher-aware (Owner selector, member cookie, else the login claim).
-        var activeDeskId = _tenantResolver.GetCurrentTenantId();
-        if (activeDeskId <= 0)
-            return CalendarContext.NotFound;
-        // Company, Molecule and Area have no tenant query filter.
-        var activeDesk = await _db.Companies
-            .Where(c => c.Id == activeDeskId && c.Molecule != null)
-            .Select(c => new { MoleculeId = c.MoleculeId!.Value, c.Molecule!.Area.ProjectId })
-            .FirstOrDefaultAsync();
+        // The active desk is switcher-aware (Owner selector, member cookie, else the login claim); its Project is the bound
+        // every calendar read shares (CalendarActiveDesk).
+        var activeDesk = await CalendarActiveDesk.ResolveAsync(_db, _tenantResolver);
         if (activeDesk is null)
             return CalendarContext.NotFound;
+        var activeDeskId = activeDesk.DeskId;
 
         var facts = await CalendarLookup.FindAsync(_db, _jobTypeService, calendar);
         // The Project bound comes before any grant: a Project-scoped grant (or an Owner) in another Project opens
@@ -102,13 +97,12 @@ public sealed class CalendarScopeResolver : ICalendarScopeResolver
         }
     }
 
-    // Chores.cshtml.cs:264-282. The molecule's existence and activity were checked by CalendarLookup.
+    // The Chores page's own rule (ChoreCalendarAccess, shared with the page and the data endpoints). The molecule's
+    // existence and activity were checked by CalendarLookup.
     private async Task<bool> CanViewChoresAsync(int userId, int moleculeId, int activeDeskMoleculeId)
     {
-        if (moleculeId == activeDeskMoleculeId)
-            return true;
-        return (await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewChores")).Contains(moleculeId)
-            || (await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "AssignChores")).Contains(moleculeId);
+        return (await ChoreCalendarAccess.GetViewableMoleculeIdsAsync(_db, _grantService, userId, activeDeskMoleculeId))
+            .Contains(moleculeId);
     }
 
     // R91. The area's existence, activity and Project (= the active desk's) were checked before this runs, so

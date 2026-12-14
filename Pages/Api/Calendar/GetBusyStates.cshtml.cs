@@ -71,14 +71,9 @@ public class GetBusyStatesModel : PageModel
             var hasAccess = await _scopeFilterService.ValidateScopeAccessAsync("molecule", request.MoleculeId, "shifts");
             if (!hasAccess)
             {
-                var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == currentUserId);
-                var userCompany = user != null ? await _db.Companies.FindAsync(user.CompanyId) : null;
-                if (userCompany?.MoleculeId != request.MoleculeId)
-                {
-                    _logger.LogWarning("SECURITY: User {UserId} attempted to query busy state for molecule {MoleculeId} outside scope",
-                        currentUserId, request.MoleculeId);
-                    return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
-                }
+                _logger.LogWarning("SECURITY: User {UserId} attempted to query busy state for molecule {MoleculeId} outside scope",
+                    currentUserId, request.MoleculeId);
+                return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
             }
 
             BusyTarget? target = ParseTarget(request.Target);

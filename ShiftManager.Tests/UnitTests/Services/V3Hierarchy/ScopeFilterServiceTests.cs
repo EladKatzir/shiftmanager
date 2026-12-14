@@ -23,6 +23,7 @@ public class ScopeFilterServiceTests : IDisposable
     private readonly Mock<IGrantService> _grantServiceMock;
     private readonly Mock<IHierarchyService> _hierarchyServiceMock;
     private readonly Mock<IUserPreferenceService> _userPreferenceServiceMock;
+    private readonly Mock<ITenantResolver> _tenantResolverMock;
     private readonly Mock<IHttpContextAccessor> _httpContextAccessorMock;
     private readonly Mock<ILogger<ScopeFilterService>> _loggerMock;
 
@@ -39,6 +40,7 @@ public class ScopeFilterServiceTests : IDisposable
         _grantServiceMock = new Mock<IGrantService>();
         _hierarchyServiceMock = new Mock<IHierarchyService>();
         _userPreferenceServiceMock = new Mock<IUserPreferenceService>();
+        _tenantResolverMock = new Mock<ITenantResolver>();
         _httpContextAccessorMock = new Mock<IHttpContextAccessor>();
         _loggerMock = new Mock<ILogger<ScopeFilterService>>();
     }
@@ -57,6 +59,7 @@ public class ScopeFilterServiceTests : IDisposable
             _grantServiceMock.Object,
             _hierarchyServiceMock.Object,
             _userPreferenceServiceMock.Object,
+            _tenantResolverMock.Object,
             _loggerMock.Object
         );
     }

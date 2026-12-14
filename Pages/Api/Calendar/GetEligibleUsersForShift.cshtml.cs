@@ -63,14 +63,9 @@ public class GetEligibleUsersForShiftModel : PageModel
             var hasAccess = await _scopeFilterService.ValidateScopeAccessAsync("molecule", moleculeId, "shifts");
             if (!hasAccess)
             {
-                var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == currentUserId);
-                var userCompany = user != null ? await _db.Companies.FindAsync(user.CompanyId) : null;
-                if (userCompany?.MoleculeId != moleculeId)
-                {
-                    _logger.LogWarning("SECURITY: User {UserId} attempted to access eligible users for molecule {MoleculeId} outside their scope",
-                        currentUserId, moleculeId);
-                    return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
-                }
+                _logger.LogWarning("SECURITY: User {UserId} attempted to access eligible users for molecule {MoleculeId} outside their scope",
+                    currentUserId, moleculeId);
+                return new JsonResult(new { success = false, message = "Access denied" }) { StatusCode = 403 };
             }
 
             // SECURITY: Validate shiftType belongs to the requested molecule to prevent cross-molecule eligibility filter injection

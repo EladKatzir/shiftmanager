@@ -14,6 +14,7 @@ public class ScopeFilterService : IScopeFilterService
     private readonly IGrantService _grantService;
     private readonly IHierarchyService _hierarchyService;
     private readonly IUserPreferenceService _userPreferenceService;
+    private readonly ITenantResolver _tenantResolver;
     private readonly ILogger<ScopeFilterService> _logger;
 
     public ScopeFilterService(
@@ -22,6 +23,7 @@ public class ScopeFilterService : IScopeFilterService
         IGrantService grantService,
         IHierarchyService hierarchyService,
         IUserPreferenceService userPreferenceService,
+        ITenantResolver tenantResolver,
         ILogger<ScopeFilterService> logger)
     {
         _httpContextAccessor = httpContextAccessor;
@@ -29,6 +31,7 @@ public class ScopeFilterService : IScopeFilterService
         _grantService = grantService;
         _hierarchyService = hierarchyService;
         _userPreferenceService = userPreferenceService;
+        _tenantResolver = tenantResolver;
         _logger = logger;
     }
 
@@ -141,6 +144,12 @@ public class ScopeFilterService : IScopeFilterService
                 return true;
 
             case "molecule":
+                // A CONCRETE molecule (a data endpoint's request) is bounded by the page's own rule and the caller's
+                // Project; a role claim or a View*Molecule grant of any scope level opens nothing by itself (FX-1, C41).
+                if (scopeId.HasValue)
+                    return await CanViewMoleculeDataAsync(userId.Value, scopeId.Value, calendarType);
+
+                // No target named: "may this caller use the molecule scope at all" (unchanged).
                 if (isOwner || isDirector)
                     return true;
                     
@@ -148,6 +157,9 @@ public class ScopeFilterService : IScopeFilterService
                 return await _grantService.HasGrantAsync(userId.Value, moleculeGrantKey);
 
             case "area":
+                if (scopeId.HasValue)
+                    return await CanViewAreaDataAsync(userId.Value, scopeId.Value, calendarType, isOwner);
+
                 if (isOwner)
                     return true;
                     
@@ -157,6 +169,77 @@ public class ScopeFilterService : IScopeFilterService
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// FX-1 (C41): a data endpoint answers exactly for the molecules the corresponding PAGE offers the caller, and only
+    /// inside the caller's Project (the Project of the ACTIVE, switcher-aware desk — the same bound the annotation
+    /// resolver applies, <see cref="CalendarActiveDesk"/>). Shifts and Chores use the page's own shared rule
+    /// (<see cref="ShiftCalendarAccess"/>, <see cref="ChoreCalendarAccess"/>: grant reach plus the ACTIVE desk's molecule);
+    /// On-Call follows the molecule's area through the On-Call page's rule (<see cref="OnCallCalendarAccess"/>). A calendar
+    /// type without a page rule answers false (fail closed).
+    /// </summary>
+    private async Task<bool> CanViewMoleculeDataAsync(int userId, int moleculeId, string calendarType)
+    {
+        var desk = await CalendarActiveDesk.ResolveAsync(_db, _tenantResolver);
+        if (desk is null)
+            return false;
+
+        // Molecule has no tenant query filter; an inactive molecule is never offered by a page.
+        var molecule = await _db.Molecules
+            .Where(m => m.Id == moleculeId && m.IsActive)
+            .Select(m => new { m.AreaId, m.Area.ProjectId })
+            .FirstOrDefaultAsync();
+        if (molecule is null || molecule.ProjectId != desk.ProjectId)
+            return false;
+
+        switch (calendarType.ToLowerInvariant())
+        {
+            case "shifts":
+                return (await ShiftCalendarAccess.GetViewableMoleculeIdsAsync(_db, _grantService, userId, desk.MoleculeId))
+                    .Contains(moleculeId);
+
+            case "chores":
+                return (await ChoreCalendarAccess.GetViewableMoleculeIdsAsync(_db, _grantService, userId, desk.MoleculeId))
+                    .Contains(moleculeId);
+
+            case "oncall":
+                return (await OnCallCalendarAccess.GetViewableAreaIdsAsync(_db, _grantService, userId))
+                    .Contains(molecule.AreaId);
+
+            default:
+                _logger.LogWarning("ScopeFilterService: no page rule for calendar type '{CalendarType}'; molecule {MoleculeId} refused",
+                    calendarType, moleculeId);
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// FX-1 (C41): an area request is bounded by the caller's Project as well. On-Call follows the areas the On-Call page
+    /// offers; any other calendar type (the legacy Day/Week/Month scope switcher) keeps its role / View*Area grant rule
+    /// inside the Project.
+    /// </summary>
+    private async Task<bool> CanViewAreaDataAsync(int userId, int areaId, string calendarType, bool isOwner)
+    {
+        var desk = await CalendarActiveDesk.ResolveAsync(_db, _tenantResolver);
+        if (desk is null)
+            return false;
+
+        // Area has no tenant query filter.
+        var areaProjectId = await _db.Areas
+            .Where(a => a.Id == areaId && a.IsActive)
+            .Select(a => (int?)a.ProjectId)
+            .FirstOrDefaultAsync();
+        if (areaProjectId != desk.ProjectId)
+            return false;
+
+        if (string.Equals(calendarType, "oncall", StringComparison.OrdinalIgnoreCase))
+            return (await OnCallCalendarAccess.GetViewableAreaIdsAsync(_db, _grantService, userId)).Contains(areaId);
+
+        if (isOwner)
+            return true;
+
+        return await _grantService.HasGrantAsync(userId, $"View{ToTitleCase(calendarType)}Area");
     }
 
     /// <inheritdoc />
