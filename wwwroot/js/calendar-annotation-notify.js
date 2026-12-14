@@ -39,10 +39,10 @@
             nobody: L.CalendarNotify_Nobody || 'There is nobody to notify for this cell.',
             channels: L.CalendarNotify_Channels || 'They get a notification in the app, and an email according to their own settings. The text of the note is not included.',
             send: L.CalendarNotify_Send || 'Send notification',
-            sent: L.CalendarNotify_Sent || 'Notification sent to {0} people.',
+            sent: L.CalendarNotify_Sent || 'Notification sent. Recipients: {0}.',
             alreadySent: L.CalendarNotify_AlreadySent || 'Everyone on the list was already notified about this text.',
             failed: L.CalendarNotify_Failed || 'The notification could not be sent.',
-            partial: L.CalendarNotify_Partial || 'Notification sent to {0} people. {1} could not be notified. Try again to reach them.',
+            partial: L.CalendarNotify_Partial || 'Notification sent. Recipients: {0}. Not notified: {1}. Try again to reach them.',
             close: L.Close || 'Close',
             cancel: L.Cancel || 'Cancel'
         };

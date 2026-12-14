@@ -499,7 +499,7 @@
                 issue: t('Draft_CommitIssueLabel', 'Validation issue:'),
                 annotationUnauthorized: t('DraftCommit_AnnotationUnauthorized', 'Note not published (no permission):'),
                 annotationRejected: t('DraftCommit_AnnotationRejected', 'Note not published:'),
-                notPublished: t('DraftCommit_NotPublished', '{0} draft notes were not published because notes are switched off.')
+                notPublished: t('DraftCommit_NotPublished', 'Draft notes not published because notes are switched off: {0}.')
             }, describe);
             if (lines.length === 0) {
                 if (options.exitUrl) window.location.href = options.exitUrl;

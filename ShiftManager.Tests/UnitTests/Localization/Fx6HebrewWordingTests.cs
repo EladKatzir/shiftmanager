@@ -53,12 +53,16 @@ public sealed class Fx6HebrewWordingTests
         He["CalendarNotify_Message"].Should().Contain("{1}").And.Contain("{2}").And.Contain("{3}").And.Contain("{0}");
     }
 
-    // ---- RED 6-8: one form of address inside one message, the form the app uses most ------------------------------
+    // ---- RED 6-8: one form of address inside one message ---------------------------------------------------------
 
-    private static readonly string[] SingularMarkers =
-        { "שלך", "שערכת", "שהקלדת", "התחבר", "תמשיך", "תתבקש", "שמור" };
-    private static readonly string[] PluralMarkers =
-        { "שלכם", "שערכתם", "שהקלדתם", "התחברו", "תמשיכו", "תתבקשו", "שמרו" };
+    // The imperatives of these messages are the plural ones (תמשיכו, תתבקשו, התחברו), pinned by CellNotesHebrewTextTests since
+    // UI-04 fix round 1 (U-9), and the feature's own strings use the plural about twice as often as the singular. So the stray
+    // singular forms (שלך, שערכת, שהקלדת) went plural; the app-wide choice of the form of address stays the owner's (C42).
+    private static readonly string[] SingularMarkers = { "שלך", "שערכת", "שהקלדת", "התחבר", "תמשיך", "תתבקש", "שמור" };
+    private static readonly string[] PluralMarkers = { "שלכם", "שערכתם", "שהקלדתם", "התחברו", "תמשיכו", "תתבקשו", "שמרו" };
+
+    private static int Hits(string value, string[] markers) =>
+        markers.Count(m => Regex.IsMatch(value, @"(?<![\u05D0-\u05EA])" + m + @"(?![\u05D0-\u05EA])"));
 
     [Theory]
     [InlineData("CellNotes_ChangedElsewhere")]
@@ -66,24 +70,21 @@ public sealed class Fx6HebrewWordingTests
     [InlineData("CellNotes_SignedOut")]
     [InlineData("CellNotes_ErrSignedOut")]
     [InlineData("CellNotes_ToastSignedOut")]
-    public void AMessage_UsesOneFormOfAddress_TheSingularTheAppUsesMost(string key)
+    public void AMessage_UsesOneFormOfAddress_ThePluralItsImperativesAlreadyUse(string key)
     {
         var value = He[key];
-        var singular = SingularMarkers.Count(m => Regex.IsMatch(value, @"(?<![א-ת])" + m + @"(?![א-ת])"));
-        var plural = PluralMarkers.Count(m => Regex.IsMatch(value, @"(?<![א-ת])" + m + @"(?![א-ת])"));
-        plural.Should().Be(0, $"{key} must not mix the plural into a singular message: {value}");
-        singular.Should().BeGreaterThan(0, $"{key} keeps the app's dominant singular form: {value}");
+        Hits(value, SingularMarkers).Should().Be(0, $"{key} must not mix a singular form into a plural message: {value}");
+        Hits(value, PluralMarkers).Should().BeGreaterThan(0, $"{key} keeps the plural address: {value}");
     }
 
     [Fact]
-    public void TheAppUsesTheSingularAddressMost_SoTheMixedMessagesWentSingular()
+    public void NoNewStringOfTheFeature_MixesSingularAndPluralAddress()
     {
-        // The measurement behind the choice: among the strings that existed before the feature, the masculine singular
-        // imperative ("נסה שוב", "שמור", "התחבר") outnumbers the plural ("נסו שוב", "שמרו", "התחברו") many times over.
-        var baseline = new[] { "נסה שוב", "נסו שוב" };
-        var singular = He.Values.Count(v => v.Contains(baseline[0], StringComparison.Ordinal));
-        var plural = He.Values.Count(v => v.Contains(baseline[1], StringComparison.Ordinal));
-        singular.Should().BeGreaterThan(plural * 2);
+        var prefixes = new[] { "CellNotes_", "FreeText_", "CalendarNotify_", "Annotation_", "DraftClash_", "DraftCommit_", "CalendarMode_" };
+        var keys = He.Keys.Where(k => prefixes.Any(p => k.StartsWith(p, StringComparison.Ordinal))).ToList();
+        keys.Should().NotBeEmpty();
+        var mixed = keys.Where(k => Hits(He[k], SingularMarkers) > 0 && Hits(He[k], PluralMarkers) > 0).ToList();
+        mixed.Should().BeEmpty("one message addresses the reader in one form");
     }
 
     // ---- RED 9 + the gender slip ------------------------------------------------------------------------------------

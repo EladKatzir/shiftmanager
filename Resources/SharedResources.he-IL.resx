@@ -9596,7 +9596,7 @@
     <value>לחץ Shift+? בכל מקום באפליקציה כדי לראות רשימת כל קיצורי המקלדת הזמינים. קיצורים נפוצים כוללים ניווט בין דפים, פעולות מהירות ובקרות לוח שנה.</value>
   </data>
   <data name="Help_FAQ_CommandPalette_Q" xml:space="preserve">
-    <value>מהי לוח הפקודות?</value>
+    <value>מהו לוח הפקודות?</value>
   </data>
   <data name="Help_FAQ_CommandPalette_A" xml:space="preserve">
     <value>לוח הפקודות (Ctrl+J) מספק גישה מהירה לכל הדפים והפעולות. התחל להקליד כדי לחפש כל דף, תכונה או פעולה. לחץ Enter כדי לנווט ישירות לפריט שנבחר.</value>
@@ -17300,7 +17300,7 @@
     <value>לערוך את שניהם יחד</value>
   </data>
   <data name="FreeText_StoredNow" xml:space="preserve">
-    <value>שמור כעת</value>
+    <value>השמור כעת</value>
   </data>
   <data name="FreeText_Recovery_Offer" xml:space="preserve">
     <value>נמצאה טיוטה שלא נשמרה של הטקסט הזה.</value>
@@ -17370,7 +17370,7 @@
     <value>לא ניתן היה לטעון את ההערות.</value>
   </data>
   <data name="CellNotes_SignedOut" xml:space="preserve">
-    <value>ההתחברות שלך הסתיימה. התחברו שוב כדי להמשיך.</value>
+    <value>ההתחברות שלכם הסתיימה. התחברו שוב כדי להמשיך.</value>
   </data>
   <data name="CellNotes_Retry" xml:space="preserve">
     <value>ניסיון חוזר</value>
@@ -17490,7 +17490,7 @@
     <value>לא ניתן היה לשמור את ההערה.</value>
   </data>
   <data name="CellNotes_ErrSignedOut" xml:space="preserve">
-    <value>ההתחברות שלך הסתיימה. הטקסט נשאר כאן; התחברו שוב ושמרו.</value>
+    <value>ההתחברות שלכם הסתיימה. הטקסט נשאר כאן; התחברו שוב ושמרו.</value>
   </data>
   <data name="CellNotes_ErrForbidden" xml:space="preserve">
     <value>אין לך הרשאה לשמור את ההערה הזו. הטקסט נשאר כאן.</value>
@@ -17523,7 +17523,7 @@
     <value>שמירה כהערה חדשה</value>
   </data>
   <data name="CellNotes_ChangedElsewhere" xml:space="preserve">
-    <value>ההערה הזו השתנתה במקום אחר בזמן שערכת אותה. בעת השמירה תתבקשו לבחור כיצד לשלב בין שתי הגרסאות.</value>
+    <value>ההערה הזו השתנתה במקום אחר בזמן שערכתם אותה. בעת השמירה תתבקשו לבחור כיצד לשלב בין שתי הגרסאות.</value>
   </data>
   <data name="CellNotes_CellGone" xml:space="preserve">
     <value>התא הזה כבר אינו זמין. העתיקו את הטקסט לפני סגירת החלונית.</value>
@@ -17553,7 +17553,7 @@
     <value>לבטל את ההערה שלא נשמרה?</value>
   </data>
   <data name="CellNotes_ConfirmDiscardMessage" xml:space="preserve">
-    <value>הטקסט שהקלדת עדיין לא נשמר. אם תמשיכו הוא יאבד.</value>
+    <value>הטקסט שהקלדתם עדיין לא נשמר. אם תמשיכו, הוא יאבד.</value>
   </data>
   <data name="CellNotes_Discard" xml:space="preserve">
     <value>ביטול הטקסט</value>
@@ -17565,7 +17565,7 @@
     <value>לא ניתן היה לשחזר את ההערה.</value>
   </data>
   <data name="CellNotes_ToastSignedOut" xml:space="preserve">
-    <value>ההתחברות שלך הסתיימה. התחברו שוב.</value>
+    <value>ההתחברות שלכם הסתיימה. התחברו שוב.</value>
   </data>
   <data name="CellNotes_ToastForbidden" xml:space="preserve">
     <value>אין לך הרשאה לבצע פעולה זו.</value>
@@ -17656,7 +17656,7 @@
     <value>הערה לא פורסמה:</value>
   </data>
   <data name="DraftCommit_NotPublished" xml:space="preserve">
-    <value>{0} הערות מהטיוטה לא פורסמו כי ההערות כבויות.</value>
+    <value>לא פורסמו הערות מהטיוטה ({0}) כי תכונת ההערות כבויה.</value>
   </data>
   <data name="CellNotes_DraftAdd" xml:space="preserve">
     <value>טיוטה: הערה חדשה</value>
@@ -17692,7 +17692,7 @@
     <value>הערה בלוח מחכה לעיונך</value>
   </data>
   <data name="CalendarNotify_Message" xml:space="preserve">
-    <value>{0} מבקש/ת את תשומת לבך להערה ב-{1}: {2}, {3}.</value>
+    <value>{0} מבקש/ת את תשומת לבך להערה. לוח: {1}, תאריך: {2}, שורה: {3}.</value>
   </data>
   <data name="CalendarNotify_EmailOpen" xml:space="preserve">
     <value>פתיחת ההערה</value>
@@ -17734,7 +17734,7 @@
     <value>שליחת התראה</value>
   </data>
   <data name="CalendarNotify_Sent" xml:space="preserve">
-    <value>ההתראה נשלחה ל-{0} אנשים.</value>
+    <value>ההתראה נשלחה. מספר הנמענים: {0}.</value>
   </data>
   <data name="CalendarNotify_AlreadySent" xml:space="preserve">
     <value>כל מי שברשימה כבר קיבל התראה על הטקסט הזה.</value>
@@ -17743,7 +17743,7 @@
     <value>לא ניתן היה לשלוח את ההתראה.</value>
   </data>
   <data name="CalendarNotify_Partial" xml:space="preserve">
-    <value>ההתראה נשלחה ל-{0} אנשים. לא ניתן היה להודיע ל-{1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
+    <value>ההתראה נשלחה. מספר הנמענים: {0}. מספר הנמענים שלא ניתן היה להודיע להם: {1}. אפשר לנסות שוב כדי להגיע אליהם.</value>
   </data>
   <data name="LegacyWrite_Disabled" xml:space="preserve">
     <value>אופן כתיבת ההערות בלוח השתנה. יש לרענן את הדף ולנסות שוב.</value>
