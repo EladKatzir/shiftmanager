@@ -114,7 +114,7 @@ public sealed class DataEndpointBoundTests : IAsyncLifetime
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), string>());
         textEntry.Setup(s => s.GetForUsersAndDateRangeWithTypeAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>>());
-        return new GetOverviewDataModel(textEntry.Object, caller.Tenant, FxScopeHelpers.ScopeFilter(caller), caller.Db,
+        return new GetOverviewDataModel(textEntry.Object, caller.Tenant, caller.Db,
             NullLogger<GetOverviewDataModel>.Instance, Localizer())
         {
             PageContext = PageFor(caller)

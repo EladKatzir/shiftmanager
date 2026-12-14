@@ -103,14 +103,10 @@ public sealed class GetOverviewDataSwitchedCompanyTests
         textEntry.Setup(s => s.GetForUsersAndDateRangeWithTypeAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>>());
 
-        var scope = new Mock<IScopeFilterService>();
-        scope.Setup(s => s.ValidateScopeAccessAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<string>()))
-            .ReturnsAsync(true); // Owner has cross-company overview access
-
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
 
         var model = new GetOverviewDataModel(
-            textEntry.Object, tenantResolver, scope.Object, db,
+            textEntry.Object, tenantResolver, db,
             NullLogger<GetOverviewDataModel>.Instance, localizer.Object)
         {
             PageContext = new PageContext { HttpContext = ctx }
