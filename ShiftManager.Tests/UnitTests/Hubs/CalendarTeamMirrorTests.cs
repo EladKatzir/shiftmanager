@@ -56,7 +56,8 @@ public sealed class CalendarTeamMirrorTests
 
         sent.Select(s => s.Group).Should().Equal("overview-12", "team-12");
         sent.Should().OnlyContain(s => s.Method == "AssignmentChanged");
-        sent[1].Args.Should().ContainSingle().Which.Should().Be(evt, "the very same event");
+        // The same event, minus the person (round 4: the Team page lists fewer people than the Overview, so no person id travels).
+        sent[1].Args.Should().ContainSingle().Which.Should().Be(evt with { UserId = null });
     }
 
     [Fact]
@@ -69,7 +70,7 @@ public sealed class CalendarTeamMirrorTests
         await service.NotifyNoteChangedAsync("overview-5", new CalendarNoteChangedEvent(7, Day, "secret text", "updated"));
         await service.NotifyTextEntryChangedAsync("overview-5", new CalendarTextEntryChangedEvent(1, 7, Day, "secret text", "created"));
         await service.NotifyDayNoteChangedAsync("overview-5", new CalendarDayNoteChangedEvent(1, 1, null, null, Day, "created"));
-        await service.NotifyAnnotationChangedAsync("overview-5", new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "cell", Day, 7, "note", 1, "edited"));
+        await service.NotifyAnnotationChangedAsync("overview-5", new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "header", Day, 0, "note", 1, "edited"));
         await service.NotifyAnnotationsBulkChangedAsync("overview-5", new AnnotationsBulkChangedEvent("overview:5", Day, Day));
 
         sent.Where(s => s.Group == "team-5").Select(s => s.Method).Should().Equal(
@@ -96,7 +97,7 @@ public sealed class CalendarTeamMirrorTests
         // The Team page's grid shows the desk's Overview scope under the calendar key team:{desk}; the client level filter compares the
         // event's CalendarKey with the page's, so a copy that kept overview:{desk} would be ignored there. The scope (the level) is kept.
         var (service, sent) = Publisher(switchOn: true);
-        var changed = new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "cell", Day, 7, "note", 3, "edited");
+        var changed = new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "header", Day, 0, "note", 3, "edited");
         var bulk = new AnnotationsBulkChangedEvent("overview:5", Day, Day.AddDays(6));
 
         await service.NotifyAnnotationChangedAsync("overview-5", changed);
@@ -108,6 +109,87 @@ public sealed class CalendarTeamMirrorTests
             .Should().Be(changed with { CalendarKey = "team:5" });
         ((AnnotationsBulkChangedEvent)sent.Single(s => s.Group == "team-5" && s.Method == "AnnotationsBulkChanged").Args[0]!)
             .Should().Be(bulk with { CalendarKey = "team:5" });
+    }
+
+    // ---- round 4 (re-review I-A / SEC-1): the Team page lists fewer people than the Overview, so the copy names no person ----------
+
+    private const int HiddenPerson = 48151;
+
+    [Fact]
+    public async Task NoPersonId_ReachesTheTeamGroup_InAnyEventKind()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+
+        await service.NotifyAssignmentChangedAsync("overview-5", new CalendarAssignmentChangedEvent(11, HiddenPerson, "Dana Levi", Day, 3, "Night", "unassigned"));
+        await service.NotifyChoreChangedAsync("overview-5", new CalendarChoreChangedEvent(12, HiddenPerson, Day, 4, "Dishes", "assigned"));
+        await service.NotifyNoteChangedAsync("overview-5", new CalendarNoteChangedEvent(HiddenPerson, Day, "t", "updated"));
+        await service.NotifyTextEntryChangedAsync("overview-5", new CalendarTextEntryChangedEvent(13, HiddenPerson, Day, "t", "created"));
+        await service.NotifyOnCallChangedAsync("overview-5", new CalendarOnCallChangedEvent(14, HiddenPerson, HiddenPerson + 1, Day, 5, "Duty", "updated"));
+        await service.NotifyAnnotationChangedAsync("overview-5", new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, "person", Day, HiddenPerson, "note", 2, "created"));
+
+        var copies = sent.Where(s => s.Group == "team-5").ToList();
+        copies.Should().NotBeEmpty();
+        foreach (var copy in copies)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(copy.Args);
+            json.Should().NotContain(HiddenPerson.ToString(System.Globalization.CultureInfo.InvariantCulture), copy.Method + " must not carry a person id");
+            json.Should().NotContain((HiddenPerson + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), copy.Method);
+            json.Should().NotContain("Dana", copy.Method + " must not carry a name");
+        }
+        // The Overview copies are unchanged (they still name the person: that audience may see the Overview roster).
+        sent.Count(s => s.Group == "overview-5" && System.Text.Json.JsonSerializer.Serialize(s.Args).Contains("48151")).Should().Be(6);
+    }
+
+    [Fact]
+    public async Task ThePersonFieldsOfTheCopies_AreBlank_TheRestIsTheSameEvent()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+        var assignment = new CalendarAssignmentChangedEvent(11, HiddenPerson, "Dana Levi", Day, 3, "Night", "unassigned");
+        var chore = new CalendarChoreChangedEvent(12, HiddenPerson, Day, 4, "Dishes", "assigned");
+        var note = new CalendarNoteChangedEvent(HiddenPerson, Day, "t", "updated");
+        var entry = new CalendarTextEntryChangedEvent(13, HiddenPerson, Day, "t", "created");
+
+        await service.NotifyAssignmentChangedAsync("overview-5", assignment);
+        await service.NotifyChoreChangedAsync("overview-5", chore);
+        await service.NotifyNoteChangedAsync("overview-5", note);
+        await service.NotifyTextEntryChangedAsync("overview-5", entry);
+
+        object Copy(string method) => sent.Single(s => s.Group == "team-5" && s.Method == method).Args[0]!;
+        Copy("AssignmentChanged").Should().Be(assignment with { UserId = null, UserDisplayName = null });
+        Copy("ChoreChanged").Should().Be(chore with { UserId = null });
+        Copy("NoteChanged").Should().Be(note with { UserId = 0, Note = null });
+        Copy("TextEntryChanged").Should().Be(entry with { UserId = 0, Text = null });
+    }
+
+    [Fact]
+    public async Task APersonCellAnnotation_IsMirroredAsAContentFreeRefreshOfThatDay_NotAsACellEvent()
+    {
+        var (service, sent) = Publisher(switchOn: true);
+        var evt = new CalendarAnnotationChangedEvent("overview:5", "overview:5", 9, "person", Day, HiddenPerson, "freeText", 4, "saved");
+
+        await service.NotifyAnnotationChangedAsync("overview-5", evt);
+
+        sent.Where(s => s.Group == "overview-5").Should().ContainSingle().Which.Args[0].Should().Be(evt, "the Overview audience gets the cell event");
+        var copies = sent.Where(s => s.Group == "team-5").ToList();
+        copies.Should().ContainSingle();
+        copies[0].Method.Should().Be("AnnotationsBulkChanged");
+        copies[0].Args[0].Should().Be(new AnnotationsBulkChangedEvent("team:5", Day, Day));
+    }
+
+    [Theory]
+    [InlineData("header", 0)]
+    [InlineData("slot", 31)]
+    [InlineData("duty", 17)]
+    public async Task AHeaderSlotOrDutyAnnotation_StaysACellEvent_OfTheTeamGrid(string anchorKind, int target)
+    {
+        var (service, sent) = Publisher(switchOn: true);
+        var evt = new CalendarAnnotationChangedEvent("overview:5", "overview:5", null, anchorKind, Day, target, "note", 1, "edited");
+
+        await service.NotifyAnnotationChangedAsync("overview-5", evt);
+
+        var copy = sent.Single(s => s.Group == "team-5");
+        copy.Method.Should().Be("AnnotationChanged");
+        copy.Args[0].Should().Be(evt with { CalendarKey = "team:5" });
     }
 
     [Fact]
