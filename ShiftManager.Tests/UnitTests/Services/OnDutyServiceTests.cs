@@ -49,7 +49,7 @@ public class OnDutyServiceTests : IDisposable
         }, "TestAuth"));
         httpContextAccessorMock.Setup(x => x.HttpContext).Returns(httpContext);
 
-        _grantServiceMock = new Mock<IGrantService>();
+        _grantServiceMock = new Mock<IGrantService> { CallBase = true }; // OC-PERF: GetCompanyScopeMatchesAsync is a default interface method over HasGrantWithScopeAsync
         _featureFlagMock = new Mock<IFeatureFlagService>();
         var directorServiceMock = new Mock<IDirectorService>();
         var loggerMock = Mock.Of<ILogger<OnDutyService>>();
