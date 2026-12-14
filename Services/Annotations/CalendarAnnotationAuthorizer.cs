@@ -86,7 +86,10 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
         if (scopeId is not int id)
             return CalendarAnnotationPermissions.None(userId);
 
-        var hasNote = await HoldsInProjectAsync(userId, NoteGrant, projectId);
+        // ANN-PERF (R162): the caller's grant rows are read once for this whole evaluation (on the first right that needs
+        // them), not once per grant key; every right below filters them by grant type exactly as the per-key read did.
+        var rows = new GrantRows(_grantService, userId);
+        var hasNote = await HoldsInProjectAsync(rows, NoteGrant, projectId);
         var isTrainee = await IsTraineeAsync(userId);
 
         switch (calendar.Kind)
@@ -97,8 +100,8 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
                 if (molecule is null)
                     return CalendarAnnotationPermissions.None(userId);
                 var boardAssigner = await _shiftAssignScope.CanAssignForCalendarAsync(userId, id, calendar.JobTypeId)
-                    && await AssignShiftsCoversAsync(userId, molecule, calendar.JobTypeId);
-                var slots = await AssignableShiftTypesAsync(userId, id, molecule.AreaId, calendar.JobTypeId);
+                    && await AssignShiftsCoversAsync(rows, molecule, calendar.JobTypeId);
+                var slots = await AssignableShiftTypesAsync(userId, rows, id, molecule.AreaId, calendar.JobTypeId);
                 return new CalendarAnnotationPermissions(userId, calendar, projectId, molecule.AreaId,
                     context.ReadOnlyReason, hasNote, boardAssigner, slots, isCalendarModerator: boardAssigner,
                     canWriteDeskFreeText: false, isTrainee);
@@ -109,8 +112,8 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
                 var molecule = await MoleculeTargetAsync(id);
                 if (molecule is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var assigner = await CoversAsync(userId, "AssignChores", molecule);
-                var moderator = assigner || await CoversAsync(userId, AdminGrant, molecule);
+                var assigner = await CoversAsync(rows, "AssignChores", molecule);
+                var moderator = assigner || await CoversAsync(rows, AdminGrant, molecule);
                 return new CalendarAnnotationPermissions(userId, calendar, projectId, molecule.AreaId,
                     context.ReadOnlyReason, hasNote, assigner, assignableShiftTypeIds: null, moderator,
                     canWriteDeskFreeText: false, isTrainee);
@@ -121,10 +124,10 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
                 var area = await AreaTargetAsync(id);
                 if (area is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var adminCovers = await CoversAsync(userId, AdminGrant, area);
+                var adminCovers = await CoversAsync(rows, AdminGrant, area);
                 var editor = await _onDutyService.CanEditOnCallAreaAsync(userId, id)
-                    && (adminCovers || await AnyOnCallGrantCoversAsync(userId, area));
-                var moderator = adminCovers || await CoversAsync(userId, "ManageOnDuty", area, deskRowsWithoutJobTypeOnly: true);
+                    && (adminCovers || await AnyOnCallGrantCoversAsync(rows, area));
+                var moderator = adminCovers || await CoversAsync(rows, "ManageOnDuty", area, deskRowsWithoutJobTypeOnly: true);
                 return new CalendarAnnotationPermissions(userId, calendar, projectId, id, context.ReadOnlyReason,
                     hasNote, editor, assignableShiftTypeIds: null, moderator, canWriteDeskFreeText: false, isTrainee);
             }
@@ -134,10 +137,10 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
                 var desk = await DeskTargetAsync(id);
                 if (desk is null)
                     return CalendarAnnotationPermissions.None(userId);
-                var deskWriter = await CoversAsync(userId, NoteGrant, desk);
+                var deskWriter = await CoversAsync(rows, NoteGrant, desk);
                 var moderator = await _grantService.HasCalendarAssignPermissionForCompanyAsync(userId, id)
-                    && (await CoversAsync(userId, AdminGrant, desk) || await CoversAsync(userId, "AssignShifts", desk)
-                        || await CoversAsync(userId, "AssignChores", desk) || await CoversAsync(userId, "ManageOnDuty", desk));
+                    && (await CoversAsync(rows, AdminGrant, desk) || await CoversAsync(rows, "AssignShifts", desk)
+                        || await CoversAsync(rows, "AssignChores", desk) || await CoversAsync(rows, "ManageOnDuty", desk));
                 return new CalendarAnnotationPermissions(userId, calendar, projectId, areaId: null,
                     context.ReadOnlyReason, hasNote, isCalendarAssigner: false, assignableShiftTypeIds: null,
                     moderator, deskWriter, isTrainee);
@@ -300,22 +303,22 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
         return false;
     }
 
-    private async Task<bool> CoversAsync(int userId, string grantKey, TargetScope target, bool matchJobType = false,
+    private static async Task<bool> CoversAsync(GrantRows rows, string grantKey, TargetScope target, bool matchJobType = false,
         int? jobTypeId = null, bool deskRowsWithoutJobTypeOnly = false) =>
-        Covers(await UsableRowsAsync(userId, grantKey), target, matchJobType, jobTypeId, deskRowsWithoutJobTypeOnly);
+        Covers(await rows.UsableAsync(grantKey), target, matchJobType, jobTypeId, deskRowsWithoutJobTypeOnly);
 
     /// <summary>The Project-correct half of a Shifts right: AdminAccess, or AssignShifts job-type compatible with the
     /// target's job type, covering the target.</summary>
-    private async Task<bool> AssignShiftsCoversAsync(int userId, TargetScope target, int? jobTypeId) =>
-        await CoversAsync(userId, AdminGrant, target)
-        || await CoversAsync(userId, "AssignShifts", target, matchJobType: true, jobTypeId: jobTypeId);
+    private static async Task<bool> AssignShiftsCoversAsync(GrantRows rows, TargetScope target, int? jobTypeId) =>
+        await CoversAsync(rows, AdminGrant, target)
+        || await CoversAsync(rows, "AssignShifts", target, matchJobType: true, jobTypeId: jobTypeId);
 
     /// <summary>One of the four on-call grants (<see cref="OnDutyService.OnCallEditGrantKeys"/>) covering the area.</summary>
-    private async Task<bool> AnyOnCallGrantCoversAsync(int userId, TargetScope area)
+    private static async Task<bool> AnyOnCallGrantCoversAsync(GrantRows rows, TargetScope area)
     {
         foreach (var key in OnDutyService.OnCallEditGrantKeys)
         {
-            if (await CoversAsync(userId, key, area, deskRowsWithoutJobTypeOnly: true))
+            if (await CoversAsync(rows, key, area, deskRowsWithoutJobTypeOnly: true))
                 return true;
         }
         return false;
@@ -336,7 +339,8 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
     /// <summary>The shift types the calendar renders (both levels: a tab shows a subset) that the caller may assign:
     /// <see cref="IShiftAssignScope.CanAssignAsync"/> ∧ the Project-correct coverage of the type's own scope — one
     /// verdict per distinct scope.</summary>
-    private async Task<IReadOnlySet<int>> AssignableShiftTypesAsync(int userId, int moleculeId, int? areaId, int? jobTypeId)
+    private async Task<IReadOnlySet<int>> AssignableShiftTypesAsync(int userId, GrantRows rows, int moleculeId, int? areaId,
+        int? jobTypeId)
     {
         // ShiftType has no tenant query filter.
         var types = await ShiftCalendarQueries.ShiftTypesForCalendar(_db.ShiftTypes, moleculeId, areaId, jobTypeId)
@@ -359,7 +363,7 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
                         : type.Scope == ShiftScope.Area && type.AreaId is int area ? await AreaTargetAsync(area)
                         : type.MoleculeId is int molecule ? await MoleculeTargetAsync(molecule)
                         : null;
-                    verdict = target is not null && await AssignShiftsCoversAsync(userId, target, type.JobTypeId);
+                    verdict = target is not null && await AssignShiftsCoversAsync(rows, target, type.JobTypeId);
                 }
                 verdicts[key] = verdict;
             }
@@ -369,14 +373,34 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
         return assignable;
     }
 
-    /// <summary>The caller's usable rows of a grant: CanOwn, never a self-scoped (all-null) row.</summary>
-    private async Task<List<Grant>> UsableRowsAsync(int userId, string grantKey)
+    /// <summary>
+    /// ANN-PERF (R162): the caller's grant rows for ONE <see cref="GetPermissionsAsync"/> evaluation. The rows are read once,
+    /// on the first right that needs them (<see cref="IGrantService.GetUserGrantsAsync"/>: every row of the caller, with its
+    /// grant type), instead of one <see cref="IGrantService.GetUserGrantsByTypeAsync"/> per grant key. Nothing outlives the
+    /// evaluation: the next call (another request, another recipient of FilterRecipientsAsync) reads again.
+    /// </summary>
+    private sealed class GrantRows
     {
-        var grantType = await _grantService.GetGrantTypeByKeyAsync(grantKey);
-        if (grantType == null)
-            return new List<Grant>();
-        var rows = await _grantService.GetUserGrantsByTypeAsync(userId, grantType.Id);
-        return rows.Where(r => r.CanOwn && !IsSelfScoped(r)).ToList();
+        private readonly IGrantService _grantService;
+        private readonly int _userId;
+        private List<Grant>? _all;
+
+        public GrantRows(IGrantService grantService, int userId)
+        {
+            _grantService = grantService;
+            _userId = userId;
+        }
+
+        /// <summary>The caller's usable rows of a grant: CanOwn, never a self-scoped (all-null) row. Exactly the rows the
+        /// per-key read returned (the active grant type by key, then the caller's rows of that type).</summary>
+        public async Task<List<Grant>> UsableAsync(string grantKey)
+        {
+            var grantType = await _grantService.GetGrantTypeByKeyAsync(grantKey);
+            if (grantType == null)
+                return new List<Grant>();
+            _all ??= await _grantService.GetUserGrantsAsync(_userId);
+            return _all.Where(r => r.GrantTypeId == grantType.Id && r.CanOwn && !IsSelfScoped(r)).ToList();
+        }
     }
 
     private static bool IsSelfScoped(Grant g)
@@ -385,9 +409,9 @@ public sealed class CalendarAnnotationAuthorizer : ICalendarAnnotationAuthorizer
 
     /// <summary>N: a usable row whose (broadest) scope lies inside <paramref name="projectId"/> — Project, Area,
     /// Molecule, Department (its molecule), Company (its molecule) or a job-type-only row (the job type's area).</summary>
-    private async Task<bool> HoldsInProjectAsync(int userId, string grantKey, int projectId)
+    private async Task<bool> HoldsInProjectAsync(GrantRows grantRows, string grantKey, int projectId)
     {
-        var rows = await UsableRowsAsync(userId, grantKey);
+        var rows = await grantRows.UsableAsync(grantKey);
         if (rows.Count == 0)
             return false;
         if (rows.Any(r => r.ProjectId == projectId))

@@ -266,4 +266,63 @@ public sealed class AnnotationRenderQueryBudgetTests : IDisposable
         other.Should().NotBeSameAs(context);
         counter.Commands.Count.Should().BeGreaterThan(once);
     }
+    // ---- one permission evaluation --------------------------------------------------------------------------------------
+
+    // EF writes its SQL over several lines: the shapes are matched with whitespace-insensitive patterns.
+    private static bool IsAllRowsGrantRead(string sql) =>
+        System.Text.RegularExpressions.Regex.IsMatch(sql,
+            "FROM\\s+\"Grants\"\\s+AS\\s+\"g\"\\s+INNER\\s+JOIN\\s+\"GrantTypes\"[\\s\\S]*ORDER\\s+BY\\s+\"g0\"\\.\"Category\"");
+
+    private static bool IsPerKeyGrantRead(string sql) =>
+        System.Text.RegularExpressions.Regex.IsMatch(sql,
+            "FROM\\s+\"Grants\"\\s+AS\\s+\"g\"\\s+INNER\\s+JOIN\\s+\"GrantTypes\"[\\s\\S]*\"g\"\\.\"GrantTypeId\"\\s*=\\s*@__grantTypeId");
+
+    public static TheoryData<int, string> EvaluationCases()
+    {
+        // Shifts is left out: its evaluation also consumes IShiftAssignScope, which reads grant rows per key on its own (always-on
+        // code this task does not touch); the golden test (AnnotationPermissionsGoldenTests) pins its answers.
+        var data = new TheoryData<int, string>();
+        var scopes = new[]
+        {
+            CalendarRef.OnDuty(W.Area1).ScopeKey, CalendarRef.Chores(W.Molecule1).ScopeKey,
+            CalendarRef.Overview(W.Desk1).ScopeKey, CalendarRef.Overview(W.Desk2).ScopeKey
+        };
+        foreach (var persona in new[] { W.PEmployee, W.PLead, W.PMoleculeAdmin, W.POnDutyManager, W.PAssigner, W.PTrainee, W.POwner })
+            foreach (var scope in scopes)
+                data.Add(persona, scope);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EvaluationCases))]
+    public async Task OnePermissionEvaluation_ReadsTheCallersGrantRowsAtMostOnce_NeverPerGrantKey(int persona, string scopeKey)
+    {
+        await SeedAsync();
+        // On-Duty consumes OnDutyService.CanEditOnCallAreaAsync (P0-07), which reads grant rows per on-call key on its own:
+        // those reads are its, not the authorizer's, so they are measured alone and allowed.
+        var consumed = 0;
+        if (scopeKey.StartsWith("onduty:", StringComparison.Ordinal))
+        {
+            var alone = new AnnotationQueryCounter();
+            using var probe = new OnCallPageKit(_world, persona, interceptor: alone);
+            var onDuty = new ShiftManager.Services.OnDutyService(probe.Db,
+                new ChoresPageHarness.FixedAccessor { HttpContext = probe.Http }, Moq.Mock.Of<ShiftManager.Services.IDirectorService>(),
+                probe.Grants, Microsoft.Extensions.Logging.Abstractions.NullLogger<ShiftManager.Services.OnDutyService>.Instance,
+                Moq.Mock.Of<ShiftManager.Services.IFeatureFlagService>(), Moq.Mock.Of<ShiftManager.Services.IBusyService>());
+            await onDuty.CanEditOnCallAreaAsync(persona, W.Area1);
+            consumed = alone.Commands.Count(IsPerKeyGrantRead);
+        }
+
+        var counter = new AnnotationQueryCounter();
+        using var page = new OnCallPageKit(_world, persona, interceptor: counter);
+        var context = await page.Access!.ResolveAsync(scopeKey, persona);
+        counter.Reset();
+
+        await page.Access.GetPermissionsAsync(context, persona);
+
+        counter.Commands.Count(IsAllRowsGrantRead).Should().BeLessThanOrEqualTo(1,
+            "the authorizer reads the caller's grant rows once per evaluation (ANN-PERF)");
+        counter.Commands.Count(IsPerKeyGrantRead).Should().Be(consumed,
+            "no grant-row read per grant key is left in the authorizer (only the consumed On-Duty check's own reads)");
+    }
 }
