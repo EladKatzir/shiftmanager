@@ -180,6 +180,7 @@ public sealed class CalendarHubLegacyChoresDeskTests : IAsyncLifetime
         };
 
         await hub.JoinCalendarGroup(group);
+        joined.Should().BeSubsetOf(new[] { group });     // FX-6 (FX-1 re-review m-2): the guard JoinOffAsync has - a join only ever adds the asked group
         return joined.Count == 1;
     }
 

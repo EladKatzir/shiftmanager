@@ -178,8 +178,9 @@ public class OnDutyService : IOnDutyService
     // P0-07 (DEF-ODX): the grants that authorize on-call writes. The scope of each grant row decides WHOSE duties
     // it covers (see CanManageDutyForUserAsync); holding one somewhere no longer authorizes writing anyone's duty.
     // internal: the annotation scope resolver reads the same set for the On-Duty areas a caller may open (FND-01, R91).
-    internal static readonly string[] OnCallEditGrantKeys =
-        { "AssignHakamDuties", "AssignKatzinDuties", "ManageOnDuty", "EditOnCallCalendar" };
+    // FX-6 (FND-01 review M1): read-only (it was a mutable array any internal caller could write into); every user only enumerates it.
+    internal static readonly IReadOnlyList<string> OnCallEditGrantKeys =
+        new[] { "AssignHakamDuties", "AssignKatzinDuties", "ManageOnDuty", "EditOnCallCalendar" };
 
     /// <inheritdoc/>
     public async Task<bool> CanManageDutyForUserAsync(int actorUserId, int targetUserId)

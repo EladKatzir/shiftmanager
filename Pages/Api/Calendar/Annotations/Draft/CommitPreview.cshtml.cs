@@ -10,6 +10,9 @@ namespace ShiftManager.Pages.Api.Calendar.Annotations.Draft;
 /// deleted } | null, draft:{ text }, keepLiveOnly }] }</c> · 400 · 404 (unknown or another user's session) · 409
 /// <c>DRAFT_INACTIVE</c>. A preview is advisory: the commit re-checks inside its transaction and answers 409
 /// <c>ANNOTATION_CLASHES</c> if a new clash appeared meanwhile.
+/// <para>FX-6 (TM-01 review M-4): like <c>Draft/Changes</c> it answers for the OWNER's whole session, with no roster gate. Safe today
+/// because no staging entry point writes an Overview-scope row (all four call <c>IsInDraft</c>, and <c>DraftCalendarOf</c> never yields
+/// Overview); it needs the gate of <c>CellFragment</c> / <c>Cell</c> the day Overview drafts are allowed.</para>
 /// </summary>
 [Authorize]
 [IgnoreAntiforgeryToken]
