@@ -10,8 +10,9 @@ Order of events
   1. PREFLIGHT - proves the DB wiring before any test runs:
        * the lane's env file (sm-notes-env.json / sm-notes-env-l2.json) is valid; SM_DB equals the connection string the instance was started with;
        * the recorded PID is the process LISTENING on the lane's port (lane 1: 127.0.0.1:5199) and /Auth/Login answers 200;
-       * a ``QA-`` day note written through the instance's own API (POST /Api/Calendar/QuickAddDayNote) appears
-         in SM_DB (read ``mode=ro``) and is removed again through the API (and is gone from SM_DB).
+       * a ``QA-`` row written through the instance's own API appears in SM_DB (read ``mode=ro``) and is removed again: with the switch
+         FF_CALENDAR_ANNOTATIONS OFF a legacy day note (POST /Api/Calendar/QuickAddDayNote), with it ON a header Free Text
+         (POST /Api/Calendar/Annotations/FreeText) - the DB row says which is tried first, the other only on its own refusal (QA-02b1).
      Any failure aborts with exit code 2 - no test runs against an instance whose DB we are not reading.
   2. DISCOVERY - every ``test_*.py`` next to this file (and in ``tests/``) that defines ``run(ctx)``.
      Optional module attributes: ``TAGS = ("smoke", ...)``, ``NAME = "..."``, ``DEFAULT = False``.
@@ -166,46 +167,99 @@ def _preflight(ctx):
 
     week = common.future_week_start()
     text = f"QA-preflight-{common.run_id()}"
-    note_id = None
+    # The write the proof makes depends on the switch FF_CALENDAR_ANNOTATIONS (QA-02b1): with it OFF the legacy day note endpoint accepts a write, with it ON that
+    # endpoint answers 400 LEGACY_WRITE_DISABLED (a release DB copy seeds the switch ON) and the annotation endpoint is the one that writes.  The probe starts with the
+    # one the DB row says is live and falls back to the other ONLY on that endpoint's own refusal (the app's flag cache may lag the row by a moment), so a start in
+    # either state works; the preflight never changes the switch.
+    flag = db.q("SELECT IsEnabled FROM FeatureFlags WHERE Name = ? AND CompanyId IS NULL AND UserId IS NULL", ("FF_CALENDAR_ANNOTATIONS",))
+    switch_row = bool(flag[0]["IsEnabled"]) if flag else None
+    order = ("annotation", "legacy") if switch_row else ("legacy", "annotation")
+    outcome = None
+    tried = []
     context, page = ctx.login(common.DEFAULT_PERSONA)
     try:
         ui.goto_actor_page(page, f"?Start={common.iso(week)}&Mode=shift")
         pcfg = page.evaluate("() => window.CalendarPageConfig || null")
         if not pcfg or not pcfg.get("moleculeId"):
             raise PreflightError(f"{common.DEFAULT_PERSONA} has no molecule calendar (CalendarPageConfig={pcfg})")
-        body = {"date": common.iso(week), "text": text, "moleculeId": pcfg["moleculeId"],
-                "jobTypeId": pcfg.get("jobTypeId"), "tabId": None}
-        res = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", body)
-        if res["status"] != 200 or not res["json"] or not res["json"].get("success"):
-            raise PreflightError(f"QuickAddDayNote failed: HTTP {res['status']} {res['body'][:300]}")
-        note_id = res["json"]["dayNoteId"]
+        for kind in order:
+            probe = _probe_annotation if kind == "annotation" else _probe_legacy
+            outcome = probe(page, week, text, pcfg)
+            tried.append(kind)
+            if outcome is not None:
+                break
+        if outcome is None:
+            raise PreflightError(f"neither write probe was accepted (tried {tried}, switch row {switch_row}): the instance refused both the legacy day note and the Free Text write")
+    finally:
+        ctx.close_context(context, "preflight")
 
+    return {"ok": True, "elapsedSec": round(time.monotonic() - t0, 1), "pid": alive["pid"],
+            "latestMigration": migration, "noteId": outcome.get("noteId"), "wroteAndReadBack": True, "removed": True,
+            "persona": common.DEFAULT_PERSONA, "date": common.iso(week), "probe": outcome["probe"], "probesTried": tried, "switchRow": switch_row}
+
+
+def _probe_legacy(page, week, text, pcfg):
+    """Write a QA- legacy day note through ``POST /Api/Calendar/QuickAddDayNote``, find it in SM_DB, remove it again through the API.
+
+    -> ``{"probe": "legacy", "noteId": id}``, or ``None`` when the endpoint refused the write because the switch is ON (400 LEGACY_WRITE_DISABLED)."""
+    body = {"date": common.iso(week), "text": text, "moleculeId": pcfg["moleculeId"],
+            "jobTypeId": pcfg.get("jobTypeId"), "tabId": None}
+    res = ui.api_post(page, "/Api/Calendar/QuickAddDayNote", body)
+    if res["status"] == 400 and (res["json"] or {}).get("error") == "LEGACY_WRITE_DISABLED":
+        return None
+    if res["status"] != 200 or not res["json"] or not res["json"].get("success"):
+        raise PreflightError(f"QuickAddDayNote failed: HTTP {res['status']} {res['body'][:300]}")
+    note_id = res["json"]["dayNoteId"]
+    try:
         rows = db.q("SELECT Id, Text, MoleculeId FROM CalendarDayNotes WHERE Text = ?", (text,))
         if len(rows) != 1 or rows[0]["Id"] != note_id:
             raise PreflightError(
-                f"the instance reported note {note_id} saved, but SM_DB ({cfg.db}) holds {rows!r} - "
+                f"the instance reported note {note_id} saved, but SM_DB ({db.db_path()}) holds {rows!r} - "
                 "the harness is NOT reading the database the instance writes to")
     finally:
         # Always try to remove what we created, even when an assertion above failed. A failing cleanup must not
         # replace the failure that brought us here, so it is recorded instead of raised.
         removed = None
-        if note_id is not None:
-            try:
-                res = ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": note_id})
-                removed = res["status"]
-            except Exception as cleanup_ex:  # noqa: BLE001 - reported below / by the original error
-                removed = f"cleanup raised {type(cleanup_ex).__name__}"
-        ctx.close_context(context, "preflight")
-
+        try:
+            removed = ui.api_post(page, "/Api/Calendar/DeleteDayNote", {"noteId": note_id})["status"]
+        except Exception as cleanup_ex:  # noqa: BLE001 - reported below / by the original error
+            removed = f"cleanup raised {type(cleanup_ex).__name__}"
     if removed != 200:
         raise PreflightError(f"DeleteDayNote answered HTTP {removed}; the QA- note {note_id} may remain in SM_DB")
     left = db.count("CalendarDayNotes", "Text = ?", (text,))
     if left != 0:
         raise PreflightError(f"{left} QA- row(s) remain in SM_DB after DeleteDayNote")
+    return {"probe": "legacy", "noteId": note_id}
 
-    return {"ok": True, "elapsedSec": round(time.monotonic() - t0, 1), "pid": alive["pid"],
-            "latestMigration": migration, "noteId": note_id, "wroteAndReadBack": True, "removed": True,
-            "persona": common.DEFAULT_PERSONA, "date": common.iso(week)}
+
+def _probe_annotation(page, week, text, pcfg):
+    """Write a QA- header Free Text through ``POST /Api/Calendar/Annotations/FreeText`` (the switch-ON write), find it in SM_DB, and remove its rows again
+    (the app's own write can only clear the text to an empty row, so the QA- rows are deleted by their id floor with a labelled ``fixture_write``).
+
+    -> ``{"probe": "annotation", "noteId": id}``, or ``None`` when the endpoint answered 404 because the switch is OFF."""
+    label = f"QA-preflight-{common.run_id()}"
+    floor_ft = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM CalendarFreeTexts") or 0
+    floor_rev = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM CalendarFreeTextRevisions") or 0
+    scope = f"shifts:{pcfg['moleculeId']}:{pcfg.get('jobTypeId')}"
+    body = {"scope": scope, "kind": "header", "date": common.iso(week), "target": 0, "text": text, "baseVersion": 0}
+    res = ui.api_post(page, "/Api/Calendar/Annotations/FreeText", body)
+    if res["status"] == 404:
+        return None
+    try:
+        if res["status"] != 200 or not isinstance(res["json"], dict) or "version" not in res["json"]:
+            raise PreflightError(f"POST Annotations/FreeText failed: HTTP {res['status']} {res['body'][:300]}")
+        rows = db.q("SELECT Id, Text, ScopeKey FROM CalendarFreeTexts WHERE Text = ?", (text,))
+        if len(rows) != 1 or rows[0]["Id"] <= floor_ft:
+            raise PreflightError(
+                f"the instance reported the Free Text saved, but SM_DB ({db.db_path()}) holds {rows!r} - "
+                "the harness is NOT reading the database the instance writes to")
+    finally:
+        db.fixture_write("DELETE FROM CalendarFreeTextRevisions WHERE Id > ?", (floor_rev,), label=label)
+        db.fixture_write("DELETE FROM CalendarFreeTexts WHERE Id > ?", (floor_ft,), label=label)
+    left = db.count("CalendarFreeTexts", "Text = ?", (text,))
+    if left != 0:
+        raise PreflightError(f"{left} QA- Free Text row(s) remain in SM_DB after the preflight's clean-up")
+    return {"probe": "annotation", "noteId": rows[0]["Id"]}
 
 
 # --------------------------------------------------------------------------------------------------

@@ -585,6 +585,7 @@ class Fixtures:
         self.written = []              # what the run wrote: {key, scope, kind, date, target, op, status}
         self.baseline = {t: (db.scalar(f'SELECT COALESCE(MAX(Id), 0) FROM "{t}"') or 0) for t in ANNOTATION_TABLES}
         self.instances, self.assignments, self.chores, self.day_notes = [], [], [], []
+        self.day_note_paths = []
         self.digest_before = None
 
     # ---- tabs (QA- rows through fixture_write, like the P0-01 probes) --------------------------------------------------
@@ -645,8 +646,22 @@ class Fixtures:
         return count
 
     def add_day_note(self, page, key, date, text):
-        """A legacy day note (the chip in a date header) through the app's own endpoint; removed again by id in ``cleanup``."""
-        r = api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": day_str(date), "text": f"{self.label}-{key} {text}", "moleculeId": self.mol, "jobTypeId": self.jt, "tabId": None})
+        """A legacy day note (the chip in a date header); removed again by id in ``cleanup``.
+
+        QA-02b1: with ``FF_CALENDAR_ANNOTATIONS`` ON the app refuses the legacy write (``QuickAddDayNote`` answers 400 ``LEGACY_WRITE_DISABLED``, a release DB copy
+        starts with the switch ON), so the row is then INSERTed into the isolated DB copy by a labelled ``db.fixture_write`` (the columns the endpoint writes: the
+        writer's desk and id, the calendar's molecule / job type, tab NULL = the All view) - the chip a build with older rows renders.  With the switch OFF it goes
+        through the app's own endpoint as before.  The seeding path of each call is recorded in ``self.day_note_paths``."""
+        full = f"{self.label}-{key} {text}"
+        if switch_row():
+            _, rid = db.fixture_write(
+                "INSERT INTO CalendarDayNotes (CompanyId, CreatedAt, CreatedByUserId, Date, JobTypeId, MoleculeId, TabId, Text) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
+                (self.ids.desk, datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f") + "0", db.user_id(WRITER), day_str(date), self.jt, self.mol, full), label=self.label)
+            self.day_notes.append(rid)
+            self.day_note_paths.append({"key": key, "path": "db-insert (switch ON)"})
+            return rid
+        self.day_note_paths.append({"key": key, "path": "endpoint (switch OFF)"})
+        r = api_post(page, "/Api/Calendar/QuickAddDayNote", {"date": day_str(date), "text": full, "moleculeId": self.mol, "jobTypeId": self.jt, "tabId": None})
         if r["status"] != 200 or not r["json"] or not r["json"].get("success"):
             raise AssertionError(f"fixture {key}: QuickAddDayNote {day_str(date)} -> {r['status']} {r['body'][:160]!r}")
         self.day_notes.append(r["json"]["dayNoteId"])

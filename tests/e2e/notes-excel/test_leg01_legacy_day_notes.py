@@ -961,19 +961,25 @@ class Run:
                 page = self.page(persona)
                 ui.goto(page, self.url(), expect_ok=False)
                 made = {}
-                for name, mol in (("h1", mol_home), ("h2", mol_home)):
-                    try:
-                        made[name] = (self.add_note(f"E-{persona}-{name}", persona, self.d["w2"], f"E {persona} {name}", mol=mol), mol)
-                    except AssertionError as ex:
-                        self.note("E-create-refused", persona=persona, name=name, why=err1(ex))
-                sw, cookie = self.select_desk(page, other)
-                self.note("desk-switch", persona=persona, to=other, status=sw, cookie=cookie)
-                check(P, cookie is not None, f"E: {persona}: no member_selected_company cookie after the switch to desk {other}")
-                for name, mol in (("o1", mol_other), ("o2", mol_other)):
-                    try:
-                        made[name] = (self.add_note(f"E-{persona}-{name}", persona, self.d["w2"], f"E {persona} {name}", mol=mol), mol)
-                    except AssertionError as ex:
-                        self.note("E-create-refused", persona=persona, name=name, why=err1(ex))
+                # QA-02b1: the legacy day-note write is refused while the switch is ON (LEGACY_WRITE_DISABLED), so the four notes of the persona are written with the switch OFF
+                # (as LEG1's other fixtures are) and the switch is put back ON before the verdicts, which are the case's subject.
+                self.set_switch(False)
+                try:
+                    for name, mol in (("h1", mol_home), ("h2", mol_home)):
+                        try:
+                            made[name] = (self.add_note(f"E-{persona}-{name}", persona, self.d["w2"], f"E {persona} {name}", mol=mol), mol)
+                        except AssertionError as ex:
+                            self.note("E-create-refused", persona=persona, name=name, why=err1(ex))
+                    sw, cookie = self.select_desk(page, other)
+                    self.note("desk-switch", persona=persona, to=other, status=sw, cookie=cookie)
+                    check(P, cookie is not None, f"E: {persona}: no member_selected_company cookie after the switch to desk {other}")
+                    for name, mol in (("o1", mol_other), ("o2", mol_other)):
+                        try:
+                            made[name] = (self.add_note(f"E-{persona}-{name}", persona, self.d["w2"], f"E {persona} {name}", mol=mol), mol)
+                        except AssertionError as ex:
+                            self.note("E-create-refused", persona=persona, name=name, why=err1(ex))
+                finally:
+                    self.set_switch(True)
                 ids = {k: v for k, v in made.items()}
                 tests_other = [(k, ids[k][0], ids[k][1]) for k in ("h1", "o1") if k in ids]
                 # the negative direction: a note of another author (N1, Oren / Alhut) - the persona holds no AssignShifts, so neither the offered action nor the server may allow it

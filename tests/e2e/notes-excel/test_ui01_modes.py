@@ -356,8 +356,34 @@ def expect_selector(cp, where, f):
     return ok
 
 
+# The floating cell pencil (UI-02) shows only while the mouse hovers a cell, in the cell's bottom corner (the left one in RTL): the at-rest free point of ``ui.click_cell_body``
+# can sit exactly there, so the arriving mouse brings the pencil under itself and the click opens Free Text instead of the Quick Entry input (he-IL, QA-02b1).  The point is therefore
+# taken AFTER hovering it, centre-out, and must still be free of buttons / chips / badges.
+HOVER_FREE_POINT_JS = """([rowId, date, x, y]) => {
+  const cell = document.querySelector('.excel-calendar__cell[data-row-id="' + CSS.escape(rowId) + '"][data-date="' + CSS.escape(date) + '"]');
+  const el = cell ? document.elementFromPoint(x, y) : null;
+  return !!(el && cell.contains(el) && !el.closest('.excel-calendar__add-btn, .excel-calendar__assignment, button, a, select, .excel-calendar__badges, .excel-calendar__note, .excel-calendar__capacity-badge'));
+}"""
+
+
+def click_free_after_hover(page, row, date):
+    ui.reveal_row(page, row)
+    box = page.evaluate("""([rowId, date]) => { const c = document.querySelector('.excel-calendar__cell[data-row-id="' + CSS.escape(rowId) + '"][data-date="' + CSS.escape(date) + '"]');
+        if (!c) return null; c.scrollIntoView({ block: 'center', inline: 'center' }); const r = c.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }""", [row, date])
+    if not box:
+        raise RuntimeError(f"cell not found {row} {date}")
+    for fy in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85):
+        for fx in (0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8):
+            x, y = box["l"] + box["w"] * fx, box["t"] + box["h"] * fy
+            page.mouse.move(x, y)
+            if page.evaluate(HOVER_FREE_POINT_JS, [row, date, x, y]):
+                page.mouse.click(x, y)
+                return
+    raise RuntimeError(f"no free body point in cell {row} {date} after hovering it")
+
+
 def open_qe_input(page, row, date):
-    ui.click_cell_body(page, row, date)
+    click_free_after_hover(page, row, date)
     page.locator("input.quick-entry-input").wait_for(state="visible")
     page.wait_for_function("() => { const i = document.querySelector('input.quick-entry-input'); return !!i && i._eligState !== 'loading'; }")
 
