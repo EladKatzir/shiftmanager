@@ -50,7 +50,7 @@ Run and record (A.12 template). Statements are in Appendix 1.
 2. **Download** it from the same page (or copy it) to a location **outside the server**.
 3. Verify it: file size equal on both sides; SHA-256 equal (`Get-FileHash`); open it on a workstation with any SQLite tool and run `PRAGMA integrity_check` (expect `ok`) and `SELECT COUNT(*) FROM Users` (equal to the console count from A.1 #3).
 4. **This file contains the old plain-text API key text** (RD-05; confirmed in the QA-03b drill: the backup and the pre-migration copy hold all of it, only a completed VACUUM removes it from `app.db`). Keep the verified off-server copy in a restricted place, then **delete the copy in `Backups\`** (the Owner → Backup page leaves `Backups\backup_*.db` on the server; it is not removed by itself) so the only copy is the off-server one. Retention decision (GO_NO_GO G-38): ______________ (recommended: keep it until the end of week 1, then delete).
-5. The application also makes its own `Backups\app.db.pre-migration-*` copy at every start (copies `app.db` only — no WAL — and keeps two). It is **not** a release backup and it also contains the old key text: delete it according to the same policy after the first week.
+5. The application also makes its own `Backups\app.db.pre-migration-*` copy at a start that finds a migration pending (copies `app.db` only — no WAL — and keeps the newest three, `Backup:Retention:PreMigration`; see F.6). It is **not** a release backup and it also contains the old key text: delete it according to the same policy after the first week.
 
 ### A.3 API-key inventory (read-only, one statement)
 
@@ -87,7 +87,7 @@ Replace the application files with the package using the site's normal procedure
 The EF Information messages are not written to the file log (EF is at Warning), so the evidence is the **start-up log lines plus the migration history**.
 
 1. Log file `App_Data\logs\shiftmanager-<yyyyMMdd>.log`. Save the excerpt from `Pre-migration backup created:` to `ShiftManager started.` as the **migration log**. It must contain, in this order (QA-03b: the real order):
-   - `Pre-migration backup created: ...` (from the third start on also `Cleaned up old pre-migration backup`)
+   - `Pre-migration backup created: ...` (the release has migrations, so this start has one pending; from the fourth copy on also `Cleaned up old pre-migration backup`). A later start with nothing to migrate logs `No pre-migration backup taken: the database has no pending migrations` instead.
    - `Startup migration lock acquired: ...`
    - an EF **Warning**: `The migration operation 'VACUUM;' from migration 'ApiKeyVacuum' cannot be executed in a transaction ...` — **expected, by design** (the migration is idempotent; do not treat it as a failure)
    - `SQLite journal mode set to: wal`
@@ -262,6 +262,63 @@ There is **no down-migration** (it would drop users' text).
 ### Path C — restore the backup (loses new data)
 
 1. Stop the application pool. 2. Replace `app.db` with the verified off-server backup from A.2 and **delete** `app.db-wal` and `app.db-shm`. Do **not** use Owner → Backup → Restore on a running application (known unsafe copy, C24). 3. Start the **previous** package on it, or the release package (it will re-apply its three migrations). 4. Tell the users that everything entered since the backup time was lost. Proven by the restore drill (RT-14 **[QA-03b]**).
+
+---
+
+## Part F — Storage housekeeping, archives, VACUUM and the pre-migration copy (PT-27 / PT-28 / PT-29 / PT-30)
+
+Written by stream S9. Settings are in `appsettings.json` (`Housekeeping`, `Backup:Retention`); the Owner page **Owner → Housekeeping** (grant `AdminAccess`) shows the last run, the archive zips (downloadable, every download is audited) and the buttons below.
+
+### F.1 What runs, and when
+
+| What | When | Rule |
+|---|---|---|
+| Backups (PT-29) | nightly 03:00 (`Backup:ScheduledTime`) | every backup is zipped; the Backups folder keeps the newest of each tier (nightly 7 days / 4 weeks / 3 months, manual 5, safety copies, unverified 3, pre-migration 3); the first nightly after the deploy applies these caps at once and zips old raw backups. Files in `Backups` whose names merely resemble backups are left alone. |
+| Housekeeping run (PT-27/28/30) | nightly `Housekeeping:RunAt` (default 03:30, after the backup) | the steps below, one `HousekeepingRun` audit row per run |
+| Month archive | first week of the month (local days 1-7, so a missed night is caught up) | audit, API-request, e-mail-API and Griffin logs, and note revisions, one verified zip per table and month; the current and the previous month stay (revisions: a month is archived only when all of it lies before the 90-day line) |
+| Read notifications | every run | deleted 90 days after they were read (`NotificationRetentionDays`); unread ones are never touched; **no archive** |
+| Telemetry | every scheduled run | client telemetry older than 30 days (`TelemetryRetentionDays`) is deleted. It runs in DryRun and Apply; with `Mode = Off` nothing runs, telemetry included |
+| VACUUM | see F.5 | after a deleting Apply run, once a month |
+
+The old **365-day audit delete is retired** (`AuditLog:RetentionDays` is no longer read; the nightly backup no longer deletes audit rows). Audit rows older than the previous month are archived by the run above, never just deleted, and **until `Mode = Apply` they simply stay in the database**.
+
+### F.2 Mode: it ships as DryRun, how to switch to Apply
+
+`Housekeeping:Mode`:
+
+* `Off` - nothing runs.
+* `DryRun` (**shipped**) - the archive zips are written and verified, **nothing is deleted** from the log and revision tables; notifications are only counted (the telemetry cleanup still runs). The zips are copies and use disk space. Owner → Housekeeping → "Run dry-run now" runs it on demand and shows the report.
+* `Apply` - the same, then exactly the rows that are in a verified zip are deleted. The zip is then the **only copy** of those rows.
+
+To switch: read the DryRun report on Owner → Housekeeping first (months, row counts, no problems, enough free disk for `Archives`); then set `"Housekeeping": { "Mode": "Apply" }` in `appsettings.Production.json` (or the environment variable `Housekeeping__Mode=Apply`) and recycle the application pool (the setting is read at each run; a recycle makes sure the change is picked up). The first Apply run archives and deletes every old month in one go, so it is long and VACUUM follows (F.5). Keep `Archives` on every redeploy and in the site's file backups (A.5): after Apply the database no longer holds those rows, and the nightly Backups do not contain the archive folder. Switch back to `DryRun` or `Off` the same way; nothing is restored automatically.
+
+### F.3 The archive zips
+
+`<ArchiveDirectory>\<Table>\<yyyy-MM>[-N].zip` (default `<application folder>\Archives\housekeeping`, `Housekeeping:ArchiveDirectory`), `Table` = `AuditLogs`, `ApiRequestLogs`, `EmailApiLogs`, `GriffinApiLogs`, `FreeTextRevisions`, `CellNoteRevisions`. Each zip holds `rows.jsonl` (one JSON row per line, every column) and `manifest.json` (`rowCount`, `minId`, `maxId`, `sha256` of `rows.jsonl`). A zip is **read** by the application only when the manifest matches the rows; a zip that opens and does not match is renamed `*.zip.bad-<time>` (never deleted, never used). A zip that cannot be opened at all (in use, access denied) is retried three times and then left alone: nothing is written or deleted for that month and the run reports a problem; fix the cause (an antivirus scan of the folder is the usual one) and the next run continues. A month that gains late rows gets a supplement zip (`-2`, `-3`, ...).
+
+### F.4 Erasure request: remove one person's data from the archives (review I-1)
+
+**Plainly: the application has no function that erases from an archive zip, and its own erasure paths (user delete, personal-data export) only touch the database.** The archives contain user ids, e-mail addresses, request data and note texts. What the code does support is an archive zip whose manifest matches its rows, so the supported way is to rewrite the zip *with a rebuilt manifest*. Editing `rows.jsonl` by hand does **not** work: the manifest hash no longer matches, the next run sets the zip aside as `.bad-*`, and the file still holds the data.
+
+Use `scripts\Remove-HousekeepingArchiveRows.ps1` (tested against the real archiver: the rewritten zip is accepted, covered and reused):
+
+1. Remove the person from the **database** first with the application's own path. In `DryRun` the database still holds every archived row, so a zip cleaned before the database would be topped up again with those rows (a supplement zip).
+2. Stop the application pool (or work well away from the nightly run at 03:30). Run as the account that owns the archive folder, on the server.
+3. **Report run** (changes nothing): `.\scripts\Remove-HousekeepingArchiveRows.ps1 -ArchiveRoot <ArchiveDirectory> -Match 'name@example.com'`. `-Match` is text found anywhere in a row (case-insensitive): use every identifier the person had (every e-mail address, display name, and a user id with its quotes and comma, for example `'"UserId":42,'` and `'"EditedByUserId":42,'`). A row that was **changed in place after it was archived** (for example a user delete that later blanked a user id in the database) keeps its old text in the zip, so search the old identifiers too. Read the per-zip counts; a number that is too large means the text is too general.
+4. The same command with `-Apply`: every zip with a matching row is rewritten (written next to the original under a scratch name, read back and checked, then it replaces the original); a zip with no row left is deleted. `*.zip.bad-*` files are processed too, so look for them: a `.bad-*` file is a former archive zip and holds the same data.
+5. Start the pool. On Owner → Housekeeping the zips show the new row counts. Record the request, the identifiers searched, the zips changed and the date in the site's erasure log.
+
+The old file's disk blocks are released, not overwritten; use the site's secure-erase procedure if it requires one. **Alternative, only with the Owner's written approval:** delete a month's zip. In `DryRun` that is harmless (the zip is a copy and the next run writes it again from the database). After `Apply` the zip is the only copy of those rows, so deleting it destroys that month's audit history for everybody: it is the Owner's decision, not a routine step.
+
+### F.5 VACUUM (give the freed space back to the disk)
+
+A delete frees pages inside `app.db` but does not shrink the file; VACUUM does. It runs **automatically** only after a scheduled **Apply** run that deleted rows, **inside `Housekeeping:VacuumWindow`** (default 03:30-05:00, local time, the end is exclusive), **at most once per calendar month**, and only if the free disk space is **at least twice the database size** (the A.0 rule of three times is the safe site rule: VACUUM and SQLite's temp folder may be on different drives). `Housekeeping:Vacuum = Off` never; `Monthly` is the default. Move `RunAt` and the window together: a `RunAt` outside the window disables the automatic vacuum. VACUUM holds the database file to itself, so writers wait (the application's busy timeout is 5 s, after that the request fails) while it runs: seconds on a database of some hundred MB (0.2 s for 62 MB and 1.3 s for 415 MB were measured on a synthetic copy, a slow disk is slower). A failed or skipped vacuum changes nothing; a failure writes a `HousekeepingVacuumFailed` audit row, a skip (no room, no file) is shown in the run row.
+
+**Manual: Owner → Housekeeping → "Compact the database now"** runs it on demand, whatever the mode, the window and the monthly marker (the free-disk check and "one run at a time" still apply). Press it outside working hours, after a large Apply run or a big purge. Every press is audited (`HousekeepingVacuumRequested`) and the result is written as an audit row.
+
+### F.6 The pre-migration copy
+
+`Backups\app.db.pre-migration-<time>`: a raw, uncompressed copy of `app.db` (no WAL) made **only at a start that finds at least one migration pending** (the application asks EF for the pending migrations before it copies). A restart with nothing to migrate, such as an IIS application-pool recycle, copies nothing and logs `No pre-migration backup taken: the database has no pending migrations`; if the pending check itself fails the copy is taken anyway (the safe side). The newest three copies are kept (`Backup:Retention:PreMigration`, never below one); older ones are deleted when a new one is taken. A database file that does not exist yet (first install) gets no copy. Use it for a fast rollback after a failed upgrade (Part E, path C).
 
 ---
 
