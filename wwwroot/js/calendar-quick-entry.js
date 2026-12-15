@@ -1476,6 +1476,16 @@
         // holding Enter) must never also confirm a suggestion/note, so ignore the repeats; a deliberate commit is a fresh keydown.
         if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
 
+        // PT-09 (R165): with the annotation switch on, an EMPTY input is a cursor - the arrows move to the neighbouring cell and open
+        // its input there. Before the note-box and prompt branches: the Chores note box follows the same rule, and arrowIntent itself
+        // keeps the keys of an inline prompt, a slash-command chip, typed text and an IME composition.
+        var arrowDir = arrowIntent(e, arrowState(e));
+        if (arrowDir) {
+            e.preventDefault();
+            moveToNeighbour(activeCell, arrowDir);      // false at the edge of the grid: the empty input stays where it is
+            return;
+        }
+
         if (activeInput && activeInput._noteMode) {
             if (e.key === 'Enter') {
                 e.preventDefault();
@@ -1957,6 +1967,141 @@
 
         // Nothing found, just close
         closeInput();
+    }
+
+    // --- Excel-like arrows (PT-09, owner ruling R165; switch on only) ---
+    //
+    // While the input is EMPTY an arrow key moves to the neighbouring cell and opens its input there, with Tab's skip rules: Up / Down =
+    // the same date in the previous / next visible row, Left / Right = Tab / Shift+Tab (the later / earlier date; mirrored in a
+    // right-to-left page, because the later date is on the left there). Typed text keeps its arrows (Up / Down = the suggestion list,
+    // Left / Right = the caret). The shared truth table is tests/js/helpers/arrow_rule_cases.js.
+
+    /**
+     * What an arrow key pressed in the input means: 'next' | 'prev' | 'up' | 'down' (move there) or null (the key is the input's own).
+     *   st = { modesOn, empty, composing, chip, prompt, rtl }
+     *   modesOn    the annotation switch is on (<html data-calendar-modes="on">); off = today's keys, always null
+     *   empty      the input holds ''        chip   a slash-command / chore-type chip stands before it: it counts as TYPED
+     *   composing  an IME composition is open (the event's own isComposing / keyCode 229 count too)
+     *   prompt     the inline Enter-yes / Esc-no prompt is showing
+     *   rtl        the grid is right-to-left (only read for Left / Right)
+     * Never with Alt (the period shortcut), Ctrl / Meta (word / line jumps) or Shift (selection) held.
+     */
+    function arrowIntent(e, st) {
+        if (!e || !st || !st.modesOn) return null;
+        var key = e.key;
+        if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return null;
+        if (!st.empty || st.chip || st.prompt) return null;
+        if (st.composing || e.isComposing || e.keyCode === 229) return null;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+        if (key === 'ArrowDown') return 'down';
+        if (key === 'ArrowUp') return 'up';
+        var later = st.rtl ? key === 'ArrowLeft' : key === 'ArrowRight';
+        return later ? 'next' : 'prev';
+    }
+
+    // The direction of the grid around `cell` (computed style; the page's dir attribute when the style says nothing).
+    function isRtlAround(cell) {
+        var grid = cell && typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        var node = grid || cell || document.documentElement;
+        var dir = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node).direction : '';
+        return dir === 'rtl' || (!dir && (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl');
+    }
+
+    // What arrowIntent asks about the open input. The direction is read only for the horizontal keys.
+    function arrowState(e) {
+        var horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+        return {
+            modesOn: modesOn(),
+            empty: !!activeInput && (activeInput.value || '') === '',
+            composing: isComposing,
+            chip: !!activeInput && (!!activeInput._chip || !!slashCommand || !!choreTypeForTitle),
+            prompt: !!promptResolve,
+            rtl: horizontal ? isRtlAround(activeCell) : false
+        };
+    }
+
+    // A row to land on: not a group header, and rendered - not hidden by the row-visibility rule (a collapsed group, the Shifts filter:
+    // display none; a row the lazy loader has not reached: calendar-lazy-hidden).
+    function isLandingRow(tr) {
+        if (tr.classList.contains('excel-calendar__group-header')) return false;
+        if (tr.hidden || tr.classList.contains('calendar-lazy-hidden')) return false;
+        if (tr.style && tr.style.display === 'none') return false;
+        return tr.offsetParent !== null;          // null = not rendered; undefined (a DOM without layout) = taken as rendered
+    }
+
+    // The cell data Quick Entry would open `cell` with, or null when `cell` is not one to land on. Tab's rule: not a past or a read-only
+    // cell, and one with cell data (the weekly-total cell has no date). The Chores note box takes the click path's rule instead
+    // (cellBlocksInput): a note may be written on a read-only cell, which is exactly what a note-only user has.
+    function landingData(cell, noteOnly) {
+        if (noteOnly) {
+            if (cellBlocksInput(cell, true)) return null;
+        } else if (cell.classList.contains('excel-calendar__cell--readonly') || cell.classList.contains('excel-calendar__cell--past')) {
+            return null;
+        }
+        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') return null;
+        var data = window.CalendarBottomSheet.extractCellData(cell);
+        return data && data.rowId && data.date ? data : null;
+    }
+
+    // The cell an arrow leads to: { cell, data } or null (the edge of the grid). Tab's mover in both directions, but a cell that is not
+    // one to land on is skipped WITHIN the row too (Tab jumps to the next row there), and rows that are not rendered are skipped.
+    function findNeighbour(fromCell, dir, noteOnly) {
+        var fromRow = fromCell.closest('tr');
+        var table = fromRow ? fromRow.closest('table') : null;
+        if (!table) return null;
+        var all = table.querySelectorAll('tbody tr[data-row-id]');
+        var rows = [];
+        for (var i = 0; i < all.length; i++) {
+            if (all[i] === fromRow || isLandingRow(all[i])) rows.push(all[i]);
+        }
+        var r = rows.indexOf(fromRow);
+        if (r === -1) return null;
+
+        var data, cells, k;
+        if (dir === 'up' || dir === 'down') {
+            var date = fromCell.getAttribute('data-date');
+            var vertical = dir === 'down' ? 1 : -1;
+            for (var v = r + vertical; v >= 0 && v < rows.length; v += vertical) {
+                cells = rows[v].querySelectorAll('.excel-calendar__cell');
+                for (k = 0; k < cells.length; k++) {
+                    if (cells[k].getAttribute('data-date') !== date) continue;
+                    data = landingData(cells[k], noteOnly);
+                    if (data) return { cell: cells[k], data: data };
+                }
+            }
+            return null;
+        }
+
+        var step = dir === 'next' ? 1 : -1;
+        for (var h = r; h >= 0 && h < rows.length; h += step) {
+            cells = rows[h].querySelectorAll('.excel-calendar__cell');
+            if (h === r) {
+                k = -1;
+                for (var c = 0; c < cells.length; c++) { if (cells[c] === fromCell) { k = c; break; } }
+                if (k === -1) return null;
+                k += step;
+            } else {
+                k = step > 0 ? 0 : cells.length - 1;
+            }
+            for (; k >= 0 && k < cells.length; k += step) {
+                data = landingData(cells[k], noteOnly);
+                if (data) return { cell: cells[k], data: data };
+            }
+        }
+        return null;
+    }
+
+    // Opens the input on the neighbour of `fromCell` in `dir`, in the same kind of box (the Chores note box stays a note box).
+    // Returns whether it moved: false at the edge of the grid, where the empty input stays open.
+    function moveToNeighbour(fromCell, dir) {
+        var cell = fromCell || activeCell;
+        if (!cell) return false;
+        var noteOnly = !!(activeInput && activeInput._noteMode);
+        if (noteOnly && isChoresDraftActive()) return false;
+        var target = findNeighbour(cell, dir, noteOnly);
+        if (!target) return false;
+        openInput(target.cell, target.data, noteOnly);
+        return true;
     }
 
     // --- First-use tooltip ---
@@ -2443,7 +2588,7 @@
               en: '\u2014 click selects a cell; {0} or {1} opens the assignment sheet (a tap on touch screens).', pieces: [['kbd', 'Enter'], ['code', '+']]
             },
             { check: false, nameKey: 'ModesGuide_Mode_QuickEntry_Name', nameEn: 'Quick Entry', labelKey: 'ModesGuide_Mode_QuickEntry_Text',
-              en: '\u2014 click a cell and type a name to assign; {0} opens commands (assigners).', pieces: [['code', '/']]
+              en: '\u2014 click a cell and type a name to assign; {0} opens commands (assigners). While the box is empty the arrow keys move between cells; type to reach the suggestions.', pieces: [['code', '/']]
             },
             { check: false, nameKey: 'ModesGuide_Mode_FreeText_Name', nameEn: 'Free Text', labelKey: 'ModesGuide_Mode_FreeText_Text',
               en: '\u2014 click a cell to write free text on it; it is saved when you leave the cell. While the box is empty the arrow keys move to the neighbouring cell.'
@@ -2608,6 +2753,8 @@
         closeHelp: closeHelp,
         switchTab: switchHelpTab,
         activateCell: activateCell,
+        arrowIntent: arrowIntent,
+        moveToNeighbour: moveToNeighbour,
         _tabKeydown: handleHelpTabKeydown
     };
 

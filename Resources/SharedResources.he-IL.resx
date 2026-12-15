@@ -17767,7 +17767,7 @@
     <value>הקצאה מהירה</value>
   </data>
   <data name="ModesGuide_Mode_QuickEntry_Text" xml:space="preserve">
-    <value>— לחצו על תא והקלידו שם כדי לשבץ; {0} פותח פקודות (למשבצים).</value>
+    <value>— לחצו על תא והקלידו שם כדי לשבץ; {0} פותח פקודות (למשבצים). כשהתיבה ריקה, מקשי החצים עוברים בין תאים; הקלידו כדי להגיע להצעות.</value>
   </data>
   <data name="ModesGuide_Mode_FreeText_Name" xml:space="preserve">
     <value>טקסט חופשי</value>

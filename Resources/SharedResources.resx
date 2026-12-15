@@ -17807,7 +17807,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Quick Entry</value>
   </data>
   <data name="ModesGuide_Mode_QuickEntry_Text" xml:space="preserve">
-    <value>— click a cell and type a name to assign; {0} opens commands (assigners).</value>
+    <value>— click a cell and type a name to assign; {0} opens commands (assigners). While the box is empty the arrow keys move between cells; type to reach the suggestions.</value>
   </data>
   <data name="ModesGuide_Mode_FreeText_Name" xml:space="preserve">
     <value>Free Text</value>
