@@ -33,6 +33,7 @@ public class BlueprintsModel : PageModel
     private readonly IShiftCategoryService _categoryService;
     private readonly IShiftTypeUsageService _usageService;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftTypeEditPolicy _editPolicy;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -46,7 +47,8 @@ public class BlueprintsModel : PageModel
         IGrantService grantService,
         IShiftCategoryService categoryService,
         IShiftTypeUsageService usageService,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IShiftTypeEditPolicy editPolicy)
     {
         _db = db;
         _localizationService = localizationService;
@@ -60,6 +62,7 @@ public class BlueprintsModel : PageModel
         _categoryService = categoryService;
         _usageService = usageService;
         _localizer = localizer;
+        _editPolicy = editPolicy;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();
@@ -809,62 +812,17 @@ public class BlueprintsModel : PageModel
         => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : 0;
 
     /// <summary>
-     /// Authorization check for editing a ShiftType. Returns (allowed, errorMessage).
-    /// Two-step logic:
-    ///   1. Scope check — user must have an EditShiftTypes grant that covers the shift's scope
-    ///      (Area / Molecule / Company). Fails => SCOPE error.
-    ///   2. JobType check — for shifts with a specific JobTypeId, the user must hold at least one
-    ///      EditShiftTypes grant whose JobTypeId is null (cross-JobType, e.g. קב"ר) OR equals the
-    ///      shift's JobTypeId. Global shifts (ShiftType.JobTypeId == null) bypass this step so any
-    ///      role with the scope grant can edit them. Fails => JOBTYPE error carrying the shift's
-    ///      JobType name for a "This isn't a {JobType} shift" message.
+    /// Authorization check for editing a ShiftType. Returns (allowed, errorMessage). PT-37: the check itself lives in
+    /// <see cref="IShiftTypeEditPolicy"/> (EditShiftTypes scope grant, then the job-type step) so the legacy Table page asks the
+    /// very same question.
     /// </summary>
     private async Task<(bool Allowed, string? ErrorMessage)> CheckEditGrantForShiftTypeAsync(int userId, ShiftType shiftType)
     {
-        bool hasScopeGrant = shiftType.Scope switch
-        {
-            ShiftScope.Area => shiftType.AreaId.HasValue &&
-                await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes", areaId: shiftType.AreaId),
-            ShiftScope.Molecule => shiftType.MoleculeId.HasValue &&
-                await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes", moleculeId: shiftType.MoleculeId),
-            ShiftScope.Company => await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes",
-                companyId: shiftType.CompanyId ?? _tenantResolver.GetCurrentTenantId()),
-            _ => false
-        };
-
-        if (!hasScopeGrant)
-            return (false, InsufficientPermissionsMessage());
-
-        // Global shifts (no JobType binding) — any holder of the scope grant may edit
-        if (!shiftType.JobTypeId.HasValue)
-            return (true, null);
-
-        // JobType-specific shift — look up the user's EditShiftTypes grants and verify at least one
-        // covers this JobType (either cross-JobType via JobTypeId=null, or an exact match).
-        // Note: HasGrantWithScopeAsync's Molecule/Area/Project branches do not enforce grant.JobTypeId,
-        // so this explicit check is where useOwnJobType actually gates behavior for Lead/Director.
-        var grantType = await _grantService.GetGrantTypeByKeyAsync("EditShiftTypes");
-        if (grantType == null)
-            return (false, InsufficientPermissionsMessage());
-
-        var userGrants = await _grantService.GetUserGrantsByTypeAsync(userId, grantType.Id);
-        bool hasJobTypeAccess = userGrants.Any(g => g.CanOwn &&
-            (!g.JobTypeId.HasValue || g.JobTypeId == shiftType.JobTypeId));
-        if (hasJobTypeAccess)
-            return (true, null);
-
-        var jobType = await _db.JobTypes.FirstOrDefaultAsync(jt => jt.Id == shiftType.JobTypeId);
-        var name = !string.IsNullOrWhiteSpace(jobType?.DisplayName) ? jobType!.DisplayName
-                 : !string.IsNullOrWhiteSpace(jobType?.Name) ? jobType!.Name
-                 : (IsHebrewUi() ? "זה" : "this");
-        var msg = IsHebrewUi()
-            ? $"זו אינה משמרת {name} — אין לך הרשאה לערוך משמרות מסוג אחר"
-            : $"This isn't a {name} shift — you don't have permission to edit shifts of a different JobType";
-        return (false, msg);
+        var (allowed, reason) = await _editPolicy.CanEditAsync(userId, shiftType);
+        return (allowed, reason);
     }
 
-    private static string InsufficientPermissionsMessage()
-        => IsHebrewUi() ? "אין לך הרשאה לערוך את סוג המשמרת הזה" : "Insufficient permissions";
+    private static string InsufficientPermissionsMessage() => ShiftTypeEditPolicy.InsufficientPermissionsMessage();
 
     private static bool IsHebrewUi()
         => CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.OrdinalIgnoreCase);

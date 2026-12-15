@@ -316,6 +316,8 @@ public sealed class BlueprintsPageKit : IDisposable
             JobTypes = JobTypesService()
         };
         configure?.Invoke(parts);
+        // PT-37: the edit policy sits on whatever grant service / context the test ended up with, unless a test supplies its own
+        parts.EditPolicy ??= new ShiftTypeEditPolicy(parts.Grants, parts.Db, parts.Tenant);
 
         var model = Construct(parts);
         model.PageContext = new PageContext { HttpContext = httpContext };
@@ -336,7 +338,8 @@ public sealed class BlueprintsPageKit : IDisposable
         p.Grants,
         p.Categories,
         p.Usage,
-        RealLocalizer());
+        RealLocalizer(),
+        p.EditPolicy!);
 
     private IJobTypeService JobTypesService()
     {
@@ -357,6 +360,7 @@ public sealed class BlueprintsPageKit : IDisposable
         public IShiftTypeCacheService Cache { get; set; } = null!;
         public IShiftCategoryService Categories { get; set; } = null!;
         public IShiftTypeUsageService Usage { get; set; } = null!;
+        public IShiftTypeEditPolicy? EditPolicy { get; set; }
         public IJobTypeService JobTypes { get; set; } = null!;
     }
 }

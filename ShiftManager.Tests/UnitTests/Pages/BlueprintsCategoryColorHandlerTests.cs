@@ -76,7 +76,8 @@ public sealed class BlueprintsCategoryColorHandlerTests : IDisposable
             _grants.Object,
             _categories,
             Mock.Of<IShiftTypeUsageService>(),
-            Mock.Of<Microsoft.Extensions.Localization.IStringLocalizer<ShiftManager.Resources.SharedResources>>());
+            Mock.Of<Microsoft.Extensions.Localization.IStringLocalizer<ShiftManager.Resources.SharedResources>>(),
+            Mock.Of<IShiftTypeEditPolicy>());
 
         var httpContext = new DefaultHttpContext
         {
