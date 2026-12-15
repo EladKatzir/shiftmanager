@@ -176,7 +176,7 @@ public sealed class BlueprintsEditableFilterTests : IDisposable
         var html = await RenderRowAsync(model, K.StMorningAlhut);
 
         html.Should().Contain("edit-name-btn").And.Contain("edit-time-btn").And.Contain("btn-danger");
-        html.Should().NotContain("data-readonly-row");
+        html.Should().NotContain("shift-row--readonly");
         foreach (Match flag in Regex.Matches(html, @"<input\b[^>]*js-shift-flag[^>]*>"))
             flag.Value.Should().NotContain("disabled");
     }

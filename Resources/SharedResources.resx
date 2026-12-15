@@ -17920,6 +17920,27 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Annotation_Team_FromOverview" xml:space="preserve">
     <value>From Overview</value>
   </data>
+  <data name="Blueprints_JobTypeColumn" xml:space="preserve">
+    <value>Job type</value>
+  </data>
+  <data name="Blueprints_ShowAllJobTypes" xml:space="preserve">
+    <value>Show all job types</value>
+  </data>
+  <data name="Blueprints_ShowEditableOnly" xml:space="preserve">
+    <value>Show only what I can edit</value>
+  </data>
+  <data name="Blueprints_ReadOnlyRow" xml:space="preserve">
+    <value>Read-only</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRenamed" xml:space="preserve">
+    <value>Shift Type Renamed</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRetimed" xml:space="preserve">
+    <value>Shift Type Times Changed</value>
+  </data>
+  <data name="AuditAction_ShiftTypeFlagsChanged" xml:space="preserve">
+    <value>Shift Type Rules Changed</value>
+  </data>
   <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
     <value>Who last edited this note is not recorded.</value>
   </data>

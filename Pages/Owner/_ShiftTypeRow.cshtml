@@ -8,9 +8,12 @@
 @{
     var shiftType = Model.ShiftType;
 }
-<tr data-shift-id="@shiftType.Id">
+<tr data-shift-id="@shiftType.Id" class="@(Model.CanEdit ? null : "shift-row--readonly")">
     <td>
-        <strong>@shiftType.Key</strong>
+        @* PT-05: the title is the name in the viewer's language (two MORNING rows of different job types looked identical when the
+           key was the title); the key stays visible, small. *@
+        <strong>@Model.LocalizedName</strong>
+        <small class="text-muted d-block" dir="ltr">@shiftType.Key</small>
         @if (shiftType.IsOffline)
         {
             <span class="badge badge-secondary"><loc key="Offline" /></span>
@@ -92,9 +95,16 @@
                 @if (shiftType.Company != null) { <small>@shiftType.Company.DisplayName</small> }
                 break;
         }
+    </td>
+    <td class="js-job-type">
+        @* PT-05: the job type has its own cell (it was a grey badge inside the scope cell); a shared shift type has none. *@
         @if (shiftType.JobType != null)
         {
-            <span class="badge badge-secondary" style="margin-inline-start: 4px;">@shiftType.JobType.DisplayName</span>
+            <span class="badge badge-secondary">@shiftType.JobType.DisplayName</span>
+        }
+        else
+        {
+            <span class="text-muted">—</span>
         }
     </td>
     <td>
@@ -129,12 +139,12 @@
         }
         <label class="checkbox-inline d-block" title="@Localizer["Blueprints_IsBlocking_Tooltip"]">
             <input type="checkbox" class="js-shift-flag" data-shift-id="@shiftType.Id" data-flag="blocking"
-                   checked="@shiftType.IsBlocking" disabled="@isPresenceShift" />
+                   checked="@shiftType.IsBlocking" disabled="@(isPresenceShift || !Model.CanEdit)" />
             <loc key="Blueprints_IsBlocking" />
         </label>
         <label class="checkbox-inline d-block" title="@Localizer["Blueprints_CountsTowardHours_Tooltip"]">
             <input type="checkbox" class="js-shift-flag" data-shift-id="@shiftType.Id" data-flag="counts"
-                   checked="@shiftType.CountsTowardHourLimits" disabled="@isPresenceShift" />
+                   checked="@shiftType.CountsTowardHourLimits" disabled="@(isPresenceShift || !Model.CanEdit)" />
             <loc key="Blueprints_CountsTowardHours" />
         </label>
         @if (isPresenceShift)
@@ -143,28 +153,38 @@
         }
     </td>
     <td>
-        @if (!string.IsNullOrWhiteSpace(shiftType.NameKey))
+        @if (!Model.CanEdit)
         {
+            @* PT-05: a row the viewer may not edit offers no action: the server would refuse every one of them. *@
+            <span class="text-muted" title="@Localizer["Blueprints_ReadOnlyRow"]">
+                <icon name="lock" /> @Localizer["Blueprints_ReadOnlyRow"]
+            </span>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(shiftType.NameKey))
+            {
+                <button type="button"
+                        class="btn btn-sm btn-secondary edit-name-btn"
+                        data-shift-id="@shiftType.Id"
+                        data-name-key="@shiftType.NameKey">
+                    <icon name="pencil" /> @Localizer["Blueprints_EditName"]
+                </button>
+            }
+
             <button type="button"
-                    class="btn btn-sm btn-secondary edit-name-btn"
+                    class="btn btn-sm btn-secondary edit-time-btn"
                     data-shift-id="@shiftType.Id"
-                    data-name-key="@shiftType.NameKey">
-                <icon name="pencil" /> @Localizer["Blueprints_EditName"]
+                    data-start="@shiftType.Start.ToString("HH:mm")"
+                    data-end="@shiftType.End.ToString("HH:mm")">
+                <icon name="clock" /> @Localizer["Blueprints_EditTime"]
+            </button>
+
+            @* P1-4: the delete dialog names the shift the way the row does (PT-05: the viewer's language, not the English computed name) *@
+            <button type="button" class="btn btn-sm btn-danger" data-shift-name="@Model.LocalizedName"
+                    onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
+                <icon name="trash-2" /> <loc key="Delete" />
             </button>
         }
-
-        <button type="button"
-                class="btn btn-sm btn-secondary edit-time-btn"
-                data-shift-id="@shiftType.Id"
-                data-start="@shiftType.Start.ToString("HH:mm")"
-                data-end="@shiftType.End.ToString("HH:mm")">
-            <icon name="clock" /> @Localizer["Blueprints_EditTime"]
-        </button>
-
-        @* ✅ P1-4: Allow deleting ALL shift types with usage warning *@
-        <button type="button" class="btn btn-sm btn-danger" data-shift-name="@shiftType.Name"
-                onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
-            <icon name="trash-2" /> <loc key="Delete" />
-        </button>
     </td>
 </tr>

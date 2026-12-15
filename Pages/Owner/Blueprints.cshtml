@@ -33,6 +33,10 @@
 {
     <div class="card" style="margin-bottom: 1rem; padding: 0.75rem;">
         <form method="get" style="display: flex; align-items: center; gap: 0.75rem;">
+            @if (Model.ShowAllJobTypes)
+            {
+                <input type="hidden" name="ShowAllJobTypes" value="true" />
+            }
             <label for="SelectedMoleculeId" style="white-space: nowrap; font-weight: 600;">
                 <loc key="Molecule">Molecule</loc>:
             </label>
@@ -165,6 +169,17 @@
     <div class="feature-category">
         <h2><icon name="file-text" /> <loc key="Blueprints_ExistingTypes">Existing Shift Types</loc></h2>
 
+        @* PT-05 (R164): the list shows what the viewer may edit; one link switches to every shift type of the molecule (read-only
+           rows carry no actions) and back. The molecule is kept in the link. *@
+        <p style="margin-bottom: 0.75rem;">
+            <a class="btn btn-sm btn-secondary" id="toggleShowAllJobTypes"
+               asp-page="/Owner/Blueprints"
+               asp-route-SelectedMoleculeId="@Model.SelectedMoleculeId"
+               asp-route-ShowAllJobTypes="@(Model.ShowAllJobTypes ? null : "true")">
+                @(Model.ShowAllJobTypes ? Localizer["Blueprints_ShowEditableOnly"] : Localizer["Blueprints_ShowAllJobTypes"])
+            </a>
+        </p>
+
         @if (Model.ShiftTypes.Count == 0)
         {
             <div class="alert alert-info">
@@ -182,6 +197,7 @@
                         <th><loc key="Blueprints_TimeRange" /></th>
                         <th><loc key="Type" /></th>
                         <th><loc key="Blueprints_Scope" /></th>
+                        <th><loc key="Blueprints_JobTypeColumn" /></th>
                         <th><loc key="Blueprints_Category" /></th>
                         <th><loc key="Blueprints_ShiftRules" /></th>
                         <th><loc key="Actions" /></th>

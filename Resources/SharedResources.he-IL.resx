@@ -17880,6 +17880,27 @@
   <data name="Annotation_Team_FromOverview" xml:space="preserve">
     <value>מלוח הסקירה</value>
   </data>
+  <data name="Blueprints_JobTypeColumn" xml:space="preserve">
+    <value>סוג תפקיד</value>
+  </data>
+  <data name="Blueprints_ShowAllJobTypes" xml:space="preserve">
+    <value>הצג את כל סוגי התפקידים</value>
+  </data>
+  <data name="Blueprints_ShowEditableOnly" xml:space="preserve">
+    <value>הצג רק את מה שאני יכול לערוך</value>
+  </data>
+  <data name="Blueprints_ReadOnlyRow" xml:space="preserve">
+    <value>לקריאה בלבד</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRenamed" xml:space="preserve">
+    <value>שינוי שם סוג משמרת</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRetimed" xml:space="preserve">
+    <value>שינוי שעות סוג משמרת</value>
+  </data>
+  <data name="AuditAction_ShiftTypeFlagsChanged" xml:space="preserve">
+    <value>שינוי כללי סוג משמרת</value>
+  </data>
   <data name="LegacyNote_EditorNotRecorded" xml:space="preserve">
     <value>לא מתועד מי ערך את ההערה לאחרונה.</value>
   </data>

@@ -92,16 +92,27 @@ public class BlueprintsModel : PageModel
     public bool CanCreateMoleculeScope { get; set; }
     public bool CanManageCategories { get; set; }
 
-    // PT-05 (skeleton for the RED commit): the page lists only what the viewer may edit unless asked for everything.
+    /// <summary>
+    /// PT-05 (R164): by default the page lists only the shift types the viewer may edit; with this set it lists every shift type
+    /// of the molecule, the ones the viewer may not edit read-only (no Edit / Delete buttons).
+    /// </summary>
     [BindProperty(SupportsGet = true)] public bool ShowAllJobTypes { get; set; }
+
+    /// <summary>
+    /// For every listed shift type: whether the viewer may edit it - the answer of <see cref="CheckEditGrantForShiftTypeAsync"/>, the
+    /// same check the Edit name / Edit time / flags / Delete handlers apply, so a button that renders never ends in a refusal.
+    /// </summary>
     public IReadOnlyDictionary<int, bool> CanEditShiftType { get; private set; } = new Dictionary<int, bool>();
+
+    /// <summary>For every listed shift type: its name in the viewer's language (company override, resx, then the bilingual columns).</summary>
     public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
 
+    /// <summary>The view model of one row of the shift-type table (<c>_ShiftTypeRow.cshtml</c>).</summary>
     public ShiftTypeRowViewModel RowViewModelFor(ShiftType shiftType) => new()
     {
         ShiftType = shiftType,
-        CanEdit = true,
-        LocalizedName = shiftType.Key,
+        CanEdit = CanEditShiftType.TryGetValue(shiftType.Id, out var canEdit) && canEdit,
+        LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
         Categories = Categories
@@ -150,16 +161,21 @@ public class BlueprintsModel : PageModel
         var allShiftTypes = await query.ToListAsync();
 
         // Sort: Area scope first, then Molecule, then Company. Within each, by SortOrder then Start.
-        ShiftTypes = allShiftTypes
+        var sortedShiftTypes = allShiftTypes
             .OrderByDescending(st => (int)st.Scope) // Area(2) first, Molecule(1), Company(0)
             .ThenBy(st => st.SortOrder)
             .ThenBy(st => st.Start)
             .ToList();
 
-        // Items missing a NameKey — drives the banner list + the inline add-keys modal preview.
-        MissingNameKeyShifts = ShiftTypes
+        // Items missing a NameKey — drives the banner list + the inline add-keys modal preview. The "add name keys" handler
+        // fixes every shift type that lacks one, so the banner names all of them, not only the rows the list shows.
+        MissingNameKeyShifts = sortedShiftTypes
             .Where(st => string.IsNullOrWhiteSpace(st.NameKey))
             .ToList();
+
+        // PT-05 (R164): answer "may the viewer edit this row?" once per row with the very check the handlers use, list
+        // only those rows unless the viewer asked for everything, and resolve each listed row's name in the viewer's language.
+        await ListShiftTypesAsync(sortedShiftTypes, userId, companyId);
 
         // Shift categories for the selected molecule + whether the user may manage them.
         if (SelectedMoleculeId.HasValue)
@@ -184,6 +200,43 @@ public class BlueprintsModel : PageModel
             CanCreateMoleculeScope = createShiftGrants.Any();
         }
     }
+
+    private async Task ListShiftTypesAsync(List<ShiftType> sorted, int userId, int companyId)
+    {
+        // The verdict depends only on the scope columns CheckEditGrantForShiftTypeAsync reads, so it is asked once per distinct
+        // (scope, area, molecule, desk, job type) - a molecule has a handful of those, not one per row.
+        var verdicts = new Dictionary<(ShiftScope, int?, int?, int?, int?), bool>();
+        var canEdit = new Dictionary<int, bool>();
+        foreach (var shiftType in sorted)
+        {
+            var scopeKey = (shiftType.Scope, shiftType.AreaId, shiftType.MoleculeId, shiftType.CompanyId, shiftType.JobTypeId);
+            if (!verdicts.TryGetValue(scopeKey, out var allowed))
+            {
+                allowed = userId > 0 && (await CheckEditGrantForShiftTypeAsync(userId, shiftType)).Allowed;
+                verdicts[scopeKey] = allowed;
+            }
+            canEdit[shiftType.Id] = allowed;
+        }
+
+        ShiftTypes = ShowAllJobTypes ? sorted : sorted.Where(st => canEdit[st.Id]).ToList();
+        CanEditShiftType = ShiftTypes.ToDictionary(st => st.Id, st => canEdit[st.Id]);
+
+        var names = new Dictionary<int, string>();
+        foreach (var shiftType in ShiftTypes)
+            names[shiftType.Id] = await LocalizedNameAsync(shiftType, companyId);
+        LocalizedShiftNames = names;
+    }
+
+    /// <summary>The name of <paramref name="shiftType"/> in the viewer's language; the computed English name when nothing resolves.</summary>
+    private async Task<string> LocalizedNameAsync(ShiftType shiftType, int companyId)
+    {
+        var name = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
+        return string.IsNullOrWhiteSpace(name) ? shiftType.Name : name;
+    }
+
+    /// <summary>The "name (id)" a shift type goes by in an audit description.</summary>
+    private async Task<string> AuditLabelAsync(ShiftType shiftType)
+        => FormattableString.Invariant($"{await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId())} ({shiftType.Id})");
 
     public async Task<IActionResult> OnPostCreateShiftTypeAsync()
     {
@@ -281,6 +334,9 @@ public class BlueprintsModel : PageModel
                 await _localizationService.UpsertOverrideAsync(NewShiftCompanyId.Value, "he-IL", nameKey, NewShiftNameHe, userId);
             }
 
+            await _auditLogService.LogAsync("ShiftTypeCreated", "ShiftType", shiftType.Id,
+                FormattableString.Invariant(
+                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}."));
             _logger.LogInformation("Created ShiftType {Key} (Scope={Scope}) by User {UserId}", NewShiftKey, NewShiftScope, userId);
             TempData["SuccessMessage"] = $"Shift type '{NewShiftNameEn}' created successfully";
             return RedirectToPage(new { selectedMoleculeId = NewShiftMoleculeId });
@@ -308,6 +364,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
             // Update names directly on ShiftType
+            var previousNameEn = shiftType.NameEn;
+            var previousNameHe = shiftType.NameHe;
             shiftType.NameEn = request.NameEn?.Trim();
             shiftType.NameHe = request.NameHe?.Trim();
 
@@ -324,6 +382,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeRenamed", "ShiftType", shiftType.Id,
+                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{shiftType.NameEn}', Hebrew '{previousNameHe}' -> '{shiftType.NameHe}'.");
             return new JsonResult(new { success = true, message = "Shift name updated" });
         }
         catch (Exception ex)
@@ -349,6 +409,8 @@ public class BlueprintsModel : PageModel
             if (!TimeOnly.TryParse(request.StartTime, out var start) || !TimeOnly.TryParse(request.EndTime, out var end))
                 return new JsonResult(new { success = false, error = "Invalid time format" });
 
+            var previousStart = shiftType.Start;
+            var previousEnd = shiftType.End;
             shiftType.Start = start;
             shiftType.End = end;
 
@@ -358,6 +420,9 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeRetimed", "ShiftType", shiftType.Id,
+                FormattableString.Invariant(
+                    $"Changed the times of shift type {await AuditLabelAsync(shiftType)} from {previousStart:HH\\:mm}-{previousEnd:HH\\:mm} to {start:HH\\:mm}-{end:HH\\:mm}."));
             return new JsonResult(new { success = true, message = "Shift times updated" });
         }
         catch (Exception ex)
@@ -385,6 +450,8 @@ public class BlueprintsModel : PageModel
             if (!allowed)
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
+            var previousBlocking = shiftType.IsBlocking;
+            var previousCounts = shiftType.CountsTowardHourLimits;
             shiftType.IsBlocking = request.IsBlocking;
             shiftType.CountsTowardHourLimits = request.CountsTowardHourLimits;
 
@@ -394,6 +461,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeFlagsChanged", "ShiftType", shiftType.Id,
+                $"Changed the rules of shift type {await AuditLabelAsync(shiftType)}: blocks other shifts {previousBlocking} -> {shiftType.IsBlocking}, counts toward hour limits {previousCounts} -> {shiftType.CountsTowardHourLimits}.");
             return new JsonResult(new { success = true, message = "Shift settings updated" });
         }
         catch (Exception ex)
