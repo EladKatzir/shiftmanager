@@ -80,8 +80,9 @@ if (-not $SourceDb) {
 }
 $SourceDb = [System.IO.Path]::GetFullPath($SourceDb)
 if (-not (Test-Path -LiteralPath $SourceDb)) { throw "Source database not found: $SourceDb" }
-# the isolated instance database of EITHER lane (lane 1: sm-notes-db, lane 2: sm-notes-db-l2 - HX-04)
-foreach ($isolatedDb in @((Join-Path $Temp 'sm-notes-db\app.db'), (Join-Path $Temp 'sm-notes-db-l2\app.db'))) {
+# the isolated instance database of ANY lane (lane 1: sm-notes-db, lane N: sm-notes-db-lN - HX-04, lanes 3-5 PT-S0)
+. (Join-Path $Harness 'lane.ps1')       # the lane table: Get-LaneNumbers / Get-LaneConfig (functions only, no side effects)
+foreach ($isolatedDb in @(Get-LaneNumbers | ForEach-Object { Join-Path (Get-LaneConfig -Lane $_ -Temp $Temp).db_dir 'app.db' })) {
     if ($SourceDb -ieq $isolatedDb) { throw 'Refusing to snapshot the isolated instance database itself.' }
 }
 
