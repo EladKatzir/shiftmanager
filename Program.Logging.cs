@@ -55,6 +55,14 @@ public partial class Program
         Message = "Database migration failed. The application cannot start. Error: {Message}")]
     private static partial void LogDbMigrationFailed(ILogger logger, System.Exception ex, string message);
 
+    [LoggerMessage(EventId = 90007, Level = LogLevel.Information,
+        Message = "No pre-migration backup taken: the database has no pending migrations")]
+    private static partial void LogPreMigrationBackupSkipped(ILogger logger);
+
+    [LoggerMessage(EventId = 90008, Level = LogLevel.Warning,
+        Message = "Could not tell whether migrations are pending; taking the pre-migration backup anyway")]
+    private static partial void LogPreMigrationPendingCheckFailed(ILogger logger, System.Exception ex);
+
     // ── 90100-90199: SQLite WAL / busy_timeout / version PRAGMAs ──
 
     [LoggerMessage(EventId = 90100, Level = LogLevel.Information,

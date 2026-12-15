@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
@@ -20,7 +21,10 @@ public static class PreMigrationBackup
 {
     /// <summary>
     /// Copies the database file to a new, never-used <c>app.db.pre-migration-...</c> name (byte for byte, uncompressed: a fast rollback after a
-    /// failed upgrade), then keeps the newest <c>Backup:Retention:PreMigration</c> copies. Only names this application writes are rotated (a
+    /// failed upgrade), then keeps the newest <c>Backup:Retention:PreMigration</c> copies. When <paramref name="hasPendingMigrations"/> is given
+    /// the copy is taken ONLY if it answers true: a start with nothing to migrate (an IIS app-pool recycle) writes no copy and does not rotate
+    /// (nothing changed). It is asked only when the database file exists (asking would create an empty one), and when asking fails the copy is
+    /// taken anyway (the safe side) and the failure is returned in <see cref="PreMigrationBackupResult.PendingCheckError"/>. Only names this application writes are rotated (a
     /// hand-placed <c>app.db.pre-migration-notes</c> is left alone), the copy just taken is never deleted, and a copy dated in the future (the
     /// clock was set back) is kept. A failed rotation never invalidates the copy: it is reported in the result.
     /// </summary>
@@ -31,6 +35,20 @@ public static class PreMigrationBackup
         ArgumentNullException.ThrowIfNull(configuration);
         if (!File.Exists(databaseFilePath))
             return new PreMigrationBackupResult(null, 0, Array.Empty<string>(), Array.Empty<string>(), null);
+
+        Exception? pendingCheckError = null;
+        if (hasPendingMigrations is not null)
+        {
+            try
+            {
+                if (!hasPendingMigrations())
+                    return new PreMigrationBackupResult(null, 0, Array.Empty<string>(), Array.Empty<string>(), null, SkippedNoPendingMigrations: true);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                pendingCheckError = ex;
+            }
+        }
 
         Directory.CreateDirectory(backupDirectory);
         // A name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
@@ -44,14 +62,29 @@ public static class PreMigrationBackup
                 backupDirectory, BackupRetentionOptions.From(configuration).Normalised(), nowLocal,
                 protectedNames: new[] { Path.GetFileName(copyPath) },
                 classes: new[] { BackupClass.PreMigration });
-            return new PreMigrationBackupResult(copyPath, kilobytes, outcome.Deleted, outcome.Failed, null);
+            return new PreMigrationBackupResult(copyPath, kilobytes, outcome.Deleted, outcome.Failed, null, PendingCheckError: pendingCheckError);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new PreMigrationBackupResult(copyPath, kilobytes, Array.Empty<string>(), Array.Empty<string>(), ex);
+            return new PreMigrationBackupResult(copyPath, kilobytes, Array.Empty<string>(), Array.Empty<string>(), ex, PendingCheckError: pendingCheckError);
         }
     }
 
-    /// <summary>True when the database <paramref name="db"/> opens is behind the newest migration (skeleton: always true).</summary>
-    public static bool HasPendingMigrations(DbContext db) => true;
+    /// <summary>True when the database <paramref name="db"/> opens is behind the newest migration (EF's own list of migrations not yet in the history table).</summary>
+    public static bool HasPendingMigrations(DbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        try
+        {
+            return db.Database.GetPendingMigrations().Any();
+        }
+        finally
+        {
+            // EF closes the connection but SQLite's pool keeps the file open. Release it, so that the copy that may follow is taken with the
+            // database closed by this process, as it was before this check existed (the last connection to close also checkpoints the WAL
+            // into app.db, which a raw file copy needs). The next use of the context opens a fresh connection.
+            if (db.Database.GetDbConnection() is SqliteConnection connection)
+                SqliteConnection.ClearPool(connection);
+        }
+    }
 }

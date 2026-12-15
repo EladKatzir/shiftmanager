@@ -641,8 +641,21 @@ using (var scope = app.Services.CreateScope())
                 // PT-29 (R171, Q27 = B): the copy stays uncompressed (a fast rollback after a failed upgrade) and the newest
                 // Backup:Retention:PreMigration (default 3) are kept. The naming and the rotation are PreMigrationBackup's (tested
                 // directly: PreMigrationBackupTests).
+                // The copy is taken only when a migration is pending: an IIS app-pool recycle restarts the application with nothing to
+                // migrate and must not copy the whole database each time.
                 var preMigration = ShiftManager.Services.Backup.PreMigrationBackup.TakeAndRotate(
-                    dbFilePath, backupDir, app.Configuration, DateTime.Now);
+                    dbFilePath, backupDir, app.Configuration, DateTime.Now,
+                    () => ShiftManager.Services.Backup.PreMigrationBackup.HasPendingMigrations(db));
+                if (preMigration.PendingCheckError is not null)
+                {
+                    LogPreMigrationPendingCheckFailed(logger, preMigration.PendingCheckError);
+                }
+
+                if (preMigration.SkippedNoPendingMigrations)
+                {
+                    LogPreMigrationBackupSkipped(logger);
+                }
+
                 if (preMigration.CopyPath is not null)
                 {
                     LogPreMigrationBackupCreated(logger, preMigration.CopyPath, preMigration.CopyKilobytes);

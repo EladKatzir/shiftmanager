@@ -323,7 +323,7 @@ local is in scope.
 
 | Sub-range   | Section                                              | Methods | Sites | Description |
 |-------------|------------------------------------------------------|---------|-------|-------------|
-| 90000–90099 | DB migration / pre-migration backup / DB directory   | 7       | 8     | Phase 2 restore, backup creation, directory setup, migration failure |
+| 90000–90099 | DB migration / pre-migration backup / DB directory   | 9       | 10    | Phase 2 restore, backup creation or skip (no pending migration), directory setup, migration failure |
 | 90100–90199 | SQLite WAL / busy_timeout / version PRAGMAs          | 4       | 4     | journal_mode, busy_timeout, version, WAL config failure |
 | 90200–90299 | Grant type seeding                                   | 1       | 1     | New grants seeded |
 | 90300–90399 | Role template seed/rename/sync/orphan cleanup        | 11      | 13    | Includes 1 Pattern C reuse (`LogOrphanTemplateRemapped` with `{Entity}` placeholder, 5 sites) |
