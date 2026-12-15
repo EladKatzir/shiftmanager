@@ -101,9 +101,12 @@ internal sealed class ShiftsPageKit : IDisposable
         _caller.Dispose();
     }
 
-    /// <summary>The page model of this request, not yet run.</summary>
+    /// <summary>The page model of this request, not yet run. <paramref name="justMine"/> / <paramref name="capacityMode"/> are the
+    /// page's <c>?JustMine=</c> / <c>?CapacityMode=</c>; <paramref name="categories"/> replaces the (empty) category list of the
+    /// kit, for a molecule whose shift types are grouped (PT-04).</summary>
     public ShiftsModel Model(int? moleculeId, int? jobTypeId, int? tab = null, string mode = "shift", string viewMode = "week",
-        DateOnly? start = null, bool draftMode = false)
+        DateOnly? start = null, bool draftMode = false, bool justMine = false, bool capacityMode = false,
+        IReadOnlyList<ShiftCategory>? categories = null)
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
@@ -113,9 +116,9 @@ internal sealed class ShiftsPageKit : IDisposable
         var textEntries = new Mock<ICalendarTextEntryService>();
         textEntries.Setup(t => t.GetForUsersAndDateRangeWithTypeAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>>());
-        var categories = new Mock<IShiftCategoryService>();
-        categories.Setup(c => c.GetCategoriesForMoleculeAsync(It.IsAny<int>(), It.IsAny<bool>()))
-            .ReturnsAsync(new List<ShiftCategory>());
+        var categoryService = new Mock<IShiftCategoryService>();
+        categoryService.Setup(c => c.GetCategoriesForMoleculeAsync(It.IsAny<int>(), It.IsAny<bool>()))
+            .ReturnsAsync((categories ?? new List<ShiftCategory>()).ToList());
         var dayNotes = new Mock<ICalendarDayNoteService>();
         dayNotes.Setup(d => d.GetDayNotesForCalendarAsync(It.IsAny<CalendarScope>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<DateOnly, List<DayNoteView>>());
@@ -142,7 +145,7 @@ internal sealed class ShiftsPageKit : IDisposable
             dayNoteService: dayNotes.Object,
             justiceService: Mock.Of<IJusticeService>(),
             distributionListService: lists.Object,
-            categoryService: categories.Object,
+            categoryService: categoryService.Object,
             tabService: new ShiftTabService(Db),
             draftService: new DraftModeService(Db, Mock.Of<IShiftAssignmentService>(),
                 new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http }),
@@ -155,6 +158,8 @@ internal sealed class ShiftsPageKit : IDisposable
         model.Mode = mode;
         model.ViewMode = viewMode;
         model.DraftMode = draftMode;
+        model.JustMine = justMine;
+        model.CapacityMode = capacityMode;
         model.Start = (start ?? W.D).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         // The page reads ?Tab= from the query to tell an explicit choice from a remembered one.
         if (tab.HasValue)

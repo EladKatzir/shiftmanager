@@ -27,16 +27,16 @@ public sealed class LegacyDayNoteSwitchOffPinTests
     // ---- the pins (captured at BASE 34c7ca4) -------------------------------------------------------------------------
 
     /// <summary>An assigner on the All view, the week default column (one inline chip), tab dots and tab badges.</summary>
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinAssignerAllTab = "3CF19C678A733564EE90EBB4E74E88938D8D8D5DC696852D98592B4AE414E100";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinAssignerAllTab = "697B89A62ABE791162CF79B1B290065BFA881DD7AE6A7BBBD1904B8E3CEB3820";
 
     /// <summary>A notes-only writer on a real tab, a wide column (two inline chips).</summary>
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinWriterOnTab = "9B7BE95AAC6D2A290A3D75350E92874FCC937ABA8046C00A34298327026327F7";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinWriterOnTab = "4BBDCC2731416D27688F700AE4B123963DE7BCCFE4A067DF70977C2EBC981CF6";
 
     /// <summary>A reader on the All view, a narrow column (no inline chip: the trigger alone carries the count).</summary>
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinReaderNarrow = "D096DE596940A1C036B3AB257AFB2F527A6D8C7B8ADAEA989567D4B01143B3A3";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinReaderNarrow = "9E142A00761089B9D4D61A5D35B39485E5EE94417D3C7623DD044273B51E89EF";
 
     private static ExcelCalendarTableViewModel Assigner(AnnotationConfig? config = null) =>
         LegacyDayNoteGridKit.Grid(canWriteNote: true, isReadOnly: false, allTab: true, dayWidth: null, annotationConfig: config);

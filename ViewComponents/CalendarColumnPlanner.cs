@@ -29,8 +29,9 @@ public static class CalendarColumnPlanner
     public const int DefaultCompactDayWidth = 60;
 
     /// <summary>PT-03: the weekly-total header ("Total shifts", <c>white-space: nowrap</c>) needs about 101 px in Hebrew;
-    /// 80 px clipped it. A width the user saved still wins.</summary>
-    public const int DefaultTotalWidth = 112;
+    /// 80 px clipped it, and 112 px still spilled 1.4 px into the cell padding when the table is not stretched (the Hebrew label
+    /// needs 114 px at least, D13), so the default is 116 px. A width the user saved still wins.</summary>
+    public const int DefaultTotalWidth = 116;
 
     /// <summary>Narrowest a column may be dragged. The single source of truth: the drag handle
     /// clamps to it, the save endpoint rejects below it, and the view emits it to the DOM.</summary>
