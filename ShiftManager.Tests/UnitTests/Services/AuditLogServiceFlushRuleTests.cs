@@ -313,6 +313,9 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
         yield return new object[] { "explicit desk 0", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, 0, "TestAction", "TestEntity", 1, "described")) };
         yield return new object[] { "null action", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, null!, "TestEntity", 1, "described")) };
         yield return new object[] { "blank action", DeskA, (Func<IAuditLogService, Task>)(s => s.LogSystemActionAsync("  ", "TestEntity", 1, "described")) };
+        // M-6: the two required texts. Only reachable through null!, but the branch is a promise to the caller's save.
+        yield return new object[] { "null entity type", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, "TestAction", null!, 1, "described")) };
+        yield return new object[] { "null description", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, "TestAction", "TestEntity", 1, null!)) };
     }
 
     [Theory]
