@@ -62,15 +62,18 @@ public sealed class LegacyNoteLocalizationTests
     }
 
     [Fact]
-    public void TheKeys_AreAddedOnce_AtTheEndOfEachResx()
+    public void TheKeys_AreAddedOnce_AsOneBlockInEachResx()
     {
+        // Was "...AtTheEndOfEachResx": later work appends its own keys after this block (playtest fixes, R175), so the
+        // pin is now "each key once, the six together and in order", wherever the block sits.
         foreach (var file in new[] { "SharedResources.resx", "SharedResources.he-IL.resx" })
         {
             var names = XDocument.Load(Path.Combine(CssTestHelpers.LocateRepoRoot(), "Resources", file)).Root!
                 .Elements("data").Select(d => (string)d.Attribute("name")!).ToList();
             foreach (var key in Keys)
                 names.Count(n => n == key).Should().Be(1, $"{file}: '{key}' must not be duplicated");
-            names.TakeLast(Keys.Length).Should().Equal(Keys, $"{file}: the keys are appended at the end, in order");
+            var start = names.IndexOf(Keys[0]);
+            names.Skip(start).Take(Keys.Length).Should().Equal(Keys, $"{file}: the keys stay one block, in order");
         }
     }
 
