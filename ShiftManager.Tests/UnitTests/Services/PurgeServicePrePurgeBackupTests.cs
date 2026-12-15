@@ -166,34 +166,22 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
         _companyCache.Setup(c => c.GetCompanyAsync(CompanyId)).ReturnsAsync(company);
         var service = NewService(ServiceConnectionString(), ctx);
 
-        var backupsFolder = Path.Combine(Directory.GetCurrentDirectory(), "Backups");
-        var folderExistedBefore = Directory.Exists(backupsFolder);
-        PurgeResult? result = null;
-        try
+        var backupsFolder = _backupsDir;   // the configured Backup:Directory of this test (NewService), deleted with it
+        var result = await service.PurgeDataAsync(new PurgeRequest
         {
-            result = await service.PurgeDataAsync(new PurgeRequest
-            {
-                CutoffDate = new DateOnly(2025, 1, 1),
-                Types = ArchiveDataTypes.Chores,
-                ArchiveConfirmed = true,
-                TypedConfirmation = "DELETE TESTCO BEFORE 2025-01-01"
-            });
+            CutoffDate = new DateOnly(2025, 1, 1),
+            Types = ArchiveDataTypes.Chores,
+            ArchiveConfirmed = true,
+            TypedConfirmation = "DELETE TESTCO BEFORE 2025-01-01"
+        });
 
-            result.Error.Should().BeNull();
-            result.Success.Should().BeTrue();
-            result.BackupPath.Should().NotBeNullOrEmpty();
-            File.Exists(result.BackupPath).Should().BeTrue();
-            Path.GetDirectoryName(result.BackupPath).Should().Be(backupsFolder);
-            Path.GetFileName(result.BackupPath).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db$");
-            ScalarText(result.BackupPath, "PRAGMA integrity_check").Should().Be("ok");
-        }
-        finally
-        {
-            if (!string.IsNullOrEmpty(result?.BackupPath) && File.Exists(result.BackupPath))
-                File.Delete(result.BackupPath);
-            if (!folderExistedBefore && Directory.Exists(backupsFolder) && !Directory.EnumerateFileSystemEntries(backupsFolder).Any())
-                Directory.Delete(backupsFolder);
-        }
+        result.Error.Should().BeNull();
+        result.Success.Should().BeTrue();
+        result.BackupPath.Should().NotBeNullOrEmpty();
+        File.Exists(result.BackupPath).Should().BeTrue();
+        Path.GetDirectoryName(result.BackupPath).Should().Be(backupsFolder);
+        Path.GetFileName(result.BackupPath).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}(-\d{3}-[0-9a-f]{6})?\.db\.zip$");
+        ScalarText(result.BackupPath, "PRAGMA integrity_check").Should().Be("ok");
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -212,10 +200,10 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
 
         Path.GetDirectoryName(backupPath).Should().Be(_backupsDir);
         var fileName = Path.GetFileName(backupPath);
-        fileName.Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db$");
-        var stamp = DateTime.ParseExact(
-            fileName["pre_purge_".Length..^".db".Length], "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-        stamp.Should().BeOnOrAfter(before.AddSeconds(-1)).And.BeOnOrBefore(after);
+        fileName.Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}-\d{3}-[0-9a-f]{6}\.db\.zip$");
+        var stamp = ShiftManager.Services.Backup.BackupFileNames.TimestampOf(fileName);
+        stamp.Should().NotBeNull();
+        stamp!.Value.Should().BeOnOrAfter(before.AddSeconds(-1)).And.BeOnOrBefore(after);
         File.Exists(backupPath).Should().BeTrue();
         ScalarLong(backupPath, CountRows).Should().Be(3);
     }
@@ -260,12 +248,12 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
     }
 
     [Fact]
-    public async Task Backup_ExistingBackupFileWithTheSameName_IsNeverOverwritten_AndAbortsThePurge()
+    public async Task Backup_ExistingBackupFilesOfTheSameSecond_AreNeverOverwritten_AndTheNewCopyGetsItsOwnName()
     {
         SeedPlainDatabase();
         Directory.CreateDirectory(_backupsDir);
-        // The name is second-resolution, so occupy the current second and the few after it: whichever the service
-        // picks is taken.
+        // Backups of the current second and the ones around it (old-style names without milliseconds): the new copy must
+        // neither overwrite one of them nor abort the purge because of them.
         var now = DateTime.Now;
         var decoys = Enumerable.Range(-1, 5)
             .Select(offset => Path.Combine(_backupsDir, $"pre_purge_{now.AddSeconds(offset):yyyyMMdd_HHmmss}.db"))
@@ -273,12 +261,13 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
         foreach (var decoy in decoys)
             File.WriteAllText(decoy, "precious earlier backup");
 
-        var act = () => NewService(ServiceConnectionString()).CreatePrePurgeBackupAsync(_backupsDir);
+        // Retention is not what is under test: keep enough copies that it cannot take one of the decoys.
+        var backupPath = await NewService(ServiceConnectionString(), safetyCopiesKept: 50).CreatePrePurgeBackupAsync(_backupsDir);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(AbortMessage);
+        decoys.Should().NotContain(backupPath);
         foreach (var decoy in decoys)
             File.ReadAllText(decoy).Should().Be("precious earlier backup");
-        Directory.GetFiles(_backupsDir).Should().HaveCount(decoys.Count, "a refused backup leaves nothing behind");
+        File.Exists(backupPath).Should().BeTrue();
     }
 
     [Fact]
@@ -359,9 +348,11 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
         InsertRows(conn, 1, 3);
     }
 
-    private PurgeService NewService(string? defaultConnectionString, AppDbContext? db = null)
+    private PurgeService NewService(string? defaultConnectionString, AppDbContext? db = null, int? safetyCopiesKept = null)
     {
-        var settings = new Dictionary<string, string?>();
+        var settings = new Dictionary<string, string?> { ["Backup:Directory"] = _backupsDir };   // per test: never the shared <current directory>\Backups
+        if (safetyCopiesKept != null)
+            settings["Backup:Retention:Safety"] = safetyCopiesKept.Value.ToString(CultureInfo.InvariantCulture);
         if (defaultConnectionString != null)
             settings["ConnectionStrings:Default"] = defaultConnectionString;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -417,12 +408,30 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
     /// <summary>Reads a standalone database file through its own short-lived, non-pooled connection.</summary>
     private static T Scalar<T>(string path, string sql)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
-        using var conn = new SqliteConnection(cs);
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return (T)Convert.ChangeType(cmd.ExecuteScalar()!, typeof(T), CultureInfo.InvariantCulture);
+        // PT-29: the pre-purge copy is a zip holding the database; read the database out of it.
+        string? scratch = null;
+        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            scratch = Path.Combine(Path.GetTempPath(), "pts9", Guid.NewGuid().ToString("N") + ".db");
+            Directory.CreateDirectory(Path.GetDirectoryName(scratch)!);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(zip.Entries.Single(), scratch);
+            path = scratch;
+        }
+
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+            using var conn = new SqliteConnection(cs);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            return (T)Convert.ChangeType(cmd.ExecuteScalar()!, typeof(T), CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            if (scratch != null) File.Delete(scratch);
+        }
     }
 
     private static long ScalarLong(string path, string sql) => Scalar<long>(path, sql);

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
 using ShiftManager.Services;
+using ShiftManager.Services.Backup;
 using System.IO.Compression;
 using System.Security.Claims;
 
@@ -20,6 +21,8 @@ public class BackupModel : PageModel
     private readonly string _backupsFolder;
     private readonly string _connectionString;
     private readonly IDeploymentExportService _exportService;
+    private readonly BackupRetentionOptions _retention;
+    private readonly string? _encryptionPassphrase;
 
     public BackupModel(
         IConfiguration configuration,
@@ -35,10 +38,23 @@ public class BackupModel : PageModel
         _connectionString = configuration.GetConnectionString("Default") ?? "Data Source=app.db";
         _dbPath = DatabaseBackupService.ExtractDbPath(_connectionString);
         _backupsFolder = configuration.GetValue<string>("Backup:Directory") ?? "Backups";
+
+        // PT-29 (R171): retention counts and the nightly encryption passphrase (an encrypted backup needs it to be restored).
+        _retention = BackupRetentionOptions.From(configuration);
+        _encryptionPassphrase = configuration.GetValue<string>("Backup:EncryptionPassphrase");
+        ScheduledTime = configuration.GetValue<string>("Backup:ScheduledTime") ?? "03:00";
     }
 
     public List<BackupFileInfo> Backups { get; set; } = new();
     public List<BackupFileInfo> SystemBackups { get; set; } = new();
+    public long ManualTotalBytes { get; set; }
+    public long SystemTotalBytes { get; set; }
+
+    /// <summary>What the page tells the Owner about rotation: the configured counts (PT-29).</summary>
+    public BackupRetentionOptions Retention => _retention.Normalised();
+
+    /// <summary>The nightly backup time as configured, for the help text.</summary>
+    public string ScheduledTime { get; }
     // Success / Error properties removed — feedback now flows through TempData → _Layout FeedbackModal bridge.
     public ExportManifest? LastExportInfo { get; set; }
     public bool ShowRestoreBanner { get; set; }
@@ -51,7 +67,7 @@ public class BackupModel : PageModel
         public bool IsSystemBackup { get; set; }
         public string SizeFormatted => FormatBytes(SizeBytes);
 
-        private static string FormatBytes(long bytes)
+        public static string FormatBytes(long bytes)
         {
             string[] sizes = { "B", "KB", "MB", "GB" };
             double len = bytes;
@@ -84,9 +100,9 @@ public class BackupModel : PageModel
             var backupsFolder = _backupsFolder;
             Directory.CreateDirectory(backupsFolder);
 
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            var backupFileName = $"backup_{timestamp}.db";
-            var backupFilePath = Path.Combine(backupsFolder, backupFileName);
+            // PT-29: a name no file uses yet (time to the millisecond plus a random part): two clicks in one second never collide.
+            var backupFilePath = BackupFileNames.NewPath(backupsFolder, BackupClass.Manual, DateTime.Now);
+            var backupFileName = Path.GetFileName(backupFilePath);
 
             var dbPath = _dbPath;
 
@@ -104,6 +120,11 @@ public class BackupModel : PageModel
             cmd.CommandText = "VACUUM INTO @backupPath;";
             cmd.Parameters.AddWithValue("@backupPath", Path.GetFullPath(backupFilePath));
             await Task.Run(() => cmd.ExecuteNonQuery());
+
+            // PT-29 (R171): zip the copy (the uncompressed file is deleted once the zip verified) and keep the last five
+            // manual backups. Never throws: if the zip fails the uncompressed backup stays and is what gets listed.
+            var finalized = await BackupFinalizer.ZipAndPruneAsync(backupFilePath, _retention, _logger);
+            backupFileName = Path.GetFileName(finalized.FinalPath);
 
             // Log the backup
             await _auditLogService.LogUserActionAsync(
@@ -183,57 +204,20 @@ public class BackupModel : PageModel
                 return Page();
             }
 
-            var backupsFolder = _backupsFolder;
-            var dbPath = _dbPath;
-
-            // Step 1: Checkpoint WAL to flush pending writes into the main DB file
+            // PT-29: a zip, an encrypted file or a plain database all restore; a backup that cannot be used (zip-slip entry,
+            // wrong passphrase, not a database, failed integrity check) is refused before anything is touched.
+            DatabaseRestoreResult restored;
             try
             {
-                using var checkpointConn = new SqliteConnection(_connectionString);
-                checkpointConn.Open();
-                using var checkpointCmd = checkpointConn.CreateCommand();
-                checkpointCmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-                checkpointCmd.ExecuteNonQuery();
-                _logger.LogInformation("WAL checkpoint completed before restore");
+                restored = await DatabaseRestorer.RestoreAsync(
+                    _dbPath, _connectionString, backupFilePath, _backupsFolder, _encryptionPassphrase, _retention, _logger);
             }
-            catch (Exception walEx)
+            catch (BackupRestoreException brex)
             {
-                _logger.LogWarning(walEx, "WAL checkpoint before restore failed, proceeding anyway");
-            }
-
-            // Step 2: Release ALL pooled SQLite file handles (critical on Windows)
-            SqliteConnection.ClearAllPools();
-
-            // Step 3: Create a backup of current database before restoring
-            var preRestoreBackup = Path.Combine(backupsFolder, $"pre_restore_{DateTime.Now:yyyyMMdd_HHmmss}.db");
-            if (System.IO.File.Exists(dbPath))
-            {
-                using (var sourceStream = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
-                using (var destinationStream = new FileStream(preRestoreBackup, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
-                {
-                    await sourceStream.CopyToAsync(destinationStream);
-                }
-            }
-
-            // Step 4: Restore the backup (overwrite main DB file)
-            using (var sourceStream = new FileStream(backupFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
-            using (var destinationStream = new FileStream(dbPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
-            {
-                await sourceStream.CopyToAsync(destinationStream);
-            }
-
-            // Step 5: Delete stale WAL/SHM files from the old database
-            var walPath = dbPath + "-wal";
-            var shmPath = dbPath + "-shm";
-            if (System.IO.File.Exists(walPath))
-            {
-                try { System.IO.File.Delete(walPath); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogWarning(ex, "Could not delete WAL file after restore"); }
-            }
-            if (System.IO.File.Exists(shmPath))
-            {
-                try { System.IO.File.Delete(shmPath); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogWarning(ex, "Could not delete SHM file after restore"); }
+                _logger.LogWarning(brex, "Restore refused for {FileName}: {Reason}", backupFileName, brex.Reason);
+                TempData["ErrorMessage"] = $"This backup cannot be restored: {brex.Message} The database was not changed."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                LoadBackups();
+                return Page();
             }
 
             // Log the restore
@@ -243,7 +227,7 @@ public class BackupModel : PageModel
                 "Database",
                 null,
                 $"Database restored from backup: {backupFileName}",
-                $"Pre-restore backup saved as: {Path.GetFileName(preRestoreBackup)}");
+                $"Pre-restore backup saved as: {Path.GetFileName(restored.PreRestoreBackupPath)}");
 
             TempData["SuccessMessage"] = $"Database restored from backup: {backupFileName}. IMPORTANT: Restart the application now — recycle the IIS App Pool or restart the service (or stop and restart 'dotnet run' in development).";
             _logger.LogWarning("Database restored from backup: {FileName}. Application restart required.", backupFileName);
@@ -350,42 +334,53 @@ public class BackupModel : PageModel
                 Directory.CreateDirectory(backupsFolder);
             }
 
-            // Manual backups (backup_*.db and pre_restore_*.db)
-            var backupFiles = Directory.GetFiles(backupsFolder, "*.db");
-            Backups = backupFiles
+            // PT-29: the Owner's list holds manual backups, pre-restore and pre-purge copies and anything else that is a
+            // database file somebody put there (.db / .enc / .zip). The system list holds the nightly / startup backups and
+            // the pre-migration copies. Scratch files of a restore, side files and non-database files are not listed.
+            var all = Directory.GetFiles(backupsFolder)
+                .Select(f => new FileInfo(f))
+                .Where(f => !BackupFileNames.IsTemporary(f.Name) && !BackupFileNames.IsSidecar(f.Name))
+                .ToList();
+
+            bool IsSystem(FileInfo f) => BackupFileNames.ClassOf(f.Name) is BackupClass.Nightly or BackupClass.Unverified or BackupClass.PreMigration;
+
+            Backups = all
+                .Where(f => !IsSystem(f) && IsDatabaseFileName(f.Name))
                 .Select(f => new BackupFileInfo
                 {
-                    FileName = Path.GetFileName(f),
-                    SizeBytes = new FileInfo(f).Length,
-                    CreatedDate = System.IO.File.GetCreationTime(f)
+                    FileName = f.Name,
+                    SizeBytes = f.Length,
+                    CreatedDate = f.CreationTime
                 })
                 .OrderByDescending(b => b.CreatedDate)
                 .ToList();
 
             // System backups (auto-backup and pre-migration files created by DatabaseBackupService / Program.cs)
-            var systemFiles = new List<string>();
-            foreach (var pattern in new[] { "app.db.backup-*", "app.db.pre-migration-*" })
-            {
-                systemFiles.AddRange(Directory.GetFiles(backupsFolder, pattern));
-            }
-
-            SystemBackups = systemFiles
-                .Distinct()
+            SystemBackups = all
+                .Where(IsSystem)
                 .Select(f => new BackupFileInfo
                 {
-                    FileName = Path.GetFileName(f),
-                    SizeBytes = new FileInfo(f).Length,
-                    CreatedDate = System.IO.File.GetCreationTime(f),
+                    FileName = f.Name,
+                    SizeBytes = f.Length,
+                    CreatedDate = f.CreationTime,
                     IsSystemBackup = true
                 })
                 .OrderByDescending(b => b.CreatedDate)
                 .ToList();
+
+            ManualTotalBytes = Backups.Sum(b => b.SizeBytes);
+            SystemTotalBytes = SystemBackups.Sum(b => b.SizeBytes);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error loading backups");
         }
     }
+
+    private static bool IsDatabaseFileName(string name) =>
+        name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".enc", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(BackupFileNames.ZipExtension, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Validates backup filename to prevent path traversal attacks.
@@ -396,8 +391,9 @@ public class BackupModel : PageModel
         if (string.IsNullOrWhiteSpace(backupFileName))
             return null;
 
-        // Block path traversal characters
-        if (backupFileName.Contains("..") || backupFileName.Contains('/') || backupFileName.Contains('\\'))
+        // Block path traversal characters, and ':' (a drive-relative name such as C:Backups2\x.zip resolves next to the Backups
+        // folder, and x.zip:stream names an alternate data stream of a file inside it)
+        if (backupFileName.Contains("..") || backupFileName.Contains('/') || backupFileName.Contains('\\') || backupFileName.Contains(':'))
         {
             _logger.LogWarning("Path traversal attempt in backup filename: {FileName}", backupFileName);
             return null;
@@ -406,8 +402,9 @@ public class BackupModel : PageModel
         var backupsFolder = _backupsFolder;
         var fullPath = Path.GetFullPath(Path.Combine(backupsFolder, backupFileName));
 
-        // Ensure resolved path stays within Backups folder
-        if (!fullPath.StartsWith(Path.GetFullPath(backupsFolder), StringComparison.OrdinalIgnoreCase))
+        // Ensure resolved path stays within Backups folder (compared with a trailing separator so a sibling such as Backups2 does not pass)
+        var folderPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupsFolder)) + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("Path traversal attempt resolved outside Backups folder: {FileName}", backupFileName);
             return null;
