@@ -35,6 +35,7 @@ public partial class IndexModel : LocalizedPageModel
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly ITenantResolver _tenantResolver;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditLogService? _auditLogService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -50,10 +51,12 @@ public partial class IndexModel : LocalizedPageModel
         IFeatureFlagService featureFlagService,
         ICompanyLocalizationService companyLocalizationService,
         ITenantResolver tenantResolver,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditLogService? auditLogService = null)
         : base(localizer)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _auditLogService = auditLogService;
         _db = db;
         _assignmentService = assignmentService;
         _notificationService = notificationService;

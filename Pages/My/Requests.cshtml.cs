@@ -25,6 +25,7 @@ public partial class RequestsModel : LocalizedPageModel
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly ITenantResolver _tenantResolver;
     private readonly ILeaveFanoutService _leaveFanoutService;
+    private readonly IAuditLogService? _auditLogService;
 
     public RequestsModel(
         IStringLocalizer<SharedResources> localizer,
@@ -34,8 +35,10 @@ public partial class RequestsModel : LocalizedPageModel
         IFeatureFlagService featureFlagService,
         ICompanyLocalizationService companyLocalizationService,
         ITenantResolver tenantResolver,
-        ILeaveFanoutService leaveFanoutService) : base(localizer)
+        ILeaveFanoutService leaveFanoutService,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _vacationApprovalService = vacationApprovalService;
