@@ -18094,4 +18094,25 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
     <value>Telemetry deleted</value>
   </data>
+  <data name="AuditAction_ChoreUpdated" xml:space="preserve">
+    <value>Chore updated</value>
+  </data>
+  <data name="AuditAction_OnDutyUpdated" xml:space="preserve">
+    <value>On-duty updated</value>
+  </data>
+  <data name="AuditAction_UserUpdated" xml:space="preserve">
+    <value>User updated</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeleted" xml:space="preserve">
+    <value>Swap request deleted</value>
+  </data>
+  <data name="AuditAction_FeedbackCreated" xml:space="preserve">
+    <value>Feedback submitted</value>
+  </data>
+  <data name="AuditAction_FeedbackStatusUpdated" xml:space="preserve">
+    <value>Feedback status changed</value>
+  </data>
+  <data name="AuditAction_FeedbackDeleted" xml:space="preserve">
+    <value>Feedback deleted</value>
+  </data>
 </root>

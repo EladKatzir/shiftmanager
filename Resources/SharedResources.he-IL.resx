@@ -18054,4 +18054,25 @@
   <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
     <value>נתוני טלמטריה נמחקו</value>
   </data>
+  <data name="AuditAction_ChoreUpdated" xml:space="preserve">
+    <value>מטלה עודכנה</value>
+  </data>
+  <data name="AuditAction_OnDutyUpdated" xml:space="preserve">
+    <value>תורן עודכן</value>
+  </data>
+  <data name="AuditAction_UserUpdated" xml:space="preserve">
+    <value>משתמש עודכן</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeleted" xml:space="preserve">
+    <value>בקשת החלפה נמחקה</value>
+  </data>
+  <data name="AuditAction_FeedbackCreated" xml:space="preserve">
+    <value>משוב נשלח</value>
+  </data>
+  <data name="AuditAction_FeedbackStatusUpdated" xml:space="preserve">
+    <value>סטטוס משוב שונה</value>
+  </data>
+  <data name="AuditAction_FeedbackDeleted" xml:space="preserve">
+    <value>משוב נמחק</value>
+  </data>
 </root>

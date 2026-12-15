@@ -203,7 +203,8 @@ public class SwapRequestApiService
     public async Task<(SwapRequestDto? SwapRequest, string? Error)> ApproveSwapRequestAsync(
         int companyId,
         int requestId,
-        int reviewerId)
+        int reviewerId,
+        List<int>? autoDeclinedIds = null)
     {
         var swapRequest = await _context.SwapRequests
             .Include(sr => sr.FromAssignment)
@@ -295,6 +296,7 @@ public class SwapRequestApiService
                 conflicting.ReviewedAt = DateTime.UtcNow;
                 conflicting.ReviewedBy = reviewerId;
                 conflicting.DeclineReason = "Auto-declined: a conflicting swap was approved";
+                autoDeclinedIds?.Add(conflicting.Id);   // PT-25b: the caller writes one audit row per auto-declined request
             }
 
             await _context.SaveChangesAsync();

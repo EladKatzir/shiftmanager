@@ -22,12 +22,15 @@ public partial class FeedbackController : ControllerBase
     private readonly FeedbackApiService _feedbackService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<FeedbackController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public FeedbackController(
         FeedbackApiService feedbackService,
         IFeatureFlagService featureFlagService,
-        ILogger<FeedbackController> logger)
+        ILogger<FeedbackController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _feedbackService = feedbackService;
         _featureFlagService = featureFlagService;
         _logger = logger;
@@ -210,6 +213,10 @@ public partial class FeedbackController : ControllerBase
 
             LogFeedbackCreated(_logger, nameof(CreateFeedback), companyId, feedback!.Id);
 
+            // PT-25b: the key owner's row; the text of the feedback stays out of it.
+            await _auditLogService.TryLogApiKeyActionAsync(User, "FeedbackCreated", "Feedback", feedback.Id,
+                $"Submitted {feedback.Type} feedback through the API", submitterId);
+
             return CreatedAtAction(nameof(GetFeedback), new { id = feedback!.Id }, feedback);
         }
         catch (DbUpdateException ex)
@@ -277,6 +284,9 @@ public partial class FeedbackController : ControllerBase
 
             LogFeedbackStatusUpdated(_logger, nameof(UpdateFeedbackStatus), companyId, id);
 
+            await _auditLogService.TryLogApiKeyActionAsync(User, "FeedbackStatusUpdated", "Feedback", id,
+                $"Marked feedback #{id} as {feedback!.Status} through the API");
+
             return Ok(feedback);
         }
         catch (DbUpdateException ex)
@@ -321,6 +331,8 @@ public partial class FeedbackController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
+            // PT-25b: read the feedback first - the audit row names its type.
+            var before = await _feedbackService.GetFeedbackAsync(companyId, id, includeRelated: false);
             var success = await _feedbackService.DeleteFeedbackAsync(companyId, id);
 
             if (!success)
@@ -330,6 +342,9 @@ public partial class FeedbackController : ControllerBase
             }
 
             LogFeedbackDeleted(_logger, nameof(DeleteFeedback), companyId, id);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "FeedbackDeleted", "Feedback", id,
+                before is null ? $"Deleted feedback #{id} through the API" : $"Deleted {before.Type} feedback #{id} through the API");
 
             return NoContent();
         }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
 using ShiftManager.Models.Api.Dto;
+using ShiftManager.Models.Support;
 using ShiftManager.Services;
 using ShiftManager.Services.Api;
 
@@ -22,16 +23,23 @@ public partial class TimeOffController : ControllerBase
     private readonly TimeOffApiService _timeOffService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<TimeOffController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public TimeOffController(
         TimeOffApiService timeOffService,
         IFeatureFlagService featureFlagService,
-        ILogger<TimeOffController> logger)
+        ILogger<TimeOffController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _timeOffService = timeOffService;
         _featureFlagService = featureFlagService;
         _logger = logger;
     }
+
+    /// <summary>PT-25b: the dates of a request for an audit row: "2027-05-01..2027-05-03", or "2027-05-01" for one day.</summary>
+    private static string TimeOffRange(TimeOffDto request)
+        => request.StartDate == request.EndDate ? request.StartDate : $"{request.StartDate}..{request.EndDate}";
 
     /// <summary>
     /// Lists time-off requests with pagination and filtering.
@@ -253,6 +261,11 @@ public partial class TimeOffController : ControllerBase
 
             LogTimeOffCreated(_logger, nameof(CreateTimeOffRequest), companyId, request.UserId, timeOffRequest!.Id);
 
+            // PT-25b: the key owner's row. The API files every request as Vacation (the entity's default); the reason stays out.
+            await _auditLogService.TryLogApiKeyActionAsync(User, "TimeOffRequestCreated", "TimeOffRequest", timeOffRequest.Id,
+                $"Created {AuditText.TimeOff(TimeOffType.Vacation, startDate, endDate)} of {AuditText.Person(timeOffRequest.UserId, timeOffRequest.UserName)} through the API",
+                timeOffRequest.UserId);
+
             return CreatedAtAction(nameof(GetTimeOffRequest), new { id = timeOffRequest!.Id }, timeOffRequest);
         }
         catch (DbUpdateException ex)
@@ -313,6 +326,10 @@ public partial class TimeOffController : ControllerBase
 
             LogTimeOffApproved(_logger, nameof(ApproveTimeOffRequest), companyId, id);
 
+            await _auditLogService.TryLogApiKeyActionAsync(User, "TimeOffRequestApproved", "TimeOffRequest", id,
+                $"Approved time off {TimeOffRange(timeOffRequest!)} of {AuditText.Person(timeOffRequest!.UserId, timeOffRequest.UserName)} through the API",
+                timeOffRequest.UserId);
+
             return Ok(timeOffRequest);
         }
         catch (DbUpdateException ex)
@@ -372,6 +389,10 @@ public partial class TimeOffController : ControllerBase
             }
 
             LogTimeOffDeclined(_logger, nameof(DeclineTimeOffRequest), companyId, id);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "TimeOffRequestDeclined", "TimeOffRequest", id,
+                $"Declined time off {TimeOffRange(timeOffRequest!)} of {AuditText.Person(timeOffRequest!.UserId, timeOffRequest.UserName)} through the API",
+                timeOffRequest.UserId);
 
             return Ok(timeOffRequest);
         }

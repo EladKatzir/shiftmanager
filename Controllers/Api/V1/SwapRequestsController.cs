@@ -22,15 +22,32 @@ public partial class SwapRequestsController : ControllerBase
     private readonly SwapRequestApiService _swapRequestService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<SwapRequestsController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public SwapRequestsController(
         SwapRequestApiService swapRequestService,
         IFeatureFlagService featureFlagService,
-        ILogger<SwapRequestsController> logger)
+        ILogger<SwapRequestsController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _swapRequestService = swapRequestService;
         _featureFlagService = featureFlagService;
         _logger = logger;
+    }
+
+    /// <summary>PT-25b: a swap request in one phrase for an audit row, in the words the app's own rows use: "{giver} gives {shift} to
+    /// {taker}", or "{giver} gives up {shift}" when nobody takes it. The reason and decline reason a caller typed stay out.</summary>
+    private static string SwapText(SwapRequestDto swap)
+    {
+        var giver = AuditText.Person(swap.FromUserId, swap.FromUser?.DisplayName);
+        var instance = swap.FromAssignment?.ShiftInstance;
+        var shift = instance is null
+            ? "a shift that no longer exists"
+            : AuditText.Instance(instance.Id, instance.ShiftType?.Name, DateOnly.TryParse(instance.WorkDate, out var date) ? date : null);
+        return swap.ToUserId is int taker
+            ? $"{giver} gives {shift} to {AuditText.Person(taker, swap.ToUser?.DisplayName)}"
+            : $"{giver} gives up {shift}";
     }
 
     /// <summary>
@@ -228,6 +245,10 @@ public partial class SwapRequestsController : ControllerBase
 
             LogSwapRequestCreated(_logger, nameof(CreateSwapRequest), companyId, fromUserId, swapRequest!.Id);
 
+            // PT-25b: the key owner's row (the reason a caller typed stays out of it).
+            await _auditLogService.TryLogApiKeyActionAsync(User, "SwapRequestCreated", "SwapRequest", swapRequest.Id,
+                $"Created swap request: {SwapText(swapRequest)}", swapRequest.FromUserId);
+
             return CreatedAtAction(nameof(GetSwapRequest), new { id = swapRequest!.Id }, swapRequest);
         }
         catch (DbUpdateException ex)
@@ -280,7 +301,8 @@ public partial class SwapRequestsController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
-            var (swapRequest, error) = await _swapRequestService.ApproveSwapRequestAsync(companyId, id, reviewerId);
+            var autoDeclined = new List<int>();
+            var (swapRequest, error) = await _swapRequestService.ApproveSwapRequestAsync(companyId, id, reviewerId, autoDeclined);
 
             if (error != null)
             {
@@ -294,6 +316,20 @@ public partial class SwapRequestsController : ControllerBase
             }
 
             LogSwapRequestApproved(_logger, nameof(ApproveSwapRequest), companyId, id, reviewerId);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "SwapRequestApproved", "SwapRequest", id,
+                $"Approved swap request: {SwapText(swapRequest!)}", swapRequest!.FromUserId);
+
+            // The approval declined every other pending request on the same shifts: each of them is a decision too.
+            foreach (var otherId in autoDeclined)
+            {
+                var other = await _swapRequestService.GetSwapRequestAsync(companyId, otherId);
+                if (other is not null)
+                {
+                    await _auditLogService.TryLogApiKeyActionAsync(User, "SwapRequestDeclined", "SwapRequest", otherId,
+                        $"Declined swap request: {SwapText(other)} (automatically declined: a conflicting swap was approved)", other.FromUserId);
+                }
+            }
 
             return Ok(swapRequest);
         }
@@ -363,6 +399,9 @@ public partial class SwapRequestsController : ControllerBase
 
             LogSwapRequestDeclined(_logger, nameof(DeclineSwapRequest), companyId, id, reviewerId);
 
+            await _auditLogService.TryLogApiKeyActionAsync(User, "SwapRequestDeclined", "SwapRequest", id,
+                $"Declined swap request: {SwapText(swapRequest!)}", swapRequest!.FromUserId);
+
             return Ok(swapRequest);
         }
         catch (DbUpdateException ex)
@@ -415,6 +454,8 @@ public partial class SwapRequestsController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
+            // PT-25b: read the request first - the audit row names who gave which shift to whom.
+            var before = await _swapRequestService.GetSwapRequestAsync(companyId, id);
             var success = await _swapRequestService.DeleteSwapRequestAsync(companyId, id, userId);
 
             if (!success)
@@ -424,6 +465,9 @@ public partial class SwapRequestsController : ControllerBase
             }
 
             LogSwapRequestDeleted(_logger, nameof(DeleteSwapRequest), companyId, id, userId);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "SwapRequestDeleted", "SwapRequest", id,
+                before is null ? "Deleted a swap request" : $"Deleted swap request: {SwapText(before)}", before?.FromUserId);
 
             return NoContent();
         }

@@ -22,12 +22,15 @@ public partial class ChoresController : ControllerBase
     private readonly ChoreApiService _choreService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<ChoresController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public ChoresController(
         ChoreApiService choreService,
         IFeatureFlagService featureFlagService,
-        ILogger<ChoresController> logger)
+        ILogger<ChoresController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _choreService = choreService;
         _featureFlagService = featureFlagService;
         _logger = logger;
@@ -239,6 +242,10 @@ public partial class ChoresController : ControllerBase
 
             LogChoreCreated(_logger, nameof(CreateChore), companyId, chore!.Id);
 
+            // PT-25b: the key owner's row (the title and notes a caller typed stay out of it).
+            await _auditLogService.TryLogApiKeyActionAsync(User, "ChoreCreated", "Chore", chore.Id,
+                $"Created a chore for {AuditText.Person(chore.UserId, chore.User?.DisplayName)} on {chore.Date} through the API", chore.UserId);
+
             return CreatedAtAction(nameof(GetChore), new { id = chore!.Id }, chore);
         }
         catch (DbUpdateException ex)
@@ -298,6 +305,9 @@ public partial class ChoresController : ControllerBase
 
             LogChoreUpdated(_logger, nameof(UpdateChore), companyId, id);
 
+            await _auditLogService.TryLogApiKeyActionAsync(User, "ChoreUpdated", "Chore", id,
+                $"Updated the chore of {AuditText.Person(chore!.UserId, chore.User?.DisplayName)} on {chore.Date} through the API", chore.UserId);
+
             return Ok(chore);
         }
         catch (DbUpdateException ex)
@@ -350,6 +360,8 @@ public partial class ChoresController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
+            // PT-25b: read the chore first - the audit row names whose chore it was.
+            var before = await _choreService.GetChoreAsync(companyId, id);
             var success = await _choreService.DeleteChoreAsync(companyId, id, canceledBy);
 
             if (!success)
@@ -359,6 +371,12 @@ public partial class ChoresController : ControllerBase
             }
 
             LogChoreDeleted(_logger, nameof(DeleteChore), companyId, id, canceledBy);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "ChoreCanceled", "Chore", id,
+                before is null
+                    ? "Canceled a chore through the API"
+                    : $"Canceled the chore of {AuditText.Person(before.UserId, before.User?.DisplayName)} on {before.Date} through the API",
+                before?.UserId);
 
             return NoContent();
         }

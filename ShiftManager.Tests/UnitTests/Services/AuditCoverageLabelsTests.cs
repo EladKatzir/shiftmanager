@@ -26,6 +26,8 @@ public sealed class AuditCoverageLabelsTests
             "LoginSucceeded", "LoginFailed", "AccountLockedOut", "LoggedOut",
             // PT-25b data access
             "UserDataExported", "DatabaseQueryExecuted", "DatabaseQueryRefused", "SeedDataApplied", "TelemetryCleanedUp",
+            // PT-25b REST v1 (FeedbackCreated / FeedbackStatusUpdated / FeedbackDeleted were already written by the Feedback page, unlabelled)
+            "ChoreUpdated", "OnDutyUpdated", "UserUpdated", "SwapRequestDeleted", "FeedbackCreated", "FeedbackStatusUpdated", "FeedbackDeleted",
         })
             yield return new object[] { action };
     }
