@@ -50,11 +50,18 @@ public sealed class NotificationPreferenceService : INotificationPreferenceServi
             // Create a preference row carrying the explicit CompanyId. The CompanyIdInterceptor
             // skips entities that already have a non-zero CompanyId, so this works without HTTP
             // tenant context (the opt-out endpoint path).
+            // PT-13b D11 re-review (I-2): this row is created because the person asked for FEWER e-mails (the one-click opt-out) or
+            // changed the engagement mode - she never subscribed to the daily digest. The model default is ReceiveDailyDigest = true
+            // (right for the settings page, which shows the box), so every e-mail-ish switch of a row created here starts OFF.
             pref = new DailyNotificationPreference
             {
                 UserId = userId,
                 CompanyId = companyId,
                 EngagementMode = mode,
+                ReceiveDailyDigest = false,
+                RemindBeforeShifts = false,
+                RemindBeforeChores = false,
+                RemindBeforeOnDuty = false,
                 CreatedAt = DateTime.UtcNow
             };
             _db.DailyNotificationPreferences.Add(pref);
