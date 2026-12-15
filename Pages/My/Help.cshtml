@@ -102,6 +102,52 @@
             </div>
         </div>
 
+        @* Calendar notes: Free Text and cell notes (6.2) *@
+        <div class="help-section">
+            <h2 class="help-section__title">
+                <span class="help-section__icon">&#x1F5D2;&#xFE0F;</span>
+                <loc key="Help_Section_Notes" />
+            </h2>
+            <div class="help-faq-list">
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesWhat_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesWhat_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesWho_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesWho_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesModes_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesModes_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesKeys_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesKeys_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesTabLevels_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesTabLevels_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesHistory_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesHistory_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesDraft_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesDraft_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesLegacy_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesLegacy_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_NotesNotify_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_NotesNotify_A" /></div>
+                </details>
+            </div>
+        </div>
+
         @* Requests *@
         <div class="help-section">
             <h2 class="help-section__title">
@@ -138,6 +184,10 @@
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_FAQ_Notifications_Q" /></summary>
                     <div class="help-faq__answer"><loc key="Help_FAQ_Notifications_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_DailyDigest_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_DailyDigest_A" /></div>
                 </details>
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_FAQ_CantLogin_Q" /></summary>
@@ -215,6 +265,18 @@
                     <summary class="help-faq__question"><loc key="Help_FAQ_SwitchTabs_Q" /></summary>
                     <div class="help-faq__answer"><loc key="Help_FAQ_SwitchTabs_A" /></div>
                 </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_ManageTabs_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_ManageTabs_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_TabsCreate_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_TabsCreate_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_TabsShiftTypes_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_TabsShiftTypes_A" /></div>
+                </details>
             </div>
         </div>
 
@@ -258,8 +320,8 @@
             </div>
         </div>
 
-        @* Management (Managers/Directors/AreaAdmins/Owners) *@
-        @if (User.IsInRole("Manager") || User.IsInRole("Owner") || User.IsInRole("Director") || User.IsInRole("AreaAdmin"))
+        @* Management (Managers/Assigners/Directors/AreaAdmins/Owners) *@
+        @if (User.IsInRole("Manager") || User.IsInRole("Assigner") || User.IsInRole("Owner") || User.IsInRole("Director") || User.IsInRole("AreaAdmin"))
         {
         <div class="help-section">
             <h2 class="help-section__title">
@@ -300,8 +362,12 @@
                     <div class="help-faq__answer"><loc key="Help_FAQ_ManualTimeOff_A" /></div>
                 </details>
                 <details class="help-faq">
-                    <summary class="help-faq__question"><loc key="Help_FAQ_ManageTabs_Q" /></summary>
-                    <div class="help-faq__answer"><loc key="Help_FAQ_ManageTabs_A" /></div>
+                    <summary class="help-faq__question"><loc key="Help_FAQ_HideShiftType_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_HideShiftType_A" /></div>
+                </details>
+                <details class="help-faq">
+                    <summary class="help-faq__question"><loc key="Help_FAQ_EditShiftTypeName_Q" /></summary>
+                    <div class="help-faq__answer"><loc key="Help_FAQ_EditShiftTypeName_A" /></div>
                 </details>
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_FAQ_ManageEligibility_Q" /></summary>

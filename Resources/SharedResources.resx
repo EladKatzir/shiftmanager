@@ -9486,13 +9486,13 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I view my schedule?</value>
   </data>
   <data name="Help_FAQ_ViewSchedule_A" xml:space="preserve">
-    <value>Go to Calendar from the sidebar menu. Use the "Just Mine" toggle to filter the view to only your assignments. You can switch between Week, Two Weeks, and Month views using the view selector.</value>
+    <value>Open Scheduling ▸ Calendars ▸ Schedule from the sidebar. Turn on "Just Mine" to see only your own shifts: it works in every Shifts view and on Chores, On-Duty and My Desk, and it stays on when you change week, view or tab (Quick Entry is off while it is on). Switch between Week, Two Weeks and Month with the view selector.</value>
   </data>
   <data name="Help_FAQ_CalendarViews_Q" xml:space="preserve">
     <value>What are the different calendar views?</value>
   </data>
   <data name="Help_FAQ_CalendarViews_A" xml:space="preserve">
-    <value>The calendar has separate views for Shifts (regular duty assignments), Chores (cleaning and maintenance tasks), and On-Call (duty rotation). Each view can be filtered by molecule, area, and time period. Use the navigation arrows or date picker to change the displayed period.</value>
+    <value>The calendars are Schedule (shifts), Chores, On-Duty, Team and My Desk (an overview of your desk). Each can be narrowed by molecule, job type and period; Schedule can also show a tab, By Shift or By User. Use the arrows or the date picker to change the period.</value>
   </data>
   <data name="Help_FAQ_PrintSchedule_Q" xml:space="preserve">
     <value>How do I print the schedule?</value>
@@ -9534,7 +9534,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I manage my notifications?</value>
   </data>
   <data name="Help_FAQ_Notifications_A" xml:space="preserve">
-    <value>Go to Settings from the sidebar. You can configure which notifications you receive and your preferred notification delivery method (in-app, email, or both).</value>
+    <value>Click the bell in the top bar to open the Notification Center. Under "Email preferences" choose "All notifications" or "Quiet" (email only for things that need your action; everything else waits in the app), and mute the categories you do not want by email. The daily digest email is switched on or off in My Settings.</value>
   </data>
   <data name="Help_FAQ_CantLogin_Q" xml:space="preserve">
     <value>I can't log in. What should I do?</value>
@@ -9588,7 +9588,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I create a new shift?</value>
   </data>
   <data name="Help_FAQ_CreateShift_A" xml:space="preserve">
-    <value>Go to the Calendar page and click on the date where you want to add a shift. Fill in the shift details including time, job type, and any notes. Click Save to create the shift.</value>
+    <value>Each row of the Shifts calendar is a shift type. To add a new kind of shift, open Scheduling ▸ Definitions ▸ Shift Blueprints and create a shift type: names in English and Hebrew, start and end time, scope (molecule, desk or area) and job type. It then appears as a row on the calendar, and you assign people in its cells.</value>
   </data>
   <data name="Help_FAQ_AssignEmployee_Q" xml:space="preserve">
     <value>How do I assign an employee to a shift?</value>
@@ -9606,7 +9606,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I manage users and roles?</value>
   </data>
   <data name="Help_FAQ_ManageUsers_A" xml:space="preserve">
-    <value>Navigate to Admin &gt; Users to view all employees. From there you can add new users, edit existing users, change roles, and manage department assignments.</value>
+    <value>Go to People ▸ People to view all users. From there you can add new users, edit existing users, change roles, and manage department assignments.</value>
   </data>
   <data name="Help_FAQ_ExportSchedule_Q" xml:space="preserve">
     <value>How do I export the schedule?</value>
@@ -9633,7 +9633,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>What is the Command Palette?</value>
   </data>
   <data name="Help_FAQ_CommandPalette_A" xml:space="preserve">
-    <value>The Command Palette (Ctrl+J) provides quick access to all pages and actions. Start typing to search for any page, feature, or action. Press Enter to navigate directly to the selected item.</value>
+    <value>The Command Palette (Ctrl+J, or Cmd+J on a Mac) gives quick access to pages and actions. Start typing to search and press Enter to go to the selected item. It offers the same pages as your sidebar: items hidden from your sidebar do not appear in it.</value>
   </data>
   <data name="Help_Section_Tabs" xml:space="preserve">
     <value>Calendar Tabs</value>
@@ -9642,13 +9642,13 @@ Are you absolutely sure you want to delete this user?</value>
     <value>What are the tabs above the Schedule?</value>
   </data>
   <data name="Help_FAQ_WhatAreTabs_A" xml:space="preserve">
-    <value>Tabs are named sub-calendars inside a molecule on the Schedule, like separate sheets in a workbook. A strip of tab pills appears above the grid; clicking one filters the calendar to just that tab's shifts and the companies (desks) assigned to it. Anything not placed on a specific tab lives on the Main tab. A tab is only a view filter: it never changes who is eligible, rest and hours limits, or fairness, which always consider your full schedule across every tab.</value>
+    <value>Tabs are named views of one Shifts calendar (one molecule and job type), like sheets in a workbook. The strip appears above the grid only when tabs were set up, and its first pill, "All", always shows the whole calendar. A tab shows only its own shift types (Home, After, Offline and shared shifts without a job type are on every tab) and, By User, the people of its desks plus anyone with a shift on the tab; a person's shifts on another tab show greyed. A tab is only a view: it never changes who may be assigned, rest and hours limits, or fairness, which always count every shift.</value>
   </data>
   <data name="Help_FAQ_SwitchTabs_Q" xml:space="preserve">
     <value>How do I switch between tabs?</value>
   </data>
   <data name="Help_FAQ_SwitchTabs_A" xml:space="preserve">
-    <value>Click a tab pill in the strip above the calendar. The Schedule remembers your last-used tab for each molecule, so it reopens where you left off. If a molecule has no tabs configured, the strip is hidden and you simply see the whole molecule.</value>
+    <value>Click a pill in the strip above the calendar. The calendar remembers the last tab you chose for each molecule and job type, on any computer; if that tab is deleted you return to "All". "Just Mine", the week and the view stay as they are when you switch tabs. If no tabs are set up, the strip is hidden and you see the whole calendar.</value>
   </data>
   <data name="Help_Section_Eligibility" xml:space="preserve">
     <value>Eligibility &amp; Shift Categories</value>
@@ -9690,7 +9690,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>What is Draft Mode?</value>
   </data>
   <data name="Help_FAQ_DraftMode_A" xml:space="preserve">
-    <value>Draft Mode lets an assigner plan a whole week privately before publishing. Click Enter Draft Mode on the Schedule, Chores, or On-Duty calendar; your changes are staged only for you and send no notifications. When you are ready, Commit applies them all at once (each cell is re-checked against the live board, and anything someone else changed meanwhile is skipped and reported), or Discard throws the draft away with no effect on the live schedule.</value>
+    <value>Draft Mode lets an assigner plan a week privately before publishing. Click "Enter Draft Mode" on the Schedule, Chores or On-Duty calendar; your changes, including Free Text and notes, are staged only for you and send no notifications. "Commit Draft" applies them all at once: each cell is checked again against the live calendar, anything someone else changed meanwhile is skipped and listed, and for notes you choose what to keep. "Discard" throws the draft away with no effect on the live calendar. A draft belongs to its week: moving to another week leaves Draft Mode.</value>
   </data>
   <data name="Help_FAQ_ManualTimeOff_Q" xml:space="preserve">
     <value>How do I record time off for someone directly?</value>
@@ -9702,7 +9702,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I set up calendar tabs?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>In Blueprints, pick a molecule and use the Tabs manager to create, rename, recolor, and reorder tabs. Assign a shift type to a tab from the tab dropdown on its row, and assign a company (desk) to a tab with the company checkboxes. A company belongs to at most one tab, and unassigned companies stay on Main; area-wide shifts always stay on Main.</value>
+    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. Tabs appear in the order they were created and cannot be reordered.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>How do I manage shift categories and eligibility?</value>
@@ -14983,7 +14983,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Calendar Guide</value>
   </data>
   <data name="Help_Hub_Calendar_Desc" xml:space="preserve">
-    <value>Learn how to use Shifts, Chores, On-Call, and Overview calendars.</value>
+    <value>Schedule, Chores, On-Duty, Team and My Desk; modes, Free Text and notes.</value>
   </data>
   <data name="Help_Hub_Admin" xml:space="preserve">
     <value>Admin Guide</value>
@@ -15028,7 +15028,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I navigate the system?</value>
   </data>
   <data name="Help_GS_Navigation_A" xml:space="preserve">
-    <value>Use the sidebar menu to access different sections: Calendar (Shifts, Chores, On-Call, Overview), My section (Profile, Requests, Help), and Admin section (if you have management permissions). You can collapse the sidebar for more screen space.</value>
+    <value>Use the sidebar: Home; Scheduling (the calendars Schedule, Chores, On-Duty, Team and My Desk, plus planning and definitions); Requests; and, if your permissions allow, People, Organization, Access, Insights and System. Your own pages (profile, settings, eligibility, help) are under Personal. Press Ctrl+J to jump to any page. You can collapse the sidebar for more space.</value>
   </data>
   <data name="Help_GS_RequestAccess_Q" xml:space="preserve">
     <value>What if I need access to additional features?</value>
@@ -15094,7 +15094,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>What are grants?</value>
   </data>
   <data name="Help_Roles_Grants_A" xml:space="preserve">
-    <value>Grants are fine-grained permissions that control exactly what actions a user can perform. Each role template bundles a set of grants. For example, the "ApproveVacations" grant allows approving vacation requests. Administrators can customize which grants each role includes.</value>
+    <value>Grants are fine-grained permissions that control exactly what actions a user can perform. Each role template bundles a set of grants. For example, one grant allows approving vacation requests. Administrators can customize which grants each role includes.</value>
   </data>
   <data name="Help_Calendar_Title" xml:space="preserve">
     <value>Calendar Guide</value>
@@ -15106,7 +15106,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How does the Shifts calendar work?</value>
   </data>
   <data name="Help_Cal_Shifts_A" xml:space="preserve">
-    <value>The Shifts calendar shows all shift assignments for your molecule and job type. Navigate between months using the arrows. Click on a cell to see assignment details. Managers can click empty cells to assign shifts or click assigned cells to modify them.</value>
+    <value>The Shifts calendar (Schedule) shows the shifts of your molecule and job type. Choose Week, Two Weeks or Month and move with the arrows. By Shift has one row per shift type; By User has one row per person. Tabs, the filter and "Just Mine" narrow the view. Click an assignment to see its details (title, date, times, assignee, trainee and note). People who may assign open the assignment sheet with Enter or + on a cell.</value>
   </data>
   <data name="Help_Cal_Chores_Q" xml:space="preserve">
     <value>How do Chores work?</value>
@@ -15118,19 +15118,19 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How does the On-Call calendar work?</value>
   </data>
   <data name="Help_Cal_OnCall_A" xml:space="preserve">
-    <value>The On-Call calendar tracks duty assignments (Hakamco, Lead, etc.) across your area. It shows who is on duty for each date and duty type. Managers with the ManageOnDuty grant can assign and modify on-call rotations.</value>
+    <value>The On-Call calendar tracks duty assignments (Hakamco, Lead, etc.) across your area. It shows who is on duty for each date and duty type. People with the "Manage On-Call" permission can assign and modify on-call rotations.</value>
   </data>
   <data name="Help_Cal_Overview_Q" xml:space="preserve">
     <value>What is the Overview page?</value>
   </data>
   <data name="Help_Cal_Overview_A" xml:space="preserve">
-    <value>The Overview page provides a consolidated view of all users in your company with their shifts, chores, and on-call assignments for the month. It includes text entries (notes) and key metrics. This is ideal for getting a high-level picture of team scheduling.</value>
+    <value>My Desk (Overview) shows everyone in your desk with their shifts, chores, on-duty and time off for the period. Each person's day can hold a Free Text and notes: writing Free Text here needs the "Write Overview Notes" permission for the desk, while anyone who sees the cell can add notes. Double-click a cell, or press Enter on it, to open its text. Notes from before version 6.2 show as "Legacy note".</value>
   </data>
   <data name="Help_Cal_QuickEntry_Q" xml:space="preserve">
     <value>How do I quickly assign shifts?</value>
   </data>
   <data name="Help_Cal_QuickEntry_A" xml:space="preserve">
-    <value>Click on any empty cell in the calendar to open the quick-entry panel. Select the user (or shift type in user-mode) and confirm. You can also use the bottom sheet for more detailed assignment options including trainee assignment.</value>
+    <value>Switch the toolbar mode to Quick Entry, click a cell and type a name to assign; / opens the commands (shift, chore, on-call duty, HOME). Enter confirms the top match; Tab confirms only an item you picked with the arrow keys or the mouse. In Regular mode, Enter or + on a cell opens the assignment sheet with more options, such as adding a trainee. Quick Entry needs a mouse and is off while "Just Mine" is on.</value>
   </data>
   <data name="Help_Cal_Print_Q" xml:space="preserve">
     <value>Can I print or export the calendar?</value>
@@ -15148,25 +15148,25 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I manage users?</value>
   </data>
   <data name="Help_Admin_Users_A" xml:space="preserve">
-    <value>Go to Admin &gt; Users to manage users. You can add new users, approve join requests, edit user details (role, company, job type), lock/unlock accounts, and deactivate users. Use the filters to narrow down the user list.</value>
+    <value>Go to People ▸ People to manage users. You can add new users, approve join requests, edit user details (role, company, job type), lock/unlock accounts, and deactivate users. Use the filters to narrow down the user list.</value>
   </data>
   <data name="Help_Admin_JoinRequests_Q" xml:space="preserve">
     <value>How do join requests work?</value>
   </data>
   <data name="Help_Admin_JoinRequests_A" xml:space="preserve">
-    <value>When new users sign up, they create a join request. Managers see pending requests at the top of the Admin/Users page. You can approve (assigns the requested role and company) or reject each request. Batch approval is also available for multiple requests.</value>
+    <value>When new users sign up, they create a join request. Managers find pending requests under People ▸ Join Requests. You can approve (assigns the requested role and company) or reject each request. Batch approval is also available for multiple requests.</value>
   </data>
   <data name="Help_Admin_Organization_Q" xml:space="preserve">
     <value>How do I configure the organization?</value>
   </data>
   <data name="Help_Admin_Organization_A" xml:space="preserve">
-    <value>The Admin &gt; Organization section lets you manage: Shift Types (work schedules), Chore Types (recurring tasks), Duty Types (on-call categories), and Roles (role assignments). Each has its own management page accessible from the Organization menu.</value>
+    <value>Organization holds the hierarchy (molecules, desks, departments), job types and the area palette. The scheduling definitions are under Scheduling ▸ Definitions: Shift Blueprints (shift types), Shift Groupings, Chore Types, Duty Types and Tabs (views of a Shifts calendar). Each page needs its own permission.</value>
   </data>
   <data name="Help_Admin_Audit_Q" xml:space="preserve">
     <value>How do I view audit logs?</value>
   </data>
   <data name="Help_Admin_Audit_A" xml:space="preserve">
-    <value>Go to Admin &gt; Audit Log to view a chronological record of all system actions. You can filter by user, action type, and date range. Audit logs track user management actions, shift assignments, approvals, and configuration changes.</value>
+    <value>Open Insights ▸ Audit Log for a time-ordered record of actions. Rows name the people, shifts and desks involved, older rows too; a desk's view shows only that desk's names, the Owner search names everyone. It records user and permission changes, assignments and unassignments, trainee changes, request decisions, organisation changes, sign-ins (success, failure, lockout, sign-out), personal-data exports, database console use (never the query text) and REST API writes. Filter by user, action and dates; the CSV export is safe to open in a spreadsheet and its time column is UTC.</value>
   </data>
   <data name="Help_BackToHub" xml:space="preserve">
     <value>Back to Help Center</value>
@@ -18564,5 +18564,110 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Backup_Msg_Deleted" xml:space="preserve">
     <value>Backup deleted: {0}</value>
+  </data>
+  <data name="Help_Section_Notes" xml:space="preserve">
+    <value>Calendar notes: Free Text and notes</value>
+  </data>
+  <data name="Help_FAQ_NotesWhat_Q" xml:space="preserve">
+    <value>What are Free Text and cell notes?</value>
+  </data>
+  <data name="Help_FAQ_NotesWhat_A" xml:space="preserve">
+    <value>Every calendar cell can hold two kinds of text. Free Text is one editable text per cell, like a spreadsheet cell: it shows right in the cell and anyone allowed can overwrite it. Notes are separate short messages on a cell: there can be many, each shows who wrote it and when, and each keeps its history. A cell with notes shows a small marker with the number of notes; click it to open the notes panel. Free Text holds up to 1,000 characters and a note up to 2,000; longer pasted text is cut at the limit.</value>
+  </data>
+  <data name="Help_FAQ_NotesWho_Q" xml:space="preserve">
+    <value>Who can write Free Text, and who can add notes?</value>
+  </data>
+  <data name="Help_FAQ_NotesWho_A" xml:space="preserve">
+    <value>Free Text on shared cells (date headers, shift slots, on-call duty slots) is written by the people who may assign on that calendar. On a person's day (By User rows, Chores) the person can write their own day, and so can an assigner of that calendar. On My Desk, Free Text needs the "Write Overview Notes" permission for that desk. Anyone who can see a cell can add notes to it, also on a colleague's day. Trainees cannot write Free Text on shift and duty cells but can add notes. Team is read-only. People who may assign or manage a calendar, and administrators, can delete other people's notes but never edit them.</value>
+  </data>
+  <data name="Help_FAQ_NotesModes_Q" xml:space="preserve">
+    <value>What are the Regular, Quick Entry and Free Text modes?</value>
+  </data>
+  <data name="Help_FAQ_NotesModes_A" xml:space="preserve">
+    <value>Pick the mode in the calendar toolbar; your choice is saved for each calendar on your account, on any computer. Regular (the default): a click selects a cell, and Enter or + opens the assignment sheet, whose "Text and notes" part has "Edit free text" and "Notes". Quick Entry: click a cell and type a name to assign; / opens the commands (assigners). Free Text: a click on any cell you may write opens its text, and it is saved when you leave the cell; this mode is offered only if you can write at least one cell. On a touch-only screen the calendar opens in Regular and your choice is kept. Quick Entry is off while "Just Mine" is on. The help button next to the mode selector opens the modes guide.</value>
+  </data>
+  <data name="Help_FAQ_NotesKeys_Q" xml:space="preserve">
+    <value>Which keys work in the calendar grid?</value>
+  </data>
+  <data name="Help_FAQ_NotesKeys_A" xml:space="preserve">
+    <value>F2 opens the Free Text of the selected cell in any mode; Shift+F2 adds a note. In the editor, Enter saves and moves down, Tab saves and moves to the next cell in reading direction (to the left in Hebrew), Shift+Tab goes back, Alt+Enter starts a new line and Esc cancels and closes. While the box is empty the arrow keys move between cells, as in Excel (in Hebrew, Left goes to the later date); once you have typed text they move the cursor inside the text. Tab skips hidden rows. The same arrow keys work in Quick Entry and on Team.</value>
+  </data>
+  <data name="Help_FAQ_NotesTabLevels_Q" xml:space="preserve">
+    <value>Why does the editor say "Whole calendar" or "This tab"?</value>
+  </data>
+  <data name="Help_FAQ_NotesTabLevels_A" xml:space="preserve">
+    <value>On a Shifts calendar with tabs, text has two levels. Text written on the "All" view belongs to the whole calendar and shows, read-only, on every tab. Text written on a tab belongs to that tab only and shows, read-only, on "All". The editor's header always says which level you are changing: "Whole calendar" or "This tab". A shift row that appears on several calendars has a separate text on each calendar and tab (it is marked as a shared shift). If a tab is deleted, its text is kept and still shows, read-only, on "All".</value>
+  </data>
+  <data name="Help_FAQ_NotesHistory_Q" xml:space="preserve">
+    <value>Can I see who changed a text, or bring back an older version?</value>
+  </data>
+  <data name="Help_FAQ_NotesHistory_A" xml:space="preserve">
+    <value>Yes. Open the cell's notes panel and choose History on a note or on the Free Text to see every version with its author and time. On a note, "Restore this version" brings that version back. If someone changed or deleted the note after you opened the history, the restore is refused and the history reloads, so nothing is overwritten by mistake. The text of a deleted note is shown only to its author and to the calendar's moderators.</value>
+  </data>
+  <data name="Help_FAQ_NotesDraft_Q" xml:space="preserve">
+    <value>What happens to notes in Draft Mode?</value>
+  </data>
+  <data name="Help_FAQ_NotesDraft_A" xml:space="preserve">
+    <value>In Draft Mode on Schedule, Chores or On-Duty, your Free Text and note changes are staged with the draft: only you see them, marked as draft. They are published when you commit the draft and thrown away when you discard it. If someone else changed the same cell meanwhile, the commit shows both texts and you choose, for each cell, "Keep what is on the calendar" or "Use my draft". Nothing is published until you confirm. My Desk has no Draft Mode, so its notes are always saved directly.</value>
+  </data>
+  <data name="Help_FAQ_NotesLegacy_Q" xml:space="preserve">
+    <value>What is a "Legacy note"?</value>
+  </data>
+  <data name="Help_FAQ_NotesLegacy_A" xml:space="preserve">
+    <value>Day notes, person text notes and My Desk notes written before version 6.2 were not converted or deleted. They carry a "Legacy note" label and open in a details view, where the people who could edit or delete them before still can. New text can no longer be created the old way: use Free Text or notes instead. If an old screen says it must be reloaded, press Ctrl+F5.</value>
+  </data>
+  <data name="Help_FAQ_NotesNotify_Q" xml:space="preserve">
+    <value>Can I tell people about a note?</value>
+  </data>
+  <data name="Help_FAQ_NotesNotify_A" xml:space="preserve">
+    <value>Yes, if you want to. In the notes panel choose "Notify relevant people": you first see who will be told (the person of that day, or the people assigned to that shift or duty), then you confirm. Nothing is sent unless you do this. The notification holds no note text, only the calendar, date, cell and a link, and you can send at most 20 an hour.</value>
+  </data>
+  <data name="Help_FAQ_TabsCreate_Q" xml:space="preserve">
+    <value>How do I create a new tab?</value>
+  </data>
+  <data name="Help_FAQ_TabsCreate_A" xml:space="preserve">
+    <value>In Scheduling ▸ Definitions ▸ Tabs pick the molecule and job type, then fill in "Add tab": Name (English) and Name (Hebrew) (both required and unique in that calendar), a colour, and whether to prioritize users from the tab's desks when assigning. Tick the desks and the shift types that belong to the tab and click Save. Leaving desks or shift types empty means "all". The new tab is added at the end of the strip.</value>
+  </data>
+  <data name="Help_FAQ_TabsShiftTypes_Q" xml:space="preserve">
+    <value>How do I choose which shift types appear on each tab?</value>
+  </data>
+  <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
+    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. Area-wide shift types created in another molecule cannot be put on a tab yet, so they appear only on "All" and on tabs with no shift types ticked. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
+  </data>
+  <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
+    <value>What is the daily digest email?</value>
+  </data>
+  <data name="Help_FAQ_DailyDigest_A" xml:space="preserve">
+    <value>A once-a-day email with your upcoming shifts, pending requests, chores and on-duty assignments. Switch it on or off in My Settings ("Receive Daily Digest Emails"). You get at most one digest and one reminder for the next day, each day. It is never sent to a deactivated account or while your email preference is "Quiet".</value>
+  </data>
+  <data name="Help_FAQ_HideShiftType_Q" xml:space="preserve">
+    <value>How do I stop a shift type from showing on my desk's calendar?</value>
+  </data>
+  <data name="Help_FAQ_HideShiftType_A" xml:space="preserve">
+    <value>In Shift Blueprints use "Hide from my calendar" on the shift type (you need the right to edit it). It hides the shift type only from your current desk's Shifts calendars; other desks still see it and nothing is deleted. A hidden row still appears in any period where someone is assigned to it. "Show on my calendar" brings it back. Deleting a shift type that is still in use is refused, and the message suggests hiding it instead.</value>
+  </data>
+  <data name="Help_FAQ_EditShiftTypeName_Q" xml:space="preserve">
+    <value>How do I rename a shift type?</value>
+  </data>
+  <data name="Help_FAQ_EditShiftTypeName_A" xml:space="preserve">
+    <value>In Shift Blueprints click "Edit Name" on the shift type; it opens with the current English and Hebrew names. Built-in shift types take their names from the system translation and cannot be renamed there (a note says so). The list shows the shift types you may edit; "Show all job types" shows every shift type of the molecule, read-only.</value>
+  </data>
+  <data name="Help_Admin_SidebarRules_Q" xml:space="preserve">
+    <value>How do I hide sidebar items for some people? (Owner)</value>
+  </data>
+  <data name="Help_Admin_SidebarRules_A" xml:space="preserve">
+    <value>Open Access ▸ Sidebar rules. A rule ("New rule") hides chosen items for a role, job type, molecule or desk; "Preview as a person" shows the sidebar someone gets. Rules only hide: nobody gains or loses access, and a hidden page still opens from its link. Hidden items also disappear from the command palette. Home and the Sidebar rules page itself cannot be hidden.</value>
+  </data>
+  <data name="Help_Admin_Housekeeping_Q" xml:space="preserve">
+    <value>What does Housekeeping do? (Owner)</value>
+  </data>
+  <data name="Help_Admin_Housekeeping_A" xml:space="preserve">
+    <value>System ▸ Data &amp; Ops ▸ Housekeeping runs every night. It zips old months of the audit, API, e-mail and Griffin logs into checked archives before removing them from the database, deletes read notifications older than 90 days, and archives old note versions (the newest 20, and anything newer than 90 days, are kept). It ships in dry run: archives are written and checked but nothing is deleted until the Housekeeping:Mode setting is changed to Apply. "Compact the database now" gives the freed space back to the disk (it needs free disk space of twice the database size); compacting also runs on its own once a month after a run that deleted rows.</value>
+  </data>
+  <data name="Help_Admin_Backups_Q" xml:space="preserve">
+    <value>How are backups kept? (Owner)</value>
+  </data>
+  <data name="Help_Admin_Backups_A" xml:space="preserve">
+    <value>System ▸ Data &amp; Ops ▸ Backup. Backups are zipped and rotated automatically: 7 daily, 4 weekly and 3 monthly, plus up to 5 manual copies. A nightly backup that fails its integrity check is kept apart and never replaces a good one. A copy is also taken before a database update, only when one is pending. Restore works from a zip, but do not restore while people are using the app. Files in the backup folder that the app did not write are never touched.</value>
   </data>
 </root>
