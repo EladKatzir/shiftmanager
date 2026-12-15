@@ -96,4 +96,24 @@ describe('PT-11: a Justice drill row navigates on click and on the keyboard', ()
             assert.equal(p.win.location.href, undefined, bad);
         }
     });
+
+    // Fix round 1 (M-1): browsers read a backslash as a slash and drop tabs / newlines inside a URL, so "/\host", "/<TAB>/host" and
+    // "/<space>/host" can leave the site although they begin with a single "/". The only accepted target is "/" + a letter (what the
+    // server builds with Url.Page), with no control character or space anywhere.
+    it('a path that a browser would resolve to another host (backslash, tab, newline, space after the slash) is ignored', () => {
+        for (const bad of ['/\\example.test/x', '/\t/example.test/x', '/\n/example.test/x', '/ /example.test/x', '/', '/?x=1', '/1abc', '/\u0000x', '/Admin/An\talytics']) {
+            const p = makePage({ href: bad });
+            p.doc.dispatch('click', p.numCell);
+            p.doc.dispatch('keydown', p.row, { key: 'Enter' });
+            assert.equal(p.win.location.href, undefined, JSON.stringify(bad));
+        }
+    });
+
+    it('a server-built path ("/" + a letter, query string and all) is still followed', () => {
+        for (const good of ['/Admin/Analytics', HREF, '/shifts/Admin/Analytics?scope=Company&scopeId=3']) {
+            const p = makePage({ href: good });
+            p.doc.dispatch('click', p.numCell);
+            assert.equal(p.win.location.href, good);
+        }
+    });
 });

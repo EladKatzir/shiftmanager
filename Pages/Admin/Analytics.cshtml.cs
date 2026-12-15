@@ -317,6 +317,11 @@ public class AnalyticsModel : LocalizedPageModel
         return File(output, "text/csv", fileName);
     }
 
+    // Fix round 1 (I-1) RED-stage stubs: the period presets in the view still read the UTC date; real values come with the fix.
+    public DateOnly LocalToday { get; }
+    public DateOnly ThisMonthStart { get; }
+    public DateOnly ThisMonthEnd { get; }
+
     /// <summary>First and last day of the month that contains the server's local "today" (PD-7).</summary>
     private (DateOnly Start, DateOnly End) CurrentMonth()
     {

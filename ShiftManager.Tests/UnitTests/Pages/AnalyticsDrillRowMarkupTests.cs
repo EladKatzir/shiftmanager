@@ -69,10 +69,23 @@ public sealed class AnalyticsDrillRowMarkupTests
     {
         var source = PageSource().Replace("\r\n", "\n");
 
-        // The locked rows' dimming and dashed sparkline were also built as strings (never applied).
+        // The locked rows' dimming and dashed sparkline were also built as strings (never applied). The sparkline keeps its own
+        // plain style attribute; fix round 1 (M-3): the text carriers (the two dev pills and the delta badge) do NOT dim themselves,
+        // the row's `tr.locked { opacity }` already dims them, and a second inline opacity multiplied the two (contrast).
         Regex.Matches(source, @"style\s*=\s*""@\(isLocked \? ""opacity:\.\d;"" : null\)""").Count
-            .Should().BeGreaterThanOrEqualTo(4, "dev-pill (x2), delta-badge and sparkline svg carry a plain style attribute for locked rows");
+            .Should().BeGreaterThanOrEqualTo(1, "the sparkline svg carries a plain style attribute for locked rows");
         Regex.IsMatch(source, @"stroke-dasharray\s*=\s*""@\(isLocked \? ""4 2"" : null\)""").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Analytics_LockedRow_TextCarriers_AreDimmedOnlyByTheRowRule()
+    {
+        var source = PageSource().Replace("\r\n", "\n");
+
+        var tags = Regex.Matches(source, @"<span[^>]*class=""[^""]*(?:dev-pill|delta-badge)[^""]*""[^>]*>");
+        tags.Count.Should().BeGreaterThanOrEqualTo(3, "two dev pills and the delta badge");
+        foreach (Match tag in tags)
+            tag.Value.Should().NotContain("opacity", "tr.locked already dims the row; an inline opacity here multiplies with it: " + tag.Value);
     }
 
     [Fact]

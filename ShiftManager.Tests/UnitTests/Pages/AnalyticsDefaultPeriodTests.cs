@@ -106,6 +106,24 @@ public sealed class AnalyticsDefaultPeriodTests : IDisposable
         model.EffectivePeriodEnd.Should().Be(DateOnly.Parse(expectedEnd), "the default period is the whole month, not 'to today'");
     }
 
+    /// <summary>
+    /// Fix round 1 (I-1): the period presets in the view ("This month", "Last 3 months") read the server-local date from the MODEL (same
+    /// clock as the default period), and "This month" ends on the last day of the month so it opens the same whole-month view.
+    /// </summary>
+    [Theory]
+    [InlineData("2027-03-15T12:00:00+00:00", 0, "2027-03-15", "2027-03-01", "2027-03-31")]
+    [InlineData("2028-02-29T12:00:00+00:00", 0, "2028-02-29", "2028-02-01", "2028-02-29")]
+    // 23:30 UTC on 31 March is 01:30 on 1 April in a UTC+2 zone: the local month is April.
+    [InlineData("2027-03-31T23:30:00+00:00", 2, "2027-04-01", "2027-04-01", "2027-04-30")]
+    public void PresetDates_AreTheServerLocalToday_AndTheLocalMonthBounds(string utcNow, int offsetHours, string today, string monthStart, string monthEnd)
+    {
+        var model = BuildModel(new FixedClock(DateTimeOffset.Parse(utcNow), TimeSpan.FromHours(offsetHours)));
+
+        model.LocalToday.Should().Be(DateOnly.Parse(today));
+        model.ThisMonthStart.Should().Be(DateOnly.Parse(monthStart));
+        model.ThisMonthEnd.Should().Be(DateOnly.Parse(monthEnd));
+    }
+
     [Fact]
     public async Task AnExplicitPeriod_IsKeptAsTyped()
     {
