@@ -177,8 +177,14 @@
 
 .audit-table tbody tr {
     border-bottom: 1px solid var(--border);
-    cursor: pointer;
     transition: background-color 0.15s ease;
+}
+
+.audit-details-toggle {
+    margin-inline-start: 0.5rem;
+    padding: 0.25rem 0.625rem;
+    font-size: 0.8125rem;
+    border-color: var(--border);
 }
 
 .audit-table tbody tr:hover {
@@ -484,7 +490,7 @@
                         <option value="">@Localizer["AllUsers"]</option>
                         @foreach (var user in Model.Users)
                         {
-                            <option value="@user.Id" selected="@(Model.UserId == user.Id)">@user.DisplayName</option>
+                            <option value="@user.Id" selected="@(Model.UserId == user.Id)">@user.DisplayName@(user.IsActive ? "" : " (" + Localizer["Inactive"].Value + ")")</option>
                         }
                     </select>
                 </div>
@@ -555,7 +561,8 @@
                     <tbody>
                         @foreach (var log in Model.AuditLogs)
                         {
-                            <tr onclick="toggleDetails@(log.Id)()">
+                            var hasDetails = !string.IsNullOrWhiteSpace(log.Details) || !string.IsNullOrWhiteSpace(log.UserAgent);
+                            <tr>
                                 <td>
                                     <div class="timestamp-cell">
                                         <span class="timestamp-date">@Localization.FormatMediumDate(log.Timestamp.ToLocalTime())</span>
@@ -588,14 +595,20 @@
                                         <span class="entity-id">#@log.EntityId</span>
                                     }
                                 </td>
-                                <td>@log.Description</td>
+                                <td>
+                                    @Model.DescriptionFor(log)
+                                    @if (hasDetails)
+                                    {
+                                        <button type="button" class="btn btn-ghost audit-details-toggle" aria-expanded="false" aria-controls="details@(log.Id)">@Localizer["AdditionalDetails"]</button>
+                                    }
+                                </td>
                                 <td>
                                     <code class="ip-code">@log.IpAddress</code>
                                 </td>
                             </tr>
-                            @if (!string.IsNullOrWhiteSpace(log.Details) || !string.IsNullOrWhiteSpace(log.UserAgent))
+                            @if (hasDetails)
                             {
-                                <tr id="details@(log.Id)" style="display: none;" class="details-row">
+                                <tr id="details@(log.Id)" hidden class="details-row">
                                     <td colspan="7">
                                         <div class="details-content">
                                             @if (!string.IsNullOrWhiteSpace(log.Details))
@@ -617,22 +630,24 @@
                                         </div>
                                     </td>
                                 </tr>
-                                <script>
-                                    function toggleDetails@(log.Id)() {
-                                        var detailsRow = document.getElementById('details@(log.Id)');
-                                        if (detailsRow.style.display === 'none') {
-                                            detailsRow.style.display = 'table-row';
-                                        } else {
-                                            detailsRow.style.display = 'none';
-                                        }
-                                    }
-                                </script>
                             }
                         }
                     </tbody>
                 </table>
             </div>
         </div>
+        <script>
+            // The details toggle is a real button (keyboard and screen reader operable): it flips aria-expanded and the row it controls.
+            document.addEventListener('click', function (e) {
+                var toggle = e.target.closest('.audit-details-toggle');
+                if (!toggle) return;
+                var row = document.getElementById(toggle.getAttribute('aria-controls'));
+                if (!row) return;
+                var expanded = toggle.getAttribute('aria-expanded') === 'true';
+                toggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+                row.hidden = expanded;
+            });
+        </script>
 
         <!-- Pagination -->
         @if (Model.TotalPages > 1)

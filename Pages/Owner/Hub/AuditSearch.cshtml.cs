@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Owner.Hub;
 
@@ -17,11 +18,15 @@ public class AuditSearchModel : PageModel
 {
     private readonly AppDbContext _db;
     private readonly ILogger<AuditSearchModel> _logger;
+    private readonly IAuditReferenceResolver _referenceResolver;
 
-    public AuditSearchModel(AppDbContext db, ILogger<AuditSearchModel> logger)
+    // PT-24: the resolver is optional so the page works whether or not it is registered in DI (a default parameter value is honoured
+    // by the page activator); without a registration it reads through this request's own context.
+    public AuditSearchModel(AppDbContext db, ILogger<AuditSearchModel> logger, IAuditReferenceResolver? referenceResolver = null)
     {
         _db = db;
         _logger = logger;
+        _referenceResolver = referenceResolver ?? new AuditReferenceResolver(db);
     }
 
     // Results
@@ -58,77 +63,42 @@ public class AuditSearchModel : PageModel
     public List<string> Actions { get; set; } = new();
     public List<string> EntityTypes { get; set; } = new();
 
+    /// <summary>PT-24: the zone the date filters are read in (the page shows server-local times, so a day is a LOCAL day).</summary>
+    internal TimeZoneInfo DisplayZone { get; set; } = TimeZoneInfo.Local;
+
+    /// <summary>PT-24: the description of each shown row with its old bare references named (by row id). Stored rows are never rewritten.</summary>
+    public Dictionary<int, string> RenderedDescriptions { get; } = new();
+
+    /// <summary>The description to show for <paramref name="log"/>: the named text, else the stored one.</summary>
+    public string DescriptionFor(AuditLog log)
+        => RenderedDescriptions.TryGetValue(log.Id, out var text) ? text : log.Description;
+
     public async Task OnGetAsync()
     {
         try
         {
             CurrentPage = PageNumber;
 
-            // Load dropdown data across all tenants
+            // Load dropdown data across all tenants. PT-24: inactive people stay selectable (their rows are still in the log);
+            // the action and entity-type lists come from ONE distinct query.
             Users = await _db.Users
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Where(u => u.IsActive)
                 .OrderBy(u => u.DisplayName)
-                .Select(u => new UserOption { Id = u.Id, DisplayName = u.DisplayName })
+                .Select(u => new UserOption { Id = u.Id, DisplayName = u.DisplayName, IsActive = u.IsActive })
                 .ToListAsync();
 
-            Actions = await _db.AuditLogs
+            var options = await _db.AuditLogs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Select(a => a.Action)
+                .Select(a => new { a.Action, a.EntityType })
                 .Distinct()
-                .OrderBy(a => a)
                 .ToListAsync();
-
-            EntityTypes = await _db.AuditLogs
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Select(a => a.EntityType)
-                .Distinct()
-                .OrderBy(e => e)
-                .ToListAsync();
+            Actions = options.Select(o => o.Action).Distinct().OrderBy(a => a, StringComparer.Ordinal).ToList();
+            EntityTypes = options.Select(o => o.EntityType).Distinct().OrderBy(e => e, StringComparer.Ordinal).ToList();
 
             // Build query with filters (cross-tenant)
-            var query = _db.AuditLogs
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Include(a => a.User)
-                .AsQueryable();
-
-            if (StartDate.HasValue)
-            {
-                query = query.Where(a => a.Timestamp >= StartDate.Value);
-            }
-
-            if (EndDate.HasValue)
-            {
-                var endOfDay = EndDate.Value.Date.AddDays(1).AddTicks(-1);
-                query = query.Where(a => a.Timestamp <= endOfDay);
-            }
-
-            if (UserId.HasValue)
-            {
-                query = query.Where(a => a.UserId == UserId.Value);
-            }
-
-            if (!string.IsNullOrWhiteSpace(Action))
-            {
-                query = query.Where(a => a.Action == Action);
-            }
-
-            if (!string.IsNullOrWhiteSpace(EntityType))
-            {
-                query = query.Where(a => a.EntityType == EntityType);
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchTerm))
-            {
-                query = query.Where(a => a.Description.Contains(SearchTerm) ||
-                                        a.UserDisplayName.Contains(SearchTerm) ||
-                                        a.UserEmail.Contains(SearchTerm) ||
-                                        (a.Details != null && a.Details.Contains(SearchTerm)));
-            }
+            var query = BuildQuery();
 
             // Get total count
             TotalRecords = await query.CountAsync();
@@ -144,6 +114,10 @@ public class AuditSearchModel : PageModel
                 .Skip((CurrentPage - 1) * PageSize)
                 .Take(PageSize)
                 .ToListAsync();
+
+            var rendered = await _referenceResolver.RenderAsync(AuditLogs);
+            for (var i = 0; i < AuditLogs.Count && i < rendered.Count; i++)
+                RenderedDescriptions[AuditLogs[i].Id] = rendered[i];
         }
         catch (Exception ex)
         {
@@ -155,56 +129,30 @@ public class AuditSearchModel : PageModel
     {
         try
         {
-            var query = _db.AuditLogs
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Include(a => a.User)
-                .AsQueryable();
-
-            if (StartDate.HasValue)
-            {
-                query = query.Where(a => a.Timestamp >= StartDate.Value);
-            }
-
-            if (EndDate.HasValue)
-            {
-                var endOfDay = EndDate.Value.Date.AddDays(1).AddTicks(-1);
-                query = query.Where(a => a.Timestamp <= endOfDay);
-            }
-
-            if (UserId.HasValue)
-            {
-                query = query.Where(a => a.UserId == UserId.Value);
-            }
-
-            if (!string.IsNullOrWhiteSpace(Action))
-            {
-                query = query.Where(a => a.Action == Action);
-            }
-
-            if (!string.IsNullOrWhiteSpace(EntityType))
-            {
-                query = query.Where(a => a.EntityType == EntityType);
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchTerm))
-            {
-                query = query.Where(a => a.Description.Contains(SearchTerm) ||
-                                        a.UserDisplayName.Contains(SearchTerm) ||
-                                        a.UserEmail.Contains(SearchTerm));
-            }
-
-            var logs = await query
+            var logs = await BuildQuery()
                 .OrderByDescending(a => a.Timestamp)
                 .Take(10000)
                 .ToListAsync();
+            var descriptions = await _referenceResolver.RenderAsync(logs);
 
+            // PT-24: every field goes through CsvSafe (quoted, quotes doubled, formula characters neutralised).
             var csv = new System.Text.StringBuilder();
             csv.AppendLine("Timestamp,User,Email,Action,Entity Type,Entity ID,Description,IP Address,Company ID");
 
-            foreach (var log in logs)
+            for (var i = 0; i < logs.Count; i++)
             {
-                csv.AppendLine($"\"{SanitizeCsvField(log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss"))}\",\"{SanitizeCsvField(log.UserDisplayName)}\",\"{SanitizeCsvField(log.UserEmail)}\",\"{SanitizeCsvField(log.Action)}\",\"{SanitizeCsvField(log.EntityType)}\",\"{log.EntityId}\",\"{SanitizeCsvField(log.Description)}\",\"{SanitizeCsvField(log.IpAddress)}\",\"{log.CompanyId}\"");
+                var log = logs[i];
+                var description = i < descriptions.Count ? descriptions[i] : log.Description;
+                csv.AppendLine(string.Join(",",
+                    CsvSafe.Field(log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")),
+                    CsvSafe.Field(log.UserDisplayName),
+                    CsvSafe.Field(log.UserEmail),
+                    CsvSafe.Field(log.Action),
+                    CsvSafe.Field(log.EntityType),
+                    CsvSafe.Field(log.EntityId?.ToString()),
+                    CsvSafe.Field(description),
+                    CsvSafe.Field(log.IpAddress),
+                    CsvSafe.Field(log.CompanyId.ToString())));
             }
 
             var fileName = $"AuditSearch_Export_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv";
@@ -224,32 +172,17 @@ public class AuditSearchModel : PageModel
         }
     }
 
-    /// <summary>
-    /// Sanitizes a field value for CSV export to prevent formula injection.
-    /// Values starting with =, +, -, @, tab, or CR are prefixed with a single quote.
-    /// </summary>
-    private static string SanitizeCsvField(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return string.Empty;
-
-        // Escape double quotes for CSV
-        value = value.Replace("\"", "\"\"");
-
-        // Prevent CSV formula injection: prefix with single quote if value starts with dangerous chars
-        if (value.Length > 0 && (value[0] == '=' || value[0] == '+' || value[0] == '-' || value[0] == '@'
-            || value[0] == '\t' || value[0] == '\r'))
-        {
-            value = "'" + value;
-        }
-
-        return value;
-    }
+    /// <summary>The cross-tenant rows with the filters applied: the SAME query the screen and the CSV use (PT-24 search parity, local dates).</summary>
+    private IQueryable<AuditLog> BuildQuery()
+        => AuditLogFilter.Apply(
+            _db.AuditLogs.IgnoreQueryFilters().AsNoTracking().Include(a => a.User).AsQueryable(),
+            StartDate, EndDate, UserId, Action, EntityType, SearchTerm, searchDetails: true, DisplayZone);
 
     // Lightweight view model for user dropdown
     public class UserOption
     {
         public int Id { get; set; }
         public string DisplayName { get; set; } = string.Empty;
+        public bool IsActive { get; set; } = true;
     }
 }
