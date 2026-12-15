@@ -9,7 +9,10 @@ namespace ShiftManager.Services;
 /// One audit entry as the call site describes it (PT-22). <see cref="SubjectUserId"/> is the person the action is ABOUT
 /// (the assignee of a shift, the user whose grant changed, ...), stored in the structured column
 /// <c>AuditLogs.SubjectUserId</c> so that a person's history is found by id and not by matching the description text.
-/// <see cref="CompanyId"/> is the desk the row belongs to; null means the viewed desk (the current tenant), as before.
+/// <see cref="CompanyId"/> is the desk the row belongs to; null means the viewed desk (the current tenant), as before. It is
+/// the desk the action happened on AS THE SERVER RESOLVED IT (a loaded entity's desk, the join request's desk, the tenant),
+/// never a value read from the request: an explicit desk wins over the tenant, so a request-supplied id would write a row into
+/// another desk's audit trail.
 /// Write names with <see cref="AuditText"/> ("name (id)") and never put a secret or a note text into
 /// <see cref="Description"/> or <see cref="Details"/>.
 /// </summary>
@@ -129,7 +132,8 @@ public class AuditLogService : IAuditLogService
         {
             // Fetch the actor's name and e-mail — still create the audit entry even if the user was deleted.
             // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here — the lookup is by the primary key of the ACTING user (the
-            // authenticated caller's own id, or the actor id the calling code supplies) and reads only Email and DisplayName
+            // authenticated caller's own id, or the actor id the calling code supplies: it must be the actor, never a target
+            // or a value from the request, or this becomes a cross-desk directory lookup) and reads only Email and DisplayName
             // for the denormalised actor columns of the audit row; nothing read is returned to a caller. The tenant filter
             // would hide an actor who acts on a desk that is not his home desk (an Owner, a multi-desk member), and the row
             // then named him "User #n (deleted)".
@@ -138,14 +142,20 @@ public class AuditLogService : IAuditLogService
                 .Select(u => new { u.Email, u.DisplayName })
                 .FirstOrDefaultAsync();
             string actorEmail, actorName;
+            int? actorUserId;
             if (actor == null)
             {
+                // No Users row (a deleted user, an anonymous signup that acts as 0): AuditLogs.UserId has a foreign key to Users,
+                // so the row carries no user link — the id stays readable in the denormalised name and e-mail. A row with a
+                // link to a user that does not exist could never be stored and, on the deferred path, would fail the CALLER's save.
                 _logger.LogWarning("User {UserId} not found for audit log — creating log with placeholder", userId);
+                actorUserId = null;
                 actorEmail = $"deleted-user-{userId}";
                 actorName = $"User #{userId} (deleted)";
             }
             else
             {
+                actorUserId = userId;
                 actorEmail = actor.Email;
                 actorName = actor.DisplayName;
             }
@@ -157,7 +167,7 @@ public class AuditLogService : IAuditLogService
             var auditLog = new AuditLog
             {
                 CompanyId = entry.CompanyId ?? _tenantResolver.GetCurrentTenantId(),
-                UserId = userId,
+                UserId = actorUserId,
                 UserEmail = actorEmail,
                 UserDisplayName = actorName,
                 Action = entry.Action,
@@ -171,10 +181,9 @@ public class AuditLogService : IAuditLogService
                 UserAgent = userAgent
             };
 
-            await PersistAsync(auditLog);
-
-            _logger.LogInformation("Audit log created: {Action} by {UserEmail} on {EntityType}:{EntityId}",
-                entry.Action, actorEmail, entry.EntityType, entry.EntityId);
+            if (await PersistAsync(auditLog))
+                _logger.LogInformation("Audit log created: {Action} by {UserEmail} on {EntityType}:{EntityId}",
+                    entry.Action, actorEmail, entry.EntityType, entry.EntityId);
         }
         catch (Exception ex)
         {
@@ -211,10 +220,9 @@ public class AuditLogService : IAuditLogService
                 UserAgent = "System"
             };
 
-            await PersistAsync(auditLog);
-
-            _logger.LogInformation("System audit log created: {Action} on {EntityType}:{EntityId}",
-                entry.Action, entry.EntityType, entry.EntityId);
+            if (await PersistAsync(auditLog))
+                _logger.LogInformation("System audit log created: {Action} on {EntityType}:{EntityId}",
+                    entry.Action, entry.EntityType, entry.EntityId);
         }
         catch (Exception ex)
         {
@@ -225,19 +233,30 @@ public class AuditLogService : IAuditLogService
 
     /// <summary>
     /// The one write path (Q21 = A). The row joins the caller's own save when the caller has other pending work; it is
-    /// saved at once when it does not. Throws when the immediate save fails; the caller of this method swallows it
-    /// (fail-open) and the failed row has been taken out of the change tracker, so it cannot make the caller's next
-    /// <c>SaveChanges</c> fail.
+    /// saved at once when it does not. Returns false when the row was dropped because it can never be stored.
+    /// Throws when the immediate save fails; the caller of this method swallows it (fail-open) and the failed row has been
+    /// taken out of the change tracker, so it cannot make the caller's next <c>SaveChanges</c> fail.
     /// </summary>
-    private async Task PersistAsync(AuditLog row)
+    private async Task<bool> PersistAsync(AuditLog row)
     {
+        // Fail-open on the deferred path too: a row that can never be stored must not reach the caller's change tracker, or the
+        // caller's OWN save would throw and the business change would be lost. Dropped with an Error log, never silently.
+        var unstorable = DescribeUnstorable(row);
+        if (unstorable != null)
+        {
+            _logger.LogError("Audit row dropped, it cannot be stored ({Reason}): {Action} on {EntityType}:{EntityId}",
+                unstorable, row.Action, row.EntityType, row.EntityId);
+            return false;
+        }
+
         var callerHasPendingWork = HasPendingChangesOtherThanAuditRows();
         _db.AuditLogs.Add(row);
         if (callerHasPendingWork)
         {
             // Not ours to save: the caller's own SaveChanges writes it together with the work it describes — in the
-            // caller's transaction if one is open, and not at all if that save fails.
-            return;
+            // caller's transaction if one is open, and not at all if that save fails (or never happens).
+            _logger.LogDebug("Audit row {Action} deferred to the caller's save", row.Action);
+            return true;
         }
 
         try
@@ -249,6 +268,21 @@ public class AuditLogService : IAuditLogService
             _db.Entry(row).State = EntityState.Detached;
             throw;
         }
+        return true;
+    }
+
+    /// <summary>Why <paramref name="row"/> could never be stored (no desk, no action, a required text missing), or null.</summary>
+    private static string? DescribeUnstorable(AuditLog row)
+    {
+        if (row.CompanyId <= 0)
+            return "no desk: the request has no tenant and the entry names none";
+        if (string.IsNullOrWhiteSpace(row.Action))
+            return "no action";
+        if (row.EntityType == null)
+            return "no entity type";
+        if (row.Description == null)
+            return "no description";
+        return null;
     }
 
     private bool HasPendingChangesOtherThanAuditRows()
