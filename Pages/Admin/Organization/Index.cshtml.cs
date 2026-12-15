@@ -24,6 +24,7 @@ public class IndexModel : LocalizedPageModel
     private readonly ILogger<IndexModel> _logger;
     private readonly ICompanyCacheService _companyCacheService;
     private readonly IGrantService _grantService;
+    private readonly IShiftInstanceDeskReleaseService _deskRelease;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -31,13 +32,15 @@ public class IndexModel : LocalizedPageModel
         IHierarchyService hierarchyService,
         ILogger<IndexModel> logger,
         ICompanyCacheService companyCacheService,
-        IGrantService grantService) : base(localizer)
+        IGrantService grantService,
+        IShiftInstanceDeskReleaseService? deskRelease = null) : base(localizer)
     {
         _db = db;
         _hierarchyService = hierarchyService;
         _logger = logger;
         _companyCacheService = companyCacheService;
         _grantService = grantService;
+        _deskRelease = deskRelease ?? new ShiftInstanceDeskReleaseService(db);
     }
 
     // View Models
@@ -326,8 +329,9 @@ public class IndexModel : LocalizedPageModel
             // Cascade delete related data
             await _db.SwapRequests.IgnoreQueryFilters().Where(sr => sr.CompanyId == EntityId).ExecuteDeleteAsync();
             await _db.TimeOffRequests.IgnoreQueryFilters().Where(tor => tor.CompanyId == EntityId).ExecuteDeleteAsync();
-            await _db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.CompanyId == EntityId).ExecuteDeleteAsync();
-            await _db.ShiftInstances.IgnoreQueryFilters().Where(si => si.CompanyId == EntityId).ExecuteDeleteAsync();
+            // The desk's shift data (PT-16, N1): its own assignments, and the instances stamped with it except those that carry another
+            // desk's assignment, which are kept and re-stamped to a desk that stays (the database cascade would delete the other desk's rows).
+            await _deskRelease.ReleaseDeskShiftsAsync(EntityId);
             await _db.ShiftTypes.Where(st => st.CompanyId == EntityId).ExecuteDeleteAsync(); // Only deletes company-scoped shifts (molecule-scoped have CompanyId=null)
             await _db.Configs.IgnoreQueryFilters().Where(c => c.CompanyId == EntityId).ExecuteDeleteAsync();
             await _db.DirectorCompanies.Where(dc => dc.CompanyId == EntityId).ExecuteDeleteAsync();

@@ -1,5 +1,8 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using ShiftManager.Models;
 using ShiftManager.Services;
 using ShiftManager.Tests.Helpers;
 using Xunit;
@@ -218,6 +221,48 @@ public sealed class ShiftInstanceDeskReleaseServiceTests : IDisposable
         _world.InstanceIds().Should().BeEquivalentTo(instancesBefore, "the service neither commits nor opens a transaction of its own");
         _world.AssignmentIds().Should().BeEquivalentTo(assignmentsBefore);
         _world.InstanceDesk(_world.Shared).Should().Be(DeskA, "the re-stamp is rolled back too");
+    }
+
+    /// <summary>Runs <paramref name="onceAfterOwnAssignmentsDelete"/> right after the first DELETE on ShiftAssignments (the release's step 2) has executed.</summary>
+    private sealed class InterleavedWriter : DbCommandInterceptor
+    {
+        private readonly Func<Task> _write;
+        private bool _done;
+
+        public InterleavedWriter(Func<Task> write) => _write = write;
+
+        public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_done && command.CommandText.Contains("DELETE FROM \"ShiftAssignments\"", StringComparison.Ordinal))
+            {
+                _done = true;
+                await _write();
+            }
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task Release_AnInstanceThatGainsAnotherDesksAssignmentMidRelease_IsNeverDeleted_AndTheReleaseFails()
+    {
+        // OwnOnly carried only desk A's row when the release decided what to keep. Desk B writes a row on it right after the release
+        // deleted desk A's own assignments (the window between "decide" and "delete"). The delete re-asks the rule in its own statement,
+        // so desk B's row survives, and the release fails instead of leaving the instance stamped with the departing desk.
+        var interleaved = new InterleavedWriter(async () =>
+        {
+            using var raw = _world.Raw();
+            raw.ShiftAssignments.Add(new ShiftAssignment { CompanyId = DeskB, ShiftInstanceId = _world.OwnOnly, UserId = _world.UserB1 });
+            await raw.SaveChangesAsync();
+        });
+
+        using var db = _world.FilteredWith(DeskC, interleaved);
+        var act = () => new ShiftInstanceDeskReleaseService(db).ReleaseDeskShiftsAsync(DeskA);
+
+        await act.Should().ThrowAsync<InvalidOperationException>("an instance stamped with the departing desk is left: the caller's transaction must roll back");
+        _world.InstanceIds().Should().Contain(_world.OwnOnly, "the instance carries desk B's new row: it must never be deleted");
+        using var check = _world.Raw();
+        (await check.ShiftAssignments.CountAsync(a => a.ShiftInstanceId == _world.OwnOnly && a.CompanyId == DeskB)).Should().Be(1);
     }
 
     // ---------------------------------------------------------------------------------------------

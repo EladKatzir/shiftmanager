@@ -30,6 +30,7 @@ public class CompaniesModel : LocalizedPageModel
     private readonly IRoleService _roleService;
     private readonly IConcurrencyService _concurrencyService;
     private readonly ICompanyMoleculeTransferService _companyMoveService;
+    private readonly IShiftInstanceDeskReleaseService _deskRelease;
 
     public CompaniesModel(
         IStringLocalizer<SharedResources> localizer,
@@ -39,7 +40,8 @@ public class CompaniesModel : LocalizedPageModel
         ICompanyCacheService companyCacheService,
         IRoleService roleService,
         IConcurrencyService concurrencyService,
-        ICompanyMoleculeTransferService companyMoveService) : base(localizer)
+        ICompanyMoleculeTransferService companyMoveService,
+        IShiftInstanceDeskReleaseService? deskRelease = null) : base(localizer)
     {
         _db = db;
         _logger = logger;
@@ -48,6 +50,7 @@ public class CompaniesModel : LocalizedPageModel
         _roleService = roleService;
         _concurrencyService = concurrencyService;
         _companyMoveService = companyMoveService;
+        _deskRelease = deskRelease ?? new ShiftInstanceDeskReleaseService(db);
     }
 
     public record CompanyVM(int Id, string Name, string? NameHe, string? Slug, string? DisplayName, int UserCount, string? MoleculeName, int? MoleculeId);
@@ -622,11 +625,10 @@ public class CompaniesModel : LocalizedPageModel
             // 2. Delete all time-off requests
             await _db.TimeOffRequests.IgnoreQueryFilters().Where(tor => tor.CompanyId == id).ExecuteDeleteAsync();
 
-            // 3. Delete all shift assignments
-            await _db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.CompanyId == id).ExecuteDeleteAsync();
-
-            // 4. Delete all shift instances
-            await _db.ShiftInstances.IgnoreQueryFilters().Where(si => si.CompanyId == id).ExecuteDeleteAsync();
+            // 3+4. The desk's shift data (PT-16, N1): its own assignments, and the instances stamped with it EXCEPT those that carry another
+            //      desk's assignment. Shifts are molecule-wide, so such an instance is kept and re-stamped to a desk that stays; deleting it
+            //      would take the other desk's rows through the database cascade. Same transaction, nothing else changes.
+            await _deskRelease.ReleaseDeskShiftsAsync(id);
 
             // 5. Delete company-scoped shift types only (molecule-scoped shifts are shared)
             await _db.ShiftTypes.Where(st => st.CompanyId == id).ExecuteDeleteAsync();

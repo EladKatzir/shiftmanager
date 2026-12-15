@@ -63,6 +63,13 @@ public sealed class DeskReleaseWorld : IDisposable
     /// <summary>The query filters of <paramref name="tenantDesk"/> are live, as in a request of that desk's admin. The caller disposes it.</summary>
     public AppDbContext Filtered(int tenantDesk) => new(_options, new StubTenant(tenantDesk));
 
+    /// <summary>Like <see cref="Filtered"/>, with an EF interceptor on the same connection (to interleave a second writer). The caller disposes it.</summary>
+    public AppDbContext FilteredWith(int tenantDesk, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor interceptor)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).AddInterceptors(interceptor).Options;
+        return new AppDbContext(options, new StubTenant(tenantDesk));
+    }
+
     private sealed class StubTenant : ITenantResolver
     {
         private int _tenant;

@@ -370,6 +370,7 @@ builder.Services.AddScoped<IConcurrencyService, ConcurrencyService>();
 builder.Services.AddScoped<IWidgetService, WidgetService>();
 builder.Services.AddScoped<IUserCompanyTransferService, UserCompanyTransferService>();
 builder.Services.AddScoped<ICompanyMoleculeTransferService, CompanyMoleculeTransferService>();
+builder.Services.AddScoped<IShiftInstanceDeskReleaseService, ShiftInstanceDeskReleaseService>(); // PT-16: desk delete / molecule move keep other desks' shifts
 builder.Services.AddScoped<IStoreService, StoreService>();
 builder.Services.AddScoped<IQuickInfoConfigService, QuickInfoConfigService>();
 builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
