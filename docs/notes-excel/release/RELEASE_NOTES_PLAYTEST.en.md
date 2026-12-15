@@ -1,10 +1,11 @@
-# ShiftManager 6.2.0 — Playtest fixes (English)
+# ShiftManager 6.2.1 — Playtest fixes (English)
 
 Companion to `RELEASE_NOTES.en.md` (Notes & Excel). This file lists what changed after the owner's playtest (findings O1–O9) on branch `notes-excel` / `excel-notes`, 2026-12-15.
 Decisions taken on the owner's behalf are in `docs/notes-excel/07_PLAYTEST_FIXES/06_CONTROLLER_DECISIONS.md` (D1–D26).
 Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx files; "Company" is "דסק").
 
-- Version: **6.2.0** (was 6.1.0)
+- Version: **6.2.1** (was 6.1.0; 6.2.1 = 6.2.0 + updated Help pages and the desk-label `&` fix)
+- 6.2.1: Help (`/My/Help`, Calendar, Admin guides) now covers calendar notes (Free Text, notes, modes, keys, tab levels, Draft, Legacy notes), tabs (create a tab, choose its shift types), Hide from my calendar, Edit name, digest/Quiet, sidebar rules, housekeeping and backups, in English and Hebrew; outdated menu paths fixed. Full suite 9638/9638. No new migration.
 - Database: **3 new migrations**, all additive (new tables / columns only): `AddSidebarHideRules`, `AuditLogSubjectUser`, `AddDeskHiddenShiftTypes`. They run automatically at start-up; a pre-migration copy of the database is taken first.
 
 ## 1. What changes for users

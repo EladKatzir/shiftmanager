@@ -3,7 +3,7 @@
 Status: DRAFT written by QA-03a on 2026-12-14. The release owner fills in the package version and date before it is published.
 Hebrew version: `RELEASE_NOTES.he.md` (needs native-speaker review). In the Hebrew text "Company" is rendered as "דסק" (desk).
 
-- Release package / version: **6.2.0** (FinalProductPublish regenerated with `scripts/Update-FinalProductPublish.ps1 -Version 6.2.0`). Playtest fixes: see `RELEASE_NOTES_PLAYTEST.en.md`.
+- Release package / version: **6.2.1** (FinalProductPublish regenerated with `scripts/Update-FinalProductPublish.ps1 -Version 6.2.1`). Playtest fixes: see `RELEASE_NOTES_PLAYTEST.en.md`.
 - Release date: 2026-12-15 (branch `excel-notes`; not yet merged into `dev`/`release`)
 - Audience: **every user, every desk, at once.** There is no pilot desk and no per-calendar switch (owner decision 2026-10-15).
 
