@@ -753,10 +753,13 @@ public class BlueprintsModel : PageModel
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to change the per-desk visibility of a shift type");
+            LogDeskHideFailed(_logger, ex);
             return new JsonResult(new { success = false, error = "Failed to update shift type visibility" });
         }
     }
+
+    private static readonly Action<ILogger, Exception?> LogDeskHideFailed = LoggerMessage.Define(
+        LogLevel.Error, new EventId(17070, nameof(LogDeskHideFailed)), "Failed to change the per-desk visibility of a shift type");
 
     /// <summary>PT-07: whether "Hide from my calendar" exists - the annotations switch is on and the visibility service is wired (never fails open).</summary>
     private async Task<bool> DeskHideAvailableAsync()
