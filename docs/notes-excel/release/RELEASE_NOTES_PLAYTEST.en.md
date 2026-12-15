@@ -64,7 +64,7 @@ Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx 
 - Housekeeping is DryRun: nothing is deleted until you switch it to Apply.
 
 ## 4. Known limitations / later
-- **Postponed:** O8 (Justice drawer simplification), PT-26 (full before/after change capture in the audit log) and the remaining audit coverage listed above.
+- **Planned for later** (`docs/notes-excel/07_PLAYTEST_FIXES/07_PLANNED_LATER.md`): Justice table simplification (O8), colours for custom shift types like the Area palette, PT-26 (full before/after change capture in the audit log) and the remaining audit coverage listed above.
 - Open owner question Q-OWNER-2 (older bug): a desk's own label containing `&` or `<` shows garbled.
 - Program "overwrite" that skips another desk's shift says so only in the result data, not yet on screen.
 - The daily digest could, rarely, be sent twice if the mail queue is delayed more than 15 minutes.
