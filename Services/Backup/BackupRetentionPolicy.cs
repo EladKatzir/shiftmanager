@@ -9,6 +9,9 @@ namespace ShiftManager.Services.Backup;
 /// by any tier stays.</item>
 /// <item>Manual / pre-migration: the newest <c>Manual</c> / <c>PreMigration</c> files. Pre-restore and pre-purge: the
 /// newest <c>Safety</c> files of each.</item>
+/// <item>Unverified (a nightly that failed its integrity check, PT-29 D15): the newest <c>Unverified</c> files, counted
+/// on their own. They are never part of the nightly tiers above, so one can neither win a daily / weekly / monthly slot
+/// nor push a verified backup out of its day.</item>
 /// <item>The kinds never influence each other, and the newest file of a kind is never selected.</item>
 /// <item>A file dated after "now" (the clock was set back) is never selected and does not count against any cap: with the
 /// clock wrong the rotation cannot tell which backup is the old one.</item>
@@ -43,6 +46,7 @@ public static class BackupRetentionPolicy
                 BackupClass.Manual => Newest(ordered, o.Manual),
                 BackupClass.PreRestore or BackupClass.PrePurge => Newest(ordered, o.Safety),
                 BackupClass.PreMigration => Newest(ordered, o.PreMigration),
+                BackupClass.Unverified => Newest(ordered, o.Unverified),
                 _ => ordered.Select(f => f.Name).ToHashSet(StringComparer.Ordinal),   // an unknown kind is never deleted
             };
 

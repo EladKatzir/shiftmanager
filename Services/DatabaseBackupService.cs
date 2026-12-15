@@ -257,6 +257,35 @@ public partial class DatabaseBackupService : BackgroundService
                 LogIntegrityCheckError(_logger, verifyEx, backupFileName);
             }
 
+            // PT-29 fix round 1, D15: a backup that did not pass its integrity check is kept for inspection under a name kind of its
+            // own (app.db.unverified-...), so it can never win a daily / weekly / monthly slot of the verified nightly backups or
+            // age a good backup of its day out; only the last few unverified backups are kept (its own counter). Renamed before
+            // the encryption and the zip, so the zip and the .enc file carry the unverified name too.
+            var pruneAfterwards = true;
+            if (!verified)
+            {
+                try
+                {
+                    var unverifiedPath = BackupFileNames.NewPath(
+                        _backupDirectory, BackupClass.Unverified, BackupFileNames.TimestampOf(backupFileName) ?? DateTime.Now, safeReason);
+                    var nightlyPath = backupPath;
+                    var nightlyName = backupFileName;
+                    File.Move(nightlyPath, unverifiedPath);
+                    backupPath = unverifiedPath;   // from here on the file lives under its new name
+                    backupFileName = Path.GetFileName(unverifiedPath);
+                    BackupLog.BackupMarkedUnverified(_logger, nightlyName, backupFileName);
+                    foreach (var side in new[] { "-wal", "-shm" })
+                        if (File.Exists(nightlyPath + side))
+                            File.Move(nightlyPath + side, unverifiedPath + side);
+                }
+                catch (Exception markEx) when (markEx is IOException or UnauthorizedAccessException)
+                {
+                    // The file keeps its nightly name (a rename that fails inside one folder is very rare); nothing is rotated on its account.
+                    BackupLog.MarkUnverifiedFailed(_logger, markEx, backupFileName);
+                    pruneAfterwards = false;
+                }
+            }
+
             // D-10: Encrypt backup if passphrase is configured
             var finalPath = backupPath;
             if (!string.IsNullOrEmpty(_encryptionPassphrase))
@@ -283,8 +312,10 @@ public partial class DatabaseBackupService : BackgroundService
             // 5 manual, 3 pre-restore, 3 pre-purge and 3 pre-migration copies; all from Backup:Retention:*).
             // BackupFinalizer never throws: if the zip fails the uncompressed backup stays and nothing is pruned.
             var retention = BackupRetentionOptions.From(_configuration);
-            // A backup that did not pass its integrity check is zipped and kept for inspection but rotates nothing (PT-29 fix round 1, I-2).
-            var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, prune: verified, cancellationToken: cancellationToken);
+            // A backup that did not pass its integrity check was renamed to the unverified kind above: it is zipped and kept for
+            // inspection, rotates only the unverified files (never a verified nightly), and wins no slot (D15; I-2 before it). Only a
+            // rename that failed leaves it under its nightly name, and then nothing is rotated on its account.
+            var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, prune: pruneAfterwards, cancellationToken: cancellationToken);
             finalPath = finalized.FinalPath;
             backupFileName = Path.GetFileName(finalPath);
             if (finalized.Zipped)

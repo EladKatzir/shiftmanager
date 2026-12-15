@@ -342,7 +342,7 @@ public class BackupModel : PageModel
                 .Where(f => !BackupFileNames.IsTemporary(f.Name) && !BackupFileNames.IsSidecar(f.Name))
                 .ToList();
 
-            bool IsSystem(FileInfo f) => BackupFileNames.ClassOf(f.Name) is BackupClass.Nightly or BackupClass.PreMigration;
+            bool IsSystem(FileInfo f) => BackupFileNames.ClassOf(f.Name) is BackupClass.Nightly or BackupClass.Unverified or BackupClass.PreMigration;
 
             Backups = all
                 .Where(f => !IsSystem(f) && IsDatabaseFileName(f.Name))

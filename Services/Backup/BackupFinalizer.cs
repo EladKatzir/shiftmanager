@@ -21,10 +21,10 @@ public static class BackupFinalizer
     /// <param name="protectedNames">File names retention must not delete (the file a restore is reading).</param>
     /// <param name="cancellationToken">Cancels the zip; a cancelled zip leaves the original untouched.</param>
     /// <param name="prune">
-    /// <c>false</c> zips the backup but rotates nothing (the nightly job passes <c>false</c> for a backup that did not pass
-    /// its integrity check: nothing good may be deleted on its account). When <c>true</c> only the kind of backup just
-    /// written is rotated (a nightly writer rotates nightly and pre-migration copies; manual, pre-restore and pre-purge
-    /// writers rotate their own kind), and the file just written is never deleted.
+    /// <c>false</c> zips the backup but rotates nothing (the nightly job passes <c>false</c> only for a backup that failed its
+    /// integrity check AND could not be renamed to the unverified kind: nothing good may be deleted on its account). When
+    /// <c>true</c> only the kind of backup just written is rotated (a nightly writer rotates nightly and pre-migration copies;
+    /// an unverified, manual, pre-restore or pre-purge writer rotates its own kind), and the file just written is never deleted.
     /// </param>
     public static async Task<BackupFinalizeResult> ZipAndPruneAsync(
         string backupPath,
@@ -131,7 +131,7 @@ public static class BackupFinalizer
         return count;
     }
 
-    /// <summary>The kinds a writer of <paramref name="written"/> rotates: its own (a nightly writer also rotates the pre-migration copies, which no writer of its own has).</summary>
+    /// <summary>The kinds a writer of <paramref name="written"/> rotates: its own (a nightly writer also rotates the pre-migration copies, which no writer of its own has; an unverified backup rotates only the unverified ones, never a verified nightly).</summary>
     internal static IReadOnlyCollection<BackupClass> ScopeOf(BackupClass written) =>
         written == BackupClass.Nightly ? new[] { BackupClass.Nightly, BackupClass.PreMigration } : new[] { written };
 

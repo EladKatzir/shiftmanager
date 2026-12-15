@@ -52,8 +52,16 @@ internal static partial class BackupLog
     internal static partial void FutureDatedKept(ILogger logger, int count, string fileName);
 
     [LoggerMessage(EventId = 18111, Level = LogLevel.Warning,
-        Message = "Backup retention skipped: {FileName} did not pass its integrity check, so no older backup is deleted on its account")]
+        Message = "Backup retention skipped: {FileName} could not be verified, so no older backup is deleted on its account")]
     internal static partial void RetentionSkippedUnverified(ILogger logger, string fileName);
+
+    [LoggerMessage(EventId = 18114, Level = LogLevel.Warning,
+        Message = "Backup {FileName} did not pass its integrity check: it is kept for inspection as {UnverifiedFileName}, takes no daily/weekly/monthly slot of the verified backups, and only the last unverified backups are kept")]
+    internal static partial void BackupMarkedUnverified(ILogger logger, string fileName, string unverifiedFileName);
+
+    [LoggerMessage(EventId = 18115, Level = LogLevel.Warning,
+        Message = "Could not rename {FileName} to an unverified backup name; it keeps its name and no older backup is deleted on its account")]
+    internal static partial void MarkUnverifiedFailed(ILogger logger, Exception ex, string fileName);
 
     [LoggerMessage(EventId = 18112, Level = LogLevel.Warning,
         Message = "{Count} pre-purge backup(s) written before backups were compressed are in the old folder {OldFolder}, outside the configured backup folder {BackupFolder}: they are not listed or rotated and are never deleted automatically; move or delete them by hand when they are no longer needed")]

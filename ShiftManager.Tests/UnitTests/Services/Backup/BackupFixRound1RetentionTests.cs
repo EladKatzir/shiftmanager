@@ -97,6 +97,7 @@ public sealed class BackupFixRound1RetentionTests : IDisposable
         for (var i = 1; i <= 6; i++) Touch($"pre_purge_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i));
         for (var i = 1; i <= 6; i++) Touch($"pre_restore_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i));
         for (var i = 1; i <= 6; i++) Touch($"app.db.pre-migration-{now.AddDays(-i):yyyyMMdd-HHmmss}", now.AddDays(-i));
+        for (var i = 1; i <= 6; i++) Touch($"app.db.unverified-{now.AddDays(-i):yyyyMMdd-HHmmss}-scheduled.zip", now.AddDays(-i));
     }
 
     private Dictionary<BackupClass, int> Counts() =>
@@ -154,6 +155,7 @@ public sealed class BackupFixRound1RetentionTests : IDisposable
         after[BackupClass.Manual].Should().Be(before[BackupClass.Manual]);
         after[BackupClass.PrePurge].Should().Be(before[BackupClass.PrePurge]);
         after[BackupClass.PreRestore].Should().Be(before[BackupClass.PreRestore]);
+        after[BackupClass.Unverified].Should().Be(before[BackupClass.Unverified], "a verified nightly writer never rotates the unverified files (PT-29 D15)");
     }
 
     [Fact]

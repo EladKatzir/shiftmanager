@@ -25,6 +25,7 @@ public sealed class BackupRetentionPolicyTests
             BackupClass.PreRestore => $"pre_restore_{ts:yyyyMMdd_HHmmss}.db.zip",
             BackupClass.PrePurge => $"pre_purge_{ts:yyyyMMdd_HHmmss}.db.zip",
             BackupClass.PreMigration => $"app.db.pre-migration-{ts:yyyyMMdd-HHmmss}",
+            BackupClass.Unverified => $"app.db.unverified-{ts:yyyyMMdd-HHmmss}-scheduled.zip",
             _ => Nightly(ts).Name,
         };
         return new BackupFileEntry(name, kind, ts, 1000);
@@ -190,6 +191,7 @@ public sealed class BackupRetentionPolicyTests
     [InlineData(BackupClass.PreRestore)]
     [InlineData(BackupClass.PrePurge)]
     [InlineData(BackupClass.PreMigration)]
+    [InlineData(BackupClass.Unverified)]
     public void SafetyCopies_KeepTheNewestThree(BackupClass kind)
     {
         var all = Enumerable.Range(0, 7).Select(i => Of(kind, Now.AddHours(-i))).ToList();
@@ -216,6 +218,7 @@ public sealed class BackupRetentionPolicyTests
         survivors.Count(n => n.StartsWith("pre_restore_", StringComparison.Ordinal)).Should().Be(3);
         survivors.Count(n => n.StartsWith("pre_purge_", StringComparison.Ordinal)).Should().Be(3);
         survivors.Count(n => n.StartsWith("app.db.pre-migration-", StringComparison.Ordinal)).Should().Be(3);
+        survivors.Count(n => n.StartsWith("app.db.unverified-", StringComparison.Ordinal)).Should().Be(3);   // PT-29 D15: its own counter
     }
 
     [Fact]

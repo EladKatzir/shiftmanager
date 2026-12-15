@@ -26,7 +26,11 @@ public enum BackupClass
     /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>: taken on application start before a migration (Q27 = B: never zipped).</summary>
     PreMigration,
 
-    /// <summary><c>app.db.unverified-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}</c>: a nightly / startup backup that failed its integrity check (PT-29 D15).</summary>
+    /// <summary>
+    /// <c>app.db.unverified-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}</c>: a nightly / startup backup that failed its integrity check (PT-29 D15).
+    /// Kept for inspection under a name of its own, with its own counter: it never wins a daily / weekly / monthly slot of the
+    /// verified <see cref="Nightly"/> backups and never ages one of them out.
+    /// </summary>
     Unverified,
 }
 
@@ -73,6 +77,10 @@ public static class BackupFileNames
     private static readonly Regex NightlyPattern = new(
         @"^app\.db\.backup-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
 
+    /// <summary><c>app.db.unverified-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}[.enc][.zip]</c>: a distinct prefix, so a verified nightly whose reason happens to say "unverified" is never mistaken for one.</summary>
+    private static readonly Regex UnverifiedPattern = new(
+        @"^app\.db\.unverified-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+
     /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>, never zipped (Q27 = B).</summary>
     private static readonly Regex PreMigrationPattern = new(
         @"^app\.db\.pre-migration-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?$", NamePatternOptions, NamePatternTimeout);
@@ -94,6 +102,8 @@ public static class BackupFileNames
             BackupClass? kind = null;
             if (NightlyPattern.IsMatch(fileName))
                 kind = BackupClass.Nightly;
+            else if (UnverifiedPattern.IsMatch(fileName))
+                kind = BackupClass.Unverified;
             else if (PreMigrationPattern.IsMatch(fileName))
                 kind = BackupClass.PreMigration;
             else
@@ -144,7 +154,7 @@ public static class BackupFileNames
     /// <param name="directory">The Backups folder the file is going to be written into.</param>
     /// <param name="kind">Which kind of backup the file is.</param>
     /// <param name="nowLocal">The local time to put in the name.</param>
-    /// <param name="reason">The reason part of a nightly name (<c>scheduled</c>, <c>startup</c>); ignored for the other kinds.</param>
+    /// <param name="reason">The reason part of a nightly or unverified name (<c>scheduled</c>, <c>startup</c>); ignored for the other kinds.</param>
     /// <exception cref="IOException">Every candidate was taken (practically impossible).</exception>
     public static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason = null) =>
         NewPath(directory, kind, nowLocal, reason, RandomHex);
@@ -170,6 +180,7 @@ public static class BackupFileNames
         return kind switch
         {
             BackupClass.Nightly => NightlyPrefix + dashed + "-" + (string.IsNullOrEmpty(reason) ? "manual" : reason),
+            BackupClass.Unverified => UnverifiedPrefix + dashed + "-" + (string.IsNullOrEmpty(reason) ? "manual" : reason),
             BackupClass.PreMigration => PreMigrationPrefix + dashed,
             BackupClass.Manual => ManualPrefix + underscored + ".db",
             BackupClass.PreRestore => PreRestorePrefix + underscored + ".db",
