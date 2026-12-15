@@ -33,6 +33,10 @@
 {
     <div class="card" style="margin-bottom: 1rem; padding: 0.75rem;">
         <form method="get" style="display: flex; align-items: center; gap: 0.75rem;">
+            @if (Model.ShowAllJobTypes)
+            {
+                <input type="hidden" name="ShowAllJobTypes" value="true" />
+            }
             <label for="SelectedMoleculeId" style="white-space: nowrap; font-weight: 600;">
                 <loc key="Molecule">Molecule</loc>:
             </label>
@@ -165,6 +169,17 @@
     <div class="feature-category">
         <h2><icon name="file-text" /> <loc key="Blueprints_ExistingTypes">Existing Shift Types</loc></h2>
 
+        @* PT-05 (R164): the list shows what the viewer may edit; one link switches to every shift type of the molecule (read-only
+           rows carry no actions) and back. The molecule is kept in the link. *@
+        <p style="margin-bottom: 0.75rem;">
+            <a class="btn btn-sm btn-secondary" id="toggleShowAllJobTypes"
+               asp-page="/Owner/Blueprints"
+               asp-route-SelectedMoleculeId="@Model.SelectedMoleculeId"
+               asp-route-ShowAllJobTypes="@(Model.ShowAllJobTypes ? null : "true")">
+                @(Model.ShowAllJobTypes ? Localizer["Blueprints_ShowEditableOnly"] : Localizer["Blueprints_ShowAllJobTypes"])
+            </a>
+        </p>
+
         @if (Model.ShiftTypes.Count == 0)
         {
             <div class="alert alert-info">
@@ -182,6 +197,7 @@
                         <th><loc key="Blueprints_TimeRange" /></th>
                         <th><loc key="Type" /></th>
                         <th><loc key="Blueprints_Scope" /></th>
+                        <th><loc key="Blueprints_JobTypeColumn" /></th>
                         <th><loc key="Blueprints_Category" /></th>
                         <th><loc key="Blueprints_ShiftRules" /></th>
                         <th><loc key="Actions" /></th>
@@ -190,166 +206,7 @@
                 <tbody>
                     @foreach (var shiftType in Model.ShiftTypes)
                     {
-                        <tr data-shift-id="@shiftType.Id">
-                            <td>
-                                <strong>@shiftType.Key</strong>
-                                @if (shiftType.IsOffline)
-                                {
-                                    <span class="badge badge-secondary"><loc key="Offline" /></span>
-                                }
-                                @* 3b: nudge admins to categorize assignable shift types so the user-picker can filter them. *@
-                                @if (shiftType.CategoryId == null && shiftType.JobTypeId != null
-                                     && !shiftType.IsOffline && shiftType.Key != "HOME")
-                                {
-                                    <span class="badge badge-warning"
-                                          title="@Localizer["Admin_ShiftType_NoCategory_Tooltip"]">
-                                        <loc key="Admin_ShiftType_NoCategory_Badge" />
-                                    </span>
-                                }
-                            </td>
-                            <td>
-                                @if (shiftType.Scope == ShiftManager.Models.Support.ShiftScope.Company && !string.IsNullOrWhiteSpace(shiftType.NameKey))
-                                {
-                                    <span class="editable-name"
-                                          data-shift-id="@shiftType.Id"
-                                          data-lang="en">
-                                        <loc key="@shiftType.NameKey" />
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="editable-name"
-                                          data-shift-id="@shiftType.Id"
-                                          data-lang="en">
-                                        @(shiftType.NameEn ?? shiftType.Key)
-                                    </span>
-                                }
-                            </td>
-                            <td dir="rtl">
-                                @if (shiftType.Scope == ShiftManager.Models.Support.ShiftScope.Company && !string.IsNullOrWhiteSpace(shiftType.NameKey))
-                                {
-                                    <span class="editable-name"
-                                          data-shift-id="@shiftType.Id"
-                                          data-lang="he">
-                                        <loc key="@shiftType.NameKey" culture="he-IL" />
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="editable-name"
-                                          data-shift-id="@shiftType.Id"
-                                          data-lang="he">
-                                        @(shiftType.NameHe ?? shiftType.NameEn ?? shiftType.Key)
-                                    </span>
-                                }
-                            </td>
-                            <td>
-                                <span class="editable-time" data-shift-id="@shiftType.Id">
-                                    @Localization.FormatTime(shiftType.Start) - @Localization.FormatTime(shiftType.End)
-                                </span>
-                            </td>
-                            <td>
-                                @if (shiftType.Key.StartsWith("CUSTOM_"))
-                                {
-                                    <span class="badge badge-info"><loc key="Blueprints_Custom" /></span>
-                                }
-                                else
-                                {
-                                    <span class="badge badge-success"><loc key="Blueprints_Predefined" /></span>
-                                }
-                            </td>
-                            <td>
-                                @switch (shiftType.Scope)
-                                {
-                                    case ShiftManager.Models.Support.ShiftScope.Area:
-                                        <span class="badge badge--scope-area">@Localizer["ShiftScope_Area"]</span>
-                                        @if (shiftType.Area != null) { <small>@shiftType.Area.DisplayName</small> }
-                                        break;
-                                    case ShiftManager.Models.Support.ShiftScope.Molecule:
-                                        <span class="badge badge--scope-molecule">@Localizer["ShiftScope_Molecule"]</span>
-                                        @if (shiftType.Molecule != null) { <small>@shiftType.Molecule.DisplayName</small> }
-                                        break;
-                                    case ShiftManager.Models.Support.ShiftScope.Company:
-                                        <span class="badge badge--scope-company">@Localizer["ShiftScope_Company"]</span>
-                                        @if (shiftType.Company != null) { <small>@shiftType.Company.DisplayName</small> }
-                                        break;
-                                }
-                                @if (shiftType.JobType != null)
-                                {
-                                    <span class="badge badge-secondary" style="margin-inline-start: 4px;">@shiftType.JobType.DisplayName</span>
-                                }
-                            </td>
-                            <td>
-                                @{
-                                    var resolvedMolId = shiftType.MoleculeId ?? shiftType.Company?.MoleculeId;
-                                    var inSelectedMolecule = resolvedMolId != null && resolvedMolId == Model.SelectedMoleculeId;
-                                    var currentCat = Model.Categories.FirstOrDefault(c => c.Id == shiftType.CategoryId);
-                                }
-                                @if (Model.CanManageCategories && inSelectedMolecule)
-                                {
-                                    <select class="form-control form-control-sm js-shift-category"
-                                            data-shift-id="@shiftType.Id" style="min-width: 130px;">
-                                        <option value="">@Localizer["Blueprints_NoCategory"]</option>
-                                        @foreach (var cat in Model.Categories)
-                                        {
-                                            <option value="@cat.Id" selected="@(shiftType.CategoryId == cat.Id)">@cat.DisplayName</option>
-                                        }
-                                    </select>
-                                }
-                                else if (currentCat != null)
-                                {
-                                    <span>@currentCat.DisplayName</span>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                            <td>
-                                @{
-                                    var isPresenceShift = shiftType.IsOffline || shiftType.IsHome;
-                                }
-                                <label class="checkbox-inline d-block" title="@Localizer["Blueprints_IsBlocking_Tooltip"]">
-                                    <input type="checkbox" class="js-shift-flag" data-shift-id="@shiftType.Id" data-flag="blocking"
-                                           checked="@shiftType.IsBlocking" disabled="@isPresenceShift" />
-                                    <loc key="Blueprints_IsBlocking" />
-                                </label>
-                                <label class="checkbox-inline d-block" title="@Localizer["Blueprints_CountsTowardHours_Tooltip"]">
-                                    <input type="checkbox" class="js-shift-flag" data-shift-id="@shiftType.Id" data-flag="counts"
-                                           checked="@shiftType.CountsTowardHourLimits" disabled="@isPresenceShift" />
-                                    <loc key="Blueprints_CountsTowardHours" />
-                                </label>
-                                @if (isPresenceShift)
-                                {
-                                    <small class="text-muted d-block">@Localizer["Blueprints_PresenceExempt"]</small>
-                                }
-                            </td>
-                            <td>
-                                @if (!string.IsNullOrWhiteSpace(shiftType.NameKey))
-                                {
-                                    <button type="button"
-                                            class="btn btn-sm btn-secondary edit-name-btn"
-                                            data-shift-id="@shiftType.Id"
-                                            data-name-key="@shiftType.NameKey">
-                                        <icon name="pencil" /> @Localizer["Blueprints_EditName"]
-                                    </button>
-                                }
-
-                                <button type="button"
-                                        class="btn btn-sm btn-secondary edit-time-btn"
-                                        data-shift-id="@shiftType.Id"
-                                        data-start="@shiftType.Start.ToString("HH:mm")"
-                                        data-end="@shiftType.End.ToString("HH:mm")">
-                                    <icon name="clock" /> @Localizer["Blueprints_EditTime"]
-                                </button>
-
-                                @* ✅ P1-4: Allow deleting ALL shift types with usage warning *@
-                                <button type="button" class="btn btn-sm btn-danger" data-shift-name="@shiftType.Name"
-                                        onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
-                                    <icon name="trash-2" /> <loc key="Delete" />
-                                </button>
-                            </td>
-                        </tr>
+                        @await Html.PartialAsync("_ShiftTypeRow", Model.RowViewModelFor(shiftType))
                     }
                 </tbody>
             </table>
@@ -570,15 +427,15 @@
                     <p><strong>@Localizer["ShiftType"]:</strong> <span id="deleteDisplayName"></span></p>
 
                     <div id="programUsageWarning" style="display: none; background: var(--warning-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--warning);" role="alert">
+                        @* PT-06: the refusal text (with the counts of every desk) comes from the server, in the viewer's language *@
                         <p><strong>@Localizer["Blueprints_CannotDelete"]</strong></p>
-                        <p>@Localizer["Blueprints_UsedByPrograms_Before"]<strong><span id="programUsageCount"></span></strong> @Localizer["Blueprints_UsedByPrograms_After"]</p>
-                        <p><loc key="Blueprints_RemoveFromProgramsFirst" /></p>
+                        <p id="deleteRefusalText"></p>
                     </div>
 
                     <div id="instanceUsageWarning" style="display: none; background: var(--warning-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--warning);" role="alert">
+                        @* PT-06: the empty instances of EVERY desk go with the type, so the dialog says so (counts from the server) *@
                         <p><strong>@Localizer["Warning"]</strong></p>
-                        <p>@Localizer["Blueprints_UsedByInstances_Before"]<strong><span id="instanceUsageCount"></span></strong> @Localizer["Blueprints_UsedByInstances_After"]</p>
-                        <p>@Localizer["Blueprints_DeletionWarning"]</p>
+                        <p id="deleteWarningText"></p>
                     </div>
 
                     <div id="noUsageMessage" style="display: none; background: var(--success-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--success);" role="status">
@@ -946,26 +803,25 @@
                 document.getElementById('deleteConfirmMessage').style.display = 'block';
                 document.getElementById('deleteConfirmMessage').setAttribute('data-content-ready', 'true');
 
-                // Show appropriate warning/message
-                const programCount = result.programCount || 0;
-                const instanceCount = result.instanceCount || 0;
+                // Show appropriate warning/message (PT-06: the server decides - canDelete, refusal and warning carry every desk's counts)
+                const canDelete = result.canDelete === true;
 
                 // Reset all warnings
                 document.getElementById('programUsageWarning').style.display = 'none';
                 document.getElementById('instanceUsageWarning').style.display = 'none';
                 document.getElementById('noUsageMessage').style.display = 'none';
 
-                if (programCount > 0) {
-                    // Cannot delete - used by programs
+                if (!canDelete) {
+                    // Cannot delete - a system type, or an assignment / program / capacity override on some desk
                     modal.setAttribute('data-modal-state', 'blocked');
-                    document.getElementById('programUsageCount').textContent = programCount;
+                    document.getElementById('deleteRefusalText').textContent = result.refusal || '';
                     document.getElementById('programUsageWarning').style.display = 'block';
                     document.getElementById('deleteConfirmButton').style.display = 'none';
                     document.getElementById('deleteConfirmButton').setAttribute('data-can-submit', 'false');
-                } else if (instanceCount > 0) {
-                    // Can delete with warning - used by shift instances
+                } else if (result.warning) {
+                    // Can delete after a confirmation - only empty shift instances (of any desk) remain
                     modal.setAttribute('data-modal-state', 'ready-with-warning');
-                    document.getElementById('instanceUsageCount').textContent = instanceCount;
+                    document.getElementById('deleteWarningText').textContent = result.warning;
                     document.getElementById('instanceUsageWarning').style.display = 'block';
                     document.getElementById('deleteConfirmButton').style.display = 'block';
                     document.getElementById('deleteConfirmButton').setAttribute('data-can-submit', 'true');

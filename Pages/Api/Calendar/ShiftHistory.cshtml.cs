@@ -89,11 +89,32 @@ public class ShiftHistoryModel : PageModel
 
         if (userId.HasValue)
         {
-            // Show history for a specific user — actions performed on entities involving this user
+            // Show history for a specific user — actions performed on entities involving this user.
+            // PT-22 (PD-8): the structured subject column is the lookup for new rows; the description text match stays so
+            // that old rows (no subject, never rewritten) are still found, and it needs the id to END at a boundary
+            // (the old "user 1" also matched "user 12").
+            var id = userId.Value;
+            var userThenSpace = $"user {id} ";
+            var userThenParen = $"user {id}(";
+            var userThenComma = $"user {id},";
+            var userThenClose = $"user {id})";
+            var userThenSemicolon = $"user {id};";
+            var userAtEnd = $"user {id}";
+            var idThenSpace = $"UserId={id} ";
+            var idThenParen = $"UserId={id}(";
+            var idThenComma = $"UserId={id},";
+            var idThenClose = $"UserId={id})";
+            var idThenSemicolon = $"UserId={id};";
+            var idAtEnd = $"UserId={id}";
             query = query.Where(al =>
-                al.UserId == userId.Value
-                || al.Description.Contains($"UserId={userId.Value}")
-                || al.Description.Contains($"user {userId.Value}"));
+                al.UserId == id
+                || al.SubjectUserId == id
+                || al.Description.Contains(userThenSpace) || al.Description.Contains(userThenParen)
+                || al.Description.Contains(userThenComma) || al.Description.Contains(userThenClose)
+                || al.Description.Contains(userThenSemicolon) || al.Description.EndsWith(userAtEnd)
+                || al.Description.Contains(idThenSpace) || al.Description.Contains(idThenParen)
+                || al.Description.Contains(idThenComma) || al.Description.Contains(idThenClose)
+                || al.Description.Contains(idThenSemicolon) || al.Description.EndsWith(idAtEnd));
         }
 
         if (instanceId.HasValue)

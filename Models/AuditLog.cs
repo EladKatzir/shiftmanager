@@ -47,6 +47,14 @@ public class AuditLog : IBelongsToCompany
     public int? EntityId { get; set; }
 
     /// <summary>
+    /// The person this action is ABOUT (the assignee of a shift, the user whose grant changed, ...), as opposed to
+    /// <see cref="UserId"/>, who PERFORMED it. Null for rows that are about no person and for rows written before this
+    /// column existed (old rows are never rewritten; the history lookup keeps a text match for them). A plain column
+    /// without a foreign key: the person may be deleted later and the row must stay.
+    /// </summary>
+    public int? SubjectUserId { get; set; }
+
+    /// <summary>
     /// Human-readable description of the action
     /// </summary>
     public string Description { get; set; } = string.Empty;

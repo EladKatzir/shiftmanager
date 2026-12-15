@@ -1002,6 +1002,9 @@ namespace ShiftManager.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("SubjectUserId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("TEXT");
 
@@ -1027,6 +1030,10 @@ namespace ShiftManager.Migrations
                     b.HasIndex("CompanyId", "Action");
 
                     b.HasIndex("CompanyId", "Timestamp");
+
+                    b.HasIndex("CompanyId", "EntityType", "EntityId");
+
+                    b.HasIndex("CompanyId", "SubjectUserId", "Timestamp");
 
                     b.HasIndex("CompanyId", "UserId", "Timestamp");
 

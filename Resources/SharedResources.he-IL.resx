@@ -17928,4 +17928,43 @@
   <data name="SidebarRules_Empty" xml:space="preserve">
     <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
   </data>
+  <data name="Blueprints_JobTypeColumn" xml:space="preserve">
+    <value>סוג תפקיד</value>
+  </data>
+  <data name="Blueprints_ShowAllJobTypes" xml:space="preserve">
+    <value>הצג את כל סוגי התפקידים</value>
+  </data>
+  <data name="Blueprints_ShowEditableOnly" xml:space="preserve">
+    <value>הצג רק את מה שאני יכול לערוך</value>
+  </data>
+  <data name="Blueprints_ReadOnlyRow" xml:space="preserve">
+    <value>לקריאה בלבד</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRenamed" xml:space="preserve">
+    <value>שינוי שם סוג משמרת</value>
+  </data>
+  <data name="AuditAction_ShiftTypeRetimed" xml:space="preserve">
+    <value>שינוי שעות סוג משמרת</value>
+  </data>
+  <data name="AuditAction_ShiftTypeFlagsChanged" xml:space="preserve">
+    <value>שינוי כללי סוג משמרת</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_InUse" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} שיבוצים ב-{2} דסקים ו-{3} תוכניות עדיין משתמשים בו, ומחיקתו תסיר אותם מכל הדסקים. יש להסיר אותם קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_System" xml:space="preserve">
+    <value>'{0}' הוא סוג סטטוס מובנה ולא ניתן למחוק אותו.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_CapacityOverride" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} חריגות קיבולת מתייחסות אליו. יש להסיר אותן קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteWarn_EmptyInstances" xml:space="preserve">
+    <value>לסוג המשמרת '{0}' יש {1} מופעי משמרת ריקים (אף אחד לא משובץ) ב-{2} דסקים. מחיקת הסוג תסיר את כולם מלוח השנה של כל דסק. לא ניתן לבטל פעולה זו.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_StagedInDraft" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} תאים בטיוטה שלא נשמרה עדיין כוללים אותו. יש לשמור או לבטל את הטיוטות קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
+    <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
+  </data>
 </root>

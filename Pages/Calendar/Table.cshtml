@@ -1642,11 +1642,16 @@
                                 </div>
                             </div>
                         </div>
-                        <div style="display: flex; gap: 0.25rem; margin-top: 0.5rem;">
-                            <button class="shift-edit-btn" id="edit-btn-@shiftType.Id" onclick="toggleEditMode(@shiftType.Id, true)"><icon name="pencil" /> @Localizer["Edit"]</button>
-                            <button class="shift-edit-btn" id="save-btn-@shiftType.Id" onclick="saveShiftMetadata(@shiftType.Id)" style="display: none;"><icon name="save" /> @Localizer["Save"]</button>
-                            <button class="shift-edit-btn" id="cancel-btn-@shiftType.Id" onclick="toggleEditMode(@shiftType.Id, false)" style="display: none;"><icon name="x" /> @Localizer["Cancel"]</button>
-                        </div>
+                        @* PT-37 fix round (M-2): rename / re-time needs the assign right AND the Blueprints edit right, so the buttons are
+                           offered only where the server would accept them (no offered action ends in a 403). *@
+                        @if (Model.EditableShiftTypeIds.Contains(shiftType.Id))
+                        {
+                            <div style="display: flex; gap: 0.25rem; margin-top: 0.5rem;">
+                                <button class="shift-edit-btn" id="edit-btn-@shiftType.Id" onclick="toggleEditMode(@shiftType.Id, true)"><icon name="pencil" /> @Localizer["Edit"]</button>
+                                <button class="shift-edit-btn" id="save-btn-@shiftType.Id" onclick="saveShiftMetadata(@shiftType.Id)" style="display: none;"><icon name="save" /> @Localizer["Save"]</button>
+                                <button class="shift-edit-btn" id="cancel-btn-@shiftType.Id" onclick="toggleEditMode(@shiftType.Id, false)" style="display: none;"><icon name="x" /> @Localizer["Cancel"]</button>
+                            </div>
+                        }
                     </td>
                     @foreach (var date in Model.Dates)
                     {
@@ -1996,16 +2001,18 @@ async function saveShiftMetadata(shiftTypeId) {
             })
         });
 
-        if (!response.ok) {
+        // PT-37 fix round (M-2): read the body first - a 403 (no edit right, or a job-type mismatch) carries the server's reason,
+        // which is shown instead of the generic failure text.
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok && !(result && result.error)) {
             throw new Error(`Request failed: ${response.status}`);
         }
 
-        const result = await response.json();
-
-        if (result.success) {
+        if (response.ok && result && result.success) {
             location.reload();
         } else {
-            window.FeedbackModal.show('error', '@Localizer["Error_Prefix"].Value.Trim()' + result.error);
+            window.FeedbackModal.show('error', '@Localizer["Error_Prefix"].Value.Trim()' + (result && result.error ? result.error : ''));
         }
     } catch (error) {
         console.error('Error updating shift metadata:', error);
