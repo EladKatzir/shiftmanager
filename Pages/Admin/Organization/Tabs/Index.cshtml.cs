@@ -24,6 +24,8 @@ public class IndexModel : LocalizedPageModel
     private readonly IGrantService _grantService;
     private readonly ICompanyContext _companyContext;
     private readonly IAuditLogService _auditLogService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -33,7 +35,9 @@ public class IndexModel : LocalizedPageModel
         IJobTypeService jobTypeService,
         IGrantService grantService,
         ICompanyContext companyContext,
-        IAuditLogService auditLogService) : base(localizer)
+        IAuditLogService auditLogService,
+        ICompanyLocalizationService names,
+        ITenantResolver tenantResolver) : base(localizer)
     {
         _db = db;
         _logger = logger;
@@ -42,6 +46,8 @@ public class IndexModel : LocalizedPageModel
         _grantService = grantService;
         _companyContext = companyContext;
         _auditLogService = auditLogService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     // View models

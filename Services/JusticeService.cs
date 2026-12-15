@@ -30,6 +30,9 @@ public class JusticeService : IJusticeService
     private readonly IChoreService _choreService;
     private readonly IOnDutyService _onDutyService;
     private readonly TimeProvider _time;
+    // PT-12b: optional so the many unit-test constructions without the localization stack keep working; null = the legacy computed label.
+    private readonly ICompanyLocalizationService? _names;
+    private readonly ITenantResolver? _tenantResolver;
 
     // Conversion factors used to scale per-user-per-PeriodKind targets to the actual page period.
     // 30.4375 = average days per month (365.25 / 12). Good enough for fairness math; we don't need
@@ -51,13 +54,17 @@ public class JusticeService : IJusticeService
         IShiftAssignmentService shiftAssignmentService,
         IChoreService choreService,
         IOnDutyService onDutyService,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        ICompanyLocalizationService? names = null,
+        ITenantResolver? tenantResolver = null)
     {
         _db = db;
         _shiftAssignmentService = shiftAssignmentService;
         _choreService = choreService;
         _onDutyService = onDutyService;
         _time = time ?? TimeProvider.System;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     /// <summary>PD-7: "today" is the server's LOCAL date (the same clock the calendar pages use), never the UTC date.</summary>
