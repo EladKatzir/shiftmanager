@@ -50,7 +50,7 @@ public class ViewingScopeViewComponent : ViewComponent
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync();
         var companies = rawCompanies
-            .Select(c => new ScopeCompany(c.Id, Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe)))
+            .Select(c => new ScopeCompany(c.Id, OrgNames.Desk(c.Name, c.DisplayName, c.NameHe)))
             .OrderBy(c => c.Name, StringComparer.Create(CultureInfo.CurrentUICulture, ignoreCase: true))
             .ThenBy(c => c.Id)
             .ToList();

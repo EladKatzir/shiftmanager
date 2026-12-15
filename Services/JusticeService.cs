@@ -201,7 +201,7 @@ public class JusticeService : IJusticeService
     // A row built from raw projected columns cannot use Company.LocalizedName (computed), hence the static resolver.
     private static string DeskLabel(int id, string? name, string? displayName, string? nameHe)
     {
-        var label = Company.ResolveLocalizedName(name, displayName, nameHe);
+        var label = OrgNames.Desk(name, displayName, nameHe);
         return string.IsNullOrWhiteSpace(label) ? $"Company #{id}" : label;
     }
 

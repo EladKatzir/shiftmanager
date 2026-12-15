@@ -15,4 +15,15 @@ public static class OrgNames
     /// <summary><paramref name="displayName"/> when it is not blank, else <paramref name="name"/>, else the empty string.</summary>
     public static string Display(string? name, string? displayName) =>
         !string.IsNullOrWhiteSpace(displayName) ? displayName : (name ?? string.Empty);
+
+    /// <summary>
+    /// A desk's label: <see cref="Company.ResolveLocalizedName"/> (NameHe in Hebrew, else <c>DisplayName ?? Name</c>), and when that
+    /// comes out blank (a DisplayName that is an empty string is not null, so the resolver answers "") the desk's own
+    /// <paramref name="name"/>. Empty only for a desk with no name at all (callers then use their own placeholder).
+    /// </summary>
+    public static string Desk(string? name, string? displayName, string? nameHe)
+    {
+        var label = Company.ResolveLocalizedName(name, displayName, nameHe);
+        return string.IsNullOrWhiteSpace(label) ? (name ?? string.Empty) : label;
+    }
 }

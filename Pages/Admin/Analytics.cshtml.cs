@@ -317,18 +317,19 @@ public class AnalyticsModel : LocalizedPageModel
         return File(output, "text/csv", fileName);
     }
 
-    // Fix round 1 (I-1) RED-stage stubs: the period presets in the view still read the UTC date; real values come with the fix.
-    public DateOnly LocalToday { get; }
-    public DateOnly ThisMonthStart { get; }
-    public DateOnly ThisMonthEnd { get; }
+    /// <summary>
+    /// The server's LOCAL date (PD-7), the one clock the page uses: the default period and the period presets in the view
+    /// ("This month", "Last 3 months") read it, never <c>DateTime.UtcNow</c>.
+    /// </summary>
+    public DateOnly LocalToday => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 
-    /// <summary>First and last day of the month that contains the server's local "today" (PD-7).</summary>
-    private (DateOnly Start, DateOnly End) CurrentMonth()
-    {
-        var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
-        var start = new DateOnly(today.Year, today.Month, 1);
-        return (start, new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)));
-    }
+    /// <summary>First day of the month that contains <see cref="LocalToday"/>.</summary>
+    public DateOnly ThisMonthStart => new(LocalToday.Year, LocalToday.Month, 1);
+
+    /// <summary>Last day of the month that contains <see cref="LocalToday"/>.</summary>
+    public DateOnly ThisMonthEnd => new(LocalToday.Year, LocalToday.Month, DateTime.DaysInMonth(LocalToday.Year, LocalToday.Month));
+
+    private (DateOnly Start, DateOnly End) CurrentMonth() => (ThisMonthStart, ThisMonthEnd);
 
     /// <summary>
     /// A CSV text field: quoted, quotes doubled, and a leading formula character (= + - @ tab CR) neutralised with a
@@ -366,7 +367,7 @@ public class AnalyticsModel : LocalizedPageModel
                 .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
                 .ToListAsync(ct);
             CompanyOptions = SortedByLabel(companies.Select(c =>
-                new ScopeOption(c.Id, LabelOr(Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe), c.Id))));
+                new ScopeOption(c.Id, LabelOr(OrgNames.Desk(c.Name, c.DisplayName, c.NameHe), c.Id))));
         }
 
         if (moleculeIds.Count > 0)

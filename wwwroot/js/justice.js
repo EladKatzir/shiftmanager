@@ -536,10 +536,15 @@
         return target.closest(DRILL_ROW_SELECTOR);
     }
 
-    /** The row's drill target when it is a same-site path ("/x", not "//host" or "scheme:"), else null. */
+    /**
+     * The row's drill target when it is a same-site path, else null. The server builds it with Url.Page, so it is "/" followed by a
+     * letter ("/Admin/Analytics?..."). Anything else is refused: browsers read a backslash as a slash and drop tabs and newlines
+     * inside a URL, so "/\host", "/<TAB>/host" or "/ /host" could leave the site although they start with one "/"; "//host" and
+     * "scheme:" are refused by the same rule. Control characters and spaces are refused anywhere in the value.
+     */
     function drillHrefOf(row) {
         var href = row.getAttribute('data-drill-href');
-        if (!href || href.charAt(0) !== '/' || href.charAt(1) === '/') return null;
+        if (!href || !/^\/[A-Za-z]/.test(href) || /[\u0000- \u007f]/.test(href)) return null;
         return href;
     }
 

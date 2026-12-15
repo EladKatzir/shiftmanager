@@ -78,7 +78,7 @@ public class ShiftCandidateService : IShiftCandidateService
             .Where(c => companyIds.Contains(c.Id))
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync())
-            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
         var users = await _db.Users.IgnoreQueryFilters()
             .Where(u => u.IsActive && u.AccountType != AccountType.GroupUser && companyIds.Contains(u.CompanyId))
             .OrderBy(u => u.DisplayName)
@@ -99,7 +99,7 @@ public class ShiftCandidateService : IShiftCandidateService
                 .Where(c => companyIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
                 .ToListAsync())
-                .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
+                .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
             return users.Select(u => new EligibleCandidateDto(
                 u.Id, u.DisplayName, names.GetValueOrDefault(u.CompanyId))).ToList();
         }

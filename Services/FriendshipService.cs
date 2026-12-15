@@ -51,7 +51,7 @@ public class FriendshipService : IFriendshipService
             .Where(c => companyIds.Contains(c.Id))
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync())
-            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
 
         return friendships.Select(f =>
         {
@@ -325,7 +325,7 @@ public class FriendshipService : IFriendshipService
             .Where(c => companyIds.Contains(c.Id))
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync())
-            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
 
         return users.Select(u => new PotentialFriendDto(
             u.Id,

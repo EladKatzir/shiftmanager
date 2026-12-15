@@ -165,7 +165,7 @@ public class ShiftAssignmentService : IShiftAssignmentService
             .Where(c => userCompanyIds.Contains(c.Id))
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync())
-            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
 
         // Get assignment counts for this week
         var startOfWeek = GetStartOfWeek(DateOnly.FromDateTime(DateTime.Today));

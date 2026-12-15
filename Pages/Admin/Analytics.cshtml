@@ -202,17 +202,19 @@
             <span class="filter-label"><loc key="Justice_Period" /></span>
             <div class="time-presets" role="group" aria-label="@Localizer["Justice_PeriodPresets_Aria"]">
                 @{
-                    var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-                    var thisMonthStart = new DateOnly(today.Year, today.Month, 1);
+                    @* PT-14 fix round 1 (I-1): the server-local date and month bounds come from the model (PD-7), like the default period. *@
+                    var today = Model.LocalToday;
+                    var thisMonthStart = Model.ThisMonthStart;
+                    var thisMonthEnd = Model.ThisMonthEnd;
                     var lastMonthStart = thisMonthStart.AddMonths(-1);
                     var lastMonthEnd   = thisMonthStart.AddDays(-1);
                     var last3Start     = thisMonthStart.AddMonths(-3);
-                    bool isThisMonth  = Model.EffectivePeriodStart == thisMonthStart && Model.EffectivePeriodEnd >= today.AddDays(-1);
+                    bool isThisMonth  = Model.EffectivePeriodStart == thisMonthStart && Model.EffectivePeriodEnd == thisMonthEnd;
                     bool isLastMonth  = Model.EffectivePeriodStart == lastMonthStart && Model.EffectivePeriodEnd == lastMonthEnd;
                     bool isLast3      = Model.EffectivePeriodStart == last3Start && !isThisMonth && !isLastMonth;
                 }
                 <a class="preset-btn @(isThisMonth ? "active" : "")"
-                   href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = thisMonthStart.ToString("yyyy-MM-dd"), to = today.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
+                   href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = thisMonthStart.ToString("yyyy-MM-dd"), to = thisMonthEnd.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
                    aria-pressed="@(isThisMonth ? "true" : "false")"><loc key="Justice_Preset_ThisMonth" /></a>
                 <a class="preset-btn @(isLastMonth ? "active" : "")"
                    href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = lastMonthStart.ToString("yyyy-MM-dd"), to = lastMonthEnd.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
@@ -860,14 +862,13 @@ else
                   @if (activeDev.HasValue)
                   {
                     <span class="dev-pill dev-band-@activeBand.ToString().ToLowerInvariant()"
-                          aria-label="@Localizer["Justice_DevPill_Aria", FormatDeviation(activeDev), Localizer["Justice_Band_" + activeBand.ToString()]]"
-                          style="@(isLocked ? "opacity:.7;" : null)">
+                          aria-label="@Localizer["Justice_DevPill_Aria", FormatDeviation(activeDev), Localizer["Justice_Band_" + activeBand.ToString()]]">
                       <span class="dev-icon" aria-hidden="true">@BandIcon(activeBand)</span>@FormatDeviation(activeDev)
                     </span>
                   }
                   else
                   {
-                    <span class="dev-pill dev-band-notarget" style="@(isLocked ? "opacity:.7;" : null)">
+                    <span class="dev-pill dev-band-notarget">
                       <loc key="Justice_NoTarget" />
                     </span>
                   }
@@ -881,7 +882,7 @@ else
                       var delta = row.DeltaVsCompare.Value;
                       var deltaCss = delta > 0 ? "delta-up" : (delta < 0 ? "delta-down" : "delta-flat");
                       var deltaSymbol = delta > 0 ? "▲" : (delta < 0 ? "▼" : "—");
-                      <span class="delta-badge @deltaCss" style="@(isLocked ? "opacity:.7;" : null)">
+                      <span class="delta-badge @deltaCss">
                         @deltaSymbol @(delta != 0 ? Math.Abs(delta).ToString("F0") : "0")
                       </span>
                     }
