@@ -15,9 +15,9 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// 1 in the browser; 0.62 only with the animation removed). A naive repair that makes the .62 show would also lower every text carrier
 /// in the row (the lock badge and the "no target" pill fall to 2.2:1 - 2.9:1, the basis tag to 2.7:1 - 3.5:1).
 ///
-/// Decision: the row is dimmed by COLOUR, never by row-level opacity. The name and the cells take <c>--text-muted</c>; the two text
-/// carriers whose nominal pair is a light-theme near-miss (<c>--text-muted</c> on <c>--surface-soft</c> = 4.31:1: the lock badge and the
-/// "no target" pill) sit on <c>--surface</c> inside a locked row; the avatar initials are dimmed by colour instead of an inline opacity.
+/// Decision: the row is dimmed by COLOUR, never by row-level opacity. The name and the cells take <c>--text-muted</c>; the lock badge, whose
+/// nominal pair is a light-theme near-miss (<c>--text-muted</c> on <c>--surface-soft</c> = 4.31:1), sits on <c>--surface</c> (so does the
+/// "no target" pill, in EVERY row: the same near-miss, fixed in the nominal rule); the avatar initials are dimmed by colour instead of an inline opacity.
 ///
 /// What is pinned (CSS and page text, no browser; the rendered colours are proven in the browser, Phase B plan of the report):
 /// no rule of a locked row declares <c>opacity</c>; the row's text is dimmed by colour; and EVERY text carrier of a locked row passes
@@ -264,5 +264,33 @@ public class JusticeLockedRowDimTests
         }
 
         report.Should().BeEmpty($"every text carrier of a locked row must reach WCAG AA (4.5:1) in the {theme} theme; all carriers: " + string.Join(" | ", all));
+    }
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public void DeviationPills_OnAnyRow_PassAa_InBothThemes(string theme)
+    {
+        // Follow-up of F-4 (controller): the NON-locked "no target" pill had the same nominal near-miss as the lock badge
+        // (--text-muted on --surface-soft = 4.31:1 in light). The pill sits on its own background, so no hatch is involved.
+        var report = new List<string>();
+        var all = new List<string>();
+        foreach (var band in new[] { "over", "softover", "balanced", "softunder", "under", "notarget" })
+        {
+            var carrier = new Carrier($"deviation pill ({band})", new[] { ".dev-band-" + band }, Array.Empty<string>());
+            var decls = Cascade(carrier, theme);
+            decls.ContainsKey("color").Should().BeTrue($"{carrier.Name}: a colour must be declared");
+            decls.ContainsKey("background").Should().BeTrue($"{carrier.Name}: the colour is paired with its own background in the same rule");
+
+            var foreground = HexOfDeclaration(theme, carrier.Name, "color", decls["color"]);
+            var background = HexOfDeclaration(theme, carrier.Name, "background", decls["background"]);
+            var ratio = Contrast(foreground, background);
+            var line = $"{carrier.Name}: {decls["color"]} {foreground} on {background} = {ratio:F2}:1";
+            all.Add(line);
+            if (ratio < 4.5)
+                report.Add(line);
+        }
+
+        report.Should().BeEmpty($"every deviation pill must reach WCAG AA (4.5:1) in the {theme} theme; all pills: " + string.Join(" | ", all));
     }
 }

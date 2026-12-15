@@ -838,8 +838,8 @@ table.jt tbody tr.drillable:hover .drill-arr { transform: translateX(3px); color
    Dimmed by COLOUR, never by a row-level opacity (PT-14 fix round 2, browser check F-4): the <tr> also carries .table-row-anim
    (animation: fadeIn ... both, fadeIn ends on opacity: 1), and an animation with fill-mode both outranks every normal declaration,
    so "opacity: .62" here never applied (the row painted at 1). Had it applied, it would also have multiplied into the text
-   carriers (lock badge, no-target pill, basis tag fell to 2.2:1 - 3.5:1). The name and the figures take --text-muted; the two
-   carriers whose nominal pair is a light-theme near-miss (--text-muted on --surface-soft = 4.31:1) sit on --surface; every pair
+   carriers (lock badge, no-target pill, basis tag fell to 2.2:1 - 3.5:1). The name and the figures take --text-muted; the lock
+   badge, whose nominal pair is a light-theme near-miss (--text-muted on --surface-soft = 4.31:1), sits on --surface (as does the no-target pill, in every row); every pair
    stays >= 4.5:1 in both themes (JusticeLockedRowDimTests). The sparkline / share-fill / avatar are graphics or decorative. */
 table.jt tbody tr.locked {
   cursor: default;
@@ -858,8 +858,7 @@ table.jt tbody tr.locked:hover { background: repeating-linear-gradient(135deg, t
 table.jt tbody tr.locked td,
 table.jt tbody tr.locked .row-name-text { color: var(--text-muted); }
 table.jt tbody tr.locked .row-avatar-init { background: var(--surface); color: var(--text-muted); }
-table.jt tbody tr.locked .lock-badge,
-table.jt tbody tr.locked .dev-pill.dev-band-notarget { background: var(--surface); }
+table.jt tbody tr.locked .lock-badge { background: var(--surface); }
 
 /* Name cell */
 .row-name-cell { display: flex; align-items: center; gap: 0.5rem; }
@@ -918,7 +917,8 @@ table.jt tbody tr.locked .dev-pill.dev-band-notarget { background: var(--surface
 .dev-band-balanced  { background: var(--success-soft); color: var(--success) !important; }
 .dev-band-softunder { background: var(--accent-soft);  color: var(--primary) !important; }
 .dev-band-under     { background: var(--info-soft);    color: var(--info)    !important; }
-.dev-band-notarget  { background: var(--surface-soft); color: var(--text-muted) !important; border: 1px solid var(--border); }
+/* --text-muted on --surface-soft is 4.31:1 in light (below AA); on --surface it is 4.76:1 light / 6.16:1 dark. The 1px border keeps the pill shape. */
+.dev-band-notarget  { background: var(--surface); color: var(--text-muted) !important; border: 1px solid var(--border); }
 [data-theme="dark"] .dev-band-softunder { color: var(--accent) !important; }
 [data-theme="dark"] .dev-band-under     { color: var(--accent) !important; }
 
