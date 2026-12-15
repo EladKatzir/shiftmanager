@@ -40,6 +40,33 @@ public class CompanyLocalizationService : ICompanyLocalizationService
     /// </summary>
     private string GetCacheKey(int companyId, string culture) => $"localization:{companyId}:{culture}";
 
+    // Q-OWNER-2: the STORAGE format of OverrideValue is the text HTML-encoded exactly once - every row ever written went through
+    // ToStored (it was the write path long before this note), so no migration is needed and no row is in another format. Every
+    // READ goes through FromStored, which decodes exactly once: callers always get the PLAIN text, and each sink applies its own
+    // encoding once (Razor @, the <loc> tag helper's SetContent, attribute values, the JSON serializer, HtmlEncode in the e-mail
+    // bodies; PDF / Excel / CSV / e-mail subjects are plain text). Returning the stored text made every sink encode a second time
+    // ("Fish &amp;amp; Chips"). Because the stored text is always encoded once, the decode is exact: a user who types a literal
+    // "&amp;" gets "&amp;" back. The encoding is NOT the XSS defence (the sinks are); it is only the storage format.
+    private static string ToStored(string plain) => WebUtility.HtmlEncode(plain);
+
+    private static string FromStored(string stored) => WebUtility.HtmlDecode(stored);
+
+    /// <summary>A detached copy of <paramref name="row"/> carrying the plain text (never the tracked entity: a later
+    /// SaveChanges in the same request would write the decoded text back over the stored format).</summary>
+    private static CompanyLocalizationOverride Plain(CompanyLocalizationOverride row) => new()
+    {
+        Id = row.Id,
+        CompanyId = row.CompanyId,
+        Culture = row.Culture,
+        ResourceKey = row.ResourceKey,
+        OverrideValue = FromStored(row.OverrideValue),
+        IsActive = row.IsActive,
+        CreatedAt = row.CreatedAt,
+        CreatedBy = row.CreatedBy,
+        UpdatedAt = row.UpdatedAt,
+        UpdatedBy = row.UpdatedBy
+    };
+
     public async Task<Dictionary<string, string>> GetOverridesAsync(int companyId, string culture)
     {
         var cacheKey = GetCacheKey(companyId, culture);
@@ -56,11 +83,12 @@ public class CompanyLocalizationService : ICompanyLocalizationService
         // tenant was another desk cached an empty set for X, so X's own users lost every override (the <loc> tag helper reads the
         // same cache). Bounded to that one desk, active rows only; only display strings of the named desk are returned.
         // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by o.CompanyId == companyId (the desk the caller names).
-        var overrides = await _db.CompanyLocalizationOverrides
+        var rows = await _db.CompanyLocalizationOverrides
             .IgnoreQueryFilters()
             .Where(o => o.CompanyId == companyId && o.Culture == culture && o.IsActive)
             .Select(o => new { o.ResourceKey, o.OverrideValue })
-            .ToDictionaryAsync(o => o.ResourceKey, o => o.OverrideValue);
+            .ToListAsync();
+        var overrides = rows.ToDictionary(o => o.ResourceKey, o => FromStored(o.OverrideValue)); // Q-OWNER-2: plain text
 
         // Cache for 1 hour (long-lived, invalidated on updates)
         _cache.Set(cacheKey, overrides, TimeSpan.FromHours(1));
@@ -79,8 +107,10 @@ public class CompanyLocalizationService : ICompanyLocalizationService
 
     public async Task<CompanyLocalizationOverride?> GetOverrideAsync(int companyId, string culture, string resourceKey)
     {
-        return await _db.CompanyLocalizationOverrides
+        var row = await _db.CompanyLocalizationOverrides
+            .AsNoTracking()
             .FirstOrDefaultAsync(o => o.CompanyId == companyId && o.Culture == culture && o.ResourceKey == resourceKey && o.IsActive);
+        return row is null ? null : Plain(row); // Q-OWNER-2: plain text, detached
     }
 
     public async Task<List<CompanyLocalizationOverride>> SearchOverridesAsync(int companyId, string? culture = null, string? searchTerm = null)
@@ -97,13 +127,19 @@ public class CompanyLocalizationService : ICompanyLocalizationService
         {
             // EF Core cannot translate Contains(s, StringComparison.X). Pre-lower client-side.
             var searchLower = searchTerm.ToLowerInvariant();
-            query = query.Where(o => o.ResourceKey.ToLower().Contains(searchLower) || o.OverrideValue.ToLower().Contains(searchLower));
+            // Q-OWNER-2: the column holds the stored (encoded) text; match the term as typed and in its stored form.
+            var storedLower = ToStored(searchLower);
+            query = query.Where(o => o.ResourceKey.ToLower().Contains(searchLower)
+                || o.OverrideValue.ToLower().Contains(searchLower)
+                || o.OverrideValue.ToLower().Contains(storedLower));
         }
 
-        return await query
+        var rows = await query
+            .AsNoTracking()
             .OrderBy(o => o.Culture)
             .ThenBy(o => o.ResourceKey)
             .ToListAsync();
+        return rows.Select(Plain).ToList(); // Q-OWNER-2: plain text, detached
     }
 
     public async Task UpsertOverrideAsync(int companyId, string culture, string resourceKey, string overrideValue, int userId)
@@ -119,8 +155,8 @@ public class CompanyLocalizationService : ICompanyLocalizationService
         if (existing != null)
         {
             // Update existing
-            var oldValue = existing.OverrideValue;
-            existing.OverrideValue = WebUtility.HtmlEncode(overrideValue); // SECURITY: HTML encode
+            var oldValue = FromStored(existing.OverrideValue);
+            existing.OverrideValue = ToStored(overrideValue); // storage format (Q-OWNER-2), not the XSS defence
             existing.UpdatedAt = DateTime.UtcNow;
             existing.UpdatedBy = userId;
             existing.IsActive = true;
@@ -144,7 +180,7 @@ public class CompanyLocalizationService : ICompanyLocalizationService
                 CompanyId = companyId,
                 Culture = culture,
                 ResourceKey = resourceKey,
-                OverrideValue = WebUtility.HtmlEncode(overrideValue),
+                OverrideValue = ToStored(overrideValue),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = userId,
@@ -193,7 +229,7 @@ public class CompanyLocalizationService : ICompanyLocalizationService
         foreach (var kvp in overrides)
         {
             var resourceKey = kvp.Key;
-            var overrideValue = WebUtility.HtmlEncode(kvp.Value);
+            var overrideValue = ToStored(kvp.Value);
 
             if (existingOverrides.TryGetValue(resourceKey, out var existing))
             {
@@ -262,7 +298,7 @@ public class CompanyLocalizationService : ICompanyLocalizationService
         await _auditLogService.LogUserActionAsync(
             userId, "LocalizationOverrideDeleted", "CompanyLocalizationOverride", existing.Id,
             $"Deleted override for key '{resourceKey}'",
-            JsonSerializer.Serialize(new { culture, resourceKey, value = existing.OverrideValue }));
+            JsonSerializer.Serialize(new { culture, resourceKey, value = FromStored(existing.OverrideValue) }));
 
         _logger.LogInformation("Deleted override: CompanyId={CompanyId}, Culture={Culture}, Key={Key}",
             companyId, culture, resourceKey);
