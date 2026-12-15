@@ -132,7 +132,8 @@ public class AuditLogModel : LocalizedPageModel
 
             // Generate CSV. PT-24: every field goes through CsvSafe (quoted, quotes doubled, formula characters neutralised).
             var csv = new System.Text.StringBuilder();
-            csv.AppendLine("Timestamp,User,Action,Entity Type,Entity ID,Description,IP Address");
+            // The screen shows local time; the file keeps the stored UTC time, and its header says so.
+            csv.AppendLine("Timestamp (UTC),User,Action,Entity Type,Entity ID,Description,IP Address");
 
             for (var i = 0; i < logs.Count; i++)
             {

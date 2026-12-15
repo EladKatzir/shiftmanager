@@ -8,11 +8,14 @@ namespace ShiftManager.Services;
 /// <summary>
 /// PT-24: <see cref="IAuditReferenceResolver"/> over the application database. Names are read at the moment a page is shown
 /// (no cache that outlives the request), so a renamed person shows under the name he has now and a deleted one reads "#N (deleted)".
-/// <para><b>What it may read.</b> An audit row lists ids of people and shifts of other desks as well (an Owner assigns across
-/// desks, a person is moved between desks), and the tenant query filter would hide those names and make a live person read
-/// "(deleted)". So the lookups ignore that filter, but only for the ids printed in the descriptions of the rows the caller
-/// ALREADY shows its viewer, and only the display name (plus, for a shift instance, its date and shift name) comes back. No row,
-/// e-mail or other column is read, and nothing is returned for an id that no shown row printed.</para>
+/// <para><b>Whose names it may read.</b> A description can carry text a user typed ("Created chore 'user 400'"), so the ids in it
+/// are NOT ids the viewer is entitled to see. The caller says which scope applies (<c>crossDesk</c>). <b>Desk scope</b>
+/// (<c>false</c>: the desk audit page and its CSV): the names are read THROUGH the tenant filter, so only the viewed desk's people
+/// and shifts are named (a shift type only when the viewed desk has shifts of it); a reference the filter hides stays exactly as
+/// stored and is never turned into "(deleted)", so the page cannot be used to probe other desks. <b>Cross-desk scope</b>
+/// (<c>true</c>: the Owner's search, whose viewer sees every desk anyway): the tenant filter is ignored, because an Owner's audit
+/// row lists people and shifts of every desk and the filter would make a live person read "(deleted)". Either way only the display
+/// name (plus, for a shift instance, its date and shift name) comes back: no row, e-mail or other column is read.</para>
 /// </summary>
 public sealed class AuditReferenceResolver : IAuditReferenceResolver
 {
@@ -62,9 +65,9 @@ public sealed class AuditReferenceResolver : IAuditReferenceResolver
             if (userIds.Count == 0 && typeIds.Count == 0 && instanceIds.Count == 0)
                 return stored;
 
-            var people = userIds.Count == 0 ? new Dictionary<int, string?>() : await LoadPeopleAsync(userIds);
-            var types = typeIds.Count == 0 ? new Dictionary<int, string?>() : await LoadShiftTypesAsync(typeIds);
-            var instances = instanceIds.Count == 0 ? new Dictionary<int, (string? Name, DateOnly Date)>() : await LoadInstancesAsync(instanceIds);
+            var people = userIds.Count == 0 ? new Dictionary<int, string?>() : await LoadPeopleAsync(userIds, crossDesk);
+            var types = typeIds.Count == 0 ? new Dictionary<int, string?>() : await LoadShiftTypesAsync(typeIds, crossDesk);
+            var instances = instanceIds.Count == 0 ? new Dictionary<int, (string? Name, DateOnly Date)>() : await LoadInstancesAsync(instanceIds, crossDesk);
 
             var result = new List<string>(stored.Count);
             foreach (var text in stored)
@@ -73,13 +76,17 @@ public sealed class AuditReferenceResolver : IAuditReferenceResolver
                 {
                     if (!int.TryParse(m.Groups["id"].Value, out var id))
                         return m.Value;
+                    // Desk scope: what the tenant filter hid is not in the dictionaries, and the reference stays as stored (it must
+                    // not read "(deleted)": that would tell the viewer the id is unknown to this desk, or does not exist at all).
+                    // Cross-desk scope: an id nobody has is a deleted person or shift.
                     return KindOf(m) switch
                     {
-                        RefKind.Person => AuditText.Person(id, people.GetValueOrDefault(id)),
-                        RefKind.ShiftType => AuditText.ShiftType(id, types.GetValueOrDefault(id)),
-                        _ => instances.TryGetValue(id, out var inst)
-                                ? AuditText.Instance(id, inst.Name, inst.Date)
-                                : AuditText.Instance(id, null, null)
+                        RefKind.Person => people.TryGetValue(id, out var person) ? AuditText.Person(id, person)
+                            : crossDesk ? AuditText.Person(id, null) : m.Value,
+                        RefKind.ShiftType => types.TryGetValue(id, out var type) ? AuditText.ShiftType(id, type)
+                            : crossDesk ? AuditText.ShiftType(id, null) : m.Value,
+                        _ => instances.TryGetValue(id, out var inst) ? AuditText.Instance(id, inst.Name, inst.Date)
+                            : crossDesk ? AuditText.Instance(id, null, null) : m.Value
                     };
                 }));
             }
@@ -103,39 +110,42 @@ public sealed class AuditReferenceResolver : IAuditReferenceResolver
         return RefKind.Person; // "user" and "trainee" are both people
     }
 
-    private async Task<Dictionary<int, string?>> LoadPeopleAsync(HashSet<int> ids)
+    private async Task<Dictionary<int, string?>> LoadPeopleAsync(HashSet<int> ids, bool crossDesk)
     {
         var idList = ids.ToList();
-        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - ONE batched read of DisplayName only, bounded by the user ids
-        // printed in the descriptions of the audit rows the caller already shows its viewer. The tenant filter would hide a
-        // person of another desk (cross-desk assignments, moves) and name him "(deleted)"; no other column is read.
-        var rows = await _db.Users.IgnoreQueryFilters().AsNoTracking()
+        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here ONLY in cross-desk scope, which only the Owner search asks for (its
+        // page is Grant:AdminAccess and already reads every desk's audit rows): ONE batched read of DisplayName only. In desk
+        // scope the query is NOT filter-free: the tenant filter applies, so a typed "user 400" never names another desk's person.
+        var users = crossDesk ? _db.Users.IgnoreQueryFilters() : _db.Users;
+        var rows = await users.AsNoTracking()
             .Where(u => idList.Contains(u.Id))
             .Select(u => new { u.Id, u.DisplayName })
             .ToListAsync();
         return rows.ToDictionary(r => r.Id, r => (string?)r.DisplayName);
     }
 
-    private async Task<Dictionary<int, string?>> LoadShiftTypesAsync(HashSet<int> ids)
+    private async Task<Dictionary<int, string?>> LoadShiftTypesAsync(HashSet<int> ids, bool crossDesk)
     {
         var idList = ids.ToList();
-        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - ONE batched read of the shift type's key and English name only,
-        // bounded by the shift type ids printed in the descriptions of audit rows the viewer already sees; a shift type of
-        // another desk's scope must be named too.
-        var rows = await _db.ShiftTypes.IgnoreQueryFilters().AsNoTracking()
+        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here ONLY in cross-desk scope (the Owner search): ONE batched read of the
+        // shift type's key and English name only. A shift type has no tenant filter of its own, so in desk scope it is named only
+        // when the viewed desk has shifts of it - the existence test reads the shift instances THROUGH their tenant filter.
+        var types = crossDesk ? _db.ShiftTypes.IgnoreQueryFilters() : _db.ShiftTypes.Where(t => _db.ShiftInstances.Any(i => i.ShiftTypeId == t.Id));
+        var rows = await types.AsNoTracking()
             .Where(t => idList.Contains(t.Id))
             .Select(t => new { t.Id, t.Key, t.NameEn })
             .ToListAsync();
         return rows.ToDictionary(r => r.Id, r => (string?)new ShiftType { Key = r.Key, NameEn = r.NameEn }.Name);
     }
 
-    private async Task<Dictionary<int, (string? Name, DateOnly Date)>> LoadInstancesAsync(HashSet<int> ids)
+    private async Task<Dictionary<int, (string? Name, DateOnly Date)>> LoadInstancesAsync(HashSet<int> ids, bool crossDesk)
     {
         var idList = ids.ToList();
-        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - ONE batched read of each shift instance's name, date and its
-        // shift type's name only, bounded by the shift instance ids printed in the descriptions of audit rows the viewer
-        // already sees; a shared (molecule-wide) shift of another desk must be named too.
-        var rows = await _db.ShiftInstances.IgnoreQueryFilters().AsNoTracking()
+        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here ONLY in cross-desk scope (the Owner search): ONE batched read of each
+        // shift instance's name, date and its shift type's name only. In desk scope the tenant filter applies, so a typed
+        // "shift instance 9000" never names another desk's shift.
+        var instances = crossDesk ? _db.ShiftInstances.IgnoreQueryFilters() : _db.ShiftInstances;
+        var rows = await instances.AsNoTracking()
             .Where(i => idList.Contains(i.Id))
             .Select(i => new { i.Id, i.Name, i.WorkDate, TypeKey = i.ShiftType.Key, TypeNameEn = i.ShiftType.NameEn })
             .ToListAsync();

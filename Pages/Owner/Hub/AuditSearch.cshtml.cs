@@ -137,7 +137,8 @@ public class AuditSearchModel : PageModel
 
             // PT-24: every field goes through CsvSafe (quoted, quotes doubled, formula characters neutralised).
             var csv = new System.Text.StringBuilder();
-            csv.AppendLine("Timestamp,User,Email,Action,Entity Type,Entity ID,Description,IP Address,Company ID");
+            // The screen shows local time; the file keeps the stored UTC time, and its header says so.
+            csv.AppendLine("Timestamp (UTC),User,Email,Action,Entity Type,Entity ID,Description,IP Address,Company ID");
 
             for (var i = 0; i < logs.Count; i++)
             {
