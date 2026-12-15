@@ -10,7 +10,25 @@ public static class BackupFolderMaintenance
 {
     /// <summary>Every backup file in <paramref name="directory"/> (files the application does not write as backups, side
     /// files and scratch files are not listed). The timestamp is the one in the name, the write time if the name has none.</summary>
-    public static IReadOnlyList<BackupFileEntry> Scan(string directory) => throw new NotImplementedException();
+    public static IReadOnlyList<BackupFileEntry> Scan(string directory)
+    {
+        var entries = new List<BackupFileEntry>();
+        if (!Directory.Exists(directory))
+            return entries;
+
+        foreach (var path in Directory.EnumerateFiles(directory))
+        {
+            var name = Path.GetFileName(path);
+            var kind = BackupFileNames.ClassOf(name);
+            if (kind is null)
+                continue;
+
+            var info = new FileInfo(path);
+            entries.Add(new BackupFileEntry(name, kind.Value, BackupFileNames.TimestampOf(name) ?? info.LastWriteTime, info.Length));
+        }
+
+        return entries;
+    }
 
     /// <summary>Deletes what the policy selects (and the <c>-wal</c>/<c>-shm</c> side files of those), and sweeps scratch
     /// files older than a day. A file named in <paramref name="protectedNames"/> is never deleted.</summary>
@@ -18,6 +36,53 @@ public static class BackupFolderMaintenance
         string directory,
         BackupRetentionOptions options,
         DateTime nowLocal,
-        IReadOnlyCollection<string>? protectedNames = null) =>
-        throw new NotImplementedException();
+        IReadOnlyCollection<string>? protectedNames = null)
+    {
+        var deleted = new List<string>();
+        var failed = new List<string>();
+        if (!Directory.Exists(directory))
+            return new BackupRetentionOutcome(deleted, failed);
+
+        var protect = new HashSet<string>(protectedNames ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var name in BackupRetentionPolicy.SelectForDeletion(Scan(directory), options, nowLocal))
+        {
+            if (protect.Contains(name))
+                continue;
+
+            var path = Path.Combine(directory, name);
+            try
+            {
+                File.Delete(path);
+                foreach (var side in new[] { path + "-wal", path + "-shm" })
+                    if (File.Exists(side))
+                        File.Delete(side);
+                deleted.Add(name);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(name);
+            }
+        }
+
+        SweepStaleScratchFiles(directory, nowLocal);
+        return new BackupRetentionOutcome(deleted, failed);
+    }
+
+    private static void SweepStaleScratchFiles(string directory, DateTime nowLocal)
+    {
+        foreach (var path in Directory.EnumerateFiles(directory))
+        {
+            if (!BackupFileNames.IsTemporary(Path.GetFileName(path)))
+                continue;
+            try
+            {
+                if (nowLocal - File.GetLastWriteTime(path) > TimeSpan.FromDays(1))
+                    File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A scratch file that is in use right now is not stale; the next pass looks again.
+            }
+        }
+    }
 }

@@ -8,7 +8,7 @@ namespace ShiftManager.Services;
 //   18010-18019: PerformBackupAsync flow (10 used)
 //   18020-18029: Encryption + completion + cleanup-on-failure (5 used)
 //   18030-18039: CleanupOldAuditLogsAsync (2 used)
-//   18040-18049: CleanupOldBackups (4 used)
+//   18040-18049: (formerly CleanupOldBackups; retention is now Services/Backup, PT-29, logged by BackupLog 18100-18199)
 public partial class DatabaseBackupService
 {
     // ── ExecuteAsync lifecycle / scheduling ────────────────────────────────
@@ -102,24 +102,6 @@ public partial class DatabaseBackupService
     [LoggerMessage(EventId = 18031, Level = LogLevel.Warning,
         Message = "Failed to clean up old audit log entries")]
     private static partial void LogAuditLogCleanupFailed(ILogger logger, System.Exception ex);
-
-    // ── CleanupOldBackups ──────────────────────────────────────────────────
-
-    [LoggerMessage(EventId = 18040, Level = LogLevel.Information,
-        Message = "Deleted old backup: {FileName} (created {Date})")]
-    private static partial void LogOldBackupDeleted(ILogger logger, string fileName, System.DateTime date);
-
-    [LoggerMessage(EventId = 18041, Level = LogLevel.Warning,
-        Message = "Failed to delete old backup: {FileName}")]
-    private static partial void LogOldBackupDeleteFailed(ILogger logger, System.Exception ex, string fileName);
-
-    [LoggerMessage(EventId = 18042, Level = LogLevel.Information,
-        Message = "Cleaned up {Count} old backup(s), retained max {Max}")]
-    private static partial void LogOldBackupsCleanedUp(ILogger logger, int count, int max);
-
-    [LoggerMessage(EventId = 18043, Level = LogLevel.Warning,
-        Message = "Error during backup cleanup")]
-    private static partial void LogBackupCleanupError(ILogger logger, System.Exception ex);
 
     // ── StopAsync ──────────────────────────────────────────────────────────
 

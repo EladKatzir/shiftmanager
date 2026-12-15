@@ -24,12 +24,40 @@ public sealed record BackupRetentionOptions(
     public const string ConfigSection = "Backup:Retention";
 
     /// <summary>Reads <c>Backup:Retention:{Daily,Weekly,Monthly,Manual,Safety,PreMigration}</c>; a missing or unreadable key keeps its default.</summary>
-    public static BackupRetentionOptions From(IConfiguration configuration) => throw new NotImplementedException();
+    public static BackupRetentionOptions From(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var d = new BackupRetentionOptions();
+        return new BackupRetentionOptions(
+            Read(configuration, nameof(Daily), d.Daily),
+            Read(configuration, nameof(Weekly), d.Weekly),
+            Read(configuration, nameof(Monthly), d.Monthly),
+            Read(configuration, nameof(Manual), d.Manual),
+            Read(configuration, nameof(Safety), d.Safety),
+            Read(configuration, nameof(PreMigration), d.PreMigration));
+    }
+
+    private static int Read(IConfiguration configuration, string key, int fallback) =>
+        int.TryParse(configuration[$"{ConfigSection}:{key}"], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : fallback;
 
     /// <summary>The same options with every count in range: at least 1 for the daily tier and the single-count kinds
     /// (the newest backup of a kind is never deleted), at least 0 for the weekly and monthly tiers.</summary>
-    public BackupRetentionOptions Normalised() => throw new NotImplementedException();
+    public BackupRetentionOptions Normalised() => new(
+        Math.Max(Daily, 1),
+        Math.Max(Weekly, 0),
+        Math.Max(Monthly, 0),
+        Math.Max(Manual, 1),
+        Math.Max(Safety, 1),
+        Math.Max(PreMigration, 1));
 
     /// <summary>A one-line description for the service start log.</summary>
-    public string Describe() => throw new NotImplementedException();
+    public string Describe()
+    {
+        var n = Normalised();
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"nightly {n.Daily} daily + {n.Weekly} weekly + {n.Monthly} monthly, manual {n.Manual}, pre-restore/pre-purge {n.Safety} each, pre-migration {n.PreMigration}");
+    }
 }

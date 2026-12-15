@@ -624,13 +624,15 @@ using (var scope = app.Services.CreateScope())
                 File.Copy(dbFilePath, preMigrationPath, overwrite: false);
                 LogPreMigrationBackupCreated(logger, preMigrationPath, new FileInfo(preMigrationPath).Length / 1024.0);
 
-                // Clean up old pre-migration backups — keep only the 2 most recent
+                // Clean up old pre-migration backups. PT-29 (R171, Q27 = B): they stay uncompressed (a fast rollback after a
+                // failed upgrade) and the newest Backup:Retention:PreMigration (default 3) are kept.
                 try
                 {
+                    var preMigrationKeep = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised().PreMigration;
                     var preMigrationFiles = Directory.GetFiles(backupDir, "app.db.pre-migration-*")
                         .Select(f => new FileInfo(f))
                         .OrderByDescending(f => f.LastWriteTime)
-                        .Skip(2)
+                        .Skip(preMigrationKeep)
                         .ToList();
                     foreach (var oldFile in preMigrationFiles)
                     {

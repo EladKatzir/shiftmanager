@@ -143,7 +143,7 @@ public sealed class BackupFolderMaintenanceTests : IDisposable
 
         BackupFolderMaintenance.ApplyRetention(_f.BackupsDir, new BackupRetentionOptions(), Now);
 
-        Names().Should().BeEquivalentTo(new[] { "restore_fresh.restoretmp", "backup_20261216_030000.db.zip" });
+        Names().Should().BeEquivalentTo("restore_fresh.restoretmp", "backup_20261216_030000.db.zip");
     }
 
     [Fact]

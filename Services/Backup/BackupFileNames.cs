@@ -57,21 +57,44 @@ public static class BackupFileNames
     /// (those files are never touched by retention). WAL/SHM side files and scratch files are not backups either.</summary>
     public static BackupClass? ClassOf(string fileName)
     {
-        throw new NotImplementedException();
+        if (string.IsNullOrEmpty(fileName) || IsSidecar(fileName) || IsTemporary(fileName))
+            return null;
+        if (fileName.StartsWith(NightlyPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.Nightly;
+        if (fileName.StartsWith(PreMigrationPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PreMigration;
+        if (fileName.StartsWith(ManualPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.Manual;
+        if (fileName.StartsWith(PreRestorePrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PreRestore;
+        if (fileName.StartsWith(PrePurgePrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PrePurge;
+        return null;
     }
 
     /// <summary>The local time embedded in a backup file name (<c>yyyyMMdd-HHmmss</c> or <c>yyyyMMdd_HHmmss</c>), or <c>null</c>.</summary>
     public static DateTime? TimestampOf(string fileName)
     {
-        throw new NotImplementedException();
+        if (string.IsNullOrEmpty(fileName)) return null;
+        try
+        {
+            var m = TimestampPattern.Match(fileName);
+            if (!m.Success) return null;
+            return DateTime.TryParseExact(m.Groups["d"].Value + m.Groups["t"].Value, "yyyyMMddHHmmss",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var ts)
+                ? ts
+                : null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
     }
 
     /// <summary>A <c>-wal</c> / <c>-shm</c> side file written next to a copied (not <c>VACUUM INTO</c>) backup.</summary>
-    public static bool IsSidecar(string fileName) => throw new NotImplementedException();
+    public static bool IsSidecar(string fileName) =>
+        fileName.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith("-shm", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A scratch file this feature creates and removes itself.</summary>
-    public static bool IsTemporary(string fileName) => throw new NotImplementedException();
+    public static bool IsTemporary(string fileName) =>
+        fileName.EndsWith(RestoreTempExtension, StringComparison.OrdinalIgnoreCase)
+        || fileName.EndsWith(ZipTempExtension, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The zip a backup file is compressed into: the file's own name plus <c>.zip</c>, one entry named like the file.</summary>
-    public static string ZipNameFor(string fileName) => throw new NotImplementedException();
+    public static string ZipNameFor(string fileName) => fileName + ZipExtension;
 }

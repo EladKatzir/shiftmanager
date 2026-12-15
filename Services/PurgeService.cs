@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Services.Backup;
 
 namespace ShiftManager.Services;
 
@@ -559,8 +560,13 @@ public partial class PurgeService : IPurgeService
     ///
     /// Any failure - missing database, unreadable source, backup file already there, SQLite error - is wrapped in an
     /// <see cref="InvalidOperationException"/> and aborts the purge, exactly as before.
+    ///
+    /// PT-29 (R171): the finished copy is then zipped (<c>pre_purge_{timestamp}.db.zip</c>; the uncompressed file is deleted once
+    /// the zip verified) and only the last three pre-purge copies are kept (<c>Backup:Retention:Safety</c>). A copy that cannot
+    /// be zipped stays as the uncompressed <c>.db</c>: it is a complete backup, so the purge goes on. The returned path is
+    /// whichever file is on disk.
     /// </summary>
-    /// <param name="backupsDir">Test seam. Production passes nothing: the folder is <c>Backups</c> under the current directory.</param>
+    /// <param name="backupsDir">Test seam. Production passes nothing: the folder is the configured <c>Backup:Directory</c> (default <c>Backups</c> under the current directory), the one the Owner Backup page lists.</param>
     internal async Task<string> CreatePrePurgeBackupAsync(string? backupsDir = null)
     {
         try
@@ -572,7 +578,7 @@ public partial class PurgeService : IPurgeService
                 throw new FileNotFoundException("Database file not found", dbPath);
             }
 
-            backupsDir ??= Path.Combine(Directory.GetCurrentDirectory(), "Backups");
+            backupsDir ??= Path.GetFullPath(_configuration.GetValue<string>("Backup:Directory") ?? "Backups");
             Directory.CreateDirectory(backupsDir);
 
             var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
@@ -594,7 +600,10 @@ public partial class PurgeService : IPurgeService
             }
 
             _logger.LogInformation("Pre-purge backup created successfully");
-            return backupFilePath;
+
+            // Never throws: a zip that fails leaves this uncompressed copy, which is a complete backup.
+            var finalized = await BackupFinalizer.ZipAndPruneAsync(backupFilePath, BackupRetentionOptions.From(_configuration), _logger);
+            return finalized.FinalPath;
         }
         catch (Exception ex)
         {

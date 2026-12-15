@@ -17901,4 +17901,10 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <data name="Owner_Backup_RetentionHelp" xml:space="preserve">
+    <value>גיבויים נוצרים אוטומטית בעליית האפליקציה ופעם ביום בשעה {0}, ונשמרים כקובצי zip. מחזור שמירה: גיבויי מערכת יומי ×{1}, שבועי ×{2}, חודשי ×{3}; {4} הגיבויים הידניים האחרונים; {5} עותקי הביטחון האחרונים לפני שחזור ו-{5} לפני מחיקת נתונים; {6} העותקים האחרונים לפני מיגרציה (נשמרים ללא דחיסה לשחזור מהיר). אפשר גם ליצור גיבוי ידני בכפתור שלמעלה.</value>
+  </data>
+  <data name="Owner_Backup_TotalSize" xml:space="preserve">
+    <value>סה״כ: {0} ב-{1} קבצים</value>
+  </data>
 </root>

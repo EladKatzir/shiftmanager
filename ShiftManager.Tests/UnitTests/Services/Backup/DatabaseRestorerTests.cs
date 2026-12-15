@@ -199,7 +199,7 @@ public sealed class DatabaseRestorerTests : IDisposable
     {
         // Three old pre-restore zips, a manual backup and a nightly one: the fourth pre-restore copy pushes out the oldest only.
         var now = DateTime.Now;
-        var oldCopies = new[] { 5, 4, 3 }.Select(d => $"pre_restore_{now.AddDays(-d):yyyyMMdd_HHmmss}.db.zip").ToList();
+        var oldCopies = Enumerable.Range(3, 3).Reverse().Select(d => $"pre_restore_{now.AddDays(-d):yyyyMMdd_HHmmss}.db.zip").ToList();
         foreach (var n in oldCopies) BackupTestFolder.TouchFile(_f.BackupsDir, n, now.AddDays(-1));
         BackupTestFolder.TouchFile(_f.BackupsDir, $"backup_{now.AddDays(-30):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-30));
         BackupTestFolder.TouchFile(_f.BackupsDir, $"app.db.backup-{now.AddDays(-30):yyyyMMdd-HHmmss}-scheduled.zip", now.AddDays(-30));

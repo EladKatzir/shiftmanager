@@ -242,17 +242,13 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
 
         page.OnGet();
 
-        page.SystemBackups.Select(b => b.FileName).Should().BeEquivalentTo(new[]
-        {
+        page.SystemBackups.Select(b => b.FileName).Should().BeEquivalentTo(
             "app.db.backup-20261215-030000-scheduled.zip", "app.db.backup-20261214-030000-startup",
-            "app.db.backup-20261213-030000-scheduled.enc", "app.db.pre-migration-20261212-030000",
-        });
+            "app.db.backup-20261213-030000-scheduled.enc", "app.db.pre-migration-20261212-030000");
         page.SystemBackups.Should().OnlyContain(b => b.IsSystemBackup);
-        page.Backups.Select(b => b.FileName).Should().BeEquivalentTo(new[]
-        {
+        page.Backups.Select(b => b.FileName).Should().BeEquivalentTo(
             "backup_20261215_101010.db.zip", "backup_20261214_101010.db", "pre_restore_20261213_101010.db.zip",
-            "pre_purge_20261212_101010.db.zip", "dropped_by_hand.db", "dropped_by_hand.zip",
-        });
+            "pre_purge_20261212_101010.db.zip", "dropped_by_hand.db", "dropped_by_hand.zip");
         page.ManualTotalBytes.Should().Be(6 * 64);
         page.SystemTotalBytes.Should().Be(4 * 64);
     }

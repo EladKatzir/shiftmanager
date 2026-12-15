@@ -108,8 +108,7 @@ public sealed class BackupFinalizerTests : IDisposable
         var zipped = await BackupFinalizer.ZipLegacyFilesAsync(_f.BackupsDir, now, TimeSpan.FromMinutes(10), NullLogger.Instance);
 
         zipped.Should().Be(4);
-        Names().Should().BeEquivalentTo(new[]
-        {
+        Names().Should().BeEquivalentTo(
             "app.db.backup-20260101-030000-scheduled.zip",
             "app.db.pre-migration-20260101-030000",
             "backup_20260101_101010.db.zip",
@@ -117,8 +116,7 @@ public sealed class BackupFinalizerTests : IDisposable
             "backup_20260303_101010.db.zip",
             "notes.txt",
             "pre_purge_20260101_101010.db.zip",
-            "pre_restore_20260101_101010.db.zip",
-        });
+            "pre_restore_20260101_101010.db.zip");
         BackupTestFolder.ReadTag(_f.ExtractOnlyEntry(_f.InBackups("backup_20260101_101010.db.zip"))).Should().Be("backup_20260101_101010.db");
     }
 

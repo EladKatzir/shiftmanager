@@ -20,7 +20,7 @@ public sealed class BackupRestoreSourceTests : IDisposable
         return path;
     }
 
-    private string ZipOf(string dbPath, string? entryName = null)
+    private static string ZipOf(string dbPath, string? entryName = null)
     {
         var zip = dbPath + ".zip";
         BackupTestFolder.WriteZip(zip, (entryName ?? Path.GetFileName(dbPath), File.ReadAllBytes(dbPath)));
@@ -28,7 +28,7 @@ public sealed class BackupRestoreSourceTests : IDisposable
         return zip;
     }
 
-    private string Enc(string dbPath, string passphrase = Pass)
+    private static string Enc(string dbPath, string passphrase = Pass)
     {
         var enc = dbPath + ".enc";
         BackupTestFolder.LegacyEncrypt(dbPath, enc, passphrase);
@@ -36,7 +36,7 @@ public sealed class BackupRestoreSourceTests : IDisposable
         return enc;
     }
 
-    private IEnumerable<string> Scratch() => Directory.GetFiles(_f.BackupsDir, "*" + BackupFileNames.RestoreTempExtension);
+    private string[] Scratch() => Directory.GetFiles(_f.BackupsDir, "*" + BackupFileNames.RestoreTempExtension);
 
     // ---- accepted shapes -----------------------------------------------------------------------------------------
 

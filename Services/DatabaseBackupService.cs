@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ShiftManager.Services.Backup;
 using System.Security.Cryptography;
 
 namespace ShiftManager.Services;
@@ -10,7 +11,8 @@ namespace ShiftManager.Services;
 /// Background service that automatically backs up the SQLite database.
 /// - Runs backup on startup
 /// - Daily scheduled backups (configurable time)
-/// - Retains 2 most recent backups
+/// - Zips every backup (PT-29, R171) and rotates them: 7 daily + 4 weekly + 3 monthly (Backup:Retention:*);
+///   manual / pre-restore / pre-purge / pre-migration copies are capped by the same pass
 /// - Logs every backup with file size and SHA256 checksum
 /// Fixes: C-02 (no automated backup), E-07 (backup Owner-only dependency)
 /// </summary>
@@ -47,7 +49,7 @@ public partial class DatabaseBackupService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        LogServiceStarted(_logger, _scheduledTime, "2 most recent backups", Path.GetFullPath(_backupDirectory));
+        LogServiceStarted(_logger, _scheduledTime, BackupRetentionOptions.From(_configuration).Describe(), Path.GetFullPath(_backupDirectory));
 
         // Wait briefly for app to fully initialize
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
@@ -128,6 +130,7 @@ public partial class DatabaseBackupService : BackgroundService
         if (string.IsNullOrEmpty(safeReason)) safeReason = "manual";
         var backupFileName = $"app.db.backup-{timestamp}-{safeReason}";
         var backupPath = Path.Combine(_backupDirectory, backupFileName);
+        var backupComplete = false;   // once the file is complete a later failure (e.g. a cancelled zip) must not delete it
 
         try
         {
@@ -192,7 +195,15 @@ public partial class DatabaseBackupService : BackgroundService
             // F-03: Verify backup integrity by opening it with SQLite and running integrity_check
             try
             {
-                using var verifyConn = new SqliteConnection($"Data Source={backupPath};Mode=ReadOnly");
+                // PT-29: never pooled. A pooled connection keeps the backup file open after this block, and the file can then
+                // be neither zipped-and-deleted nor encrypted-and-deleted (a sharing violation on Windows).
+                var verifyConnectionString = new SqliteConnectionStringBuilder
+                {
+                    DataSource = backupPath,
+                    Mode = SqliteOpenMode.ReadOnly,
+                    Pooling = false,
+                }.ToString();
+                using var verifyConn = new SqliteConnection(verifyConnectionString);
                 verifyConn.Open();
                 using var verifyCmd = verifyConn.CreateCommand();
                 verifyCmd.CommandText = "PRAGMA integrity_check;";
@@ -218,7 +229,7 @@ public partial class DatabaseBackupService : BackgroundService
                 try
                 {
                     var encryptedPath = backupPath + ".enc";
-                    await EncryptFileAsync(backupPath, encryptedPath, _encryptionPassphrase, cancellationToken);
+                    await BackupCrypto.EncryptFileAsync(backupPath, encryptedPath, _encryptionPassphrase, cancellationToken);
                     File.Delete(backupPath); // Remove plaintext
                     finalPath = encryptedPath;
                     backupFileName += ".enc";
@@ -230,23 +241,37 @@ public partial class DatabaseBackupService : BackgroundService
                 }
             }
 
+            backupComplete = true;
+
+            // PT-29 (R171): zip the finished (and, if configured, encrypted) file and delete the uncompressed copy once the
+            // zip verified, then rotate the Backups folder (7 daily + 4 weekly + 3 monthly nightly backups, the last
+            // 5 manual, 3 pre-restore, 3 pre-purge and 3 pre-migration copies; all from Backup:Retention:*).
+            // BackupFinalizer never throws: if the zip fails the uncompressed backup stays and nothing is pruned.
+            var retention = BackupRetentionOptions.From(_configuration);
+            var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, cancellationToken: cancellationToken);
+            finalPath = finalized.FinalPath;
+            backupFileName = Path.GetFileName(finalPath);
+            if (finalized.Zipped)
+            {
+                // Backups from before PT-29 are still uncompressed: compress the ones the rotation kept.
+                await BackupFinalizer.ZipLegacyFilesAsync(
+                    Path.GetDirectoryName(Path.GetFullPath(finalPath))!, DateTime.Now, TimeSpan.FromMinutes(10), _logger, cancellationToken);
+            }
+
             // Calculate checksum and file size
             var fileInfo = new FileInfo(finalPath);
             var checksum = await ComputeChecksumAsync(finalPath, cancellationToken);
 
             LogBackupCompleted(_logger, backupFileName, fileInfo.Length / 1024.0, checksum, reason);
 
-            // Clean up old backups
-            CleanupOldBackups();
-
-            return backupPath;
+            return finalPath;
         }
         catch (Exception ex)
         {
             LogBackupFailed(_logger, ex, backupPath);
 
             // Clean up partial backup
-            try { if (File.Exists(backupPath)) File.Delete(backupPath); }
+            try { if (!backupComplete && File.Exists(backupPath)) File.Delete(backupPath); }
             catch (Exception cleanupEx)
             {
                 LogPartialBackupCleanupFailed(_logger, cleanupEx, backupPath);
@@ -287,77 +312,6 @@ public partial class DatabaseBackupService : BackgroundService
         {
             LogAuditLogCleanupFailed(_logger, ex);
         }
-    }
-
-    private const int MaxBackupsRetained = 2;
-
-    private void CleanupOldBackups()
-    {
-        try
-        {
-            if (!Directory.Exists(_backupDirectory))
-                return;
-
-            // Collect ALL backup files (auto-backups + pre-migration + encrypted)
-            var allBackupFiles = new List<FileInfo>();
-            foreach (var pattern in new[] { "app.db.backup-*", "app.db.pre-migration-*" })
-            {
-                allBackupFiles.AddRange(
-                    Directory.GetFiles(_backupDirectory, pattern)
-                        .Select(f => new FileInfo(f)));
-            }
-
-            // Sort newest first by last write time, delete everything beyond MaxBackupsRetained
-            var toDelete = allBackupFiles
-                .OrderByDescending(f => f.LastWriteTime)
-                .Skip(MaxBackupsRetained)
-                .ToList();
-
-            foreach (var file in toDelete)
-            {
-                try
-                {
-                    file.Delete();
-                    LogOldBackupDeleted(_logger, file.Name, file.LastWriteTime);
-                }
-                catch (Exception ex)
-                {
-                    LogOldBackupDeleteFailed(_logger, ex, file.Name);
-                }
-            }
-
-            if (toDelete.Count > 0)
-            {
-                LogOldBackupsCleanedUp(_logger, toDelete.Count, MaxBackupsRetained);
-            }
-        }
-        catch (Exception ex)
-        {
-            LogBackupCleanupError(_logger, ex);
-        }
-    }
-
-    /// <summary>
-    /// D-10: Encrypt a file with AES-256-CBC using PBKDF2-derived key.
-    /// File format: [16-byte salt][16-byte IV][encrypted data]
-    /// </summary>
-    private static async Task EncryptFileAsync(string inputPath, string outputPath, string passphrase, CancellationToken ct)
-    {
-        var salt = RandomNumberGenerator.GetBytes(16);
-        using var keyDerivation = new Rfc2898DeriveBytes(passphrase, salt, 100_000, HashAlgorithmName.SHA256);
-        var key = keyDerivation.GetBytes(32); // AES-256
-
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.GenerateIV();
-
-        await using var outputStream = File.Create(outputPath);
-        await outputStream.WriteAsync(salt, ct);
-        await outputStream.WriteAsync(aes.IV, ct);
-
-        await using var cryptoStream = new CryptoStream(outputStream, aes.CreateEncryptor(), CryptoStreamMode.Write);
-        await using var inputStream = File.OpenRead(inputPath);
-        await inputStream.CopyToAsync(cryptoStream, ct);
     }
 
     private static async Task<string> ComputeChecksumAsync(string filePath, CancellationToken cancellationToken)

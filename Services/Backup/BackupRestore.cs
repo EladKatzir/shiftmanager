@@ -1,3 +1,6 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace ShiftManager.Services.Backup;
@@ -46,19 +49,196 @@ public sealed class PreparedRestoreSource : IDisposable
     /// false when it is the backup file itself.</summary>
     public bool IsTemporary { get; }
 
-    public void Dispose() => throw new NotImplementedException();
+    public void Dispose()
+    {
+        if (IsTemporary)
+            BackupRestoreSource.DeleteScratch(PlainPath, logger: null);
+    }
 }
 
 /// <summary>PT-29: turns any backup file the Backups folder can hold (<c>.zip</c>, <c>.enc</c>, <c>.db</c> or the bare nightly name) into a plain SQLite file.</summary>
 public static class BackupRestoreSource
 {
+    private static readonly System.Buffers.SearchValues<char> NotAPlainFileName = System.Buffers.SearchValues.Create("/\\:\0");
+
+    private static readonly byte[] SqliteHeader = System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0");
+
     /// <param name="backupPath">The backup file.</param>
     /// <param name="tempDirectory">Where a scratch copy goes (the Backups folder).</param>
     /// <param name="passphrase"><c>Backup:EncryptionPassphrase</c>, needed only for encrypted backups.</param>
+    /// <param name="cancellationToken">Cancels the extraction / decryption.</param>
     /// <exception cref="BackupRestoreException">The file cannot be used; nothing was changed.</exception>
-    public static Task<PreparedRestoreSource> PrepareAsync(
-        string backupPath, string tempDirectory, string? passphrase, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException();
+    public static async Task<PreparedRestoreSource> PrepareAsync(
+        string backupPath, string tempDirectory, string? passphrase, CancellationToken cancellationToken = default)
+    {
+        var name = Path.GetFileName(backupPath);
+        var scratch = new List<string>();
+        try
+        {
+            string plain;
+            var temporary = true;
+            var decrypted = false;
+
+            if (name.EndsWith(BackupFileNames.ZipExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                var (extracted, entryName) = await ExtractOnlyEntryAsync(backupPath, tempDirectory, scratch, cancellationToken).ConfigureAwait(false);
+                if (entryName.EndsWith(".enc", StringComparison.OrdinalIgnoreCase))
+                {
+                    plain = await DecryptAsync(extracted, tempDirectory, passphrase, scratch, cancellationToken).ConfigureAwait(false);
+                    DeleteScratch(extracted, logger: null);
+                    scratch.Remove(extracted);
+                    decrypted = true;
+                }
+                else
+                {
+                    plain = extracted;
+                }
+            }
+            else if (name.EndsWith(".enc", StringComparison.OrdinalIgnoreCase))
+            {
+                plain = await DecryptAsync(backupPath, tempDirectory, passphrase, scratch, cancellationToken).ConfigureAwait(false);
+                decrypted = true;
+            }
+            else
+            {
+                plain = backupPath;
+                temporary = false;
+            }
+
+            CheckHeader(plain, decrypted);
+            if (temporary)
+                CheckIntegrity(plain);
+
+            return new PreparedRestoreSource(plain, temporary);
+        }
+        catch
+        {
+            foreach (var path in scratch)
+                DeleteScratch(path, logger: null);
+            throw;
+        }
+    }
+
+    /// <summary>Deletes a scratch file and the side files SQLite may have made next to it. Never throws.</summary>
+    internal static void DeleteScratch(string path, ILogger? logger)
+    {
+        foreach (var candidate in new[] { path, path + "-wal", path + "-shm", path + "-journal" })
+        {
+            try
+            {
+                if (File.Exists(candidate))
+                    File.Delete(candidate);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (logger != null)
+                    BackupLog.RestoreScratchNotDeleted(logger, ex, Path.GetFileName(candidate));
+                // otherwise: a stale scratch file is swept by the next retention pass
+            }
+        }
+    }
+
+    private static string NewScratchPath(string tempDirectory) =>
+        Path.Combine(tempDirectory, "restore_" + Guid.NewGuid().ToString("N") + BackupFileNames.RestoreTempExtension);
+
+    private static async Task<(string Path, string EntryName)> ExtractOnlyEntryAsync(
+        string zipPath, string tempDirectory, List<string> scratch, CancellationToken ct)
+    {
+        ZipArchive zip;
+        try
+        {
+            zip = ZipFile.OpenRead(zipPath);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent, "The file is not a valid zip archive: " + ex.Message);
+        }
+
+        using (zip)
+        {
+            if (zip.Entries.Count != 1)
+                throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent,
+                    $"A backup zip must hold exactly one file; this one holds {zip.Entries.Count}.");
+
+            var entry = zip.Entries[0];
+            var full = entry.FullName;
+            if (string.IsNullOrEmpty(entry.Name))
+                throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent, "The zip holds a folder, not a backup file.");
+
+            // Zip-slip: the entry name is only ever compared and inspected, never used to build a path (the scratch file
+            // gets a name of our own), but a name that is a path is a sign of a hostile or foreign archive: refuse it.
+            if (!string.Equals(full, entry.Name, StringComparison.Ordinal)
+                || full.Contains("..", StringComparison.Ordinal)
+                || full.AsSpan().IndexOfAny(NotAPlainFileName) >= 0
+                || Path.IsPathRooted(full))
+                throw new BackupRestoreException(BackupRestoreFailure.UnsafeZipEntry, "The zip entry name is not a plain file name.");
+
+            var target = NewScratchPath(tempDirectory);
+            scratch.Add(target);
+            await using (var input = entry.Open())
+            await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+            return (target, full);
+        }
+    }
+
+    private static async Task<string> DecryptAsync(
+        string encryptedPath, string tempDirectory, string? passphrase, List<string> scratch, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(passphrase))
+            throw new BackupRestoreException(BackupRestoreFailure.PassphraseMissing,
+                "This backup is encrypted and Backup:EncryptionPassphrase is not configured.");
+
+        var target = NewScratchPath(tempDirectory);
+        scratch.Add(target);
+        try
+        {
+            await BackupCrypto.DecryptFileAsync(encryptedPath, target, passphrase, ct).ConfigureAwait(false);
+        }
+        catch (CryptographicException)
+        {
+            throw new BackupRestoreException(BackupRestoreFailure.WrongPassphrase,
+                "The backup could not be decrypted: wrong passphrase or damaged file.");
+        }
+
+        return target;
+    }
+
+    private static void CheckHeader(string path, bool decrypted)
+    {
+        var header = new byte[SqliteHeader.Length];
+        int read;
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            read = stream.Read(header, 0, header.Length);
+
+        if (read == header.Length && header.AsSpan().SequenceEqual(SqliteHeader))
+            return;
+
+        throw decrypted
+            ? new BackupRestoreException(BackupRestoreFailure.WrongPassphrase, "The backup decrypted to something that is not a database: wrong passphrase or damaged file.")
+            : new BackupRestoreException(BackupRestoreFailure.NotASqliteDatabase, "The file is not a SQLite database.");
+    }
+
+    private static void CheckIntegrity(string path)
+    {
+        string? result;
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+            using var conn = new SqliteConnection(cs);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA integrity_check;";
+            result = cmd.ExecuteScalar()?.ToString();
+        }
+        catch (SqliteException ex)
+        {
+            throw new BackupRestoreException(BackupRestoreFailure.IntegrityCheckFailed, "The database in the backup is damaged: " + ex.Message);
+        }
+
+        if (!string.Equals(result, "ok", StringComparison.Ordinal))
+            throw new BackupRestoreException(BackupRestoreFailure.IntegrityCheckFailed, "The database in the backup failed SQLite's integrity check.");
+    }
 }
 
 /// <summary>What a database restore did.</summary>
@@ -70,7 +250,7 @@ public sealed record DatabaseRestoreResult(string PreRestoreBackupPath, bool Pre
 public static class DatabaseRestorer
 {
     /// <exception cref="BackupRestoreException">The backup cannot be used: raised before anything is touched.</exception>
-    public static Task<DatabaseRestoreResult> RestoreAsync(
+    public static async Task<DatabaseRestoreResult> RestoreAsync(
         string dbPath,
         string connectionString,
         string backupFilePath,
@@ -78,6 +258,69 @@ public static class DatabaseRestorer
         string? passphrase,
         BackupRetentionOptions retention,
         ILogger logger,
-        CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException();
+        CancellationToken cancellationToken = default)
+    {
+        // Step 0: make a plain, verified SQLite file out of whatever the backup is. A bad backup stops here, with the
+        // live database and the Backups folder exactly as they were.
+        using var source = await BackupRestoreSource.PrepareAsync(backupFilePath, backupsFolder, passphrase, cancellationToken).ConfigureAwait(false);
+
+        // Step 1: checkpoint the WAL so pending writes are in the main file.
+        try
+        {
+            using var checkpointConn = new SqliteConnection(connectionString);
+            checkpointConn.Open();
+            using var checkpointCmd = checkpointConn.CreateCommand();
+            checkpointCmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            checkpointCmd.ExecuteNonQuery();
+            BackupLog.RestoreCheckpointed(logger);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            BackupLog.RestoreCheckpointFailed(logger, ex);
+        }
+
+        // Step 2: release ALL pooled SQLite file handles (critical on Windows).
+        SqliteConnection.ClearAllPools();
+
+        // Steps 3-4 are not cancellable: a restore stopped half-way through the overwrite would leave a torn database.
+        // Step 3: copy the current database aside before restoring.
+        var preRestorePath = string.Empty;
+        if (File.Exists(dbPath))
+        {
+            preRestorePath = Path.Combine(backupsFolder, $"pre_restore_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+            using var live = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            using var copy = new FileStream(preRestorePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            await live.CopyToAsync(copy, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // Step 4: overwrite the live database file with the restored one.
+        using (var from = new FileStream(source.PlainPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
+        using (var to = new FileStream(dbPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+        {
+            await from.CopyToAsync(to, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // Step 5: stale WAL/SHM files of the old database must go.
+        foreach (var (suffix, kind) in new[] { ("-wal", "WAL"), ("-shm", "SHM") })
+        {
+            var side = dbPath + suffix;
+            try
+            {
+                if (File.Exists(side))
+                    File.Delete(side);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                BackupLog.RestoreSideFileNotDeleted(logger, ex, kind);
+            }
+        }
+
+        // Step 6: zip the safety copy and prune the Backups folder; the file just restored from is never pruned.
+        if (preRestorePath.Length == 0)
+            return new DatabaseRestoreResult(string.Empty, false);
+
+        var finalized = await BackupFinalizer.ZipAndPruneAsync(
+            preRestorePath, retention, logger, new[] { Path.GetFileName(backupFilePath) }, cancellationToken).ConfigureAwait(false);
+        return new DatabaseRestoreResult(finalized.FinalPath, finalized.Zipped);
+    }
 }
