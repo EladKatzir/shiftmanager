@@ -51,8 +51,13 @@ public class CompanyLocalizationService : ICompanyLocalizationService
             return cached!;
         }
 
-        // Load from DB
+        // Load from DB. PT-12b review I-3: the desk is named EXPLICITLY. The table carries the tenant filter, and this result is
+        // cached for an hour under the key of the REQUESTED desk: read through the filter, a caller asking for desk X while the
+        // tenant was another desk cached an empty set for X, so X's own users lost every override (the <loc> tag helper reads the
+        // same cache). Bounded to that one desk, active rows only; only display strings of the named desk are returned.
+        // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by o.CompanyId == companyId (the desk the caller names).
         var overrides = await _db.CompanyLocalizationOverrides
+            .IgnoreQueryFilters()
             .Where(o => o.CompanyId == companyId && o.Culture == culture && o.IsActive)
             .Select(o => new { o.ResourceKey, o.OverrideValue })
             .ToDictionaryAsync(o => o.ResourceKey, o => o.OverrideValue);

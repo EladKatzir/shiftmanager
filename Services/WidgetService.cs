@@ -405,11 +405,12 @@ public class WidgetService : IWidgetService
             )
             .ToListAsync();
 
-        // PT-12b: the contact's role names the shift type through the company-localization chain, in the viewer's language, for
-        // the desk this widget is built for (one resolution per type actually on duty) - it used to print NameEn ?? Key.
+        // PT-12b: the contact's role names the shift type through the company-localization chain, in the viewer's language (one
+        // resolution per type actually on duty) - it used to print NameEn ?? Key. Review I-3: for the VIEWER's desk, not the listed
+        // desk (a granted desk's contacts are listed for a viewer on another desk; the override table is read for the viewer).
         var usedTypeIds = onDutyData.Select(d => d.ShiftTypeId).ToHashSet();
         var shiftTypeNames = await ShiftTypeNames.ResolveAsync(
-            _names, brShiftTypes.Where(st => usedTypeIds.Contains(st.Id)), companyId, CultureInfo.CurrentUICulture.Name);
+            _names, brShiftTypes.Where(st => usedTypeIds.Contains(st.Id)), _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
 
         foreach (var shift in onDutyData)
         {
