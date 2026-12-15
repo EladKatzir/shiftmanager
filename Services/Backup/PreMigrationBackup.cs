@@ -14,6 +14,36 @@ public sealed record PreMigrationBackupResult(
 /// <summary>PT-29 (R171, Q27 = B): the copy of the database taken on application start before a migration, and its rotation.</summary>
 public static class PreMigrationBackup
 {
-    public static PreMigrationBackupResult TakeAndRotate(string databaseFilePath, string backupDirectory, IConfiguration configuration, DateTime nowLocal) =>
-        throw new NotImplementedException();
+    /// <summary>
+    /// Copies the database file to a new, never-used <c>app.db.pre-migration-...</c> name (byte for byte, uncompressed: a fast rollback after a
+    /// failed upgrade), then keeps the newest <c>Backup:Retention:PreMigration</c> copies. Only names this application writes are rotated (a
+    /// hand-placed <c>app.db.pre-migration-notes</c> is left alone), the copy just taken is never deleted, and a copy dated in the future (the
+    /// clock was set back) is kept. A failed rotation never invalidates the copy: it is reported in the result.
+    /// </summary>
+    /// <exception cref="IOException">The copy could not be made.</exception>
+    public static PreMigrationBackupResult TakeAndRotate(string databaseFilePath, string backupDirectory, IConfiguration configuration, DateTime nowLocal)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (!File.Exists(databaseFilePath))
+            return new PreMigrationBackupResult(null, 0, Array.Empty<string>(), Array.Empty<string>(), null);
+
+        Directory.CreateDirectory(backupDirectory);
+        // A name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
+        var copyPath = BackupFileNames.NewPath(backupDirectory, BackupClass.PreMigration, nowLocal);
+        File.Copy(databaseFilePath, copyPath, overwrite: false);
+        var kilobytes = new FileInfo(copyPath).Length / 1024.0;
+
+        try
+        {
+            var outcome = BackupFolderMaintenance.ApplyRetention(
+                backupDirectory, BackupRetentionOptions.From(configuration).Normalised(), nowLocal,
+                protectedNames: new[] { Path.GetFileName(copyPath) },
+                classes: new[] { BackupClass.PreMigration });
+            return new PreMigrationBackupResult(copyPath, kilobytes, outcome.Deleted, outcome.Failed, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new PreMigrationBackupResult(copyPath, kilobytes, Array.Empty<string>(), Array.Empty<string>(), ex);
+        }
+    }
 }

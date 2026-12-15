@@ -623,37 +623,28 @@ using (var scope = app.Services.CreateScope())
             try
             {
                 var backupDir = app.Configuration.GetValue<string>("Backup:Directory") ?? "Backups";
-                Directory.CreateDirectory(backupDir);
-                // PT-29: a name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
-                var preMigrationPath = ShiftManager.Services.Backup.BackupFileNames.NewPath(
-                    backupDir, ShiftManager.Services.Backup.BackupClass.PreMigration, DateTime.Now);
-                File.Copy(dbFilePath, preMigrationPath, overwrite: false);
-                LogPreMigrationBackupCreated(logger, preMigrationPath, new FileInfo(preMigrationPath).Length / 1024.0);
-
-                // Clean up old pre-migration backups. PT-29 (R171, Q27 = B): they stay uncompressed (a fast rollback after a
-                // failed upgrade) and the newest Backup:Retention:PreMigration (default 3) are kept.
-                try
+                // PT-29 (R171, Q27 = B): the copy stays uncompressed (a fast rollback after a failed upgrade) and the newest
+                // Backup:Retention:PreMigration (default 3) are kept. The naming and the rotation are PreMigrationBackup's (tested
+                // directly: PreMigrationBackupTests).
+                var preMigration = ShiftManager.Services.Backup.PreMigrationBackup.TakeAndRotate(
+                    dbFilePath, backupDir, app.Configuration, DateTime.Now);
+                if (preMigration.CopyPath is not null)
                 {
-                    // Only names this application writes are rotated (an app.db.pre-migration-notes file somebody placed there is
-                    // left alone), the copy just taken is never deleted, and copies dated in the future (clock set back) are kept.
-                    var retention = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised();
-                    var outcome = ShiftManager.Services.Backup.BackupFolderMaintenance.ApplyRetention(
-                        backupDir, retention, DateTime.Now,
-                        protectedNames: new[] { Path.GetFileName(preMigrationPath) },
-                        classes: new[] { ShiftManager.Services.Backup.BackupClass.PreMigration });
-                    foreach (var oldName in outcome.Deleted)
+                    LogPreMigrationBackupCreated(logger, preMigration.CopyPath, preMigration.CopyKilobytes);
+                    foreach (var oldName in preMigration.Deleted)
                     {
                         LogPreMigrationBackupCleanedUp(logger, oldName);
                     }
 
-                    foreach (var failedName in outcome.Failed)
+                    foreach (var failedName in preMigration.Failed)
                     {
                         LogPreMigrationCleanupFailed(logger, new IOException($"Could not delete the old pre-migration copy {failedName}."));
                     }
-                }
-                catch (Exception cleanupEx)
-                {
-                    LogPreMigrationCleanupFailed(logger, cleanupEx);
+
+                    if (preMigration.RotationError is not null)
+                    {
+                        LogPreMigrationCleanupFailed(logger, preMigration.RotationError);
+                    }
                 }
             }
             catch (Exception ex)
