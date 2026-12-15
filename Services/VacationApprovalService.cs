@@ -1277,9 +1277,14 @@ public class VacationApprovalService : IVacationApprovalService
 
         var now = DateTime.UtcNow;
 
-        // Audit text of the acting side, looked up once for the whole cascade (PT-23), not once per sibling.
-        string? approverText = null;
-        string? actingDeskText = null;
+        // PT-23: the names the cascade's audit rows print ("name (id)") - the approver, the source desk, and every sibling's owner and
+        // desk - come from ONE query for the people and ONE for the desks, before the loop; never one query per sibling.
+        var cascadeApproverId = actingRequest.ApproverId
+            ?? actingRequest.FirstApprovalActorId
+            ?? actingRequest.SecondApprovalActorId
+            ?? 0;
+        var cascadePeople = await AuditNameLookup.PeopleAsync(_context, siblings.Select(s => s.UserId).Append(cascadeApproverId), _logger);
+        var cascadeDesks = await AuditNameLookup.DesksAsync(_context, siblings.Select(s => s.CompanyId).Append(actingRequest.CompanyId), _logger);
 
         foreach (var sibling in siblings)
         {
@@ -1360,16 +1365,13 @@ public class VacationApprovalService : IVacationApprovalService
                 // force-approve apart from a locally-completed (possibly dual-tier) approval.
                 try
                 {
-                    var actingApproverId = actingRequest.ApproverId
-                        ?? actingRequest.FirstApprovalActorId
-                        ?? actingRequest.SecondApprovalActorId
-                        ?? 0;
+                    var actingApproverId = cascadeApproverId;
                     // PT-23: the row names the leave's owner, both desks and the approver ("name (id)"); the owner is the
-                    // structured subject. The acting side (approver, source desk) is looked up once for the whole cascade.
-                    approverText ??= await AuditNameLookup.PersonAsync(_context, actingApproverId, _logger);
-                    actingDeskText ??= await AuditNameLookup.DeskAsync(_context, actingRequest.CompanyId, _logger);
-                    var siblingDeskText = await AuditNameLookup.DeskAsync(_context, sibling.CompanyId, _logger);
-                    var ownerText = await AuditNameLookup.PersonAsync(_context, sibling.UserId, _logger);
+                    // structured subject. The names were looked up once, before the loop.
+                    var approverText = cascadePeople[cascadeApproverId];
+                    var actingDeskText = cascadeDesks[actingRequest.CompanyId];
+                    var siblingDeskText = cascadeDesks[sibling.CompanyId];
+                    var ownerText = cascadePeople[sibling.UserId];
                     await _auditLogService.LogUserActionAsync(
                         actingApproverId,
                         new AuditEntry(

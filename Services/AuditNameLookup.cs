@@ -137,6 +137,57 @@ public static class AuditNameLookup
         }
     }
 
+    /// <summary>The batch form of <see cref="PersonAsync(AppDbContext, int, ILogger?)"/>, for a site that writes one audit row per
+    /// item of a loop: ONE query names every distinct id (id to "name (id)" / "#id (deleted)"), before the loop. No ids, no query.
+    /// A failure returns the bare "#id" for every id and logs a warning; it never throws.</summary>
+    public static async Task<IReadOnlyDictionary<int, string>> PeopleAsync(AppDbContext db, IEnumerable<int> userIds, ILogger? logger = null)
+    {
+        var ids = userIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<int, string>();
+        try
+        {
+            // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - ONE batched read of DisplayName only, by primary key, for the
+            // people the call site is acting on (authorised by the site); the text goes into the audit rows only. The tenant
+            // filter would hide a person of another desk (a cross-desk cascade) and name him "deleted".
+            var names = await db.Users.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => ids.Contains(u.Id))
+                .Select(u => new { u.Id, u.DisplayName })
+                .ToListAsync();
+            var byId = names.ToDictionary(n => n.Id, n => n.DisplayName);
+            return ids.ToDictionary(id => id, id => AuditText.Person(id, byId.GetValueOrDefault(id)));
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for {Count} users", ids.Count);
+            return ids.ToDictionary(id => id, Bare);
+        }
+    }
+
+    /// <summary>The batch form of <see cref="DeskAsync(AppDbContext, int, ILogger?)"/>: ONE query names every distinct desk id.</summary>
+    public static async Task<IReadOnlyDictionary<int, string>> DesksAsync(AppDbContext db, IEnumerable<int> companyIds, ILogger? logger = null)
+    {
+        var ids = companyIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<int, string>();
+        try
+        {
+            // SECURITY-AUDITED: Company carries no tenant query filter; ONE batched primary-key read of the desk NAMES only, for
+            // desks the call site is acting on or about; the text goes into the audit rows only.
+            var names = await db.Companies.IgnoreQueryFilters().AsNoTracking()
+                .Where(c => ids.Contains(c.Id))
+                .Select(c => new { c.Id, c.DisplayName, c.Name })
+                .ToListAsync();
+            var byId = names.ToDictionary(n => n.Id, n => string.IsNullOrWhiteSpace(n.DisplayName) ? n.Name : n.DisplayName);
+            return ids.ToDictionary(id => id, id => AuditText.Desk(id, byId.GetValueOrDefault(id)));
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for {Count} desks", ids.Count);
+            return ids.ToDictionary(id => id, Bare);
+        }
+    }
+
     /// <summary>"{shift name} {yyyy-MM-dd} ({id})", "#{id} (deleted)" when there is no such instance, "#{id}" when the lookup
     /// failed. The shift name is the instance's own name, or its shift type's name when the instance has none.</summary>
     public static async Task<string> InstanceAsync(AppDbContext db, int shiftInstanceId, ILogger? logger = null)
