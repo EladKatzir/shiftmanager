@@ -89,19 +89,18 @@ public sealed class ShiftProgramNoDuplicateInstanceTests : IDisposable
     }
 
     [Fact]
-    public async Task Generation_WithOverwrite_ReusesThatInstance_AddsTheMissingSlotsStampedAsToday_AndKeepsTheFilledOne()
+    public async Task Generation_WithOverwrite_StillCreatesNoSecondInstance_AndLeavesAnotherDesksInstanceAlone()
     {
+        // D14 (review I-2): an overwrite touches only the program's own instances; another desk's reused instance is left as is
+        // (see ShiftProgramOverwriteOtherDeskTests for the full rule). What this class pins is "no duplicate".
         var hq = _world.Add(PersonShiftWorld.Normal, Sunday, PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         var programId = SeedProgram(staffing: 3);
         using var db = _world.ForDesk(PersonShiftWorld.Own);
 
         await Service(db).GenerateInstancesAsync(programId, Sunday, Sunday, overwriteExisting: true);
 
-        (await InstancesOnAsync(Sunday)).Should().ContainSingle().Which.StaffingRequired.Should().Be(3);
-        var slots = await _world.World.SlotsOfAsync(hq.InstanceId);
-        slots.Should().HaveCount(3, "one filled slot (on another desk's row) plus two new empty ones; the filtered read must not undercount");
-        slots.Count(s => s.UserId == PersonShiftWorld.Viewer).Should().Be(1);
-        slots.Where(s => s.UserId == null).Should().OnlyContain(s => s.CompanyId == PersonShiftWorld.Own, "new slots are stamped with the program's desk, as before");
+        (await InstancesOnAsync(Sunday)).Should().ContainSingle().Which.StaffingRequired.Should().Be(1, "another desk's capacity is not rewritten");
+        (await _world.World.SlotsOfAsync(hq.InstanceId)).Should().ContainSingle("the filled slot of the other desk's instance is all it has");
     }
 
     [Fact]
