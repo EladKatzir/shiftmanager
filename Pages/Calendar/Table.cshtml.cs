@@ -60,9 +60,13 @@ public partial class TableModel : PageModel
         IFailureRemediationService remediation,
         IShiftAssignScope assignScope,
         ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IShiftTypeEditPolicy? shiftTypeEditPolicy = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        // PT-37: optional only so existing constructions keep compiling; it never fails open - without an injected policy the
+        // page builds the real one over its own grant service, so the rename / re-time check cannot be skipped.
+        _shiftTypeEditPolicy = shiftTypeEditPolicy ?? new ShiftTypeEditPolicy(grantService, db, tenantResolver);
         _db = db;
         _annotationFeature = annotationFeature;
         _assignScope = assignScope;
@@ -91,6 +95,8 @@ public partial class TableModel : PageModel
     private readonly IShiftTabService _shiftTabService;
     private readonly IFailureRemediationService _remediation;
     private readonly IShiftAssignScope _assignScope;
+    // PT-37: the Blueprints edit right (EditShiftTypes) - the legacy rename / re-time asks it after the assign check.
+    private readonly IShiftTypeEditPolicy _shiftTypeEditPolicy;
     // FND-07: FF_CALENDAR_ANNOTATIONS — annotationResolutions on a draft commit are read only while it is on.
     private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
@@ -1740,6 +1746,12 @@ public partial class TableModel : PageModel
             if (!await CanAssignForShiftTypeAsync(metadataUserId, shiftType))
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
 
+            // PT-37 (Q36 = A): renaming or re-timing a shift type is shift-TYPE configuration - the Blueprints page needs the
+            // EditShiftTypes right for it, so this legacy handler does too (an assign grant alone is not enough).
+            var (mayEditShiftType, editRefusal) = await _shiftTypeEditPolicy.CanEditAsync(metadataUserId, shiftType);
+            if (!mayEditShiftType)
+                return new JsonResult(new { success = false, error = editRefusal ?? _localizer["Calendar_Error_InsufficientPermissions"].Value }) { StatusCode = 403 };
+
             // Validate name
             if (string.IsNullOrWhiteSpace(request.Name))
             {
@@ -1754,7 +1766,11 @@ public partial class TableModel : PageModel
             }
 
             // Update metadata (company-scoped rename via NameEn)
-            shiftType.NameEn = request.Name.Trim();
+            var previousNameEn = shiftType.NameEn;
+            var previousStart = shiftType.Start;
+            var previousEnd = shiftType.End;
+            var newNameEn = request.Name.Trim();
+            shiftType.NameEn = newNameEn;
             shiftType.Start = startTime;
             shiftType.End = endTime;
 
@@ -1769,8 +1785,17 @@ public partial class TableModel : PageModel
             if (shiftType.MoleculeId.HasValue)
                 _shiftTypeCache.InvalidateMoleculeCache(shiftType.MoleculeId.Value, shiftType.JobTypeId);
 
-            await _auditLogService.LogAsync("ShiftMetadataUpdated", "ShiftType", request.ShiftTypeId,
-                $"Updated shift type name to '{request.Name}', times {request.StartTime}-{request.EndTime}");
+            // PT-37: the same audit actions the Blueprints page writes, one per thing that actually changed (this handler used to
+            // write one generic ShiftMetadataUpdated row, even when nothing changed). It still writes NameEn only, never NameHe.
+            var auditLabel = FormattableString.Invariant(
+                $"{(string.IsNullOrWhiteSpace(previousNameEn) ? shiftType.Key : previousNameEn)} ({shiftType.Id})");
+            if (!string.Equals(previousNameEn, newNameEn, StringComparison.Ordinal))
+                await _auditLogService.LogAsync("ShiftTypeRenamed", "ShiftType", request.ShiftTypeId,
+                    $"Renamed shift type {auditLabel} on the Calendar table page: English '{previousNameEn}' -> '{newNameEn}'.");
+            if (previousStart != startTime || previousEnd != endTime)
+                await _auditLogService.LogAsync("ShiftTypeRetimed", "ShiftType", request.ShiftTypeId,
+                    FormattableString.Invariant(
+                        $"Changed the times of shift type {auditLabel} on the Calendar table page from {previousStart:HH\\:mm}-{previousEnd:HH\\:mm} to {startTime:HH\\:mm}-{endTime:HH\\:mm}."));
 
             // FX-2: committed - the renamed / re-timed shift type is on the peers' Shifts grids (best effort).
             if (_shiftBroadcaster is not null)
