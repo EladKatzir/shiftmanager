@@ -326,6 +326,17 @@ public class IndexModel : LocalizedPageModel
         using var transaction = await _db.Database.BeginTransactionAsync();
         try
         {
+            // D3: the desk's OWN shift types are deleted below and ShiftInstance.ShiftTypeId is ON DELETE CASCADE, so another desk's
+            // assignment on an instance of such a type would be deleted with it, and the release (PT-16) cannot spare it. Refuse, with
+            // the number of shifts in the way, before anything is changed. Asked inside the transaction, ahead of the first write.
+            var shiftsInTheWay = await _deskRelease.CountOtherDesksShiftsOnOwnShiftTypesAsync(EntityId);
+            if (shiftsInTheWay > 0)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = _localizer["Error_DeskShiftTypesCarryOtherDesksShifts", shiftsInTheWay].Value;
+                return RedirectToPage();
+            }
+
             // Cascade delete related data
             await _db.SwapRequests.IgnoreQueryFilters().Where(sr => sr.CompanyId == EntityId).ExecuteDeleteAsync();
             await _db.TimeOffRequests.IgnoreQueryFilters().Where(tor => tor.CompanyId == EntityId).ExecuteDeleteAsync();

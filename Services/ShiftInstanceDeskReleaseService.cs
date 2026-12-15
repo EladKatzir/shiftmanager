@@ -127,7 +127,16 @@ public sealed class ShiftInstanceDeskReleaseService : IShiftInstanceDeskReleaseS
     }
 
     /// <inheritdoc/>
-    public Task<int> CountOtherDesksShiftsOnOwnShiftTypesAsync(int companyId) => Task.FromResult(0); // D3 RED stub
+    public async Task<int> CountOtherDesksShiftsOnOwnShiftTypesAsync(int companyId)
+    {
+        // The same C19-1 question (an assignment of another desk), asked about the instances of the desk's OWN shift types: those
+        // types are deleted with the desk, and the database cascade then takes every instance of the type with them.
+        return await OtherDesksAssignments(_db, companyId)
+            .Where(sa => sa.ShiftInstance.ShiftType.CompanyId == companyId)
+            .Select(sa => sa.ShiftInstanceId)
+            .Distinct()
+            .CountAsync();
+    }
 
     // ---------------------------------------------------------------------------------------------
     // Which desk takes a kept instance over (R78: the rule ShiftAssignScope stamps a new instance with)

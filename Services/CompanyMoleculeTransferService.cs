@@ -97,6 +97,17 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         using var tx = await _db.Database.BeginTransactionAsync();
         try
         {
+            // D3: the desk's OWN shift types are deleted below and ShiftInstance.ShiftTypeId is ON DELETE CASCADE, so another desk's
+            // assignment on an instance of such a type would be deleted with it, and the release (PT-16) cannot spare it. Refuse, with
+            // the number of shifts in the way, before anything is changed. Asked inside the transaction, ahead of the first write.
+            var shiftsInTheWay = await _deskRelease.CountOtherDesksShiftsOnOwnShiftTypesAsync(companyId);
+            if (shiftsInTheWay > 0)
+            {
+                await tx.RollbackAsync();
+                return new CompanyMoveResult(false, "Error_DeskShiftTypesCarryOtherDesksShifts",
+                    shiftsInTheWay.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
             // --- A. Shift scheduling data ("all existing shifts will be deleted"). ---
             // PT-16 (N1): the desk's own assignments, and the instances stamped with it EXCEPT those that carry another desk's assignment.
             // Shifts are molecule-wide; such an instance stays in the OLD molecule (where the other desks are), re-stamped to a desk that

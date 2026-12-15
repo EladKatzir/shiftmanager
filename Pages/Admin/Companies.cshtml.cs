@@ -579,7 +579,10 @@ public class CompaniesModel : LocalizedPageModel
         var result = await _companyMoveService.MoveCompanyToMoleculeAsync(MoveCompanyId, MoveTargetMoleculeId, actingAdminId);
         if (!result.Success)
         {
-            TempData["ErrorMessage"] = _localizer[result.ErrorKey ?? "Error_MoveFailed"].Value;
+            // ErrorArg (D3: the number of shifts in the way of a refused move) fills the message's {0}.
+            TempData["ErrorMessage"] = (result.ErrorArg is null
+                ? _localizer[result.ErrorKey ?? "Error_MoveFailed"]
+                : _localizer[result.ErrorKey ?? "Error_MoveFailed", result.ErrorArg]).Value;
             return RedirectToPage();
         }
 
@@ -614,6 +617,17 @@ public class CompaniesModel : LocalizedPageModel
 
         try
         {
+            // D3: the desk's OWN shift types are deleted below and ShiftInstance.ShiftTypeId is ON DELETE CASCADE, so another desk's
+            // assignment on an instance of such a type would be deleted with it, and the release (PT-16) cannot spare it. Refuse, with
+            // the number of shifts in the way, before anything is changed. Asked inside the transaction, ahead of the first write.
+            var shiftsInTheWay = await _deskRelease.CountOtherDesksShiftsOnOwnShiftTypesAsync(id);
+            if (shiftsInTheWay > 0)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = _localizer["Error_DeskShiftTypesCarryOtherDesksShifts", shiftsInTheWay].Value;
+                return RedirectToPage();
+            }
+
             // Delete all related data for this company using ExecuteDeleteAsync for better performance
             // This avoids loading all entities into memory before deletion
 
