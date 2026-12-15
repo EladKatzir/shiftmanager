@@ -38,7 +38,7 @@ public sealed class AuditReferenceResolverTests : IAsyncLifetime
     private static AuditLog Row(string description, int id = 0) => new() { Id = id, Description = description };
 
     private async Task<IReadOnlyList<string>> RenderAsync(params string[] descriptions)
-        => await Resolver().RenderAsync(descriptions.Select((d, i) => Row(d, i + 1)).ToList());
+        => await Resolver().RenderAsync(descriptions.Select((d, i) => Row(d, i + 1)).ToList(), crossDesk: true);
 
     [Fact]
     public async Task AMixedPage_NamesEveryKind_InTheSameOrder()
@@ -134,7 +134,7 @@ public sealed class AuditReferenceResolverTests : IAsyncLifetime
             .ToList();
         _w.Counter.Reset();
 
-        var result = await Resolver().RenderAsync(page);
+        var result = await Resolver().RenderAsync(page, crossDesk: true);
 
         result.Should().HaveCount(40);
         _w.Counter.Commands.Should().HaveCount(3, "one batched read for the people, one for the shift types, one for the shift instances - not one per row");
@@ -159,7 +159,7 @@ public sealed class AuditReferenceResolverTests : IAsyncLifetime
     {
         _w.Counter.Reset();
 
-        var result = await Resolver().RenderAsync(new List<AuditLog>());
+        var result = await Resolver().RenderAsync(new List<AuditLog>(), crossDesk: true);
 
         result.Should().BeEmpty();
         _w.Counter.Commands.Should().BeEmpty();
@@ -172,7 +172,7 @@ public sealed class AuditReferenceResolverTests : IAsyncLifetime
     {
         var rows = new List<AuditLog> { Row("Assigned user 12 to shift instance 100", 1) };
 
-        await Resolver().RenderAsync(rows);
+        await Resolver().RenderAsync(rows, crossDesk: true);
 
         rows[0].Description.Should().Be("Assigned user 12 to shift instance 100", "display time only: the stored text is never rewritten");
         _w.Db.ChangeTracker.Entries().Should().BeEmpty();
@@ -186,7 +186,7 @@ public sealed class AuditReferenceResolverTests : IAsyncLifetime
         var log = new CapturingLogger();
         var rows = new List<AuditLog> { Row("Assigned user 12 to the shift", 1) };
 
-        var render = async () => await Resolver(log).RenderAsync(rows);
+        var render = async () => await Resolver(log).RenderAsync(rows, crossDesk: true);
         var result = await render.Should().NotThrowAsync();
 
         result.Subject.Should().Equal("Assigned user 12 to the shift");

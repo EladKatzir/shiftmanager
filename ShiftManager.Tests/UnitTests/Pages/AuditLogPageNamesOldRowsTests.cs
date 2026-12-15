@@ -15,7 +15,7 @@ public sealed class AuditLogPageNamesOldRowsTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _w = await AuditPagesWorld.CreateAsync();
-        _w.Db.Users.Add(new AppUser { Id = 662, Email = "p662@test", DisplayName = "=cmd|' /C calc'!A0", CompanyId = 2, IsActive = true });
+        _w.Db.Users.Add(new AppUser { Id = 662, Email = "p662@test", DisplayName = "=cmd|' /C calc'!A0", CompanyId = 1, IsActive = true });
         await _w.Db.SaveChangesAsync();
         _w.Db.ChangeTracker.Clear();
     }

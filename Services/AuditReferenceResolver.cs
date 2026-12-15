@@ -33,7 +33,7 @@ public sealed class AuditReferenceResolver : IAuditReferenceResolver
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> RenderAsync(IReadOnlyList<AuditLog> page)
+    public async Task<IReadOnlyList<string>> RenderAsync(IReadOnlyList<AuditLog> page, bool crossDesk)
     {
         if (page == null || page.Count == 0)
             return Array.Empty<string>();

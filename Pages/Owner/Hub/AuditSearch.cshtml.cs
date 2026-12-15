@@ -115,7 +115,7 @@ public class AuditSearchModel : PageModel
                 .Take(PageSize)
                 .ToListAsync();
 
-            var rendered = await _referenceResolver.RenderAsync(AuditLogs);
+            var rendered = await _referenceResolver.RenderAsync(AuditLogs, crossDesk: true);
             for (var i = 0; i < AuditLogs.Count && i < rendered.Count; i++)
                 RenderedDescriptions[AuditLogs[i].Id] = rendered[i];
         }
@@ -133,7 +133,7 @@ public class AuditSearchModel : PageModel
                 .OrderByDescending(a => a.Timestamp)
                 .Take(10000)
                 .ToListAsync();
-            var descriptions = await _referenceResolver.RenderAsync(logs);
+            var descriptions = await _referenceResolver.RenderAsync(logs, crossDesk: true);
 
             // PT-24: every field goes through CsvSafe (quoted, quotes doubled, formula characters neutralised).
             var csv = new System.Text.StringBuilder();
