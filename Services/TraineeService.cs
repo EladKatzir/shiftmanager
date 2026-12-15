@@ -284,11 +284,12 @@ public class TraineeService : ITraineeService
         var shiftStartTime = assignment.ShiftInstance.ShiftType.Start;
         var shiftEndTime = assignment.ShiftInstance.ShiftType.End;
 
-        var hasConflict = await _db.ShiftAssignments
+        // PT-15 fix (I-1): the person's own rows on ANY desk's instance (a row stamped with another desk must still conflict).
+        // SECURITY-AUDITED: the bound is the trainee id (PersonShiftQueries.AssignmentsOrShadowingOf); the caller was authorized for this trainee.
+        var hasConflict = await PersonShiftQueries.AssignmentsOrShadowingOf(_db, traineeUserId)
             .Include(sa => sa.ShiftInstance)
                 .ThenInclude(si => si.ShiftType)
-            .Where(sa => (sa.UserId == traineeUserId || sa.TraineeUserId == traineeUserId)
-                      && sa.ShiftInstance.WorkDate == assignment.ShiftInstance.WorkDate)
+            .Where(sa => sa.ShiftInstance.WorkDate == assignment.ShiftInstance.WorkDate)
             .AnyAsync(sa =>
                 // Check if time ranges overlap
                 (sa.ShiftInstance.ShiftType.Start < shiftEndTime &&
@@ -308,12 +309,13 @@ public class TraineeService : ITraineeService
         var startDateOnly = DateOnly.FromDateTime(startDate);
         var endDateOnly = DateOnly.FromDateTime(endDate);
 
-        return await _db.ShiftAssignments
+        // PT-15 fix (I-1): the trainee's own shadowing rows on ANY desk's instance.
+        // SECURITY-AUDITED: the bound is the trainee id (PersonShiftQueries.ShadowingOf); callers are authorized for this trainee.
+        return await PersonShiftQueries.ShadowingOf(_db, traineeUserId)
             .Include(sa => sa.ShiftInstance)
                 .ThenInclude(si => si.ShiftType)
             .Include(sa => sa.User)
-            .Where(sa => sa.TraineeUserId == traineeUserId
-                      && sa.ShiftInstance.WorkDate >= startDateOnly
+            .Where(sa => sa.ShiftInstance.WorkDate >= startDateOnly
                       && sa.ShiftInstance.WorkDate <= endDateOnly)
             .OrderBy(sa => sa.ShiftInstance.WorkDate)
             .ThenBy(sa => sa.ShiftInstance.ShiftType.Start)
@@ -326,11 +328,13 @@ public class TraineeService : ITraineeService
         {
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-            var assignments = await _db.ShiftAssignments
+            // PT-15 fix (I-1): every shadowing row of the person, whichever desk's instance or stamp it carries.
+            // SECURITY-AUDITED: the bound is the trainee id (PersonShiftQueries.ShadowingOf); callers (user deactivation, role change) are authorized for this person.
+            var assignments = await PersonShiftQueries.ShadowingOf(_db, userId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
                 .Include(sa => sa.User)
-                .Where(sa => sa.TraineeUserId == userId && sa.ShiftInstance.WorkDate >= today)
+                .Where(sa => sa.ShiftInstance.WorkDate >= today)
                 .ToListAsync();
 
             if (!assignments.Any())
@@ -421,13 +425,14 @@ public class TraineeService : ITraineeService
             var startDateOnly = DateOnly.FromDateTime(startDate);
             var endDateOnly = DateOnly.FromDateTime(endDate);
 
-            var overlappingAssignments = await _db.ShiftAssignments
+            // PT-15 fix (I-1): every shadowing row of the trainee, whichever desk's instance or stamp it carries.
+            // SECURITY-AUDITED: the bound is the trainee id (PersonShiftQueries.ShadowingOf); the time-off approval that calls this is authorized for the trainee.
+            var overlappingAssignments = await PersonShiftQueries.ShadowingOf(_db, traineeUserId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
                 .Include(sa => sa.User)
                 .Include(sa => sa.Trainee)
-                .Where(sa => sa.TraineeUserId == traineeUserId
-                          && sa.ShiftInstance.WorkDate >= startDateOnly
+                .Where(sa => sa.ShiftInstance.WorkDate >= startDateOnly
                           && sa.ShiftInstance.WorkDate <= endDateOnly)
                 .ToListAsync();
 
