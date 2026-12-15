@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Configuration;
 using Moq;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
@@ -52,7 +53,11 @@ public sealed class ShiftHistoryOlderArchivedTests
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "7") }, "test")),
         };
-        var model = new ShiftHistoryModel(fx.Db, new Mock<IGrantService>().Object, new Mock<IDirectorService>().Object, archiver)
+        // M-5: the hint is only sent in the Apply mode (ShiftHistoryArchiveHeaderModeTests pins the other modes).
+        var apply = new HousekeepingSettings(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Housekeeping:Mode"] = "Apply" }).Build(),
+            Path.GetTempPath());
+        var model = new ShiftHistoryModel(fx.Db, new Mock<IGrantService>().Object, new Mock<IDirectorService>().Object, archiver, apply)
         {
             PageContext = new PageContext { HttpContext = http },
         };
