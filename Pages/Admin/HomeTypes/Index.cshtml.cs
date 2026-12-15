@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
+using ShiftManager.Extensions;
 using ShiftManager.Models;
 using ShiftManager.Resources;
 using ShiftManager.Services;
@@ -13,7 +14,9 @@ using ShiftManager.Services;
 namespace ShiftManager.Pages.Admin.HomeTypes;
 
 // SECURITY-AUDITED: All IgnoreQueryFilters() in this class are SAFE — requires Grant:ManageHomeTypes policy;
-// home type management is molecule-scoped configuration data
+// home type management is molecule-scoped configuration data. PT-36: every handler that acts on a home type (or creates one) also re-checks
+// that the home type's molecule is inside the caller's ManageHomeTypes scope (CallerCoversAsync); the policy alone only says the caller
+// holds the grant for some molecule.
 [Authorize(Policy = "Grant:ManageHomeTypes")]
 public class IndexModel : PageModel
 {
@@ -23,6 +26,9 @@ public class IndexModel : PageModel
     private readonly ILogger<IndexModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IGrantService _grantService;
+
+    /// <summary>The grant of this page's policy (<c>Grant:ManageHomeTypes</c>); the scope check asks for the same one.</summary>
+    private const string GrantKey = "ManageHomeTypes";
 
     public IndexModel(
         AppDbContext db,
@@ -98,6 +104,9 @@ public class IndexModel : PageModel
         public int UserCount { get; set; }
     }
     public List<HomeTypeBanner> Banners { get; set; } = new();
+
+    /// <summary>PT-36: is this molecule inside the signed-in caller's ManageHomeTypes scope? Fails closed.</summary>
+    private Task<bool> CallerCoversAsync(int moleculeId) => _grantService.CoversMoleculeAsync(User, GrantKey, moleculeId);
 
     private static DateOnly NextMonday()
     {
@@ -231,6 +240,10 @@ public class IndexModel : PageModel
             StartTime: null,
             EndTime: null);
 
+        // PT-36: the molecule the rotation is created in must be inside the caller's scope.
+        if (!await CallerCoversAsync(CreateMoleculeId))
+            return Forbid();
+
         // Resolve CompanyId from molecule
         var molecule = await _db.Molecules.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == CreateMoleculeId);
         if (molecule == null)
@@ -272,6 +285,10 @@ public class IndexModel : PageModel
             return RedirectToPage();
         }
 
+        // PT-36: nothing is changed (the entity is tracked: not even in memory) until its molecule is inside the caller's scope.
+        if (!await CallerCoversAsync(ht.MoleculeId))
+            return Forbid();
+
         ht.Name = EditName.Trim();
         ht.NameHe = EditNameHe?.Trim();
 
@@ -297,6 +314,10 @@ public class IndexModel : PageModel
     public async Task<IActionResult> OnPostDeleteAsync(int id)
     {
         var ht = await _homeTypeService.GetHomeTypeAsync(id);
+        // PT-36: deleting a home type also clears HomeTypeId on every user of it; only for a molecule inside the caller's scope.
+        if (ht != null && !await CallerCoversAsync(ht.MoleculeId))
+            return Forbid();
+
         var moleculeId = ht?.MoleculeId;
         await _homeTypeService.DeleteHomeTypeAsync(id);
         TempData["SuccessMessage"] = "Deleted";
@@ -309,6 +330,10 @@ public class IndexModel : PageModel
         var ht = await _homeTypeService.GetHomeTypeAsync(id);
         if (ht != null)
         {
+            // PT-36
+            if (!await CallerCoversAsync(ht.MoleculeId))
+                return Forbid();
+
             ht.IsActive = !ht.IsActive;
             ht.UpdatedAt = DateTime.UtcNow;
             await _homeTypeService.UpdateHomeTypeAsync(ht);
@@ -318,6 +343,11 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostAssignUsersAsync()
     {
+        // PT-36: users are assigned only to a home type of a molecule inside the caller's scope (a missing home type keeps its old no-op).
+        var assignTarget = await _homeTypeService.GetHomeTypeAsync(AssignHomeTypeId);
+        if (assignTarget != null && !await CallerCoversAsync(assignTarget.MoleculeId))
+            return Forbid();
+
         if (string.IsNullOrEmpty(AssignUserIds))
             return RedirectToPage();
 
@@ -341,6 +371,11 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostUnassignUserAsync()
     {
+        // PT-36: only for a home type of a molecule inside the caller's scope.
+        var unassignTarget = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
+        if (unassignTarget != null && !await CallerCoversAsync(unassignTarget.MoleculeId))
+            return Forbid();
+
         await _homeTypeService.UnassignUserAsync(UnassignHomeTypeId, UnassignUserId);
         TempData["SuccessMessage"] = "User unassigned";
 
@@ -353,6 +388,11 @@ public class IndexModel : PageModel
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         if (!int.TryParse(userIdClaim, out var currentUserId))
             return RedirectToPage();
+
+        // PT-36: generating (and, in overwrite mode, deleting the HOME assignments of) a rotation is only for a molecule inside the caller's scope.
+        var generateTarget = await _homeTypeService.GetHomeTypeAsync(GenerateHomeTypeId);
+        if (generateTarget != null && !await CallerCoversAsync(generateTarget.MoleculeId))
+            return Forbid();
 
         if (!DateOnly.TryParse(GenerateStartDate, out var start))
             start = DateOnly.FromDateTime(DateTime.Today);
@@ -394,6 +434,11 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnGetGetOverrideAsync(int userId, int homeTypeId)
     {
+        // PT-36: the override dates of a rotation are only for a molecule inside the caller's scope.
+        var overrideTarget = await _homeTypeService.GetHomeTypeAsync(homeTypeId);
+        if (overrideTarget != null && !await CallerCoversAsync(overrideTarget.MoleculeId))
+            return Forbid();
+
         var dates = await _homeTypeService.GetUserOverrideDatesAsync(homeTypeId, userId);
         return new JsonResult(new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToList() });
     }
@@ -410,6 +455,12 @@ public class IndexModel : PageModel
 
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         if (!int.TryParse(userIdClaim, out var actorId)) return Unauthorized();
+
+        // PT-36: an override is saved only against a home type of a molecule inside the caller's scope (no orphan override for a missing one).
+        var saveTarget = await _homeTypeService.GetHomeTypeAsync(req.HomeTypeId);
+        if (saveTarget == null) return NotFound();
+        if (!await CallerCoversAsync(saveTarget.MoleculeId))
+            return Forbid();
 
         await _homeTypeService.SaveUserOverrideAsync(req.HomeTypeId, req.UserId, dates, actorId);
 

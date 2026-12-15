@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
+using ShiftManager.Extensions;
 using ShiftManager.Helpers;
 using ShiftManager.Models;
 using ShiftManager.Resources;
@@ -12,7 +13,9 @@ using ShiftManager.Services;
 namespace ShiftManager.Pages.Admin.Organization.ShiftGroupings;
 
 // SECURITY-AUDITED: All IgnoreQueryFilters() in this class are SAFE — requires Grant:ManageShiftGroupings policy;
-// shift grouping management is inherently cross-company hierarchy data
+// shift grouping management is inherently cross-company hierarchy data. PT-36: every handler that acts on a grouping (or creates one) also
+// re-checks that the grouping's molecule is inside the caller's ManageShiftGroupings scope (CallerCoversAsync); the policy alone only says
+// the caller holds the grant for some molecule.
 [Authorize(Policy = "Grant:ManageShiftGroupings")]
 public class IndexModel : LocalizedPageModel
 {
@@ -22,6 +25,9 @@ public class IndexModel : LocalizedPageModel
     private readonly IJobTypeService _jobTypeService;
     private readonly IAuditLogService _auditLogService;
     private readonly IGrantService _grantService;
+
+    /// <summary>The grant of this page's policy (<c>Grant:ManageShiftGroupings</c>); the scope check asks for the same one.</summary>
+    private const string GrantKey = "ManageShiftGroupings";
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -64,6 +70,9 @@ public class IndexModel : LocalizedPageModel
     [BindProperty] public string EditDisplayName { get; set; } = string.Empty;
     [BindProperty] public List<int> EditCompanyIds { get; set; } = new();
     [BindProperty] public List<int> EditJobTypeIds { get; set; } = new();
+
+    /// <summary>PT-36: is this molecule inside the signed-in caller's ManageShiftGroupings scope? Fails closed.</summary>
+    private Task<bool> CallerCoversAsync(int moleculeId) => _grantService.CoversMoleculeAsync(User, GrantKey, moleculeId);
 
     public async Task OnGetAsync()
     {
@@ -123,6 +132,10 @@ public class IndexModel : LocalizedPageModel
 
     public async Task<IActionResult> OnPostCreateAsync()
     {
+        // PT-36: the molecule the grouping is created in must be inside the caller's scope (before any validation message).
+        if (SelectedMoleculeId > 0 && !await CallerCoversAsync(SelectedMoleculeId))
+            return Forbid();
+
         if (string.IsNullOrWhiteSpace(GroupingName))
         {
             TempData["ErrorMessage"] = _localizer["Error_GroupingNameRequired"].Value;
@@ -167,6 +180,15 @@ public class IndexModel : LocalizedPageModel
 
     public async Task<IActionResult> OnPostEditAsync()
     {
+        // PT-36: the grouping being edited must belong to a molecule inside the caller's scope. A missing grouping keeps its old answer below.
+        if (EditId > 0)
+        {
+            var targetMoleculeId = await _db.ShiftGroupings.IgnoreQueryFilters()
+                .Where(sg => sg.Id == EditId).Select(sg => (int?)sg.MoleculeId).FirstOrDefaultAsync();
+            if (targetMoleculeId.HasValue && !await CallerCoversAsync(targetMoleculeId.Value))
+                return Forbid();
+        }
+
         if (EditId <= 0 || string.IsNullOrWhiteSpace(EditName))
         {
             TempData["ErrorMessage"] = _localizer["Error_RequiredFields"].Value;
@@ -212,6 +234,10 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        // PT-36: nothing below changes until the grouping's molecule is known to be inside the caller's scope.
+        if (!await CallerCoversAsync(grouping.MoleculeId))
+            return Forbid();
+
         if (grouping.IsActive)
         {
             await _shiftGroupingService.DeactivateGroupingAsync(id);
@@ -241,6 +267,10 @@ public class IndexModel : LocalizedPageModel
             TempData["ErrorMessage"] = _localizer["Error_GroupingNotFound"].Value;
             return RedirectToPage();
         }
+
+        // PT-36: nothing below is deleted until the grouping's molecule is known to be inside the caller's scope.
+        if (!await CallerCoversAsync(grouping.MoleculeId))
+            return Forbid();
 
         // Remove associations first
         var companies = await _db.ShiftGroupingCompanies.IgnoreQueryFilters().Where(sgc => sgc.ShiftGroupingId == id).ToListAsync();

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -356,5 +357,13 @@ public sealed class HomeTypesIdorTests : IDisposable
 
         _grants.Verify(g => g.GetAccessibleMoleculeIdsForGrantAsync(Caller, GrantKey), Times.AtLeastOnce);
         _grants.Verify(g => g.GetAccessibleMoleculeIdsForGrantAsync(It.IsAny<int>(), It.Is<string>(k => k != GrantKey)), Times.Never);
+    }
+
+    [Fact]
+    public void TheGrantTheScopeIsAskedFor_IsTheGrantOfThePagePolicy()
+    {
+        var policy = typeof(IndexModel).GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Cast<AuthorizeAttribute>().Single().Policy;
+
+        policy.Should().Be("Grant:" + GrantKey, "the handler's scope check and the page's policy must name the same grant");
     }
 }
