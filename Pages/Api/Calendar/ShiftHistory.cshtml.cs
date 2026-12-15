@@ -90,8 +90,9 @@ public class ShiftHistoryModel : PageModel
         if (userId.HasValue)
         {
             // Show history for a specific user — actions performed on entities involving this user.
-            // PT-22 (PD-8): the structured subject column first; the description text match only serves the old rows
-            // that have no subject, and it needs the id to END at a boundary (the old "user 1" also matched "user 12").
+            // PT-22 (PD-8): the structured subject column is the lookup for new rows; the description text match stays so
+            // that old rows (no subject, never rewritten) are still found, and it needs the id to END at a boundary
+            // (the old "user 1" also matched "user 12").
             var id = userId.Value;
             var userThenSpace = $"user {id} ";
             var userThenParen = $"user {id}(";
