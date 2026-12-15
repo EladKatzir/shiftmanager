@@ -204,6 +204,9 @@ public static class BackupFileNames
         fileName.EndsWith(RestoreTempExtension, StringComparison.OrdinalIgnoreCase)
         || fileName.EndsWith(ZipTempExtension, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A scratch file this feature itself wrote (an exact name it generates): the only kind the folder sweep may delete.</summary>
+    public static bool IsOurScratchFile(string fileName) => IsTemporary(fileName);
+
     /// <summary>The zip a backup file is compressed into: the file's own name plus <c>.zip</c>, one entry named like the file.</summary>
     public static string ZipNameFor(string fileName) => fileName + ZipExtension;
 }
