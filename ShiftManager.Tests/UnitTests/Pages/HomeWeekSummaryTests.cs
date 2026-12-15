@@ -12,6 +12,7 @@ using ShiftManager.Pages.Home;
 using ShiftManager.Services;
 using System.Security.Claims;
 using Xunit;
+using ShiftManager.Tests.Helpers;
 
 namespace ShiftManager.Tests.UnitTests.Pages;
 
@@ -59,7 +60,9 @@ public sealed class HomeWeekSummaryTests : IAsyncLifetime
             grantService: Mock.Of<IGrantService>(),
             logger: NullLogger<IndexModel>.Instance,
             whoIsOnShiftService: Mock.Of<IWhoIsOnShiftService>(),
-            announcementService: Mock.Of<IAnnouncementService>());
+            announcementService: Mock.Of<IAnnouncementService>(),
+            names: new ShiftNameResolverDouble().Object,
+            tenantResolver: Mock.Of<ITenantResolver>());
 
         // Wire up a minimal HttpContext (not used by LoadCommonDataAsync, but PageContext must
         // be non-null because PageModel checks it) — mirrors OverviewRosterAccountTypeTests.cs.

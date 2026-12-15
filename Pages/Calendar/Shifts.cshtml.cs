@@ -41,6 +41,12 @@ public class ShiftsModel : PageModel
     private readonly IShiftTabService _tabService;
     private readonly IDraftModeService _draftService;
     private readonly IFeatureFlagService _featureFlags;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
+
+    // PT-07: the shift types the viewer's active draft stages a cell of (set by ApplyDraftOverlayAsync; empty without a draft). A hidden shift
+    // type with a staged cell still renders - hiding never loses the draft the viewer is working in.
+    private HashSet<int> _stagedShiftTypeIds = new();
 
     // Per-request: shiftTypeId → set of tab ids whose effective set contains it (empty = all; shared/home/
     // offline on every tab). Populated in BuildUserBasedCalendarAsync; drives cross-over + per-cell ghosting.
@@ -64,7 +70,9 @@ public class ShiftsModel : PageModel
         IShiftCategoryService categoryService,
         IShiftTabService tabService,
         IDraftModeService draftService,
-        IFeatureFlagService featureFlags)
+        IFeatureFlagService featureFlags,
+        IDeskShiftVisibilityService? deskVisibility = null,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         _calendarService = calendarService;
@@ -84,6 +92,9 @@ public class ShiftsModel : PageModel
         _tabService = tabService;
         _draftService = draftService;
         _featureFlags = featureFlags;
+        // PT-07: optional, so every existing construction of the page keeps compiling; the container supplies both.
+        _deskVisibility = deskVisibility;
+        _annotationFeature = annotationFeature;
     }
 
     // Query parameters
@@ -531,6 +542,32 @@ public class ShiftsModel : PageModel
         AvailableJobTypes = await _jobTypeService.GetJobTypesForMoleculeAsync(moleculeId.Value);
     }
 
+    private static readonly IReadOnlySet<int> NoShiftTypeIds = new HashSet<int>();
+
+    /// <summary>
+    /// PT-07: the ids of the shift types the viewer's CURRENT desk hides from its calendars ("Hide from my calendar", PD-4). Empty - and
+    /// the store is not even read - unless the annotations switch is on and the visibility service is wired, so with the switch off the
+    /// page is exactly what it was before the feature existed.
+    /// </summary>
+    private async Task<IReadOnlySet<int>> HiddenShiftTypeIdsAsync()
+    {
+        if (_deskVisibility is null || _annotationFeature is null || !await _annotationFeature.IsEnabledAsync())
+            return NoShiftTypeIds;
+        return await _deskVisibility.GetHiddenShiftTypeIdsAsync();
+    }
+
+    /// <summary>
+    /// PT-07: the shift types that must still render although the desk hides them: those with a person assigned in the (draft-overlaid)
+    /// assignments of the viewed period, and those the viewer's draft stages a cell of (even a cleared one: the staged removal of the
+    /// last assignment must not make the row vanish under the draft).
+    /// </summary>
+    private HashSet<int> ShiftTypeIdsWithAnAssignment(IEnumerable<ShiftAssignment> assignments)
+        => assignments
+            .Where(a => a.UserId.HasValue || a.TraineeUserId.HasValue)
+            .Select(a => a.ShiftInstance.ShiftTypeId)
+            .Concat(_stagedShiftTypeIds)
+            .ToHashSet();
+
     // internal (not private) so ShiftsShiftTypeParityTests can compare its rows with the annotation anchor
     // validator's (FND-01) — same precedent as BuildUserRow / BuildCategoryGroupedRowsAsync below.
     internal async Task BuildShiftBasedCalendarAsync(int moleculeId, int? jobTypeId)
@@ -545,6 +582,7 @@ public class ShiftsModel : PageModel
         // the one rule in ShiftCalendarQueries, shared with the annotation anchor validator (FND-01).
         // No query filter on ShiftType — scope-based visibility now
         var shiftTypeQuery = ShiftCalendarQueries.ShiftTypesForCalendar(_db.ShiftTypes, moleculeId, areaId, jobTypeId);
+        var wholeCalendarQuery = shiftTypeQuery; // F-A (D23): the calendar's full set, before a tab narrows it
 
         // Tab (לשונית): a real tab shows its selected shift types; empty selection = all job-type shifts.
         // "All" (Tab == null) applies no restriction. HOME/OFFLINE presence ALWAYS renders on every tab (PF7);
@@ -573,6 +611,32 @@ public class ShiftsModel : PageModel
         var assignments = await _calendarService.GetAssignmentsAsync(moleculeId, jobTypeId, StartDate, EndDate);
         // Draft Mode: overlay the viewer's private staged changes onto the live assignments for rendering.
         assignments = await ApplyDraftOverlayAsync(assignments, instances, moleculeId, jobTypeId);
+
+        // PT-07 (R164): the viewer's desk hides some shift types: they are not rows here unless they carry an assignment in the viewed period
+        // (live or staged in the draft just overlaid). Only this page's grid is narrowed: the annotation validators and the tab map read
+        // the unfiltered set above, so a note on a hidden row stays valid. Empty set (switch off, nothing hidden) = no change at all.
+        var shiftTypesOfTheTab = shiftTypes; // F-A (D23): before the desk hide and Just mine narrow it below
+        var hiddenShiftTypeIds = await HiddenShiftTypeIdsAsync();
+        if (hiddenShiftTypeIds.Count > 0)
+        {
+            var carriesAnAssignment = ShiftTypeIdsWithAnAssignment(assignments);
+            shiftTypes = shiftTypes
+                .Where(st => !hiddenShiftTypeIds.Contains(st.Id) || carriesAnAssignment.Contains(st.Id))
+                .ToList();
+            ShiftTypes = shiftTypes;
+        }
+
+        // "Just mine" (PT-04; the by-person view filters its people, here the unit is the chip). It runs AFTER the Draft overlay, which
+        // puts everybody staged into a touched cell back. A shift type with none of the viewer's chips this period has no row, so the
+        // rows, the category groups (built from the rows below) and their counts follow; a cell keeps its real head-count (Capacity
+        // mode counts the people on it, not the chips drawn), so that count is read from the unfiltered list.
+        var capacityAssignments = assignments;
+        if (JustMine)
+        {
+            assignments = ShiftsCalendarFilters.MineOnly(assignments, CurrentUserId).ToList();
+            var shiftTypeIdsWithMine = assignments.Select(a => a.ShiftInstance.ShiftTypeId).ToHashSet();
+            shiftTypes = shiftTypes.Where(st => shiftTypeIdsWithMine.Contains(st.Id)).ToList();
+        }
 
         // Get text entries + overview notes for overlay badges in shift-based view (cross-company via IgnoreQueryFilters)
         var assignedUserIds = assignments.Where(a => a.UserId.HasValue).Select(a => a.UserId!.Value).Distinct();
@@ -634,7 +698,7 @@ public class ShiftsModel : PageModel
             };
 
             // Build cells for each date
-            row.Cells = BuildCellsForShiftType(shiftType.Id, instances, assignments, textEntries, overviewNotes);
+            row.Cells = BuildCellsForShiftType(shiftType.Id, instances, assignments, textEntries, overviewNotes, capacityAssignments);
             rows.Add(row);
         }
         LocalizedShiftTypeNames = localizedNames;
@@ -655,6 +719,7 @@ public class ShiftsModel : PageModel
             Groups = shiftGroups,
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
+        CalendarData.RowOrderDefaults = await ShiftRowOrderDefaultsAsync(moleculeId, wholeCalendarQuery, shiftTypesOfTheTab, rows, shiftGroups);
         CalendarData.RowMode = "Shifts";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -693,15 +758,23 @@ public class ShiftsModel : PageModel
             shiftTypeQuery = shiftTypeQuery.Where(st => tabShiftTypeIds.Contains(st.Id));
         }
 
-        ShiftTypes = (await shiftTypeQuery
+        var shiftTypesOfTheCalendar = (await shiftTypeQuery
             .OrderBy(st => st.Start)
             .ToListAsync())
             .OrderBy(st => st.Start)
             .ThenBy(st => st.NameEn ?? st.Key)
             .ToList();
 
+        // PT-07 (R164): the types the viewer's desk hides leave the list that feeds the assign suggestions and Quick Entry; the chips of
+        // their existing assignments are untouched (their names below are still resolved from the full list). Empty set = no change.
+        var hiddenShiftTypeIds = await HiddenShiftTypeIdsAsync();
+        ShiftTypes = hiddenShiftTypeIds.Count == 0
+            ? shiftTypesOfTheCalendar
+            : shiftTypesOfTheCalendar.Where(st => !hiddenShiftTypeIds.Contains(st.Id)).ToList();
+
         // Get users for this molecule/job type
         var users = await _calendarService.GetUsersForCalendarAsync(moleculeId, jobTypeId);
+        var wholeRoster = users; // F-A (D23): before Just mine and the tab roster narrow it
 
         // Filter to just current user if "Just Mine" is enabled
         if (JustMine)
@@ -758,7 +831,7 @@ public class ShiftsModel : PageModel
         // Pre-resolve localized names for all shift types (used in user-mode cells)
         var culture = System.Globalization.CultureInfo.CurrentUICulture.Name;
         var localizedShiftNames = new Dictionary<int, string>();
-        foreach (var st in ShiftTypes)
+        foreach (var st in shiftTypesOfTheCalendar)
         {
             localizedShiftNames[st.Id] = await _companyLocalizationService.ResolveShiftTypeNameAsync(st, companyId, culture);
         }
@@ -797,6 +870,8 @@ public class ShiftsModel : PageModel
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
         // BuildUserBasedCalendarAsync only runs when Mode == "user" (see OnGet routing).
+        if (users.Count != wholeRoster.Count)
+            CalendarData.RowOrderDefaults = await UserRowOrderDefaultsAsync(wholeRoster, moleculeId, rows, groups);
         CalendarData.RowMode = "Users";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -804,6 +879,47 @@ public class ShiftsModel : PageModel
         CalendarData.TotalRows = CalendarData.Rows.Count + (CalendarData.Groups?.Count ?? 0) + 1;
         CalendarData.RowOrderContextKey = $"shifts:{moleculeId}:{jobTypeId}:user";
         CalendarData.ColumnWidthContextKey = $"shifts:{moleculeId}:{jobTypeId}";
+    }
+
+    /// <summary>
+    /// F-A (D23): the full default order of the By Shift grid when the view that is shown is narrower than the calendar (Just mine, a tab, a
+    /// shift type the desk hides), else null. The rows and groups of the whole calendar are the page's own category grouping over its whole
+    /// set of shift types (only ids and order are read, so the rows are bare); the shown view is whatever the page drew.
+    /// </summary>
+    private async Task<Dictionary<string, List<string>>?> ShiftRowOrderDefaultsAsync(
+        int moleculeId, IQueryable<ShiftType> wholeCalendarQuery, List<ShiftType> shiftTypesOfTheTab,
+        List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+    {
+        // With a tab the rows it leaves out are loaded here: the same query and order, without the tab.
+        var whole = Tab.HasValue
+            ? (await wholeCalendarQuery.OrderBy(st => st.Start).ToListAsync())
+                .OrderBy(st => st.Start).ThenBy(st => st.NameEn ?? st.Key).ToList()
+            : shiftTypesOfTheTab;
+        if (whole.Count == shownRows.Count)
+            return null; // one row per shift type: every one is shown
+
+        var wholeRows = whole.Select(st => new ExcelCalendarRow
+        {
+            Id = $"shift-{st.Id}",
+            GroupId = st.CategoryId.HasValue ? $"category-{st.CategoryId.Value}" : null
+        }).ToList();
+        var wholeGroups = await BuildShiftCategoryGroupsAsync(moleculeId, wholeRows);
+        return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
+    }
+
+    /// <summary>
+    /// F-A (D23): the full default order of the By Person grid when Just mine or the tab roster narrows it, else null: the rows and groups the
+    /// page's own grouping (distribution lists or categories) builds for the WHOLE roster, with no cell data (only ids and order are read).
+    /// </summary>
+    private async Task<Dictionary<string, List<string>>?> UserRowOrderDefaultsAsync(
+        List<AppUser> wholeRoster, int moleculeId, List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+    {
+        var (wholeRows, wholeGroups) = SelectedDistributionListIds.Any()
+            ? await BuildListGroupedRowsAsync(wholeRoster, SelectedDistributionListIds, moleculeId,
+                new(), new(), new(), new(), new(), new())
+            : await BuildCategoryGroupedRowsAsync(wholeRoster, moleculeId,
+                new(), new(), new(), new(), new(), new());
+        return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
     }
 
     /// <summary>
@@ -1168,6 +1284,7 @@ public class ShiftsModel : PageModel
             return live;
 
         var touched = overlay.ToDictionary(o => (o.ShiftTypeId, o.WorkDate), o => o.UserIds);
+        _stagedShiftTypeIds = touched.Keys.Select(k => k.ShiftTypeId).ToHashSet();
         // Sub-project A: the staged primary→trainee map per cell, so synthetic assignments render a 2nd cube.
         var touchedTrainees = overlay.ToDictionary(o => (o.ShiftTypeId, o.WorkDate), o => o.Trainees);
         var stById = ShiftTypes.ToDictionary(s => s.Id);
@@ -1272,7 +1389,8 @@ public class ShiftsModel : PageModel
         List<ShiftInstance> instances,
         List<ShiftAssignment> assignments,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        List<ShiftAssignment>? capacityAssignments = null)
     {
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 
@@ -1314,7 +1432,10 @@ public class ShiftsModel : PageModel
 
                 if (CapacityMode)
                 {
-                    cell.Capacity = instanceAssignments.Count(a => a.UserId != null);
+                    // PT-04: with Just mine the drawn chips are the viewer's only; the head-count is the cell's (capacityAssignments, the
+                    // unfiltered list; null = the drawn ones, as before).
+                    cell.Capacity = (capacityAssignments ?? assignments)
+                        .Count(a => a.ShiftInstanceId == instance.Id && a.UserId != null);
                     cell.DefaultCapacity = instance.StaffingRequired;
                 }
 

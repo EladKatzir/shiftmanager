@@ -71,8 +71,9 @@
         <form method="post" asp-page-handler="CreateBackup">
             <button type="submit" class="btn btn-primary"><icon name="save" /> <loc key="Owner_Backup_CreateNew" /></button>
         </form>
+        @{ var retention = Model.Retention; }
         <p class="help-text">
-            Backups are created automatically on application startup and daily at 03:00. A maximum of 2 system backups are retained. You can also create manual backups using the button above.
+            @Localizer["Owner_Backup_RetentionHelp", Model.ScheduledTime, retention.Daily, retention.Weekly, retention.Monthly, retention.Manual, retention.Safety, retention.PreMigration]
         </p>
     </div>
 
@@ -89,6 +90,7 @@
         }
         else
         {
+            <p class="help-text" style="margin-top: 0;">@Localizer["Owner_Backup_TotalSize", ShiftManager.Pages.Owner.BackupModel.BackupFileInfo.FormatBytes(Model.ManualTotalBytes), Model.Backups.Count]</p>
             <div class="backups-table-wrapper">
                 <table class="backups-table">
                     <thead>
@@ -156,6 +158,7 @@
     {
         <div class="backups-list-card">
             <h2><icon name="refresh-cw" /> System Backups (Auto-generated)</h2>
+            <p class="help-text" style="margin-top: 0;">@Localizer["Owner_Backup_TotalSize", ShiftManager.Pages.Owner.BackupModel.BackupFileInfo.FormatBytes(Model.SystemTotalBytes), Model.SystemBackups.Count]</p>
             <div class="backups-table-wrapper">
                 <table class="backups-table">
                     <thead>

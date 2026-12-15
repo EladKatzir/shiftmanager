@@ -55,8 +55,13 @@ public class SaveRowOrderModel : PageModel
         if (!int.TryParse(idClaim, out var userId))
             return new JsonResult(new { success = false, message = "Unauthenticated" }) { StatusCode = 401 };
 
+        // F-A (D23): the optional full default order of the namespace (the page's, hidden rows included), validated like the sent ids.
+        if (data.DefaultOrder is { } defaults
+            && (defaults.Count > 2000 || defaults.Any(s => string.IsNullOrEmpty(s) || s.Length > 64)))
+            return new JsonResult(new { success = false, message = "Invalid default order" }) { StatusCode = 400 };
+
         var groupId = data.GroupId ?? "";
-        await _rowOrder.SaveOrderAsync(userId, data.ContextKey, groupId, data.ItemIds);
+        await _rowOrder.SaveOrderAsync(userId, data.ContextKey, groupId, data.ItemIds, data.DefaultOrder);
 
         await _audit.LogAsync(
             action: "CalendarOrderChanged",
@@ -75,5 +80,7 @@ public class SaveRowOrderModel : PageModel
         public string ContextKey { get; set; } = string.Empty;
         public string? GroupId { get; set; }
         public List<string> ItemIds { get; set; } = new();
+        /// <summary>F-A (D23): the namespace's full default order, rows the sender's view hides included; seeds the merge while nothing is stored.</summary>
+        public List<string>? DefaultOrder { get; set; }
     }
 }

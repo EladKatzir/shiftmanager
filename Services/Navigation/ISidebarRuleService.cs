@@ -31,4 +31,30 @@ public interface ISidebarRuleService
     /// (<c>Grant:AdminAccess</c>); it returns a number, never a person.
     /// </summary>
     Task<int> CountCoveredUsersAsync(SidebarHideRule rule);
+
+    /// <summary>
+    /// "Covers N people" for each of <paramref name="rules"/>, in the same order, with ONE SQL command however many rules there
+    /// are (the rule list showed one query per rule). Each count is exactly what <see cref="CountCoveredUsersAsync"/> gives for
+    /// that rule (same matching rule, active people of every desk, counts only). No rules: no query.
+    /// </summary>
+    Task<IReadOnlyList<int>> CountCoveredUsersForRulesAsync(IReadOnlyList<SidebarHideRule> rules);
+
+    // ---- Writes and the editor's reads (PT-20). Only the Owner-only rules page (Grant:AdminAccess) calls these. ----
+
+    /// <summary>Every rule with its items, by name. Rule tables are global (no tenant filter).</summary>
+    Task<IReadOnlyList<SidebarHideRule>> ListRulesAsync();
+
+    /// <summary>One rule with its items, or null.</summary>
+    Task<SidebarHideRule?> GetRuleAsync(int ruleId);
+
+    /// <summary>
+    /// Creates or replaces a rule after validating it: a name (1..120 characters after trimming), positive filter ids, keys of at
+    /// most 128 characters, at least one item, and NONE of <see cref="NavTreeFilter.NeverHideKeys"/> (a hub that merely holds a
+    /// never-hide page is accepted: the filter keeps the protected pages). A refused save writes nothing. The creator is stamped on
+    /// create only; an update keeps it and moves <c>UpdatedAt</c>. Does not write the audit row: the caller does.
+    /// </summary>
+    Task<SidebarRuleSaveResult> SaveRuleAsync(SidebarRuleInput input, int? actingUserId);
+
+    /// <summary>Deletes a rule and its items; returns what was deleted (for the audit row), or null when there is no such rule.</summary>
+    Task<SidebarRuleSnapshot?> DeleteRuleAsync(int ruleId);
 }

@@ -7,6 +7,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Tests.Helpers;
 
 namespace ShiftManager.Tests.UnitTests.Services;
 
@@ -37,7 +38,9 @@ public class WidgetServiceTests : IDisposable
             _db,
             _grantServiceMock.Object,
             _storeServiceMock.Object,
-            _configServiceMock.Object);
+            _configServiceMock.Object,
+            new ShiftNameResolverDouble().Object,
+            Mock.Of<ITenantResolver>());
     }
 
     public void Dispose()

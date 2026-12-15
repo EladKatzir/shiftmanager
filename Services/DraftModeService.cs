@@ -259,14 +259,20 @@ public class DraftModeService : IDraftModeService, IDraftReconciler
                 continue;
             }
 
+            // PT-18 (PD-1; owner-approved one stamping line, Q6 = A): a slot that gets a person is stamped with THEIR home desk,
+            // the same stamp the live assign service writes; an emptied slot keeps its stamp.
+            // SECURITY-AUDITED: SAFE — lookup of one desk id by the staged (already validated) assignee id.
+            var assigneeDesk = await _db.Users.IgnoreQueryFilters().Where(u => u.Id == userId)
+                .Select(u => (int?)u.CompanyId).FirstOrDefaultAsync() ?? instance.CompanyId;
             var emptySlot = slots.FirstOrDefault(s => s.UserId == null);
             if (emptySlot != null)
             {
                 emptySlot.UserId = userId;
+                emptySlot.CompanyId = assigneeDesk;
             }
             else
             {
-                var newSlot = new ShiftAssignment { CompanyId = instance.CompanyId, ShiftInstanceId = instance.Id, UserId = userId };
+                var newSlot = new ShiftAssignment { CompanyId = assigneeDesk, ShiftInstanceId = instance.Id, UserId = userId };
                 _db.ShiftAssignments.Add(newSlot);
                 slots.Add(newSlot);
             }

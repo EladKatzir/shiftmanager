@@ -1,0 +1,282 @@
+/* =====================================================================
+   Sidebar rules editor (R167, PT-20) - /Owner/Hub/SidebarRules.
+
+   Linked by the page itself (@section Styles), not through site.css @import, so it changes no existing bundle.
+   Neutral surfaces and the design tokens only: every text colour is var(--text) / var(--text-muted) on var(--surface) /
+   var(--surface-soft) (the pairs the cards already use), so contrast holds in light, dark and Hebrew RTL. Logical properties
+   (inline-start / inline-end) keep the layout right in RTL.
+   ===================================================================== */
+
+.sr {
+    display: grid;
+    gap: var(--space-6);
+    color: var(--text);
+}
+
+.sr-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+}
+
+@media (max-width: 960px) {
+    .sr-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.sr-section-title {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-base);
+    font-weight: var(--font-semibold);
+    color: var(--text);
+}
+
+.sr-hint {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-small);
+    color: var(--text-muted);
+}
+
+/* ---- rule list */
+.sr-rules {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-3);
+}
+
+.sr-rule {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.sr-rule--current {
+    border-color: var(--primary);
+}
+
+.sr-rule__name {
+    font-weight: var(--font-semibold);
+    overflow-wrap: anywhere;
+}
+
+.sr-rule__meta {
+    font-size: var(--text-small);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.sr-rule__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+}
+
+.sr-rule__actions form {
+    margin: 0;
+}
+
+/* ---- editor */
+.sr-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--space-3);
+}
+
+.sr-covers {
+    margin: var(--space-3) 0;
+    font-weight: var(--font-medium);
+    color: var(--text);
+}
+
+.sr-tree {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+.sr-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+
+.sr-row:last-child {
+    border-bottom: 0;
+}
+
+.sr-row[data-depth="0"] {
+    background: var(--surface-soft);
+    font-weight: var(--font-semibold);
+}
+
+.sr-row[data-depth="1"] {
+    padding-inline-start: calc(var(--space-3) + var(--space-4));
+}
+
+.sr-row[data-depth="2"] {
+    padding-inline-start: calc(var(--space-3) + var(--space-4) * 2);
+}
+
+.sr-row__label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    color: var(--text);
+}
+
+.sr-row__label.is-locked {
+    cursor: default;
+}
+
+.sr-eye {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: var(--primary);
+}
+
+.sr-row__route {
+    font-size: var(--text-small);
+    font-weight: 400;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.sr-row__note {
+    font-size: var(--text-small);
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+.sr-row--covered .sr-row__label {
+    color: var(--text-muted);
+    text-decoration: line-through;
+}
+
+.sr-rawkey {
+    font-family: var(--font-mono, monospace);
+    font-size: var(--text-small);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.sr-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+/* ---- preview as user */
+.sr-search {
+    width: 100%;
+}
+
+.sr-results {
+    list-style: none;
+    margin: var(--space-2) 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-1);
+}
+
+.sr-results__person {
+    width: 100%;
+    text-align: start;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.sr-results__person:hover,
+.sr-results__person:focus-visible {
+    border-color: var(--primary);
+}
+
+.sr-results__none {
+    color: var(--text-muted);
+    font-size: var(--text-small);
+}
+
+.sr-preview__title {
+    margin: var(--space-3) 0 var(--space-1);
+    font-size: var(--text-base);
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.sr-preview__desk {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-small);
+    color: var(--text-muted);
+}
+
+.sr-preview__list {
+    list-style: none;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.sr-preview__item {
+    padding-block: var(--space-1);
+    overflow-wrap: anywhere;
+}
+
+.sr-preview__item--group {
+    font-weight: var(--font-semibold);
+}
+
+/* =====================================================================
+   Contrast guards (browser check of PT-19..21: F-1 dark theme, F-2 light theme).
+
+   F-1  The "New rule" link is an anchor, so site.css's :root[data-theme="dark"] a (0,2,1) and a:hover (0,3,1) out-ranked
+        .btn--primary and painted --primary text on the --primary button (1.00:1). The Save button has the same pair in the dark
+        theme (white on #5B9BD5 = 2.96:1). Inside the editor and the dark theme the primary button is --primary-strong, the
+        dark-mode surface for white text (7.1:1), with --primary-contrast text in ONE rule per state; the colour is !important so
+        no link rule can take it back. Same pair as the .cal-tab--active fix in site.css. The light theme needs nothing
+        (white on --primary 11.5:1, hovered 9.0:1).
+   F-2  .badge--warning is --warning on --warning-soft: 2.14:1 in the light theme. Inside the editor the text is --text on the
+        badge's own soft surface (14.9:1 light, 10.3:1 dark); no dark badge override exists, so the plain scoped rule is enough.
+        The depth-0 header rows sit on --surface-soft, where --text-muted is 4.31:1 in the light theme: their captions use --text.
+   ===================================================================== */
+
+:root[data-theme="dark"] .sr .btn--primary,
+:root[data-theme="dark"] .sr .btn--primary:hover,
+:root[data-theme="dark"] .sr .btn--primary:active {
+    background-color: var(--primary-strong);
+    border-color: var(--primary-strong);
+    color: var(--primary-contrast) !important;
+}
+
+.sr .badge--warning {
+    color: var(--text);
+}
+
+.sr-row[data-depth="0"] .sr-row__route,
+.sr-row[data-depth="0"] .sr-row__note {
+    color: var(--text);
+}

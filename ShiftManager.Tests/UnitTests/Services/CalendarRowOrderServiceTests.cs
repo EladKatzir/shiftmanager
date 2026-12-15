@@ -27,19 +27,22 @@ public class CalendarRowOrderServiceTests
     }
 
     [Fact]
-    public async Task SaveOrder_ReplacesGroupNamespace_NotOtherGroups()
+    public async Task SaveOrder_MergesWithinTheGroupNamespace_NotOtherGroups()
     {
+        // D12 (PT-04 fix round 1, M-3): a save from a partial view merges into the saved order of ITS namespace instead of
+        // replacing it (this test said "removed by replace" before). Details: CalendarRowOrderPartialSaveTests.
         await using var f = await SqliteDbContextFixture.CreateAsync();
         var svc = NewSvc(f.Db);
         await svc.SaveOrderAsync(1, "ctx", "category-5", new[] { "user-1", "user-2" });
         await svc.SaveOrderAsync(1, "ctx", "category-6", new[] { "user-9" });
-        // re-save category-5 with fewer items — must not touch category-6
+        // re-save category-5 with fewer items (the view hides user-1) — must not touch category-6, and must keep user-1's place
         await svc.SaveOrderAsync(1, "ctx", "category-5", new[] { "user-2" });
 
         var map = await svc.GetOrderMapAsync(1, "ctx");
         Assert.True(map.ContainsKey(("category-6", "user-9")));
-        Assert.False(map.ContainsKey(("category-5", "user-1"))); // removed by replace
-        Assert.Equal(0, map[("category-5", "user-2")]);
+        Assert.Equal(0, map[("category-6", "user-9")]);
+        Assert.True(map.ContainsKey(("category-5", "user-1"))); // hidden, kept by the merge
+        Assert.True(map[("category-5", "user-1")] < map[("category-5", "user-2")]);
     }
 
     [Fact]

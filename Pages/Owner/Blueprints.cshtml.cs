@@ -34,6 +34,8 @@ public class BlueprintsModel : PageModel
     private readonly IShiftTypeUsageService _usageService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IShiftTypeEditPolicy _editPolicy;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -48,7 +50,9 @@ public class BlueprintsModel : PageModel
         IShiftCategoryService categoryService,
         IShiftTypeUsageService usageService,
         IStringLocalizer<SharedResources> localizer,
-        IShiftTypeEditPolicy editPolicy)
+        IShiftTypeEditPolicy editPolicy,
+        IDeskShiftVisibilityService? deskVisibility = null,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         _localizationService = localizationService;
@@ -63,6 +67,9 @@ public class BlueprintsModel : PageModel
         _usageService = usageService;
         _localizer = localizer;
         _editPolicy = editPolicy;
+        // PT-07: optional, so every existing construction of the page keeps compiling; the container supplies both.
+        _deskVisibility = deskVisibility;
+        _annotationFeature = annotationFeature;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();
@@ -118,13 +125,36 @@ public class BlueprintsModel : PageModel
     /// <summary>For every listed shift type: its name in the viewer's language (company override, resx, then the bilingual columns).</summary>
     public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
 
+    /// <summary>
+    /// F-3: for every listed shift type that has an Edit name button (the viewer may edit it and it has a name key): its CURRENT name in
+    /// English and in Hebrew, the values the Edit name dialog opens with.
+    /// </summary>
+    private Dictionary<int, (string En, string He)> _currentNames = new();
+
+    /// <summary>D24: the listed shift types whose name the system translation supplies, so a rename here would change nothing the page shows.</summary>
+    private HashSet<int> _builtInNameIds = new();
+
+    /// <summary>
+    /// PT-07 (R164): true when "Hide from my calendar" is available - FF_CALENDAR_ANNOTATIONS is on and the page has the visibility service.
+    /// False = the rows carry no toggle and no badge and the handler answers 404.
+    /// </summary>
+    public bool DeskHideEnabled { get; private set; }
+
+    /// <summary>PT-07: the shift types the viewer's CURRENT desk hides from its Shifts calendars (empty while <see cref="DeskHideEnabled"/> is false).</summary>
+    public IReadOnlySet<int> HiddenShiftTypeIds { get; private set; } = new HashSet<int>();
+
     /// <summary>The view model of one row of the shift-type table (<c>_ShiftTypeRow.cshtml</c>).</summary>
     public ShiftTypeRowViewModel RowViewModelFor(ShiftType shiftType) => new()
     {
         ShiftType = shiftType,
         CanEdit = CanEditShiftType.TryGetValue(shiftType.Id, out var canEdit) && canEdit,
+        DeskHideEnabled = DeskHideEnabled,
+        IsHiddenForDesk = DeskHideEnabled && HiddenShiftTypeIds.Contains(shiftType.Id),
         CanDelete = !ShiftTypeUsageService.IsSystemKey(shiftType.Key),
         LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
+        CurrentNameEn = _currentNames.TryGetValue(shiftType.Id, out var current) ? current.En : string.Empty,
+        CurrentNameHe = _currentNames.TryGetValue(shiftType.Id, out var currentHe) ? currentHe.He : string.Empty,
+        NameIsBuiltIn = _builtInNameIds.Contains(shiftType.Id),
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
         Categories = Categories
@@ -189,6 +219,13 @@ public class BlueprintsModel : PageModel
         // only those rows unless the viewer asked for everything, and resolve each listed row's name in the viewer's language.
         await ListShiftTypesAsync(sortedShiftTypes, userId, companyId);
 
+        // PT-07: the per-desk hide - the toggle and the badge exist only with the annotations switch on.
+        if (await DeskHideAvailableAsync())
+        {
+            DeskHideEnabled = true;
+            HiddenShiftTypeIds = await _deskVisibility!.GetHiddenShiftTypeIdsAsync();
+        }
+
         // Shift categories for the selected molecule + whether the user may manage them.
         if (SelectedMoleculeId.HasValue)
         {
@@ -234,9 +271,74 @@ public class BlueprintsModel : PageModel
         CanEditShiftType = ShiftTypes.ToDictionary(st => st.Id, st => canEdit[st.Id]);
 
         var names = new Dictionary<int, string>();
+        var currentNames = new Dictionary<int, (string En, string He)>();
+        var builtInNames = new HashSet<int>();
         foreach (var shiftType in ShiftTypes)
+        {
             names[shiftType.Id] = await LocalizedNameAsync(shiftType, companyId);
+            // F-3: the Edit name dialog's values, only for the rows that offer the button (the row partial's condition)
+            if (canEdit[shiftType.Id] && !string.IsNullOrWhiteSpace(shiftType.NameKey))
+            {
+                var (en, he) = (await NameInAsync(shiftType, companyId, "en-US"), await NameInAsync(shiftType, companyId, "he-IL"));
+                currentNames[shiftType.Id] = (en, he);
+                // D24: would typing another name change what the page shows? (any text will do for the probe)
+                if (!await RenameShowsAsync(shiftType, companyId, "en-US", en + " *", en) || !await RenameShowsAsync(shiftType, companyId, "he-IL", he + " *", he))
+                    builtInNames.Add(shiftType.Id);
+            }
+        }
         LocalizedShiftNames = names;
+        _currentNames = currentNames;
+        _builtInNameIds = builtInNames;
+    }
+
+    /// <summary>True when renaming a type also writes the company override of its name key (the rule of <see cref="OnPostUpdateShiftNameAsync"/>).</summary>
+    private static bool WritesNameOverride(ShiftType shiftType)
+        => shiftType.Scope == ShiftScope.Company && shiftType.CompanyId.HasValue && !string.IsNullOrWhiteSpace(shiftType.NameKey);
+
+    /// <summary>
+    /// D24: would storing <paramref name="newText"/> as the <paramref name="culture"/> name of <paramref name="shiftType"/> change what this
+    /// page shows in that language (<paramref name="shownNow"/>)? The resolver answers: a company override for the name key wins, then
+    /// the system translation, then the bilingual columns - so for a type whose name the translation supplies the stored column is never
+    /// seen. The answer comes from resolving a copy of the type that carries the new text, so it is the resolver's own verdict.
+    /// </summary>
+    private async Task<bool> RenameShowsAsync(ShiftType shiftType, int companyId, string culture, string newText, string shownNow)
+    {
+        if (WritesNameOverride(shiftType))
+            return true; // the handler writes the company override for the key, which the resolver reads before the translation
+
+        var hebrew = culture == "he-IL";
+        var probe = new ShiftType
+        {
+            Id = shiftType.Id,
+            Key = shiftType.Key,
+            Scope = shiftType.Scope,
+            CompanyId = shiftType.CompanyId,
+            NameKey = shiftType.NameKey,
+            NameEn = hebrew ? shiftType.NameEn : newText,
+            NameHe = hebrew ? newText : shiftType.NameHe
+        };
+        var shownAfter = await NameInAsync(probe, companyId, culture);
+        return !string.Equals(shownAfter.Trim(), shownNow.Trim(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// F-3: the name of <paramref name="shiftType"/> in <paramref name="culture"/> whatever the viewer's language is. The resolver reads
+    /// the company overrides for the culture it is given, but looks the resx up in the current UI culture, so that is switched for the
+    /// call (and put back).
+    /// </summary>
+    private async Task<string> NameInAsync(ShiftType shiftType, int companyId, string culture)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var name = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, culture);
+            return string.IsNullOrWhiteSpace(name) ? shiftType.Name : name;
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     /// <summary>The name of <paramref name="shiftType"/> in the viewer's language; the computed English name when nothing resolves.</summary>
@@ -375,17 +477,38 @@ public class BlueprintsModel : PageModel
             if (!allowed)
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
+            // F-3: a language whose text is the name the dialog opened with (the current name, as the page resolves it) is NOT changed:
+            // a type that stores a key keeps the key (no column, no override is written with a copy of the translation), and a save
+            // that changes nothing writes nothing. Only a language the user actually edited is stored.
+            var companyId = _tenantResolver.GetCurrentTenantId();
+            var previousNameEn = await NameInAsync(shiftType, companyId, "en-US");
+            var previousNameHe = await NameInAsync(shiftType, companyId, "he-IL");
+            var newNameEn = request.NameEn?.Trim() ?? string.Empty;
+            var newNameHe = request.NameHe?.Trim() ?? string.Empty;
+            var changeEn = !string.Equals(newNameEn, previousNameEn.Trim(), StringComparison.Ordinal);
+            var changeHe = !string.Equals(newNameHe, previousNameHe.Trim(), StringComparison.Ordinal);
+            if (!changeEn && !changeHe)
+                return new JsonResult(new { success = true, changed = false, message = "Shift name unchanged" });
+
+            // D24: a name the system translation supplies cannot be changed from here (the stored text would never show): refuse it
+            // instead of saving something that silently does nothing.
+            if ((changeEn && !await RenameShowsAsync(shiftType, companyId, "en-US", newNameEn, previousNameEn))
+                || (changeHe && !await RenameShowsAsync(shiftType, companyId, "he-IL", newNameHe, previousNameHe)))
+                return new JsonResult(new { success = false, error = _localizer["Blueprints_RenameBuiltIn"].Value }) { StatusCode = 409 };
+
             // Update names directly on ShiftType
-            var previousNameEn = shiftType.NameEn;
-            var previousNameHe = shiftType.NameHe;
-            shiftType.NameEn = request.NameEn?.Trim();
-            shiftType.NameHe = request.NameHe?.Trim();
+            if (changeEn)
+                shiftType.NameEn = newNameEn;
+            if (changeHe)
+                shiftType.NameHe = newNameHe;
 
             // Also update localization overrides if company-scoped
-            if (shiftType.Scope == ShiftScope.Company && shiftType.CompanyId.HasValue && !string.IsNullOrWhiteSpace(shiftType.NameKey))
+            if (WritesNameOverride(shiftType) && shiftType.CompanyId is { } ownerDesk && shiftType.NameKey is { } nameKey)
             {
-                await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "en-US", shiftType.NameKey, request.NameEn ?? "", userId);
-                await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "he-IL", shiftType.NameKey, request.NameHe ?? "", userId);
+                if (changeEn)
+                    await _localizationService.UpsertOverrideAsync(ownerDesk, "en-US", nameKey, newNameEn, userId);
+                if (changeHe)
+                    await _localizationService.UpsertOverrideAsync(ownerDesk, "he-IL", nameKey, newNameHe, userId);
             }
 
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
@@ -395,8 +518,8 @@ public class BlueprintsModel : PageModel
 
             InvalidateCachesForShiftType(shiftType);
             await _auditLogService.LogAsync("ShiftTypeRenamed", "ShiftType", shiftType.Id,
-                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{shiftType.NameEn}', Hebrew '{previousNameHe}' -> '{shiftType.NameHe}'.");
-            return new JsonResult(new { success = true, message = "Shift name updated" });
+                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{(changeEn ? newNameEn : previousNameEn)}', Hebrew '{previousNameHe}' -> '{(changeHe ? newNameHe : previousNameHe)}'.");
+            return new JsonResult(new { success = true, changed = true, message = "Shift name updated" });
         }
         catch (Exception ex)
         {
@@ -551,7 +674,7 @@ public class BlueprintsModel : PageModel
 
         var usage = await _usageService.GetUsageAsync(shiftTypeId);
         var localizedName = await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId());
-        var refusal = DeleteRefusal(localizedName, usage);
+        var refusal = DeleteRefusal(localizedName, usage, await DeskHideAvailableAsync());
         var warning = refusal == null ? DeleteWarning(localizedName, usage) : null;
         return new JsonResult(new
         {
@@ -574,7 +697,14 @@ public class BlueprintsModel : PageModel
     /// PT-06 (Q8 = A): why the shift type may not be deleted, or null when it may. System types never; a type with an assignment or a
     /// program on any desk not (hide it instead); a capacity override (RESTRICT foreign key) has its own message.
     /// </summary>
-    private string? DeleteRefusal(string name, ShiftTypeUsage usage)
+    private string? DeleteRefusal(string name, ShiftTypeUsage usage, bool hideInstead)
+    {
+        var refusal = DeleteRefusalCore(name, usage);
+        // PT-07 / Q8 = A: the refusal offers "Hide from my calendar" instead - only when that toggle exists (the annotations switch is on).
+        return refusal != null && hideInstead ? refusal + " " + _localizer["Blueprints_DeleteHideInstead"].Value : refusal;
+    }
+
+    private string? DeleteRefusalCore(string name, ShiftTypeUsage usage)
     {
         if (usage.IsSystem)
             return _localizer["Blueprints_DeleteRefused_System", name].Value;
@@ -625,12 +755,15 @@ public class BlueprintsModel : PageModel
             var companyId = _tenantResolver.GetCurrentTenantId();
             var localizedName = await LocalizedNameAsync(shiftType, companyId);
 
+            // PT-07: whether a refusal may point at "Hide from my calendar" (the switch is read before the transaction opens).
+            var hideInstead = await DeskHideAvailableAsync();
+
             // PT-06: the usage is read and the delete done in ONE transaction, so a slot filled between the check and the delete
             // cannot slip into the cascade (on SQLite the write fails instead of deleting).
             await using var transaction = await _db.Database.BeginTransactionAsync();
 
             var usage = await _usageService.GetUsageAsync(shiftTypeId);
-            var refusal = DeleteRefusal(localizedName, usage);
+            var refusal = DeleteRefusal(localizedName, usage, hideInstead);
             if (refusal != null)
             {
                 TempData["ErrorMessage"] = refusal;
@@ -681,6 +814,54 @@ public class BlueprintsModel : PageModel
             return RedirectToPage();
         }
     }
+
+    /// <summary>
+    /// PT-07 (R164, PD-4): "Hide from my calendar" - hides a shift type from the CURRENT desk's Shifts calendars, or shows it again.
+    /// Whoever may edit the shift type (the same check as Edit / Delete) may do it; the desk is the request's tenant, so a switched
+    /// user changes the desk they are looking at. Behind FF_CALENDAR_ANNOTATIONS: with the switch off the handler does not exist (404).
+    /// </summary>
+    public async Task<IActionResult> OnPostSetDeskHiddenAsync(int shiftTypeId, bool hidden)
+    {
+        if (!await DeskHideAvailableAsync())
+            return NotFound();
+
+        try
+        {
+            var userId = GetCurrentUserId();
+            var shiftType = await _db.ShiftTypes.FindAsync(shiftTypeId);
+            if (shiftType == null)
+                return new JsonResult(new { success = false, error = "Shift type not found" }) { StatusCode = 404 };
+
+            var (allowed, errorMessage) = await CheckEditGrantForShiftTypeAsync(userId, shiftType);
+            if (!allowed)
+                return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
+
+            var changed = await _deskVisibility!.SetHiddenAsync(shiftTypeId, hidden, userId);
+            if (changed)
+            {
+                var companyId = _tenantResolver.GetCurrentTenantId();
+                var desk = await _db.Companies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.DisplayName ?? c.Name).FirstOrDefaultAsync();
+                var deskLabel = FormattableString.Invariant($"{desk} ({companyId})");
+                await _auditLogService.LogAsync(hidden ? "ShiftTypeHiddenForDesk" : "ShiftTypeShownForDesk", "ShiftType", shiftTypeId,
+                    hidden
+                        ? $"Hid shift type {await AuditLabelAsync(shiftType)} from the calendars of desk {deskLabel}."
+                        : $"Showed shift type {await AuditLabelAsync(shiftType)} again on the calendars of desk {deskLabel}.");
+            }
+            return new JsonResult(new { success = true, hidden });
+        }
+        catch (Exception ex)
+        {
+            LogDeskHideFailed(_logger, ex);
+            return new JsonResult(new { success = false, error = "Failed to update shift type visibility" });
+        }
+    }
+
+    private static readonly Action<ILogger, Exception?> LogDeskHideFailed = LoggerMessage.Define(
+        LogLevel.Error, new EventId(17070, nameof(LogDeskHideFailed)), "Failed to change the per-desk visibility of a shift type");
+
+    /// <summary>PT-07: whether "Hide from my calendar" exists - the annotations switch is on and the visibility service is wired (never fails open).</summary>
+    private async Task<bool> DeskHideAvailableAsync()
+        => _deskVisibility is not null && _annotationFeature is not null && await _annotationFeature.IsEnabledAsync();
 
     // --- Shift Category handlers (gated by ManageShiftCategories on the target molecule) ---
 

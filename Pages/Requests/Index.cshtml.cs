@@ -544,8 +544,14 @@ public partial class IndexModel : LocalizedPageModel
         // Get original user for notification
         var originalUserId = assign.UserId;
 
-        // Reassign
+        // Reassign. PT-18 review I-1: the row now belongs to the desk of the person who receives it (their home desk, the stamp the
+        // live assign service writes), not the giver's desk.
+        // SECURITY-AUDITED: SAFE — entity lookup by unique ID (the receiver); only the receiver's desk id is read, and it is
+        // written onto the assignment of a swap request this manager is already authorized to approve.
+        var receiver = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == s.ToUserId.Value);
         assign.UserId = s.ToUserId;
+        if (receiver != null)
+            assign.CompanyId = receiver.CompanyId;
         s.Status = RequestStatus.Approved;
         {
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(

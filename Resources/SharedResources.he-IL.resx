@@ -17901,6 +17901,12 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <data name="Owner_Backup_RetentionHelp" xml:space="preserve">
+    <value>גיבויים נוצרים אוטומטית בעליית האפליקציה ופעם ביום בשעה {0}, ונשמרים כקובצי zip. מחזור שמירה: גיבויי מערכת יומי ×{1}, שבועי ×{2}, חודשי ×{3}; {4} הגיבויים הידניים האחרונים; {5} עותקי הביטחון האחרונים לפני שחזור ו-{5} לפני מחיקת נתונים; {6} העותקים האחרונים לפני מיגרציה (נשמרים ללא דחיסה לשחזור מהיר). אפשר גם ליצור גיבוי ידני בכפתור שלמעלה.</value>
+  </data>
+  <data name="Owner_Backup_TotalSize" xml:space="preserve">
+    <value>סה״כ: {0} ב-{1} קבצים</value>
+  </data>
   <data name="Justice_Done" xml:space="preserve">
     <value>בוצע</value>
   </data>
@@ -17921,6 +17927,111 @@
   </data>
   <data name="SidebarRules_Empty" xml:space="preserve">
     <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
+  </data>
+  <data name="SidebarRules_RulesTitle" xml:space="preserve">
+    <value>כללים</value>
+  </data>
+  <data name="SidebarRules_NewRule" xml:space="preserve">
+    <value>כלל חדש</value>
+  </data>
+  <data name="SidebarRules_EditRule" xml:space="preserve">
+    <value>עריכת כלל</value>
+  </data>
+  <data name="SidebarRules_FilterRole" xml:space="preserve">
+    <value>תבנית תפקיד</value>
+  </data>
+  <data name="SidebarRules_FiltersHint" xml:space="preserve">
+    <value>על מי הכלל חל. השאירו מסנן על "הכל" כדי לכלול את כולם; אדם מכוסה כשכל המסננים תואמים. דסק ומולקולה הם הדסק הביתי של האדם.</value>
+  </data>
+  <data name="SidebarRules_CoversOne" xml:space="preserve">
+    <value>חל על אדם אחד</value>
+  </data>
+  <data name="SidebarRules_CoversMany" xml:space="preserve">
+    <value>חל על {0} אנשים</value>
+  </data>
+  <data name="SidebarRules_HideItems" xml:space="preserve">
+    <value>פריטים להסתרה</value>
+  </data>
+  <data name="SidebarRules_HideItemsHint" xml:space="preserve">
+    <value>סמנו פריט כדי להסתיר אותו מסרגל הצד וממשטח הפקודות של האנשים שלמעלה. קבוצה מסומנת מסתירה את כל מה שבתוכה. ההסתרה היא קוסמטית בלבד: הדף עדיין נפתח דרך הקישור שלו וההרשאות של איש אינן משתנות.</value>
+  </data>
+  <data name="SidebarRules_NeverHideHint" xml:space="preserve">
+    <value>דף הבית ודפי הבעלים לא ניתנים להסתרה לעולם.</value>
+  </data>
+  <data name="SidebarRules_AlwaysShown" xml:space="preserve">
+    <value>מוצג תמיד</value>
+  </data>
+  <data name="SidebarRules_PartlyHideable" xml:space="preserve">
+    <value>ניתן להסתרה חלקית (דפי הבעלים שבה נשארים)</value>
+  </data>
+  <data name="SidebarRules_UnknownItem" xml:space="preserve">
+    <value>פריט לא מוכר</value>
+  </data>
+  <data name="SidebarRules_HidesOne" xml:space="preserve">
+    <value>מסתיר פריט אחד</value>
+  </data>
+  <data name="SidebarRules_HidesMany" xml:space="preserve">
+    <value>מסתיר {0} פריטים</value>
+  </data>
+  <data name="SidebarRules_CreatedBy" xml:space="preserve">
+    <value>נוצר על ידי {0}</value>
+  </data>
+  <data name="SidebarRules_Saved" xml:space="preserve">
+    <value>הכלל נשמר.</value>
+  </data>
+  <data name="SidebarRules_Deleted" xml:space="preserve">
+    <value>הכלל נמחק.</value>
+  </data>
+  <data name="SidebarRules_NotFound" xml:space="preserve">
+    <value>הכלל כבר לא קיים.</value>
+  </data>
+  <data name="SidebarRules_DeleteTitle" xml:space="preserve">
+    <value>מחיקת כלל</value>
+  </data>
+  <data name="SidebarRules_DeleteConfirm" xml:space="preserve">
+    <value>למחוק את הכלל? האנשים שהוא חל עליהם יראו שוב את הפריטים האלה בסרגל הצד.</value>
+  </data>
+  <data name="SidebarRules_Err_NameRequired" xml:space="preserve">
+    <value>יש לתת שם לכלל.</value>
+  </data>
+  <data name="SidebarRules_Err_NameTooLong" xml:space="preserve">
+    <value>השם ארוך מדי (120 תווים לכל היותר).</value>
+  </data>
+  <data name="SidebarRules_Err_NeverHide" xml:space="preserve">
+    <value>אי אפשר להסתיר את הפריטים הבאים: {0}.</value>
+  </data>
+  <data name="SidebarRules_Err_KeyTooLong" xml:space="preserve">
+    <value>אחד הפריטים אינו תקין.</value>
+  </data>
+  <data name="SidebarRules_Err_NoItems" xml:space="preserve">
+    <value>יש לסמן לפחות פריט אחד להסתרה.</value>
+  </data>
+  <data name="SidebarRules_Err_BadFilter" xml:space="preserve">
+    <value>אחד המסננים אינו תקין.</value>
+  </data>
+  <data name="SidebarRules_PreviewTitle" xml:space="preserve">
+    <value>תצוגה מקדימה כאדם</value>
+  </data>
+  <data name="SidebarRules_PreviewHint" xml:space="preserve">
+    <value>חפשו אדם כדי לראות את סרגל הצד שהוא מקבל, עם הכללים השמורים. דבר אינו משתנה.</value>
+  </data>
+  <data name="SidebarRules_PreviewSearch" xml:space="preserve">
+    <value>חיפוש לפי שם או אימייל</value>
+  </data>
+  <data name="SidebarRules_PreviewFor" xml:space="preserve">
+    <value>סרגל הצד של {0}</value>
+  </data>
+  <data name="SidebarRules_SearchNone" xml:space="preserve">
+    <value>לא נמצא אף אחד.</value>
+  </data>
+  <data name="SidebarRules_CoverageFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את מספר האנשים שהכלל חל עליהם.</value>
+  </data>
+  <data name="SidebarRules_PreviewFailed" xml:space="preserve">
+    <value>לא ניתן לטעון את התצוגה המקדימה.</value>
+  </data>
+  <data name="SidebarRules_SearchFailed" xml:space="preserve">
+    <value>החיפוש נכשל.</value>
   </data>
   <data name="Blueprints_JobTypeColumn" xml:space="preserve">
     <value>סוג תפקיד</value>
@@ -18125,5 +18236,89 @@
   </data>
   <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
     <value>משימת הגדרה התחילה</value>
+  </data>
+  <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
+    <value>הסתר מהלוח שלי</value>
+  </data>
+  <data name="Blueprints_ShowOnMyCalendar" xml:space="preserve">
+    <value>הצג בלוח שלי</value>
+  </data>
+  <data name="Blueprints_HiddenForDeskBadge" xml:space="preserve">
+    <value>מוסתר בדסק זה</value>
+  </data>
+  <data name="Blueprints_HideFromMyCalendar_Tooltip" xml:space="preserve">
+    <value>לוחות המשמרות של הדסק יפסיקו להציג את סוג המשמרת. השיבוצים נשמרים: שורה שיש בה שיבוץ בתקופה המוצגת תמשיך להופיע. דסקים אחרים אינם מושפעים.</value>
+  </data>
+  <data name="Blueprints_DeleteHideInstead" xml:space="preserve">
+    <value>כדי להפסיק להציג אותו בלוח שלך, השתמשו ב"הסתר מהלוח שלי" בעמוד זה במקום.</value>
+  </data>
+  <data name="AuditAction_ShiftTypeHiddenForDesk" xml:space="preserve">
+    <value>סוג משמרת הוסתר בדסק</value>
+  </data>
+  <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
+    <value>סוג משמרת הוצג שוב בדסק</value>
+  </data>
+  <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
+    <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
+  </data>
+  <data name="Timeline_ShiftTitle" xml:space="preserve">
+    <value>משמרת — {0}</value>
+  </data>
+  <data name="Timeline_ShiftTitleShadowing" xml:space="preserve">
+    <value>משמרת — {0} (צל)</value>
+  </data>
+  <data name="Timeline_Training" xml:space="preserve">
+    <value>חפיפה: {0}</value>
+  </data>
+  <data name="Timeline_Hours" xml:space="preserve">
+    <value>{0:F1} שעות</value>
+  </data>
+  <data name="Timeline_Shadowing" xml:space="preserve">
+    <value>צל: {0}</value>
+  </data>
+  <data name="Timeline_Vacation" xml:space="preserve">
+    <value>חופשה</value>
+  </data>
+  <data name="Timeline_After" xml:space="preserve">
+    <value>אפטר</value>
+  </data>
+  <data name="Timeline_Day" xml:space="preserve">
+    <value>יום</value>
+  </data>
+  <data name="Timeline_DayLabel" xml:space="preserve">
+    <value>יום {0}</value>
+  </data>
+  <data name="Timeline_OneDay" xml:space="preserve">
+    <value>יום אחד</value>
+  </data>
+  <data name="Timeline_Days" xml:space="preserve">
+    <value>{0} ימים</value>
+  </data>
+  <data name="Timeline_OnDutyHakam" xml:space="preserve">
+    <value>כוננות חק״מכו</value>
+  </data>
+  <data name="Timeline_OnDutyLead" xml:space="preserve">
+    <value>כוננות מובילתו</value>
+  </data>
+  <data name="Timeline_Chore" xml:space="preserve">
+    <value>מטלה: {0}</value>
+  </data>
+  <data name="ShiftType_HOME_AM" xml:space="preserve">
+    <value>אפטר (בוקר)</value>
+  </data>
+  <data name="ShiftType_HOME_PM" xml:space="preserve">
+    <value>אפטר (ערב)</value>
+  </data>
+  <data name="Calendar_Error_ShiftInstanceBelongsToAnotherDesk" xml:space="preserve">
+    <value>המשמרת שייכת לדסק אחר וניתן למחוק אותה רק משם.</value>
+  </data>
+  <data name="PendingSecondApproval" xml:space="preserve">
+    <value>ממתין לאישור שני</value>
+  </data>
+  <data name="Warning_ShiftProgramService_OverwriteSkippedOtherDesk" xml:space="preserve">
+    <value>דילוג על {0}: המשמרת בתאריך זה שייכת לדסק אחר ולכן נשארה כפי שהיא.</value>
+  </data>
+  <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
+    <value>זהו שם מובנה מתרגום המערכת ואי אפשר לשנות אותו כאן.</value>
   </data>
 </root>

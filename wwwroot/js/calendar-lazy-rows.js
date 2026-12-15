@@ -342,4 +342,63 @@
     // Re-run after an in-place grid refresh: the swapped-in grid is server-rendered with every row
     // visible and no sentinel, so lazy-loading must be re-applied - for the rows past the loader's reach only (see `reached`).
     document.addEventListener('calendar:grid-refreshed', init);
+
+    // PT-32: the corner cell (the "People" / "Shifts" token with its chevron) is drawn as a dropdown on every calendar (calendar.css), but only Shifts wired it
+    // (the inline wireFilterHeader of Shifts.cshtml); Chores and On-Call have the same filter dialog, opened from the toolbar button
+    // alone, so a click on their corner did nothing. The rule lives here because every calendar loads this file. It acts for a page that
+    // defines window.openFilterModal (Team and Overview define none: nothing is wired there). One delegated handler on the document, so a
+    // grid swapped in by an in-place refresh needs no re-wiring; only role/tabindex are re-applied to the new corner. A corner Shifts
+    // already wired (data-filter-wired="1") is left to Shifts: one click opens the dialog once.
+    var CORNER_SELECTOR = '.excel-calendar__corner[data-mode]';
+
+    function cornerCanOpenFilter() {
+        return typeof window.openFilterModal === 'function';
+    }
+
+    // The corner a click/key event belongs to, or null: not on a corner, on the column-resize handle inside it (that is the drag
+    // handle, not a request to open the dialog), or on a corner with its own wiring.
+    function cornerOfTarget(target) {
+        if (!target || typeof target.closest !== 'function') return null;
+        if (target.closest('.excel-calendar__col-resizer')) return null;
+        var corner = target.closest(CORNER_SELECTOR);
+        if (!corner || corner.getAttribute('data-filter-wired') === '1') return null;
+        return corner;
+    }
+
+    // F-B (lane-3 browser check): calendar.css draws the corner as a dropdown on EVERY calendar (pointer cursor, the caret), so a page with no
+    // filter dialog (Team, Overview) showed a clickable-looking corner that does nothing. The look belongs where the filter exists: a corner on a
+    // page that defines none is marked data-filter-none="1", which site.css turns into the plain cursor and no caret. The markup the server
+    // writes is unchanged (every switch-off byte pin is what it was). Re-run after an in-place refresh, like the role/tabindex below.
+    function markCorners() {
+        var canOpen = cornerCanOpenFilter();
+        document.querySelectorAll(CORNER_SELECTOR).forEach(function (corner) {
+            if (corner.getAttribute('data-filter-wired') === '1') return;
+            if (canOpen) {
+                corner.removeAttribute('data-filter-none');
+                corner.setAttribute('role', 'button');
+                corner.setAttribute('tabindex', '0');
+            } else {
+                corner.setAttribute('data-filter-none', '1');
+            }
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!cornerCanOpenFilter() || !cornerOfTarget(e.target)) return;
+        window.openFilterModal();
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (!cornerCanOpenFilter() || !cornerOfTarget(e.target)) return;
+        e.preventDefault();
+        window.openFilterModal();
+    });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', markCorners);
+    } else {
+        markCorners();
+    }
+    document.addEventListener('calendar:grid-refreshed', markCorners);
 })();

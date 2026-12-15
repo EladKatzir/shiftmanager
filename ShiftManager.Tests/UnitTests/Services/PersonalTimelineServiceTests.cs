@@ -10,6 +10,8 @@ using ShiftManager.Models.Schedule;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
 using Xunit;
+using Moq;
+using ShiftManager.Tests.Helpers;
 
 namespace ShiftManager.Tests.UnitTests.Services;
 
@@ -33,7 +35,7 @@ public sealed class PersonalTimelineServiceTests : IAsyncLifetime
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
         _db = new AppDbContext(options);
         await _db.Database.EnsureCreatedAsync();
-        _svc = new PersonalTimelineService(_db);
+        _svc = new PersonalTimelineService(_db, new ShiftNameResolverDouble().Object, new ResxStringLocalizer(), Mock.Of<ITenantResolver>());
     }
 
     public async Task DisposeAsync()

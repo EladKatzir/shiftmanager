@@ -29,10 +29,10 @@ public sealed class LegacyNoteCSwitchOffPinTests
     // the row partial draws a By Person row the same way for the Shifts and the Chores calendar type
     internal const string PinRowByPersonOverviewChips = "DB5A0B121DF5D237872C600A32298C0FA58095E564B2BB6CE1AF0A557F277114";
     internal const string PinRowOnCallOverviewBadge = "FC7FC50629A8E984611003756B7A86655BA945C80EE9FD2F77CC2CC360F850F2";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinGridShiftsByPersonOverviewChips = "0ECF2A1CEEA07CD5FCAD70B264FAF2ACA4B2C8CA921AD9E28BA80CFA3D1CCB2A";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinGridChoresOverviewChips = "930DAA45298210E4A490587EAE5AF000AE449F85490E197DDE715B114F8ECBAF";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinGridShiftsByPersonOverviewChips = "DDC2BDF0C506C71DC9B5BC5311A8B9CC8E6E45A6B416613A2707E759DFA26FFB";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinGridChoresOverviewChips = "DCEA57326A4D92B6CA72BC5DC0C057D3CB52A2B3EB0B54210602B324ADF93BF7";
 
     // ---- the fixed models ------------------------------------------------------------------------------------------------
 

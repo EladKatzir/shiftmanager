@@ -158,12 +158,12 @@ public sealed class CalendarGridSwitchOffPinTests
     internal const string PinRowShift = "B546E227CE0FC414E7FF149603A0F04DBF8F7DC79CE434EF2953E275A2A4A4C0";
     internal const string PinRowUser = "69A237ECC7D091E6F45D9557BD848A421B95A187C5249D3E65837AB1F349E396";
     internal const string PinRowDuty = "0B0336FE18C7FBB590386B38547B5C0E6C34E4347886CBB6E9AAC2C9B2068A75";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinGridShifts = "CE88EF30648EB43A750E49D656546E7E7FB8FF4574F0F063E81E324D37E421A6";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinGridChoresGrouped = "6A7898E77E7F25873280D5820DF6EF6632F0B5C20D98547BEBDE49A115ED921E";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinGridOnCall = "5B83B1FE6CF77F02B632EC76DD4F407266BBAD849839D46E78A3792319BEA79F";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinGridShifts = "ADA00B2E0721A5885706D476E215216D890468B51D16338CC9FA7085A719475A";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinGridChoresGrouped = "BAE2BFC76EED4E96A7ABF0DFC831495EDD2BB1DDA67CCFF24BE1D6EF4F4B75F5";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinGridOnCall = "ED7BD72E57C9961E8047FFF82FB097988BEB59D7D34F68C4E305E4AE35F1A6E6";
 
     [Theory]
     [InlineData(0, PinRowShift)]

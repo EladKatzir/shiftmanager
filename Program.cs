@@ -379,6 +379,7 @@ builder.Services.AddScoped<IShiftGroupingService, ShiftGroupingService>();
 builder.Services.AddScoped<IShiftCategoryService, ShiftCategoryService>();
 builder.Services.AddScoped<IShiftTypeUsageService, ShiftTypeUsageService>(); // PT-06: all-desk usage counts for the Blueprints delete
 builder.Services.AddScoped<IShiftTypeEditPolicy, ShiftTypeEditPolicy>(); // PT-37: one edit right for Blueprints and the legacy Table page
+builder.Services.AddScoped<IDeskShiftVisibilityService, DeskShiftVisibilityService>(); // PT-07: per-desk "Hide from my calendar" (behind FF_CALENDAR_ANNOTATIONS)
 builder.Services.AddScoped<IShiftTabService, ShiftTabService>();
 builder.Services.AddScoped<IChoreCategoryService, ChoreCategoryService>();
 // Draft Mode (Spec F): one DraftModeService instance per scope serves BOTH the shifts staging/overlay surface
@@ -409,6 +410,7 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 // Domain-hub navigation (Model B redesign) — policy-derived visibility behind FF_NEW_NAV.
 builder.Services.AddScoped<ShiftManager.Services.Navigation.INavigationService, ShiftManager.Services.Navigation.NavigationService>();
 builder.Services.AddScoped<ShiftManager.Services.Navigation.ISidebarRuleService, ShiftManager.Services.Navigation.SidebarRuleService>();
+builder.Services.AddScoped<ShiftManager.Services.Navigation.INavPreviewService, ShiftManager.Services.Navigation.NavPreviewService>(); // PT-20: preview as user (Owner-only rules page)
 
 // Eligibility editor (Issue 3) — unified "who can do category X / why is Y blocked" query engine.
 builder.Services.AddScoped<ShiftManager.Services.Eligibility.IEligibilityQueryService, ShiftManager.Services.Eligibility.EligibilityQueryService>();
@@ -623,23 +625,31 @@ using (var scope = app.Services.CreateScope())
             {
                 var backupDir = app.Configuration.GetValue<string>("Backup:Directory") ?? "Backups";
                 Directory.CreateDirectory(backupDir);
-                var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                var preMigrationPath = Path.Combine(backupDir, $"app.db.pre-migration-{timestamp}");
+                // PT-29: a name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
+                var preMigrationPath = ShiftManager.Services.Backup.BackupFileNames.NewPath(
+                    backupDir, ShiftManager.Services.Backup.BackupClass.PreMigration, DateTime.Now);
                 File.Copy(dbFilePath, preMigrationPath, overwrite: false);
                 LogPreMigrationBackupCreated(logger, preMigrationPath, new FileInfo(preMigrationPath).Length / 1024.0);
 
-                // Clean up old pre-migration backups — keep only the 2 most recent
+                // Clean up old pre-migration backups. PT-29 (R171, Q27 = B): they stay uncompressed (a fast rollback after a
+                // failed upgrade) and the newest Backup:Retention:PreMigration (default 3) are kept.
                 try
                 {
-                    var preMigrationFiles = Directory.GetFiles(backupDir, "app.db.pre-migration-*")
-                        .Select(f => new FileInfo(f))
-                        .OrderByDescending(f => f.LastWriteTime)
-                        .Skip(2)
-                        .ToList();
-                    foreach (var oldFile in preMigrationFiles)
+                    // Only names this application writes are rotated (an app.db.pre-migration-notes file somebody placed there is
+                    // left alone), the copy just taken is never deleted, and copies dated in the future (clock set back) are kept.
+                    var retention = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised();
+                    var outcome = ShiftManager.Services.Backup.BackupFolderMaintenance.ApplyRetention(
+                        backupDir, retention, DateTime.Now,
+                        protectedNames: new[] { Path.GetFileName(preMigrationPath) },
+                        classes: new[] { ShiftManager.Services.Backup.BackupClass.PreMigration });
+                    foreach (var oldName in outcome.Deleted)
                     {
-                        oldFile.Delete();
-                        LogPreMigrationBackupCleanedUp(logger, oldFile.Name);
+                        LogPreMigrationBackupCleanedUp(logger, oldName);
+                    }
+
+                    foreach (var failedName in outcome.Failed)
+                    {
+                        LogPreMigrationCleanupFailed(logger, new IOException($"Could not delete the old pre-migration copy {failedName}."));
                     }
                 }
                 catch (Exception cleanupEx)

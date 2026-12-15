@@ -1369,9 +1369,10 @@ public partial class UsersModel : LocalizedPageModel
             {
                 // Check if trainee has active shadowing assignments
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                var activeShadowingCount = await _db.ShiftAssignments
-                    .Include(sa => sa.ShiftInstance)
-                    .Where(sa => sa.TraineeUserId == id && sa.ShiftInstance.WorkDate >= today)
+                // PT-13b (PD-1): the trainee's own shadowing rows, whichever desk stamped the instance. `id` was
+                // authorized above (EditCompanyUsers for the target's company + rank guard).
+                var activeShadowingCount = await PersonShiftQueries.ShadowingOf(_db, id)
+                    .Where(sa => sa.ShiftInstance.WorkDate >= today)
                     .CountAsync();
 
                 if (activeShadowingCount > 0)
@@ -1387,9 +1388,9 @@ public partial class UsersModel : LocalizedPageModel
             if (oldRole != UserRole.Trainee && targetRole == UserRole.Trainee)
             {
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                var activeShiftsCount = await _db.ShiftAssignments
-                    .Include(sa => sa.ShiftInstance)
-                    .Where(sa => sa.UserId == id && sa.ShiftInstance.WorkDate >= today)
+                // PT-13b (PD-1): the person's own upcoming shifts, any desk's instance.
+                var activeShiftsCount = await PersonShiftQueries.AssignmentsOf(_db, id)
+                    .Where(sa => sa.ShiftInstance.WorkDate >= today)
                     .CountAsync();
 
                 if (activeShiftsCount > 0)
@@ -1399,9 +1400,8 @@ public partial class UsersModel : LocalizedPageModel
                 }
 
                 // Check if they have trainees shadowing them
-                var traineeShadowingCount = await _db.ShiftAssignments
-                    .Include(sa => sa.ShiftInstance)
-                    .Where(sa => sa.UserId == id && sa.TraineeUserId != null && sa.ShiftInstance.WorkDate >= today)
+                var traineeShadowingCount = await PersonShiftQueries.AssignmentsOf(_db, id)
+                    .Where(sa => sa.TraineeUserId != null && sa.ShiftInstance.WorkDate >= today)
                     .CountAsync();
 
                 if (traineeShadowingCount > 0)

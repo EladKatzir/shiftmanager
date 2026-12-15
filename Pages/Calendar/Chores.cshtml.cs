@@ -384,6 +384,16 @@ public class ChoresModel : PageModel
             DraftSessionId = ActiveDraftId
         };
         CalendarData.RowMode = "Chores";
+        // F-A (D23): Just mine narrows the grid to the viewer's row; the full default order of the groups (and rows) is published so the first
+        // reorder with nothing stored keeps the hidden ones in their default slots. `Users` is the whole roster (set before the filter).
+        // The page's own grouping builds it, with no cell data (only ids and order are read).
+        if (users.Count != Users.Count)
+        {
+            var (wholeRows, wholeGroups) = await BuildChoreCategoryGroupedRowsAsync(
+                Users, moleculeId, new(), new(), new(), new(), new(), isHebrew);
+            CalendarData.RowOrderDefaults = CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, rows,
+                groups.Any() ? groups : null);
+        }
         CalendarData.AnnotationConfig = AnnotationConfig.ForChores(moleculeId);
         // +1 for the <thead> column-header row (ARIA 1.2 §6.6.4).
         CalendarData.TotalRows = CalendarData.Rows.Count + (CalendarData.Groups?.Count ?? 0) + 1;

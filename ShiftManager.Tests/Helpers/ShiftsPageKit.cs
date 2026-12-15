@@ -43,8 +43,16 @@ internal sealed class ShiftsPageKit : IDisposable
     private readonly W.Caller _caller;
     private readonly Mock<IAnnotationFeature> _feature = new();
 
-    public ShiftsPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null)
+    private readonly bool _deskHide;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+
+    /// <param name="deskHide">PT-07: gives the page the REAL <see cref="DeskShiftVisibilityService"/> (on this request's context and
+    /// tenant) and the switch; false = the page is built without either, as every test that predates PT-07 builds it.</param>
+    /// <param name="deskVisibility">PT-07: a fake visibility service instead of the real one (used with the switch).</param>
+    public ShiftsPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null,
+        bool deskHide = false, IDeskShiftVisibilityService? deskVisibility = null)
     {
+        _deskHide = deskHide || deskVisibility is not null;
         _caller = world.As(userId, switchedDesk);
         _feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(switchOn);
         var options = new DbContextOptionsBuilder<AppDbContext>(world.Options);
@@ -52,6 +60,7 @@ internal sealed class ShiftsPageKit : IDisposable
             options.AddInterceptors(interceptor);
         Db = new AppDbContext(options.Options, _caller.Tenant);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
+        _deskVisibility = deskVisibility ?? (deskHide ? new DeskShiftVisibilityService(Db, _caller.Tenant) : null);
         // FX-5 (R143): the request's ONE draft-session cache, shared as the application's scoped registration shares it by the
         // page's draft lookup, the mode configuration, the grid builder (through the staging service) and the hook.
         Sessions = new DraftSessionRequestCache(Db);
@@ -101,9 +110,12 @@ internal sealed class ShiftsPageKit : IDisposable
         _caller.Dispose();
     }
 
-    /// <summary>The page model of this request, not yet run.</summary>
+    /// <summary>The page model of this request, not yet run. <paramref name="justMine"/> / <paramref name="capacityMode"/> are the
+    /// page's <c>?JustMine=</c> / <c>?CapacityMode=</c>; <paramref name="categories"/> replaces the (empty) category list of the
+    /// kit, for a molecule whose shift types are grouped (PT-04).</summary>
     public ShiftsModel Model(int? moleculeId, int? jobTypeId, int? tab = null, string mode = "shift", string viewMode = "week",
-        DateOnly? start = null, bool draftMode = false)
+        DateOnly? start = null, bool draftMode = false, bool justMine = false, bool capacityMode = false,
+        IReadOnlyList<ShiftCategory>? categories = null)
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
@@ -113,9 +125,9 @@ internal sealed class ShiftsPageKit : IDisposable
         var textEntries = new Mock<ICalendarTextEntryService>();
         textEntries.Setup(t => t.GetForUsersAndDateRangeWithTypeAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text, CalendarTextEntryType EntryType, int CompanyId)>>());
-        var categories = new Mock<IShiftCategoryService>();
-        categories.Setup(c => c.GetCategoriesForMoleculeAsync(It.IsAny<int>(), It.IsAny<bool>()))
-            .ReturnsAsync(new List<ShiftCategory>());
+        var categoryService = new Mock<IShiftCategoryService>();
+        categoryService.Setup(c => c.GetCategoriesForMoleculeAsync(It.IsAny<int>(), It.IsAny<bool>()))
+            .ReturnsAsync((categories ?? new List<ShiftCategory>()).ToList());
         var dayNotes = new Mock<ICalendarDayNoteService>();
         dayNotes.Setup(d => d.GetDayNotesForCalendarAsync(It.IsAny<CalendarScope>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
             .ReturnsAsync(new Dictionary<DateOnly, List<DayNoteView>>());
@@ -142,12 +154,14 @@ internal sealed class ShiftsPageKit : IDisposable
             dayNoteService: dayNotes.Object,
             justiceService: Mock.Of<IJusticeService>(),
             distributionListService: lists.Object,
-            categoryService: categories.Object,
+            categoryService: categoryService.Object,
             tabService: new ShiftTabService(Db),
             draftService: new DraftModeService(Db, Mock.Of<IShiftAssignmentService>(),
                 new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http }),
                 sessionCache: Sessions),
-            featureFlags: Mock.Of<IFeatureFlagService>());
+            featureFlags: Mock.Of<IFeatureFlagService>(),
+            deskVisibility: _deskVisibility,
+            annotationFeature: _deskHide ? _feature.Object : null);
         model.PageContext = new PageContext { HttpContext = _caller.Http };
         model.MoleculeId = moleculeId;
         model.JobTypeId = jobTypeId;
@@ -155,6 +169,8 @@ internal sealed class ShiftsPageKit : IDisposable
         model.Mode = mode;
         model.ViewMode = viewMode;
         model.DraftMode = draftMode;
+        model.JustMine = justMine;
+        model.CapacityMode = capacityMode;
         model.Start = (start ?? W.D).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         // The page reads ?Tab= from the query to tell an explicit choice from a remembered one.
         if (tab.HasValue)

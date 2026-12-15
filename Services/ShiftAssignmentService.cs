@@ -172,21 +172,24 @@ public class ShiftAssignmentService : IShiftAssignmentService
         var endOfWeek = startOfWeek.AddDays(7);
 
         var userIds = users.Select(u => u.Id).ToList();
-        var weekAssignments = await _db.ShiftAssignments
-            .Include(sa => sa.ShiftInstance)
-                .ThenInclude(si => si.ShiftType)
-            .Where(sa => userIds.Contains(sa.UserId ?? 0)
-                && sa.ShiftInstance.WorkDate >= startOfWeek
+        // PT-13b (PD-1): a candidate's week is read by the PERSON (their own rows, any desk's instance), not through the
+        // assigner's tenant filter on the instance: a desk-3 candidate showed 0 to a desk-16 assigner when the instances were
+        // stamped with another desk. The roster (users) is the authorized eligible-candidate list built above.
+        // HOME and OFFLINE are presence statuses, never shifts or hours (same rule as the Home week card).
+        var weekAssignments = await PersonShiftQueries.AssignmentsOfUsers(_db, userIds)
+            .Where(sa => sa.ShiftInstance.WorkDate >= startOfWeek
                 && sa.ShiftInstance.WorkDate < endOfWeek)
             .Select(sa => new
             {
                 sa.UserId,
+                sa.ShiftInstance.ShiftType.Key,
                 Start = sa.ShiftInstance.ShiftType.Start,
                 End = sa.ShiftInstance.ShiftType.End
             })
             .ToListAsync();
 
         var assignmentCounts = weekAssignments
+            .Where(a => a.Key != ShiftType.KEY_OFFLINE && !ShiftType.IsHomeKey(a.Key))
             .GroupBy(a => a.UserId)
             .ToDictionary(g => g.Key ?? 0, g => new { Count = g.Count(), Hours = g.Sum(a => GetShiftHours(a.Start, a.End)) });
 

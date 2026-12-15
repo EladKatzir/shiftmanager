@@ -435,7 +435,7 @@ public sealed class BlueprintsPageKit : IDisposable
     /// <summary>The ONE place that calls the page's constructor (a task that adds a collaborator changes only this method).</summary>
     private BlueprintsModel Construct(BlueprintsConstruction p) => new(
         p.Db,
-        Localization.Object,
+        p.Names ?? Localization.Object,
         p.Audit,
         NullLogger<BlueprintsModel>.Instance,
         p.Tenant,
@@ -446,7 +446,9 @@ public sealed class BlueprintsPageKit : IDisposable
         p.Categories,
         p.Usage,
         RealLocalizer(),
-        p.EditPolicy!);
+        p.EditPolicy!,
+        p.DeskVisibility,
+        p.Feature);
 
     private IJobTypeService JobTypesService()
     {
@@ -469,5 +471,61 @@ public sealed class BlueprintsPageKit : IDisposable
         public IShiftTypeUsageService Usage { get; set; } = null!;
         public IShiftTypeEditPolicy? EditPolicy { get; set; }
         public IJobTypeService JobTypes { get; set; } = null!;
+
+        /// <summary>F-3: a REAL (or other) name resolver instead of the kit's culture-aware mock (null = the mock).</summary>
+        public ICompanyLocalizationService? Names { get; set; }
+
+        /// <summary>PT-07: the per-desk hide service (null = not wired, as in a test that predates it).</summary>
+        public IDeskShiftVisibilityService? DeskVisibility { get; set; }
+
+        /// <summary>PT-07: the annotations switch (null = not wired = off).</summary>
+        public IAnnotationFeature? Feature { get; set; }
+
+        /// <summary>PT-07: wires the REAL <see cref="DeskShiftVisibilityService"/> on this request's context and tenant and the switch to <paramref name="switchOn"/>.</summary>
+        public BlueprintsConstruction WithDeskHide(bool switchOn = true)
+        {
+            DeskVisibility = new DeskShiftVisibilityService(Db, Tenant);
+            Feature = Switch(switchOn);
+            return this;
+        }
+    }
+
+    /// <summary>PT-07: a fixed answer of the annotations switch (<see cref="IAnnotationFeature"/>).</summary>
+    public static IAnnotationFeature Switch(bool on)
+    {
+        var feature = new Mock<IAnnotationFeature>();
+        feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(on);
+        return feature.Object;
+    }
+
+    // ---- PT-07: the per-desk hide rows ----------------------------------------------------------------------------
+
+    /// <summary>Stores a hide row of <paramref name="desk"/> for <paramref name="shiftTypeId"/> (unfiltered seeding).</summary>
+    public void AddHidden(int desk, int shiftTypeId, int hiddenBy = EditorAll)
+    {
+        Db.DeskHiddenShiftTypes.Add(new DeskHiddenShiftType
+        {
+            CompanyId = desk,
+            ShiftTypeId = shiftTypeId,
+            HiddenByUserId = hiddenBy,
+            HiddenAt = DateTime.UtcNow
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Every hide row of every desk (what is stored, whatever the tenant filter says).</summary>
+    public Task<List<DeskHiddenShiftType>> HiddenRowsAsync()
+    {
+        Db.ChangeTracker.Clear();
+        return Db.DeskHiddenShiftTypes.IgnoreQueryFilters().AsNoTracking().OrderBy(h => h.Id).ToListAsync();
+    }
+
+    /// <summary>The real visibility service for one request of <paramref name="tenantDesk"/>.</summary>
+    public DeskShiftVisibilityService VisibilityFor(int tenantDesk)
+    {
+        var tenant = new Mock<ITenantResolver>();
+        tenant.Setup(t => t.GetCurrentTenantId()).Returns(tenantDesk);
+        return new DeskShiftVisibilityService(RequestDb(tenantDesk), tenant.Object);
     }
 }

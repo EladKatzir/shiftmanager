@@ -8,6 +8,7 @@ using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Requests.Swaps;
@@ -21,8 +22,10 @@ public class CreateModel : LocalizedPageModel
     private readonly IAuditLogService _auditLogService;
     private readonly IBusyService _busyService;
     private readonly INotificationService _notificationService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
-    public CreateModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ICompanyContext companyContext, IGrantService grantService, IAuditLogService auditLogService, IBusyService busyService, INotificationService notificationService)
+    public CreateModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ICompanyContext companyContext, IGrantService grantService, IAuditLogService auditLogService, IBusyService busyService, INotificationService notificationService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
         : base(localizer)
     {
         _db = db;
@@ -31,6 +34,8 @@ public class CreateModel : LocalizedPageModel
         _auditLogService = auditLogService;
         _busyService = busyService;
         _notificationService = notificationService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     /// <summary>
@@ -63,13 +68,23 @@ public class CreateModel : LocalizedPageModel
             return RedirectToPage("/AccessDenied");
         }
 
-        var upcoming = await (from a in _db.ShiftAssignments
+        // PT-13a (PD-1): the person's own upcoming shifts, any desk's instance. ShiftInstance.CompanyId is provenance,
+        // so the viewed desk's tenant filter must not decide what the person may offer; the query-wide
+        // IgnoreQueryFilters of PersonShiftQueries covers the joins.
+        var upcoming = await (from a in PersonShiftQueries.AssignmentsOf(_db, userId)
                               join si in _db.ShiftInstances on a.ShiftInstanceId equals si.Id
                               join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
-                              where a.UserId == userId && si.WorkDate >= DateOnly.FromDateTime(DateTime.Today)
+                              where si.WorkDate >= DateOnly.FromDateTime(DateTime.Today)
                               orderby si.WorkDate
-                              select new AssignmentVM(a.Id, $"{si.WorkDate:yyyy-MM-dd} {st.Key}")).ToListAsync();
-        MyAssignments = upcoming;
+                              select new { a.Id, si.WorkDate, ShiftType = st }).ToListAsync();
+
+        // PT-12b: the label names the shift type in the viewer's language (company-localization chain, the VIEWED desk), not its
+        // raw key ("MORNING", "P009_M1"); one resolution per distinct type.
+        var names = await ShiftTypeNames.ResolveAsync(_names, upcoming.Select(u => u.ShiftType),
+            _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
+        MyAssignments = upcoming
+            .Select(u => new AssignmentVM(u.Id, $"{u.WorkDate:yyyy-MM-dd} {names[u.ShiftType.Id]}"))
+            .ToList();
 
         var companyId = _companyContext.GetCompanyIdOrThrow();
         OtherUsers = await _db.Users.Where(u => u.CompanyId == companyId && u.IsActive && u.Id != userId).OrderBy(u => u.DisplayName).ToListAsync();
@@ -116,7 +131,8 @@ public class CreateModel : LocalizedPageModel
         }
 
         // Validate that the assignment belongs to the current user (authorization check)
-        var assignment = await _db.ShiftAssignments
+        // PT-13a: offered = accepted - the offer list is read by the person (any desk), so the re-load is too.
+        var assignment = await PersonShiftQueries.AssignmentsOf(_db, userId)
             .Include(a => a.ShiftInstance)
             .FirstOrDefaultAsync(a => a.Id == SelectedAssignmentId.Value);
 
