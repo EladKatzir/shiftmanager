@@ -13,7 +13,9 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
+using ShiftManager.Services;
 using ShiftManager.Pages.Calendar;
 using ShiftManager.Tests.Helpers;
 using ShiftManager.Tests.UnitTests.ViewComponents;
@@ -53,8 +55,8 @@ public sealed class OnCallSwitchOffPinTests
     // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
     // hold the section as it is now.
     internal const string PinEmptyScriptsWithoutC17 = "CF942A2BE2712B5DA62C04C3A13B6BE0A835F8704285CACFB5235021C345F2E2";
-    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
-    internal const string PinRichBody = "F47D769D9D1E27E397EEA1B5FB8F6637AD22FC1418F4E840DCB7CB856C954EB8";
+    // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
+    internal const string PinRichBody = "552ACE51821F38119B63B67DB29F9C49F23D33117F5A3A82C339787F3061529E";
     internal const string PinRichScriptsWithoutC17 = "47642F7D4FBE6E0AF9C07F8D2D0F402557A637289CFDB5C2A641042B0874736C";
     internal const string PinEmptyScripts = "74B30DB80142B55A2B264C0486BC8A8A6669A9AE720408126F1360CBAFEF0E09";
     internal const string PinRichScripts = "A6D0A4301A081922F077223DC0A7116257D45E56D4A388576ADCD35591D0D1E7";
@@ -197,6 +199,8 @@ public sealed class OnCallSwitchOffPinTests
         {
             using var scope = _host.Services.CreateScope();
             var services = scope.ServiceProvider;
+            // the pins are SWITCH-OFF bytes: set the switch here (the shared host seeds it ON; order-dependent before, see a5cda6c)
+            await services.GetRequiredService<IFeatureFlagService>().SetFlagAsync(FeatureFlagSeed.Flags.CalendarAnnotations, false);
 
             var http = new DefaultHttpContext { RequestServices = services };
             var routeData = new RouteData();

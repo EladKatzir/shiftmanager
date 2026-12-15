@@ -360,12 +360,6 @@ public class OnCallModel : PageModel
                 .ToListAsync();
         }
 
-        // If "Just Mine" filter is set, filter by current user
-        if (JustMine)
-        {
-            onDuties = onDuties.Where(o => o.UserId == CurrentUserId).ToList();
-        }
-
         // Apply duty type filter if set
         if (DutyTypeFilter.HasValue)
         {
@@ -376,6 +370,14 @@ public class OnCallModel : PageModel
         // AFTER the area filter so staged users the assigner picked (globally) are never hidden by the area
         // view. Sets ActiveDraftId.
         onDuties = await ApplyDraftOverlayAsync(onDuties);
+
+        // If "Just Mine" filter is set, filter by current user - AFTER the overlay (PT-04): the overlay replaces each touched cell with
+        // its staged set, which holds the other people of that cell and whoever else was staged; filtering the live list first let them
+        // all come back.
+        if (JustMine)
+        {
+            onDuties = onDuties.Where(o => o.UserId == CurrentUserId).ToList();
+        }
 
         // P0-07 (DEF-ODX): one evaluation of the per-target rule over every person on this page (picker candidates
         // and every rendered duty chip). The picker lists only people the viewer may manage, and each chip's × shows

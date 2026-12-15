@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
@@ -28,15 +29,18 @@ public class AnalyticsModel : LocalizedPageModel
     private readonly IGrantService _grantService;
     private readonly AppDbContext _db;
     private readonly ILogger<AnalyticsModel> _logger;
+    private readonly TimeProvider _time;
 
     public AnalyticsModel(
         IStringLocalizer<SharedResources> localizer,
         IJusticeService justiceService,
         IGrantService grantService,
         AppDbContext db,
-        ILogger<AnalyticsModel> logger)
+        ILogger<AnalyticsModel> logger,
+        TimeProvider? time = null)
         : base(localizer)
     {
+        _time = time ?? TimeProvider.System;
         _justiceService = justiceService;
         _grantService = grantService;
         _db = db;
@@ -142,10 +146,10 @@ public class AnalyticsModel : LocalizedPageModel
 
         await PopulateScopeOptionsAsync(userId, ct);
 
-        // Period defaults: current calendar month from the 1st to today.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        EffectivePeriodStart = PeriodStart ?? new DateOnly(today.Year, today.Month, 1);
-        EffectivePeriodEnd = PeriodEnd ?? today;
+        // Period defaults: the WHOLE current calendar month (PT-14, Q17 (b)) of the server's local date (PD-7); planned work counts too.
+        var (monthStart, monthEnd) = CurrentMonth();
+        EffectivePeriodStart = PeriodStart ?? monthStart;
+        EffectivePeriodEnd = PeriodEnd ?? monthEnd;
         if (EffectivePeriodEnd < EffectivePeriodStart)
         {
             EffectivePeriodEnd = EffectivePeriodStart;
@@ -247,9 +251,9 @@ public class AnalyticsModel : LocalizedPageModel
         // Re-run the same query the page is rendering. Keeps the export aligned with what the
         // user sees on screen (same scope, same period, same toggle state).
         await PopulateScopeOptionsAsync(userId, ct);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var start = PeriodStart ?? new DateOnly(today.Year, today.Month, 1);
-        var end = PeriodEnd ?? today;
+        var (monthStart, monthEnd) = CurrentMonth();
+        var start = PeriodStart ?? monthStart;
+        var end = PeriodEnd ?? monthEnd;
         NormalizeScopeAndLevelDefaults();
         if (ScopeId is null)
         {
@@ -283,8 +287,12 @@ public class AnalyticsModel : LocalizedPageModel
         csv.AppendLine($"Basis,{Basis}");
         csv.AppendLine($"Spread Index,{view.SpreadIndex:F2}");
         csv.AppendLine();
-        // Columns: Name | Actual | % of total (ActualShare) | Expected | Expected % of total (ExpectedShare) | Deviation % | Band | Basis
-        csv.AppendLine("Name,Actual,% of total,Expected,Expected % of total,Deviation %,Band,Basis");
+        // Columns: Name | Actual | % of total (ActualShare) | Expected | Expected % of total (ExpectedShare) | Deviation % | Band | Basis | Key | Done | Planned
+        // PT-14 (R166): Actual is the whole period; Done (work dated up to today) + Planned (after today) = Actual, same units. They are
+        // appended last so no existing column moves.
+        // PT-12a (Q18 = A): Name is what the screen shows (the viewer's language); Key, last, is the English slug of a desk or
+        // molecule row (empty on a person row), so the export never has to identify a row by its displayed text.
+        csv.AppendLine("Name,Actual,% of total,Expected,Expected % of total,Deviation %,Band,Basis,Key,Done,Planned");
         foreach (var row in view.Rows)
         {
             var actualShare = row.ActualShare.HasValue ? $"{row.ActualShare.Value * 100m:F1}%" : "";
@@ -294,15 +302,9 @@ public class AnalyticsModel : LocalizedPageModel
             var devPct = GetActiveDeviationPercent(row);
             var dev = devPct.HasValue ? $"{devPct.Value:F1}" : "";
             var band = GetActiveBand(row);
-            // Neutralize spreadsheet formula injection (OWASP CSV injection)
-            var rawName = row.Name;
-            if (rawName.Length > 0 && (rawName[0] == '=' || rawName[0] == '+' || rawName[0] == '-' ||
-                rawName[0] == '@' || rawName[0] == '\t' || rawName[0] == '\r'))
-            {
-                rawName = "'" + rawName;
-            }
-            var safeName = $"\"{rawName.Replace("\"", "\"\"")}\"";
-            csv.AppendLine($"{safeName},{row.Actual:F0},{actualShare},{expected:F2},{expectedShareStr},{dev},{band},{Basis}");
+            var safeName = CsvText(row.Name);
+            var safeKey = string.IsNullOrEmpty(row.Key) ? "" : CsvText(row.Key);
+            csv.AppendLine($"{safeName},{row.Actual:F0},{actualShare},{expected:F2},{expectedShareStr},{dev},{band},{Basis},{safeKey},{row.ActualDone:F0},{row.ActualPlanned:F0}");
         }
 
         var fileName = $"Justice_{Level}_{Basis}_{start:yyyyMMdd}_{end:yyyyMMdd}.csv";
@@ -313,6 +315,34 @@ public class AnalyticsModel : LocalizedPageModel
         preamble.CopyTo(output, 0);
         bytes.CopyTo(output, preamble.Length);
         return File(output, "text/csv", fileName);
+    }
+
+    /// <summary>
+    /// The server's LOCAL date (PD-7), the one clock the page uses: the default period and the period presets in the view
+    /// ("This month", "Last 3 months") read it, never <c>DateTime.UtcNow</c>.
+    /// </summary>
+    public DateOnly LocalToday => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
+
+    /// <summary>First day of the month that contains <see cref="LocalToday"/>.</summary>
+    public DateOnly ThisMonthStart => new(LocalToday.Year, LocalToday.Month, 1);
+
+    /// <summary>Last day of the month that contains <see cref="LocalToday"/>.</summary>
+    public DateOnly ThisMonthEnd => new(LocalToday.Year, LocalToday.Month, DateTime.DaysInMonth(LocalToday.Year, LocalToday.Month));
+
+    private (DateOnly Start, DateOnly End) CurrentMonth() => (ThisMonthStart, ThisMonthEnd);
+
+    /// <summary>
+    /// A CSV text field: quoted, quotes doubled, and a leading formula character (= + - @ tab CR) neutralised with a
+    /// quote prefix (OWASP CSV injection).
+    /// </summary>
+    internal static string CsvText(string raw)
+    {
+        if (raw.Length > 0 && (raw[0] == '=' || raw[0] == '+' || raw[0] == '-' ||
+            raw[0] == '@' || raw[0] == '\t' || raw[0] == '\r'))
+        {
+            raw = "'" + raw;
+        }
+        return $"\"{raw.Replace("\"", "\"\"")}\"";
     }
 
     // ----- scope option / authorization helpers --------------------------------------------
@@ -326,24 +356,29 @@ public class AnalyticsModel : LocalizedPageModel
         // SECURITY: IgnoreQueryFilters is required because Owner / AreaAdmin may have
         // accessible companies/molecules outside their own tenant. The grant lookups above
         // already gate which IDs the user is authorized to see.
+        // PT-12a: the option label is the name in the viewer's language (a desk: NameHe in Hebrew, else DisplayName ?? Name;
+        // a molecule / area: DisplayName else Name) and the list is sorted by that label in the viewer's culture. The
+        // projection keeps the raw columns and the label is resolved after materialising (the resolvers are not translatable).
         if (companyIds.Count > 0)
         {
-            CompanyOptions = await _db.Companies
+            var companies = await _db.Companies
                 .IgnoreQueryFilters()
                 .Where(c => companyIds.Contains(c.Id))
-                .OrderBy(c => c.Name)
-                .Select(c => new ScopeOption(c.Id, c.Name ?? $"#{c.Id}"))
+                .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
                 .ToListAsync(ct);
+            CompanyOptions = SortedByLabel(companies.Select(c =>
+                new ScopeOption(c.Id, LabelOr(OrgNames.Desk(c.Name, c.DisplayName, c.NameHe), c.Id))));
         }
 
         if (moleculeIds.Count > 0)
         {
-            MoleculeOptions = await _db.Molecules
+            var molecules = await _db.Molecules
                 .IgnoreQueryFilters()
                 .Where(m => moleculeIds.Contains(m.Id))
-                .OrderBy(m => m.Name)
-                .Select(m => new ScopeOption(m.Id, m.Name ?? $"#{m.Id}"))
+                .Select(m => new { m.Id, m.Name, m.DisplayName })
                 .ToListAsync(ct);
+            MoleculeOptions = SortedByLabel(molecules.Select(m =>
+                new ScopeOption(m.Id, LabelOr(OrgNames.Display(m.Name, m.DisplayName), m.Id))));
 
             // Areas reachable via the user's accessible molecules.
             var areaIds = await _db.Molecules
@@ -354,15 +389,25 @@ public class AnalyticsModel : LocalizedPageModel
                 .ToListAsync(ct);
             if (areaIds.Count > 0)
             {
-                AreaOptions = await _db.Areas
+                var areas = await _db.Areas
                     .IgnoreQueryFilters()
                     .Where(a => areaIds.Contains(a.Id))
-                    .OrderBy(a => a.Name)
-                    .Select(a => new ScopeOption(a.Id, a.Name ?? $"#{a.Id}"))
+                    .Select(a => new { a.Id, a.Name, a.DisplayName })
                     .ToListAsync(ct);
+                AreaOptions = SortedByLabel(areas.Select(a =>
+                    new ScopeOption(a.Id, LabelOr(OrgNames.Display(a.Name, a.DisplayName), a.Id))));
             }
         }
     }
+
+    private static string LabelOr(string label, int id) => string.IsNullOrWhiteSpace(label) ? $"#{id}" : label;
+
+    /// <summary>Options sorted by their displayed label in the viewer's culture (case-insensitive), ties by id.</summary>
+    private static List<ScopeOption> SortedByLabel(IEnumerable<ScopeOption> options) =>
+        options
+            .OrderBy(o => o.Name, StringComparer.Create(CultureInfo.CurrentUICulture, ignoreCase: true))
+            .ThenBy(o => o.Id)
+            .ToList();
 
     /// <summary>
     /// Populates <see cref="CategoryOptions"/> from the active molecule's ShiftCategories.

@@ -1,7 +1,9 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Models;
 using ShiftManager.Services;
 
 namespace ShiftManager.ViewComponents;
@@ -42,11 +44,16 @@ public class ViewingScopeViewComponent : ViewComponent
         if (companyIds.Count <= 1) return Content(string.Empty); // not a multi-company overseer → no control
 
         // SECURITY-AUDITED: SAFE — only the caller's own director-assigned companies (companyIds) are read.
-        var companies = await _db.Companies.IgnoreQueryFilters()
+        // PT-12a: each chip shows the desk's name in the viewer's language and the list sorts by it (not by the English slug).
+        var rawCompanies = await _db.Companies.IgnoreQueryFilters()
             .Where(c => companyIds.Contains(c.Id))
-            .OrderBy(c => c.Name)
-            .Select(c => new ScopeCompany(c.Id, c.Name))
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync();
+        var companies = rawCompanies
+            .Select(c => new ScopeCompany(c.Id, OrgNames.Desk(c.Name, c.DisplayName, c.NameHe)))
+            .OrderBy(c => c.Name, StringComparer.Create(CultureInfo.CurrentUICulture, ignoreCase: true))
+            .ThenBy(c => c.Id)
+            .ToList();
 
         var selected = (await _filter.GetSelectedCompanyIdsAsync()).ToHashSet();
         var returnUrl = HttpContext.Request.Path + HttpContext.Request.QueryString;

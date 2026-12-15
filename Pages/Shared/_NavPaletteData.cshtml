@@ -1,0 +1,26 @@
+@using System.Text.Json
+@using ShiftManager.Services.Navigation
+@inject INavigationService Nav
+@inject Microsoft.Extensions.Localization.IStringLocalizer<ShiftManager.Resources.SharedResources> L
+@*
+    PT-21 (R167, Q2): the command palette lists what the sidebar lists. This partial (included once by _Layout.cshtml) writes the
+    signed-in user's visible navigation leaves - the same filtered list as the sidebar: grants, feature flags and the Owner's
+    sidebar rules already applied - as DATA: a script element of type application/json is not executed and needs no CSP
+    allowance. site.js getCommandPalettePages() reads it; a page without the block keeps the old list.
+
+    The block is serialized with System.Text.Json's default (HTML-safe) encoder: < > & ' + and every non-ASCII character leave
+    as \uXXXX escapes, so no title can close the element or open markup, and the output is plain ASCII in both cultures. Titles are
+    localized here, on the server. Nothing but key, title, route and icon of pages the user may open is written: no ids, no
+    grants, no rules. Somebody who is not signed in gets an empty list.
+*@
+@{
+    var entries = new List<object>();
+    if (User?.Identity?.IsAuthenticated == true)
+    {
+        foreach (var leaf in await Nav.GetVisibleLeavesAsync(User))
+        {
+            entries.Add(new { key = leaf.LocKey, title = L[leaf.LocKey].Value, route = leaf.Route, icon = leaf.Icon });
+        }
+    }
+}
+<script type="application/json" id="navPaletteData">@Html.Raw(JsonSerializer.Serialize(entries))</script>

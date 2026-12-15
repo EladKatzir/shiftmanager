@@ -245,6 +245,12 @@
     <script src="~/js/calendar-lazy-rows.js" asp-append-version="true"></script>
     <script src="~/js/calendar-sticky-shadows.js" asp-append-version="true"></script>
     <script src="~/js/calendar-bottom-sheet.js" asp-append-version="true"></script>
+    @* PT-10 (Q15 = A): keyboard navigation of the grid (arrows, Enter per mode), as on the Overview (OV-02). Switch on only;
+       calendar-modes.js and calendar-quick-entry.js are looked up at event time, so their position in this section does not matter. *@
+    @if (modeConfig is not null)
+    {
+        <script src="~/js/calendar-keyboard-nav.js" asp-append-version="true"></script>
+    }
     <script>
         // Quick-Entry needs a page config even on Team (company-scoped, no molecule/eligibility).
         window.CalendarPageConfig = { isTechMolecule: false, categoryEligibilityEnabled: false, moleculeId: 0 };

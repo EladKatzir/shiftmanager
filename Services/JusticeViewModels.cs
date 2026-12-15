@@ -111,6 +111,21 @@ public sealed record JusticeRow(
     /// Null for all other levels.
     /// </summary>
     public string? GroupLabel { get; init; }
+
+    // PT-12a (Q18 = A): the stable English slug of an organisation row ------------------------------------------------
+    /// <summary>
+    /// The English slug (<c>Company.Name</c> / <c>Molecule.Name</c>) of a desk or molecule row, whatever language
+    /// <see cref="Name"/> is shown in. Written to the CSV's trailing <c>Key</c> column so an export never needs the displayed
+    /// text to identify a row. Null on user rows (a person's name is the same in both languages).
+    /// </summary>
+    public string? Key { get; init; }
+
+    // PT-14 (R166): the whole period, split by today ----------------------------------------------------------------
+    /// <summary>The part of <see cref="Actual"/> whose work date is today or earlier (PD-7: today = the server's local date). Same units as <see cref="Actual"/>.</summary>
+    public decimal ActualDone { get; init; }
+
+    /// <summary>The part of <see cref="Actual"/> whose work date is after today. <c>Actual == ActualDone + ActualPlanned</c>.</summary>
+    public decimal ActualPlanned { get; init; }
 }
 
 // ===================================================================================
