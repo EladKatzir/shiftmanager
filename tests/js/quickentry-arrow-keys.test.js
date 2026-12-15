@@ -80,7 +80,7 @@ describe('PT-09: arrowIntent over the shared R165 case table (switch on)', () =>
  *   mode         'shift' (user items in a By Shift grid) | 'user' (shift items; the slash palette is offered to assigners)
  *   chores       a Chores grid in note mode (Quick Entry off: the box is the note box)
  *   cellClass    { 'r|d': 'excel-calendar__cell--past' ... } extra classes by row (1..3) and date (1..4)
- *   rowStyle     { 2: { display: 'none' } } / rowClass { 2: 'calendar-lazy-hidden' }
+ *   rowStyle     { 2: { display: 'none' } } (how the page hides a row: collapsed group, filter, lazy window) / rowClass { 2: 'calendar-lazy-hidden' } (the loader's marker; hides nothing by itself)
  *   noData       cells (r|d) whose extractCellData answers null
  *   groupHeader  a group-header row between rows 1 and 2
  *   activate     Quick Entry is switched on (setActive(true)); false = built, not activated (chores note mode)
@@ -276,7 +276,9 @@ describe('PT-09: the real script - an empty input moves between cells (switch on
         hidden.open(1, 2);
         hidden.key('ArrowDown');
         assert.equal(hidden.where(), '3|2');
-        const lazy = makePage({ rowClass: { 2: 'calendar-lazy-hidden' } });
+        // M-1: a row the lazy loader has not reached is hidden the way the page hides it - style.display 'none' (calendar-lazy-rows.js
+        // applyRow) - and carries the loader's class; the class alone decides nothing.
+        const lazy = makePage({ rowClass: { 2: 'calendar-lazy-hidden' }, rowStyle: { 2: { display: 'none' } } });
         lazy.open(1, 2);
         lazy.key('ArrowDown');
         assert.equal(lazy.where(), '3|2');
@@ -284,6 +286,20 @@ describe('PT-09: the real script - an empty input moves between cells (switch on
         wrap.open(1, 4);
         wrap.key('ArrowRight');
         assert.equal(wrap.where(), '3|1', 'the end of row 1 wraps over the hidden row 2');
+    });
+
+    it('M-1: a row that carries calendar-lazy-hidden but is DISPLAYED (a search lifts the lazy window) is a row to land on', () => {
+        // calendar-lazy-rows.js: while a search text is active the rows past the lazy window are shown and keep their class.
+        const p = makePage({ rowClass: { 2: 'calendar-lazy-hidden' } });
+        p.open(1, 2);
+        p.key('ArrowDown');
+        assert.equal(p.where(), '2|2', 'Down lands on the displayed row');
+        p.key('ArrowUp');
+        assert.equal(p.where(), '1|2', 'and Up comes back');
+        const wrap = makePage({ rowClass: { 2: 'calendar-lazy-hidden' } });
+        wrap.open(1, 4);
+        wrap.key('ArrowRight');
+        assert.equal(wrap.where(), '2|1', 'the end of row 1 wraps onto it');
     });
 
     it('a group-header row between two rows is not a row to land on', () => {
