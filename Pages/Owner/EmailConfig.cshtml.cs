@@ -269,7 +269,7 @@ public class EmailConfigModel : LocalizedPageModel
             {
                 await _auditLogService.LogUserActionAsync(
                     currentUserId, "EmailOverrideToggled", "EmailConfig", null,
-                    $"Email override for company {companyId} set to OverrideEnabled={enabled}",
+                    $"Email override for company {await AuditNameLookup.DeskAsync(HttpContext?.RequestServices, companyId, _logger)} set to OverrideEnabled={enabled}",
                     $"CompanyId={companyId}, OverrideEnabled={enabled}");
 
                 TempData["SuccessMessage"] = _localizer["Owner_EmailConfig_ToggleSuccess"].Value;

@@ -26,13 +26,16 @@ public class ExportUserDataModel : PageModel
     private readonly AppDbContext _db;
     private readonly ILogger<ExportUserDataModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IAuditLogService? _auditLogService;
 
     public ExportUserDataModel(
         UserDataExportService exportService,
         AppDbContext db,
         ILogger<ExportUserDataModel> logger,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _exportService = exportService;
         _db = db;
         _logger = logger;
@@ -98,6 +101,7 @@ public class ExportUserDataModel : PageModel
 
             const int batchSize = 200;
             var results = new List<object>();
+            var exportedIds = new List<int>();
 
             for (int i = 0; i < SelectedUserIds.Count; i += batchSize)
             {
@@ -108,6 +112,7 @@ public class ExportUserDataModel : PageModel
                     if (data != null)
                     {
                         results.Add(data);
+                        exportedIds.Add(uid);
                     }
                     else
                     {
@@ -135,6 +140,17 @@ public class ExportUserDataModel : PageModel
                 "Batch export completed: {Count} users exported",
                 results.Count);
 
+            // PT-25b: who exported whose personal data - one row per person exported, the person as the structured subject, filed
+            // under that person's own desk (review M-7), not the desk the Owner happens to be viewing.
+            var people = await AuditNameLookup.PeopleAsync(_db, exportedIds, _logger);
+            var homeDesks = await HomeDesksAsync(exportedIds);
+            foreach (var uid in exportedIds)
+            {
+                await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("UserDataExported", "User", uid,
+                    $"Exported the personal data of {people[uid]} as part of a batch of {exportedIds.Count} people", SubjectUserId: uid,
+                    CompanyId: homeDesks.TryGetValue(uid, out var deskId) ? deskId : null));
+            }
+
             return File(bytes, "application/json", fileName);
         }
         catch (Exception ex)
@@ -147,6 +163,30 @@ public class ExportUserDataModel : PageModel
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    /// <summary>The home desk of each exported person (id to desk id), for the audit rows: ONE query. A person with no desk (id 0) or a
+    /// failed lookup is simply absent, and the row then falls back to the viewed desk as before - the export is never held up.</summary>
+    private async Task<Dictionary<int, int>> HomeDesksAsync(IEnumerable<int> userIds)
+    {
+        var ids = userIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<int, int>();
+        try
+        {
+            // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - ONE batched read of Id and CompanyId by primary key, for the people
+            // the Owner (AdminAccess page) has just exported; the desk id only decides which desk's audit page lists the row, and
+            // nothing read is returned to the caller. The tenant filter would hide a person of another desk.
+            return await _db.Users.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => ids.Contains(u.Id) && u.CompanyId > 0)
+                .Select(u => new { u.Id, u.CompanyId })
+                .ToDictionaryAsync(u => u.Id, u => u.CompanyId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Audit desk lookup failed for {Count} exported users", ids.Count);
+            return new Dictionary<int, int>();
+        }
+    }
 
     private async Task<IActionResult> DownloadSingleUserAsync(int userId)
     {
@@ -169,6 +209,13 @@ public class ExportUserDataModel : PageModel
             var bytes = System.Text.Encoding.UTF8.GetBytes(json);
 
             _logger.LogInformation("User data exported for UserId={UserId} by Owner", userId);
+
+            // PT-25b: who exported whose personal data; the person is the structured subject, and the row is filed under the
+            // person's own desk (review M-7).
+            var homeDesks = await HomeDesksAsync(new[] { userId });
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("UserDataExported", "User", userId,
+                $"Exported the personal data of {await AuditNameLookup.PersonAsync(_db, userId, _logger)}", SubjectUserId: userId,
+                CompanyId: homeDesks.TryGetValue(userId, out var deskId) ? deskId : null));
 
             return File(bytes, "application/json", fileName);
         }

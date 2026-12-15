@@ -271,7 +271,10 @@ public class AuditLogService : IAuditLogService
         return true;
     }
 
-    /// <summary>Why <paramref name="row"/> could never be stored (no desk, no action, a required text missing), or null.</summary>
+    /// <summary>Why <paramref name="row"/> could never be stored (no desk, no action, a required text missing), or null.
+    /// A POSITIVE desk id of a desk that no longer exists is not checked here (it would cost a query per audit write); the
+    /// foreign key on <c>AuditLogs.CompanyId</c> rejects it. Call sites derive the desk from the server (the tenant, a loaded
+    /// entity), so such an id does not occur in practice.</summary>
     private static string? DescribeUnstorable(AuditLog row)
     {
         if (row.CompanyId <= 0)

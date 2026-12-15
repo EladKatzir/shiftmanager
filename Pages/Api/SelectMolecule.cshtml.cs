@@ -88,7 +88,7 @@ public class SelectMoleculeModel : PageModel
             "DirectorSelectedMolecule",
             "MoleculeSelection",
             moleculeId,
-            $"Director selected molecule ID: {moleculeId} (IP: {ipAddress})",
+            $"Director selected molecule {await AuditNameLookup.MoleculeAsync(HttpContext?.RequestServices, moleculeId, _logger)} (IP: {ipAddress})",
             null);
 
         _logger.LogInformation(

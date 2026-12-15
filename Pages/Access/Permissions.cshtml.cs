@@ -234,8 +234,9 @@ public class PermissionsModel : PageModel
         });
         await _db.SaveChangesAsync();
 
-        await _auditLogService.LogAsync("GrantAssigned", "Grant", userId,
-            $"Assigned grant '{grantType.Key}' to user {userId} via Access ▸ Permissions");
+        await _auditLogService.LogAsync(new AuditEntry("GrantAssigned", "Grant", userId,
+            $"Assigned grant '{grantType.Key}' to {await AuditNameLookup.PersonAsync(_db, userId, _logger)} via Access ▸ Permissions",
+            SubjectUserId: userId));
 
         TempData["SuccessMessage"] = _localizer["Access_GrantAdded"].Value;
         return RedirectToPage(new { userId });
@@ -266,8 +267,9 @@ public class PermissionsModel : PageModel
         _db.Grants.Remove(grant);
         await _db.SaveChangesAsync();
 
-        await _auditLogService.LogAsync("GrantRevoked", "Grant", grantId,
-            $"Revoked grant '{grant.GrantType.Key}' from user {grant.UserId} via Access ▸ Permissions");
+        await _auditLogService.LogAsync(new AuditEntry("GrantRevoked", "Grant", grantId,
+            $"Revoked grant '{grant.GrantType.Key}' from {await AuditNameLookup.PersonAsync(_db, grant.UserId, _logger)} via Access ▸ Permissions",
+            SubjectUserId: grant.UserId));
 
         TempData["SuccessMessage"] = _localizer["Access_GrantRevoked"].Value;
         return RedirectToPage(new { userId });

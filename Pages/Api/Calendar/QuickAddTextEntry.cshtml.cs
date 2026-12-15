@@ -148,11 +148,12 @@ public class QuickAddTextEntryModel : PageModel
 
             var entry = await _textEntryService.AddAsync(data.UserId, entryDate, data.Text.Trim(), currentUserId);
 
-            await _auditLogService.LogAsync(
-                action: "TextEntryCreated",
-                entityType: "CalendarTextEntry",
-                entityId: entry.Id,
-                description: $"Created text entry '{data.Text}' for user {data.UserId} on {entryDate:yyyy-MM-dd} via Quick Entry");
+            await _auditLogService.LogAsync(new AuditEntry(
+                "TextEntryCreated",
+                "CalendarTextEntry",
+                entry.Id,
+                $"Created text entry '{data.Text}' for {await AuditNameLookup.PersonAsync(_db, data.UserId, _logger)} on {entryDate:yyyy-MM-dd} via Quick Entry",
+                SubjectUserId: data.UserId));
 
             // Persisted notification (in-app + gated email) to the affected user — they should know
             // an entry landed on their calendar. Skip self-entries. Informational (not actionable).

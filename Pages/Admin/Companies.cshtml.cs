@@ -31,6 +31,7 @@ public class CompaniesModel : LocalizedPageModel
     private readonly IConcurrencyService _concurrencyService;
     private readonly ICompanyMoleculeTransferService _companyMoveService;
     private readonly IShiftInstanceDeskReleaseService _deskRelease;
+    private readonly IAuditLogService? _auditLogService;
 
     public CompaniesModel(
         IStringLocalizer<SharedResources> localizer,
@@ -41,8 +42,10 @@ public class CompaniesModel : LocalizedPageModel
         IRoleService roleService,
         IConcurrencyService concurrencyService,
         ICompanyMoleculeTransferService companyMoveService,
-        IShiftInstanceDeskReleaseService? deskRelease = null) : base(localizer)
+        IShiftInstanceDeskReleaseService? deskRelease = null,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _setupTaskService = setupTaskService;
@@ -387,6 +390,12 @@ public class CompaniesModel : LocalizedPageModel
 
             await transaction.CommitAsync();
 
+            // PT-25b: who created which desk (and in which molecule). The manager's e-mail and password never reach the row.
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskCreated", "Company", company.Id,
+                $"Created desk {AuditText.Desk(company.Id, company.Name)}" + (company.MoleculeId is int moleculeId
+                    ? $" in molecule {await AuditNameLookup.MoleculeAsync(_db, moleculeId, _logger)}"
+                    : string.Empty)));
+
             // Auto-generate setup tasks for the new company if it belongs to a molecule.
             // Duplicate guard: fetch tasks scoped to the molecule and check for this company's tasks.
             if (company.MoleculeId.HasValue)
@@ -461,6 +470,7 @@ public class CompaniesModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        var previousName = company.Name;
         company.Name = NewCompanyName;
         company.DisplayName = NewCompanyName;
         // Explicit Hebrew-field semantics: empty input clears the override (falls back to Name in Hebrew UI).
@@ -477,6 +487,10 @@ public class CompaniesModel : LocalizedPageModel
         }
 
         _companyCacheService.InvalidateCache(RenameCompanyId);
+
+        // PT-25b: who renamed which desk, from what to what (a desk name is structure, not personal text).
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskRenamed", "Company", RenameCompanyId,
+            $"Renamed desk {AuditText.Desk(RenameCompanyId, previousName)} to {NewCompanyName}"));
 
         _logger.LogInformation("Company {CompanyId} renamed to {NewName}", RenameCompanyId, NewCompanyName);
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_CompanyRenamed"], NewCompanyName);
@@ -678,6 +692,10 @@ public class CompaniesModel : LocalizedPageModel
             await transaction.CommitAsync();
 
             _companyCacheService.InvalidateCache(id);
+
+            // PT-25b: who deleted which desk. (Moving a desk to another molecule is audited by the transfer service.)
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskDeleted", "Company", id,
+                $"Deleted desk {AuditText.Desk(id, company.Name)}"));
 
             _logger.LogInformation("Company {CompanyId} ({CompanyName}) deleted successfully", id, company.Name);
             TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_CompanyDeleted"], company.Name);

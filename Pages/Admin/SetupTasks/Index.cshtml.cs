@@ -21,14 +21,17 @@ public class IndexModel : LocalizedPageModel
     private readonly ISetupTaskService _setupTaskService;
     private readonly ILogger<IndexModel> _logger;
     private readonly IFeatureFlagService _featureFlagService;
+    private readonly IAuditLogService? _auditLogService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
         AppDbContext db,
         ISetupTaskService setupTaskService,
         ILogger<IndexModel> logger,
-        IFeatureFlagService featureFlagService) : base(localizer)
+        IFeatureFlagService featureFlagService,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _setupTaskService = setupTaskService;
         _logger = logger;
@@ -101,6 +104,22 @@ public class IndexModel : LocalizedPageModel
         return Page();
     }
 
+    /// <summary>PT-25b: who completed, skipped or started which setup task (named by its type: the task text is system-made).</summary>
+    private async Task AuditSetupTaskAsync(int actorId, string action, string verb, int taskId)
+    {
+        string? type = null;
+        try
+        {
+            type = (await _db.SetupTasks.AsNoTracking().Where(t => t.Id == taskId).Select(t => (SetupTaskType?)t.Type).FirstOrDefaultAsync())?.ToString();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Audit name lookup failed for setup task {TaskId}", taskId);
+        }
+        await _auditLogService.TryLogUserActionAsync(actorId, new AuditEntry(action, "SetupTask", taskId,
+            $"{verb} setup task {AuditText.Entity(taskId, type)}"));
+    }
+
     public async Task<IActionResult> OnPostCompleteAsync(int id)
     {
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -114,6 +133,7 @@ public class IndexModel : LocalizedPageModel
 
         if (result)
         {
+            await AuditSetupTaskAsync(userId, "SetupTaskCompleted", "Completed", id);
             TempData["SuccessMessage"] = _localizer["Success_TaskCompleted"].Value;
         }
         else
@@ -137,6 +157,7 @@ public class IndexModel : LocalizedPageModel
 
         if (result)
         {
+            await AuditSetupTaskAsync(userId, "SetupTaskSkipped", "Skipped", id);
             TempData["SuccessMessage"] = _localizer["Success_TaskSkipped"].Value;
         }
         else
@@ -160,6 +181,7 @@ public class IndexModel : LocalizedPageModel
 
         if (result)
         {
+            await AuditSetupTaskAsync(userId, "SetupTaskStarted", "Started", id);
             TempData["SuccessMessage"] = _localizer["Success_TaskStarted"].Value;
         }
         else

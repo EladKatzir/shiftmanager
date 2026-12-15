@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using ShiftManager.Models.Support;
 
 namespace ShiftManager.Services;
 
@@ -38,6 +39,29 @@ public static class AuditText
 
     /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
     public static string Desk(int id, string? name) => Named(id, name);
+
+    /// <summary>PT-25b: any other named record (a department, a program, a store, a template, a rule): "{name} ({id})", or
+    /// "#{id} (deleted)".</summary>
+    public static string Entity(int id, string? name) => Named(id, name);
+
+    /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
+    public static string Molecule(int id, string? name) => Named(id, name);
+
+    /// <summary>A time-off request in one phrase, e.g. "Vacation 2026-05-01..2026-05-03" (one day: "Vacation 2026-05-01").
+    /// The type is the enum's name; the reason, the "day at" label and every other free text a person typed stay out.</summary>
+    public static string TimeOff(TimeOffType type, DateOnly start, DateOnly end)
+        => start == end
+            ? string.Create(CultureInfo.InvariantCulture, $"{type} {start:yyyy-MM-dd}")
+            : string.Create(CultureInfo.InvariantCulture, $"{type} {start:yyyy-MM-dd}..{end:yyyy-MM-dd}");
+
+    /// <summary>A chore type, e.g. "Kitchen (7)".</summary>
+    public static string ChoreType(int id, string? name) => Named(id, name);
+
+    /// <summary>A role template by its key, e.g. "BRDirector (5)".</summary>
+    public static string RoleTemplate(int id, string? key) => Named(id, key);
+
+    /// <summary>A grant type by its key, e.g. "EditChoreTypes (12)".</summary>
+    public static string GrantType(int id, string? key) => Named(id, key);
 
     private static string Named(int id, string? name)
     {

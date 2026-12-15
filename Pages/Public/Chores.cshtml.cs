@@ -253,12 +253,13 @@ public class ChoresModel : LocalizedPageModel
                 ChoreDate,
                 result.Chore!.Id);
 
-            await _auditLogService.LogAsync(
-                action: "ChoreCreated",
-                entityType: "Chore",
-                entityId: result.Chore.Id,
-                description: $"Created chore '{ChoreTitle}' for user {AssigneeId} on {ChoreDate:yyyy-MM-dd}",
-                details: JsonSerializer.Serialize(new { ChoreId = result.Chore.Id, AssigneeId, ChoreDate, ChoreTitle, ChoreNotes }));
+            await _auditLogService.LogAsync(new AuditEntry(
+                "ChoreCreated",
+                "Chore",
+                result.Chore.Id,
+                $"Created chore '{ChoreTitle}' for {await AuditNameLookup.PersonAsync(HttpContext?.RequestServices, AssigneeId, _logger)} on {ChoreDate:yyyy-MM-dd}",
+                JsonSerializer.Serialize(new { ChoreId = result.Chore.Id, AssigneeId, ChoreDate, ChoreTitle, ChoreNotes }),
+                SubjectUserId: AssigneeId));
 
             Message = _localizer["Chore_Success_Created", ChoreTitle];
             return RedirectToPage(new { year = ChoreDate.Year, month = ChoreDate.Month, message = Message });
@@ -328,12 +329,13 @@ public class ChoresModel : LocalizedPageModel
                 chore.Date,
                 chore.Id);
 
-            await _auditLogService.LogAsync(
-                action: "ShiftReplacedWithChore",
-                entityType: "Chore",
-                entityId: chore.Id,
-                description: $"Replaced shift {ShiftAssignmentId} with chore '{ChoreTitle}' for user {chore.UserId} on {chore.Date:yyyy-MM-dd}",
-                details: JsonSerializer.Serialize(new { ChoreId = chore.Id, ShiftAssignmentId, ChoreTitle, ChoreNotes }));
+            await _auditLogService.LogAsync(new AuditEntry(
+                "ShiftReplacedWithChore",
+                "Chore",
+                chore.Id,
+                $"Replaced shift {ShiftAssignmentId} with chore '{ChoreTitle}' for {await AuditNameLookup.PersonAsync(HttpContext?.RequestServices, chore.UserId, _logger)} on {chore.Date:yyyy-MM-dd}",
+                JsonSerializer.Serialize(new { ChoreId = chore.Id, ShiftAssignmentId, ChoreTitle, ChoreNotes }),
+                SubjectUserId: chore.UserId));
 
             Message = _localizer["Chore_Success_ShiftReplaced", ChoreTitle];
             return RedirectToPage(new { year = chore.Date.Year, month = chore.Date.Month, message = Message });
@@ -398,12 +400,13 @@ public class ChoresModel : LocalizedPageModel
                 chore.Date,
                 ChoreId);
 
-            await _auditLogService.LogAsync(
-                action: "ChoreCanceled",
-                entityType: "Chore",
-                entityId: ChoreId,
-                description: $"Canceled chore '{chore.Title}' for user {chore.UserId} on {chore.Date:yyyy-MM-dd}",
-                details: JsonSerializer.Serialize(new { ChoreId, ChoreTitle = chore.Title, UserId = chore.UserId, ChoreDate = chore.Date }));
+            await _auditLogService.LogAsync(new AuditEntry(
+                "ChoreCanceled",
+                "Chore",
+                ChoreId,
+                $"Canceled chore '{chore.Title}' for {AuditText.Person(chore.UserId, chore.User?.DisplayName)} on {chore.Date:yyyy-MM-dd}",
+                JsonSerializer.Serialize(new { ChoreId, ChoreTitle = chore.Title, UserId = chore.UserId, ChoreDate = chore.Date }),
+                SubjectUserId: chore.UserId));
 
             Message = _localizer["Chore_Success_Canceled", chore.Title];
             return RedirectToPage(new { year = chore.Date.Year, month = chore.Date.Month, message = Message });

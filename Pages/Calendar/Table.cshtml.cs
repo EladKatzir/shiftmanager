@@ -107,6 +107,14 @@ public partial class TableModel : PageModel
         return fix is null ? null : new { fix.Label, fix.Url };
     }
 
+    /// <summary>PT-23: "name (id)" of a person for an audit text, or "no one" when the slot has nobody.</summary>
+    private static string AuditPerson(int? userId, string? displayName)
+        => userId is int id ? AuditText.Person(id, displayName) : "no one";
+
+    /// <summary>PT-23: "shift name date (id)" of a shift instance for an audit text, from what the handler already loaded.</summary>
+    private static string AuditInstance(ShiftInstance instance, ShiftType? shiftType)
+        => AuditText.Instance(instance.Id, string.IsNullOrWhiteSpace(instance.Name) ? shiftType?.Name : instance.Name, instance.WorkDate);
+
     /// <summary>
     /// Resolves the localized display name for a shift type using the full fallback chain.
     /// </summary>
@@ -613,7 +621,7 @@ public partial class TableModel : PageModel
             if (isNew)
             {
                 await _auditLogService.LogAsync("ShiftInstanceCreated", "ShiftInstance", instance.Id,
-                    FormattableString.Invariant($"Created shift instance for type {request.ShiftTypeId} on {request.Date:yyyy-MM-dd} with {request.StaffingRequired} slots"));
+                    FormattableString.Invariant($"Created shift instance {await AuditNameLookup.InstanceAsync(_db, instance.Id, _logger)} with {request.StaffingRequired} slots"));
             }
 
             return new JsonResult(new
@@ -705,7 +713,7 @@ public partial class TableModel : PageModel
                 await transaction.CommitAsync();
 
                 await _auditLogService.LogAsync("ShiftInstanceCreated", "ShiftInstance", instance.Id,
-                    FormattableString.Invariant($"Created shift instance for type {request.ShiftTypeId} on {request.Date:yyyy-MM-dd} with {request.StaffingRequired} slots"));
+                    FormattableString.Invariant($"Created shift instance {await AuditNameLookup.InstanceAsync(_db, instance.Id, _logger)} with {request.StaffingRequired} slots"));
 
                 // FX-2: committed - tell the peers' open Shifts calendars (best effort, never throws).
                 if (_shiftBroadcaster is not null)
@@ -855,8 +863,9 @@ public partial class TableModel : PageModel
 
             await transaction.CommitAsync();
 
-            await _auditLogService.LogAsync("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
-                FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to slot on {shiftDate:yyyy-MM-dd}"));
+            await _auditLogService.LogAsync(new AuditEntry("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
+                FormattableString.Invariant($"Assigned {AuditText.Person(request.UserId, user?.DisplayName)} to slot on {shiftDate:yyyy-MM-dd}"),
+                SubjectUserId: request.UserId));
 
             // FX-2: committed - the slot is filled on the peers' Shifts grids (best effort, never throws).
             if (_shiftBroadcaster is not null)
@@ -1042,8 +1051,9 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instance.Id }, People(request.UserId), ShiftChange.Assigned);
 
-            await _auditLogService.LogAsync("ShiftAssigned", "ShiftAssignment", result.AssignmentId,
-                FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to shift type {request.ShiftTypeId} on {instance.WorkDate:yyyy-MM-dd}"));
+            await _auditLogService.LogAsync(new AuditEntry("ShiftAssigned", "ShiftAssignment", result.AssignmentId,
+                FormattableString.Invariant($"Assigned {AuditText.Person(request.UserId, user?.DisplayName)} to {AuditInstance(instance, targetShiftType)}"),
+                SubjectUserId: request.UserId));
 
             return new JsonResult(new
             {
@@ -1123,8 +1133,9 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instanceId }, People(removedUserId, assignment.TraineeUserId), ShiftChange.Unassigned);
 
-            await _auditLogService.LogAsync("ShiftUnassigned", "ShiftAssignment", request.AssignmentId,
-                FormattableString.Invariant($"Unassigned user {removedUserId} ({removedUserName}) from shift on {workDate:yyyy-MM-dd}"));
+            await _auditLogService.LogAsync(new AuditEntry("ShiftUnassigned", "ShiftAssignment", request.AssignmentId,
+                FormattableString.Invariant($"Unassigned {AuditPerson(removedUserId, removedUserName)} from {AuditText.Instance(instanceId, shiftType?.Name, workDate)}"),
+                SubjectUserId: removedUserId));
 
             return new JsonResult(new { success = true });
         }
@@ -1566,8 +1577,9 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(request.TraineeUserId), ShiftChange.Updated);
 
-            await _auditLogService.LogAsync("TraineeAdded", "ShiftAssignment", request.AssignmentId,
-                FormattableString.Invariant($"Added trainee {request.TraineeUserId} ({trainee?.DisplayName}) to assignment on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
+            await _auditLogService.LogAsync(new AuditEntry("TraineeAdded", "ShiftAssignment", request.AssignmentId,
+                FormattableString.Invariant($"Added trainee {AuditText.Person(request.TraineeUserId, trainee?.DisplayName)} to the assignment on {AuditInstance(assignment.ShiftInstance, assignment.ShiftInstance.ShiftType)}"),
+                SubjectUserId: request.TraineeUserId));
 
             return new JsonResult(new
             {
@@ -1643,8 +1655,10 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(removedTraineeId), ShiftChange.Updated);
 
-            await _auditLogService.LogAsync("TraineeRemoved", "ShiftAssignment", request.AssignmentId,
-                FormattableString.Invariant($"Removed trainee {removedTraineeId} from assignment on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
+            var removedTraineeText = removedTraineeId is int traineeKey ? await AuditNameLookup.PersonAsync(_db, traineeKey, _logger) : "no one";
+            await _auditLogService.LogAsync(new AuditEntry("TraineeRemoved", "ShiftAssignment", request.AssignmentId,
+                FormattableString.Invariant($"Removed trainee {removedTraineeText} from the assignment on {AuditInstance(assignment.ShiftInstance, assignment.ShiftInstance.ShiftType)}"),
+                SubjectUserId: removedTraineeId));
 
             return new JsonResult(new { success = true });
         }
@@ -1755,8 +1769,9 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { assignment.ShiftInstance.Id }, People(request.NewUserId, previousUserId), ShiftChange.Assigned);
 
-            await _auditLogService.LogAsync("ShiftUserChanged", "ShiftAssignment", request.AssignmentId,
-                FormattableString.Invariant($"Changed user to {request.NewUserId} ({user?.DisplayName}) on {assignment.ShiftInstance.WorkDate:yyyy-MM-dd}"));
+            await _auditLogService.LogAsync(new AuditEntry("ShiftUserChanged", "ShiftAssignment", request.AssignmentId,
+                FormattableString.Invariant($"Changed the person to {AuditText.Person(request.NewUserId, user?.DisplayName)} on {AuditInstance(assignment.ShiftInstance, assignment.ShiftInstance.ShiftType)}"),
+                SubjectUserId: request.NewUserId));
 
             return new JsonResult(new
             {

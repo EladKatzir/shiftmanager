@@ -283,7 +283,7 @@ public class OverviewModel : PageModel
                     action: "OverviewNoteDeleted",
                     entityType: "CalendarTextEntry",
                     entityId: 0,
-                    description: $"Deleted overview note for user {request.UserId} on {request.Date:yyyy-MM-dd}");
+                    description: $"Deleted overview note for {await AuditNameLookup.PersonAsync(_db, request.UserId, _logger)} on {request.Date:yyyy-MM-dd}");
 
                 // Notify connected clients
                 await _notificationService.NotifyNoteChangedAsync(
@@ -330,7 +330,7 @@ public class OverviewModel : PageModel
                     action: $"OverviewNote{(changeType == "created" ? "Created" : "Updated")}",
                     entityType: "CalendarTextEntry",
                     entityId: saved.Id,
-                    description: $"{changeType} overview note {saved.Id} for user {request.UserId} on {request.Date:yyyy-MM-dd} ({noteText.Length} characters)");
+                    description: $"{changeType} overview note {saved.Id} for {await AuditNameLookup.PersonAsync(_db, request.UserId, _logger)} on {request.Date:yyyy-MM-dd} ({noteText.Length} characters)");
 
                 // Notify connected clients. No note text on the wire: the hub group is wider than the set of people
                 // who may read this cell, and peers refresh without reading the payload (nothing reads the text) (P0-11, AC-09).
@@ -428,7 +428,7 @@ public class OverviewModel : PageModel
                     action: "OverviewNoteDeleted",
                     entityType: "CalendarTextEntry",
                     entityId: row.Id,
-                    description: $"Deleted overview note {row.Id} for user {row.UserId} on {row.Date:yyyy-MM-dd}");
+                    description: $"Deleted overview note {row.Id} for {await AuditNameLookup.PersonAsync(_db, row.UserId, _logger)} on {row.Date:yyyy-MM-dd}");
 
                 await _notificationService.NotifyNoteChangedAsync(
                     CalendarGroups.Overview(row.CompanyId),
@@ -446,7 +446,7 @@ public class OverviewModel : PageModel
                     action: "OverviewNoteUpdated",
                     entityType: "CalendarTextEntry",
                     entityId: saved.Id,
-                    description: $"updated overview note {saved.Id} for user {saved.UserId} on {saved.Date:yyyy-MM-dd} ({noteText.Length} characters)");
+                    description: $"updated overview note {saved.Id} for {await AuditNameLookup.PersonAsync(_db, saved.UserId, _logger)} on {saved.Date:yyyy-MM-dd} ({noteText.Length} characters)");
 
                 // No note text on the wire: the hub group is wider than the set of people who may read this cell.
                 await _notificationService.NotifyNoteChangedAsync(

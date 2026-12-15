@@ -18072,6 +18072,171 @@
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
   </data>
+  <data name="AuditAction_TimeOffRequestCreated" xml:space="preserve">
+    <value>הוגשה בקשת חופשה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestApproved" xml:space="preserve">
+    <value>בקשת חופשה אושרה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestFirstApproval" xml:space="preserve">
+    <value>אישור ראשון לבקשת חופשה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeclined" xml:space="preserve">
+    <value>בקשת חופשה נדחתה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestCanceled" xml:space="preserve">
+    <value>בקשת חופשה בוטלה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeleted" xml:space="preserve">
+    <value>חופשה מאושרת נמחקה</value>
+  </data>
+  <data name="AuditAction_SwapRequestCreated" xml:space="preserve">
+    <value>נוצרה בקשת החלפה</value>
+  </data>
+  <data name="AuditAction_SwapRequestApproved" xml:space="preserve">
+    <value>בקשת החלפה אושרה</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeclined" xml:space="preserve">
+    <value>בקשת החלפה נדחתה</value>
+  </data>
+  <data name="AuditAction_GrantBackfillExecuted" xml:space="preserve">
+    <value>הרצת השלמת הרשאות</value>
+  </data>
+  <data name="AuditAction_OwnerGrantsApplied" xml:space="preserve">
+    <value>הרשאות בעלים הוחלו</value>
+  </data>
+  <data name="AuditAction_UserManagementGrantsApplied" xml:space="preserve">
+    <value>הרשאות ניהול משתמשים הוחלו</value>
+  </data>
+  <data name="AuditAction_GrantDelegationChanged" xml:space="preserve">
+    <value>שונתה היכולת להעביר הרשאה</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantAdded" xml:space="preserve">
+    <value>הרשאה נוספה לתבנית תפקיד</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantUpdated" xml:space="preserve">
+    <value>הרשאה בתבנית תפקיד עודכנה</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantRemoved" xml:space="preserve">
+    <value>הרשאה הוסרה מתבנית תפקיד</value>
+  </data>
+  <data name="AuditAction_AllGrantsRepaired" xml:space="preserve">
+    <value>תוקנו ההרשאות של כל המשתמשים</value>
+  </data>
+  <data name="AuditAction_UserGrantsRepaired" xml:space="preserve">
+    <value>תוקנו ההרשאות של משתמש</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyAssigned" xml:space="preserve">
+    <value>מנהל שויך לדסק</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyRevoked" xml:space="preserve">
+    <value>שיוך מנהל לדסק בוטל</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyReassigned" xml:space="preserve">
+    <value>מנהל הועבר לדסק אחר</value>
+  </data>
+  <data name="AuditAction_UserRoleChanged" xml:space="preserve">
+    <value>תפקיד משתמש שונה</value>
+  </data>
+  <data name="AuditAction_LoginSucceeded" xml:space="preserve">
+    <value>כניסה למערכת</value>
+  </data>
+  <data name="AuditAction_LoginFailed" xml:space="preserve">
+    <value>כניסה שנכשלה</value>
+  </data>
+  <data name="AuditAction_AccountLockedOut" xml:space="preserve">
+    <value>חשבון ננעל</value>
+  </data>
+  <data name="AuditAction_LoggedOut" xml:space="preserve">
+    <value>יציאה מהמערכת</value>
+  </data>
+  <data name="AuditAction_UserDataExported" xml:space="preserve">
+    <value>נתונים אישיים יוצאו</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryExecuted" xml:space="preserve">
+    <value>שאילתת מסד נתונים הורצה</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryRefused" xml:space="preserve">
+    <value>שאילתת מסד נתונים נדחתה</value>
+  </data>
+  <data name="AuditAction_SeedDataApplied" xml:space="preserve">
+    <value>נתוני ברירת מחדל הוטענו</value>
+  </data>
+  <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
+    <value>נתוני טלמטריה נמחקו</value>
+  </data>
+  <data name="AuditAction_ChoreUpdated" xml:space="preserve">
+    <value>מטלה עודכנה</value>
+  </data>
+  <data name="AuditAction_OnDutyUpdated" xml:space="preserve">
+    <value>תורן עודכן</value>
+  </data>
+  <data name="AuditAction_UserUpdated" xml:space="preserve">
+    <value>משתמש עודכן</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeleted" xml:space="preserve">
+    <value>בקשת החלפה נמחקה</value>
+  </data>
+  <data name="AuditAction_FeedbackCreated" xml:space="preserve">
+    <value>משוב נשלח</value>
+  </data>
+  <data name="AuditAction_FeedbackStatusUpdated" xml:space="preserve">
+    <value>סטטוס משוב שונה</value>
+  </data>
+  <data name="AuditAction_FeedbackDeleted" xml:space="preserve">
+    <value>משוב נמחק</value>
+  </data>
+  <data name="AuditAction_DeskCreated" xml:space="preserve">
+    <value>דסק נוצר</value>
+  </data>
+  <data name="AuditAction_DeskRenamed" xml:space="preserve">
+    <value>שם דסק שונה</value>
+  </data>
+  <data name="AuditAction_DeskDeleted" xml:space="preserve">
+    <value>דסק נמחק</value>
+  </data>
+  <data name="AuditAction_DepartmentCreated" xml:space="preserve">
+    <value>מחלקה נוצרה</value>
+  </data>
+  <data name="AuditAction_DepartmentRenamed" xml:space="preserve">
+    <value>שם מחלקה שונה</value>
+  </data>
+  <data name="AuditAction_DepartmentDeleted" xml:space="preserve">
+    <value>מחלקה נמחקה</value>
+  </data>
+  <data name="AuditAction_ApprovalSettingsChanged" xml:space="preserve">
+    <value>הגדרות אישור שונו</value>
+  </data>
+  <data name="AuditAction_AreaSettingsChanged" xml:space="preserve">
+    <value>הגדרות אזור שונו</value>
+  </data>
+  <data name="AuditAction_AreaPaletteSaved" xml:space="preserve">
+    <value>צבעי אזור נשמרו</value>
+  </data>
+  <data name="AuditAction_AreaPaletteReset" xml:space="preserve">
+    <value>צבעי אזור אופסו</value>
+  </data>
+  <data name="AuditAction_StoreCreated" xml:space="preserve">
+    <value>חנות נוצרה</value>
+  </data>
+  <data name="AuditAction_StoreUpdated" xml:space="preserve">
+    <value>חנות עודכנה</value>
+  </data>
+  <data name="AuditAction_StoreDeleted" xml:space="preserve">
+    <value>חנות נמחקה</value>
+  </data>
+  <data name="AuditAction_StoreHoursSet" xml:space="preserve">
+    <value>שעות חנות הוגדרו</value>
+  </data>
+  <data name="AuditAction_SetupTaskCompleted" xml:space="preserve">
+    <value>משימת הגדרה הושלמה</value>
+  </data>
+  <data name="AuditAction_SetupTaskSkipped" xml:space="preserve">
+    <value>משימת הגדרה דולגה</value>
+  </data>
+  <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
+    <value>משימת הגדרה התחילה</value>
+  </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>הסתר מהלוח שלי</value>
   </data>

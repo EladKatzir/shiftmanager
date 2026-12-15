@@ -118,19 +118,20 @@ public class DeleteOnDutyModel : PageModel
                 onDutyDate: onDuty.Date,
                 onDutyId: data.Id);
 
-            await _auditLogService.LogAsync(
-                action: "OnDutyDeletedQuick",
-                entityType: "OnDuty",
-                entityId: data.Id,
-                description: $"Deleted on-duty {onDuty.Type} for user {onDuty.UserId} on {onDuty.Date:yyyy-MM-dd} via calendar quick-delete",
-                details: JsonSerializer.Serialize(new
+            await _auditLogService.LogAsync(new AuditEntry(
+                "OnDutyDeletedQuick",
+                "OnDuty",
+                data.Id,
+                $"Deleted on-duty {onDuty.Type} for {AuditText.Person(onDuty.UserId, onDuty.User?.DisplayName)} on {onDuty.Date:yyyy-MM-dd} via calendar quick-delete",
+                JsonSerializer.Serialize(new
                 {
                     OnDutyId = data.Id,
                     OnDutyType = onDuty.Type,
                     UserId = onDuty.UserId,
                     OnDutyDate = onDuty.Date,
                     Source = "CalendarQuickDelete"
-                }));
+                }),
+                SubjectUserId: onDuty.UserId));
 
             _logger.LogInformation("On-duty deleted via quick-delete: OnDutyId={OnDutyId}, UserId={UserId}",
                 data.Id, currentUserId);

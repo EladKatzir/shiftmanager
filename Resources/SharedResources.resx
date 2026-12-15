@@ -18112,6 +18112,171 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} cell note(s) and free-text entr(ies) on shift type '{0}' will be kept but will lose their link to the shift, so they will no longer show on the calendar.</value>
   </data>
+  <data name="AuditAction_TimeOffRequestCreated" xml:space="preserve">
+    <value>Time Off Requested</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestApproved" xml:space="preserve">
+    <value>Time Off Request Approved</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestFirstApproval" xml:space="preserve">
+    <value>Time Off Request First Approval</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeclined" xml:space="preserve">
+    <value>Time Off Request Declined</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestCanceled" xml:space="preserve">
+    <value>Time Off Request Canceled</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeleted" xml:space="preserve">
+    <value>Approved Time Off Deleted</value>
+  </data>
+  <data name="AuditAction_SwapRequestCreated" xml:space="preserve">
+    <value>Swap Request Created</value>
+  </data>
+  <data name="AuditAction_SwapRequestApproved" xml:space="preserve">
+    <value>Swap Request Approved</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeclined" xml:space="preserve">
+    <value>Swap Request Declined</value>
+  </data>
+  <data name="AuditAction_GrantBackfillExecuted" xml:space="preserve">
+    <value>Grant Back-fill Run</value>
+  </data>
+  <data name="AuditAction_OwnerGrantsApplied" xml:space="preserve">
+    <value>Owner Grants Applied</value>
+  </data>
+  <data name="AuditAction_UserManagementGrantsApplied" xml:space="preserve">
+    <value>User-Management Grants Applied</value>
+  </data>
+  <data name="AuditAction_GrantDelegationChanged" xml:space="preserve">
+    <value>Grant Delegation Changed</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantAdded" xml:space="preserve">
+    <value>Role Template Grant Added</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantUpdated" xml:space="preserve">
+    <value>Role Template Grant Updated</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantRemoved" xml:space="preserve">
+    <value>Role Template Grant Removed</value>
+  </data>
+  <data name="AuditAction_AllGrantsRepaired" xml:space="preserve">
+    <value>All Grants Repaired</value>
+  </data>
+  <data name="AuditAction_UserGrantsRepaired" xml:space="preserve">
+    <value>User Grants Repaired</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyAssigned" xml:space="preserve">
+    <value>Director Assigned to Desk</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyRevoked" xml:space="preserve">
+    <value>Director Desk Access Revoked</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyReassigned" xml:space="preserve">
+    <value>Director Moved to Another Desk</value>
+  </data>
+  <data name="AuditAction_UserRoleChanged" xml:space="preserve">
+    <value>User Role Changed</value>
+  </data>
+  <data name="AuditAction_LoginSucceeded" xml:space="preserve">
+    <value>Sign-in</value>
+  </data>
+  <data name="AuditAction_LoginFailed" xml:space="preserve">
+    <value>Failed Sign-in</value>
+  </data>
+  <data name="AuditAction_AccountLockedOut" xml:space="preserve">
+    <value>Account Locked Out</value>
+  </data>
+  <data name="AuditAction_LoggedOut" xml:space="preserve">
+    <value>Sign-out</value>
+  </data>
+  <data name="AuditAction_UserDataExported" xml:space="preserve">
+    <value>Personal data exported</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryExecuted" xml:space="preserve">
+    <value>Database query run</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryRefused" xml:space="preserve">
+    <value>Database query refused</value>
+  </data>
+  <data name="AuditAction_SeedDataApplied" xml:space="preserve">
+    <value>Seed data applied</value>
+  </data>
+  <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
+    <value>Telemetry deleted</value>
+  </data>
+  <data name="AuditAction_ChoreUpdated" xml:space="preserve">
+    <value>Chore updated</value>
+  </data>
+  <data name="AuditAction_OnDutyUpdated" xml:space="preserve">
+    <value>On-duty updated</value>
+  </data>
+  <data name="AuditAction_UserUpdated" xml:space="preserve">
+    <value>User updated</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeleted" xml:space="preserve">
+    <value>Swap request deleted</value>
+  </data>
+  <data name="AuditAction_FeedbackCreated" xml:space="preserve">
+    <value>Feedback submitted</value>
+  </data>
+  <data name="AuditAction_FeedbackStatusUpdated" xml:space="preserve">
+    <value>Feedback status changed</value>
+  </data>
+  <data name="AuditAction_FeedbackDeleted" xml:space="preserve">
+    <value>Feedback deleted</value>
+  </data>
+  <data name="AuditAction_DeskCreated" xml:space="preserve">
+    <value>Desk created</value>
+  </data>
+  <data name="AuditAction_DeskRenamed" xml:space="preserve">
+    <value>Desk renamed</value>
+  </data>
+  <data name="AuditAction_DeskDeleted" xml:space="preserve">
+    <value>Desk deleted</value>
+  </data>
+  <data name="AuditAction_DepartmentCreated" xml:space="preserve">
+    <value>Department created</value>
+  </data>
+  <data name="AuditAction_DepartmentRenamed" xml:space="preserve">
+    <value>Department renamed</value>
+  </data>
+  <data name="AuditAction_DepartmentDeleted" xml:space="preserve">
+    <value>Department deleted</value>
+  </data>
+  <data name="AuditAction_ApprovalSettingsChanged" xml:space="preserve">
+    <value>Approval settings changed</value>
+  </data>
+  <data name="AuditAction_AreaSettingsChanged" xml:space="preserve">
+    <value>Area settings changed</value>
+  </data>
+  <data name="AuditAction_AreaPaletteSaved" xml:space="preserve">
+    <value>Area colours saved</value>
+  </data>
+  <data name="AuditAction_AreaPaletteReset" xml:space="preserve">
+    <value>Area colours reset</value>
+  </data>
+  <data name="AuditAction_StoreCreated" xml:space="preserve">
+    <value>Store created</value>
+  </data>
+  <data name="AuditAction_StoreUpdated" xml:space="preserve">
+    <value>Store updated</value>
+  </data>
+  <data name="AuditAction_StoreDeleted" xml:space="preserve">
+    <value>Store deleted</value>
+  </data>
+  <data name="AuditAction_StoreHoursSet" xml:space="preserve">
+    <value>Store hours set</value>
+  </data>
+  <data name="AuditAction_SetupTaskCompleted" xml:space="preserve">
+    <value>Setup task completed</value>
+  </data>
+  <data name="AuditAction_SetupTaskSkipped" xml:space="preserve">
+    <value>Setup task skipped</value>
+  </data>
+  <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
+    <value>Setup task started</value>
+  </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>Hide from my calendar</value>
   </data>

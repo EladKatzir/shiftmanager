@@ -23,12 +23,15 @@ public partial class OnDutyController : ControllerBase
     private readonly OnDutyApiService _onDutyService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<OnDutyController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public OnDutyController(
         OnDutyApiService onDutyService,
         IFeatureFlagService featureFlagService,
-        ILogger<OnDutyController> logger)
+        ILogger<OnDutyController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _onDutyService = onDutyService;
         _featureFlagService = featureFlagService;
         _logger = logger;
@@ -249,6 +252,10 @@ public partial class OnDutyController : ControllerBase
 
             LogOnDutyCreated(_logger, nameof(CreateOnDuty), onDuty!.Id);
 
+            // PT-25b: the key owner's row (the notes a caller typed stay out of it).
+            await _auditLogService.TryLogApiKeyActionAsync(User, "OnDutyCreated", "OnDuty", onDuty.Id,
+                $"Created on-duty {onDuty.Type} for {AuditText.Person(onDuty.UserId, onDuty.User?.DisplayName)} on {onDuty.Date} through the API", onDuty.UserId);
+
             return CreatedAtAction(nameof(GetOnDuty), new { id = onDuty!.Id }, onDuty);
         }
         catch (DbUpdateException ex)
@@ -323,6 +330,9 @@ public partial class OnDutyController : ControllerBase
 
             LogOnDutyUpdated(_logger, nameof(UpdateOnDuty), id);
 
+            await _auditLogService.TryLogApiKeyActionAsync(User, "OnDutyUpdated", "OnDuty", id,
+                $"Updated on-duty {onDuty!.Type} of {AuditText.Person(onDuty.UserId, onDuty.User?.DisplayName)} on {onDuty.Date} through the API", onDuty.UserId);
+
             return Ok(onDuty);
         }
         catch (DbUpdateException ex)
@@ -375,6 +385,8 @@ public partial class OnDutyController : ControllerBase
                 return Unauthorized(ApiErrorResponse.Unauthorized("Invalid authentication"));
             }
 
+            // PT-25b: read the duty first - the audit row names whose duty it was.
+            var before = await _onDutyService.GetOnDutyAsync(id);
             var result = await _onDutyService.DeleteOnDutyAsync(id, actorUserId);
 
             // P0-07 (DEF-ODX): a duty of a person outside the key owner's scope → 403.
@@ -391,6 +403,12 @@ public partial class OnDutyController : ControllerBase
             }
 
             LogOnDutyDeleted(_logger, nameof(DeleteOnDuty), id, actorUserId);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "OnDutyCanceled", "OnDuty", id,
+                before is null
+                    ? "Canceled an on-duty assignment through the API"
+                    : $"Canceled on-duty {before.Type} of {AuditText.Person(before.UserId, before.User?.DisplayName)} on {before.Date} through the API",
+                before?.UserId);
 
             return NoContent();
         }

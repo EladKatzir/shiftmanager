@@ -19,11 +19,13 @@ public class IndexModel : PageModel
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly ILogger<IndexModel> _logger;
     private readonly IGrantService _grantService;
+    private readonly IAuditLogService? _auditLogService;
 
     public IndexModel(AppDbContext db, IAreaPaletteService paletteService,
         IHierarchyService hierarchyService, IStringLocalizer<SharedResources> localizer,
-        ILogger<IndexModel> logger, IGrantService grantService)
+        ILogger<IndexModel> logger, IGrantService grantService, IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _paletteService = paletteService;
         _hierarchyService = hierarchyService;
@@ -107,6 +109,8 @@ public class IndexModel : PageModel
 
         await _paletteService.SavePaletteAsync(AreaId, values, actorId);
         _logger.LogInformation("AUDIT: AreaCalendarPalette saved for Area {AreaId} by user {ActorId}", AreaId, actorId);
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("AreaPaletteSaved", "Area", AreaId,
+            $"Saved the calendar colours of area {await AuditNameLookup.AreaAsync(_db, AreaId, _logger)}"));
         SuccessMessage = _localizer["AreaPalette_SavedMessage"].Value;
         return RedirectToPage(new { areaId = AreaId });
     }
@@ -125,6 +129,10 @@ public class IndexModel : PageModel
             _db.AreaCalendarPalettes.Remove(existing);
             await _db.SaveChangesAsync();
             _paletteService.InvalidateAreaCache(AreaId);
+
+            // PT-25b: a reset that removed a saved palette (one that found nothing to remove changed nothing).
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("AreaPaletteReset", "Area", AreaId,
+                $"Reset the calendar colours of area {await AuditNameLookup.AreaAsync(_db, AreaId, _logger)} to the defaults"));
         }
         SuccessMessage = _localizer["AreaPalette_ResetMessage"].Value;
         return RedirectToPage(new { areaId = AreaId });

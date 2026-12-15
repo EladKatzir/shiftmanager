@@ -448,19 +448,24 @@ public class ShiftAssignmentService : IShiftAssignmentService
             _logger.LogInformation("Assigned user {UserId} to shift {ShiftInstanceId} by {AssignedBy}",
                 userId, shiftInstanceId, assignedByUserId);
 
+            // PT-22/PT-23: the row names the person and the shift ("name (id)"), from what is already loaded, and carries the
+            // person as the structured subject (the history popover finds it by id; the old "user {id}" text is gone).
+            var shiftName = !string.IsNullOrWhiteSpace(shiftInstance.Name) ? shiftInstance.Name : shiftInstance.ShiftType.Name;
             await _auditLogService.LogUserActionAsync(
                 assignedByUserId,
-                "ShiftAssigned",
-                "ShiftAssignment",
-                assignment.Id,
-                $"Assigned user {userId} to shift instance {shiftInstanceId}",
-                System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    assignedByUserId,
-                    shiftInstanceId,
-                    userId,
-                    notes
-                }));
+                new AuditEntry(
+                    "ShiftAssigned",
+                    "ShiftAssignment",
+                    assignment.Id,
+                    $"Assigned {AuditText.Person(userId, assignedUser?.DisplayName)} to {AuditText.Instance(shiftInstanceId, shiftName, shiftInstance.WorkDate)}",
+                    System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        assignedByUserId,
+                        shiftInstanceId,
+                        userId,
+                        notes
+                    }),
+                    SubjectUserId: userId));
 
             return new ShiftAssignmentResult(true, assignment.Id, null, null);
         }
@@ -505,17 +510,19 @@ public class ShiftAssignmentService : IShiftAssignmentService
 
             await _auditLogService.LogUserActionAsync(
                 unassignedByUserId,
-                "ShiftUnassigned",
-                "ShiftAssignment",
-                assignmentId,
-                $"Unassigned user {userId} from shift instance {shiftInstanceId}",
-                System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    unassignedByUserId,
-                    shiftInstanceId,
-                    userId,
-                    reason
-                }));
+                new AuditEntry(
+                    "ShiftUnassigned",
+                    "ShiftAssignment",
+                    assignmentId,
+                    $"Unassigned {await AuditNameLookup.PersonAsync(_db, userId, _logger)} from {await AuditNameLookup.InstanceAsync(_db, shiftInstanceId, _logger)}",
+                    System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        unassignedByUserId,
+                        shiftInstanceId,
+                        userId,
+                        reason
+                    }),
+                    SubjectUserId: userId));
 
             return true;
         }

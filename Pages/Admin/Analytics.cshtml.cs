@@ -333,17 +333,9 @@ public class AnalyticsModel : LocalizedPageModel
 
     /// <summary>
     /// A CSV text field: quoted, quotes doubled, and a leading formula character (= + - @ tab CR) neutralised with a
-    /// quote prefix (OWASP CSV injection).
+    /// quote prefix (OWASP CSV injection). PT-24: the guard itself is the shared <see cref="CsvSafe"/>.
     /// </summary>
-    internal static string CsvText(string raw)
-    {
-        if (raw.Length > 0 && (raw[0] == '=' || raw[0] == '+' || raw[0] == '-' ||
-            raw[0] == '@' || raw[0] == '\t' || raw[0] == '\r'))
-        {
-            raw = "'" + raw;
-        }
-        return $"\"{raw.Replace("\"", "\"\"")}\"";
-    }
+    internal static string CsvText(string raw) => CsvSafe.Field(raw);
 
     // ----- scope option / authorization helpers --------------------------------------------
 

@@ -25,6 +25,7 @@ public class IndexModel : LocalizedPageModel
     private readonly ICompanyCacheService _companyCacheService;
     private readonly IGrantService _grantService;
     private readonly IShiftInstanceDeskReleaseService _deskRelease;
+    private readonly IAuditLogService? _auditLogService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -33,8 +34,10 @@ public class IndexModel : LocalizedPageModel
         ILogger<IndexModel> logger,
         ICompanyCacheService companyCacheService,
         IGrantService grantService,
-        IShiftInstanceDeskReleaseService? deskRelease = null) : base(localizer)
+        IShiftInstanceDeskReleaseService? deskRelease = null,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _hierarchyService = hierarchyService;
         _logger = logger;
@@ -255,6 +258,10 @@ public class IndexModel : LocalizedPageModel
         _companyCacheService.InvalidateCache(company.Id);
         _logger.LogInformation("Company '{Name}' added to molecule {MoleculeId} from hierarchy page", company.Name, ParentMoleculeId);
 
+        // PT-25b: who created which desk, in which molecule.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskCreated", "Company", company.Id,
+            $"Created desk {AuditText.Desk(company.Id, company.Name)} in molecule {AuditText.Molecule(molecule.Id, molecule.DisplayName ?? molecule.Name)}"));
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_CompanyCreated"].Value, company.Name);
         return RedirectToPage();
     }
@@ -285,11 +292,16 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        var previousName = company.Name;
         company.Name = EntityName.Trim();
         company.DisplayName = string.IsNullOrWhiteSpace(EntityDisplayName) ? null : EntityDisplayName.Trim();
         await _db.SaveChangesAsync();
         _companyCacheService.InvalidateCache(EntityId);
         _logger.LogInformation("Company {CompanyId} renamed to '{Name}' from hierarchy page", EntityId, company.Name);
+
+        // PT-25b: who renamed which desk, from what to what.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskRenamed", "Company", EntityId,
+            $"Renamed desk {AuditText.Desk(EntityId, previousName)} to {company.Name}"));
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_CompanyRenamed"].Value, company.Name);
         return RedirectToPage();
@@ -367,6 +379,10 @@ public class IndexModel : LocalizedPageModel
         _companyCacheService.InvalidateCache(EntityId);
         _logger.LogInformation("Company {CompanyId} '{Name}' deleted from hierarchy page", EntityId, company.Name);
 
+        // PT-25b: who deleted which desk.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DeskDeleted", "Company", EntityId,
+            $"Deleted desk {AuditText.Desk(EntityId, company.Name)}"));
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_CompanyDeleted"].Value, company.Name);
         return RedirectToPage();
     }
@@ -417,6 +433,10 @@ public class IndexModel : LocalizedPageModel
         await _db.SaveChangesAsync();
         _logger.LogInformation("Department '{Name}' added to molecule {MoleculeId} from hierarchy page", department.Name, ParentMoleculeId);
 
+        // PT-25b: who created which department, in which molecule.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DepartmentCreated", "Department", department.Id,
+            $"Created department {AuditText.Entity(department.Id, department.Name)} in molecule {AuditText.Molecule(molecule.Id, molecule.DisplayName ?? molecule.Name)}"));
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DepartmentCreated"].Value, department.Name);
         return RedirectToPage();
     }
@@ -445,10 +465,15 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        var previousName = department.Name;
         department.Name = EntityName.Trim();
         department.DisplayName = string.IsNullOrWhiteSpace(EntityDisplayName) ? EntityName.Trim() : EntityDisplayName.Trim();
         await _db.SaveChangesAsync();
         _logger.LogInformation("Department {DepartmentId} renamed to '{Name}' from hierarchy page", EntityId, department.Name);
+
+        // PT-25b: who renamed which department, from what to what.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DepartmentRenamed", "Department", EntityId,
+            $"Renamed department {AuditText.Entity(EntityId, previousName)} to {department.Name}"));
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DepartmentRenamed"].Value, department.Name);
         return RedirectToPage();
@@ -485,6 +510,10 @@ public class IndexModel : LocalizedPageModel
         _db.Departments.Remove(department);
         await _db.SaveChangesAsync();
         _logger.LogInformation("Department {DepartmentId} '{Name}' deleted from hierarchy page", EntityId, department.Name);
+
+        // PT-25b: who deleted which department.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DepartmentDeleted", "Department", EntityId,
+            $"Deleted department {AuditText.Entity(EntityId, department.Name)}"));
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DepartmentDeleted"].Value, department.Name);
         return RedirectToPage();

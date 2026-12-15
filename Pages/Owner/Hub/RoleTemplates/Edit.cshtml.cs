@@ -156,6 +156,25 @@ public class EditModel : PageModel
         return Page();
     }
 
+    /// <summary>PT-23: "'EditChoreTypes (12)' on role template 'BRDirector (5)'" for the audit text of a template grant change.
+    /// One projection query; a failure falls back to the bare ids (the audit text is a courtesy, never a reason to fail).</summary>
+    private async Task<string> GrantAuditTextAsync(int grantTypeId)
+    {
+        try
+        {
+            var names = await _db.GrantTypes.AsNoTracking()
+                .Where(gt => gt.Id == grantTypeId)
+                .Select(gt => new { GrantKey = gt.Key, TemplateKey = _db.RoleTemplates.Where(t => t.Id == Id).Select(t => t.Key).FirstOrDefault() })
+                .FirstOrDefaultAsync();
+            return $"{AuditText.GrantType(grantTypeId, names?.GrantKey)} on role template {AuditText.RoleTemplate(Id, names?.TemplateKey)}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Audit name lookup failed for role template grant {GrantTypeId}", grantTypeId);
+            return $"(GrantTypeId={grantTypeId}) on role template Id={Id}";
+        }
+    }
+
     /// <summary>
     /// Add a grant to this role template (AJAX).
     /// </summary>
@@ -203,7 +222,7 @@ public class EditModel : PageModel
                 Id, request.GrantTypeId, request.CanOwn, request.CanGive, request.ScopeMode);
 
             await _auditLogService.LogAsync("RoleTemplateGrantAdded", "RoleTemplate", Id,
-                $"Added grant (GrantTypeId={request.GrantTypeId}) to role template Id={Id}",
+                $"Added grant {await GrantAuditTextAsync(request.GrantTypeId)}",
                 $"CanOwn={request.CanOwn}, CanGive={request.CanGive}, ScopeMode={request.ScopeMode}");
 
             return new JsonResult(new { success = true, grantId = grant.Id });
@@ -243,7 +262,7 @@ public class EditModel : PageModel
                 Id, request.GrantId, request.CanOwn, request.CanGive, request.ScopeMode);
 
             await _auditLogService.LogAsync("RoleTemplateGrantUpdated", "RoleTemplate", Id,
-                $"Updated grant (GrantId={request.GrantId}) on role template Id={Id}",
+                $"Updated grant {await GrantAuditTextAsync(grant.GrantTypeId)} (GrantId={request.GrantId})",
                 $"CanOwn={request.CanOwn}, CanGive={request.CanGive}, ScopeMode={request.ScopeMode}");
 
             return new JsonResult(new { success = true });
@@ -266,13 +285,14 @@ public class EditModel : PageModel
             if (grant == null || grant.RoleTemplateId != Id)
                 return new JsonResult(new { success = false, error = "Grant not found" });
 
+            var grantAuditText = await GrantAuditTextAsync(grant.GrantTypeId);
             _db.RoleTemplateGrants.Remove(grant);
             await _db.SaveChangesAsync();
 
             _logger.LogInformation("Grant removed from template {TemplateId}: GrantId={GrantId}", Id, request.GrantId);
 
             await _auditLogService.LogAsync("RoleTemplateGrantRemoved", "RoleTemplate", Id,
-                $"Removed grant (GrantId={request.GrantId}) from role template Id={Id}");
+                $"Removed grant {grantAuditText} (GrantId={request.GrantId})");
 
             return new JsonResult(new { success = true });
         }

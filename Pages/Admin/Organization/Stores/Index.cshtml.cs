@@ -22,6 +22,7 @@ public class IndexModel : LocalizedPageModel
     private readonly IFeatureFlagService _featureFlagService;
     private readonly IGrantService _grantService;
     private readonly ICompanyContext _companyContext;
+    private readonly IAuditLogService? _auditLogService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -30,8 +31,10 @@ public class IndexModel : LocalizedPageModel
         ILogger<IndexModel> logger,
         IFeatureFlagService featureFlagService,
         IGrantService grantService,
-        ICompanyContext companyContext) : base(localizer)
+        ICompanyContext companyContext,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _storeService = storeService;
         _db = db;
         _logger = logger;
@@ -182,6 +185,9 @@ public class IndexModel : LocalizedPageModel
         {
             _logger.LogInformation("Created Store {StoreId}: {StoreName} in Area {AreaId} by User {UserId}",
                 store!.Id, store.NameEn, NewStoreAreaId, currentUserId);
+            // PT-25b: who created which store, in which area.
+            await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry("StoreCreated", "Store", store.Id,
+                $"Created store {AuditText.Entity(store.Id, store.NameEn)} in area {await AuditNameLookup.AreaAsync(_db, NewStoreAreaId, _logger)}"));
             TempData["SuccessMessage"] = _localizer["Success_StoreCreated"].Value;
         }
         else
@@ -233,6 +239,11 @@ public class IndexModel : LocalizedPageModel
         {
             _logger.LogInformation("Updated Store {StoreId}: {StoreName} by User {UserId}",
                 storeId, nameEn.Trim(), currentUserId);
+            // PT-25b: who changed which store (the name before, when it changed; the active flag and the sort order).
+            await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry("StoreUpdated", "Store", storeId,
+                $"Updated store {AuditText.Entity(storeId, nameEn.Trim())}"
+                + (string.Equals(store!.NameEn, nameEn.Trim(), StringComparison.Ordinal) ? string.Empty : $" (was {store.NameEn})")
+                + $": {(isActive ? "active" : "inactive")}, sort order {sortOrder}"));
             TempData["SuccessMessage"] = _localizer["Success_StoreUpdated"].Value;
         }
         else
@@ -276,6 +287,9 @@ public class IndexModel : LocalizedPageModel
         if (success)
         {
             _logger.LogInformation("Deleted Store {StoreId} by User {UserId}", storeId, currentUserId);
+            // PT-25b: who deleted which store.
+            await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry("StoreDeleted", "Store", storeId,
+                $"Deleted store {AuditText.Entity(storeId, store!.NameEn)}"));
             TempData["SuccessMessage"] = _localizer["Success_StoreDeleted"].Value;
         }
         else
@@ -345,6 +359,9 @@ public class IndexModel : LocalizedPageModel
         {
             _logger.LogInformation("Set hours for Store {StoreId}: {EntryCount} entries by User {UserId}",
                 storeId, entries.Count, currentUserId);
+            // PT-25b: who replaced the opening hours of which store.
+            await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry("StoreHoursSet", "Store", storeId,
+                $"Set the opening hours of store {AuditText.Entity(storeId, store!.NameEn)}: {entries.Count} entries"));
             TempData["SuccessMessage"] = _localizer["Success_StoreUpdated"].Value;
         }
         else

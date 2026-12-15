@@ -52,6 +52,19 @@ public sealed class AuditTextTests
     }
 
     [Fact]
+    public void Molecule_ChoreType_RoleTemplate_AndGrantType_AreNameThenId_OrMarkedDeleted()
+    {
+        AuditText.Molecule(4, "North").Should().Be("North (4)");
+        AuditText.Molecule(4, "").Should().Be("#4 (deleted)");
+        AuditText.ChoreType(7, "Kitchen").Should().Be("Kitchen (7)");
+        AuditText.ChoreType(7, null).Should().Be("#7 (deleted)");
+        AuditText.RoleTemplate(5, "BRDirector").Should().Be("BRDirector (5)");
+        AuditText.RoleTemplate(5, null).Should().Be("#5 (deleted)");
+        AuditText.GrantType(12, "EditChoreTypes").Should().Be("EditChoreTypes (12)");
+        AuditText.GrantType(12, " ").Should().Be("#12 (deleted)");
+    }
+
+    [Fact]
     public void Instance_IsShiftNameDateThenId()
     {
         AuditText.Instance(121, "אחמש בוקר", new DateOnly(2026, 12, 15)).Should().Be("אחמש בוקר 2026-12-15 (121)");

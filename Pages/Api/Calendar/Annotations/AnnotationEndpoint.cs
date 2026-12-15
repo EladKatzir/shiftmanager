@@ -330,7 +330,12 @@ public abstract class AnnotationEndpointModel : PageModel
             description += string.Create(CultureInfo.InvariantCulture, $" length={length}");
         if (!string.IsNullOrEmpty(extra))
             description += " " + extra;
-        return Services.Audit.LogAsync(action, entityType, entityId, description);
+        // PT-23: a Free Text row on a person's day is about that person (SubjectUserId = the anchor's target, never the text);
+        // every other annotation row stays subject-less.
+        int? subjectUserId = entityType == "CalendarFreeText" && anchor.Kind == AnnotationAnchorKind.PersonDay && anchor.TargetId > 0
+            ? anchor.TargetId
+            : null;
+        return Services.Audit.LogAsync(new AuditEntry(action, entityType, entityId, description, SubjectUserId: subjectUserId));
     }
 
     /// <summary>The id and the stored text's length of the Free Text row of <paramref name="anchor"/>'s level (for the

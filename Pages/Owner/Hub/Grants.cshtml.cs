@@ -25,9 +25,12 @@ public class GrantsModel : PageModel
     private readonly IRoleService _roleService;
     private readonly IConcurrencyService _concurrencyService;
     private readonly IGrantBackfillService _backfillService;
+    private readonly IAuditLogService? _auditLogService;
 
-    public GrantsModel(AppDbContext db, IGrantService grantService, ILogger<GrantsModel> logger, IRoleService roleService, IConcurrencyService concurrencyService, IGrantBackfillService backfillService)
+    public GrantsModel(AppDbContext db, IGrantService grantService, ILogger<GrantsModel> logger, IRoleService roleService, IConcurrencyService concurrencyService, IGrantBackfillService backfillService,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _grantService = grantService;
         _logger = logger;
@@ -69,6 +72,13 @@ public class GrantsModel : PageModel
         var actorId = GetCurrentUserId();
         var result = await _backfillService.ExecuteAsync(roleTemplateId, actorId);
 
+        // PT-25a: ONE summary row for the run (it may insert or remove grants for many people), never one per grant.
+        var scopeText = roleTemplateId is int templateId
+            ? $"role template {await AuditNameLookup.RoleTemplateAsync(_db, templateId, _logger)}"
+            : "all role templates";
+        await AuditAsync(new AuditEntry("GrantBackfillExecuted", roleTemplateId.HasValue ? "RoleTemplate" : "Grant", roleTemplateId,
+            $"Ran the grant back-fill for {scopeText}: {result.TotalGrantsInserted} grants added and {result.TotalGrantsRemoved} removed for {result.UsersUpdated} of {result.UsersProcessed} people, {result.UsersFailed} failed"));
+
         if (result.UsersFailed > 0)
         {
             ErrorMessage = $"Back-fill completed with {result.UsersFailed} failure(s). Inserted {result.TotalGrantsInserted} grants across {result.UsersUpdated} users (of {result.UsersProcessed} scanned). See logs for details.";
@@ -84,6 +94,13 @@ public class GrantsModel : PageModel
     {
         var claim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
         return claim != null && int.TryParse(claim.Value, out var id) ? id : 0;
+    }
+
+    /// <summary>PT-25a: one audit row for the signed-in admin's action (no actor claim: the audit service's own current-user lookup).</summary>
+    private Task AuditAsync(AuditEntry entry)
+    {
+        var actorId = GetCurrentUserId();
+        return actorId > 0 ? _auditLogService.TryLogUserActionAsync(actorId, entry) : _auditLogService.TryLogAsync(entry);
     }
 
     private async Task LoadPageDataAsync() => await OnGetAsync();
@@ -227,6 +244,10 @@ public class GrantsModel : PageModel
                 roleTemplateId: ownerTemplate.Id,
                 roleScope: GrantScope.Project(project.Id));
 
+            await AuditAsync(new AuditEntry("OwnerGrantsApplied", "User", 1,
+                $"Applied the Owner role template's grants to {await AuditNameLookup.PersonAsync(_db, 1, _logger)}",
+                SubjectUserId: 1));
+
             SuccessMessage = "Owner grants applied to user #1 successfully.";
             _logger.LogInformation("Applied Owner grants to user #1 with project scope {ProjectId}", project.Id);
         }
@@ -296,6 +317,9 @@ public class GrantsModel : PageModel
                     ErrorMessage = "A concurrency conflict occurred. Please try again.";
                     return RedirectToPage();
                 }
+                await AuditAsync(new AuditEntry("UserManagementGrantsApplied", "User", 1,
+                    $"Added {added} user-management grants to {await AuditNameLookup.PersonAsync(_db, 1, _logger)}",
+                    SubjectUserId: 1));
                 SuccessMessage = $"Added {added} user management grants to user #1.";
                 _logger.LogInformation("Added {Count} user management grants to user #1", added);
             }
@@ -496,7 +520,9 @@ public class GrantsModel : PageModel
                 return new JsonResult(new { success = false, error = "Grant not found" });
             }
 
-            var result = await _grantService.RevokeAsync(request.GrantId);
+            // PT-25a: pass the signed-in admin, so the service writes its "GrantRevoked" row (without an actor it wrote none).
+            var revokerId = GetCurrentUserId();
+            var result = await _grantService.RevokeAsync(request.GrantId, revokerId > 0 ? revokerId : null);
 
             if (!result)
             {
@@ -534,6 +560,15 @@ public class GrantsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             _logger.LogInformation("Grant delegation updated: GrantId={GrantId}, CanGive={CanGive}", request.GrantId, request.CanGive);
+
+            // PT-25a: who may pass this grant on changed; the person it belongs to is the subject.
+            var delegationKey = await _db.GrantTypes.AsNoTracking().Where(gt => gt.Id == grant.GrantTypeId).Select(gt => gt.Key).FirstOrDefaultAsync();
+            var holderText = await AuditNameLookup.PersonAsync(_db, grant.UserId, _logger);
+            await AuditAsync(new AuditEntry("GrantDelegationChanged", "Grant", grant.Id,
+                request.CanGive
+                    ? $"Allowed {holderText} to pass on grant '{delegationKey}'"
+                    : $"Stopped allowing {holderText} to pass on grant '{delegationKey}'",
+                SubjectUserId: grant.UserId));
 
             return new JsonResult(new { success = true });
         }
@@ -615,6 +650,11 @@ public class GrantsModel : PageModel
             _logger.LogInformation("Role template grant added: TemplateId={TemplateId}, GrantTypeId={GrantTypeId}",
                 request.RoleTemplateId, request.GrantTypeId);
 
+            // PT-25a: the same action, entity and text the role-template edit page writes for the same change.
+            await AuditAsync(new AuditEntry("RoleTemplateGrantAdded", "RoleTemplate", request.RoleTemplateId,
+                $"Added grant {await AuditNameLookup.RoleTemplateGrantAsync(_db, request.RoleTemplateId, request.GrantTypeId, _logger)}",
+                $"CanOwn={request.CanOwn}, CanGive={request.CanGive}, ScopeMode={request.ScopeMode}"));
+
             return new JsonResult(new { success = true, grantId = grant.Id });
         }
         catch (Exception ex)
@@ -649,6 +689,10 @@ public class GrantsModel : PageModel
 
             _logger.LogInformation("Role template grant updated: GrantId={GrantId}", request.GrantId);
 
+            await AuditAsync(new AuditEntry("RoleTemplateGrantUpdated", "RoleTemplate", grant.RoleTemplateId,
+                $"Updated grant {await AuditNameLookup.RoleTemplateGrantAsync(_db, grant.RoleTemplateId, grant.GrantTypeId, _logger)} (GrantId={request.GrantId})",
+                $"CanOwn={request.CanOwn}, CanGive={request.CanGive}, ScopeMode={request.ScopeMode}"));
+
             return new JsonResult(new { success = true });
         }
         catch (Exception ex)
@@ -671,6 +715,8 @@ public class GrantsModel : PageModel
                 return new JsonResult(new { success = false, error = "Grant not found" });
             }
 
+            var removedGrantText = await AuditNameLookup.RoleTemplateGrantAsync(_db, grant.RoleTemplateId, grant.GrantTypeId, _logger);
+            var removedTemplateId = grant.RoleTemplateId;
             _db.RoleTemplateGrants.Remove(grant);
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "Grant", request.GrantId);
@@ -678,6 +724,9 @@ public class GrantsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             _logger.LogInformation("Role template grant removed: GrantId={GrantId}", request.GrantId);
+
+            await AuditAsync(new AuditEntry("RoleTemplateGrantRemoved", "RoleTemplate", removedTemplateId,
+                $"Removed grant {removedGrantText} (GrantId={request.GrantId})"));
 
             return new JsonResult(new { success = true });
         }

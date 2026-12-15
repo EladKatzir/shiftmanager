@@ -114,19 +114,20 @@ public class DeleteChoreModel : PageModel
                 chore.Date,
                 data.Id);
 
-            await _auditLogService.LogAsync(
-                action: "ChoreDeletedQuick",
-                entityType: "Chore",
-                entityId: data.Id,
-                description: $"Deleted chore '{chore.Title}' for user {chore.UserId} on {chore.Date:yyyy-MM-dd} via calendar quick-delete",
-                details: JsonSerializer.Serialize(new
+            await _auditLogService.LogAsync(new AuditEntry(
+                "ChoreDeletedQuick",
+                "Chore",
+                data.Id,
+                $"Deleted chore '{chore.Title}' for {AuditText.Person(chore.UserId, chore.User?.DisplayName)} on {chore.Date:yyyy-MM-dd} via calendar quick-delete",
+                JsonSerializer.Serialize(new
                 {
                     ChoreId = data.Id,
                     ChoreTitle = chore.Title,
                     UserId = chore.UserId,
                     ChoreDate = chore.Date,
                     Source = "CalendarQuickDelete"
-                }));
+                }),
+                SubjectUserId: chore.UserId));
 
             _logger.LogInformation("Chore deleted via quick-delete: ChoreId={ChoreId}, UserId={UserId}",
                 data.Id, currentUserId);

@@ -124,11 +124,12 @@ public class DeleteTextEntryModel : PageModel
                     { StatusCode = 404 };
             }
 
-            await _auditLogService.LogAsync(
-                action: "TextEntryDeleted",
-                entityType: "CalendarTextEntry",
-                entityId: data.Id,
-                description: $"Deleted text entry '{entry.Text}' for user {entry.UserId} on {entry.Date:yyyy-MM-dd}");
+            await _auditLogService.LogAsync(new AuditEntry(
+                "TextEntryDeleted",
+                "CalendarTextEntry",
+                data.Id,
+                $"Deleted text entry '{entry.Text}' for {await AuditNameLookup.PersonAsync(_db, entry.UserId, _logger)} on {entry.Date:yyyy-MM-dd}",
+                SubjectUserId: entry.UserId));
 
             try
             {

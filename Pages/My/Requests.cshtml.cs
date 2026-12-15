@@ -25,6 +25,7 @@ public partial class RequestsModel : LocalizedPageModel
     private readonly ICompanyLocalizationService _companyLocalizationService;
     private readonly ITenantResolver _tenantResolver;
     private readonly ILeaveFanoutService _leaveFanoutService;
+    private readonly IAuditLogService? _auditLogService;
 
     public RequestsModel(
         IStringLocalizer<SharedResources> localizer,
@@ -34,8 +35,10 @@ public partial class RequestsModel : LocalizedPageModel
         IFeatureFlagService featureFlagService,
         ICompanyLocalizationService companyLocalizationService,
         ITenantResolver tenantResolver,
-        ILeaveFanoutService leaveFanoutService) : base(localizer)
+        ILeaveFanoutService leaveFanoutService,
+        IAuditLogService? auditLogService = null) : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _vacationApprovalService = vacationApprovalService;
@@ -330,6 +333,13 @@ public partial class RequestsModel : LocalizedPageModel
                 await tx.CommitAsync();
             }
 
+            // PT-25a: one audit row for the filing (the primary request; the fan-out copies are part of the same filing), once it is
+            // committed. The reason and the "day at" label a person typed are not copied into it.
+            await _auditLogService.TryLogUserActionAsync(userId, new AuditEntry(
+                "TimeOffRequestCreated", "TimeOffRequest", request.Id,
+                $"Requested {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)} for {AuditText.Person(userId, requestingUser.DisplayName)}",
+                SubjectUserId: userId));
+
             // Submit for approval AFTER the commit, so approval routes are set up on durable rows.
             // For multi-company users, submit each company copy independently so each company's
             // approval chain is seeded correctly.
@@ -436,6 +446,12 @@ public partial class RequestsModel : LocalizedPageModel
 
             _db.SwapRequests.Add(swapRequest);
             await _db.SaveChangesAsync();
+
+            // PT-25a: one audit row for the filing, once it is saved.
+            await _auditLogService.TryLogUserActionAsync(userId, new AuditEntry(
+                "SwapRequestCreated", "SwapRequest", swapRequest.Id,
+                $"Created swap request: {await AuditNameLookup.SwapAsync(_db, userId, swapRequest.ToUserId, assignment.ShiftInstanceId, _logger)}",
+                SubjectUserId: userId));
 
             LogSwapSubmitted(_logger, swapRequest.Id, assignment.Id);
             TempData["SuccessMessage"] = _localizer["Success_SwapRequestSubmitted"].Value;

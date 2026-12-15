@@ -710,9 +710,12 @@ public class GrantService : IGrantService
         // Audit trail for grant assignment (fixes D-05)
         if (grantedByUserId.HasValue)
         {
-            await _auditLogService.LogUserActionAsync(grantedByUserId.Value, "GrantAssigned", "Grant", grant.Id,
-                $"Granted '{grantType.Key}' to user {userId}",
-                $"GrantTypeId={grantTypeId}, Scope=[Project={scope.ProjectId}, Area={scope.AreaId}, Molecule={scope.MoleculeId}, Company={scope.CompanyId}, Dept={scope.DepartmentId}, JobType={scope.JobTypeId}]");
+            // PT-23: the row names the person who received the grant ("name (id)") and carries them as the subject.
+            await _auditLogService.LogUserActionAsync(grantedByUserId.Value, new AuditEntry(
+                "GrantAssigned", "Grant", grant.Id,
+                $"Granted '{grantType.Key}' to {await AuditNameLookup.PersonAsync(_db, userId, _logger)}",
+                $"GrantTypeId={grantTypeId}, Scope=[Project={scope.ProjectId}, Area={scope.AreaId}, Molecule={scope.MoleculeId}, Company={scope.CompanyId}, Dept={scope.DepartmentId}, JobType={scope.JobTypeId}]",
+                SubjectUserId: userId));
         }
 
         return grant;
@@ -735,9 +738,11 @@ public class GrantService : IGrantService
         // Audit trail for grant revocation (fixes D-05)
         if (revokedByUserId.HasValue)
         {
-            await _auditLogService.LogUserActionAsync(revokedByUserId.Value, "GrantRevoked", "Grant", grantId,
-                $"Revoked '{grantTypeKey}' from user {targetUserId}",
-                $"GrantId={grantId}, GrantTypeKey={grantTypeKey}, TargetUserId={targetUserId}");
+            await _auditLogService.LogUserActionAsync(revokedByUserId.Value, new AuditEntry(
+                "GrantRevoked", "Grant", grantId,
+                $"Revoked '{grantTypeKey}' from {await AuditNameLookup.PersonAsync(_db, targetUserId, _logger)}",
+                $"GrantId={grantId}, GrantTypeKey={grantTypeKey}, TargetUserId={targetUserId}",
+                SubjectUserId: targetUserId));
         }
 
         return true;
@@ -753,9 +758,11 @@ public class GrantService : IGrantService
         // Audit trail for bulk grant revocation
         if (revokedByUserId.HasValue && grantCount > 0)
         {
-            await _auditLogService.LogUserActionAsync(revokedByUserId.Value, "AllGrantsRevoked", "Grant", null,
-                $"Revoked all {grantCount} grants from user {userId}",
-                $"TargetUserId={userId}, GrantCount={grantCount}");
+            await _auditLogService.LogUserActionAsync(revokedByUserId.Value, new AuditEntry(
+                "AllGrantsRevoked", "Grant", null,
+                $"Revoked all {grantCount} grants from {await AuditNameLookup.PersonAsync(_db, userId, _logger)}",
+                $"TargetUserId={userId}, GrantCount={grantCount}",
+                SubjectUserId: userId));
         }
 
         return true;

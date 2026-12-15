@@ -229,12 +229,13 @@ public class OnDutyModel : LocalizedPageModel
                 onDutyDate: OnDutyDate,
                 onDutyId: result.OnDuty!.Id);
 
-            await _auditLogService.LogAsync(
-                action: "OnDutyCreated",
-                entityType: "OnDuty",
-                entityId: result.OnDuty.Id,
-                description: $"Created on-duty {OnDutyType} for user {AssigneeId} on {OnDutyDate:yyyy-MM-dd}",
-                details: JsonSerializer.Serialize(new { OnDutyId = result.OnDuty.Id, AssigneeId, OnDutyDate, OnDutyType, OnDutyNotes }));
+            await _auditLogService.LogAsync(new AuditEntry(
+                "OnDutyCreated",
+                "OnDuty",
+                result.OnDuty.Id,
+                $"Created on-duty {OnDutyType} for {await AuditNameLookup.PersonAsync(_db, AssigneeId, _logger)} on {OnDutyDate:yyyy-MM-dd}",
+                JsonSerializer.Serialize(new { OnDutyId = result.OnDuty.Id, AssigneeId, OnDutyDate, OnDutyType, OnDutyNotes }),
+                SubjectUserId: AssigneeId));
 
             Message = _localizer["OnDuty_Success_Created"];
             return RedirectToPage(new { year = OnDutyDate.Year, month = OnDutyDate.Month, message = Message });
@@ -299,12 +300,13 @@ public class OnDutyModel : LocalizedPageModel
                 onDutyDate: onDuty.Date,
                 onDutyId: OnDutyId);
 
-            await _auditLogService.LogAsync(
-                action: "OnDutyCanceled",
-                entityType: "OnDuty",
-                entityId: OnDutyId,
-                description: $"Canceled on-duty {onDuty.Type} for user {onDuty.UserId} on {onDuty.Date:yyyy-MM-dd}",
-                details: JsonSerializer.Serialize(new { OnDutyId, OnDutyType = onDuty.Type, UserId = onDuty.UserId, OnDutyDate = onDuty.Date }));
+            await _auditLogService.LogAsync(new AuditEntry(
+                "OnDutyCanceled",
+                "OnDuty",
+                OnDutyId,
+                $"Canceled on-duty {onDuty.Type} for {await AuditNameLookup.PersonAsync(_db, onDuty.UserId, _logger)} on {onDuty.Date:yyyy-MM-dd}",
+                JsonSerializer.Serialize(new { OnDutyId, OnDutyType = onDuty.Type, UserId = onDuty.UserId, OnDutyDate = onDuty.Date }),
+                SubjectUserId: onDuty.UserId));
 
             Message = _localizer["OnDuty_Success_Canceled"];
             return RedirectToPage(new { year = onDuty.Date.Year, month = onDuty.Date.Month, message = Message });

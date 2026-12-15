@@ -22,15 +22,32 @@ public partial class UsersController : ControllerBase
     private readonly UserApiService _userService;
     private readonly IFeatureFlagService _featureFlagService;
     private readonly ILogger<UsersController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public UsersController(
         UserApiService userService,
         IFeatureFlagService featureFlagService,
-        ILogger<UsersController> logger)
+        ILogger<UsersController> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _userService = userService;
         _featureFlagService = featureFlagService;
         _logger = logger;
+    }
+
+    /// <summary>PT-25b: which fields a PATCH touched, for an audit row: the field names and, for the role and the active state, the
+    /// new value (an enum and a flag). The text values a caller typed (name, department, job title, phone) are never copied.</summary>
+    private static string ChangedFields(UpdateUserRequest request, UserDto user)
+    {
+        var fields = new List<string>();
+        if (request.DisplayName != null) fields.Add("the display name");
+        if (request.Role != null) fields.Add($"the role (now {user.Role})");
+        if (request.IsActive.HasValue) fields.Add($"the active state (now {(request.IsActive.Value ? "active" : "inactive")})");
+        if (request.Department != null) fields.Add("the department");
+        if (request.JobTitle != null) fields.Add("the job title");
+        if (request.Phone != null) fields.Add("the phone");
+        return fields.Count == 0 ? "nothing" : string.Join(", ", fields);
     }
 
     /// <summary>
@@ -235,6 +252,10 @@ public partial class UsersController : ControllerBase
             }
 
             LogUserCreated(_logger, nameof(CreateUser), companyId, user!.Id);
+
+            // PT-25b: the key owner's row. No e-mail address, password or other typed text reaches it.
+            await _auditLogService.TryLogApiKeyActionAsync(User, "UserCreated", "User", user.Id,
+                $"Created user {AuditText.Person(user.Id, user.DisplayName)} with role {user.Role} through the API", user.Id);
             return CreatedAtAction(nameof(GetUser), new { id = user!.Id }, user);
         }
         catch (DbUpdateException ex)
@@ -306,6 +327,9 @@ public partial class UsersController : ControllerBase
             }
 
             LogUserUpdated(_logger, nameof(UpdateUser), companyId, id);
+
+            await _auditLogService.TryLogApiKeyActionAsync(User, "UserUpdated", "User", id,
+                $"Updated user {AuditText.Person(id, user!.DisplayName)} through the API: changed {ChangedFields(request, user)}", id);
             return Ok(user);
         }
         catch (DbUpdateException ex)

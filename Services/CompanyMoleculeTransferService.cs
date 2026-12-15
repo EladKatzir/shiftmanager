@@ -206,8 +206,16 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
 
             // --- Audit both molecules so admins on either side can see the move. ---
             var detail = $"companyId={companyId};from={sourceMoleculeId};to={targetMoleculeId};by={actingAdminId};users={userIds.Count}";
+            // PT-23: the row names the desk and both molecules ("name (id)").
+            var sourceMoleculeName = sourceMoleculeId is int sourceId
+                ? await _db.Molecules.IgnoreQueryFilters().AsNoTracking() // SECURITY-AUDITED: SAFE - primary-key lookup of a molecule NAME for the audit text of the move this method just performed
+                    .Where(m => m.Id == sourceId).Select(m => m.DisplayName).FirstOrDefaultAsync()
+                : null;
+            var companyText = AuditText.Desk(companyId, string.IsNullOrWhiteSpace(company.DisplayName) ? company.Name : company.DisplayName);
+            var sourceText = sourceMoleculeId is int sourceMoleculeKey ? AuditText.Molecule(sourceMoleculeKey, sourceMoleculeName) : "none";
+            var targetText = AuditText.Molecule(targetMoleculeId, targetMolecule.DisplayName);
             await _auditLogService.LogUserActionAsync(actingAdminId, companyId, "CompanyMovedMolecule", "Company", companyId,
-                $"Company {companyId} moved from molecule {sourceMoleculeId} to {targetMoleculeId}", detail);
+                $"Company {companyText} moved from molecule {sourceText} to {targetText}", detail);
 
             await tx.CommitAsync();
         }

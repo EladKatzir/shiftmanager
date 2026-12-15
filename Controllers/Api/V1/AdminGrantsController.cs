@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using ShiftManager.Data;
 using ShiftManager.Services;
 
 namespace ShiftManager.Controllers.Api.V1;
@@ -16,12 +17,24 @@ public class AdminGrantsController : ControllerBase
 {
     private readonly IGrantService _grantService;
     private readonly ILogger<AdminGrantsController> _logger;
+    private readonly IAuditLogService? _auditLogService;
+    private readonly AppDbContext? _db;
 
-    public AdminGrantsController(IGrantService grantService, ILogger<AdminGrantsController> logger)
+    // PT-25a: the audit service and the context (to name the person in a row) are optional so a caller built with the old argument
+    // list still compiles; the host supplies both.
+    public AdminGrantsController(IGrantService grantService, ILogger<AdminGrantsController> logger, IAuditLogService? auditLogService = null, AppDbContext? db = null)
     {
+        _auditLogService = auditLogService;
+        _db = db;
         _grantService = grantService;
         _logger = logger;
     }
+
+    private Task AuditAsync(int? actorUserId, AuditEntry entry)
+        => actorUserId is int actor ? _auditLogService.TryLogUserActionAsync(actor, entry) : _auditLogService.TryLogAsync(entry);
+
+    private async Task<string> PersonTextAsync(int userId)
+        => _db is null ? $"#{userId}" : await AuditNameLookup.PersonAsync(_db, userId, _logger);
 
     /// <summary>
     /// Verifies all users have expected grants based on their role templates.
@@ -109,6 +122,13 @@ public class AdminGrantsController : ControllerBase
 
             var grantsAdded = await _grantService.RepairAllUserGrantsAsync(currentUserId);
 
+            // PT-25a: one row for the run, only when it changed something (a run that added nothing changed nothing).
+            if (grantsAdded > 0)
+            {
+                await AuditAsync(currentUserId, new AuditEntry("AllGrantsRepaired", "Grant", null,
+                    $"Repaired the grants of all active users from their role templates: {grantsAdded} missing grants added"));
+            }
+
             var response = new GrantRepairResponse
             {
                 Success = true,
@@ -149,6 +169,14 @@ public class AdminGrantsController : ControllerBase
             _logger.LogInformation("Grant repair for user {TargetUserId} requested by user {UserId}", userId, currentUserId ?? 0);
 
             var grantsAdded = await _grantService.RepairUserGrantsAsync(userId, currentUserId);
+
+            // PT-25a: one row naming the person, only when something was added.
+            if (grantsAdded > 0)
+            {
+                await AuditAsync(currentUserId, new AuditEntry("UserGrantsRepaired", "Grant", null,
+                    $"Repaired the grants of {await PersonTextAsync(userId)} from their role template: {grantsAdded} missing grants added",
+                    SubjectUserId: userId));
+            }
 
             var response = new GrantRepairResponse
             {
