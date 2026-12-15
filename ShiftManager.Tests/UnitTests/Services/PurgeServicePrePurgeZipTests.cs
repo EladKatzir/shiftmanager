@@ -81,7 +81,21 @@ public sealed class PurgeServicePrePurgeZipTests : IDisposable
             $"pre_purge_{now.AddDays(-1):yyyyMMdd_HHmmss}.db.zip",
             $"pre_purge_{now.AddDays(-2):yyyyMMdd_HHmmss}.db.zip",
         });
-        Names("pre_restore_*").Should().HaveCount(3, "the pre-restore copies are pruned by their own count, not the pre-purge one");
+        Names("pre_restore_*").Should().HaveCount(4, "a purge prunes only the pre-purge copies (PT-29 fix round 1, I-2)");
+    }
+
+    [Fact]
+    public async Task PrePurgeCopy_NeverPrunesNightlyManualOrHandPlacedFiles()
+    {
+        var now = DateTime.Now;
+        var others = new List<string>();
+        for (var i = 1; i <= 12; i++) others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, $"app.db.backup-{now.Date.AddDays(-i).AddHours(3):yyyyMMdd-HHmmss}-scheduled.zip", now.AddDays(-i)));
+        for (var i = 1; i <= 8; i++) others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, $"backup_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i)));
+        others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, "pre_purge_x.db", now.AddYears(-1)));
+
+        await NewService().CreatePrePurgeBackupAsync(_f.BackupsDir);
+
+        others.Should().OnlyContain(p => File.Exists(p), "the purge's copy rotates only the pre-purge copies (PT-29 fix round 1, I-2, I-3)");
     }
 
     [Fact]

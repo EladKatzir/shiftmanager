@@ -56,6 +56,17 @@ public sealed class PreparedRestoreSource : IDisposable
     }
 }
 
+/// <summary>
+/// Size limits for extracting a restore zip (a planted zip must not fill the Backups volume). A deflate bomb compresses by
+/// up to ~1000:1, so a compression-ratio limit would also refuse a legitimate, mostly-zeroed database: the limits are an
+/// absolute cap, the free space of the volume, and the rule that the entry is exactly as large as it declares.
+/// </summary>
+/// <param name="MaxEntryBytes">Largest uncompressed entry accepted (default 20 GiB, far above any database this application holds).</param>
+/// <param name="FreeSpaceOf">Free bytes on the volume of a folder, or <c>null</c> if unknown; default reads the drive. The entry must fit twice (the extracted copy and the safety copy of the live database).</param>
+public sealed record BackupRestoreLimits(
+    long MaxEntryBytes = 20L * 1024 * 1024 * 1024,
+    Func<string, long?>? FreeSpaceOf = null);
+
 /// <summary>PT-29: turns any backup file the Backups folder can hold (<c>.zip</c>, <c>.enc</c>, <c>.db</c> or the bare nightly name) into a plain SQLite file.</summary>
 public static class BackupRestoreSource
 {
@@ -66,10 +77,11 @@ public static class BackupRestoreSource
     /// <param name="backupPath">The backup file.</param>
     /// <param name="tempDirectory">Where a scratch copy goes (the Backups folder).</param>
     /// <param name="passphrase"><c>Backup:EncryptionPassphrase</c>, needed only for encrypted backups.</param>
+    /// <param name="limits">Extraction size limits; <c>null</c> = the defaults.</param>
     /// <param name="cancellationToken">Cancels the extraction / decryption.</param>
     /// <exception cref="BackupRestoreException">The file cannot be used; nothing was changed.</exception>
     public static async Task<PreparedRestoreSource> PrepareAsync(
-        string backupPath, string tempDirectory, string? passphrase, CancellationToken cancellationToken = default)
+        string backupPath, string tempDirectory, string? passphrase, BackupRestoreLimits? limits = null, CancellationToken cancellationToken = default)
     {
         var name = Path.GetFileName(backupPath);
         var scratch = new List<string>();
@@ -250,7 +262,7 @@ public sealed record DatabaseRestoreResult(string PreRestoreBackupPath, bool Pre
 public static class DatabaseRestorer
 {
     /// <exception cref="BackupRestoreException">The backup cannot be used: raised before anything is touched.</exception>
-    public static async Task<DatabaseRestoreResult> RestoreAsync(
+    public static Task<DatabaseRestoreResult> RestoreAsync(
         string dbPath,
         string connectionString,
         string backupFilePath,
@@ -258,11 +270,24 @@ public static class DatabaseRestorer
         string? passphrase,
         BackupRetentionOptions retention,
         ILogger logger,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RestoreCoreAsync(dbPath, connectionString, backupFilePath, backupsFolder, passphrase, retention, logger, copyAside: null, cancellationToken);
+
+    /// <param name="copyAside">Test seam: copies the live database to the safety-copy file (default: a plain stream copy).</param>
+    internal static async Task<DatabaseRestoreResult> RestoreCoreAsync(
+        string dbPath,
+        string connectionString,
+        string backupFilePath,
+        string backupsFolder,
+        string? passphrase,
+        BackupRetentionOptions retention,
+        ILogger logger,
+        Func<string, FileStream, Task>? copyAside,
+        CancellationToken cancellationToken)
     {
         // Step 0: make a plain, verified SQLite file out of whatever the backup is. A bad backup stops here, with the
         // live database and the Backups folder exactly as they were.
-        using var source = await BackupRestoreSource.PrepareAsync(backupFilePath, backupsFolder, passphrase, cancellationToken).ConfigureAwait(false);
+        using var source = await BackupRestoreSource.PrepareAsync(backupFilePath, backupsFolder, passphrase, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Step 1: checkpoint the WAL so pending writes are in the main file.
         try
@@ -290,7 +315,10 @@ public static class DatabaseRestorer
             preRestorePath = Path.Combine(backupsFolder, $"pre_restore_{DateTime.Now:yyyyMMdd_HHmmss}.db");
             using var live = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
             using var copy = new FileStream(preRestorePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-            await live.CopyToAsync(copy, CancellationToken.None).ConfigureAwait(false);
+            if (copyAside is null)
+                await live.CopyToAsync(copy, CancellationToken.None).ConfigureAwait(false);
+            else
+                await copyAside(dbPath, copy).ConfigureAwait(false);
         }
 
         // Step 4: overwrite the live database file with the restored one.

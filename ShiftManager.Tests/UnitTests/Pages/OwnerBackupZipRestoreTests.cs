@@ -268,6 +268,60 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
         _audit.Verify(a => a.LogUserActionAsync(7, "BackupDownloaded", "Database", null, It.Is<string>(d => d.Contains(zip)), null), Times.Once);
     }
 
+    // ---- PT-29 fix round 1 -----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task CreateBackup_PrunesOnlyManualBackups_NightlyAndOtherFilesAreLeftAlone()
+    {
+        var now = DateTime.Now;
+        var nightlies = Enumerable.Range(1, 12).Select(i => $"app.db.backup-{now.Date.AddDays(-i).AddHours(3):yyyyMMdd-HHmmss}-scheduled.zip").ToList();
+        foreach (var n in nightlies) BackupTestFolder.TouchFile(_f.BackupsDir, n, now.AddDays(-1));
+        for (var i = 1; i <= 7; i++)
+            BackupTestFolder.TouchFile(_f.BackupsDir, $"backup_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i));
+        foreach (var n in new[] { "backup_old.db", "backup_notes.txt", "pre_purge_x.db" })
+            BackupTestFolder.TouchFile(_f.BackupsDir, n, now.AddYears(-2));
+
+        await NewPage().OnPostCreateBackupAsync();
+
+        Names("backup_*").Where(n => n.EndsWith(".zip", StringComparison.Ordinal)).Should().HaveCount(5);
+        nightlies.Should().OnlyContain(n => File.Exists(_f.InBackups(n)), "a manual backup never ages out a nightly one");
+        new[] { "backup_old.db", "backup_notes.txt", "pre_purge_x.db" }.Should().OnlyContain(n => File.Exists(_f.InBackups(n)));
+    }
+
+    [Fact]
+    public async Task Handlers_RefuseTheNameOfAnAlternateDataStream_AndTheStreamIsLeftAlone()
+    {
+        var host = BackupTestFolder.TouchFile(_f.BackupsDir, "backup_20261215_101010.db.zip", DateTime.Now);
+        await File.WriteAllTextAsync(host + ":hidden", "payload");   // NTFS stream: Path.GetFullPath keeps the name inside the Backups folder
+        var page = NewPage();
+        const string name = "backup_20261215_101010.db.zip:hidden";
+
+        var download = await page.OnGetDownloadBackupAsync(name);
+        await page.OnPostDeleteBackupAsync(name);
+
+        download.Should().NotBeOfType<PhysicalFileResult>("a stream of another file is not a backup the page may serve");
+        (await File.ReadAllTextAsync(host + ":hidden")).Should().Be("payload", "and not one it may delete");
+    }
+
+    [Theory]
+    [InlineData("C:backup_20261215_101010.db.zip")]
+    [InlineData("x:y")]
+    public async Task EveryHandler_RefusesAFileNameWithAColon_AndNothingChanges(string name)
+    {
+        BackupTestFolder.TouchFile(_f.BackupsDir, "backup_20261215_101010.db.zip", DateTime.Now);
+        var liveSha = BackupTestFolder.Sha256Hex(_f.DbPath);
+        var page = NewPage();
+
+        await page.OnPostRestoreBackupAsync(name);
+        var download = await page.OnGetDownloadBackupAsync(name);
+        await page.OnPostDeleteBackupAsync(name);
+
+        Message(page, "ErrorMessage").Should().NotBeEmpty();
+        download.Should().NotBeOfType<PhysicalFileResult>();
+        BackupTestFolder.Sha256Hex(_f.DbPath).Should().Be(liveSha);
+        Names().Should().BeEquivalentTo(new[] { "backup_20261215_101010.db.zip" });
+    }
+
     [Fact]
     public async Task Delete_OfAZip_RemovesIt()
     {

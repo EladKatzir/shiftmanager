@@ -213,6 +213,23 @@ public sealed class DatabaseRestorerTests : IDisposable
     }
 
     [Fact]
+    public async Task Restore_PrunesOnlyPreRestoreCopies_NightlyManualAndHandPlacedFilesAreLeftAlone()
+    {
+        var now = DateTime.Now;
+        var others = new List<string>();
+        for (var i = 1; i <= 12; i++) others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, $"app.db.backup-{now.Date.AddDays(-i).AddHours(3):yyyyMMdd-HHmmss}-scheduled.zip", now.AddDays(-i)));
+        for (var i = 1; i <= 8; i++) others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, $"backup_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i)));
+        for (var i = 1; i <= 5; i++) BackupTestFolder.TouchFile(_f.BackupsDir, $"pre_restore_{now.AddDays(-i):yyyyMMdd_HHmmss}.db.zip", now.AddDays(-i));
+        others.Add(BackupTestFolder.TouchFile(_f.BackupsDir, "backup_old.db", now.AddYears(-1)));
+        PlainBackup("pick_me.db", tag: "pick");
+
+        await Restore("pick_me.db");
+
+        others.Should().OnlyContain(p => File.Exists(p));
+        Names("pre_restore_*").Should().HaveCount(3, "its own kind is pruned to the cap");
+    }
+
+    [Fact]
     public async Task Restore_NeverPrunesTheBackupItIsRestoringFrom_EvenAnOldPreRestoreCopy()
     {
         var now = DateTime.Now;

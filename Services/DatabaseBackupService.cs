@@ -47,6 +47,9 @@ public partial class DatabaseBackupService : BackgroundService
         _encryptionPassphrase = configuration.GetValue<string>("Backup:EncryptionPassphrase");
     }
 
+    /// <summary>Where the data purge wrote its pre-purge copies before PT-29 (<c>&lt;app folder&gt;\Backups</c>); settable for tests.</summary>
+    internal string LegacyBackupDirectory { get; init; } = Path.Combine(Directory.GetCurrentDirectory(), "Backups");
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         LogServiceStarted(_logger, _scheduledTime, BackupRetentionOptions.From(_configuration).Describe(), Path.GetFullPath(_backupDirectory));

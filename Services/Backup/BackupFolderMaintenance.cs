@@ -3,7 +3,11 @@ namespace ShiftManager.Services.Backup;
 /// <summary>What a retention pass did.</summary>
 /// <param name="Deleted">Names of the files deleted.</param>
 /// <param name="Failed">Names of the files that should have been deleted and could not be.</param>
-public sealed record BackupRetentionOutcome(IReadOnlyList<string> Deleted, IReadOnlyList<string> Failed);
+public sealed record BackupRetentionOutcome(IReadOnlyList<string> Deleted, IReadOnlyList<string> Failed)
+{
+    /// <summary>Backups dated after "now" (the clock was set back): never deleted, reported so the caller can warn.</summary>
+    public IReadOnlyList<string> FutureDated { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>PT-29 (R171): the Backups folder on disk: listing it and applying <see cref="BackupRetentionPolicy"/>.</summary>
 public static class BackupFolderMaintenance
@@ -31,12 +35,16 @@ public static class BackupFolderMaintenance
     }
 
     /// <summary>Deletes what the policy selects (and the <c>-wal</c>/<c>-shm</c> side files of those), and sweeps scratch
-    /// files older than a day. A file named in <paramref name="protectedNames"/> is never deleted.</summary>
+    /// files older than a day. A file named in <paramref name="protectedNames"/> is never deleted. When
+    /// <paramref name="classes"/> is given only those kinds are looked at (each writer rotates its own kind: a manual
+    /// backup never ages out a nightly one). Files dated after <paramref name="nowLocal"/> are never deleted and are
+    /// reported in <see cref="BackupRetentionOutcome.FutureDated"/>.</summary>
     public static BackupRetentionOutcome ApplyRetention(
         string directory,
         BackupRetentionOptions options,
         DateTime nowLocal,
-        IReadOnlyCollection<string>? protectedNames = null)
+        IReadOnlyCollection<string>? protectedNames = null,
+        IReadOnlyCollection<BackupClass>? classes = null)
     {
         var deleted = new List<string>();
         var failed = new List<string>();

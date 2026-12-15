@@ -20,12 +20,19 @@ public static class BackupFinalizer
     /// <param name="logger">Where the outcome is logged.</param>
     /// <param name="protectedNames">File names retention must not delete (the file a restore is reading).</param>
     /// <param name="cancellationToken">Cancels the zip; a cancelled zip leaves the original untouched.</param>
+    /// <param name="prune">
+    /// <c>false</c> zips the backup but rotates nothing (the nightly job passes <c>false</c> for a backup that did not pass
+    /// its integrity check: nothing good may be deleted on its account). When <c>true</c> only the kind of backup just
+    /// written is rotated (a nightly writer rotates nightly and pre-migration copies; manual, pre-restore and pre-purge
+    /// writers rotate their own kind), and the file just written is never deleted.
+    /// </param>
     public static async Task<BackupFinalizeResult> ZipAndPruneAsync(
         string backupPath,
         BackupRetentionOptions options,
         ILogger logger,
         IReadOnlyCollection<string>? protectedNames = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool prune = true)
     {
         var finalPath = backupPath;
         var zipped = false;

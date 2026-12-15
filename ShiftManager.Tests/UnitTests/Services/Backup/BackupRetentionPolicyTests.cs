@@ -111,10 +111,11 @@ public sealed class BackupRetentionPolicyTests
     }
 
     [Fact]
-    public void Nightly_FutureTimestamps_FallInNoWindow_ButTheNewestOfAKindIsAlwaysKept()
+    public void Nightly_FutureTimestamps_AreNeverDeleted_AndTonightsBackupKeepsItsPlace()
     {
-        // The clock was set back after these were written. They never count as "today", so tonight's backup keeps its
-        // place; only the newest of them is kept (it is the newest of the kind), the other one goes.
+        // The clock was set back after these were written (PT-29 fix round 1, I-1). They never count as "today", so
+        // tonight's backup keeps its place; and a backup dated in the future is never deleted: with the clock wrong
+        // the rotation cannot tell which backup is the old one.
         var tonight = Nightly(new DateTime(2026, 12, 16, 3, 0, 0));
         var older = Nightly(new DateTime(2026, 12, 15, 3, 0, 0));
         var future1 = Nightly(new DateTime(2026, 12, 30, 3, 0, 0));
@@ -122,7 +123,7 @@ public sealed class BackupRetentionPolicyTests
 
         var deleted = BackupRetentionPolicy.SelectForDeletion(new[] { tonight, older, future1, future2 }, Defaults, Now);
 
-        deleted.Should().BeEquivalentTo(new[] { future1.Name });
+        deleted.Should().BeEmpty();
     }
 
     [Theory]

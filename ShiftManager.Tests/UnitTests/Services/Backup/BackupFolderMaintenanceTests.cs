@@ -50,13 +50,12 @@ public sealed class BackupFolderMaintenanceTests : IDisposable
     }
 
     [Fact]
-    public void Scan_AFileWhoseNameHasNoTime_UsesItsWriteTime()
+    public void Scan_AFileWhoseNameHasNoTime_IsNotABackup()
     {
+        // PT-29 fix round 1 (I-3): a hand-placed backup_old.db is not one of ours; it is never listed, so never deleted.
         Touch("backup_old.db", new DateTime(2026, 5, 6, 7, 8, 9));
 
-        var scan = BackupFolderMaintenance.Scan(_f.BackupsDir);
-
-        scan.Should().ContainSingle().Which.TimestampLocal.Should().Be(new DateTime(2026, 5, 6, 7, 8, 9));
+        BackupFolderMaintenance.Scan(_f.BackupsDir).Should().BeEmpty();
     }
 
     [Fact]

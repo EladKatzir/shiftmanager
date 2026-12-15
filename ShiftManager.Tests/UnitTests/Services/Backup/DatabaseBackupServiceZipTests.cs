@@ -161,7 +161,7 @@ public sealed class DatabaseBackupServiceZipTests : IDisposable
 
         Names("app.db.backup-*").Should().BeEquivalentTo(new[] { Path.GetFileName(path), NightlyZip(now.Date.AddDays(-1).AddHours(3)) });
         Names("app.db.pre-migration-*").Should().HaveCount(2);
-        Names("backup_*").Should().HaveCount(4);
+        Names("backup_*").Should().HaveCount(9, "the nightly run prunes nightly and pre-migration copies only; manual backups are the Owner page's to prune (PT-29 fix round 1, I-2)");
     }
 
     [Fact]

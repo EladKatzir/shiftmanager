@@ -60,6 +60,19 @@ public sealed class BackupTestFolder : IDisposable
         Exec(conn, "COMMIT;");
     }
 
+    /// <summary>Overwrites whole data pages (1-based, page size 4096) with garbage: the header page stays intact, so the file still looks like SQLite but fails <c>integrity_check</c>.</summary>
+    public static void CorruptPages(string path, int firstPage, int lastPage)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None);
+        var garbage = new byte[4096];
+        Array.Fill(garbage, (byte)0xFF);
+        for (var page = firstPage; page <= lastPage; page++)
+        {
+            stream.Position = (page - 1L) * 4096;
+            stream.Write(garbage, 0, garbage.Length);
+        }
+    }
+
     public static string ReadTag(string path) => Scalar<string>(path, "SELECT Tag FROM Meta");
 
     public static long RowCount(string path) => Scalar<long>(path, "SELECT COUNT(*) FROM Rows");
