@@ -100,7 +100,7 @@ Without ``perf_baseline`` the test MEASURES and records (``ctx.save('perf_measur
 view, all HTTP 200, p95 computed by nearest rank, no view slower than the 5 s sanity ceiling. The threshold arithmetic and the refusals
 are proven by ``_selftest()`` on every run.
 
-Two lanes (HX-04): the test REFUSES to run (``ConfigError`` before any request) while the other lane's instance is listening - a timing result taken
+Lanes (HX-04): the test REFUSES to run (``ConfigError`` before any request) while another lane's instance is listening - a timing result taken
 next to another running instance (and its builds, tests, browsers) does not count. ``timed_get`` talks to this lane's port (``common.ISOLATED_PORT``).
 
 Not in the default selection: ``run_e2e.py --tag perf``.

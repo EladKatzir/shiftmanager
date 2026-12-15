@@ -56,11 +56,12 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         var historyBefore = await ReadHistoryAsync();
         historyBefore.Last().Should().Be(_template.VacuumMigrationId);
 
-        // Up to AddCalendarAnnotations itself, not "up to the latest": later migrations (PT-22 AuditLogSubjectUser, ...) have
-        // their own tests and must not change what this one pins.
-        await using (var ctx = PreP008DatabaseTemplate.Context(_cs))
+        // Migration 3 only: a migration added after it (PT-19 and later) is applied further down and has tests of its own, so this
+        // test keeps asserting what it was written for - that AddCalendarAnnotations adds exactly the six tables and their indexes.
+        await using (var target = PreP008DatabaseTemplate.Context(_cs))
         {
-            ctx.GetService<IMigrator>().Migrate(ctx.Database.GetMigrations().Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal)));
+            var id = target.Database.GetMigrations().Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+            target.GetService<IMigrator>().Migrate(id);
         }
         var after = await ReadSchemaAsync();
         var historyAfter = await ReadHistoryAsync();
@@ -82,12 +83,13 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         historyAfter.Skip(historyBefore.Count).Should().ContainSingle().Which.Should().EndWith(MigrationSuffix);
         var vacuumIndex = historyAfter.IndexOf(_template.VacuumMigrationId);
         historyAfter[vacuumIndex + 1].Should().EndWith(MigrationSuffix, "AddCalendarAnnotations is migration 3, right after ApiKeyVacuum");
-        (await ReadMigrationOrderAsync()).TakeWhile(m => !m.EndsWith(MigrationSuffix, StringComparison.Ordinal)).Append(historyAfter.Last())
-            .Should().Equal(historyAfter, "every migration up to this one is applied, in order, and no other");
+        (await ReadMigrationOrderAsync()).Should().StartWith(historyAfter, "the migrations applied so far are the first ones of the assembly, in order, and no other");
 
-        // Everything after it (the later migrations) is still pending here, and applying them is the later migrations' own tests.
+        await MigrateLikeStartupAsync(); // the rest of the assembly (later migrations), the way the application starts
+
         await using var ctxAfter = PreP008DatabaseTemplate.Context(_cs);
-        (await ctxAfter.Database.GetPendingMigrationsAsync()).Should().NotContain(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+        (await ctxAfter.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        ctxAfter.Database.HasPendingModelChanges().Should().BeFalse("the model snapshot matches the model exactly");
     }
 
     [Fact]

@@ -1,37 +1,37 @@
 <#
 .SYNOPSIS
-  Build and start an ISOLATED ShiftManager instance (lane 1: 127.0.0.1:5199, lane 2: 127.0.0.1:5198) on a fresh copy of the frozen source snapshot.
+  Build and start an ISOLATED ShiftManager instance (lane 1: 127.0.0.1:5199, lane 2: 5198, lane 3: 5197, lane 4: 5196, lane 5: 5195) on a fresh copy of the frozen source snapshot.
 
 .DESCRIPTION
-  Never touches the developer's app (:5000) or its app.db. Two lanes can run side by side (one per agent, README 'Two lanes'):
-  lane 1 is today's instance (no -Lane = lane 1, everything below as it always was); lane 2 uses the SAME names with the suffix -l2 and
-  its own port, DB copy, env file, logs, evidence root, build checkouts and PUBLISH folder. Steps (lane 1 names shown):
+  Never touches the developer's app (:5000) or its app.db. Up to five lanes can run side by side (one per agent, README 'Browser lanes'):
+  lane 1 is today's instance (no -Lane = lane 1, everything below as it always was); lane N (2-5) uses the SAME names with the suffix -lN and
+  its own port (5200-N), DB copy, env file, logs, evidence root, build checkouts and PUBLISH folder. Steps (lane 1 names shown):
    1. Stop the process LISTENING on 127.0.0.1:5199 - by PID, only after verifying it is ShiftManager.exe under THIS LANE's
       %TEMP%\sm-notes-pub* folder (stop_isolated.ps1 does the check; anything else aborts the run, never killed).
    2. Publish the selected build with `dotnet publish -c Release` into a folder that no process uses:
         default           the current checkout            -> %TEMP%\sm-notes-pub
         -Build <sha>      a read-only checkout made with `git worktree add --detach %TEMP%\sm-notes-wt\<sha> <sha>`
                           (the working tree is never touched)  -> %TEMP%\sm-notes-pub-<sha>
-      Lane 2: %TEMP%\sm-notes-wt-l2\<sha> -> %TEMP%\sm-notes-pub[-<sha>]-l2. A publish folder is NEVER shared between lanes: the app writes into
+      Lane N: %TEMP%\sm-notes-wt-lN\<sha> -> %TEMP%\sm-notes-pub[-<sha>]-lN. A publish folder is NEVER shared between lanes: the app writes into
       its own folder (Archives), and a lane republishes (deletes and rebuilds) its folder on every start - a lane can only ever delete its own.
    3. Unless -KeepDb: a fresh copy of the source with the SQLite online-backup API to %TEMP%\sm-notes-db\app.db
       (stale -wal/-shm deleted first). -CopyOnly stops here. The frozen snapshot (%TEMP%\sm-notes-src) is only READ, by both lanes.
    4. Start the apphost ShiftManager.exe from the publish folder on 127.0.0.1:5199 with ASPNETCORE_ENVIRONMENT,
       ConnectionStrings__Default, Backup__Directory, ApiKeyHmacSecret (+ Production / mail overrides).
    5. Wait for /Auth/Login = 200 (default timeout 420 s, see -StartupTimeoutSec; the elapsed time is recorded).
-   6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...); lane 2 writes
-      %TEMP%\sm-notes-env-l2.json and adds "lane": 2.
+   6. Write %TEMP%\sm-notes-env.json (SM_BASE, SM_DB, SM_EVID, PID, build sha, environment, connection string, ...); lane N writes
+      %TEMP%\sm-notes-env-lN.json and adds "lane": N.
 
   Locked file / file in use / stale binary => the script stops with BLOCKED (exit 5). It does not retry or work around.
 
-  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 [-Lane 2] [options]
-  Then:                    python tests\e2e\notes-excel\run_e2e.py [--lane 2]       (needs SM_TEST_PWD, see README.md)
+  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 [-Lane 2..5] [options]
+  Then:                    python tests\e2e\notes-excel\run_e2e.py [--lane 2..5]       (needs SM_TEST_PWD, see README.md)
 
   Exit codes: 0 ready / copy made, 2 foreign process on the lane's port, 3 port held on another address, 5 BLOCKED (locked file),
               6 start-up failed (started processes stopped and verified), 64 the lane or a port option is refused.
 
 .PARAMETER Lane
-  1 (default: today's instance, 127.0.0.1:5199) or 2 (127.0.0.1:5198, own folders with the suffix -l2). When omitted, the environment
+  1 (default: today's instance, 127.0.0.1:5199) or 2..5 (127.0.0.1:5200-N, own folders with the suffix -lN). When omitted, the environment
   variable SM_LANE is used; with neither the lane is 1. Any other value is refused (exit 64). Ports always derive from the lane.
 .PARAMETER Build
   Commit to build (e.g. e02fd55). Default: the current checkout (uncommitted changes included; recorded as buildDirty).
@@ -41,13 +41,13 @@
   Make the fresh copy and stop without starting an instance.
 .PARAMETER SourceDb
   Database to copy. Default: the frozen snapshot recorded in baseline\source_snapshot.json (hash verified). A dense performance data file belongs to
-  a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2): a file inside the OTHER lane's folder is refused.
+  a lane (lane 1: %TEMP%\sm-notes-dense, lane N: %TEMP%\sm-notes-dense-lN): a file inside ANOTHER lane's folder is refused.
 .PARAMETER Environment
   Development (default; dev seeders run) or Production (release state: no dev seeders, personas come from the snapshot).
 .PARAMETER Mail
-  Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 (lane 2: 5298) and point Email__* at it.
+  Start tests\e2e\notes-excel\mail_sink.py on 127.0.0.1:5299 (lane N: 5300-N) and point Email__* at it.
 .PARAMETER MailPort
-  Kept for old command lines: it must equal the lane's mail sink port (lane 1: 5299, lane 2: 5298); anything else is refused (exit 64).
+  Kept for old command lines: it must equal the lane's mail sink port (lane 1: 5299, lane N: 5300-N); anything else is refused (exit 64).
 .PARAMETER StartupTimeoutSec
   How long to wait for /Auth/Login (default 420). Measured on this machine: 74-120 s when idle, up to 271.6 s while a parallel job runs
   the full xUnit suite. The elapsed time is always recorded (env file: startupSeconds); a timeout names this parameter and the elapsed time.
@@ -74,7 +74,7 @@ Set-StrictMode -Version 2
 # Constants
 # ------------------------------------------------------------------------------------------------------------------
 $Harness = $PSScriptRoot
-. (Join-Path $Harness 'lane.ps1')       # the lane table (HX-04): ports and folder names of lane 1 / lane 2
+. (Join-Path $Harness 'lane.ps1')       # the lane table (HX-04, lanes 1-5): ports and folder names of every lane
 try {
     $LaneNo = Resolve-LaneNumber -Requested $Lane -FromEnv $env:SM_LANE
 } catch {
@@ -272,11 +272,11 @@ if (-not $KeepDb) {
         $SourceDb = [System.IO.Path]::GetFullPath($SourceDb)
         if (-not (Test-Path -LiteralPath $SourceDb)) { throw "-SourceDb not found: $SourceDb" }
         if ($SourceDb -ieq $DbPath) { throw '-SourceDb must not be the isolated instance database itself.' }
-        foreach ($n in 1, 2) {
+        foreach ($n in (Get-LaneNumbers)) {
             if ($SourceDb -ieq (Join-Path (Get-LaneConfig -Lane $n -Temp $Temp).db_dir 'app.db')) { throw "-SourceDb must not be the isolated instance database of lane $n." }
         }
-        # HX-04 fix round 1: the dense performance data files belong to a lane (lane 1: %TEMP%\sm-notes-dense, lane 2: %TEMP%\sm-notes-dense-l2); the other lane
-        # may regenerate or delete its folder at any time, so a lane starts only from its own files (or from files outside both folders)
+        # HX-04 fix round 1: the dense performance data files belong to a lane (lane 1: %TEMP%\sm-notes-dense, lane N: %TEMP%\sm-notes-dense-lN); another lane
+        # may regenerate or delete its folder at any time, so a lane starts only from its own files (or from files outside every lane's folder)
         $foreignDense = Get-ForeignDenseLane -Path $SourceDb -Lane $LaneNo -Temp $Temp
         if ($foreignDense -ne 0) { throw "-SourceDb $SourceDb lies in the dense data folder of lane $foreignDense; lane $LaneNo uses its own ($((Get-LaneConfig -Lane $LaneNo -Temp $Temp).dense_dir)) - make the file there with db.py backup." }
     } else {
