@@ -83,4 +83,38 @@ public sealed class NavSidebarNoRulesPinTests
 
         Sha(WithoutTheSidebarRulesLink(html)).Should().Be(OwnerEn, "minus the one new link the owner's sidebar is the base render; markup:\n" + html);
     }
+
+    [Fact]
+    public async Task TheRulesLink_IsInTheOwnersAccessHub_AfterTheRoleTemplates_AndNowhereElse()
+    {
+        var owner = await RenderAsync("owner");
+        var manager = await RenderAsync("manager");
+        var employee = await RenderAsync("employee");
+
+        SidebarRulesLink.IsMatch(owner).Should().BeTrue("the owner holds AdminAccess, so the Access hub lists the rules page");
+        var access = owner.IndexOf("data-nav-hub=\"Nav2_Access\"", StringComparison.Ordinal);
+        var link = owner.IndexOf("href=\"/Owner/Hub/SidebarRules\"", StringComparison.Ordinal);
+        var nextHub = owner.IndexOf("data-nav-hub=", access + 1, StringComparison.Ordinal);
+        access.Should().BeGreaterThan(-1);
+        link.Should().BeGreaterThan(access);
+        link.Should().BeLessThan(nextHub, "the link sits inside the Access hub, not a later one");
+        owner.IndexOf("href=\"/Owner/Hub/RoleTemplates\"", StringComparison.Ordinal).Should().BeLessThan(link);
+
+        SidebarRulesLink.IsMatch(manager).Should().BeFalse();
+        SidebarRulesLink.IsMatch(employee).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARule_RemovesItsItemsFromTheMarkup_AndLeavesTheRestOfTheSidebarAlone()
+    {
+        var plain = await RenderAsync("manager");
+        var html = await NavSidebarRenderKit.RenderSidebarAsync(
+            _renderer, NavSidebarRenderKit.BuildNav("manager", hidden: new[] { "Nav2_Approvals", "Nav2_People" }));
+
+        plain.Should().Contain("href=\"/Requests/Index\"").And.Contain("data-nav-hub=\"Nav2_People\"");
+        html.Should().NotContain("href=\"/Requests/Index\"");
+        html.Should().NotContain("data-nav-hub=\"Nav2_People\"");
+        html.Should().Contain("href=\"/Home/Index\"").And.Contain("href=\"/Calendar/Shifts\"").And.Contain("data-nav-hub=\"Nav2_Scheduling\"");
+        html.Length.Should().BeLessThan(plain.Length);
+    }
 }
