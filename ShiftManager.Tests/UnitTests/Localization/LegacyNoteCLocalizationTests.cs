@@ -57,17 +57,18 @@ public sealed class LegacyNoteCLocalizationTests
     }
 
     [Fact]
-    public void TheNewKey_IsAddedOnce_JustBeforeTheLegacyNoteBlock_OfEachResx()
+    public void TheNewKey_IsAddedOnce_AsOneBlock_InEachResx()
     {
+        // Was "...JustBeforeTheLegacyNoteBlock...": later work adds its own keys around this one (playtest fixes, R175; same relaxation as
+        // LegacyNoteLocalizationTests in 442855f), so the pin is "each key once, the keys together and in order", wherever the block sits.
         foreach (var file in new[] { "SharedResources.resx", "SharedResources.he-IL.resx" })
         {
             var names = XDocument.Load(Path.Combine(CssTestHelpers.LocateRepoRoot(), "Resources", file)).Root!
                 .Elements("data").Select(d => (string)d.Attribute("name")!).ToList();
             foreach (var key in NewKeys)
                 names.Count(n => n == key).Should().Be(1, $"{file}: '{key}' must not be duplicated");
-            var at = names.IndexOf("LegacyNote_WrittenBy");
-            at.Should().BeGreaterThan(0);
-            names[(at - NewKeys.Length)..at].Should().Equal(NewKeys, $"{file}: the new keys sit directly before LegacyNote_WrittenBy");
+            var start = names.IndexOf(NewKeys[0]);
+            names.Skip(start).Take(NewKeys.Length).Should().Equal(NewKeys, $"{file}: the new keys stay one block, in order");
         }
     }
 
