@@ -343,8 +343,10 @@ public partial class TableModel : PageModel
         else
         {
             // COMPANY MODE (original behavior): load shifts for current company only
-            instances = await _db.ShiftInstances
-                .Where(si => si.WorkDate >= StartDate && si.WorkDate <= EndDate)
+            // PT-15 (PD-1): the desk's shifts are the instances of the assignment rows stamped with the desk (plus
+            // never-staffed instances stamped with it). ShiftInstance.CompanyId is provenance: reading by it hid the desk's
+            // own shifts on instances stamped with another desk. companyId = the viewed desk (tenant resolver).
+            instances = await PersonShiftQueries.InstancesOfDesks(_db, new[] { companyId }, StartDate, EndDate)
                 .ToListAsync();
 
             var shiftTypeIdsWithInstances = instances.Select(si => si.ShiftTypeId).Distinct().ToHashSet();
@@ -376,7 +378,7 @@ public partial class TableModel : PageModel
                 .ToListAsync();
 
             var instanceIds = instances.Select(i => i.Id).ToList();
-            assignments = await _db.ShiftAssignments
+            assignments = await PersonShiftQueries.AssignmentsOfDesk(_db, companyId)
                 .Include(a => a.User)
                 .Include(a => a.Trainee)
                 .Where(a => instanceIds.Contains(a.ShiftInstanceId))
@@ -2355,9 +2357,10 @@ public partial class TableModel : PageModel
                     && sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
                 .Select(sa => new { UserId = sa.UserId!.Value, Date = sa.ShiftInstance!.WorkDate })
                 .ToListAsync()
-            : await _db.ShiftAssignments
-                .Where(sa => sa.UserId != null && empIds.Contains(sa.UserId!.Value)
-                    && sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
+            // PT-15 (PD-1): company mode reads the roster's shifts by the person (their rows, any desk's instance); empIds
+            // is the viewed desk's own employee roster built above.
+            : await PersonShiftQueries.AssignmentsOfUsers(_db, empIds)
+                .Where(sa => sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
                 .Select(sa => new { UserId = sa.UserId!.Value, Date = sa.ShiftInstance!.WorkDate })
                 .ToListAsync())
             .GroupBy(x => (x.UserId, x.Date))
@@ -2978,6 +2981,7 @@ public partial class TableModel : PageModel
             // Get all instances in the current view — molecule or company scoped
             List<ShiftInstance> instances;
             List<ShiftAssignment> assignments;
+            Dictionary<int, int>? companyModeFilled = null; // company mode: per-instance filled slots (all desks), counts only
 
             if (moleculeId.HasValue && jobTypeId.HasValue)
             {
@@ -3002,15 +3006,19 @@ public partial class TableModel : PageModel
             }
             else
             {
-                instances = await _db.ShiftInstances
-                    .Where(si => si.WorkDate >= startDate && si.WorkDate <= endDate)
+                // PT-15 (PD-1): the desk's shifts are the instances of the assignment rows stamped with the desk (plus
+                // never-staffed instances stamped with it); ShiftInstance.CompanyId is provenance. companyId = the
+                // VIEWED desk (tenant resolver - switcher-aware, the desk the old tenant filter pinned; the home-claim
+                // companyId above is not it). The fill count of an instance is its filled slots across ALL desks (counts
+                // only), so a shared instance is not reported as underfilled.
+                var viewedDeskId = _tenantResolver.GetCurrentTenantId();
+                instances = await PersonShiftQueries.InstancesOfDesks(_db, new[] { viewedDeskId }, startDate, endDate)
                     .Include(si => si.ShiftType)
                     .ToListAsync();
 
                 var instanceIds = instances.Select(i => i.Id).ToList();
-                assignments = await _db.ShiftAssignments
-                    .Where(a => instanceIds.Contains(a.ShiftInstanceId))
-                    .ToListAsync();
+                assignments = new List<ShiftAssignment>();
+                companyModeFilled = await PersonShiftQueries.FilledSlotCountsAsync(_db, instanceIds);
             }
 
             var conflicts = new List<object>();
@@ -3018,7 +3026,9 @@ public partial class TableModel : PageModel
             foreach (var instance in instances)
             {
                 var instanceAssignments = assignments.Where(a => a.ShiftInstanceId == instance.Id).ToList();
-                var filledCount = instanceAssignments.Count(a => a.UserId.HasValue);
+                var filledCount = companyModeFilled != null
+                    ? companyModeFilled.GetValueOrDefault(instance.Id)
+                    : instanceAssignments.Count(a => a.UserId.HasValue);
                 var localizedShiftName = await LocalizeShiftTypeName(instance.ShiftType);
 
                 // Check if underfilled

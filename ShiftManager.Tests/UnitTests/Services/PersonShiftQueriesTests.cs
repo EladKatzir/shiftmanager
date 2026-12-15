@@ -151,4 +151,107 @@ public sealed class PersonShiftQueriesTests : IDisposable
 
         rows.Should().BeEmpty();
     }
+
+    // ---- desk readers (PT-15) --------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task AssignmentsOfDesk_ReturnsTheRowsStampedWithTheDesk_OnAnyInstance_IncludingEmptySlots()
+    {
+        var hq = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq,
+            (PersonShiftWorld.Viewer, PersonShiftWorld.Own), (PersonShiftWorld.Other, PersonShiftWorld.Foreign), ((int?)null, PersonShiftWorld.Own));
+        var own = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(3), PersonShiftWorld.Own,
+            (PersonShiftWorld.Viewer, PersonShiftWorld.Own), (PersonShiftWorld.Other, PersonShiftWorld.Foreign));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        var rows = await PersonShiftQueries.AssignmentsOfDesk(db, PersonShiftWorld.Own)
+            .Include(sa => sa.ShiftInstance).ThenInclude(si => si.ShiftType).ToListAsync();
+
+        rows.Select(r => r.Id).Should().BeEquivalentTo(new[] { hq.SlotIds[0], hq.SlotIds[2], own.SlotIds[0] },
+            "the desk's two filled rows and its empty slot; the other desk's rows never");
+        rows.Should().OnlyContain(r => r.CompanyId == PersonShiftWorld.Own && r.ShiftInstance != null && r.ShiftInstance.ShiftType != null);
+    }
+
+    [Fact]
+    public async Task AssignmentsOfDesk_MultiDeskUserViewingTheSecondDesk_GetsThatDesksRows()
+    {
+        var shared = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq,
+            (PersonShiftWorld.MultiDesk, PersonShiftWorld.Own), (PersonShiftWorld.MultiDesk, PersonShiftWorld.Foreign));
+        using var db = _world.ForDesk(PersonShiftWorld.Foreign);
+
+        var rows = await PersonShiftQueries.AssignmentsOfDesk(db, PersonShiftWorld.Foreign).ToListAsync();
+
+        rows.Should().ContainSingle().Which.Id.Should().Be(shared.SlotIds[1]);
+    }
+
+    [Fact]
+    public async Task AssignmentsOfDesks_ReturnsTheUnionOfTheListedDesks_AndNothingOfOthers()
+    {
+        var a = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq,
+            (PersonShiftWorld.Viewer, PersonShiftWorld.Own), (PersonShiftWorld.Other, PersonShiftWorld.Foreign), (PersonShiftWorld.Colleague, PersonShiftWorld.Hq));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        var rows = await PersonShiftQueries.AssignmentsOfDesks(db, new[] { PersonShiftWorld.Own, PersonShiftWorld.Foreign }).ToListAsync();
+
+        rows.Select(r => r.Id).Should().BeEquivalentTo(new[] { a.SlotIds[0], a.SlotIds[1] });
+        (await PersonShiftQueries.AssignmentsOfDesks(db, Array.Empty<int>()).CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task InstancesOfDesks_AreTheInstancesOfTheDesksRows_PlusNeverStaffedInstancesStampedWithTheDesk()
+    {
+        var hqWithOwnRow = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own), (PersonShiftWorld.Other, PersonShiftWorld.Foreign));
+        var ownStampedOnlyForeignRow = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(3), PersonShiftWorld.Own, (PersonShiftWorld.Other, PersonShiftWorld.Foreign));
+        var ownStampedRowless = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(4), PersonShiftWorld.Own);
+        var foreignStampedRowless = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(4), PersonShiftWorld.Foreign);
+        var ownEmptySlotOnly = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(5), PersonShiftWorld.Hq, ((int?)null, PersonShiftWorld.Own));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        var ids = await PersonShiftQueries.InstancesOfDesks(db, new[] { PersonShiftWorld.Own }, PersonShiftWorld.Day(0), PersonShiftWorld.Day(6))
+            .Select(si => si.Id).ToListAsync();
+
+        ids.Should().BeEquivalentTo(new[] { hqWithOwnRow.InstanceId, ownStampedRowless.InstanceId, ownEmptySlotOnly.InstanceId });
+        ids.Should().NotContain(new[] { ownStampedOnlyForeignRow.InstanceId, foreignStampedRowless.InstanceId });
+    }
+
+    [Fact]
+    public async Task InstancesOfDesks_RangeIsInclusive_OnBothEnds()
+    {
+        var first = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        var last = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(4), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(1), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(5), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        var ids = await PersonShiftQueries.InstancesOfDesks(db, new[] { PersonShiftWorld.Own }, PersonShiftWorld.Day(2), PersonShiftWorld.Day(4))
+            .Select(si => si.Id).ToListAsync();
+
+        ids.Should().BeEquivalentTo(new[] { first.InstanceId, last.InstanceId });
+    }
+
+    [Fact]
+    public async Task FilledSlotCounts_CountFilledSlotsAcrossAllDesks_NotEmptySlots()
+    {
+        var shared = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq,
+            (PersonShiftWorld.Viewer, PersonShiftWorld.Own), (PersonShiftWorld.Other, PersonShiftWorld.Foreign), ((int?)null, PersonShiftWorld.Own));
+        var staffedByOneDesk = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(3), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        var empty = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(4), PersonShiftWorld.Own, ((int?)null, PersonShiftWorld.Own));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        var counts = await PersonShiftQueries.FilledSlotCountsAsync(db, new[] { shared.InstanceId, staffedByOneDesk.InstanceId, empty.InstanceId });
+
+        counts[shared.InstanceId].Should().Be(2);
+        counts[staffedByOneDesk.InstanceId].Should().Be(1);
+        counts.ContainsKey(empty.InstanceId).Should().BeFalse("no filled slot: absent, read as 0");
+    }
+
+    [Fact]
+    public async Task FilledSlotCounts_OnlyTheAskedInstances_AndEmptyInputIsEmpty()
+    {
+        var a = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(3), PersonShiftWorld.Hq, (PersonShiftWorld.Other, PersonShiftWorld.Foreign));
+        using var db = _world.ForDesk(PersonShiftWorld.Own);
+
+        (await PersonShiftQueries.FilledSlotCountsAsync(db, new[] { a.InstanceId })).Keys.Should().BeEquivalentTo(new[] { a.InstanceId });
+        (await PersonShiftQueries.FilledSlotCountsAsync(db, Array.Empty<int>())).Should().BeEmpty();
+    }
 }

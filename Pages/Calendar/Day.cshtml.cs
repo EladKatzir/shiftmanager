@@ -190,22 +190,25 @@ public class DayModel : PageModel
         if (!companyIds.Any())
             return items;
 
-        // IgnoreQueryFilters: companyIds already scoped by ScopeFilterService —
-        // EF tenant filter would restrict to single company, breaking molecule/area scopes
-        var instances = await _db.ShiftInstances
-            .IgnoreQueryFilters()
+        // PT-15 (PD-1): a desk's shifts are the assignments stamped with the desk. ShiftInstance.CompanyId is provenance
+        // (the desk whose user created the molecule-wide row), so selecting instances by it hid the desk's own shifts on
+        // instances stamped with another desk and listed other desks' people on the instances that did show.
+        // companyIds were already scoped by ScopeFilterService; the instance filter is dropped by PersonShiftQueries.
+        var instances = await PersonShiftQueries.InstancesOfDesks(_db, companyIds, dates.First(), dates.Last())
             .Include(si => si.ShiftType)
-            .Where(si => companyIds.Contains(si.CompanyId) && si.WorkDate >= dates.First() && si.WorkDate <= dates.Last())
             .ToListAsync();
 
         var instanceIds = instances.Select(i => i.Id).ToList();
 
-        // IgnoreQueryFilters on both tables: assignments and users may belong to different companies
-        var assignments = await (from a in _db.ShiftAssignments.IgnoreQueryFilters()
+        // Listed names: the desks' own rows only (users may belong to different companies of the scope)
+        var assignments = await (from a in PersonShiftQueries.AssignmentsOfDesks(_db, companyIds)
                                 join u in _db.Users.IgnoreQueryFilters() on a.UserId equals u.Id
                                 where instanceIds.Contains(a.ShiftInstanceId)
                                 select new { a.ShiftInstanceId, a.UserId, UserName = u.DisplayName, a.TraineeUserId })
                                 .ToListAsync();
+
+        // Staffing numerator: filled slots of the whole instance (all desks), counts only
+        var filledByInstance = await PersonShiftQueries.FilledSlotCountsAsync(_db, instanceIds);
 
         var assignmentsByInstance = assignments.GroupBy(a => a.ShiftInstanceId)
             .ToDictionary(g => g.Key, g => g.ToList());
@@ -242,7 +245,7 @@ public class DayModel : PageModel
                         IsCurrentUser = isCurrentUser || isTrainee,
                         ManagementUrl = FormattableString.Invariant($"/Calendar/Table?date={instance.WorkDate:yyyy-MM-dd}"),
                         Details = string.IsNullOrEmpty(instance.Name) ? shiftTypeNames.GetValueOrDefault(instance.ShiftTypeId, instance.ShiftType.Name) : instance.Name,
-                        StaffingInfo = $"{shiftAssignments.Count}/{instance.StaffingRequired}",
+                        StaffingInfo = $"{filledByInstance.GetValueOrDefault(instance.Id)}/{instance.StaffingRequired}",
                         IsTrainee = isTrainee
                     });
                 }
@@ -263,7 +266,7 @@ public class DayModel : PageModel
                     IsCurrentUser = false,
                     ManagementUrl = FormattableString.Invariant($"/Calendar/Table?date={instance.WorkDate:yyyy-MM-dd}"),
                     Details = shiftTypeNames.GetValueOrDefault(instance.ShiftTypeId, instance.ShiftType.Name),
-                    StaffingInfo = $"0/{instance.StaffingRequired}"
+                    StaffingInfo = $"{filledByInstance.GetValueOrDefault(instance.Id)}/{instance.StaffingRequired}"
                 });
             }
         }

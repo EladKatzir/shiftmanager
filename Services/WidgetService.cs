@@ -371,11 +371,14 @@ public class WidgetService : IWidgetService
         var shiftTypeNames = brShiftTypes.ToDictionary(st => st.Id, st => st.Name);
 
         // Security: IgnoreQueryFilters — on-call contacts are cross-company by design
+        // PT-15 (PD-1): the desk's on-call people are the assignment rows stamped with the desk; the instance's own stamp
+        // (provenance) is not a filter - a desk member on an instance stamped with another desk was missing from the widget.
+        // SECURITY-AUDITED: bounded by sa.CompanyId == companyId (the viewed desk), as before.
         var onDutyData = await _context.ShiftInstances
             .IgnoreQueryFilters()
-            .Where(si => si.WorkDate == targetDate && si.CompanyId == companyId && brShiftTypeIds.Contains(si.ShiftTypeId))
+            .Where(si => si.WorkDate == targetDate && brShiftTypeIds.Contains(si.ShiftTypeId))
             .Join(
-                _context.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.UserId != null && sa.CompanyId == companyId),
+                PersonShiftQueries.AssignmentsOfDesk(_context, companyId).Where(sa => sa.UserId != null),
                 si => si.Id,
                 sa => sa.ShiftInstanceId,
                 (si, sa) => new { si.ShiftTypeId, sa.UserId }

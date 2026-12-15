@@ -225,13 +225,11 @@ namespace ShiftManager.Pages.Home
             var next30Days = today.AddDays(30);
 
             // Phase 2C: Parallelize independent queries using Task.WhenAll
-            var shiftsInPeriodTask = _context.ShiftInstances
-                .Where(si => si.CompanyId == companyId && si.WorkDate >= today && si.WorkDate < next30Days)
+            // PT-15 (PD-1): the desk's shifts are the instances of the assignments stamped with the desk (plus never-staffed
+            // instances stamped with it). ShiftInstance.CompanyId is provenance, so comparing the instance's desk with the
+            // assignment's desk counted a shift as unassigned whenever the two differed.
+            var shiftsInPeriodTask = PersonShiftQueries.InstancesOfDesks(_context, new[] { companyId }, today, next30Days.AddDays(-1))
                 .Include(si => si.ShiftType)
-                .ToListAsync();
-
-            var assignmentsTask = _context.ShiftAssignments
-                .Where(sa => sa.CompanyId == companyId && sa.UserId != null && sa.ShiftInstance.WorkDate >= today && sa.ShiftInstance.WorkDate < next30Days)
                 .ToListAsync();
 
             var pendingTimeOffTask = _context.TimeOffRequests
@@ -243,15 +241,16 @@ namespace ShiftManager.Pages.Home
                 .CountAsync();
 
             // Wait for all queries to complete in parallel
-            await Task.WhenAll(shiftsInPeriodTask, assignmentsTask, pendingTimeOffTask, pendingSwapsTask);
+            await Task.WhenAll(shiftsInPeriodTask, pendingTimeOffTask, pendingSwapsTask);
 
             // Extract results
             var shiftsInPeriod = shiftsInPeriodTask.Result;
-            var assignments = assignmentsTask.Result;
             PendingTimeOffCount = pendingTimeOffTask.Result;
             PendingSwapsCount = pendingSwapsTask.Result;
 
-            var assignmentsByShift = assignments.GroupBy(a => a.ShiftInstanceId).ToDictionary(g => g.Key, g => g.Count());
+            // "Assigned" is the whole instance's filled slots (all desks): a shared molecule-wide instance is staffed when
+            // all of its slots are, not when the viewed desk's own rows reach StaffingRequired. Counts only.
+            var assignmentsByShift = await PersonShiftQueries.FilledSlotCountsAsync(_context, shiftsInPeriod.Select(si => si.Id).ToList());
 
             UnassignedShiftsCount = shiftsInPeriod.Count(si =>
             {
