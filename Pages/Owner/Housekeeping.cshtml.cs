@@ -106,6 +106,8 @@ public class HousekeepingModel : PageModel
         return RedirectToPage();
     }
 
+    public Task<IActionResult> OnPostVacuumNowAsync() => throw new NotImplementedException();
+
     /// <summary>
     /// Downloads one archive zip. The table must be exactly an enum name and the month an exact <c>yyyy-MM</c> (or <c>yyyy-MM-N</c>) id:
     /// anything else is a 400 before a path is built, and the path itself is built by the archiver, never from the request.

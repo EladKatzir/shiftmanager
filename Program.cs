@@ -463,6 +463,7 @@ builder.Services.AddSingleton<ISystemAuditWriter, SystemAuditWriter>();
 builder.Services.AddSingleton<IDiskSpace, DriveDiskSpace>();
 builder.Services.AddSingleton<IMonthlyArchiver, MonthlyArchiver>();
 builder.Services.AddSingleton<INotificationCleanup, NotificationCleanup>();
+builder.Services.AddSingleton<IDatabaseVacuum, SqliteDatabaseVacuum>();
 builder.Services.AddSingleton<DataHousekeepingJob>();
 builder.Services.AddSingleton<IHousekeepingRunner>(sp => sp.GetRequiredService<DataHousekeepingJob>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DataHousekeepingJob>());

@@ -46,6 +46,8 @@ public sealed class HousekeepingWorld : IAsyncDisposable
     {
         Fixture = fixture;
         Telemetry = telemetry;
+        Vacuum = new Mock<IDatabaseVacuum>();
+        Vacuum.Setup(v => v.VacuumAsync(It.IsAny<CancellationToken>())).ReturnsAsync(VacuumResult.Done(1_000_000, 600_000, TimeSpan.FromSeconds(2)));
         Root = root;
         Time = time;
         Configuration = configuration;
@@ -61,6 +63,13 @@ public sealed class HousekeepingWorld : IAsyncDisposable
     public string ArchiveRoot => Path.Combine(Root, "Archives", "housekeeping");
 
     public FixedTimeProvider Time { get; }
+
+    /// <summary>The vacuum the jobs of this world call (a double: the real file-level vacuum is tested on its own temp database).</summary>
+    public Mock<IDatabaseVacuum> Vacuum { get; }
+
+    /// <summary>The UTC instant of a local wall-clock time (the housekeeping window and day rules use the machine's local time).</summary>
+    public static DateTime LocalToUtc(int year, int month, int day, int hour, int minute) =>
+        TimeZoneInfo.ConvertTimeToUtc(new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Unspecified), TimeZoneInfo.Local);
 
     public IConfiguration Configuration { get; }
 
@@ -112,8 +121,8 @@ public sealed class HousekeepingWorld : IAsyncDisposable
 
     public NotificationCleanup NewNotificationCleanup() => new(Scopes, Settings, NullLogger<NotificationCleanup>.Instance, Time);
 
-    public DataHousekeepingJob NewJob(IMonthlyArchiver? archiver = null) =>
-        new(Scopes, archiver ?? NewArchiver(), NewNotificationCleanup(), Settings, NewAuditWriter(), NullLogger<DataHousekeepingJob>.Instance, Time);
+    public DataHousekeepingJob NewJob(IMonthlyArchiver? archiver = null, IDatabaseVacuum? vacuum = null) =>
+        new(Scopes, archiver ?? NewArchiver(), NewNotificationCleanup(), vacuum ?? Vacuum.Object, Settings, NewAuditWriter(), NullLogger<DataHousekeepingJob>.Instance, Time);
 
     /// <summary>A user who can author notes and receive notifications (desk <see cref="DeskId"/>).</summary>
     public async Task<int> AddUserAsync(string email = "u@test")

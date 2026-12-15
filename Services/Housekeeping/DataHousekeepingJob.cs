@@ -24,6 +24,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
     private readonly IServiceScopeFactory _scopes;
     private readonly IMonthlyArchiver _archiver;
     private readonly INotificationCleanup _notifications;
+    private readonly IDatabaseVacuum _vacuum;
     private readonly HousekeepingSettings _settings;
     private readonly ISystemAuditWriter _audit;
     private readonly ILogger<DataHousekeepingJob> _logger;
@@ -36,6 +37,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         IServiceScopeFactory scopes,
         IMonthlyArchiver archiver,
         INotificationCleanup notifications,
+        IDatabaseVacuum vacuum,
         HousekeepingSettings settings,
         ISystemAuditWriter audit,
         ILogger<DataHousekeepingJob> logger,
@@ -44,6 +46,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         _scopes = scopes;
         _archiver = archiver;
         _notifications = notifications;
+        _vacuum = vacuum;
         _settings = settings;
         _audit = audit;
         _logger = logger;
@@ -136,6 +139,8 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         HousekeepingLog.RunFinished(_logger, kind.ToString(), mode.ToString(), report.Archives.Count(a => a.ZipPath != null), report.RowsDeleted, report.Errors.Count, report.Duration.TotalSeconds);
         return report;
     }
+
+    public Task<VacuumResult> VacuumNowAsync(CancellationToken ct = default) => throw new NotImplementedException();
 
     private HousekeepingRunReport NotRun(HousekeepingRunReport report, string reason)
     {

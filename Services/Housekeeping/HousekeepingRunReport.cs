@@ -35,6 +35,9 @@ public sealed class HousekeepingRunReport
     /// <summary>The notification cleanup (PT-28): null when it did not run.</summary>
     public NotificationCleanupResult? Notifications { get; set; }
 
+    /// <summary>The monthly vacuum (PT-30): null when this run did not try one.</summary>
+    public VacuumResult? Vacuum { get; set; }
+
     /// <summary>Problems that did not stop the run (a table that could not be archived, a cleanup that threw).</summary>
     public List<string> Errors { get; } = new();
 
