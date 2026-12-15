@@ -12,16 +12,18 @@ namespace ShiftManager.Extensions;
 public static class ShiftTypeExtensions
 {
     /// <summary>
-    /// Returns the correct display name for a ShiftType, matching the three-layer lookup of the
-    /// <c>&lt;loc&gt;</c> tag helper and then falling back to DB-stored <c>NameHe</c> / <c>NameEn</c>
-    /// so that runtime-generated keys like <c>ShiftType_CUSTOM_*_Name</c> — which were never
-    /// seeded into the <c>.resx</c> files — no longer leak as raw text in dropdowns and badges.
+    /// Returns the correct display name for a ShiftType, in the current UI language. Since the PT-12b follow-up this is the SAME
+    /// chain as <see cref="ICompanyLocalizationService.ResolveShiftTypeNameAsync"/> (used by the calendars, Home, the timeline...),
+    /// so the owner's Programs pages and the calendars name a type identically (they used to differ: this method skipped the
+    /// <c>ShiftType_{Key}</c> and raw-key resx lookups, so HOME_AM/HOME_PM showed "After" instead of "After (AM)" / "After (PM)").
     ///
-    /// Lookup order:
-    ///   1. Company override (<see cref="ICompanyLocalizationService.GetOverrideValueAsync"/>)
-    ///   2. Base <c>.resx</c> (only resolves for canonical seeded keys)
-    ///   3. DB <c>NameHe</c> / <c>NameEn</c> selected by current UI culture
+    /// Lookup order (with a resolver and a desk id):
+    ///   1. Company override for <c>NameKey</c>, then for the raw <c>Key</c>
+    ///   2. Base <c>.resx</c>: <c>NameKey</c>, then <c>ShiftType_{Key}</c>, then the raw <c>Key</c>
+    ///   3. DB <c>NameHe</c> / <c>NameEn</c> selected by the UI culture (so runtime-generated custom keys never leak as raw text)
     ///   4. Computed <see cref="ShiftType.Name"/> (predefined English names from <c>Key</c>)
+    /// Without a resolver or a desk id (<paramref name="overrideService"/> null or <paramref name="companyId"/> 0) the same chain
+    /// runs from step 2 (<see cref="ShiftTypeNames.FromResources"/>): no company override can be read.
     /// </summary>
     public static async Task<string> GetDisplayNameAsync(
         this ShiftType st,
@@ -34,33 +36,15 @@ public static class ShiftTypeExtensions
         var culture = CultureInfo.CurrentUICulture;
         var isHebrew = culture.TwoLetterISOLanguageName
             .Equals("he", StringComparison.OrdinalIgnoreCase);
+        // The override table and the resolver's Hebrew test are keyed on the full culture name.
+        var cultureName = isHebrew ? "he-IL" : culture.Name;
 
-        // 1. Company-scoped runtime override (editable via Blueprints "Edit Name" button).
-        if (!string.IsNullOrWhiteSpace(st.NameKey) && overrideService != null && companyId > 0)
-        {
-            var overrideValue = await overrideService.GetOverrideValueAsync(
-                companyId, culture.Name, st.NameKey);
-            if (!string.IsNullOrEmpty(overrideValue))
-                return overrideValue;
-        }
+        // With a resolver and a desk: the resolver's own chain (company override for NameKey and for the raw Key, then the resx
+        // chain, then NameHe / NameEn, then the computed name) - exactly what the calendars use.
+        if (overrideService != null && companyId > 0)
+            return await overrideService.ResolveShiftTypeNameAsync(st, companyId, cultureName);
 
-        // 2. Base .resx — succeeds only for canonical seeded keys
-        //    (ShiftType_MORNING_Name, ShiftType_OFFLINE_Name, etc.)
-        if (!string.IsNullOrWhiteSpace(st.NameKey))
-        {
-            var localized = localizer[st.NameKey];
-            if (!localized.ResourceNotFound && !string.IsNullOrEmpty(localized.Value))
-                return localized.Value;
-        }
-
-        // 3. DB-backed culture-appropriate display name for user-created custom types.
-        if (isHebrew && !string.IsNullOrWhiteSpace(st.NameHe))
-            return st.NameHe;
-
-        if (!isHebrew && !string.IsNullOrWhiteSpace(st.NameEn))
-            return st.NameEn;
-
-        // 4. Final fallback — the computed English Name (see ShiftType.Name switch).
-        return st.Name;
+        // No resolver / no desk (nothing to read overrides from): the resolver's resource-only part.
+        return ShiftTypeNames.FromResources(localizer, st, cultureName);
     }
 }
