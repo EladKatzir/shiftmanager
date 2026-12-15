@@ -220,7 +220,7 @@ namespace ShiftManager.Pages.Home
             DeclinedRequestsCount = requests.Count(r => r.Status == RequestStatus.Declined);
         }
 
-        private async Task LoadManagerDataAsync(int companyId, DateOnly today)
+        internal async Task LoadManagerDataAsync(int companyId, DateOnly today)
         {
             var next30Days = today.AddDays(30);
 
