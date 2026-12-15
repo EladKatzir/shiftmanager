@@ -1,31 +1,31 @@
 <#
 .SYNOPSIS
-  Stop the ISOLATED ShiftManager instance of a lane (lane 1: 127.0.0.1:5199, lane 2: 127.0.0.1:5198) and the mail sink, if run_isolated.ps1 -Mail started one.
+  Stop the ISOLATED ShiftManager instance of a lane (lane 1: 127.0.0.1:5199, lane 2: 5198, lane 3: 5197, lane 4: 5196, lane 5: 5195) and the mail sink, if run_isolated.ps1 -Mail started one.
 
 .DESCRIPTION
   Safety rules (CLAUDE.md section 3 - executable lock policy):
-   * Only a process that LISTENS on the lane's port on 127.0.0.1 is considered (lane 1: 5199, lane 2: 5198), and it is stopped BY PID - never by image name.
+   * Only a process that LISTENS on the lane's port on 127.0.0.1 is considered (lane 1: 5199, lane N: 5200-N), and it is stopped BY PID - never by image name.
    * Before stopping, its executable must be ShiftManager.exe inside THIS LANE's publish folder under %TEMP%: lane 1 = sm-notes-pub*
-     (never a lane-2 folder), lane 2 = sm-notes-pub[-<sha>]-l2 exactly. Anything else holding the port (the developer's app, the other
+     (never the folder of lanes 2-5), lane N = sm-notes-pub[-<sha>]-lN exactly. Anything else holding the port (the developer's app, another
      lane's instance, any other program) is reported with its PID and path and is NEVER killed.
    * A listener on the lane's port bound to another address (0.0.0.0, ::, ::1) is reported and left alone.
    * After the stop the script waits until the process is gone and the port is free; if it is not, it reports
      BLOCKED and exits non-zero - callers must not rebuild or retry around that.
    * The mail sink is stopped only when it is the PID recorded in THIS lane's env file, runs mail_sink.py and was started on this lane's mail port.
-   * Everything else (env file, worktree folder) derives from the lane: this script never touches the other lane's files.
+   * Everything else (env file, worktree folder) derives from the lane: this script never touches another lane's files.
 
   Exit codes: 0 nothing running / stopped, 2 foreign process on the lane's 127.0.0.1 port (not touched),
               3 the lane's port held on another address (not touched), 4 the isolated instance would not stop (BLOCKED),
-              64 the lane is refused (only 1 and 2 exist; -Lane and SM_LANE must agree).
+              64 the lane is refused (only 1 to 5 exist; -Lane and SM_LANE must agree).
 
-  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 [-Lane 2]
+  Windows PowerShell 5.1:  powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 [-Lane 2..5]
 
 .PARAMETER Lane
-  1 (default: today's instance on 127.0.0.1:5199) or 2 (127.0.0.1:5198, folders with the suffix -l2). When omitted, the environment
+  1 (default: today's instance on 127.0.0.1:5199) or 2..5 (127.0.0.1:5200-N, folders with the suffix -lN). When omitted, the environment
   variable SM_LANE is used; with neither the lane is 1. A port is never given free-form.
 .PARAMETER RemoveWorktrees
-  Also remove the read-only checkouts that `run_isolated.ps1 -Build <sha>` created for THIS lane under %TEMP%\sm-notes-wt (lane 2: sm-notes-wt-l2)
-  (git worktree remove --force, then git worktree prune). The other lane's checkouts are never touched.
+  Also remove the read-only checkouts that `run_isolated.ps1 -Build <sha>` created for THIS lane under %TEMP%\sm-notes-wt (lane N: sm-notes-wt-lN)
+  (git worktree remove --force, then git worktree prune). Another lane's checkouts are never touched.
 .PARAMETER Quiet
   Print only problems.
 #>
@@ -55,12 +55,12 @@ $Addr = $LaneCfg.host
 $EnvFile = $LaneCfg.env_file
 $WtRoot = $LaneCfg.wt_root
 $LaneTag = if ($LaneNo -eq 1) { '' } else { " [lane $LaneNo]" }
-$PubPattern = if ($LaneNo -eq 1) { 'sm-notes-pub*' } else { 'sm-notes-pub*-l2 (the publish folder of lane 2)' }   # only used in messages; the decision is Test-LanePublishExe
+$PubPattern = if ($LaneNo -eq 1) { 'sm-notes-pub*' } else { "sm-notes-pub*-l$LaneNo (the publish folder of lane $LaneNo)" }   # only used in messages; the decision is Test-LanePublishExe
 
 function Write-Info([string]$Message) { if (-not $Quiet) { Write-Host $Message } }
 
 function Test-IsolatedExe([string]$Path) {
-    # True only for <TEMP>\<this lane's publish folder>\ShiftManager.exe (lane 1: sm-notes-pub*, never a lane-2 folder; lane 2: sm-notes-pub[-sha]-l2)
+    # True only for <TEMP>\<this lane's publish folder>\ShiftManager.exe (lane 1: sm-notes-pub*, never the folder of lanes 2-5; lane N: sm-notes-pub[-sha]-lN)
     return (Test-LanePublishExe -Path $Path -Lane $LaneNo -Temp $Temp)
 }
 
@@ -95,7 +95,7 @@ function Set-EnvFileStopped {
     [System.IO.File]::WriteAllText($EnvFile, ($j | ConvertTo-Json -Depth 8) + "`n", (New-Object System.Text.UTF8Encoding($false)))
 }
 
-# --- 1. the instance on the lane's port (lane 1: 127.0.0.1:5199, lane 2: 127.0.0.1:5198) ---------------------------
+# --- 1. the instance on the lane's port (lane 1: 127.0.0.1:5199, lane N: 127.0.0.1:5200-N) ---------------------------
 $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 $foreignAddr = @($listeners | Where-Object { $_.LocalAddress -ne $Addr })
 if ($foreignAddr.Count -gt 0) {
@@ -140,13 +140,13 @@ if (Test-Path -LiteralPath $EnvFile) {
     if ($sinkPid) {
         $si = Get-ProcInfo ([int]$sinkPid)
         if ($si) {
-            # it must be a mail_sink.py started on THIS lane's mail port (lane 1: 5299, lane 2: 5298)
+            # it must be a mail_sink.py started on THIS lane's mail port (lane 1: 5299, lane N: 5300-N)
             if ($si.CommandLine -like '*mail_sink.py*' -and ([string]$si.CommandLine -match "--port\s+$MailPort(?!\d)") -and $si.ExecutablePath -and ((Split-Path -Leaf $si.ExecutablePath) -like 'python*.exe')) {
                 Write-Info "Stopping mail sink PID $sinkPid"
                 Stop-Process -Id ([int]$sinkPid) -ErrorAction Stop
                 if (-not (Wait-ProcessGone ([int]$sinkPid))) { Write-Host "BLOCKED: mail sink PID $sinkPid did not exit."; exit 4 }
             } else {
-                # lane 1: the exact text it always had; lane 2 names its lane and port
+                # lane 1: the exact text it always had; lanes 2-5 name their lane and port
                 $sinkName = if ($LaneNo -eq 1) { 'the mail sink' } else { "the mail sink of lane $LaneNo (port $MailPort)" }
                 Write-Host "NOTE: PID $sinkPid from $(Split-Path -Leaf $EnvFile) is not $sinkName any more ($($si.ExecutablePath)); leaving it alone."
             }

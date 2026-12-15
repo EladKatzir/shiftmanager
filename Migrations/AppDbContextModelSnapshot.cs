@@ -1002,6 +1002,9 @@ namespace ShiftManager.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("SubjectUserId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("TEXT");
 
@@ -1027,6 +1030,10 @@ namespace ShiftManager.Migrations
                     b.HasIndex("CompanyId", "Action");
 
                     b.HasIndex("CompanyId", "Timestamp");
+
+                    b.HasIndex("CompanyId", "EntityType", "EntityId");
+
+                    b.HasIndex("CompanyId", "SubjectUserId", "Timestamp");
 
                     b.HasIndex("CompanyId", "UserId", "Timestamp");
 
@@ -2991,6 +2998,65 @@ namespace ShiftManager.Migrations
                     b.HasIndex("UpdatedByUserId");
 
                     b.ToTable("MoleculeSettings");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Navigation.SidebarHideRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DeskCompanyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("JobTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MoleculeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RoleTemplateId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SidebarHideRules");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Navigation.SidebarHideRuleItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("NavKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RuleId", "NavKey")
+                        .IsUnique();
+
+                    b.ToTable("SidebarHideRuleItems");
                 });
 
             modelBuilder.Entity("ShiftManager.Models.NotificationCategoryMute", b =>
@@ -6199,6 +6265,17 @@ namespace ShiftManager.Migrations
                     b.Navigation("UpdatedByUser");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.Navigation.SidebarHideRuleItem", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Navigation.SidebarHideRule", "Rule")
+                        .WithMany("Items")
+                        .HasForeignKey("RuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Rule");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.NotificationCategoryMute", b =>
                 {
                     b.HasOne("ShiftManager.Models.AppUser", "User")
@@ -7140,6 +7217,11 @@ namespace ShiftManager.Migrations
                     b.Navigation("Settings");
 
                     b.Navigation("ShiftGroupings");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.Navigation.SidebarHideRule", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("ShiftManager.Models.Project", b =>

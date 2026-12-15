@@ -159,10 +159,13 @@ public class ShiftAssignmentService : IShiftAssignmentService
         // Get company names
         var userCompanyIds = users.Select(u => u.CompanyId).Distinct().ToList();
         // SECURITY-AUDITED: SAFE — scoped by companyIds of eligible users; returns names only
-        var companyNames = await _db.Companies
+        // PT-12a: the label is the desk's name in the viewer's language (NameHe in Hebrew), not the English slug.
+        var companyNames = (await _db.Companies
             .IgnoreQueryFilters()
             .Where(c => userCompanyIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name);
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
+            .ToListAsync())
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
 
         // Get assignment counts for this week
         var startOfWeek = GetStartOfWeek(DateOnly.FromDateTime(DateTime.Today));

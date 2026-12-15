@@ -30,6 +30,7 @@ public class CompaniesModel : LocalizedPageModel
     private readonly IRoleService _roleService;
     private readonly IConcurrencyService _concurrencyService;
     private readonly ICompanyMoleculeTransferService _companyMoveService;
+    private readonly IShiftInstanceDeskReleaseService _deskRelease;
 
     public CompaniesModel(
         IStringLocalizer<SharedResources> localizer,
@@ -39,7 +40,8 @@ public class CompaniesModel : LocalizedPageModel
         ICompanyCacheService companyCacheService,
         IRoleService roleService,
         IConcurrencyService concurrencyService,
-        ICompanyMoleculeTransferService companyMoveService) : base(localizer)
+        ICompanyMoleculeTransferService companyMoveService,
+        IShiftInstanceDeskReleaseService? deskRelease = null) : base(localizer)
     {
         _db = db;
         _logger = logger;
@@ -48,6 +50,7 @@ public class CompaniesModel : LocalizedPageModel
         _roleService = roleService;
         _concurrencyService = concurrencyService;
         _companyMoveService = companyMoveService;
+        _deskRelease = deskRelease ?? new ShiftInstanceDeskReleaseService(db);
     }
 
     public record CompanyVM(int Id, string Name, string? NameHe, string? Slug, string? DisplayName, int UserCount, string? MoleculeName, int? MoleculeId);
@@ -576,7 +579,10 @@ public class CompaniesModel : LocalizedPageModel
         var result = await _companyMoveService.MoveCompanyToMoleculeAsync(MoveCompanyId, MoveTargetMoleculeId, actingAdminId);
         if (!result.Success)
         {
-            TempData["ErrorMessage"] = _localizer[result.ErrorKey ?? "Error_MoveFailed"].Value;
+            // ErrorArg (D3: the number of shifts in the way of a refused move) fills the message's {0}.
+            TempData["ErrorMessage"] = (result.ErrorArg is null
+                ? _localizer[result.ErrorKey ?? "Error_MoveFailed"]
+                : _localizer[result.ErrorKey ?? "Error_MoveFailed", result.ErrorArg]).Value;
             return RedirectToPage();
         }
 
@@ -611,6 +617,17 @@ public class CompaniesModel : LocalizedPageModel
 
         try
         {
+            // D3: the desk's OWN shift types are deleted below and ShiftInstance.ShiftTypeId is ON DELETE CASCADE, so another desk's
+            // assignment on an instance of such a type would be deleted with it, and the release (PT-16) cannot spare it. Refuse, with
+            // the number of shifts in the way, before anything is changed. Asked inside the transaction, ahead of the first write.
+            var shiftsInTheWay = await _deskRelease.CountOtherDesksShiftsOnOwnShiftTypesAsync(id);
+            if (shiftsInTheWay > 0)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = _localizer["Error_DeskShiftTypesCarryOtherDesksShifts", shiftsInTheWay].Value;
+                return RedirectToPage();
+            }
+
             // Delete all related data for this company using ExecuteDeleteAsync for better performance
             // This avoids loading all entities into memory before deletion
 
@@ -622,11 +639,10 @@ public class CompaniesModel : LocalizedPageModel
             // 2. Delete all time-off requests
             await _db.TimeOffRequests.IgnoreQueryFilters().Where(tor => tor.CompanyId == id).ExecuteDeleteAsync();
 
-            // 3. Delete all shift assignments
-            await _db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.CompanyId == id).ExecuteDeleteAsync();
-
-            // 4. Delete all shift instances
-            await _db.ShiftInstances.IgnoreQueryFilters().Where(si => si.CompanyId == id).ExecuteDeleteAsync();
+            // 3+4. The desk's shift data (PT-16, N1): its own assignments, and the instances stamped with it EXCEPT those that carry another
+            //      desk's assignment. Shifts are molecule-wide, so such an instance is kept and re-stamped to a desk that stays; deleting it
+            //      would take the other desk's rows through the database cascade. Same transaction, nothing else changes.
+            await _deskRelease.ReleaseDeskShiftsAsync(id);
 
             // 5. Delete company-scoped shift types only (molecule-scoped shifts are shared)
             await _db.ShiftTypes.Where(st => st.CompanyId == id).ExecuteDeleteAsync();

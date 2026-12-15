@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using ShiftManager.Models;
 using ShiftManager.Models.Annotations;
 using ShiftManager.Models.Api;
+using ShiftManager.Models.Navigation;
 using ShiftManager.Models.Support;
 using ShiftManager.Models.Telemetry;
 using ShiftManager.Services;
@@ -89,6 +90,12 @@ public class AppDbContext : DbContext
     public DbSet<CalendarCellNoteRevision> CalendarCellNoteRevisions => Set<CalendarCellNoteRevision>();
     public DbSet<UserCalendarModePreference> UserCalendarModePreferences => Set<UserCalendarModePreference>();
     public DbSet<DraftAnnotationChange> DraftAnnotationChanges => Set<DraftAnnotationChange>();
+
+    // Sidebar hide rules (PT-19, R167): Owner-level settings that cover people of every desk. NOT IBelongsToCompany and NO query
+    // filter, on purpose: a rule is global, and the sidebar of a person who looks at another desk must follow the same rules.
+    // Only ever hide cosmetically; nothing here is read to authorize anything.
+    public DbSet<SidebarHideRule> SidebarHideRules => Set<SidebarHideRule>();
+    public DbSet<SidebarHideRuleItem> SidebarHideRuleItems => Set<SidebarHideRuleItem>();
     public DbSet<TeamCalendar> TeamCalendars => Set<TeamCalendar>();
     public DbSet<TeamCalendarMember> TeamCalendarMembers => Set<TeamCalendarMember>();
     public DbSet<DeskTeamView> DeskTeamViews => Set<DeskTeamView>();
@@ -562,6 +569,13 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<AuditLog>()
             .HasIndex(a => new { a.CompanyId, a.Action });
 
+        // PT-22: "what happened to this person" (structured subject) and "what happened to this entity" (the history popover).
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.SubjectUserId, a.Timestamp });
+
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.EntityType, a.EntityId });
+
         modelBuilder.Entity<AuditLog>()
             .HasOne(a => a.User)
             .WithMany()
@@ -931,6 +945,24 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.SubjectUser).WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.Tab).WithMany().HasForeignKey(e => e.TabId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Sidebar hide rules (PT-19). Global tables: no tenant filter (see the DbSets). The four filter columns of a rule are plain
+        // nullable integers with NO foreign key: SetNull would widen a rule to "all" when its role template, job type, molecule or
+        // desk is deleted, Restrict would block those delete flows; a stale id simply matches nobody. An item belongs to its rule
+        // (Cascade) and is unique per (rule, key).
+        modelBuilder.Entity<SidebarHideRule>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+        });
+
+        modelBuilder.Entity<SidebarHideRuleItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.NavKey).IsRequired().HasMaxLength(128);
+            entity.HasIndex(e => new { e.RuleId, e.NavKey }).IsUnique();
+            entity.HasOne(e => e.Rule).WithMany(r => r.Items).HasForeignKey(e => e.RuleId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Configure Language Management

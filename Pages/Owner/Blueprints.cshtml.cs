@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
+using ShiftManager.Resources;
 using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Owner;
@@ -29,6 +31,9 @@ public class BlueprintsModel : PageModel
     private readonly IShiftTypeCacheService _shiftTypeCache;
     private readonly IGrantService _grantService;
     private readonly IShiftCategoryService _categoryService;
+    private readonly IShiftTypeUsageService _usageService;
+    private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IShiftTypeEditPolicy _editPolicy;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -40,7 +45,10 @@ public class BlueprintsModel : PageModel
         IJobTypeService jobTypeService,
         IShiftTypeCacheService shiftTypeCache,
         IGrantService grantService,
-        IShiftCategoryService categoryService)
+        IShiftCategoryService categoryService,
+        IShiftTypeUsageService usageService,
+        IStringLocalizer<SharedResources> localizer,
+        IShiftTypeEditPolicy editPolicy)
     {
         _db = db;
         _localizationService = localizationService;
@@ -52,6 +60,9 @@ public class BlueprintsModel : PageModel
         _shiftTypeCache = shiftTypeCache;
         _grantService = grantService;
         _categoryService = categoryService;
+        _usageService = usageService;
+        _localizer = localizer;
+        _editPolicy = editPolicy;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();
@@ -91,6 +102,33 @@ public class BlueprintsModel : PageModel
     public bool CanCreateAreaScope { get; set; }
     public bool CanCreateMoleculeScope { get; set; }
     public bool CanManageCategories { get; set; }
+
+    /// <summary>
+    /// PT-05 (R164): by default the page lists only the shift types the viewer may edit; with this set it lists every shift type
+    /// of the molecule, the ones the viewer may not edit read-only (no Edit / Delete buttons).
+    /// </summary>
+    [BindProperty(SupportsGet = true)] public bool ShowAllJobTypes { get; set; }
+
+    /// <summary>
+    /// For every listed shift type: whether the viewer may edit it - the answer of <see cref="CheckEditGrantForShiftTypeAsync"/>, the
+    /// same check the Edit name / Edit time / flags / Delete handlers apply, so a button that renders never ends in a refusal.
+    /// </summary>
+    public IReadOnlyDictionary<int, bool> CanEditShiftType { get; private set; } = new Dictionary<int, bool>();
+
+    /// <summary>For every listed shift type: its name in the viewer's language (company override, resx, then the bilingual columns).</summary>
+    public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
+
+    /// <summary>The view model of one row of the shift-type table (<c>_ShiftTypeRow.cshtml</c>).</summary>
+    public ShiftTypeRowViewModel RowViewModelFor(ShiftType shiftType) => new()
+    {
+        ShiftType = shiftType,
+        CanEdit = CanEditShiftType.TryGetValue(shiftType.Id, out var canEdit) && canEdit,
+        CanDelete = !ShiftTypeUsageService.IsSystemKey(shiftType.Key),
+        LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
+        SelectedMoleculeId = SelectedMoleculeId,
+        CanManageCategories = CanManageCategories,
+        Categories = Categories
+    };
 
     public async Task OnGetAsync()
     {
@@ -135,16 +173,21 @@ public class BlueprintsModel : PageModel
         var allShiftTypes = await query.ToListAsync();
 
         // Sort: Area scope first, then Molecule, then Company. Within each, by SortOrder then Start.
-        ShiftTypes = allShiftTypes
+        var sortedShiftTypes = allShiftTypes
             .OrderByDescending(st => (int)st.Scope) // Area(2) first, Molecule(1), Company(0)
             .ThenBy(st => st.SortOrder)
             .ThenBy(st => st.Start)
             .ToList();
 
-        // Items missing a NameKey — drives the banner list + the inline add-keys modal preview.
-        MissingNameKeyShifts = ShiftTypes
+        // Items missing a NameKey — drives the banner list + the inline add-keys modal preview. The "add name keys" handler
+        // fixes every shift type that lacks one, so the banner names all of them, not only the rows the list shows.
+        MissingNameKeyShifts = sortedShiftTypes
             .Where(st => string.IsNullOrWhiteSpace(st.NameKey))
             .ToList();
+
+        // PT-05 (R164): answer "may the viewer edit this row?" once per row with the very check the handlers use, list
+        // only those rows unless the viewer asked for everything, and resolve each listed row's name in the viewer's language.
+        await ListShiftTypesAsync(sortedShiftTypes, userId, companyId);
 
         // Shift categories for the selected molecule + whether the user may manage them.
         if (SelectedMoleculeId.HasValue)
@@ -169,6 +212,43 @@ public class BlueprintsModel : PageModel
             CanCreateMoleculeScope = createShiftGrants.Any();
         }
     }
+
+    private async Task ListShiftTypesAsync(List<ShiftType> sorted, int userId, int companyId)
+    {
+        // The verdict depends only on the scope columns CheckEditGrantForShiftTypeAsync reads, so it is asked once per distinct
+        // (scope, area, molecule, desk, job type) - a molecule has a handful of those, not one per row.
+        var verdicts = new Dictionary<(ShiftScope, int?, int?, int?, int?), bool>();
+        var canEdit = new Dictionary<int, bool>();
+        foreach (var shiftType in sorted)
+        {
+            var scopeKey = (shiftType.Scope, shiftType.AreaId, shiftType.MoleculeId, shiftType.CompanyId, shiftType.JobTypeId);
+            if (!verdicts.TryGetValue(scopeKey, out var allowed))
+            {
+                allowed = userId > 0 && (await CheckEditGrantForShiftTypeAsync(userId, shiftType)).Allowed;
+                verdicts[scopeKey] = allowed;
+            }
+            canEdit[shiftType.Id] = allowed;
+        }
+
+        ShiftTypes = ShowAllJobTypes ? sorted : sorted.Where(st => canEdit[st.Id]).ToList();
+        CanEditShiftType = ShiftTypes.ToDictionary(st => st.Id, st => canEdit[st.Id]);
+
+        var names = new Dictionary<int, string>();
+        foreach (var shiftType in ShiftTypes)
+            names[shiftType.Id] = await LocalizedNameAsync(shiftType, companyId);
+        LocalizedShiftNames = names;
+    }
+
+    /// <summary>The name of <paramref name="shiftType"/> in the viewer's language; the computed English name when nothing resolves.</summary>
+    private async Task<string> LocalizedNameAsync(ShiftType shiftType, int companyId)
+    {
+        var name = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
+        return string.IsNullOrWhiteSpace(name) ? shiftType.Name : name;
+    }
+
+    /// <summary>The "name (id)" a shift type goes by in an audit description.</summary>
+    private async Task<string> AuditLabelAsync(ShiftType shiftType)
+        => FormattableString.Invariant($"{await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId())} ({shiftType.Id})");
 
     public async Task<IActionResult> OnPostCreateShiftTypeAsync()
     {
@@ -266,6 +346,9 @@ public class BlueprintsModel : PageModel
                 await _localizationService.UpsertOverrideAsync(NewShiftCompanyId.Value, "he-IL", nameKey, NewShiftNameHe, userId);
             }
 
+            await _auditLogService.LogAsync("ShiftTypeCreated", "ShiftType", shiftType.Id,
+                FormattableString.Invariant(
+                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}."));
             _logger.LogInformation("Created ShiftType {Key} (Scope={Scope}) by User {UserId}", NewShiftKey, NewShiftScope, userId);
             TempData["SuccessMessage"] = $"Shift type '{NewShiftNameEn}' created successfully";
             return RedirectToPage(new { selectedMoleculeId = NewShiftMoleculeId });
@@ -293,6 +376,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
             // Update names directly on ShiftType
+            var previousNameEn = shiftType.NameEn;
+            var previousNameHe = shiftType.NameHe;
             shiftType.NameEn = request.NameEn?.Trim();
             shiftType.NameHe = request.NameHe?.Trim();
 
@@ -309,6 +394,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeRenamed", "ShiftType", shiftType.Id,
+                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{shiftType.NameEn}', Hebrew '{previousNameHe}' -> '{shiftType.NameHe}'.");
             return new JsonResult(new { success = true, message = "Shift name updated" });
         }
         catch (Exception ex)
@@ -334,6 +421,8 @@ public class BlueprintsModel : PageModel
             if (!TimeOnly.TryParse(request.StartTime, out var start) || !TimeOnly.TryParse(request.EndTime, out var end))
                 return new JsonResult(new { success = false, error = "Invalid time format" });
 
+            var previousStart = shiftType.Start;
+            var previousEnd = shiftType.End;
             shiftType.Start = start;
             shiftType.End = end;
 
@@ -343,6 +432,9 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeRetimed", "ShiftType", shiftType.Id,
+                FormattableString.Invariant(
+                    $"Changed the times of shift type {await AuditLabelAsync(shiftType)} from {previousStart:HH\\:mm}-{previousEnd:HH\\:mm} to {start:HH\\:mm}-{end:HH\\:mm}."));
             return new JsonResult(new { success = true, message = "Shift times updated" });
         }
         catch (Exception ex)
@@ -370,6 +462,8 @@ public class BlueprintsModel : PageModel
             if (!allowed)
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
+            var previousBlocking = shiftType.IsBlocking;
+            var previousCounts = shiftType.CountsTowardHourLimits;
             shiftType.IsBlocking = request.IsBlocking;
             shiftType.CountsTowardHourLimits = request.CountsTowardHourLimits;
 
@@ -379,6 +473,8 @@ public class BlueprintsModel : PageModel
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeFlagsChanged", "ShiftType", shiftType.Id,
+                $"Changed the rules of shift type {await AuditLabelAsync(shiftType)}: blocks other shifts {previousBlocking} -> {shiftType.IsBlocking}, counts toward hour limits {previousCounts} -> {shiftType.CountsTowardHourLimits}.");
             return new JsonResult(new { success = true, message = "Shift settings updated" });
         }
         catch (Exception ex)
@@ -438,18 +534,71 @@ public class BlueprintsModel : PageModel
         }
     }
 
+    /// <summary>
+    /// The delete dialog's usage check. PT-06: counts every desk (the tenant filter would show the viewer's desk only), says
+    /// whether the type may be deleted at all and carries the localized refusal / warning text, so the page script only shows it.
+    /// Answered only to a viewer who may edit (= delete) the shift type: the counts reach no one else.
+    /// </summary>
     public async Task<IActionResult> OnGetCheckShiftTypeUsageAsync(int shiftTypeId)
     {
         var shiftType = await _db.ShiftTypes.FindAsync(shiftTypeId);
         if (shiftType == null)
             return new JsonResult(new { error = "Shift type not found" });
 
-        var programCount = await _db.ShiftPrograms.Where(p => p.ShiftTypeId == shiftTypeId).CountAsync();
-        var instanceCount = await _db.ShiftInstances.Where(si => si.ShiftTypeId == shiftTypeId).CountAsync();
+        var (allowed, errorMessage) = await CheckEditGrantForShiftTypeAsync(GetCurrentUserId(), shiftType);
+        if (!allowed)
+            return new JsonResult(new { error = errorMessage }) { StatusCode = 403 };
 
-        var companyId = _tenantResolver.GetCurrentTenantId();
-        var localizedName = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
-        return new JsonResult(new { shiftTypeName = localizedName, programCount, instanceCount, canDelete = true });
+        var usage = await _usageService.GetUsageAsync(shiftTypeId);
+        var localizedName = await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId());
+        var refusal = DeleteRefusal(localizedName, usage);
+        var warning = refusal == null ? DeleteWarning(localizedName, usage) : null;
+        return new JsonResult(new
+        {
+            shiftTypeName = localizedName,
+            programCount = usage.Programs,
+            instanceCount = usage.Instances,
+            assignmentCount = usage.Assignments,
+            deskCount = usage.Desks,
+            capacityOverrideCount = usage.CapacityOverrides,
+            draftCellCount = usage.DraftCells,
+            noteCount = usage.Notes,
+            isSystem = usage.IsSystem,
+            canDelete = refusal == null,
+            refusal,
+            warning
+        });
+    }
+
+    /// <summary>
+    /// PT-06 (Q8 = A): why the shift type may not be deleted, or null when it may. System types never; a type with an assignment or a
+    /// program on any desk not (hide it instead); a capacity override (RESTRICT foreign key) has its own message.
+    /// </summary>
+    private string? DeleteRefusal(string name, ShiftTypeUsage usage)
+    {
+        if (usage.IsSystem)
+            return _localizer["Blueprints_DeleteRefused_System", name].Value;
+        if (usage.Assignments > 0 || usage.Programs > 0)
+            return _localizer["Blueprints_DeleteRefused_InUse", name, usage.Assignments, usage.Desks, usage.Programs].Value;
+        if (usage.DraftCells > 0)
+            return _localizer["Blueprints_DeleteRefused_StagedInDraft", name, usage.DraftCells].Value;
+        if (usage.CapacityOverrides > 0)
+            return _localizer["Blueprints_DeleteRefused_CapacityOverride", name, usage.CapacityOverrides].Value;
+        return null;
+    }
+
+    /// <summary>
+    /// The confirmation text for a type that may be deleted but takes something with it: the empty instances of EVERY desk (the
+    /// delete removes them all) and/or the notes whose link to the shift is cut (their text is kept). Null when nothing needs saying.
+    /// </summary>
+    private string? DeleteWarning(string name, ShiftTypeUsage usage)
+    {
+        var parts = new List<string>();
+        if (usage.Instances > 0)
+            parts.Add(_localizer["Blueprints_DeleteWarn_EmptyInstances", name, usage.Instances, usage.Desks].Value);
+        if (usage.Notes > 0)
+            parts.Add(_localizer["Blueprints_DeleteWarn_NotesLoseShift", name, usage.Notes].Value);
+        return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 
     public async Task<IActionResult> OnPostDeleteShiftTypeAsync(int shiftTypeId, bool confirmed = false)
@@ -474,20 +623,25 @@ public class BlueprintsModel : PageModel
             }
 
             var companyId = _tenantResolver.GetCurrentTenantId();
-            var localizedName = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
+            var localizedName = await LocalizedNameAsync(shiftType, companyId);
 
-            // Check if used by Programs
-            if (await _db.ShiftPrograms.AnyAsync(p => p.ShiftTypeId == shiftTypeId))
+            // PT-06: the usage is read and the delete done in ONE transaction, so a slot filled between the check and the delete
+            // cannot slip into the cascade (on SQLite the write fails instead of deleting).
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+
+            var usage = await _usageService.GetUsageAsync(shiftTypeId);
+            var refusal = DeleteRefusal(localizedName, usage);
+            if (refusal != null)
             {
-                TempData["ErrorMessage"] = $"Cannot delete '{localizedName}' - it is used by Programs. Remove from Programs first.";
+                TempData["ErrorMessage"] = refusal;
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
 
-            var instanceCount = await _db.ShiftInstances.Where(si => si.ShiftTypeId == shiftTypeId).CountAsync();
-            if (instanceCount > 0 && !confirmed)
+            // Only empty instances and/or notes remain: deleting is allowed after the confirmation, which counts every desk and the notes.
+            if (DeleteWarning(localizedName, usage) is { } warning && !confirmed)
             {
-                TempData["ErrorMessage"] = $"Please confirm deletion of '{localizedName}' ({instanceCount} shift instances)";
+                TempData["ErrorMessage"] = warning;
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
@@ -506,12 +660,14 @@ public class BlueprintsModel : PageModel
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
+            await transaction.CommitAsync();
 
             if (mol.HasValue) _shiftTypeCache.InvalidateMoleculeCache(mol.Value, jt);
             if (area.HasValue) _shiftTypeCache.InvalidateAreaCache(area.Value, jt);
 
             await _auditLogService.LogAsync("ShiftTypeDeleted", "ShiftType", shiftTypeId,
-                $"Deleted ShiftType '{shiftType.Key}' (Scope: {shiftType.Scope}).");
+                FormattableString.Invariant(
+                    $"Deleted ShiftType '{shiftType.Key}' ({shiftTypeId}) (Scope: {shiftType.Scope}); removed {usage.Instances} empty shift instance(s) on {usage.Desks} desk(s); {usage.Notes} note(s) kept without their shift link."));
 
             _logger.LogInformation("Deleted ShiftType {Key} (Scope={Scope}) by User {UserId}", shiftType.Key, shiftType.Scope, userId);
             TempData["SuccessMessage"] = $"Shift type '{localizedName}' deleted";
@@ -670,62 +826,17 @@ public class BlueprintsModel : PageModel
         => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : 0;
 
     /// <summary>
-     /// Authorization check for editing a ShiftType. Returns (allowed, errorMessage).
-    /// Two-step logic:
-    ///   1. Scope check — user must have an EditShiftTypes grant that covers the shift's scope
-    ///      (Area / Molecule / Company). Fails => SCOPE error.
-    ///   2. JobType check — for shifts with a specific JobTypeId, the user must hold at least one
-    ///      EditShiftTypes grant whose JobTypeId is null (cross-JobType, e.g. קב"ר) OR equals the
-    ///      shift's JobTypeId. Global shifts (ShiftType.JobTypeId == null) bypass this step so any
-    ///      role with the scope grant can edit them. Fails => JOBTYPE error carrying the shift's
-    ///      JobType name for a "This isn't a {JobType} shift" message.
+    /// Authorization check for editing a ShiftType. Returns (allowed, errorMessage). PT-37: the check itself lives in
+    /// <see cref="IShiftTypeEditPolicy"/> (EditShiftTypes scope grant, then the job-type step) so the legacy Table page asks the
+    /// very same question.
     /// </summary>
     private async Task<(bool Allowed, string? ErrorMessage)> CheckEditGrantForShiftTypeAsync(int userId, ShiftType shiftType)
     {
-        bool hasScopeGrant = shiftType.Scope switch
-        {
-            ShiftScope.Area => shiftType.AreaId.HasValue &&
-                await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes", areaId: shiftType.AreaId),
-            ShiftScope.Molecule => shiftType.MoleculeId.HasValue &&
-                await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes", moleculeId: shiftType.MoleculeId),
-            ShiftScope.Company => await _grantService.HasGrantWithScopeAsync(userId, "EditShiftTypes",
-                companyId: shiftType.CompanyId ?? _tenantResolver.GetCurrentTenantId()),
-            _ => false
-        };
-
-        if (!hasScopeGrant)
-            return (false, InsufficientPermissionsMessage());
-
-        // Global shifts (no JobType binding) — any holder of the scope grant may edit
-        if (!shiftType.JobTypeId.HasValue)
-            return (true, null);
-
-        // JobType-specific shift — look up the user's EditShiftTypes grants and verify at least one
-        // covers this JobType (either cross-JobType via JobTypeId=null, or an exact match).
-        // Note: HasGrantWithScopeAsync's Molecule/Area/Project branches do not enforce grant.JobTypeId,
-        // so this explicit check is where useOwnJobType actually gates behavior for Lead/Director.
-        var grantType = await _grantService.GetGrantTypeByKeyAsync("EditShiftTypes");
-        if (grantType == null)
-            return (false, InsufficientPermissionsMessage());
-
-        var userGrants = await _grantService.GetUserGrantsByTypeAsync(userId, grantType.Id);
-        bool hasJobTypeAccess = userGrants.Any(g => g.CanOwn &&
-            (!g.JobTypeId.HasValue || g.JobTypeId == shiftType.JobTypeId));
-        if (hasJobTypeAccess)
-            return (true, null);
-
-        var jobType = await _db.JobTypes.FirstOrDefaultAsync(jt => jt.Id == shiftType.JobTypeId);
-        var name = !string.IsNullOrWhiteSpace(jobType?.DisplayName) ? jobType!.DisplayName
-                 : !string.IsNullOrWhiteSpace(jobType?.Name) ? jobType!.Name
-                 : (IsHebrewUi() ? "זה" : "this");
-        var msg = IsHebrewUi()
-            ? $"זו אינה משמרת {name} — אין לך הרשאה לערוך משמרות מסוג אחר"
-            : $"This isn't a {name} shift — you don't have permission to edit shifts of a different JobType";
-        return (false, msg);
+        var (allowed, reason) = await _editPolicy.CanEditAsync(userId, shiftType);
+        return (allowed, reason);
     }
 
-    private static string InsufficientPermissionsMessage()
-        => IsHebrewUi() ? "אין לך הרשאה לערוך את סוג המשמרת הזה" : "Insufficient permissions";
+    private static string InsufficientPermissionsMessage() => ShiftTypeEditPolicy.InsufficientPermissionsMessage();
 
     private static bool IsHebrewUi()
         => CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.OrdinalIgnoreCase);

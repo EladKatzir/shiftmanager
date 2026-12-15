@@ -73,7 +73,8 @@
 
     /**
      * What a key pressed inside the editor does.
-     *   { action: 'move', dir: 'down' | 'up' | 'next' | 'prev' }   save, then the next writable anchor
+     *   { action: 'move', dir: 'down' | 'up' | 'next' | 'prev' }   save, then the next writable anchor (Enter, Tab and, while the
+     *                            text box is EMPTY, the arrow keys: PT-08, see arrowDirection)
      *   { action: 'newline' }    Alt+Enter
      *   { action: 'commit' }     Ctrl/Cmd+Enter: save and close
      *   { action: 'escape' }     discard unsaved changes (the top-most layer rule is the caller's)
@@ -82,7 +83,9 @@
      *                            held Enter that opened the editor (Quick Entry) would save and move on, or press a button
      *   { action: 'focus', dir: 'next' | 'prev' }   Tab moves the focus through the editor's own controls
      *   { action: 'none' }       the key is the textarea's own (also: everything during IME composition)
-     * ctx = { composing, fullscreen, alert, panel }.
+     * ctx = { composing, fullscreen, alert, panel, empty, rtl }.
+     *   empty / rtl = PT-08 (R165): the text box holds '' / the grid is right-to-left. Both are the caller's to read; a caller that
+     *                does not pass them keeps the arrows as the text box's own (today's behaviour).
      *   alert / panel = the failure notice / a conflict, recovery or tray panel is showing. Only then (ruling R136) Tab
      *                goes textarea -> every enabled button -> textarea (WCAG 2.1.1: their buttons have no other key).
      *                With only Save / Cancel (or Close) showing Tab keeps its grid meaning — save and go to the next
@@ -110,7 +113,32 @@
             return { action: 'move', dir: e.shiftKey ? 'prev' : 'next' };
         }
         if (isPageShortcut(e)) return { action: 'swallow' };
+        var arrow = arrowDirection(e, ctx);
+        if (arrow) return { action: 'move', dir: arrow };
         return none;
+    }
+
+    /**
+     * PT-08 (owner ruling R165, planner decisions PD-5): the Excel-like arrows. While the text box is EMPTY an arrow key moves
+     * to the neighbouring cell and opens its editor, exactly where Tab / Shift+Tab / Enter / Shift+Enter would (the caller runs the
+     * same mover): ArrowUp / ArrowDown = 'up' / 'down' (the same date in the previous / next row); ArrowRight / ArrowLeft = 'next' /
+     * 'prev' (Tab / Shift+Tab) in a left-to-right page and the other way round in a right-to-left one - 'next' is the LATER date,
+     * which is on the left there (PDR-16: the direction of the DATES is never mirrored, the key is).
+     * null (the arrow is the text box's own: caret keys) when the box holds text - a saved note is text; during an IME composition
+     * (the arrow picks the candidate: keyCode 229, isComposing, or the editor's own composition state); with Alt / Ctrl / Meta /
+     * Shift held (Alt+Arrow is the page's period shortcut, Shift+Arrow selects); in the full-screen editor; and while a failure
+     * notice or a conflict / recovery / tray panel is showing. The shared truth table is tests/js/helpers/arrow_rule_cases.js.
+     */
+    function arrowDirection(e, ctx) {
+        var key = e.key;
+        if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return null;
+        if (!ctx || ctx.empty !== true || ctx.fullscreen || ctx.alert || ctx.panel) return null;
+        if (composingKey(e, ctx)) return null;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+        if (key === 'ArrowDown') return 'down';
+        if (key === 'ArrowUp') return 'up';
+        var later = ctx.rtl ? key === 'ArrowLeft' : key === 'ArrowRight';
+        return later ? 'next' : 'prev';
     }
 
     /**
@@ -1395,6 +1423,7 @@
             onInput: onInput,
             flushDraft: flushDraft,
             setComposing: setComposing,
+            isComposing: function () { return !!s && s.composing; },
             setOtherTab: setOtherTab,
             setRowGone: setRowGone,
             reopenFailed: reopenFailed,
@@ -2206,8 +2235,24 @@
         controller.onInput();
     }
 
+    /** PT-08: the direction of the grid the editor sits over (the editor itself is portaled to <body>). */
+    function editorIsRtl() {
+        var root = shown && shown.cell ? closestOf(shown.cell, GRID_SELECTOR) : null;
+        return isRtl(root || gridRoot() || document.body);
+    }
+
     function onEditorKeydown(e) {
-        var act = keyAction(e, { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden });
+        var ctx = { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden };
+        var arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+        if (arrow) {
+            ctx.empty = textarea.value === '';
+            // keyCode 229 / isComposing are on the event; the editor's own state (compositionstart .. compositionend) covers a browser
+            // that sends the last keydown of a composition without either (Safari). Scoped to the arrows: Enter / Tab keep their keys.
+            ctx.composing = controller.isComposing();
+            // Only the horizontal arrows depend on the direction, and only an empty box moves: the style is read when it is needed.
+            ctx.rtl = ctx.empty && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? editorIsRtl() : false;
+        }
+        var act = keyAction(e, ctx);
         if (act.action === 'none') return;
         e.stopPropagation();                        // the page's own Escape / Enter handlers must not act on this key too
         if (act.action === 'ignore') { e.preventDefault(); return; }     // a held Enter: it acted once, on the first press
@@ -2218,7 +2263,12 @@
         e.preventDefault();
         if (act.action === 'newline') insertNewline();
         else if (act.action === 'focus') focusStep(act.dir === 'prev');
-        else if (act.action === 'move') controller.move(act.dir);
+        else if (act.action === 'move') {
+            // PT-08 (Q14b): an arrow at the edge of the grid stays where it is (Excel does not wrap), unlike Enter / Tab, which close
+            // the editor at the end: nothing is moved, closed or saved.
+            if (arrow && !(shown && shown.anchor && nextOf(shown.anchor, act.dir))) return;
+            controller.move(act.dir);
+        }
         else if (act.action === 'commit') controller.commit();
         else if (act.action === 'escape') controller.escape().then(refocus);
     }

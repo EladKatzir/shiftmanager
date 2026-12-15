@@ -13,7 +13,9 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
+using ShiftManager.Services;
 using ShiftManager.Pages.Calendar;
 using ShiftManager.Tests.Helpers;
 using ShiftManager.Tests.UnitTests.ViewComponents;
@@ -322,6 +324,9 @@ public sealed class LegacyNoteSwitchOffPinTests
         {
             using var scope = _host.Services.CreateScope();
             var services = scope.ServiceProvider;
+            // the pins are SWITCH-OFF bytes: set the switch here instead of relying on the shared host's state (the host seeds
+            // it ON, so the class only passed when an earlier test in the collection had left it OFF)
+            await services.GetRequiredService<IFeatureFlagService>().SetFlagAsync(FeatureFlagSeed.Flags.CalendarAnnotations, false);
 
             var http = new DefaultHttpContext { RequestServices = services };
             var routeData = new RouteData();

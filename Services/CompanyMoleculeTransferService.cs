@@ -22,6 +22,7 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
     private readonly ILogger<CompanyMoleculeTransferService> _logger;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
     private readonly IChoreBroadcaster? _choreBroadcaster;
+    private readonly IShiftInstanceDeskReleaseService _deskRelease;
 
     public CompanyMoleculeTransferService(
         AppDbContext db,
@@ -30,7 +31,8 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         IAuditLogService auditLogService,
         ILogger<CompanyMoleculeTransferService> logger,
         IShiftBroadcaster? shiftBroadcaster = null,
-        IChoreBroadcaster? choreBroadcaster = null)
+        IChoreBroadcaster? choreBroadcaster = null,
+        IShiftInstanceDeskReleaseService? deskRelease = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
         _choreBroadcaster = choreBroadcaster;
@@ -39,6 +41,7 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         _concurrencyService = concurrencyService;
         _auditLogService = auditLogService;
         _logger = logger;
+        _deskRelease = deskRelease ?? new ShiftInstanceDeskReleaseService(db);
     }
 
     public async Task<CompanyMoveImpact> GetMoveImpactAsync(int companyId, int targetMoleculeId)
@@ -54,8 +57,11 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         if (company.MoleculeId == targetMoleculeId)
             warnings.Add("Company is already in the target molecule");
 
-        var shiftInstances = await _db.ShiftInstances.IgnoreQueryFilters().CountAsync(i => i.CompanyId == companyId);
-        var shiftAssignments = await _db.ShiftAssignments.IgnoreQueryFilters().CountAsync(a => a.CompanyId == companyId);
+        // PT-16: what the move really deletes: the desk's own assignments, and its instances except those that carry another desk's
+        // assignment (kept and re-stamped, see ReleaseDeskShiftsAsync).
+        var shiftRelease = await _deskRelease.PreviewDeskShiftReleaseAsync(companyId);
+        var shiftInstances = shiftRelease.InstancesDeleted;
+        var shiftAssignments = shiftRelease.AssignmentsDeleted;
         var shiftPrograms = await _db.ShiftPrograms.IgnoreQueryFilters().CountAsync(p => p.CompanyId == companyId);
         var chores = await _db.Chores.IgnoreQueryFilters().CountAsync(c => c.CompanyId == companyId);
         var affectedUsers = await _db.Users.IgnoreQueryFilters().CountAsync(u => u.CompanyId == companyId);
@@ -91,10 +97,22 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
         using var tx = await _db.Database.BeginTransactionAsync();
         try
         {
+            // D3: the desk's OWN shift types are deleted below and ShiftInstance.ShiftTypeId is ON DELETE CASCADE, so another desk's
+            // assignment on an instance of such a type would be deleted with it, and the release (PT-16) cannot spare it. Refuse, with
+            // the number of shifts in the way, before anything is changed. Asked inside the transaction, ahead of the first write.
+            var shiftsInTheWay = await _deskRelease.CountOtherDesksShiftsOnOwnShiftTypesAsync(companyId);
+            if (shiftsInTheWay > 0)
+            {
+                await tx.RollbackAsync();
+                return new CompanyMoveResult(false, "Error_DeskShiftTypesCarryOtherDesksShifts",
+                    shiftsInTheWay.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
             // --- A. Shift scheduling data ("all existing shifts will be deleted"). ---
-            // SECURITY-AUDITED: each scoped to CompanyId == companyId; IgnoreQueryFilters is query-global.
-            await _db.ShiftAssignments.IgnoreQueryFilters().Where(a => a.CompanyId == companyId).ExecuteDeleteAsync();
-            await _db.ShiftInstances.IgnoreQueryFilters().Where(i => i.CompanyId == companyId).ExecuteDeleteAsync();
+            // PT-16 (N1): the desk's own assignments, and the instances stamped with it EXCEPT those that carry another desk's assignment.
+            // Shifts are molecule-wide; such an instance stays in the OLD molecule (where the other desks are), re-stamped to a desk that
+            // stays there. Deleting it would take the other desks' rows through the database cascade. Runs inside this transaction.
+            await _deskRelease.ReleaseDeskShiftsAsync(companyId);
 
             // Weekly/master templates would otherwise regenerate instances against the OLD molecule's
             // shift types. Delete their child rows first (ProgramDay.ProgramId / MasterProgramItem.MasterProgramId).
