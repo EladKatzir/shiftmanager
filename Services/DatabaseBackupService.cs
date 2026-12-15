@@ -47,6 +47,12 @@ public partial class DatabaseBackupService : BackgroundService
         _encryptionPassphrase = configuration.GetValue<string>("Backup:EncryptionPassphrase");
     }
 
+    /// <summary>Test seam (M-7): how a backup file is renamed to its unverified name.</summary>
+    internal Action<string, string> MoveFile { get; init; } = (from, to) => File.Move(from, to);
+
+    /// <summary>Test seam (M-7): the pause between two attempts to rename the backup to its unverified name.</summary>
+    internal TimeSpan RenameRetryDelay { get; init; } = TimeSpan.FromMilliseconds(200);
+
     /// <summary>Where the data purge wrote its pre-purge copies before PT-29 (<c>&lt;app folder&gt;\Backups</c>); settable for tests.</summary>
     internal string LegacyBackupDirectory { get; init; } = Path.Combine(Directory.GetCurrentDirectory(), "Backups");
 
