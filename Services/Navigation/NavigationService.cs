@@ -10,28 +10,37 @@ public class NavigationService : INavigationService
     private readonly IAuthorizationService _authz;
     private readonly IFeatureFlagService _flags;
     private readonly ICurrentUserService _currentUser;
+    private readonly ISidebarRuleService _rules;
 
     public NavigationService(
         IAuthorizationService authz,
         IFeatureFlagService flags,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        ISidebarRuleService rules)
     {
         _authz = authz;
         _flags = flags;
         _currentUser = currentUser;
+        _rules = rules;
     }
 
     private int? UserIdOrNull => _currentUser.IsAuthenticated ? _currentUser.UserId : null;
 
-    public async Task<IReadOnlyList<NavNode>> GetVisibleNavAsync(ClaimsPrincipal user)
+    public async Task<IReadOnlyList<NavNode>> GetVisibleNavAsync(ClaimsPrincipal user, bool applyHideRules = true)
     {
-        var result = new List<NavNode>();
-        foreach (var node in NavRegistry.Root)
-        {
-            var filtered = await FilterAsync(user, node);
-            if (filtered is not null) result.Add(filtered);
-        }
-        return result;
+        // Sidebar hide rules (R167): the keys hidden for the CURRENT user (the same identity the grant handler authorizes).
+        // Nobody signed in has no rules; a caller that wants the full map of what the user may reach (Help -> Navigation)
+        // asks without them and no query is sent.
+        var hiddenKeys = applyHideRules && UserIdOrNull is int userId
+            ? await _rules.GetHiddenKeysForUserAsync(userId)
+            : NoHiddenKeys;
+
+        // The one filter step: flag -> hidden key -> children -> empty-hub drop -> the page's own policy.
+        return await NavTreeFilter.FilterAsync(
+            NavRegistry.Root,
+            node => AuthorizedAsync(user, node),
+            flag => _flags.IsEnabled(flag, UserIdOrNull, _currentUser.CompanyId),
+            hiddenKeys);
     }
 
     public async Task<IReadOnlyList<NavNode>> GetVisibleLeavesAsync(ClaimsPrincipal user)
@@ -50,35 +59,7 @@ public class NavigationService : INavigationService
         return leaves;
     }
 
-    /// <summary>Returns a copy of <paramref name="node"/> with only visible children, or null if it should be hidden.</summary>
-    private async Task<NavNode?> FilterAsync(ClaimsPrincipal user, NavNode node)
-    {
-        // Feature-flag gate (e.g. Friends, Duty Rotations) — independent of authorization.
-        if (node.Flag is not null && !_flags.IsEnabled(node.Flag, UserIdOrNull, _currentUser.CompanyId))
-            return null;
-
-        if (node.IsGroup)
-        {
-            var visibleChildren = new List<NavNode>();
-            foreach (var child in node.ChildNodes)
-            {
-                var fc = await FilterAsync(user, child);
-                if (fc is not null) visibleChildren.Add(fc);
-            }
-
-            if (visibleChildren.Count > 0)
-                return node with { Children = visibleChildren };
-
-            // A group with its own route (clickable hub) survives if that route is authorized.
-            if (node.Route is not null && await AuthorizedAsync(user, node))
-                return node with { Children = System.Array.Empty<NavNode>() };
-
-            return null; // empty hub — no visible children, not clickable → hidden (no empty shells)
-        }
-
-        // Leaf: visible iff authorized for its destination page's policy.
-        return await AuthorizedAsync(user, node) ? node : null;
-    }
+    private static readonly IReadOnlySet<string> NoHiddenKeys = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
     /// The core of P2: visibility is the page's OWN policy result, not a re-implemented check.

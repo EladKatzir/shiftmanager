@@ -7,7 +7,7 @@ using ShiftManager.Tests.Helpers;
 using Xunit;
 using W = ShiftManager.Tests.Helpers.SidebarRuleWorld;
 
-namespace ShiftManager.Tests.UnitTests.Data;
+namespace ShiftManager.Tests.UnitTests.Persistence;
 
 /// <summary>
 /// PT-19: the shape of the two sidebar-rule tables. They are GLOBAL (not <see cref="IBelongsToCompany"/>, no tenant filter: a rule

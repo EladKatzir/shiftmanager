@@ -49,7 +49,7 @@ public static class NavSidebarRenderKit
         };
 
     /// <summary>Builds the real navigation service for a persona. THE one place that constructs it.</summary>
-    public static INavigationService BuildNav(string persona, int userId = 1)
+    public static INavigationService BuildNav(string persona, int userId = 1, IReadOnlyCollection<string>? hidden = null)
     {
         var (authorizeAll, flagsOn, grants) = Personas[persona];
         var grantSet = new HashSet<string>(grants, StringComparer.Ordinal);
@@ -67,7 +67,11 @@ public static class NavSidebarRenderKit
         current.SetupGet(c => c.UserId).Returns(userId);
         current.SetupGet(c => c.CompanyId).Returns(1);
 
-        return new NavigationService(authz.Object, flags.Object, current.Object);
+        var rules = new Mock<ISidebarRuleService>(MockBehavior.Strict);
+        rules.Setup(r => r.GetHiddenKeysForUserAsync(It.IsAny<int>()))
+            .ReturnsAsync(new HashSet<string>(hidden ?? Array.Empty<string>(), StringComparer.Ordinal));
+
+        return new NavigationService(authz.Object, flags.Object, current.Object, rules.Object);
     }
 
     public static ClaimsPrincipal SignedIn(int userId = 1) =>

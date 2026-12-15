@@ -120,7 +120,7 @@ public sealed class SidebarRuleServiceTests : IAsyncLifetime
         foreach (var viewed in new[] { W.DeskAlhut, W.DeskTzafona, W.DeskDror, 12345 })
         {
             _w.ViewedDesk = viewed;
-            (await _w.NewService().GetHiddenKeysForUserAsync(u.Id)).Should().BeEquivalentTo("Nav2_People", $"viewed desk {viewed}");
+            (await _w.NewService().GetHiddenKeysForUserAsync(u.Id)).Should().BeEquivalentTo(new[] { "Nav2_People" }, $"viewed desk {viewed}");
         }
     }
 
