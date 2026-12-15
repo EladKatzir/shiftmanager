@@ -24,13 +24,16 @@ public partial class DatabaseBackupService : BackgroundService
     private readonly string _backupDirectory;
     private readonly TimeOnly _scheduledTime;
     private readonly string? _encryptionPassphrase;
+    private readonly ISystemAuditWriter? _audit;
 
     public DatabaseBackupService(
         IConfiguration configuration,
-        ILogger<DatabaseBackupService> logger)
+        ILogger<DatabaseBackupService> logger,
+        ISystemAuditWriter? audit = null)
     {
         _configuration = configuration;
         _logger = logger;
+        _audit = audit;
 
         // Get database path from connection string
         var connectionString = configuration.GetConnectionString("Default") ?? "Data Source=app.db";
