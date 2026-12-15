@@ -105,6 +105,27 @@ public sealed class BlueprintsAuditCoverageTests : IDisposable
         (await _kit.AuditRowsAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task EveryWriter_RefusesATypeOfAnotherMolecule_ChangesNothing_AndWritesNoAudit()
+    {
+        // M-3: EditorAll holds EditShiftTypes at Molecule 1 only; a Molecule 2 type id is posted to every writer
+        _kit.AddShiftType(77, "M2_TYPE", K.Molecule2, K.Alhut, "Other");
+        var model = () => _kit.Model(K.EditorAll);
+
+        (await model().OnPostUpdateShiftNameAsync(new BlueprintsModel.UpdateShiftNameRequest { ShiftTypeId = 77, NameEn = "x", NameHe = "y" }))
+            .Should().BeOfType<JsonResult>().Which.StatusCode.Should().Be(403);
+        (await model().OnPostUpdateShiftTimesAsync(new BlueprintsModel.UpdateShiftTimesRequest { ShiftTypeId = 77, StartTime = "09:00", EndTime = "17:00" }))
+            .Should().BeOfType<JsonResult>().Which.StatusCode.Should().Be(403);
+        (await model().OnPostUpdateShiftFlagsAsync(new BlueprintsModel.UpdateShiftFlagsRequest { ShiftTypeId = 77, IsBlocking = false }))
+            .Should().BeOfType<JsonResult>().Which.StatusCode.Should().Be(403);
+
+        (await _kit.AuditRowsAsync()).Should().BeEmpty();
+        var row = await _kit.Db.ShiftTypes.AsNoTracking().SingleAsync(st => st.Id == 77);
+        row.NameEn.Should().Be("Other");
+        row.Start.Should().Be(new TimeOnly(8, 0));
+        row.End.Should().Be(new TimeOnly(16, 0));
+    }
+
     [Theory]
     [InlineData("AuditAction_ShiftTypeRenamed")]
     [InlineData("AuditAction_ShiftTypeRetimed")]

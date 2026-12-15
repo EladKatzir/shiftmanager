@@ -10,7 +10,12 @@ namespace ShiftManager.Services;
 /// <param name="Programs">Shift programs of the type, any desk.</param>
 /// <param name="CapacityOverrides">Capacity overrides that refer to the type (their foreign key is RESTRICT).</param>
 /// <param name="IsSystem">True for the built-in status types (HOME, HOME_AM, HOME_PM, OFFLINE), which are never deletable.</param>
-public sealed record ShiftTypeUsage(int Instances, int Assignments, int Desks, int Programs, int CapacityOverrides, bool IsSystem);
+/// <param name="DraftCells">Cells of an ACTIVE draft session that stage this type (no foreign key points at the type, so the delete
+/// would leave them dangling and the assigner's uncommitted work would be refused at commit). Committed and discarded sessions do not count.</param>
+/// <param name="Notes">Live cell notes and non-empty free-text entries anchored on this type: their foreign key is SET NULL, so a
+/// delete keeps the text but cuts its link to the shift (they stop showing on the calendar). Informs the confirmation, never refuses.</param>
+public sealed record ShiftTypeUsage(int Instances, int Assignments, int Desks, int Programs, int CapacityOverrides, bool IsSystem,
+    int DraftCells = 0, int Notes = 0);
 
 public interface IShiftTypeUsageService
 {

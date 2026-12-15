@@ -148,6 +148,15 @@ public partial class TableModel : PageModel
     // Pre-computed localized shift type names for use in Razor view
     public Dictionary<int, string> LocalizedShiftTypeNames { get; set; } = new();
 
+    /// <summary>
+    /// PT-37 fix round (M-2): the listed shift types the viewer may rename or re-time here - the assign check AND the Blueprints
+    /// edit right, the two the UpdateShiftMetadata handler asks. The row offers Edit only for these, so no offered action ends in a 403.
+    /// </summary>
+    public HashSet<int> EditableShiftTypeIds { get; set; } = new();
+
+    internal Task<HashSet<int>> ResolveEditableShiftTypeIdsAsync(IEnumerable<ShiftType> shiftTypes)
+        => Task.FromResult(new HashSet<int>());
+
     // Map: [ShiftTypeId][Date] => List of assignments
     public Dictionary<int, Dictionary<DateOnly, List<AssignmentInfo>>> AssignmentGrid { get; set; } = new();
 

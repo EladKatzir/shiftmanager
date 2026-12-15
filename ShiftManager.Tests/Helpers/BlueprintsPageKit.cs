@@ -12,10 +12,12 @@ using Moq;
 using ShiftManager.Data;
 using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
+using ShiftManager.Models.Annotations;
 using ShiftManager.Models.Support;
 using ShiftManager.Pages.Owner;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 
 namespace ShiftManager.Tests.Helpers;
 
@@ -246,6 +248,107 @@ public sealed class BlueprintsPageKit : IDisposable
         return program.Id;
     }
 
+    /// <summary>A shift type of another molecule (or job type) added by one test, so the shared world keeps its seven rows.</summary>
+    public int AddShiftType(int id, string key, int moleculeId, int? jobTypeId, string nameEn)
+    {
+        Db.ShiftTypes.Add(new ShiftType
+        {
+            Id = id,
+            Key = key,
+            Scope = ShiftScope.Molecule,
+            MoleculeId = moleculeId,
+            JobTypeId = jobTypeId,
+            NameEn = nameEn,
+            NameHe = nameEn,
+            Start = new TimeOnly(8, 0),
+            End = new TimeOnly(16, 0)
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+        return id;
+    }
+
+    private int _draftWeek;
+
+    /// <summary>A draft session (own week, so the single-active index never collides) with one cell staging <paramref name="shiftTypeId"/>.</summary>
+    public void AddDraftCell(int shiftTypeId, DraftSessionStatus status = DraftSessionStatus.Active)
+    {
+        var week = Day.AddDays(7 * ++_draftWeek);
+        var session = new DraftSession
+        {
+            OwnerUserId = EditorAll,
+            Surface = DraftSurface.Shifts,
+            MoleculeId = Molecule1,
+            JobTypeId = Alhut,
+            WeekStart = week,
+            WeekEnd = week.AddDays(6),
+            Status = status
+        };
+        Db.DraftSessions.Add(session);
+        Db.SaveChanges();
+        Db.DraftCells.Add(new DraftCell
+        {
+            DraftSessionId = session.Id,
+            ShiftTypeId = shiftTypeId,
+            WorkDate = week,
+            BaselineUserIds = string.Empty,
+            StagedUserIds = DraftCell.Encode(new[] { Assignee }),
+            BaselineTrainees = string.Empty,
+            StagedTrainees = string.Empty
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>A cell note on the shift-slot cell of <paramref name="shiftTypeId"/> (live, or a deleted tombstone).</summary>
+    public void AddCellNote(int shiftTypeId, bool deleted = false)
+    {
+        Db.CalendarCellNotes.Add(new CalendarCellNote
+        {
+            ScopeKey = "shifts:1:1",
+            CalendarKey = "shifts:1:1",
+            CalendarKind = AnnotationCalendarKind.Shifts,
+            MoleculeId = Molecule1,
+            JobTypeId = Alhut,
+            AnchorKind = AnnotationAnchorKind.ShiftSlot,
+            Date = Day,
+            TargetId = shiftTypeId,
+            ShiftTypeId = shiftTypeId,
+            AuthorUserId = EditorAll,
+            Text = "a note",
+            Version = 1,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            DeletedAt = deleted ? DateTime.UtcNow : null,
+            DeletionKind = deleted ? NoteDeletionKind.Author : null
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
+    /// <summary>A free-text entry on the shift-slot cell of <paramref name="shiftTypeId"/> (empty text = a cleared entry, row kept).</summary>
+    public void AddFreeText(int shiftTypeId, string text, int dayOffset = 0)
+    {
+        Db.CalendarFreeTexts.Add(new CalendarFreeText
+        {
+            ScopeKey = "shifts:1:1",
+            CalendarKey = "shifts:1:1",
+            CalendarKind = AnnotationCalendarKind.Shifts,
+            MoleculeId = Molecule1,
+            JobTypeId = Alhut,
+            AnchorKind = AnnotationAnchorKind.ShiftSlot,
+            Date = Day.AddDays(dayOffset),
+            TargetId = shiftTypeId,
+            ShiftTypeId = shiftTypeId,
+            Text = text,
+            Version = 1,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
     public void AddCapacityOverride(int shiftTypeId)
     {
         Db.ShiftCapacityOverrides.Add(new ShiftCapacityOverride
@@ -269,10 +372,14 @@ public sealed class BlueprintsPageKit : IDisposable
             await Db.ShiftInstances.IgnoreQueryFilters().CountAsync(),
             await Db.ShiftAssignments.IgnoreQueryFilters().CountAsync(),
             await Db.ShiftPrograms.IgnoreQueryFilters().CountAsync(),
-            await Db.ShiftCapacityOverrides.CountAsync());
+            await Db.ShiftCapacityOverrides.CountAsync(),
+            await Db.DraftCells.CountAsync(),
+            await Db.CalendarCellNotes.CountAsync(),
+            await Db.CalendarFreeTexts.CountAsync());
     }
 
-    public sealed record TableCounts(int ShiftTypes, int Instances, int Assignments, int Programs, int CapacityOverrides);
+    public sealed record TableCounts(int ShiftTypes, int Instances, int Assignments, int Programs, int CapacityOverrides,
+        int DraftCells, int CellNotes, int FreeTexts);
 
     public Task<List<AuditLog>> AuditRowsAsync()
         => Db.AuditLogs.IgnoreQueryFilters().AsNoTracking().OrderBy(a => a.Id).ToListAsync();

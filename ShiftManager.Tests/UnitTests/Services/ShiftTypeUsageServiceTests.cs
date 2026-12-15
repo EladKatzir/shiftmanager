@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using ShiftManager.Models;
 using ShiftManager.Services;
 using ShiftManager.Tests.Helpers;
 using Xunit;
@@ -107,6 +108,38 @@ public sealed class ShiftTypeUsageServiceTests : IDisposable
         var usage = await UsageAsync(K.StCustomAlhut);
 
         usage.Should().Be(new ShiftTypeUsage(0, 0, 0, 0, 0, false));
+    }
+
+    [Fact]
+    public async Task AStagedCellOfAnActiveDraft_IsCounted_ButACommittedOrDiscardedDraftIsNot()
+    {
+        // I-1: DraftCell.ShiftTypeId has no foreign key, so a delete would leave an active draft's staged cell dangling
+        _kit.AddDraftCell(K.StCustomAlhut);
+        _kit.AddDraftCell(K.StCustomAlhut);
+        _kit.AddDraftCell(K.StCustomAlhut, DraftSessionStatus.Committed);
+        _kit.AddDraftCell(K.StCustomAlhut, DraftSessionStatus.Discarded);
+        _kit.AddDraftCell(K.StMorningAlhut);
+
+        var usage = await UsageAsync(K.StCustomAlhut);
+
+        usage.DraftCells.Should().Be(2, "two active sessions stage the type; the committed, the discarded and another type's cell do not count");
+        usage.Instances.Should().Be(0, "the staged work is not a live instance, which is why it was invisible to the delete");
+    }
+
+    [Fact]
+    public async Task LiveCellNotesAndNonEmptyFreeTexts_AreCounted_ClearedAndDeletedOnesAreNot()
+    {
+        // M-1: their foreign key is SET NULL, so a delete keeps the text but cuts its link to the shift
+        _kit.AddCellNote(K.StCustomAlhut);
+        _kit.AddCellNote(K.StCustomAlhut, deleted: true);
+        _kit.AddFreeText(K.StCustomAlhut, "kept text");
+        _kit.AddFreeText(K.StCustomAlhut, "", dayOffset: 1);
+        _kit.AddCellNote(K.StMorningAlhut);
+        _kit.AddFreeText(K.StMorningAlhut, "another type");
+
+        var usage = await UsageAsync(K.StCustomAlhut);
+
+        usage.Notes.Should().Be(2, "one live note and one non-empty free text; the deleted note, the cleared text and another type's do not count");
     }
 
     [Theory]

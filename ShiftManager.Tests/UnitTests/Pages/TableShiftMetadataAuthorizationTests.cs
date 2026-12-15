@@ -203,6 +203,89 @@ public sealed class TableShiftMetadataAuthorizationTests : IDisposable
         W.Succeeded(tableResult).Should().Be(blueprintsAllows, "the legacy page must not allow what the Blueprints page forbids");
     }
 
+    // ---- another molecule's shift type (M-3) ------------------------------------------------------------------------
+
+    [Fact]
+    public async Task AnEditorOfMolecule1_CannotRenameOrRetimeAMolecule2Type_RowAndAuditUntouched()
+    {
+        GrantEdit(W.M1Admin, moleculeId: W.Molecule1);
+        var before = await RowAsync(W.StM2);
+        using var scope = _world.As(W.M1Admin);
+
+        var result = await scope.Table().OnPostUpdateShiftMetadataAsync(Request(W.StM2));
+
+        W.StatusOf(result).Should().Be(403);
+        var after = await RowAsync(W.StM2);
+        after.NameEn.Should().Be(before.NameEn);
+        after.Start.Should().Be(before.Start);
+        after.End.Should().Be(before.End);
+        VerifyNoAudit(scope);
+    }
+
+    // ---- the Edit button follows the rights (M-2) --------------------------------------------------------------------
+
+    private async Task<List<ShiftType>> MoleculeOneTypesAsync()
+        => await _world.Db.ShiftTypes.AsNoTracking()
+            .Where(s => s.Id == W.StM1 || s.Id == W.StM1Text || s.Id == W.StM1Shared || s.Id == W.StM2)
+            .OrderBy(s => s.Id).ToListAsync();
+
+    [Fact]
+    public async Task TheEditButton_IsOfferedOnlyForTheTypesTheViewerMayRename()
+    {
+        // assign on every job type of Molecule 1, but the edit right for the Alhut job type only
+        GrantEdit(W.M1Admin, moleculeId: W.Molecule1, jobTypeId: W.Alhut);
+        using var scope = _world.As(W.M1Admin);
+
+        var editable = await scope.Table().ResolveEditableShiftTypeIdsAsync(await MoleculeOneTypesAsync());
+
+        editable.Should().BeEquivalentTo(new[] { W.StM1, W.StM1Shared },
+            "Alhut and the shared type yes; the Text type (job-type step) and Molecule 2's type (no grant there) no");
+    }
+
+    [Fact]
+    public async Task AViewerWithAssignButWithoutTheEditRight_GetsNoEditButton()
+    {
+        using var scope = _world.As(W.M1Admin);
+
+        (await scope.Table().ResolveEditableShiftTypeIdsAsync(await MoleculeOneTypesAsync())).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEditorWithoutTheAssignGrant_GetsNoEditButton_BothRightsAreRequired()
+    {
+        GrantEdit(W.NoGrant, moleculeId: W.Molecule1);
+        using var scope = _world.As(W.NoGrant);
+
+        (await scope.Table().ResolveEditableShiftTypeIdsAsync(await MoleculeOneTypesAsync())).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEditorOfTheWholeArea_GetsTheButtonOnEveryTypeInReach()
+    {
+        GrantEdit(W.AreaAdmin, areaId: W.Area1);
+        using var scope = _world.As(W.AreaAdmin);
+
+        var editable = await scope.Table().ResolveEditableShiftTypeIdsAsync(await MoleculeOneTypesAsync());
+
+        editable.Should().BeEquivalentTo(new[] { W.StM1, W.StM1Text, W.StM1Shared, W.StM2 });
+    }
+
+    [Fact]
+    public async Task TheButtonSet_AndTheHandler_Agree_NoOfferedActionIsRefused_NoHiddenOneAllowed()
+    {
+        GrantEdit(W.M1Admin, moleculeId: W.Molecule1, jobTypeId: W.Alhut);
+        IReadOnlyCollection<int> editable;
+        using (var scope = _world.As(W.M1Admin))
+            editable = await scope.Table().ResolveEditableShiftTypeIdsAsync(await MoleculeOneTypesAsync());
+
+        foreach (var shiftTypeId in new[] { W.StM1, W.StM1Text, W.StM1Shared, W.StM2 })
+        {
+            using var scope = _world.As(W.M1Admin);
+            var result = await scope.Table().OnPostUpdateShiftMetadataAsync(Request(shiftTypeId));
+            W.Succeeded(result).Should().Be(editable.Contains(shiftTypeId), $"shift type {shiftTypeId}");
+        }
+    }
+
     [Theory]
     [InlineData("AuditAction_ShiftTypeRenamed")]
     [InlineData("AuditAction_ShiftTypeRetimed")]
