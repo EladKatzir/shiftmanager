@@ -535,6 +535,10 @@ else
             margin: 0.5rem 0 0;
             padding-bottom: 0.5rem;
             overflow-x: auto;
+            /* PT-02: this strip is a flex item of the height-limited .cal-page column. overflow-x:auto makes its automatic
+               minimum height 0, so under a tall grid it was the item that shrank (13.7px instead of 42px, the pills cut off).
+               Never shrink: it keeps its content height. */
+            flex: 0 0 auto;
         }
         .cal-tab {
             display: inline-flex;

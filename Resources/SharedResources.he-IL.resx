@@ -17767,13 +17767,13 @@
     <value>הקצאה מהירה</value>
   </data>
   <data name="ModesGuide_Mode_QuickEntry_Text" xml:space="preserve">
-    <value>— לחצו על תא והקלידו שם כדי לשבץ; {0} פותח פקודות (למשבצים).</value>
+    <value>— לחצו על תא והקלידו שם כדי לשבץ; {0} פותח פקודות (למשבצים). כשהתיבה ריקה, מקשי החצים עוברים בין תאים; הקלידו כדי להגיע להצעות.</value>
   </data>
   <data name="ModesGuide_Mode_FreeText_Name" xml:space="preserve">
     <value>טקסט חופשי</value>
   </data>
   <data name="ModesGuide_Mode_FreeText_Text" xml:space="preserve">
-    <value>— לחצו על תא כדי לכתוב בו טקסט חופשי; הטקסט נשמר כשעוזבים את התא.</value>
+    <value>— לחצו על תא כדי לכתוב בו טקסט חופשי; הטקסט נשמר כשעוזבים את התא. כשהתיבה ריקה, מקשי החצים עוברים לתא הסמוך.</value>
   </data>
   <data name="ModesGuide_Section_Commands" xml:space="preserve">
     <value>פקודות הקצאה מהירה</value>
@@ -17903,5 +17903,16 @@
   </data>
   <data name="Error_DeskShiftTypesCarryOtherDesksShifts" xml:space="preserve">
     <value>לדסק יש סוגי משמרות משלו, ו-{0} משמרות מסוגים אלה כוללות שיבוצים של דסקים אחרים. מחיקה או העברה של הדסק ימחקו את השיבוצים האלה, ולכן לא בוצע שום שינוי. יש להסיר או לשבץ מחדש את המשמרות האלה קודם.</value>
+  <data name="Nav2_SidebarRules" xml:space="preserve">
+    <value>כללי סרגל הצד</value>
+  </data>
+  <data name="SidebarRules_Title" xml:space="preserve">
+    <value>כללי סרגל הצד</value>
+  </data>
+  <data name="SidebarRules_Subtitle" xml:space="preserve">
+    <value>הסתרת פריטי ניווט עבור קבוצות של אנשים. הכללים רק מסתירים: איש לא מקבל או מאבד גישה, ודף מוסתר עדיין נפתח דרך הקישור שלו.</value>
+  </data>
+  <data name="SidebarRules_Empty" xml:space="preserve">
+    <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
   </data>
 </root>
