@@ -312,7 +312,9 @@
     }
 
     function isJustMineActive() {
-        return window.location.search.indexOf('JustMine=True') !== -1;
+        // PT-04 (M-2): either spelling of the bool is the filter being on - the toolbar link writes "True" (a C# bool), the filter
+        // dialog "true" - and a longer value or another parameter that merely ends in the name is not.
+        return /[?&]JustMine=true(?:&|$)/i.test(window.location.search);
     }
 
     // --- Hebrew normalization & fuzzy match ---
