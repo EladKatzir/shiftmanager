@@ -80,6 +80,10 @@ internal static partial class HousekeepingLog
         Message = "Housekeeping vacuum skipped ({Reason}): {Detail}")]
     internal static partial void VacuumSkipped(ILogger logger, string reason, string detail);
 
+    [LoggerMessage(EventId = 19719, Level = LogLevel.Warning,
+        Message = "Housekeeping archive zip could not be read after several attempts: {Table} {Month}, {ZipFile}. Nothing was written or deleted; it is not set aside, the next run reads it again.")]
+    internal static partial void ArchiveZipUnreadable(ILogger logger, Exception ex, string table, string month, string zipFile);
+
     [LoggerMessage(EventId = 19715, Level = LogLevel.Information,
         Message = "Housekeeping notifications ({Mode}): {Eligible} read notification(s) are past the retention, {Deleted} deleted")]
     internal static partial void NotificationsChecked(ILogger logger, string mode, int eligible, int deleted);

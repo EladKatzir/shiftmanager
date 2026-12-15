@@ -66,7 +66,12 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
     /// <summary>Test seam: runs with the path of a freshly written zip, before it is verified (tamper with it here).</summary>
     internal Action<string>? AfterZipWrittenForTests { get; set; }
 
-    /// <summary>Test seam: how long to wait before reading a zip again after it could not be opened (skeleton: not used yet).</summary>
+    /// <summary>How many times a zip is opened before it counts as unreadable (a scanner or a backup job may hold it for a moment).</summary>
+    private const int ReadAttempts = 3;
+
+    private const string UnreadableReason = "A zip of this month could not be read (it is in use or access is denied); nothing was written or deleted and the zip was left as it is. The next run tries again.";
+
+    /// <summary>Test seam: how long to wait before reading a zip again after it could not be opened.</summary>
     internal TimeSpan ReadRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 
     private DateTime NowUtc => _time.GetUtcNow().UtcDateTime;
@@ -74,6 +79,12 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
     private sealed record ArchiveManifest(string Table, string Month, int Part, int RowCount, long MinId, long MaxId, string Sha256, string CreatedUtc, string AppVersion);
 
     private sealed record ZipContent(string Path, int Part, int Rows, long MinId, long MaxId, string Sha256);
+
+    /// <summary>A zip that could not be OPENED (an I/O or access error), as opposed to one that opened and is wrong.</summary>
+    private sealed class ZipUnreadableException : Exception
+    {
+        public ZipUnreadableException(Exception inner) : base("The zip could not be read.", inner) { }
+    }
 
     private sealed record ExportResult(string Path, int Rows, long MinId, long MaxId, string Sha256);
 
@@ -179,7 +190,19 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
             var zips = new List<ZipContent>();
             foreach (var (part, path) in ListMonthZips(folder, monthId))
             {
-                var content = ReadZip(path, spec, monthId);
+                ZipContent? content;
+                try
+                {
+                    content = await ReadZipWithRetryAsync(path, spec, monthId, ct).ConfigureAwait(false);
+                }
+                catch (ZipUnreadableException ex)
+                {
+                    // Not the same as a corrupt zip: it may be the only copy of rows already deleted from the database, so it is neither
+                    // set aside nor replaced. The month waits for the next run.
+                    HousekeepingLog.ArchiveZipUnreadable(_logger, ex.InnerException ?? ex, spec.FolderName, monthId, Path.GetFileName(path));
+                    return new ArchiveMonthResult(spec.Table, monthId, export.Rows, null, false, 0, UnreadableReason);
+                }
+
                 if (content is null)
                     SetAside(path);
                 else
@@ -224,7 +247,17 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
                 var written = await WriteZipAsync(export.Path, exclude, spec, monthId, part, zipPath, replaceLast, ct).ConfigureAwait(false);
                 AfterZipWrittenForTests?.Invoke(zipPath);
 
-                var verified = ReadZip(zipPath, spec, monthId);
+                ZipContent? verified;
+                try
+                {
+                    verified = await ReadZipWithRetryAsync(zipPath, spec, monthId, ct).ConfigureAwait(false);
+                }
+                catch (ZipUnreadableException ex)
+                {
+                    HousekeepingLog.ArchiveZipUnreadable(_logger, ex.InnerException ?? ex, spec.FolderName, monthId, Path.GetFileName(zipPath));
+                    return new ArchiveMonthResult(spec.Table, monthId, export.Rows, null, false, 0, UnreadableReason);
+                }
+
                 if (verified is null || verified.Rows != written.Rows || verified.MinId != written.MinId || verified.MaxId != written.MaxId || verified.Sha256 != written.Sha256)
                 {
                     const string reason = "The zip did not match the rows it was written from.";
@@ -432,8 +465,25 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
         return list.OrderBy(z => z.Part).ToList();
     }
 
+    /// <summary><see cref="ReadZip"/>, opened again a few times when the file could not be opened at all (<see cref="ZipUnreadableException"/>).</summary>
+    private async Task<ZipContent?> ReadZipWithRetryAsync(string path, HousekeepingTableSpec spec, string monthId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return ReadZip(path, spec, monthId);
+            }
+            catch (ZipUnreadableException) when (attempt < ReadAttempts)
+            {
+                await Task.Delay(ReadRetryDelay, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>Opens a zip, checks it holds exactly <c>rows.jsonl</c> and <c>manifest.json</c> and that the manifest's count, id range and
-    /// SHA-256 are what the rows file really has. <c>null</c> for a zip that does not pass.</summary>
+    /// SHA-256 are what the rows file really has. <c>null</c> for a zip that opens and does not pass; <see cref="ZipUnreadableException"/>
+    /// for one that cannot be opened (an I/O or access error), which says nothing about its content.</summary>
     private static ZipContent? ReadZip(string path, HousekeepingTableSpec spec, string monthId)
     {
         try
@@ -476,9 +526,13 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
 
             return new ZipContent(path, manifest.Part, rows, minId, maxId, sha);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or FormatException or OverflowException)
+        catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or JsonException or FormatException or OverflowException)
         {
-            return null;
+            return null;   // it opened (or was cut short) and is wrong
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ZipUnreadableException(ex);
         }
     }
 
