@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Localization;
+using ShiftManager.Resources;
 using ShiftManager.Services;
 using ShiftManager.Services.Backup;
 using System.IO.Compression;
@@ -23,13 +25,16 @@ public class BackupModel : PageModel
     private readonly IDeploymentExportService _exportService;
     private readonly BackupRetentionOptions _retention;
     private readonly string? _encryptionPassphrase;
+    private readonly IStringLocalizer<SharedResources> _localizer;
 
     public BackupModel(
         IConfiguration configuration,
         IAuditLogService auditLogService,
         ILogger<BackupModel> logger,
-        IDeploymentExportService exportService)
+        IDeploymentExportService exportService,
+        IStringLocalizer<SharedResources> localizer)
     {
+        _localizer = localizer;
         _auditLogService = auditLogService;
         _logger = logger;
         _exportService = exportService;
@@ -108,7 +113,7 @@ public class BackupModel : PageModel
 
             if (!System.IO.File.Exists(dbPath))
             {
-                TempData["ErrorMessage"] = "Database file not found."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_DbNotFound"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -135,7 +140,7 @@ public class BackupModel : PageModel
                 $"Database backup created: {backupFileName}",
                 null);
 
-            TempData["SuccessMessage"] = $"Backup created successfully: {backupFileName}";
+            TempData["SuccessMessage"] = _localizer["Backup_Msg_Created", backupFileName].Value;
             _logger.LogInformation("Database backup created: {FileName}", backupFileName);
 
             LoadBackups();
@@ -144,7 +149,7 @@ public class BackupModel : PageModel
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error creating database backup");
-            TempData["ErrorMessage"] = "An unexpected error occurred. Please try again."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+            TempData["ErrorMessage"] = _localizer["Error_GenericDesc"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
             LoadBackups();
             return Page();
         }
@@ -161,21 +166,21 @@ public class BackupModel : PageModel
 
             if (result.Success)
             {
-                TempData["SuccessMessage"] = $"Deployment export created successfully. Database: {result.Manifest!.Database.SizeBytes / 1024}KB, " +
-                          $"Avatars: {result.Manifest.AvatarCount}, Feedback images: {result.Manifest.FeedbackImageCount}, " +
-                          $"DataProtection keys: {result.Manifest.DataProtectionKeyCount}. " +
-                          $"Export saved to {DeploymentExportService.ExportPath}";
+                TempData["SuccessMessage"] = _localizer["Backup_Msg_ExportOk", result.Manifest!.Database.SizeBytes / 1024, result.Manifest.AvatarCount,
+                    result.Manifest.FeedbackImageCount, result.Manifest.DataProtectionKeyCount, DeploymentExportService.ExportPath].Value;
             }
             else
             {
-                TempData["ErrorMessage"] = result.ErrorMessage ?? "Export failed.";
+                // The service's own reason is an English technical text: it goes to the log, the Owner gets the localized sentence and the error id.
+                _logger.LogWarning("Deployment export failed: {Reason}", result.ErrorMessage);
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_ExportFailed"].Value;
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error creating deployment export");
-            TempData["ErrorMessage"] = "An unexpected error occurred during export."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+            TempData["ErrorMessage"] = _localizer["Backup_Msg_ExportUnexpected"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
         }
 
         LoadBackups();
@@ -191,7 +196,7 @@ public class BackupModel : PageModel
 
             if (string.IsNullOrWhiteSpace(backupFileName))
             {
-                TempData["ErrorMessage"] = "Please specify a backup file."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_SpecifyFile"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -199,7 +204,7 @@ public class BackupModel : PageModel
             var backupFilePath = GetValidatedBackupPath(backupFileName);
             if (backupFilePath == null || !System.IO.File.Exists(backupFilePath))
             {
-                TempData["ErrorMessage"] = "Backup file not found."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_FileNotFound"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -215,7 +220,17 @@ public class BackupModel : PageModel
             catch (BackupRestoreException brex)
             {
                 _logger.LogWarning(brex, "Restore refused for {FileName}: {Reason}", backupFileName, brex.Reason);
-                TempData["ErrorMessage"] = $"This backup cannot be restored: {brex.Message} The database was not changed."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                // The exception's own text is English and technical (it is in the log above); the Owner gets the reason in the UI language.
+                var why = brex.Reason switch
+                {
+                    BackupRestoreFailure.NotASqliteDatabase => _localizer["Backup_Msg_Refused_NotASqliteDatabase"].Value,
+                    BackupRestoreFailure.UnsafeZipEntry => _localizer["Backup_Msg_Refused_UnsafeZipEntry"].Value,
+                    BackupRestoreFailure.PassphraseMissing => _localizer["Backup_Msg_Refused_PassphraseMissing"].Value,
+                    BackupRestoreFailure.WrongPassphrase => _localizer["Backup_Msg_Refused_WrongPassphrase"].Value,
+                    BackupRestoreFailure.IntegrityCheckFailed => _localizer["Backup_Msg_Refused_IntegrityCheckFailed"].Value,
+                    _ => _localizer["Backup_Msg_Refused_UnexpectedZipContent"].Value,
+                };
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_RestoreRefused", why].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -229,7 +244,7 @@ public class BackupModel : PageModel
                 $"Database restored from backup: {backupFileName}",
                 $"Pre-restore backup saved as: {Path.GetFileName(restored.PreRestoreBackupPath)}");
 
-            TempData["SuccessMessage"] = $"Database restored from backup: {backupFileName}. IMPORTANT: Restart the application now — recycle the IIS App Pool or restart the service (or stop and restart 'dotnet run' in development).";
+            TempData["SuccessMessage"] = _localizer["Backup_Msg_Restored", backupFileName].Value;
             _logger.LogWarning("Database restored from backup: {FileName}. Application restart required.", backupFileName);
 
             LoadBackups();
@@ -238,7 +253,7 @@ public class BackupModel : PageModel
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error restoring database backup");
-            TempData["ErrorMessage"] = "An unexpected error occurred. Please try again."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+            TempData["ErrorMessage"] = _localizer["Error_GenericDesc"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
             LoadBackups();
             return Page();
         }
@@ -252,7 +267,7 @@ public class BackupModel : PageModel
 
             if (string.IsNullOrWhiteSpace(backupFileName))
             {
-                TempData["ErrorMessage"] = "Please specify a backup file."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_SpecifyFile"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -260,7 +275,7 @@ public class BackupModel : PageModel
             var backupFilePath = GetValidatedBackupPath(backupFileName);
             if (backupFilePath == null || !System.IO.File.Exists(backupFilePath))
             {
-                TempData["ErrorMessage"] = "Backup file not found."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                TempData["ErrorMessage"] = _localizer["Backup_Msg_FileNotFound"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 LoadBackups();
                 return Page();
             }
@@ -276,7 +291,7 @@ public class BackupModel : PageModel
                 $"Backup deleted: {backupFileName}",
                 null);
 
-            TempData["SuccessMessage"] = $"Backup deleted: {backupFileName}";
+            TempData["SuccessMessage"] = _localizer["Backup_Msg_Deleted", backupFileName].Value;
             _logger.LogInformation("Backup deleted: {FileName}", backupFileName);
 
             LoadBackups();
@@ -285,7 +300,7 @@ public class BackupModel : PageModel
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error deleting backup");
-            TempData["ErrorMessage"] = "An unexpected error occurred. Please try again."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
+            TempData["ErrorMessage"] = _localizer["Error_GenericDesc"].Value; TempData["ErrorId"] = HttpContext.TraceIdentifier;
             LoadBackups();
             return Page();
         }

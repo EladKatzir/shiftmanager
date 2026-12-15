@@ -1,0 +1,300 @@
+@page
+@model ShiftManager.Pages.Owner.HousekeepingModel
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@using ShiftManager.Services.Housekeeping
+@using ShiftManager.ViewComponents
+@inject IStringLocalizer<SharedResources> Localizer
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = Localizer["Owner_Housekeeping"];
+    string Bytes(long bytes) => ShiftManager.Pages.Owner.BackupModel.BackupFileInfo.FormatBytes(bytes);
+    string Unknown() => Localizer["Housekeeping_Unknown"].Value;
+}
+
+@await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
+{
+    new BreadcrumbItem { Label = Localizer["Owner_AdminPanel"], Url = "/Owner/Index" },
+    new BreadcrumbItem { Label = Localizer["Owner_Housekeeping"], IsActive = true }
+})
+
+@await Component.InvokeAsync("OwnerCompanySelector")
+
+<div class="hk-container">
+    <div class="page-header">
+        <h1>
+            <span class="page-icon"><icon name="database" /></span>
+            @Localizer["Owner_Housekeeping"]
+        </h1>
+        <p class="page-subtitle"><loc key="Housekeeping_Subtitle" /></p>
+    </div>
+
+    @if (Model.LoadFailed)
+    {
+        <div class="hk-note hk-note--warn"><loc key="Housekeeping_LoadFailed" /></div>
+    }
+
+    <div class="hk-card">
+        <h2><icon name="settings" /> <loc key="Housekeeping_Status" /></h2>
+        <dl class="hk-facts">
+            <dt><loc key="Housekeeping_Mode" /></dt>
+            <dd>
+                <span class="hk-badge hk-badge--@Model.Options.Mode.ToString().ToLowerInvariant()">@Model.Options.Mode</span>
+                @Localizer[Model.ModeKey]
+            </dd>
+            <dt><loc key="Housekeeping_ArchiveFolder" /></dt>
+            <dd><span class="hk-mono">@Model.Options.ArchiveDirectory</span></dd>
+            <dt><loc key="Housekeeping_LastRun" /></dt>
+            <dd>
+                @if (Model.LastRun == null)
+                {
+                    <span class="hk-muted"><loc key="Housekeeping_NeverRun" /></span>
+                }
+                else
+                {
+                    <span class="hk-mono">@Model.LastRun.WhenUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
+                    <span>@Model.LastRun.Description</span>
+                    @if (!string.IsNullOrWhiteSpace(Model.LastRun.Details))
+                    {
+                        <pre class="hk-details">@Model.LastRun.Details</pre>
+                    }
+                }
+            </dd>
+        </dl>
+        <p class="hk-help">@Localizer["Housekeeping_RunsAt", Model.Options.RunAt.ToString("HH:mm")]</p>
+        <p class="hk-help"><loc key="Housekeeping_ModeHelp" /></p>
+
+        <form method="post" asp-page-handler="RunDryRun">
+            <button type="submit" class="btn btn-primary"><icon name="refresh-cw" /> <loc key="Housekeeping_RunDryRun" /></button>
+        </form>
+        <p class="hk-help"><loc key="Housekeeping_RunDryRunHelp" /></p>
+    </div>
+
+    <div class="hk-card">
+        <h2><icon name="database" /> <loc key="Housekeeping_Tables" /></h2>
+        <div class="hk-table-wrapper">
+            <table class="hk-table">
+                <thead>
+                    <tr>
+                        <th><loc key="Housekeeping_Table" /></th>
+                        <th><loc key="Housekeeping_RowsInDb" /></th>
+                        <th><loc key="Housekeeping_OldestRow" /></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var stat in Model.Stats)
+                    {
+                        <tr>
+                            <td>@Localizer[ShiftManager.Pages.Owner.HousekeepingModel.TableKey(stat.Table)]</td>
+                            <td>@stat.RowsInDatabase.ToString("N0")</td>
+                            <td>@(stat.OldestUtc.HasValue ? stat.OldestUtc.Value.ToLocalTime().ToString("yyyy-MM-dd") : "-")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="hk-card">
+        <h2><icon name="folder" /> <loc key="Housekeeping_Archives" /></h2>
+        @if (!Model.Archives.Any())
+        {
+            <p class="hk-muted"><loc key="Housekeeping_NoArchives" /></p>
+        }
+        else
+        {
+            <div class="hk-table-wrapper">
+                <table class="hk-table">
+                    <thead>
+                        <tr>
+                            <th><loc key="Housekeeping_Table" /></th>
+                            <th><loc key="Housekeeping_Month" /></th>
+                            <th><loc key="Housekeeping_Rows" /></th>
+                            <th><loc key="Housekeeping_Size" /></th>
+                            <th><loc key="Housekeeping_Created" /></th>
+                            <th><loc key="Housekeeping_Download" /></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var archive in Model.Archives)
+                        {
+                            <tr>
+                                <td>@Localizer[ShiftManager.Pages.Owner.HousekeepingModel.TableKey(archive.Table)]</td>
+                                <td><span class="hk-mono">@archive.ArchiveId</span></td>
+                                <td>@archive.Rows.ToString("N0")</td>
+                                <td>@Bytes(archive.SizeBytes)</td>
+                                <td>@archive.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    <a class="btn btn-secondary btn-sm" asp-page="/Owner/Housekeeping" asp-page-handler="Download"
+                                       asp-route-table="@archive.Table" asp-route-month="@archive.ArchiveId">
+                                        <icon name="download" /> <loc key="Housekeeping_Download" />
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <p class="hk-help"><loc key="Housekeeping_ErasureNote" /></p>
+    </div>
+
+    <div class="hk-card">
+        <h2><icon name="gauge" /> <loc key="Housekeeping_Storage" /></h2>
+        <dl class="hk-facts">
+            <dt><loc key="Housekeeping_DiskFree" /></dt>
+            <dd>@(Model.Storage.DiskFreeBytes.HasValue ? Bytes(Model.Storage.DiskFreeBytes.Value) : Unknown())</dd>
+            <dt><loc key="Housekeeping_Database" /></dt>
+            <dd>@Bytes(Model.Storage.DatabaseBytes)</dd>
+            <dt><loc key="Housekeeping_BackupsFolder" /></dt>
+            <dd>@Bytes(Model.Storage.BackupsBytes)</dd>
+            <dt><loc key="Housekeeping_Archives" /></dt>
+            <dd>@Bytes(Model.Storage.ArchivesBytes)</dd>
+        </dl>
+        <p class="hk-help">
+            @if (Model.Options.Vacuum == HousekeepingVacuumMode.Monthly)
+            {
+                @Localizer["Housekeeping_VacuumSchedule", Model.Options.VacuumWindowStart.ToString("HH:mm"), Model.Options.VacuumWindowEnd.ToString("HH:mm")]
+            }
+            else
+            {
+                <loc key="Housekeeping_VacuumScheduleOff" />
+            }
+        </p>
+
+        <form method="post" asp-page-handler="VacuumNow">
+            <button type="submit" class="btn btn-primary"><icon name="database" /> <loc key="Housekeeping_VacuumNow" /></button>
+        </form>
+        <p class="hk-help"><loc key="Housekeeping_VacuumHelp" /></p>
+    </div>
+</div>
+
+<style>
+.hk-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem;
+}
+
+.hk-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 2rem;
+    margin-bottom: 2rem;
+    color: var(--text);
+}
+
+.hk-card h2 {
+    margin: 0 0 1rem 0;
+    font-size: 1.25rem;
+}
+
+.hk-note {
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.hk-note--warn {
+    border-inline-start: 4px solid var(--warning, var(--border));
+}
+
+.hk-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.5rem 1.5rem;
+    margin: 0 0 1rem 0;
+}
+
+.hk-facts dt {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.hk-facts dd {
+    margin: 0;
+    color: var(--text);
+}
+
+.hk-help {
+    margin: 0.75rem 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.hk-muted {
+    color: var(--muted);
+}
+
+.hk-mono {
+    font-family: 'Consolas', 'Monaco', monospace;
+    font-size: 0.875rem;
+}
+
+.hk-badge {
+    display: inline-block;
+    padding: 0.125rem 0.5rem;
+    margin-inline-end: 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--background);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.8125rem;
+}
+
+.hk-badge--apply {
+    border-inline-start: 4px solid var(--danger);
+}
+
+.hk-badge--dryrun {
+    border-inline-start: 4px solid var(--primary);
+}
+
+.hk-badge--off {
+    border-inline-start: 4px solid var(--muted);
+}
+
+.hk-details {
+    margin: 0.5rem 0 0 0;
+    padding: 0.75rem;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+}
+
+.hk-table-wrapper {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.hk-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.hk-table thead {
+    background: var(--background);
+}
+
+.hk-table th {
+    padding: 0.75rem;
+    text-align: start;
+    font-weight: 600;
+    border-bottom: 2px solid var(--border);
+}
+
+.hk-table td {
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+</style>

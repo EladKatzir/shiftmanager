@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services;
+using ShiftManager.Services.Housekeeping;
 using ShiftManager.Models.Support;
 using Microsoft.AspNetCore.Localization;
 using System.Globalization;
@@ -455,6 +456,19 @@ builder.Services.AddHostedService<DailyNotificationJob>();
 // Data Safety: Automated SQLite backup service (fixes C-02, E-07)
 builder.Services.AddHostedService<DatabaseBackupService>();
 
+// PT-27 (Q25, Q26): storage housekeeping. Old months of the audit/API/e-mail/Griffin logs are zipped (verified) and only then deleted;
+// the Housekeeping:Mode key ships as DryRun. The runner and the hosted job are ONE instance (the Owner page's button and the
+// nightly run must never overlap).
+builder.Services.AddSingleton(new HousekeepingSettings(builder.Configuration, builder.Environment.ContentRootPath));
+builder.Services.AddSingleton<ISystemAuditWriter, SystemAuditWriter>();
+builder.Services.AddSingleton<IDiskSpace, DriveDiskSpace>();
+builder.Services.AddSingleton<IMonthlyArchiver, MonthlyArchiver>();
+builder.Services.AddSingleton<INotificationCleanup, NotificationCleanup>();
+builder.Services.AddSingleton<IDatabaseVacuum, SqliteDatabaseVacuum>();
+builder.Services.AddSingleton<DataHousekeepingJob>();
+builder.Services.AddSingleton<IHousekeepingRunner>(sp => sp.GetRequiredService<DataHousekeepingJob>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DataHousekeepingJob>());
+
 // Stale Request Reaper: weekly cleanup of old Pending requests
 builder.Services.AddHostedService<StaleRequestReaperJob>();
 
@@ -624,37 +638,41 @@ using (var scope = app.Services.CreateScope())
             try
             {
                 var backupDir = app.Configuration.GetValue<string>("Backup:Directory") ?? "Backups";
-                Directory.CreateDirectory(backupDir);
-                // PT-29: a name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
-                var preMigrationPath = ShiftManager.Services.Backup.BackupFileNames.NewPath(
-                    backupDir, ShiftManager.Services.Backup.BackupClass.PreMigration, DateTime.Now);
-                File.Copy(dbFilePath, preMigrationPath, overwrite: false);
-                LogPreMigrationBackupCreated(logger, preMigrationPath, new FileInfo(preMigrationPath).Length / 1024.0);
-
-                // Clean up old pre-migration backups. PT-29 (R171, Q27 = B): they stay uncompressed (a fast rollback after a
-                // failed upgrade) and the newest Backup:Retention:PreMigration (default 3) are kept.
-                try
+                // PT-29 (R171, Q27 = B): the copy stays uncompressed (a fast rollback after a failed upgrade) and the newest
+                // Backup:Retention:PreMigration (default 3) are kept. The naming and the rotation are PreMigrationBackup's (tested
+                // directly: PreMigrationBackupTests).
+                // The copy is taken only when a migration is pending: an IIS app-pool recycle restarts the application with nothing to
+                // migrate and must not copy the whole database each time.
+                var preMigration = ShiftManager.Services.Backup.PreMigrationBackup.TakeAndRotate(
+                    dbFilePath, backupDir, app.Configuration, DateTime.Now,
+                    () => ShiftManager.Services.Backup.PreMigrationBackup.HasPendingMigrations(db));
+                if (preMigration.PendingCheckError is not null)
                 {
-                    // Only names this application writes are rotated (an app.db.pre-migration-notes file somebody placed there is
-                    // left alone), the copy just taken is never deleted, and copies dated in the future (clock set back) are kept.
-                    var retention = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised();
-                    var outcome = ShiftManager.Services.Backup.BackupFolderMaintenance.ApplyRetention(
-                        backupDir, retention, DateTime.Now,
-                        protectedNames: new[] { Path.GetFileName(preMigrationPath) },
-                        classes: new[] { ShiftManager.Services.Backup.BackupClass.PreMigration });
-                    foreach (var oldName in outcome.Deleted)
+                    LogPreMigrationPendingCheckFailed(logger, preMigration.PendingCheckError);
+                }
+
+                if (preMigration.SkippedNoPendingMigrations)
+                {
+                    LogPreMigrationBackupSkipped(logger);
+                }
+
+                if (preMigration.CopyPath is not null)
+                {
+                    LogPreMigrationBackupCreated(logger, preMigration.CopyPath, preMigration.CopyKilobytes);
+                    foreach (var oldName in preMigration.Deleted)
                     {
                         LogPreMigrationBackupCleanedUp(logger, oldName);
                     }
 
-                    foreach (var failedName in outcome.Failed)
+                    foreach (var failedName in preMigration.Failed)
                     {
                         LogPreMigrationCleanupFailed(logger, new IOException($"Could not delete the old pre-migration copy {failedName}."));
                     }
-                }
-                catch (Exception cleanupEx)
-                {
-                    LogPreMigrationCleanupFailed(logger, cleanupEx);
+
+                    if (preMigration.RotationError is not null)
+                    {
+                        LogPreMigrationCleanupFailed(logger, preMigration.RotationError);
+                    }
                 }
             }
             catch (Exception ex)

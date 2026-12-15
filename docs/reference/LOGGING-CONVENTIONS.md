@@ -41,7 +41,7 @@ in the same file don't collide with sibling files.
 | 16000–16099    | `Controllers/Api/V1/FeedbackController.cs` | ✅ In use (17 methods cover 32 call sites) |
 | 17000–17099    | `Services/GriffinService.cs`             | ✅ In use (18 methods cover 26 call sites) |
 | 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (22 methods cover 22 call sites; 18040–18043 retired by PT-29, retention moved to `Services/Backup`) |
-| 18100–18199    | `Services/Backup/*` (`BackupLog.cs`)      | ✅ In use (PT-29: 16 of 100 IDs allocated, 18100–18115: zip written / zip failed, retention deleted / delete failed / retention failed, legacy file zipped, restore WAL checkpoint ok / failed, restore side file or scratch file not deleted, 18110 future-dated backups left alone, 18111 retention skipped for a backup that could not be verified and could not be marked unverified, 18112 old pre-purge folder reported at startup, 18113 fallback copy could not be checkpointed, 18114 a nightly that failed its integrity check was kept as an unverified backup (D15), 18115 that rename failed; file names, folders and counts only, never a passphrase or data) |
+| 18100–18199    | `Services/Backup/*` (`BackupLog.cs`)      | ✅ In use (PT-29: 17 of 100 IDs allocated, 18100–18116: zip written / zip failed, retention deleted / delete failed / retention failed, legacy file zipped, restore WAL checkpoint ok / failed, restore side file or scratch file not deleted, 18110 future-dated backups left alone, 18111 retention skipped for a backup that could not be verified and could not be marked unverified, 18112 old pre-purge folder reported at startup, 18113 fallback copy could not be checkpointed, 18114 a nightly that failed its integrity check was kept as an unverified backup (D15), 18115 that rename failed, 18116 the BackupRetentionSkipped audit row could not be written; file names, folders and counts only, never a passphrase or data) |
 | 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |
@@ -49,6 +49,7 @@ in the same file don't collide with sibling files.
 | 19400–19499    | `Services/OnCallBroadcaster.cs`, `Services/ChoreBroadcaster.cs`, `Services/ShiftBroadcaster.cs` (one block, sub-ranges of 10 per broadcaster) | ✅ In use (14 IDs, C37 / FX-2; all Warning, a failed SignalR send never fails the write): `OnCallBroadcaster` 19400–19409 (19400 `OnCallChanged` to an area failed, 19401 for one duty failed, 19402 resolving the area of a user failed); `ChoreBroadcaster` 19410–19419 (19410 `ChoreChanged` to a molecule failed, 19411 to an overlay calendar failed, 19412 resolving the overlay calendars failed); `ShiftBroadcaster` 19420–19429 (19420 `AssignmentChanged` to a group failed, 19421 resolving the groups of shift instances failed, 19422 of a shift type, 19423 of a user, 19424 `TabsChanged` to a group failed, 19425 resolving the calendars of a desk failed, 19426 reading the calendar of a tab failed, 19427 reading the calendars of a molecule before a desk move failed). Ids and entity ids only, no names or text |
 | 19500–19599    | `Services/PurgeService.cs`               | ✅ In use (1 of 100 IDs allocated, FX-3: 19500 the swap requests that pointed at a purged assignment were deleted) |
 | 19600–19699    | `Services/DraftLifecycle.cs`             | ✅ In use (2 of 100 IDs allocated, FX-FINAL M-1: 19600 the post-commit calendar broadcast failed, 19601 the post-commit annotation audit/events failed; both best effort, the commit stays applied) |
+| 19700–19799    | `Services/Housekeeping/*` (`HousekeepingLog.cs`) | ✅ In use (PT-27/28/30: 19 of 100 IDs allocated, 19700–19718: archive written / reused / failed verification / set aside, rows deleted, month refused, archive failed, dry-run archive, audit row not written (2), job started, run finished / skipped, step failed, scheduling loop error, 19715 notification cleanup counts (PT-28), 19716 vacuum finished / 19717 vacuum failed / 19718 vacuum skipped (PT-30); table names, months, counts and file names only, never a row value) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,
@@ -303,7 +304,7 @@ event is semantically distinct, no reuse opportunity). PT-29 retired 18040–180
 | 18000–18004 | Service lifecycle                    | 5       | 5     | Started/disabled/skipped |
 | 18010–18018 | Backup creation                      | 9       | 9     | Per-step lifecycle + DB/file/disk-full errors |
 | 18020–18024 | Cleanup of old backups               | 5       | 5     | Retention policy lifecycle + cleanup-on-failure |
-| 18030–18031 | Restore validation                   | 2       | 2     | Pre-restore checks |
+| 18030–18031 | (retired, PT-27)                     | 0       | 0     | The 365-day audit-log delete (Q26 = A); see 19700–19799 |
 | 18040–18043 | (retired, PT-29)                     | 0       | 0     | Old "keep 2" cleanup; see 18100–18199 |
 | 18050       | Misc                                 | 1       | 1     | Unscheduled diagnostic |
 
@@ -322,7 +323,7 @@ local is in scope.
 
 | Sub-range   | Section                                              | Methods | Sites | Description |
 |-------------|------------------------------------------------------|---------|-------|-------------|
-| 90000–90099 | DB migration / pre-migration backup / DB directory   | 7       | 8     | Phase 2 restore, backup creation, directory setup, migration failure |
+| 90000–90099 | DB migration / pre-migration backup / DB directory   | 9       | 10    | Phase 2 restore, backup creation or skip (no pending migration), directory setup, migration failure |
 | 90100–90199 | SQLite WAL / busy_timeout / version PRAGMAs          | 4       | 4     | journal_mode, busy_timeout, version, WAL config failure |
 | 90200–90299 | Grant type seeding                                   | 1       | 1     | New grants seeded |
 | 90300–90399 | Role template seed/rename/sync/orphan cleanup        | 11      | 13    | Includes 1 Pattern C reuse (`LogOrphanTemplateRemapped` with `{Entity}` placeholder, 5 sites) |

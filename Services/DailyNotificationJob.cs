@@ -107,22 +107,8 @@ public class DailyNotificationJob : BackgroundService
             {
                 await ProcessDailyDigestsAsync(stoppingToken);
 
-                // Section 10C: Cleanup old telemetry data daily (prevents unbounded DB growth in air-gapped environments)
-                try
-                {
-                    using var cleanupScope = _serviceProvider.CreateScope();
-                    var telemetryService = cleanupScope.ServiceProvider.GetRequiredService<IClientTelemetryService>();
-                    var (events, errors, metrics) = await telemetryService.CleanupOldDataAsync(30);
-                    if (events > 0 || errors > 0 || metrics > 0)
-                    {
-                        _logger.LogInformation("Telemetry cleanup: removed {Events} events, {Errors} errors, {Metrics} metrics older than 30 days",
-                            events, errors, metrics);
-                    }
-                }
-                catch (Exception cleanupEx)
-                {
-                    _logger.LogWarning(cleanupEx, "Telemetry data cleanup failed (non-critical)");
-                }
+                // The 30-day client-telemetry cleanup (Section 10C) that ran here moved to Services/Housekeeping/DataHousekeepingJob
+                // (PT-27): it ran only while the daily-notification flag was on and at every wake-up of this loop.
             }
             catch (Exception ex)
             {

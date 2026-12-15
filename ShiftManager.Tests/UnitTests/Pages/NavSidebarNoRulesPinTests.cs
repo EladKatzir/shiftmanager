@@ -45,7 +45,14 @@ public sealed class NavSidebarNoRulesPinTests
     private static readonly Regex SidebarRulesLink =
         new(@"\s*<a href=""/Owner/Hub/SidebarRules""[^>]*>.*?</a>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    private static string WithoutTheSidebarRulesLink(string html) => SidebarRulesLink.Replace(html, string.Empty);
+    /// <summary>
+    /// PT-27 adds a second owner-only anchor, "Housekeeping" (the System hub, next to Data Lifecycle; <c>Grant:AdminAccess</c> like the
+    /// rules link). The pin keeps its meaning the same way: the anchor is cut out and the rest is still the base render.
+    /// </summary>
+    private static readonly Regex HousekeepingLink =
+        new(@"\s*<a href=""/Owner/Housekeeping""[^>]*>.*?</a>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    private static string WithoutTheSidebarRulesLink(string html) => HousekeepingLink.Replace(SidebarRulesLink.Replace(html, string.Empty), string.Empty);
 
     private async Task<string> RenderAsync(string persona, CultureInfo? culture = null) =>
         await NavSidebarRenderKit.RenderSidebarAsync(_renderer, NavSidebarRenderKit.BuildNav(persona), culture);
@@ -103,6 +110,24 @@ public sealed class NavSidebarNoRulesPinTests
 
         SidebarRulesLink.IsMatch(manager).Should().BeFalse();
         SidebarRulesLink.IsMatch(employee).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheHousekeepingLink_IsInTheOwnersSystemHub_AfterDataLifecycle_AndNowhereElse()
+    {
+        var owner = await RenderAsync("owner");
+        var manager = await RenderAsync("manager");
+        var employee = await RenderAsync("employee");
+
+        HousekeepingLink.Matches(owner).Count.Should().Be(1, "the owner delta of PT-27 is exactly one link");
+        var system = owner.IndexOf("data-nav-hub=\"Nav2_System\"", StringComparison.Ordinal);
+        var link = owner.IndexOf("href=\"/Owner/Housekeeping\"", StringComparison.Ordinal);
+        system.Should().BeGreaterThan(-1);
+        link.Should().BeGreaterThan(system);
+        owner.IndexOf("href=\"/Owner/DataLifecycle\"", StringComparison.Ordinal).Should().BeLessThan(link);
+
+        HousekeepingLink.IsMatch(manager).Should().BeFalse("only AdminAccess sees the page");
+        HousekeepingLink.IsMatch(employee).Should().BeFalse();
     }
 
     [Fact]

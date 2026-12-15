@@ -24,13 +24,16 @@ public partial class DatabaseBackupService : BackgroundService
     private readonly string _backupDirectory;
     private readonly TimeOnly _scheduledTime;
     private readonly string? _encryptionPassphrase;
+    private readonly ISystemAuditWriter? _audit;
 
     public DatabaseBackupService(
         IConfiguration configuration,
-        ILogger<DatabaseBackupService> logger)
+        ILogger<DatabaseBackupService> logger,
+        ISystemAuditWriter? audit = null)
     {
         _configuration = configuration;
         _logger = logger;
+        _audit = audit;
 
         // Get database path from connection string
         var connectionString = configuration.GetConnectionString("Default") ?? "Data Source=app.db";
@@ -46,6 +49,12 @@ public partial class DatabaseBackupService : BackgroundService
         // D-10: Optional encryption passphrase for backup files
         _encryptionPassphrase = configuration.GetValue<string>("Backup:EncryptionPassphrase");
     }
+
+    /// <summary>Test seam (M-7): how a backup file is renamed to its unverified name.</summary>
+    internal Action<string, string> MoveFile { get; init; } = (from, to) => File.Move(from, to);
+
+    /// <summary>Test seam (M-7): the pause between two attempts to rename the backup to its unverified name.</summary>
+    internal TimeSpan RenameRetryDelay { get; init; } = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Where the data purge wrote its pre-purge copies before PT-29 (<c>&lt;app folder&gt;\Backups</c>); settable for tests.</summary>
     internal string LegacyBackupDirectory { get; init; } = Path.Combine(Directory.GetCurrentDirectory(), "Backups");
@@ -92,8 +101,8 @@ public partial class DatabaseBackupService : BackgroundService
 
                 await PerformBackupAsync("scheduled", stoppingToken);
 
-                // E-02: Audit log retention — clean up old entries after backup
-                await CleanupOldAuditLogsAsync(stoppingToken);
+                // The audit-log retention that used to run here (E-02, a plain 365-day DELETE) is retired (PT-27, Q26 = A):
+                // Services/Housekeeping/DataHousekeepingJob archives old months to a verified zip and only then deletes them.
             }
             catch (TaskCanceledException)
             {
@@ -270,7 +279,7 @@ public partial class DatabaseBackupService : BackgroundService
                         _backupDirectory, BackupClass.Unverified, BackupFileNames.TimestampOf(backupFileName) ?? DateTime.Now, safeReason);
                     var nightlyPath = backupPath;
                     var nightlyName = backupFileName;
-                    File.Move(nightlyPath, unverifiedPath);
+                    await MoveWithRetryAsync(nightlyPath, unverifiedPath, cancellationToken);
                     backupPath = unverifiedPath;   // from here on the file lives under its new name
                     backupFileName = Path.GetFileName(unverifiedPath);
                     BackupLog.BackupMarkedUnverified(_logger, nightlyName, backupFileName);
@@ -318,6 +327,7 @@ public partial class DatabaseBackupService : BackgroundService
             var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, prune: pruneAfterwards, cancellationToken: cancellationToken);
             finalPath = finalized.FinalPath;
             backupFileName = Path.GetFileName(finalPath);
+            await AuditRetentionSkippedAsync(verified, pruneAfterwards, finalized.Zipped, backupFileName, cancellationToken);
             if (finalized.Zipped)
             {
                 // Backups from before PT-29 are still uncompressed: compress the ones the rotation kept.
@@ -349,35 +359,55 @@ public partial class DatabaseBackupService : BackgroundService
     }
 
     /// <summary>
-    /// E-02: Remove audit log entries older than configured retention period.
-    /// Anonymizes PII in old entries before deletion for compliance.
-    /// Config: AuditLog:RetentionDays (default 365)
+    /// PT-29 (R171): when the newest nightly backup cannot be trusted to rotate the folder on its account (it failed its integrity
+    /// check, or could not be zipped), retention skips the verified backups; that is audited, through the system writer because a
+    /// background job has no user and no desk of its own. A failing audit store never costs the backup.
     /// </summary>
-    private async Task CleanupOldAuditLogsAsync(CancellationToken ct)
+    private async Task AuditRetentionSkippedAsync(bool verified, bool markedUnverified, bool zipped, string fileName, CancellationToken cancellationToken)
     {
-        var retentionDays = _configuration.GetValue<int>("AuditLog:RetentionDays", 365);
-        if (retentionDays <= 0) return; // 0 = keep forever
+        if (_audit is null)
+            return;
+
+        var reasons = new List<string>();
+        if (!verified)
+            reasons.Add(markedUnverified
+                ? "the backup failed its integrity check (kept as an unverified backup; verified backups are not rotated)"
+                : "the backup failed its integrity check and could not be renamed to the unverified kind (nothing is rotated)");
+        if (!zipped)
+            reasons.Add("the backup could not be zipped (the uncompressed copy is kept; nothing is rotated)");
+        if (reasons.Count == 0)
+            return;
 
         try
         {
-            var connectionString = _configuration.GetConnectionString("Default") ?? $"Data Source={_dbPath}";
-            using var conn = new SqliteConnection(connectionString);
-            conn.Open();
-
-            // Delete audit logs older than retention period
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "DELETE FROM AuditLogs WHERE Timestamp < @cutoff;";
-            cmd.Parameters.AddWithValue("@cutoff", DateTime.UtcNow.AddDays(-retentionDays).ToString("o"));
-            var deleted = await Task.Run(() => cmd.ExecuteNonQuery(), ct);
-
-            if (deleted > 0)
-            {
-                LogAuditLogsCleanedUp(_logger, deleted, retentionDays);
-            }
+            await _audit.WriteAsync(
+                new AuditEntry("BackupRetentionSkipped", "Backup", null, "Backup retention skipped: " + string.Join("; ", reasons), fileName),
+                cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LogAuditLogCleanupFailed(_logger, ex);
+            BackupLog.RetentionSkippedAuditFailed(_logger, ex, fileName);
+        }
+    }
+
+    private const int RenameAttempts = 5;
+
+    /// <summary>Renames a finished backup; a few attempts, because a sharing violation (an antivirus scanner that has just opened the
+    /// new file) is transient. The last failure is thrown.</summary>
+    private async Task MoveWithRetryAsync(string from, string to, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                MoveFile(from, to);
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < RenameAttempts)
+            {
+                if (RenameRetryDelay > TimeSpan.Zero)
+                    await Task.Delay(RenameRetryDelay, cancellationToken);
+            }
         }
     }
 

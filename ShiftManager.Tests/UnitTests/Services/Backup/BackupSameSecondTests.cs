@@ -83,7 +83,7 @@ public sealed class BackupSameSecondTests : IDisposable
         var export = new Mock<IDeploymentExportService>();
         export.Setup(e => e.GetLastExportInfo(It.IsAny<string?>())).Returns((ExportManifest?)null);
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "7") }, "test")) };
-        var page = new BackupModel(Config(), Mock.Of<IAuditLogService>(), NullLogger<BackupModel>.Instance, export.Object)
+        var page = new BackupModel(Config(), Mock.Of<IAuditLogService>(), NullLogger<BackupModel>.Instance, export.Object, BlueprintsPageKit.RealLocalizer())
         {
             PageContext = new PageContext { HttpContext = http },
             TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>()),

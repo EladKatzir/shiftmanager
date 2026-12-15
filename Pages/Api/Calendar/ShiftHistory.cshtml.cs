@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Services.Housekeeping;
 
 namespace ShiftManager.Pages.Api.Calendar;
 
@@ -23,11 +24,19 @@ public class ShiftHistoryModel : PageModel
     private readonly IGrantService _grantService;
     private readonly IDirectorService _directorService;
 
-    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService)
+    // PT-27: optional so that a caller that has no archiver (the existing tests) keeps the old behaviour.
+    private readonly IMonthlyArchiver? _archiver;
+
+    // M-5: the archive hint is only true once the Apply mode has really moved rows into the archive (DryRun and Off leave them in the database).
+    private readonly HousekeepingSettings? _settings;
+
+    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService, IMonthlyArchiver? archiver = null, HousekeepingSettings? settings = null)
     {
+        _settings = settings;
         _db = db;
         _grantService = grantService;
         _directorService = directorService;
+        _archiver = archiver;
     }
 
     public async Task<IActionResult> OnGetAsync(int? userId, int? instanceId, int limit = 50)
@@ -139,6 +148,24 @@ public class ShiftHistoryModel : PageModel
             })
             .ToListAsync();
 
+        // PT-27 (Q25): a list shorter than the limit holds everything the database has for this scope; if monthly audit archives exist
+        // and the mode is Apply, older rows may be in them. The body stays a bare array (every consumer reads it as one): the hint is a
+        // response header. In DryRun the zips are copies and the rows are still here, and with Off nothing is archived: no hint then.
+        if (history.Count < limit && OlderHistoryMayBeArchived())
+            Response.Headers["X-Older-History-Archived"] = "true";
+
         return new JsonResult(history);
+    }
+
+    private bool OlderHistoryMayBeArchived()
+    {
+        try
+        {
+            return _settings?.Current.Mode == HousekeepingMode.Apply && _archiver?.HasArchives(HousekeepingTable.AuditLogs) == true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;   // an archive folder that cannot be read never breaks the history list
+        }
     }
 }

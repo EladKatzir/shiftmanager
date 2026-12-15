@@ -128,6 +128,8 @@ public static class NavRegistry
             SubGroup("Nav2_DataOps",   // ⚠ danger zone — visually segregated in the renderer
                 Link("Nav2_Backup", "/Owner/Backup", policy: G("AdminAccess"), icon: "database-backup"),
                 Link("Nav2_DataLifecycle", "/Owner/DataLifecycle", policy: G("SystemConfiguration"), icon: "archive"),
+                // PT-27 (Q25): the monthly archive of old audit / API / e-mail / Griffin log rows. Same policy as the page (AdminAccess = Owner only).
+                Link("Nav2_Housekeeping", "/Owner/Housekeeping", policy: G("AdminAccess"), icon: "archive"),
                 Link("Nav2_ExportUserData", "/Owner/Hub/ExportUserData", policy: G("AdminAccess"), icon: "file-down"),
                 Link("Nav2_DatabaseConsole", "/Owner/DatabaseConsole", policy: G("SystemConfiguration"), icon: "terminal"))),
 

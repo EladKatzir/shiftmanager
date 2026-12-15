@@ -18096,6 +18096,159 @@
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
   </data>
+  <data name="Owner_Housekeeping" xml:space="preserve">
+    <value>תחזוקת נתונים</value>
+  </data>
+  <data name="Nav2_Housekeeping" xml:space="preserve">
+    <value>תחזוקת נתונים</value>
+  </data>
+  <data name="Housekeeping_Subtitle" xml:space="preserve">
+    <value>חודשים ישנים של יומני הביקורת, ה-API, הדוא"ל ו-Griffin נארזים בארכיון מאומת לפני שהם יוצאים ממסד הנתונים.</value>
+  </data>
+  <data name="Housekeeping_Status" xml:space="preserve">
+    <value>מצב נוכחי</value>
+  </data>
+  <data name="Housekeeping_Mode" xml:space="preserve">
+    <value>אופן פעולה</value>
+  </data>
+  <data name="Housekeeping_Mode_Off" xml:space="preserve">
+    <value>כבוי: דבר אינו פועל.</value>
+  </data>
+  <data name="Housekeeping_Mode_DryRun" xml:space="preserve">
+    <value>הרצה יבשה: הארכיונים נכתבים ונבדקים, דבר אינו נמחק ממסד הנתונים.</value>
+  </data>
+  <data name="Housekeeping_Mode_Apply" xml:space="preserve">
+    <value>החלה: הארכיונים נכתבים ונבדקים, ורק אחר כך נמחקות בדיוק השורות שאורכבו.</value>
+  </data>
+  <data name="Housekeeping_ModeHelp" xml:space="preserve">
+    <value>כדי לשנות את אופן הפעולה יש להגדיר את Housekeeping:Mode בקובץ appsettings.json לאחד מהערכים Off, DryRun או Apply.</value>
+  </data>
+  <data name="Housekeeping_RunsAt" xml:space="preserve">
+    <value>רץ בכל לילה בשעה {0}. חודשים מאורכבים במהלך השבוע הראשון של כל חודש.</value>
+  </data>
+  <data name="Housekeeping_ArchiveFolder" xml:space="preserve">
+    <value>תיקיית הארכיון</value>
+  </data>
+  <data name="Housekeeping_LastRun" xml:space="preserve">
+    <value>ריצה אחרונה</value>
+  </data>
+  <data name="Housekeeping_NeverRun" xml:space="preserve">
+    <value>התחזוקה טרם רצה.</value>
+  </data>
+  <data name="Housekeeping_Tables" xml:space="preserve">
+    <value>מה נמצא במסד הנתונים</value>
+  </data>
+  <data name="Housekeeping_Table" xml:space="preserve">
+    <value>טבלה</value>
+  </data>
+  <data name="Housekeeping_RowsInDb" xml:space="preserve">
+    <value>שורות</value>
+  </data>
+  <data name="Housekeeping_OldestRow" xml:space="preserve">
+    <value>השורה הוותיקה ביותר</value>
+  </data>
+  <data name="Housekeeping_Table_AuditLogs" xml:space="preserve">
+    <value>יומן ביקורת</value>
+  </data>
+  <data name="Housekeeping_Table_ApiRequestLogs" xml:space="preserve">
+    <value>בקשות API</value>
+  </data>
+  <data name="Housekeeping_Table_EmailApiLogs" xml:space="preserve">
+    <value>ממשק הדוא"ל</value>
+  </data>
+  <data name="Housekeeping_Table_GriffinApiLogs" xml:space="preserve">
+    <value>התחברות Griffin</value>
+  </data>
+  <data name="Housekeeping_Archives" xml:space="preserve">
+    <value>ארכיונים</value>
+  </data>
+  <data name="Housekeeping_Month" xml:space="preserve">
+    <value>חודש</value>
+  </data>
+  <data name="Housekeeping_Rows" xml:space="preserve">
+    <value>שורות בארכיון</value>
+  </data>
+  <data name="Housekeeping_Size" xml:space="preserve">
+    <value>גודל</value>
+  </data>
+  <data name="Housekeeping_Created" xml:space="preserve">
+    <value>נוצר</value>
+  </data>
+  <data name="Housekeeping_Download" xml:space="preserve">
+    <value>הורדה</value>
+  </data>
+  <data name="Housekeeping_NoArchives" xml:space="preserve">
+    <value>טרם נכתב ארכיון.</value>
+  </data>
+  <data name="Housekeeping_Storage" xml:space="preserve">
+    <value>אחסון</value>
+  </data>
+  <data name="Housekeeping_DiskFree" xml:space="preserve">
+    <value>מקום פנוי בדיסק</value>
+  </data>
+  <data name="Housekeeping_Database" xml:space="preserve">
+    <value>מסד הנתונים</value>
+  </data>
+  <data name="Housekeeping_BackupsFolder" xml:space="preserve">
+    <value>גיבויים</value>
+  </data>
+  <data name="Housekeeping_Unknown" xml:space="preserve">
+    <value>לא ידוע</value>
+  </data>
+  <data name="Housekeeping_RunDryRun" xml:space="preserve">
+    <value>הרץ הרצה יבשה עכשיו</value>
+  </data>
+  <data name="Housekeeping_RunDryRunHelp" xml:space="preserve">
+    <value>כותב ובודק את הארכיון של כל חודש שהגיע זמנו, בכל אופן פעולה. דבר אינו נמחק.</value>
+  </data>
+  <data name="Housekeeping_DryRunDone" xml:space="preserve">
+    <value>ההרצה היבשה הסתיימה: אורכבו {0} חודשים, דבר לא נמחק, {1} בעיות.</value>
+  </data>
+  <data name="Housekeeping_AlreadyRunning" xml:space="preserve">
+    <value>ריצת תחזוקה כבר מתבצעת. נסו שוב בעוד כמה דקות.</value>
+  </data>
+  <data name="Housekeeping_LoadFailed" xml:space="preserve">
+    <value>לא ניתן היה לקרוא חלק מהנתונים. ראו ביומן.</value>
+  </data>
+  <data name="Housekeeping_ErasureNote" xml:space="preserve">
+    <value>הארכיונים מכילים מידע אישי: בקשת מחיקה של אדם חייבת לכסות גם אותם. שמרו אותם על אותו כונן מוגן כמו הגיבויים.</value>
+  </data>
+  <data name="ShiftHistory_OlderArchived" xml:space="preserve">
+    <value>היסטוריה ישנה יותר נמצאת בארכיון החודשי.</value>
+  </data>
+  <data name="Housekeeping_Table_FreeTextRevisions" xml:space="preserve">
+    <value>גרסאות של טקסט חופשי</value>
+  </data>
+  <data name="Housekeeping_Table_CellNoteRevisions" xml:space="preserve">
+    <value>גרסאות של הערות</value>
+  </data>
+  <data name="Housekeeping_VacuumNow" xml:space="preserve">
+    <value>דחוס את מסד הנתונים עכשיו</value>
+  </data>
+  <data name="Housekeeping_VacuumHelp" xml:space="preserve">
+    <value>כותב מחדש את קובץ מסד הנתונים כדי שהמקום שפונה בעקבות מחיקת שורות יחזור לדיסק. הפעולה דורשת מקום פנוי בדיסק של לפחות פי שניים מגודל מסד הנתונים, עשויה להימשך מספר דקות, והאתר איטי בזמן הביצוע.</value>
+  </data>
+  <data name="Housekeeping_VacuumSchedule" xml:space="preserve">
+    <value>אוטומטי: פעם בחודש, בין {0} ל-{1}, לאחר ריצה שמחקה שורות, כשהמקום הפנוי בדיסק מאפשר.</value>
+  </data>
+  <data name="Housekeeping_VacuumScheduleOff" xml:space="preserve">
+    <value>הדחיסה האוטומטית כבויה (Housekeeping:Vacuum).</value>
+  </data>
+  <data name="Housekeeping_VacuumDone" xml:space="preserve">
+    <value>מסד הנתונים נדחס: {0} לפני, {1} אחרי ({2} שניות).</value>
+  </data>
+  <data name="Housekeeping_VacuumNoRoom" xml:space="preserve">
+    <value>אין מספיק מקום פנוי בדיסק: הדחיסה דורשת לפחות פי שניים מגודל מסד הנתונים. דבר לא שונה.</value>
+  </data>
+  <data name="Housekeeping_VacuumNotAFile" xml:space="preserve">
+    <value>מסד הנתונים אינו קובץ בדיסק, ולכן אין מה לדחוס.</value>
+  </data>
+  <data name="Housekeeping_VacuumDiskUnknown" xml:space="preserve">
+    <value>לא ניתן היה לקרוא את המקום הפנוי בדיסק, ולכן לא בוצעה פעולה.</value>
+  </data>
+  <data name="Housekeeping_VacuumFailed" xml:space="preserve">
+    <value>הדחיסה לא הסתיימה. מסד הנתונים לא שונה.</value>
+  </data>
   <data name="Timeline_ShiftTitle" xml:space="preserve">
     <value>משמרת — {0}</value>
   </data>
@@ -18155,5 +18308,56 @@
   </data>
   <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
     <value>זהו שם מובנה מתרגום המערכת ואי אפשר לשנות אותו כאן.</value>
+  </data>
+  <data name="Owner_Backup_PrepareForUpdate" xml:space="preserve">
+    <value>הכנה לעדכון</value>
+  </data>
+  <data name="Backup_Msg_Created" xml:space="preserve">
+    <value>הגיבוי נוצר בהצלחה: {0}</value>
+  </data>
+  <data name="Backup_Msg_DbNotFound" xml:space="preserve">
+    <value>קובץ מסד הנתונים לא נמצא.</value>
+  </data>
+  <data name="Backup_Msg_ExportOk" xml:space="preserve">
+    <value>ייצוא הפריסה נוצר בהצלחה. מסד נתונים: {0} KB, תמונות פרופיל: {1}, תמונות משוב: {2}, מפתחות הגנת נתונים: {3}. הייצוא נשמר בנתיב {4}</value>
+  </data>
+  <data name="Backup_Msg_ExportFailed" xml:space="preserve">
+    <value>הייצוא נכשל.</value>
+  </data>
+  <data name="Backup_Msg_ExportUnexpected" xml:space="preserve">
+    <value>אירעה שגיאה בלתי צפויה במהלך הייצוא.</value>
+  </data>
+  <data name="Backup_Msg_SpecifyFile" xml:space="preserve">
+    <value>יש לציין קובץ גיבוי.</value>
+  </data>
+  <data name="Backup_Msg_FileNotFound" xml:space="preserve">
+    <value>קובץ הגיבוי לא נמצא.</value>
+  </data>
+  <data name="Backup_Msg_RestoreRefused" xml:space="preserve">
+    <value>לא ניתן לשחזר גיבוי זה: {0} מסד הנתונים לא שונה.</value>
+  </data>
+  <data name="Backup_Msg_Refused_NotASqliteDatabase" xml:space="preserve">
+    <value>הקובץ אינו מסד נתונים מסוג SQLite.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnsafeZipEntry" xml:space="preserve">
+    <value>קובץ ה-zip מכיל פריט עם שם לא בטוח.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnexpectedZipContent" xml:space="preserve">
+    <value>קובץ ה-zip אינו מכיל גיבוי שמיש (הוא פגום, מכיל תוכן שגוי, חורג מהגודל המותר, או שאין מספיק מקום פנוי בדיסק לשחזור).</value>
+  </data>
+  <data name="Backup_Msg_Refused_PassphraseMissing" xml:space="preserve">
+    <value>הגיבוי מוצפן ולא הוגדרה סיסמת הצפנה (Backup:EncryptionPassphrase).</value>
+  </data>
+  <data name="Backup_Msg_Refused_WrongPassphrase" xml:space="preserve">
+    <value>לא ניתן היה לפענח את הגיבוי: סיסמת ההצפנה שגויה או שהקובץ פגום.</value>
+  </data>
+  <data name="Backup_Msg_Refused_IntegrityCheckFailed" xml:space="preserve">
+    <value>מסד הנתונים שבגיבוי פגום (הוא נכשל בבדיקת התקינות).</value>
+  </data>
+  <data name="Backup_Msg_Restored" xml:space="preserve">
+    <value>מסד הנתונים שוחזר מהגיבוי: {0}. חשוב: יש להפעיל מחדש את היישום כעת: למחזר את ה-App Pool ב-IIS או להפעיל מחדש את השירות (או לעצור ולהפעיל מחדש את 'dotnet run' בסביבת פיתוח).</value>
+  </data>
+  <data name="Backup_Msg_Deleted" xml:space="preserve">
+    <value>הגיבוי נמחק: {0}</value>
   </data>
 </root>

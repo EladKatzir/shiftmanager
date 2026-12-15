@@ -66,6 +66,7 @@ public static class BackupFileNames
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
     private const int RandomHexDigits = 6;
+    private const int ScratchHexDigits = 16;
     private const int MaxNameAttempts = 20;
 
     // PT-29 fix round 1 (I-3): the EXACT names the application writes, anchored. A file somebody put in the folder by hand
@@ -80,6 +81,14 @@ public static class BackupFileNames
     /// <summary><c>app.db.unverified-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}[.enc][.zip]</c>: a distinct prefix, so a verified nightly whose reason happens to say "unverified" is never mistaken for one.</summary>
     private static readonly Regex UnverifiedPattern = new(
         @"^app\.db\.unverified-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+
+    /// <summary>What <c>BackupRestore</c> writes while it extracts or decrypts a backup: <c>restore_{Guid "N"}.restoretmp</c>.</summary>
+    private static readonly Regex RestoreScratchPattern = new(
+        @"^restore_[0-9a-f]{32}\.restoretmp$", NamePatternOptions, NamePatternTimeout);
+
+    /// <summary>What <c>BackupZipper</c> writes while it builds a zip: <c>{backup file}.zip.{16 hex}.tmp</c>; the backup file part must itself be a name we write.</summary>
+    private static readonly Regex ZipScratchPattern = new(
+        @"^(?<base>.+)\.zip\.[0-9a-f]{16}\.tmp$", NamePatternOptions, NamePatternTimeout);
 
     /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>, never zipped (Q27 = B).</summary>
     private static readonly Regex PreMigrationPattern = new(
@@ -195,15 +204,49 @@ public static class BackupFileNames
     private static string RandomHex() =>
         RandomNumberGenerator.GetInt32(1 << (4 * RandomHexDigits)).ToString("x" + RandomHexDigits, CultureInfo.InvariantCulture);
 
+    private static string RandomHex(int digits) =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes((digits + 1) / 2)).ToLowerInvariant()[..digits];
+
     /// <summary>A <c>-wal</c> / <c>-shm</c> side file written next to a copied (not <c>VACUUM INTO</c>) backup.</summary>
     public static bool IsSidecar(string fileName) =>
         fileName.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith("-shm", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A scratch file this feature creates and removes itself.</summary>
+    /// <summary>A name that looks like a scratch file of this feature (never listed or counted as a backup). Broad on purpose: only
+    /// <see cref="IsOurScratchFile"/> says a file may be deleted.</summary>
     public static bool IsTemporary(string fileName) =>
         fileName.EndsWith(RestoreTempExtension, StringComparison.OrdinalIgnoreCase)
-        || fileName.EndsWith(ZipTempExtension, StringComparison.OrdinalIgnoreCase);
+        || fileName.EndsWith(ZipTempExtension, StringComparison.OrdinalIgnoreCase)
+        || IsOurScratchFile(fileName);
 
+    /// <summary>
+    /// A scratch file this feature itself wrote: <c>restore_{32 hex}.restoretmp</c> (an extracted or decrypted backup of a restore) or
+    /// <c>{backup file name}.zip.{16 hex}.tmp</c> (a zip still being written). Anchored and exact: it is the only kind the folder sweep
+    /// may delete, so a <c>*.zip.tmp</c> / <c>*.restoretmp</c> somebody put in the folder is never touched.
+    /// </summary>
+    public static bool IsOurScratchFile(string fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+            return false;
+
+        try
+        {
+            if (RestoreScratchPattern.IsMatch(fileName))
+                return true;
+
+            var m = ZipScratchPattern.Match(fileName);
+            return m.Success && ClassOf(m.Groups["base"].Value) is not null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The scratch path the zipper writes a zip to before it is verified and renamed: <c>{zip}.{16 hex}.tmp</c>, never a name that
+    /// could already be somebody else's file.</summary>
+    internal static string NewZipScratchPath(string zipPath) => zipPath + "." + RandomHex(ScratchHexDigits) + ".tmp";
+
+    /// <summary>The zip a backup file is compressed into
     /// <summary>The zip a backup file is compressed into: the file's own name plus <c>.zip</c>, one entry named like the file.</summary>
     public static string ZipNameFor(string fileName) => fileName + ZipExtension;
 }

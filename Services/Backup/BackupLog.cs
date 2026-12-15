@@ -70,4 +70,8 @@ internal static partial class BackupLog
     [LoggerMessage(EventId = 18113, Level = LogLevel.Warning,
         Message = "Could not fold the WAL of the copied backup {FileName} into its main file; the backup may lack its newest transactions")]
     internal static partial void FallbackCopyCheckpointFailed(ILogger logger, Exception ex, string fileName);
+
+    [LoggerMessage(EventId = 18116, Level = LogLevel.Warning,
+        Message = "The BackupRetentionSkipped audit row for {FileName} could not be written; the backup itself is unaffected")]
+    internal static partial void RetentionSkippedAuditFailed(ILogger logger, Exception ex, string fileName);
 }

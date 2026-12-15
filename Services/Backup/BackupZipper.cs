@@ -38,7 +38,7 @@ public static class BackupZipper
 
         var entryName = Path.GetFileName(sourcePath);
         var zipPath = sourcePath + BackupFileNames.ZipExtension;
-        var tempPath = zipPath + ".tmp";
+        var tempPath = BackupFileNames.NewZipScratchPath(zipPath);
 
         // A zip with the final name is already there (a crash between "zip written" and "original deleted", or a name
         // collision). It is reused only if it is a verified zip of exactly this file; it is never overwritten.

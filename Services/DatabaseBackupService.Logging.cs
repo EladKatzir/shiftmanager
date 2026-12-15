@@ -7,7 +7,7 @@ namespace ShiftManager.Services;
 //   18000-18009: ExecuteAsync lifecycle / scheduling (5 used)
 //   18010-18019: PerformBackupAsync flow (10 used)
 //   18020-18029: Encryption + completion + cleanup-on-failure (5 used)
-//   18030-18039: CleanupOldAuditLogsAsync (2 used)
+//   18030-18039: (formerly CleanupOldAuditLogsAsync, the 365-day audit delete; retired by PT-27, Q26 = A; see Services/Housekeeping)
 //   18040-18049: (formerly CleanupOldBackups; retention is now Services/Backup, PT-29, logged by BackupLog 18100-18199)
 public partial class DatabaseBackupService
 {
@@ -92,16 +92,6 @@ public partial class DatabaseBackupService
     [LoggerMessage(EventId = 18024, Level = LogLevel.Warning,
         Message = "Failed to clean up partial backup file: {Path}")]
     private static partial void LogPartialBackupCleanupFailed(ILogger logger, System.Exception ex, string path);
-
-    // ── CleanupOldAuditLogsAsync ───────────────────────────────────────────
-
-    [LoggerMessage(EventId = 18030, Level = LogLevel.Information,
-        Message = "E-02: Cleaned up {Count} audit log entries older than {Days} days")]
-    private static partial void LogAuditLogsCleanedUp(ILogger logger, int count, int days);
-
-    [LoggerMessage(EventId = 18031, Level = LogLevel.Warning,
-        Message = "Failed to clean up old audit log entries")]
-    private static partial void LogAuditLogCleanupFailed(ILogger logger, System.Exception ex);
 
     // ── StopAsync ──────────────────────────────────────────────────────────
 

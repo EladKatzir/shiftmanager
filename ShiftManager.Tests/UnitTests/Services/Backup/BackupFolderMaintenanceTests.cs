@@ -136,14 +136,17 @@ public sealed class BackupFolderMaintenanceTests : IDisposable
     [Fact]
     public void ApplyRetention_SweepsScratchFilesOlderThanADay_AndKeepsFreshOnes()
     {
-        Touch("restore_old.restoretmp", Now.AddDays(-2));
-        Touch("backup_x.db.zip.tmp", Now.AddDays(-2));
-        Touch("restore_fresh.restoretmp", Now.AddMinutes(-5));
+        // The scratch files this feature writes (exact generated names; M-8: a hand-placed *.tmp is never swept, see BackupScratchFileTests).
+        var oldRestore = "restore_" + new string('a', 32) + ".restoretmp";
+        var freshRestore = "restore_" + new string('b', 32) + ".restoretmp";
+        Touch(oldRestore, Now.AddDays(-2));
+        Touch("backup_20261214_101010.db.zip.0123456789abcdef.tmp", Now.AddDays(-2));
+        Touch(freshRestore, Now.AddMinutes(-5));
         Touch("backup_20261216_030000.db.zip", Now);
 
         BackupFolderMaintenance.ApplyRetention(_f.BackupsDir, new BackupRetentionOptions(), Now);
 
-        Names().Should().BeEquivalentTo("restore_fresh.restoretmp", "backup_20261216_030000.db.zip");
+        Names().Should().BeEquivalentTo(freshRestore, "backup_20261216_030000.db.zip");
     }
 
     [Fact]
