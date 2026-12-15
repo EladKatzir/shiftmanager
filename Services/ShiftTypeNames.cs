@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Localization;
 using ShiftManager.Models;
+using ShiftManager.Resources;
 
 namespace ShiftManager.Services;
 
@@ -10,6 +12,33 @@ namespace ShiftManager.Services;
 /// </summary>
 public static class ShiftTypeNames
 {
+    /// <summary>
+    /// The resource-only part of the name chain (no company override, no database): <c>NameKey</c> resx, <c>ShiftType_{Key}</c> resx,
+    /// the raw key's resx, then <c>NameHe</c> (Hebrew UI) / <c>NameEn</c>, then the computed <see cref="ShiftType.Name"/> - the same
+    /// order as <c>CompanyLocalizationService.ResolveShiftTypeNameAsync</c> from its step 3 on. For services that already hold the
+    /// localizer and must not take on the resolver (the busy detector's conflict text); a desk's own rename is not honoured.
+    /// </summary>
+    public static string FromResources(IStringLocalizer<SharedResources> localizer, ShiftType type, string culture)
+    {
+        if (!string.IsNullOrWhiteSpace(type.NameKey))
+        {
+            var byNameKey = localizer[type.NameKey];
+            if (!byNameKey.ResourceNotFound) return byNameKey.Value;
+        }
+
+        var byTypeKey = localizer[$"ShiftType_{type.Key}"];
+        if (!byTypeKey.ResourceNotFound) return byTypeKey.Value;
+
+        var byRawKey = localizer[type.Key];
+        if (!byRawKey.ResourceNotFound) return byRawKey.Value;
+
+        if (culture.StartsWith("he", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(type.NameHe))
+            return type.NameHe;
+        if (!string.IsNullOrWhiteSpace(type.NameEn))
+            return type.NameEn;
+        return type.Name;
+    }
+
     /// <summary>Shift type id to its name, in <paramref name="culture"/>, for <paramref name="viewerDesk"/>; one resolver call per distinct type.</summary>
     public static async Task<Dictionary<int, string>> ResolveAsync(
         ICompanyLocalizationService names, IEnumerable<ShiftType> types, int viewerDesk, string culture)

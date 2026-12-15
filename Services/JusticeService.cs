@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
@@ -1315,7 +1316,7 @@ public class JusticeService : IJusticeService
                 si.CompanyId,
                 si.WorkDate,
                 si.ShiftType.JobTypeId,
-                ShiftTypeName = si.ShiftType.Name,
+                si.ShiftType,
                 si.StaffingRequired,
                 FilledCount = _db.ShiftAssignments
                     .IgnoreQueryFilters()
@@ -1327,11 +1328,17 @@ public class JusticeService : IJusticeService
             .Take(WhereToFocusTopN)
             .ToListAsync(ct);
 
+        // PT-12b (review I-4): the label names the shift type in the viewer's language for the VIEWED desk (one resolver call per
+        // distinct type). Without the localization stack (unit-test constructions) the legacy computed name is kept.
+        var typeNames = _names is not null && _tenantResolver is not null
+            ? await ShiftTypeNames.ResolveAsync(_names, rows.Select(r => r.ShiftType), _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name)
+            : null;
+
         return rows.Select(x => new UnfilledHole(
             Kind: "shift",
             ShiftInstanceId: x.Id,
             Date: x.WorkDate,
-            Label: $"{x.WorkDate:ddd MMM d} — {x.ShiftTypeName}",
+            Label: $"{x.WorkDate:ddd MMM d} — {(typeNames is not null ? typeNames[x.ShiftType.Id] : x.ShiftType.Name)}",
             Deficit: x.StaffingRequired - x.FilledCount,
             CompanyId: x.CompanyId,
             JobTypeId: x.JobTypeId,
