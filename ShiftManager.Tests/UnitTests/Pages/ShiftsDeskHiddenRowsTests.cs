@@ -196,6 +196,33 @@ public sealed class ShiftsDeskHiddenRowsTests : IDisposable
         model.LocalizedShiftTypeNames.Should().ContainKey(W.AlhutMorning);
     }
 
+    [Fact]
+    public async Task HiddenType_UserMode_StagedDraftChip_Renders_OnlyWhileTheDraftIsShown()
+    {
+        // PT-07 review M-2: By Person narrows ShiftTypes BEFORE the draft overlay, which reloads a staged cell's type that is not in
+        // that list by id. Pin it: the viewer's draft assigns Alice to the hidden SharedTactical, and her chip must render under the draft.
+        Hide(W.Desk1, W.SharedTactical);
+        StageCell(W.SharedTactical, baseline: Array.Empty<int>(), staged: new[] { W.Alice });
+
+        async Task<List<ShiftManager.ViewComponents.ExcelCalendarAssignment>> AliceChipsAsync(bool draft)
+        {
+            using var page = new ShiftsPageKit(_world, W.Owner, deskHide: true);
+            var model = page.Model(W.Molecule1, W.Alhut, mode: "user", draftMode: draft);
+            model.StartDate = W.D;
+            model.EndDate = W.D.AddDays(6);
+            model.CurrentUserId = W.Owner;
+            await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+            model.ShiftTypes.Select(st => st.Id).Should().NotContain(W.SharedTactical, "the hidden type is not offered, with or without the draft");
+            var aliceRow = string.Create(CultureInfo.InvariantCulture, $"user-{W.Alice}");
+            return model.CalendarData.Rows.Where(r => r.Id == aliceRow)
+                .SelectMany(r => r.Cells.TryGetValue(W.D, out var cell) ? cell.Assignments : new())
+                .Where(a => a.ShiftTypeId == W.SharedTactical).ToList();
+        }
+
+        (await AliceChipsAsync(draft: false)).Should().BeEmpty("nothing live, no draft shown");
+        (await AliceChipsAsync(draft: true)).Should().NotBeEmpty("the staged chip of a hidden type still renders under the draft");
+    }
+
     // ---- the unfiltered readers ----------------------------------------------------------------------------------------
 
     [Fact]

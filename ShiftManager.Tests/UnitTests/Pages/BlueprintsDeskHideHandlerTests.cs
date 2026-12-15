@@ -162,6 +162,7 @@ public sealed class BlueprintsDeskHideHandlerTests : IDisposable
         row.EntityType.Should().Be("ShiftType");
         row.EntityId.Should().Be(K.StMorningAlhut);
         row.UserId.Should().Be(K.EditorAll);
+        row.CompanyId.Should().Be(K.DeskA, "the audit row is stamped with the server-resolved viewed desk (no desk is posted)");
         row.Description.Should().Contain("Morning (10)").And.Contain("DeskA");
     }
 
@@ -175,6 +176,7 @@ public sealed class BlueprintsDeskHideHandlerTests : IDisposable
         var row = (await _kit.AuditRowsAsync()).Should().ContainSingle().Subject;
         row.Action.Should().Be("ShiftTypeShownForDesk");
         row.EntityId.Should().Be(K.StMorningAlhut);
+        row.CompanyId.Should().Be(K.DeskB, "a switched viewer's row is stamped with the desk being viewed, not the home desk");
         row.Description.Should().Contain("Morning (10)").And.Contain("DeskB");
     }
 
