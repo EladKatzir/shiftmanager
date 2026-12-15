@@ -135,8 +135,9 @@ public sealed class PersonShiftWorld : IDisposable
         Scope = ShiftScope.Molecule,
         MoleculeId = ShiftAssignScopeWorld.Molecule1,
         JobTypeId = ShiftAssignScopeWorld.Alhut,
+        // a whole-day presence window, so a window-overlap reader would see it (a 00:00-00:00 row overlaps nothing)
         Start = new TimeOnly(0, 0),
-        End = new TimeOnly(0, 0)
+        End = new TimeOnly(23, 59)
     };
 
     /// <summary>A tenant resolver pinned to one desk (the viewed desk of a request).</summary>
