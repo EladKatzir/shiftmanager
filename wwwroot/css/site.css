@@ -3541,12 +3541,17 @@ thead th {
   animation: slideUp 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55) backwards;
   position: relative;
   overflow: hidden;
-  cursor: pointer;
 }
 
 a.stat-card {
   text-decoration: none;
   color: inherit;
+}
+
+/* PT-32: the pointer is the affordance of a LINK card. Every .stat-card the pages render today is a plain div (a number, nothing
+   to open), so it must not look clickable; a card written as a link keeps the pointer, the lift and the shimmer below. */
+[data-ui-version="v2"] a.stat-card {
+  cursor: pointer;
 }
 
 /* Staggered animation delays */
@@ -3565,11 +3570,11 @@ a.stat-card {
   transition: transform 0.6s;
 }
 
-[data-ui-version="v2"] .stat-card:hover::before {
+[data-ui-version="v2"] a.stat-card:hover::before {
   transform: translateX(100%);
 }
 
-[data-ui-version="v2"] .stat-card:hover {
+[data-ui-version="v2"] a.stat-card:hover {
   transform: translateY(-8px) scale(1.02);
   box-shadow: var(--shadow-xl), var(--shadow-glow);
   border-color: rgba(var(--primary-rgb), 0.3);
