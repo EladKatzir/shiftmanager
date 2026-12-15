@@ -552,7 +552,7 @@ public class BlueprintsModel : PageModel
         var usage = await _usageService.GetUsageAsync(shiftTypeId);
         var localizedName = await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId());
         var refusal = DeleteRefusal(localizedName, usage);
-        var warning = refusal == null && usage.Instances > 0 ? DeleteWarning(localizedName, usage) : null;
+        var warning = refusal == null ? DeleteWarning(localizedName, usage) : null;
         return new JsonResult(new
         {
             shiftTypeName = localizedName,
@@ -561,6 +561,8 @@ public class BlueprintsModel : PageModel
             assignmentCount = usage.Assignments,
             deskCount = usage.Desks,
             capacityOverrideCount = usage.CapacityOverrides,
+            draftCellCount = usage.DraftCells,
+            noteCount = usage.Notes,
             isSystem = usage.IsSystem,
             canDelete = refusal == null,
             refusal,
@@ -578,14 +580,26 @@ public class BlueprintsModel : PageModel
             return _localizer["Blueprints_DeleteRefused_System", name].Value;
         if (usage.Assignments > 0 || usage.Programs > 0)
             return _localizer["Blueprints_DeleteRefused_InUse", name, usage.Assignments, usage.Desks, usage.Programs].Value;
+        if (usage.DraftCells > 0)
+            return _localizer["Blueprints_DeleteRefused_StagedInDraft", name, usage.DraftCells].Value;
         if (usage.CapacityOverrides > 0)
             return _localizer["Blueprints_DeleteRefused_CapacityOverride", name, usage.CapacityOverrides].Value;
         return null;
     }
 
-    /// <summary>The confirmation text for a type that has only empty instances: every desk's count, since the delete removes them all.</summary>
-    private string DeleteWarning(string name, ShiftTypeUsage usage)
-        => _localizer["Blueprints_DeleteWarn_EmptyInstances", name, usage.Instances, usage.Desks].Value;
+    /// <summary>
+    /// The confirmation text for a type that may be deleted but takes something with it: the empty instances of EVERY desk (the
+    /// delete removes them all) and/or the notes whose link to the shift is cut (their text is kept). Null when nothing needs saying.
+    /// </summary>
+    private string? DeleteWarning(string name, ShiftTypeUsage usage)
+    {
+        var parts = new List<string>();
+        if (usage.Instances > 0)
+            parts.Add(_localizer["Blueprints_DeleteWarn_EmptyInstances", name, usage.Instances, usage.Desks].Value);
+        if (usage.Notes > 0)
+            parts.Add(_localizer["Blueprints_DeleteWarn_NotesLoseShift", name, usage.Notes].Value);
+        return parts.Count == 0 ? null : string.Join(" ", parts);
+    }
 
     public async Task<IActionResult> OnPostDeleteShiftTypeAsync(int shiftTypeId, bool confirmed = false)
     {
@@ -624,10 +638,10 @@ public class BlueprintsModel : PageModel
                 return RedirectToPage();
             }
 
-            // Only empty instances remain: deleting them is allowed after the confirmation, which counts every desk.
-            if (usage.Instances > 0 && !confirmed)
+            // Only empty instances and/or notes remain: deleting is allowed after the confirmation, which counts every desk and the notes.
+            if (DeleteWarning(localizedName, usage) is { } warning && !confirmed)
             {
-                TempData["ErrorMessage"] = DeleteWarning(localizedName, usage);
+                TempData["ErrorMessage"] = warning;
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
@@ -653,7 +667,7 @@ public class BlueprintsModel : PageModel
 
             await _auditLogService.LogAsync("ShiftTypeDeleted", "ShiftType", shiftTypeId,
                 FormattableString.Invariant(
-                    $"Deleted ShiftType '{shiftType.Key}' ({shiftTypeId}) (Scope: {shiftType.Scope}); removed {usage.Instances} empty shift instance(s) on {usage.Desks} desk(s)."));
+                    $"Deleted ShiftType '{shiftType.Key}' ({shiftTypeId}) (Scope: {shiftType.Scope}); removed {usage.Instances} empty shift instance(s) on {usage.Desks} desk(s); {usage.Notes} note(s) kept without their shift link."));
 
             _logger.LogInformation("Deleted ShiftType {Key} (Scope={Scope}) by User {UserId}", shiftType.Key, shiftType.Scope, userId);
             TempData["SuccessMessage"] = $"Shift type '{localizedName}' deleted";

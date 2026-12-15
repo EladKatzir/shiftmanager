@@ -154,8 +154,32 @@ public partial class TableModel : PageModel
     /// </summary>
     public HashSet<int> EditableShiftTypeIds { get; set; } = new();
 
-    internal Task<HashSet<int>> ResolveEditableShiftTypeIdsAsync(IEnumerable<ShiftType> shiftTypes)
-        => Task.FromResult(new HashSet<int>());
+    /// <summary>
+    /// The ids among <paramref name="shiftTypes"/> the viewer may rename or re-time on this page: the same two checks the
+    /// UpdateShiftMetadata handler applies (assign scope, then the Blueprints edit right). Both depend only on the type's scope
+    /// columns, so each answer is asked once per distinct (scope, area, molecule, desk, job type).
+    /// </summary>
+    internal async Task<HashSet<int>> ResolveEditableShiftTypeIdsAsync(IEnumerable<ShiftType> shiftTypes)
+    {
+        var editable = new HashSet<int>();
+        if (CurrentUserIdOrNull() is not int userId)
+            return editable;
+
+        var verdicts = new Dictionary<(ShiftScope, int?, int?, int?, int?), bool>();
+        foreach (var shiftType in shiftTypes)
+        {
+            var scopeKey = (shiftType.Scope, shiftType.AreaId, shiftType.MoleculeId, shiftType.CompanyId, shiftType.JobTypeId);
+            if (!verdicts.TryGetValue(scopeKey, out var allowed))
+            {
+                allowed = await CanAssignForShiftTypeAsync(userId, shiftType)
+                    && (await _shiftTypeEditPolicy.CanEditAsync(userId, shiftType)).Allowed;
+                verdicts[scopeKey] = allowed;
+            }
+            if (allowed)
+                editable.Add(shiftType.Id);
+        }
+        return editable;
+    }
 
     // Map: [ShiftTypeId][Date] => List of assignments
     public Dictionary<int, Dictionary<DateOnly, List<AssignmentInfo>>> AssignmentGrid { get; set; } = new();
@@ -405,6 +429,9 @@ public partial class TableModel : PageModel
         {
             LocalizedShiftTypeNames[st.Id] = await LocalizeShiftTypeName(st);
         }
+
+        // PT-37 fix round (M-2): Edit is offered only on rows the rename / re-time handler would accept.
+        EditableShiftTypeIds = await ResolveEditableShiftTypeIdsAsync(ShiftTypes);
 
         if (!ShiftTypes.Any())
         {

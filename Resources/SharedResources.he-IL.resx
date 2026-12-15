@@ -17946,4 +17946,10 @@
   <data name="SidebarRules_Empty" xml:space="preserve">
     <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
   </data>
+  <data name="Blueprints_DeleteRefused_StagedInDraft" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} תאים בטיוטה שלא נשמרה עדיין כוללים אותו. יש לשמור או לבטל את הטיוטות קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
+    <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
+  </data>
 </root>

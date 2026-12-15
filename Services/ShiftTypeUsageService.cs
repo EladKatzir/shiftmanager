@@ -40,12 +40,23 @@ public sealed class ShiftTypeUsageService : IShiftTypeUsageService
         desks.UnionWith(await assignments.Select(a => a.CompanyId).Distinct().ToListAsync());
         desks.UnionWith(await programs.Select(p => p.CompanyId).Distinct().ToListAsync());
 
+        // DraftSessions, DraftCells, CalendarCellNotes and CalendarFreeTexts carry no tenant query filter (private sandboxes /
+        // calendar-scoped annotations), so these counts need no IgnoreQueryFilters; each is bound by the shift type id.
+        // I-1: no foreign key points at the type from a staged cell, so only this count keeps an active draft's work from dangling.
+        var draftCells = await _db.DraftCells.AsNoTracking()
+            .CountAsync(c => c.ShiftTypeId == shiftTypeId && c.DraftSession.Status == DraftSessionStatus.Active);
+        // M-1: live notes and non-empty free texts keep their text on a delete (SET NULL) but lose the link to the shift.
+        var notes = await _db.CalendarCellNotes.AsNoTracking().CountAsync(n => n.ShiftTypeId == shiftTypeId && n.DeletedAt == null)
+                  + await _db.CalendarFreeTexts.AsNoTracking().CountAsync(f => f.ShiftTypeId == shiftTypeId && f.Text != "");
+
         return new ShiftTypeUsage(
             Instances: await instances.CountAsync(),
             Assignments: await assignments.CountAsync(),
             Desks: desks.Count,
             Programs: await programs.CountAsync(),
             CapacityOverrides: await overrides.CountAsync(),
-            IsSystem: IsSystemKey(key));
+            IsSystem: IsSystemKey(key),
+            DraftCells: draftCells,
+            Notes: notes);
     }
 }
