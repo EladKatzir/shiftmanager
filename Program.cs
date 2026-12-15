@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services;
+using ShiftManager.Services.Housekeeping;
 using ShiftManager.Models.Support;
 using Microsoft.AspNetCore.Localization;
 using System.Globalization;
@@ -453,6 +454,16 @@ builder.Services.AddHostedService<DailyNotificationJob>();
 
 // Data Safety: Automated SQLite backup service (fixes C-02, E-07)
 builder.Services.AddHostedService<DatabaseBackupService>();
+
+// PT-27 (Q25, Q26): storage housekeeping. Old months of the audit/API/e-mail/Griffin logs are zipped (verified) and only then deleted;
+// the Housekeeping:Mode key ships as DryRun. The runner and the hosted job are ONE instance (the Owner page's button and the
+// nightly run must never overlap).
+builder.Services.AddSingleton(new HousekeepingSettings(builder.Configuration, builder.Environment.ContentRootPath));
+builder.Services.AddSingleton<ISystemAuditWriter, SystemAuditWriter>();
+builder.Services.AddSingleton<IMonthlyArchiver, MonthlyArchiver>();
+builder.Services.AddSingleton<DataHousekeepingJob>();
+builder.Services.AddSingleton<IHousekeepingRunner>(sp => sp.GetRequiredService<DataHousekeepingJob>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DataHousekeepingJob>());
 
 // Stale Request Reaper: weekly cleanup of old Pending requests
 builder.Services.AddHostedService<StaleRequestReaperJob>();

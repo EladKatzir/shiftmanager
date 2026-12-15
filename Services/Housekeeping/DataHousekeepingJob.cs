@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -5,12 +8,29 @@ using Microsoft.Extensions.Logging;
 namespace ShiftManager.Services.Housekeeping;
 
 /// <summary>
-/// PT-27: the nightly storage housekeeping (Q25, Q26). At <c>Housekeeping:RunAt</c> (default 03:30, after the 03:00 backup):
-/// on days 1 to 7 of a month it archives every month older than the previous one (catch-up for months a stopped server missed),
-/// every night it runs the 30-day client-telemetry cleanup, and it writes one <c>HousekeepingRun</c> audit row.
+/// PT-27: the nightly storage housekeeping (Q25, Q26, Q1 c). At <c>Housekeeping:RunAt</c> (default 03:30, after the 03:00 backup):
+/// <list type="bullet">
+/// <item>on days 1 to 7 of a month it archives every month older than the previous one (so a month a stopped server missed is caught up);</item>
+/// <item>every night it runs the 30-day client-telemetry cleanup (moved here from the notification job, which only ran while the daily
+/// notification flag was on);</item>
+/// <item>it writes one <c>HousekeepingRun</c> audit row under an explicit desk id.</item>
+/// </list>
+/// <c>Housekeeping:Mode</c> decides what happens to the archived rows: Off does nothing, DryRun (the shipped default) writes and verifies
+/// the zips and deletes nothing, Apply deletes exactly the archived rows. The same instance serves the Owner page's "Run dry-run now"
+/// button, so only one run is ever in progress.
 /// </summary>
 public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
 {
+    private readonly IServiceScopeFactory _scopes;
+    private readonly IMonthlyArchiver _archiver;
+    private readonly HousekeepingSettings _settings;
+    private readonly ISystemAuditWriter _audit;
+    private readonly ILogger<DataHousekeepingJob> _logger;
+    private readonly TimeProvider _time;
+    private readonly SemaphoreSlim _running = new(1, 1);
+    private HousekeepingRunReport? _last;
+    private DateOnly? _lastScheduledDay;
+
     public DataHousekeepingJob(
         IServiceScopeFactory scopes,
         IMonthlyArchiver archiver,
@@ -19,15 +39,188 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         ILogger<DataHousekeepingJob> logger,
         TimeProvider? time = null)
     {
+        _scopes = scopes;
+        _archiver = archiver;
+        _settings = settings;
+        _audit = audit;
+        _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
-    public HousekeepingRunReport? LastReport => null;
+    public HousekeepingRunReport? LastReport => Volatile.Read(ref _last);
 
     /// <summary>The wait from <paramref name="localNow"/> until the next <paramref name="runAt"/> (today's if still ahead, else tomorrow's).</summary>
-    public static TimeSpan DelayUntilNextRun(DateTime localNow, TimeOnly runAt) => throw new NotImplementedException();
+    public static TimeSpan DelayUntilNextRun(DateTime localNow, TimeOnly runAt)
+    {
+        var next = localNow.Date + runAt.ToTimeSpan();
+        if (next <= localNow)
+            next = next.AddDays(1);
+        return next - localNow;
+    }
 
-    public Task<HousekeepingRunReport> RunAsync(HousekeepingRunKind kind, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var options = _settings.Current;
+        HousekeepingLog.JobStarted(_logger, options.Mode.ToString(), options.RunAt.ToString("HH:mm", CultureInfo.InvariantCulture), options.ArchiveDirectory);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                var delay = DelayUntilNextRun(_time.GetLocalNow().DateTime, _settings.Current.RunAt);
+                await Task.Delay(delay, _time, stoppingToken).ConfigureAwait(false);
+
+                // A timer that fires a few milliseconds early would otherwise run the night twice.
+                var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
+                if (_lastScheduledDay == today)
+                    continue;
+                _lastScheduledDay = today;
+
+                await RunAsync(HousekeepingRunKind.Scheduled, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                HousekeepingLog.SchedulingLoopError(_logger, ex);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    public async Task<HousekeepingRunReport> RunAsync(HousekeepingRunKind kind, CancellationToken ct = default)
+    {
+        var options = _settings.Current;
+        var mode = kind == HousekeepingRunKind.ManualDryRun ? HousekeepingMode.DryRun : options.Mode;
+        var report = new HousekeepingRunReport { Mode = mode, Kind = kind, StartedUtc = _time.GetUtcNow().UtcDateTime };
+
+        if (mode == HousekeepingMode.Off)
+            return NotRun(report, "Housekeeping:Mode is Off.");
+        if (!await _running.WaitAsync(0, ct).ConfigureAwait(false))
+            return NotRun(report, "A housekeeping run is already in progress.");
+
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var localNow = _time.GetLocalNow();
+            if (kind == HousekeepingRunKind.ManualDryRun || localNow.Day <= 7)
+                await ArchivePassAsync(report, mode, ct).ConfigureAwait(false);
+
+            if (kind == HousekeepingRunKind.Scheduled)
+                await TelemetryAsync(report, options, ct).ConfigureAwait(false);
+
+            report.Ran = true;
+        }
+        finally
+        {
+            report.Duration = clock.Elapsed;
+            _running.Release();
+        }
+
+        await _audit.WriteAsync(BuildAuditEntry(report), ct).ConfigureAwait(false);
+        Volatile.Write(ref _last, report);
+        HousekeepingLog.RunFinished(_logger, kind.ToString(), mode.ToString(), report.Archives.Count(a => a.ZipPath != null), report.RowsDeleted, report.Errors.Count, report.Duration.TotalSeconds);
+        return report;
+    }
+
+    private HousekeepingRunReport NotRun(HousekeepingRunReport report, string reason)
+    {
+        report.NotRunReason = reason;
+        HousekeepingLog.RunSkipped(_logger, reason);
+        return report;
+    }
+
+    /// <summary>Every month of every log table that is older than the previous one, oldest first. A month that fails is reported and the rest go on.</summary>
+    private async Task ArchivePassAsync(HousekeepingRunReport report, HousekeepingMode mode, CancellationToken ct)
+    {
+        foreach (var spec in HousekeepingTables.All.Where(s => s.Kind == HousekeepingTableKind.Log))
+        {
+            IReadOnlyList<string> months;
+            try
+            {
+                months = await _archiver.GetArchivableMonthsAsync(spec.Table, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                HousekeepingLog.StepFailed(_logger, ex, spec.FolderName);
+                report.Errors.Add($"{spec.FolderName}: could not list the months to archive ({ex.Message})");
+                continue;
+            }
+
+            foreach (var month in months)
+            {
+                if (!TryParseMonth(month, out var year, out var monthNumber))
+                {
+                    report.Errors.Add($"{spec.FolderName}: unreadable month '{month}'");
+                    continue;
+                }
+
+                var result = await _archiver.ArchiveMonthAsync(spec.Table, year, monthNumber, mode, ct).ConfigureAwait(false);
+                report.Archives.Add(result);
+                if (result.Error != null)
+                    report.Errors.Add($"{spec.FolderName} {result.Month}: {result.Error}");
+            }
+        }
+    }
+
+    private async Task TelemetryAsync(HousekeepingRunReport report, HousekeepingOptions options, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            var telemetry = scope.ServiceProvider.GetRequiredService<IClientTelemetryService>();
+            report.Telemetry = await telemetry.CleanupOldDataAsync(options.TelemetryRetentionDays).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HousekeepingLog.StepFailed(_logger, ex, "ClientTelemetry");
+            report.Errors.Add($"Telemetry cleanup failed ({ex.Message})");
+        }
+
+        ct.ThrowIfCancellationRequested();
+    }
+
+    private static bool TryParseMonth(string text, out int year, out int month)
+    {
+        year = month = 0;
+        return text.Length == 7 && text[4] == '-'
+            && int.TryParse(text.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out year)
+            && int.TryParse(text.AsSpan(5, 2), NumberStyles.None, CultureInfo.InvariantCulture, out month);
+    }
+
+    /// <summary>The audit row: names, months and counts only, never a row's contents.</summary>
+    private static AuditEntry BuildAuditEntry(HousekeepingRunReport report)
+    {
+        var how = report.Kind == HousekeepingRunKind.ManualDryRun ? $"manual, {report.Mode}" : report.Mode.ToString();
+        var description = string.Create(CultureInfo.InvariantCulture,
+            $"Housekeeping run ({how}): {report.Archives.Count(a => a.ZipPath != null)} month(s) archived, {report.RowsDeleted} row(s) deleted, {report.Errors.Count} problem(s)");
+
+        var details = new StringBuilder();
+        foreach (var a in report.Archives)
+        {
+            details.Append(string.Create(CultureInfo.InvariantCulture, $"{a.Table} {a.Month}: {a.Rows} row(s), {a.Deleted} deleted"));
+            if (a.ZipPath != null)
+                details.Append(", ").Append(Path.GetFileName(a.ZipPath));
+            details.AppendLine();
+        }
+
+        if (report.Telemetry is { } t)
+            details.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Telemetry: {t.Events} event(s), {t.Errors} error(s), {t.Metrics} metric(s) removed"));
+        foreach (var error in report.Errors)
+            details.Append("Problem: ").AppendLine(error);
+
+        var text = details.ToString().TrimEnd();
+        if (text.Length > 4000)
+            text = text[..4000] + "...";
+        return new AuditEntry("HousekeepingRun", "Housekeeping", null, description, text.Length == 0 ? null : text);
+    }
 }

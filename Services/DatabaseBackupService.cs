@@ -98,8 +98,8 @@ public partial class DatabaseBackupService : BackgroundService
 
                 await PerformBackupAsync("scheduled", stoppingToken);
 
-                // E-02: Audit log retention — clean up old entries after backup
-                await CleanupOldAuditLogsAsync(stoppingToken);
+                // The audit-log retention that used to run here (E-02, a plain 365-day DELETE) is retired (PT-27, Q26 = A):
+                // Services/Housekeeping/DataHousekeepingJob archives old months to a verified zip and only then deletes them.
             }
             catch (TaskCanceledException)
             {
@@ -351,39 +351,6 @@ public partial class DatabaseBackupService : BackgroundService
             }
 
             throw;
-        }
-    }
-
-    /// <summary>
-    /// E-02: Remove audit log entries older than configured retention period.
-    /// Anonymizes PII in old entries before deletion for compliance.
-    /// Config: AuditLog:RetentionDays (default 365)
-    /// </summary>
-    private async Task CleanupOldAuditLogsAsync(CancellationToken ct)
-    {
-        var retentionDays = _configuration.GetValue<int>("AuditLog:RetentionDays", 365);
-        if (retentionDays <= 0) return; // 0 = keep forever
-
-        try
-        {
-            var connectionString = _configuration.GetConnectionString("Default") ?? $"Data Source={_dbPath}";
-            using var conn = new SqliteConnection(connectionString);
-            conn.Open();
-
-            // Delete audit logs older than retention period
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "DELETE FROM AuditLogs WHERE Timestamp < @cutoff;";
-            cmd.Parameters.AddWithValue("@cutoff", DateTime.UtcNow.AddDays(-retentionDays).ToString("o"));
-            var deleted = await Task.Run(() => cmd.ExecuteNonQuery(), ct);
-
-            if (deleted > 0)
-            {
-                LogAuditLogsCleanedUp(_logger, deleted, retentionDays);
-            }
-        }
-        catch (Exception ex)
-        {
-            LogAuditLogCleanupFailed(_logger, ex);
         }
     }
 

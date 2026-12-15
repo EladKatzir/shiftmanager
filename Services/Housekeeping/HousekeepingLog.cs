@@ -39,4 +39,32 @@ internal static partial class HousekeepingLog
     [LoggerMessage(EventId = 19707, Level = LogLevel.Information,
         Message = "Housekeeping dry run: {Table} {Month} has {Rows} rows archived in {ZipFile}; Apply would delete them")]
     internal static partial void DryRunArchive(ILogger logger, string table, string month, int rows, string zipFile);
+
+    [LoggerMessage(EventId = 19708, Level = LogLevel.Warning,
+        Message = "Housekeeping audit row not written: there is no desk to file it under")]
+    internal static partial void AuditRowNoDesk(ILogger logger);
+
+    [LoggerMessage(EventId = 19709, Level = LogLevel.Warning,
+        Message = "Housekeeping audit row {Action} could not be written")]
+    internal static partial void AuditRowFailed(ILogger logger, Exception ex, string action);
+
+    [LoggerMessage(EventId = 19710, Level = LogLevel.Information,
+        Message = "Housekeeping job started: mode {Mode}, runs at {RunAt}, archives in {ArchiveDirectory}")]
+    internal static partial void JobStarted(ILogger logger, string mode, string runAt, string archiveDirectory);
+
+    [LoggerMessage(EventId = 19711, Level = LogLevel.Information,
+        Message = "Housekeeping run finished ({Kind}, {Mode}): {Months} month(s) archived, {Deleted} row(s) deleted, {Errors} problem(s), {Seconds:F1} s")]
+    internal static partial void RunFinished(ILogger logger, string kind, string mode, int months, int deleted, int errors, double seconds);
+
+    [LoggerMessage(EventId = 19712, Level = LogLevel.Information,
+        Message = "Housekeeping run skipped: {Reason}")]
+    internal static partial void RunSkipped(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 19713, Level = LogLevel.Warning,
+        Message = "Housekeeping step {Step} failed; the other steps carry on")]
+    internal static partial void StepFailed(ILogger logger, Exception ex, string step);
+
+    [LoggerMessage(EventId = 19714, Level = LogLevel.Error,
+        Message = "Housekeeping scheduling loop error; trying again in five minutes")]
+    internal static partial void SchedulingLoopError(ILogger logger, Exception ex);
 }

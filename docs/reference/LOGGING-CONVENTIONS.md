@@ -49,6 +49,7 @@ in the same file don't collide with sibling files.
 | 19400–19499    | `Services/OnCallBroadcaster.cs`, `Services/ChoreBroadcaster.cs`, `Services/ShiftBroadcaster.cs` (one block, sub-ranges of 10 per broadcaster) | ✅ In use (14 IDs, C37 / FX-2; all Warning, a failed SignalR send never fails the write): `OnCallBroadcaster` 19400–19409 (19400 `OnCallChanged` to an area failed, 19401 for one duty failed, 19402 resolving the area of a user failed); `ChoreBroadcaster` 19410–19419 (19410 `ChoreChanged` to a molecule failed, 19411 to an overlay calendar failed, 19412 resolving the overlay calendars failed); `ShiftBroadcaster` 19420–19429 (19420 `AssignmentChanged` to a group failed, 19421 resolving the groups of shift instances failed, 19422 of a shift type, 19423 of a user, 19424 `TabsChanged` to a group failed, 19425 resolving the calendars of a desk failed, 19426 reading the calendar of a tab failed, 19427 reading the calendars of a molecule before a desk move failed). Ids and entity ids only, no names or text |
 | 19500–19599    | `Services/PurgeService.cs`               | ✅ In use (1 of 100 IDs allocated, FX-3: 19500 the swap requests that pointed at a purged assignment were deleted) |
 | 19600–19699    | `Services/DraftLifecycle.cs`             | ✅ In use (2 of 100 IDs allocated, FX-FINAL M-1: 19600 the post-commit calendar broadcast failed, 19601 the post-commit annotation audit/events failed; both best effort, the commit stays applied) |
+| 19700–19799    | `Services/Housekeeping/*` (`HousekeepingLog.cs`) | ✅ In use (PT-27: 15 of 100 IDs allocated, 19700–19714: archive written / reused / failed verification / set aside, rows deleted, month refused, archive failed, dry-run archive, audit row not written (2), job started, run finished / skipped, step failed, scheduling loop error; table names, months, counts and file names only, never a row value) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,
@@ -303,7 +304,7 @@ event is semantically distinct, no reuse opportunity). PT-29 retired 18040–180
 | 18000–18004 | Service lifecycle                    | 5       | 5     | Started/disabled/skipped |
 | 18010–18018 | Backup creation                      | 9       | 9     | Per-step lifecycle + DB/file/disk-full errors |
 | 18020–18024 | Cleanup of old backups               | 5       | 5     | Retention policy lifecycle + cleanup-on-failure |
-| 18030–18031 | Restore validation                   | 2       | 2     | Pre-restore checks |
+| 18030–18031 | (retired, PT-27)                     | 0       | 0     | The 365-day audit-log delete (Q26 = A); see 19700–19799 |
 | 18040–18043 | (retired, PT-29)                     | 0       | 0     | Old "keep 2" cleanup; see 18100–18199 |
 | 18050       | Misc                                 | 1       | 1     | Unscheduled diagnostic |
 

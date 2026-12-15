@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
+using ShiftManager.Services.Housekeeping;
 
 namespace ShiftManager.Services;
 
@@ -31,6 +32,31 @@ public sealed class SystemAuditWriter : ISystemAuditWriter
         _logger = logger;
     }
 
-    public Task<bool> WriteAsync(AuditEntry entry, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public async Task<bool> WriteAsync(AuditEntry entry, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // SECURITY-AUDITED: a system job has no tenant. This reads one number, the smallest desk id, to file the job's own row under;
+            // it returns no desk data and the id never comes from a request.
+            var deskId = await db.Companies.IgnoreQueryFilters().OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (deskId is null)
+            {
+                HousekeepingLog.AuditRowNoDesk(_logger);
+                return false;
+            }
+
+            var audit = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
+            await audit.LogSystemActionAsync(entry with { CompanyId = deskId }).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            HousekeepingLog.AuditRowFailed(_logger, ex, entry.Action);
+            return false;
+        }
+    }
 }
