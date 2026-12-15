@@ -28,6 +28,7 @@ public class JusticeService : IJusticeService
     private readonly IShiftAssignmentService _shiftAssignmentService;
     private readonly IChoreService _choreService;
     private readonly IOnDutyService _onDutyService;
+    private readonly TimeProvider _time;
 
     // Conversion factors used to scale per-user-per-PeriodKind targets to the actual page period.
     // 30.4375 = average days per month (365.25 / 12). Good enough for fairness math; we don't need
@@ -48,13 +49,18 @@ public class JusticeService : IJusticeService
         AppDbContext db,
         IShiftAssignmentService shiftAssignmentService,
         IChoreService choreService,
-        IOnDutyService onDutyService)
+        IOnDutyService onDutyService,
+        TimeProvider? time = null)
     {
         _db = db;
         _shiftAssignmentService = shiftAssignmentService;
         _choreService = choreService;
         _onDutyService = onDutyService;
+        _time = time ?? TimeProvider.System;
     }
+
+    /// <summary>PD-7: "today" is the server's LOCAL date (the same clock the calendar pages use), never the UTC date.</summary>
+    private DateOnly Today() => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 
     public async Task<List<JusticeTarget>> GetTargetsAsync(CancellationToken ct = default)
     {

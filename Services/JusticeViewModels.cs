@@ -119,6 +119,13 @@ public sealed record JusticeRow(
     /// text to identify a row. Null on user rows (a person's name is the same in both languages).
     /// </summary>
     public string? Key { get; init; }
+
+    // PT-14 (R166): the whole period, split by today ----------------------------------------------------------------
+    /// <summary>The part of <see cref="Actual"/> whose work date is today or earlier (PD-7: today = the server's local date). Same units as <see cref="Actual"/>.</summary>
+    public decimal ActualDone { get; init; }
+
+    /// <summary>The part of <see cref="Actual"/> whose work date is after today. <c>Actual == ActualDone + ActualPlanned</c>.</summary>
+    public decimal ActualPlanned { get; init; }
 }
 
 // ===================================================================================

@@ -29,15 +29,18 @@ public class AnalyticsModel : LocalizedPageModel
     private readonly IGrantService _grantService;
     private readonly AppDbContext _db;
     private readonly ILogger<AnalyticsModel> _logger;
+    private readonly TimeProvider _time;
 
     public AnalyticsModel(
         IStringLocalizer<SharedResources> localizer,
         IJusticeService justiceService,
         IGrantService grantService,
         AppDbContext db,
-        ILogger<AnalyticsModel> logger)
+        ILogger<AnalyticsModel> logger,
+        TimeProvider? time = null)
         : base(localizer)
     {
+        _time = time ?? TimeProvider.System;
         _justiceService = justiceService;
         _grantService = grantService;
         _db = db;
