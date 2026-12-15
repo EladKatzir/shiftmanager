@@ -129,11 +129,15 @@ namespace ShiftManager.Pages.Home
         internal async Task LoadCommonDataAsync(int userId, int companyId, DateOnly today, DateOnly startOfWeek, DateOnly endOfWeek)
         {
             // Phase 2C: Parallelize independent queries using Task.WhenAll
-            var nextShiftTask = _context.ShiftAssignments
+            // PT-13a (PD-1, Q5 = A): "my shifts" are the person's own assignments, any desk, read by the person.
+            // The viewed/home desk is NOT a filter here: ShiftInstance.CompanyId is provenance (the desk that created
+            // the molecule-wide row), and the tenant filter on the required ShiftInstance navigation used to drop every
+            // shift on an instance stamped with another desk.
+            var nextShiftTask = PersonShiftQueries.AssignmentsOf(_context, userId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
                 .Include(sa => sa.User)
-                .Where(sa => sa.UserId == userId && sa.CompanyId == companyId && sa.ShiftInstance.WorkDate >= today)
+                .Where(sa => sa.ShiftInstance.WorkDate >= today)
                 .OrderBy(sa => sa.ShiftInstance.WorkDate)
                 .FirstOrDefaultAsync();
 
@@ -146,11 +150,10 @@ namespace ShiftManager.Pages.Home
                 .Take(5)
                 .ToListAsync();
 
-            var weekShiftsTask = _context.ShiftAssignments
+            var weekShiftsTask = PersonShiftQueries.AssignmentsOf(_context, userId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
-                .Where(sa => sa.UserId == userId && sa.CompanyId == companyId
-                    && sa.ShiftInstance.WorkDate >= startOfWeek && sa.ShiftInstance.WorkDate < endOfWeek)
+                .Where(sa => sa.ShiftInstance.WorkDate >= startOfWeek && sa.ShiftInstance.WorkDate < endOfWeek)
                 .ToListAsync();
 
             // Wait for all queries to complete in parallel

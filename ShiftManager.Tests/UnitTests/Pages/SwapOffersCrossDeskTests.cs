@@ -173,12 +173,13 @@ public sealed class SwapOffersCrossDeskTests : IDisposable
 
             var approved = await index.OnPostApproveSwapAsync(swap.Id);
 
+            index.Error.Should().BeNull("the approve handler reports its refusal reason in Error");
             approved.Should().BeOfType<RedirectToPageResult>();
         }
 
-        (await _world.Db.ShiftAssignments.IgnoreQueryFilters().SingleAsync(a => a.Id == hqSlot)).UserId
+        (await _world.Db.ShiftAssignments.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.Id == hqSlot)).UserId
             .Should().Be(PersonShiftWorld.Colleague, "the shift changed hands: the swap on an HQ-stamped instance is approvable");
-        (await _world.Db.SwapRequests.IgnoreQueryFilters().SingleAsync()).Status.Should().Be(RequestStatus.Approved);
+        (await _world.Db.SwapRequests.IgnoreQueryFilters().AsNoTracking().SingleAsync()).Status.Should().Be(RequestStatus.Approved);
     }
 
     [Fact]

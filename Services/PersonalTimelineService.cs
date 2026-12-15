@@ -27,19 +27,25 @@ public class PersonalTimelineService : IPersonalTimelineService
     {
         var emptyStats = new StatsData(0, 0, 0, 0, 0, 0, 0, 0);
 
-        var currentUser = await _db.Users.FindAsync(userId);
+        // PT-13a: the person being asked about may live on another desk than the one being viewed (a multi-desk member
+        // viewing a second desk). A tenant-filtered lookup answers "no such user" and the whole timeline came back empty.
+        // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by the caller-supplied person id (the callers pass the
+        // signed-in user's own id); the user row only decides whether trainee shadowing applies, nothing of it is returned.
+        var currentUser = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
         if (currentUser == null)
             return new PersonalTimeline(new List<TimelineItem>(), emptyStats);
 
         var items = new List<TimelineItem>();
 
-        // 1. Shifts (the user's own assignments).
-        var shifts = await (from a in _db.ShiftAssignments
+        // 1. Shifts (the user's own assignments). PT-13a (PD-1): read by the PERSON (any desk's instance), never through the
+        // viewed desk's tenant filter on the instance - ShiftInstance.CompanyId is provenance, not ownership. The
+        // IgnoreQueryFilters of PersonShiftQueries is query-wide, so the joins below are unfiltered too.
+        var shifts = await (from a in PersonShiftQueries.AssignmentsOf(_db, userId)
                             join si in _db.ShiftInstances on a.ShiftInstanceId equals si.Id
                             join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
                             join t in _db.Users on a.TraineeUserId equals t.Id into traineeJoin
                             from trainee in traineeJoin.DefaultIfEmpty()
-                            where a.UserId == userId && si.WorkDate >= rangeStart && si.WorkDate <= rangeEnd
+                            where si.WorkDate >= rangeStart && si.WorkDate <= rangeEnd
                             select new
                             {
                                 si.Id,
@@ -69,11 +75,11 @@ public class PersonalTimelineService : IPersonalTimelineService
         // Trainees also see the shifts they shadow.
         if (currentUser.Role == UserRole.Trainee)
         {
-            var shadowingShifts = await (from a in _db.ShiftAssignments
+            var shadowingShifts = await (from a in PersonShiftQueries.ShadowingOf(_db, userId)
                                          join si in _db.ShiftInstances on a.ShiftInstanceId equals si.Id
                                          join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
                                          join u in _db.Users on a.UserId equals u.Id
-                                         where a.TraineeUserId == userId && si.WorkDate >= rangeStart && si.WorkDate <= rangeEnd
+                                         where si.WorkDate >= rangeStart && si.WorkDate <= rangeEnd
                                          select new
                                          {
                                              si.Id,

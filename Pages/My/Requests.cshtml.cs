@@ -113,8 +113,9 @@ public partial class RequestsModel : LocalizedPageModel
 
             // Load user's swap requests - simplified query first
             LogLoadingAssignments(_logger, userId);
-            var userAssignmentIds = await _db.ShiftAssignments
-                .Where(sa => sa.UserId == userId)
+            // PT-13a (PD-1): the person's own assignments, any desk (a slot filled by the Table / a Draft commit keeps the
+            // INSTANCE's desk stamp, so the tenant filter on the row would hide it).
+            var userAssignmentIds = await PersonShiftQueries.AssignmentsOf(_db, userId)
                 .Select(sa => sa.Id)
                 .ToListAsync();
             LogFoundAssignments(_logger, userAssignmentIds.Count, userId);
@@ -137,8 +138,9 @@ public partial class RequestsModel : LocalizedPageModel
 
             // Load available shifts for swapping (user's upcoming assignments)
             LogLoadingAvailableShifts(_logger, userId);
-            var rawShifts = await _db.ShiftAssignments
-                .Where(sa => sa.UserId == userId)
+            // PT-13a (PD-1): read by the person, not through the viewed desk's tenant filter on the instance
+            // (ShiftInstance.CompanyId is provenance). The query-wide IgnoreQueryFilters of PersonShiftQueries covers the joins.
+            var rawShifts = await PersonShiftQueries.AssignmentsOf(_db, userId)
                 .Join(_db.ShiftInstances,
                     sa => sa.ShiftInstanceId,
                     si => si.Id,
@@ -369,8 +371,10 @@ public partial class RequestsModel : LocalizedPageModel
                 return Forbid();
 
             // Verify the assignment belongs to the user
-            var assignment = await _db.ShiftAssignments
-                .FirstOrDefaultAsync(sa => sa.Id == SwapRequest.ShiftId && sa.UserId == userId);
+            // PT-13a: offered = accepted - the offer list is read by the person (any desk), so the re-load is too. The
+            // person bound also keeps another person's assignment id from resolving at all.
+            var assignment = await PersonShiftQueries.AssignmentsOf(_db, userId)
+                .FirstOrDefaultAsync(sa => sa.Id == SwapRequest.ShiftId);
 
             if (assignment == null)
             {
