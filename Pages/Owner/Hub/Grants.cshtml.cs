@@ -25,9 +25,12 @@ public class GrantsModel : PageModel
     private readonly IRoleService _roleService;
     private readonly IConcurrencyService _concurrencyService;
     private readonly IGrantBackfillService _backfillService;
+    private readonly IAuditLogService? _auditLogService;
 
-    public GrantsModel(AppDbContext db, IGrantService grantService, ILogger<GrantsModel> logger, IRoleService roleService, IConcurrencyService concurrencyService, IGrantBackfillService backfillService)
+    public GrantsModel(AppDbContext db, IGrantService grantService, ILogger<GrantsModel> logger, IRoleService roleService, IConcurrencyService concurrencyService, IGrantBackfillService backfillService,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _grantService = grantService;
         _logger = logger;

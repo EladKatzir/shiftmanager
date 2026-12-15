@@ -8,6 +8,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
+using ShiftManager.Services;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Admin;
@@ -19,10 +20,13 @@ public class DirectorsModel : LocalizedPageModel
 {
     private readonly AppDbContext _db;
     private readonly ILogger<DirectorsModel> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
-    public DirectorsModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ILogger<DirectorsModel> logger)
+    public DirectorsModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ILogger<DirectorsModel> logger,
+        IAuditLogService? auditLogService = null)
         : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
     }

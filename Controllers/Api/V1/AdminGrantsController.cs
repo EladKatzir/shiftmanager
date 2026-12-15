@@ -16,9 +16,11 @@ public class AdminGrantsController : ControllerBase
 {
     private readonly IGrantService _grantService;
     private readonly ILogger<AdminGrantsController> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
-    public AdminGrantsController(IGrantService grantService, ILogger<AdminGrantsController> logger)
+    public AdminGrantsController(IGrantService grantService, ILogger<AdminGrantsController> logger, IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _grantService = grantService;
         _logger = logger;
     }
