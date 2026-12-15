@@ -58,6 +58,7 @@ Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx 
 - Archives hold personal data: the erasure procedure is in `RUNBOOK.md`.
 
 ## 3. Deploy notes
+- Verified on 2026-12-15: a copy of the current `dev` database (125 migrations, 616 users) was started under 6.2.0 in Production mode; it migrated to 131 migrations with no errors, the integrity check is ok, and the login + calendar smoke test passed. Full test suite 9566/9566, Node 1520/1520.
 - The first nightly backup after the update applies the new rotation limits at once (older backups beyond the limits are removed — only files the app itself wrote).
 - Reload browser tabs that were open during the update.
 - Housekeeping is DryRun: nothing is deleted until you switch it to Apply.
