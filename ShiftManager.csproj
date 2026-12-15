@@ -34,6 +34,7 @@
     <Compile Remove=".claude/**" />
     <Compile Remove="docs/**" />
     <Compile Remove="logs/**" />
+    <Compile Remove="tests/**" />
     <Content Remove="Backups/**" />
     <Content Remove="FinalProductPublish*/**" />
     <Content Remove="ProjectPublish/**" />
@@ -45,6 +46,7 @@
     <Content Remove=".claude/**" />
     <Content Remove="docs/**" />
     <Content Remove="logs/**" />
+    <Content Remove="tests/**" />
     <EmbeddedResource Remove="Backups/**" />
     <EmbeddedResource Remove="FinalProductPublish*/**" />
     <EmbeddedResource Remove="ProjectPublish/**" />
@@ -56,6 +58,7 @@
     <EmbeddedResource Remove=".claude/**" />
     <EmbeddedResource Remove="docs/**" />
     <EmbeddedResource Remove="logs/**" />
+    <EmbeddedResource Remove="tests/**" />
     <None Remove="Backups/**" />
     <None Remove="FinalProductPublish*/**" />
     <None Remove="ProjectPublish/**" />
@@ -67,6 +70,7 @@
     <None Remove=".claude/**" />
     <None Remove="docs/**" />
     <None Remove="logs/**" />
+    <None Remove="tests/**" />
   </ItemGroup>
 
   <ItemGroup>
