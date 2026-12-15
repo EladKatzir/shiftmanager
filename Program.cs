@@ -460,6 +460,7 @@ builder.Services.AddHostedService<DatabaseBackupService>();
 // nightly run must never overlap).
 builder.Services.AddSingleton(new HousekeepingSettings(builder.Configuration, builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<ISystemAuditWriter, SystemAuditWriter>();
+builder.Services.AddSingleton<IDiskSpace, DriveDiskSpace>();
 builder.Services.AddSingleton<IMonthlyArchiver, MonthlyArchiver>();
 builder.Services.AddSingleton<DataHousekeepingJob>();
 builder.Services.AddSingleton<IHousekeepingRunner>(sp => sp.GetRequiredService<DataHousekeepingJob>());

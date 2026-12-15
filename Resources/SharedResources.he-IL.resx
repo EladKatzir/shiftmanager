@@ -18075,4 +18075,124 @@
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
   </data>
+  <data name="Owner_Housekeeping" xml:space="preserve">
+    <value>תחזוקת נתונים</value>
+  </data>
+  <data name="Nav2_Housekeeping" xml:space="preserve">
+    <value>תחזוקת נתונים</value>
+  </data>
+  <data name="Housekeeping_Subtitle" xml:space="preserve">
+    <value>חודשים ישנים של יומני הביקורת, ה-API, הדוא"ל ו-Griffin נארזים בארכיון מאומת לפני שהם יוצאים ממסד הנתונים.</value>
+  </data>
+  <data name="Housekeeping_Status" xml:space="preserve">
+    <value>מצב נוכחי</value>
+  </data>
+  <data name="Housekeeping_Mode" xml:space="preserve">
+    <value>אופן פעולה</value>
+  </data>
+  <data name="Housekeeping_Mode_Off" xml:space="preserve">
+    <value>כבוי: דבר אינו פועל.</value>
+  </data>
+  <data name="Housekeeping_Mode_DryRun" xml:space="preserve">
+    <value>הרצה יבשה: הארכיונים נכתבים ונבדקים, דבר אינו נמחק ממסד הנתונים.</value>
+  </data>
+  <data name="Housekeeping_Mode_Apply" xml:space="preserve">
+    <value>החלה: הארכיונים נכתבים ונבדקים, ורק אחר כך נמחקות בדיוק השורות שאורכבו.</value>
+  </data>
+  <data name="Housekeeping_ModeHelp" xml:space="preserve">
+    <value>כדי לשנות את אופן הפעולה יש להגדיר את Housekeeping:Mode בקובץ appsettings.json לאחד מהערכים Off, DryRun או Apply.</value>
+  </data>
+  <data name="Housekeeping_RunsAt" xml:space="preserve">
+    <value>רץ בכל לילה בשעה {0}. חודשים מאורכבים במהלך השבוע הראשון של כל חודש.</value>
+  </data>
+  <data name="Housekeeping_ArchiveFolder" xml:space="preserve">
+    <value>תיקיית הארכיון</value>
+  </data>
+  <data name="Housekeeping_LastRun" xml:space="preserve">
+    <value>ריצה אחרונה</value>
+  </data>
+  <data name="Housekeeping_NeverRun" xml:space="preserve">
+    <value>התחזוקה טרם רצה.</value>
+  </data>
+  <data name="Housekeeping_Tables" xml:space="preserve">
+    <value>מה נמצא במסד הנתונים</value>
+  </data>
+  <data name="Housekeeping_Table" xml:space="preserve">
+    <value>טבלה</value>
+  </data>
+  <data name="Housekeeping_RowsInDb" xml:space="preserve">
+    <value>שורות</value>
+  </data>
+  <data name="Housekeeping_OldestRow" xml:space="preserve">
+    <value>השורה הוותיקה ביותר</value>
+  </data>
+  <data name="Housekeeping_Table_AuditLogs" xml:space="preserve">
+    <value>יומן ביקורת</value>
+  </data>
+  <data name="Housekeeping_Table_ApiRequestLogs" xml:space="preserve">
+    <value>בקשות API</value>
+  </data>
+  <data name="Housekeeping_Table_EmailApiLogs" xml:space="preserve">
+    <value>ממשק הדוא"ל</value>
+  </data>
+  <data name="Housekeeping_Table_GriffinApiLogs" xml:space="preserve">
+    <value>התחברות Griffin</value>
+  </data>
+  <data name="Housekeeping_Archives" xml:space="preserve">
+    <value>ארכיונים</value>
+  </data>
+  <data name="Housekeeping_Month" xml:space="preserve">
+    <value>חודש</value>
+  </data>
+  <data name="Housekeeping_Rows" xml:space="preserve">
+    <value>שורות בארכיון</value>
+  </data>
+  <data name="Housekeeping_Size" xml:space="preserve">
+    <value>גודל</value>
+  </data>
+  <data name="Housekeeping_Created" xml:space="preserve">
+    <value>נוצר</value>
+  </data>
+  <data name="Housekeeping_Download" xml:space="preserve">
+    <value>הורדה</value>
+  </data>
+  <data name="Housekeeping_NoArchives" xml:space="preserve">
+    <value>טרם נכתב ארכיון.</value>
+  </data>
+  <data name="Housekeeping_Storage" xml:space="preserve">
+    <value>אחסון</value>
+  </data>
+  <data name="Housekeeping_DiskFree" xml:space="preserve">
+    <value>מקום פנוי בדיסק</value>
+  </data>
+  <data name="Housekeeping_Database" xml:space="preserve">
+    <value>מסד הנתונים</value>
+  </data>
+  <data name="Housekeeping_BackupsFolder" xml:space="preserve">
+    <value>גיבויים</value>
+  </data>
+  <data name="Housekeeping_Unknown" xml:space="preserve">
+    <value>לא ידוע</value>
+  </data>
+  <data name="Housekeeping_RunDryRun" xml:space="preserve">
+    <value>הרץ הרצה יבשה עכשיו</value>
+  </data>
+  <data name="Housekeeping_RunDryRunHelp" xml:space="preserve">
+    <value>כותב ובודק את הארכיון של כל חודש שהגיע זמנו, בכל אופן פעולה. דבר אינו נמחק.</value>
+  </data>
+  <data name="Housekeeping_DryRunDone" xml:space="preserve">
+    <value>ההרצה היבשה הסתיימה: אורכבו {0} חודשים, דבר לא נמחק, {1} בעיות.</value>
+  </data>
+  <data name="Housekeeping_AlreadyRunning" xml:space="preserve">
+    <value>ריצת תחזוקה כבר מתבצעת. נסו שוב בעוד כמה דקות.</value>
+  </data>
+  <data name="Housekeeping_LoadFailed" xml:space="preserve">
+    <value>לא ניתן היה לקרוא חלק מהנתונים. ראו ביומן.</value>
+  </data>
+  <data name="Housekeeping_ErasureNote" xml:space="preserve">
+    <value>הארכיונים מכילים מידע אישי: בקשת מחיקה של אדם חייבת לכסות גם אותם. שמרו אותם על אותו כונן מוגן כמו הגיבויים.</value>
+  </data>
+  <data name="ShiftHistory_OlderArchived" xml:space="preserve">
+    <value>היסטוריה ישנה יותר נמצאת בארכיון החודשי.</value>
+  </data>
 </root>

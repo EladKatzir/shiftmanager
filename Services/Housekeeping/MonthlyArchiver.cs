@@ -40,7 +40,6 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
     private const string DbFormat = "yyyy-MM-dd HH:mm:ss.FFFFFFF";
 
     private static readonly Regex ArchiveFileName = new(@"^(?<month>\d{4}-\d{2})(?:-(?<seq>\d{1,3}))?\.zip$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex ArchiveIdPattern = new(@"^\d{4}-\d{2}(?:-\d{1,3})?$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
     private static readonly Regex ScratchPattern = new(@"^(?:rows-[0-9a-f]{16}\.tmp|\d{4}-\d{2}(?:-\d{1,3})?\.zip\.[0-9a-f]{16}\.tmp)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
     private static readonly string AppVersion = typeof(MonthlyArchiver).Assembly.GetName().Version?.ToString() ?? "0";
     private static readonly ReadOnlyMemory<byte> NewLine = new[] { (byte)'\n' };
@@ -719,7 +718,7 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
 
     public string? TryGetArchivePath(HousekeepingTable table, string archiveId)
     {
-        if (string.IsNullOrEmpty(archiveId) || !ArchiveIdPattern.IsMatch(archiveId) || !Enum.IsDefined(table))
+        if (!HousekeepingTables.IsArchiveId(archiveId) || !Enum.IsDefined(table))
             return null;
         var path = Path.Combine(_settings.Current.ArchiveDirectory, table.ToString(), archiveId + ".zip");
         return File.Exists(path) ? path : null;

@@ -54,7 +54,7 @@ public sealed class HousekeepingPageKit : IAsyncDisposable
         File.WriteAllBytes(databaseFile, new byte[4096]);
         var backupsDir = Path.Combine(world.Root, "Backups");
         Directory.CreateDirectory(backupsDir);
-        world.Configuration["ConnectionStrings:Default"] = databaseFile;
+        world.Configuration["ConnectionStrings:Default"] = "Data Source=" + databaseFile;
         world.Configuration["Backup:Directory"] = backupsDir;
 
         var audit = new Mock<IAuditLogService>();

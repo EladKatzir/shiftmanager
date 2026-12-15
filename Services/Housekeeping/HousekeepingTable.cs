@@ -57,6 +57,12 @@ public static class HousekeepingTables
     public static HousekeepingTableSpec Get(HousekeepingTable table) =>
         Specs.FirstOrDefault(s => s.Table == table) ?? throw new ArgumentOutOfRangeException(nameof(table), table, null);
 
+    private static readonly System.Text.RegularExpressions.Regex ArchiveId =
+        new(@"^\d{4}-\d{2}(?:-\d{1,3})?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+
+    /// <summary>An archive id as a request may carry it: <c>yyyy-MM</c>, or <c>yyyy-MM-N</c> for a supplement. Nothing else (no path, no extension).</summary>
+    public static bool IsArchiveId(string? id) => !string.IsNullOrEmpty(id) && ArchiveId.IsMatch(id);
+
     /// <summary>The table named exactly like an enum member (case-sensitive; a number is not a name), or <c>null</c>.</summary>
     public static HousekeepingTable? TryParse(string? name) =>
         name is not null && Specs.FirstOrDefault(s => string.Equals(s.FolderName, name, StringComparison.Ordinal)) is { } spec

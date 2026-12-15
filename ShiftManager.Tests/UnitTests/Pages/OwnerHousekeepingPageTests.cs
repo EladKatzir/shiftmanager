@@ -252,8 +252,8 @@ public sealed class OwnerHousekeepingPageTests : IAsyncLifetime
     public void EveryHousekeepingKeyTheViewOrThePageUses_ExistsInEnglishAndHebrew_AndHebrewIsTranslated()
     {
         var sources = CssTestHelpers.ReadRepoFile("Pages", "Owner", "Housekeeping.cshtml") + CssTestHelpers.ReadRepoFile("Pages", "Owner", "Housekeeping.cshtml.cs");
-        var keys = Regex.Matches(sources, "\"((?:Housekeeping|Vacuum|Owner_Housekeeping|Nav2_Housekeeping)[A-Za-z0-9_]*)\"").Select(m => m.Groups[1].Value)
-            .Concat(Regex.Matches(sources, "key=\"((?:Housekeeping|Vacuum|Owner_Housekeeping)[A-Za-z0-9_]*)\"").Select(m => m.Groups[1].Value))
+        var keys = Regex.Matches(sources, "\"((?:Housekeeping_|Vacuum_|Owner_Housekeeping|Nav2_Housekeeping)[A-Za-z0-9_]*)\"").Select(m => m.Groups[1].Value)
+            .Concat(Regex.Matches(sources, "key=\"((?:Housekeeping_|Vacuum_|Owner_Housekeeping)[A-Za-z0-9_]*)\"").Select(m => m.Groups[1].Value))
             .Concat(new[] { "Nav2_Housekeeping", "ShiftHistory_OlderArchived" })
             .Distinct().ToList();
 

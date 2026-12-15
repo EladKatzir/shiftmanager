@@ -144,6 +144,23 @@ public class ShiftHistoryModel : PageModel
             })
             .ToListAsync();
 
+        // PT-27 (Q25): a list shorter than the limit holds everything the database has for this scope; if monthly audit archives exist,
+        // older rows may be in them. The body stays a bare array (every consumer reads it as one): the hint is a response header.
+        if (history.Count < limit && OlderHistoryMayBeArchived())
+            Response.Headers["X-Older-History-Archived"] = "true";
+
         return new JsonResult(history);
+    }
+
+    private bool OlderHistoryMayBeArchived()
+    {
+        try
+        {
+            return _archiver?.HasArchives(HousekeepingTable.AuditLogs) == true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;   // an archive folder that cannot be read never breaks the history list
+        }
     }
 }
