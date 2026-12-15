@@ -227,6 +227,7 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
             "app.db.backup-20261214-030000-startup",                // system, legacy raw
             "app.db.backup-20261213-030000-scheduled.enc",          // system, legacy encrypted
             "app.db.pre-migration-20261212-030000",                 // system
+            "app.db.unverified-20261211-030000-scheduled.zip",      // system (a nightly that failed its integrity check, PT-29 D15)
             "backup_20261215_101010.db.zip",                        // manual
             "backup_20261214_101010.db",                            // manual (legacy)
             "pre_restore_20261213_101010.db.zip",                   // manual list: safety copy
@@ -244,13 +245,14 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
 
         page.SystemBackups.Select(b => b.FileName).Should().BeEquivalentTo(
             "app.db.backup-20261215-030000-scheduled.zip", "app.db.backup-20261214-030000-startup",
-            "app.db.backup-20261213-030000-scheduled.enc", "app.db.pre-migration-20261212-030000");
+            "app.db.backup-20261213-030000-scheduled.enc", "app.db.pre-migration-20261212-030000",
+            "app.db.unverified-20261211-030000-scheduled.zip");
         page.SystemBackups.Should().OnlyContain(b => b.IsSystemBackup);
         page.Backups.Select(b => b.FileName).Should().BeEquivalentTo(
             "backup_20261215_101010.db.zip", "backup_20261214_101010.db", "pre_restore_20261213_101010.db.zip",
             "pre_purge_20261212_101010.db.zip", "dropped_by_hand.db", "dropped_by_hand.zip");
         page.ManualTotalBytes.Should().Be(6 * 64);
-        page.SystemTotalBytes.Should().Be(4 * 64);
+        page.SystemTotalBytes.Should().Be(5 * 64);
     }
 
     [Fact]

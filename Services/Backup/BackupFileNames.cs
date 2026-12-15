@@ -25,6 +25,9 @@ public enum BackupClass
 
     /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>: taken on application start before a migration (Q27 = B: never zipped).</summary>
     PreMigration,
+
+    /// <summary><c>app.db.unverified-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}</c>: a nightly / startup backup that failed its integrity check (PT-29 D15).</summary>
+    Unverified,
 }
 
 /// <summary>One backup file as the retention policy sees it (no directory: the policy is pure).</summary>
@@ -38,6 +41,7 @@ public sealed record BackupFileEntry(string Name, BackupClass Class, DateTime Ti
 public static class BackupFileNames
 {
     public const string NightlyPrefix = "app.db.backup-";
+    public const string UnverifiedPrefix = "app.db.unverified-";
     public const string PreMigrationPrefix = "app.db.pre-migration-";
     public const string ManualPrefix = "backup_";
     public const string PreRestorePrefix = "pre_restore_";

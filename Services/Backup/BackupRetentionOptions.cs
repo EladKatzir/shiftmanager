@@ -13,13 +13,15 @@ namespace ShiftManager.Services.Backup;
 /// <param name="Manual">Manual backups from the Backup page: the newest N.</param>
 /// <param name="Safety">Pre-restore and pre-purge copies: the newest N of each kind.</param>
 /// <param name="PreMigration">Pre-migration copies (never zipped): the newest N.</param>
+/// <param name="Unverified">Nightly backups that failed their integrity check: the newest N (they never take a slot of the verified ones).</param>
 public sealed record BackupRetentionOptions(
     int Daily = 7,
     int Weekly = 4,
     int Monthly = 3,
     int Manual = 5,
     int Safety = 3,
-    int PreMigration = 3)
+    int PreMigration = 3,
+    int Unverified = 3)
 {
     public const string ConfigSection = "Backup:Retention";
 
