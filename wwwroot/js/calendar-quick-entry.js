@@ -1573,10 +1573,10 @@
                     if (tabItem.type === '_command') {
                         selectSlashCommand(tabItem);
                     } else {
-                        selectItem(tabItem, true);
+                        selectItem(tabItem, e.shiftKey ? 'prev' : true);     // M-2: Shift+Tab commits it too, then goes BACKWARD
                     }
                 } else {
-                    advanceToNextCell();
+                    advanceToNextCell(null, e.shiftKey);
                 }
                 break;
             case 'Escape':
@@ -1610,6 +1610,7 @@
 
     // --- Item selection ---
 
+    // advance: falsy = stay; true = commit, then Tab's next cell; 'prev' = commit, then Shift+Tab's previous cell (M-2).
     function selectItem(item, advance) {
         if (!activeInput || !activeCell) return;
 
@@ -1674,10 +1675,10 @@
                 var dcPromise = window.quickAddChore(date, dcUserId, item.text, dcChoreTypeId, qeConfirm);
                 if (dcPromise && typeof dcPromise.then === 'function') {
                     dcPromise.then(function () {
-                        if (doAdvanceDC) advanceToNextCell(currentCellDC);
+                        if (doAdvanceDC) advanceToNextCell(currentCellDC, advance === 'prev');
                     });
                 } else {
-                    if (doAdvanceDC) advanceToNextCell(currentCellDC);
+                    if (doAdvanceDC) advanceToNextCell(currentCellDC, advance === 'prev');
                 }
             } else {
                 closeInput();
@@ -1695,11 +1696,11 @@
                 if (tePromise && typeof tePromise.then === 'function') {
                     tePromise.then(function () {
                         closeInput();
-                        if (doAdvanceTE) advanceToNextCell(currentCellTE);
+                        if (doAdvanceTE) advanceToNextCell(currentCellTE, advance === 'prev');
                     });
                 } else {
                     closeInput();
-                    if (doAdvanceTE) advanceToNextCell(currentCellTE);
+                    if (doAdvanceTE) advanceToNextCell(currentCellTE, advance === 'prev');
                 }
             } else {
                 closeInput();
@@ -1720,11 +1721,11 @@
             if (dnPromise && typeof dnPromise.then === 'function') {
                 dnPromise.then(function () {
                     closeInput();
-                    if (doAdvanceDN) advanceToNextCell(currentCellDN);
+                    if (doAdvanceDN) advanceToNextCell(currentCellDN, advance === 'prev');
                 });
             } else {
                 closeInput();
-                if (doAdvanceDN) advanceToNextCell(currentCellDN);
+                if (doAdvanceDN) advanceToNextCell(currentCellDN, advance === 'prev');
             }
             return;
         }
@@ -1738,11 +1739,11 @@
             if (toPromise && typeof toPromise.then === 'function') {
                 toPromise.then(function () {
                     closeInput();
-                    if (doAdvanceTO) advanceToNextCell(currentCellTO);
+                    if (doAdvanceTO) advanceToNextCell(currentCellTO, advance === 'prev');
                 });
             } else {
                 closeInput();
-                if (doAdvanceTO) advanceToNextCell(currentCellTO);
+                if (doAdvanceTO) advanceToNextCell(currentCellTO, advance === 'prev');
             }
             return;
         }
@@ -1778,11 +1779,11 @@
         if (promise && typeof promise.then === 'function') {
             promise.then(function () {
                 closeInput();
-                if (doAdvance) advanceToNextCell(currentCell);
+                if (doAdvance) advanceToNextCell(currentCell, advance === 'prev');
             });
         } else {
             closeInput();
-            if (doAdvance) advanceToNextCell(currentCell);
+            if (doAdvance) advanceToNextCell(currentCell, advance === 'prev');
         }
     }
 
@@ -1918,7 +1919,7 @@
 
     // --- Cell advancement ---
 
-    function advanceToNextCell(fromCell) {
+    function advanceToNextCell(fromCell, backwards) {
         var cell = fromCell || activeCell;
         if (!cell) return;
 
@@ -1933,9 +1934,12 @@
 
         if (currentIdx === -1) return;
 
-        // Try next cell in same row
-        var nextIdx = currentIdx + 1;
-        if (nextIdx < cells.length) {
+        // M-2: Shift+Tab (backwards) is the same walk the other way round.
+        var step = backwards ? -1 : 1;
+
+        // Try the next (Shift+Tab: the previous) cell in the same row
+        var nextIdx = currentIdx + step;
+        if (nextIdx >= 0 && nextIdx < cells.length) {
             var nextCell = cells[nextIdx];
             if (!nextCell.classList.contains('excel-calendar__cell--readonly') &&
                 !nextCell.classList.contains('excel-calendar__cell--past')) {
@@ -1947,22 +1951,25 @@
             }
         }
 
-        // Try first cell of next row
-        var nextRow = row.nextElementSibling;
+        // Try the first cell of the next row (Shift+Tab: the last cell of the previous row). M-2: a row that is not displayed (a
+        // collapsed group, the filter, the lazy window) is skipped - an input opened in it could not be seen or typed into.
+        var nextRow = backwards ? row.previousElementSibling : row.nextElementSibling;
         while (nextRow) {
-            var nextRowCells = nextRow.querySelectorAll('.excel-calendar__cell');
-            for (var j = 0; j < nextRowCells.length; j++) {
-                var candidate = nextRowCells[j];
-                if (!candidate.classList.contains('excel-calendar__cell--readonly') &&
-                    !candidate.classList.contains('excel-calendar__cell--past')) {
-                    var nextCellData = window.CalendarBottomSheet.extractCellData(candidate);
-                    if (nextCellData && nextCellData.rowId && nextCellData.date) {
-                        openInput(candidate, nextCellData);
-                        return;
+            if (isLandingRow(nextRow)) {
+                var nextRowCells = nextRow.querySelectorAll('.excel-calendar__cell');
+                for (var j = backwards ? nextRowCells.length - 1 : 0; j >= 0 && j < nextRowCells.length; j += step) {
+                    var candidate = nextRowCells[j];
+                    if (!candidate.classList.contains('excel-calendar__cell--readonly') &&
+                        !candidate.classList.contains('excel-calendar__cell--past')) {
+                        var nextCellData = window.CalendarBottomSheet.extractCellData(candidate);
+                        if (nextCellData && nextCellData.rowId && nextCellData.date) {
+                            openInput(candidate, nextCellData);
+                            return;
+                        }
                     }
                 }
             }
-            nextRow = nextRow.nextElementSibling;
+            nextRow = backwards ? nextRow.previousElementSibling : nextRow.nextElementSibling;
         }
 
         // Nothing found, just close
