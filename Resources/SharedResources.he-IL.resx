@@ -17922,4 +17922,16 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <data name="Blueprints_DeleteRefused_InUse" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} שיבוצים ב-{2} דסקים ו-{3} תוכניות עדיין משתמשים בו, ומחיקתו תסיר אותם מכל הדסקים. יש להסיר אותם קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_System" xml:space="preserve">
+    <value>'{0}' הוא סוג סטטוס מובנה ולא ניתן למחוק אותו.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_CapacityOverride" xml:space="preserve">
+    <value>לא ניתן למחוק את סוג המשמרת '{0}': {1} חריגות קיבולת מתייחסות אליו. יש להסיר אותן קודם.</value>
+  </data>
+  <data name="Blueprints_DeleteWarn_EmptyInstances" xml:space="preserve">
+    <value>לסוג המשמרת '{0}' יש {1} מופעי משמרת ריקים (אף אחד לא משובץ) ב-{2} דסקים. מחיקת הסוג תסיר את כולם מלוח השנה של כל דסק. לא ניתן לבטל פעולה זו.</value>
+  </data>
 </root>

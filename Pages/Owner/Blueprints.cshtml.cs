@@ -120,6 +120,7 @@ public class BlueprintsModel : PageModel
     {
         ShiftType = shiftType,
         CanEdit = CanEditShiftType.TryGetValue(shiftType.Id, out var canEdit) && canEdit,
+        CanDelete = !ShiftTypeUsageService.IsSystemKey(shiftType.Key),
         LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
@@ -530,19 +531,58 @@ public class BlueprintsModel : PageModel
         }
     }
 
+    /// <summary>
+    /// The delete dialog's usage check. PT-06: counts every desk (the tenant filter would show the viewer's desk only), says
+    /// whether the type may be deleted at all and carries the localized refusal / warning text, so the page script only shows it.
+    /// Answered only to a viewer who may edit (= delete) the shift type: the counts reach no one else.
+    /// </summary>
     public async Task<IActionResult> OnGetCheckShiftTypeUsageAsync(int shiftTypeId)
     {
         var shiftType = await _db.ShiftTypes.FindAsync(shiftTypeId);
         if (shiftType == null)
             return new JsonResult(new { error = "Shift type not found" });
 
-        var programCount = await _db.ShiftPrograms.Where(p => p.ShiftTypeId == shiftTypeId).CountAsync();
-        var instanceCount = await _db.ShiftInstances.Where(si => si.ShiftTypeId == shiftTypeId).CountAsync();
+        var (allowed, errorMessage) = await CheckEditGrantForShiftTypeAsync(GetCurrentUserId(), shiftType);
+        if (!allowed)
+            return new JsonResult(new { error = errorMessage }) { StatusCode = 403 };
 
-        var companyId = _tenantResolver.GetCurrentTenantId();
-        var localizedName = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
-        return new JsonResult(new { shiftTypeName = localizedName, programCount, instanceCount, canDelete = true });
+        var usage = await _usageService.GetUsageAsync(shiftTypeId);
+        var localizedName = await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId());
+        var refusal = DeleteRefusal(localizedName, usage);
+        var warning = refusal == null && usage.Instances > 0 ? DeleteWarning(localizedName, usage) : null;
+        return new JsonResult(new
+        {
+            shiftTypeName = localizedName,
+            programCount = usage.Programs,
+            instanceCount = usage.Instances,
+            assignmentCount = usage.Assignments,
+            deskCount = usage.Desks,
+            capacityOverrideCount = usage.CapacityOverrides,
+            isSystem = usage.IsSystem,
+            canDelete = refusal == null,
+            refusal,
+            warning
+        });
     }
+
+    /// <summary>
+    /// PT-06 (Q8 = A): why the shift type may not be deleted, or null when it may. System types never; a type with an assignment or a
+    /// program on any desk not (hide it instead); a capacity override (RESTRICT foreign key) has its own message.
+    /// </summary>
+    private string? DeleteRefusal(string name, ShiftTypeUsage usage)
+    {
+        if (usage.IsSystem)
+            return _localizer["Blueprints_DeleteRefused_System", name].Value;
+        if (usage.Assignments > 0 || usage.Programs > 0)
+            return _localizer["Blueprints_DeleteRefused_InUse", name, usage.Assignments, usage.Desks, usage.Programs].Value;
+        if (usage.CapacityOverrides > 0)
+            return _localizer["Blueprints_DeleteRefused_CapacityOverride", name, usage.CapacityOverrides].Value;
+        return null;
+    }
+
+    /// <summary>The confirmation text for a type that has only empty instances: every desk's count, since the delete removes them all.</summary>
+    private string DeleteWarning(string name, ShiftTypeUsage usage)
+        => _localizer["Blueprints_DeleteWarn_EmptyInstances", name, usage.Instances, usage.Desks].Value;
 
     public async Task<IActionResult> OnPostDeleteShiftTypeAsync(int shiftTypeId, bool confirmed = false)
     {
@@ -566,20 +606,25 @@ public class BlueprintsModel : PageModel
             }
 
             var companyId = _tenantResolver.GetCurrentTenantId();
-            var localizedName = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, CultureInfo.CurrentUICulture.Name);
+            var localizedName = await LocalizedNameAsync(shiftType, companyId);
 
-            // Check if used by Programs
-            if (await _db.ShiftPrograms.AnyAsync(p => p.ShiftTypeId == shiftTypeId))
+            // PT-06: the usage is read and the delete done in ONE transaction, so a slot filled between the check and the delete
+            // cannot slip into the cascade (on SQLite the write fails instead of deleting).
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+
+            var usage = await _usageService.GetUsageAsync(shiftTypeId);
+            var refusal = DeleteRefusal(localizedName, usage);
+            if (refusal != null)
             {
-                TempData["ErrorMessage"] = $"Cannot delete '{localizedName}' - it is used by Programs. Remove from Programs first.";
+                TempData["ErrorMessage"] = refusal;
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
 
-            var instanceCount = await _db.ShiftInstances.Where(si => si.ShiftTypeId == shiftTypeId).CountAsync();
-            if (instanceCount > 0 && !confirmed)
+            // Only empty instances remain: deleting them is allowed after the confirmation, which counts every desk.
+            if (usage.Instances > 0 && !confirmed)
             {
-                TempData["ErrorMessage"] = $"Please confirm deletion of '{localizedName}' ({instanceCount} shift instances)";
+                TempData["ErrorMessage"] = DeleteWarning(localizedName, usage);
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
@@ -598,12 +643,14 @@ public class BlueprintsModel : PageModel
                 TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return RedirectToPage();
             }
+            await transaction.CommitAsync();
 
             if (mol.HasValue) _shiftTypeCache.InvalidateMoleculeCache(mol.Value, jt);
             if (area.HasValue) _shiftTypeCache.InvalidateAreaCache(area.Value, jt);
 
             await _auditLogService.LogAsync("ShiftTypeDeleted", "ShiftType", shiftTypeId,
-                $"Deleted ShiftType '{shiftType.Key}' (Scope: {shiftType.Scope}).");
+                FormattableString.Invariant(
+                    $"Deleted ShiftType '{shiftType.Key}' ({shiftTypeId}) (Scope: {shiftType.Scope}); removed {usage.Instances} empty shift instance(s) on {usage.Desks} desk(s)."));
 
             _logger.LogInformation("Deleted ShiftType {Key} (Scope={Scope}) by User {UserId}", shiftType.Key, shiftType.Scope, userId);
             TempData["SuccessMessage"] = $"Shift type '{localizedName}' deleted";

@@ -427,15 +427,15 @@
                     <p><strong>@Localizer["ShiftType"]:</strong> <span id="deleteDisplayName"></span></p>
 
                     <div id="programUsageWarning" style="display: none; background: var(--warning-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--warning);" role="alert">
+                        @* PT-06: the refusal text (with the counts of every desk) comes from the server, in the viewer's language *@
                         <p><strong>@Localizer["Blueprints_CannotDelete"]</strong></p>
-                        <p>@Localizer["Blueprints_UsedByPrograms_Before"]<strong><span id="programUsageCount"></span></strong> @Localizer["Blueprints_UsedByPrograms_After"]</p>
-                        <p><loc key="Blueprints_RemoveFromProgramsFirst" /></p>
+                        <p id="deleteRefusalText"></p>
                     </div>
 
                     <div id="instanceUsageWarning" style="display: none; background: var(--warning-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--warning);" role="alert">
+                        @* PT-06: the empty instances of EVERY desk go with the type, so the dialog says so (counts from the server) *@
                         <p><strong>@Localizer["Warning"]</strong></p>
-                        <p>@Localizer["Blueprints_UsedByInstances_Before"]<strong><span id="instanceUsageCount"></span></strong> @Localizer["Blueprints_UsedByInstances_After"]</p>
-                        <p>@Localizer["Blueprints_DeletionWarning"]</p>
+                        <p id="deleteWarningText"></p>
                     </div>
 
                     <div id="noUsageMessage" style="display: none; background: var(--success-soft); padding: 15px; margin: 15px 0; border-radius: 5px; border-inline-start: 4px solid var(--success);" role="status">
@@ -803,26 +803,25 @@
                 document.getElementById('deleteConfirmMessage').style.display = 'block';
                 document.getElementById('deleteConfirmMessage').setAttribute('data-content-ready', 'true');
 
-                // Show appropriate warning/message
-                const programCount = result.programCount || 0;
-                const instanceCount = result.instanceCount || 0;
+                // Show appropriate warning/message (PT-06: the server decides - canDelete, refusal and warning carry every desk's counts)
+                const canDelete = result.canDelete === true;
 
                 // Reset all warnings
                 document.getElementById('programUsageWarning').style.display = 'none';
                 document.getElementById('instanceUsageWarning').style.display = 'none';
                 document.getElementById('noUsageMessage').style.display = 'none';
 
-                if (programCount > 0) {
-                    // Cannot delete - used by programs
+                if (!canDelete) {
+                    // Cannot delete - a system type, or an assignment / program / capacity override on some desk
                     modal.setAttribute('data-modal-state', 'blocked');
-                    document.getElementById('programUsageCount').textContent = programCount;
+                    document.getElementById('deleteRefusalText').textContent = result.refusal || '';
                     document.getElementById('programUsageWarning').style.display = 'block';
                     document.getElementById('deleteConfirmButton').style.display = 'none';
                     document.getElementById('deleteConfirmButton').setAttribute('data-can-submit', 'false');
-                } else if (instanceCount > 0) {
-                    // Can delete with warning - used by shift instances
+                } else if (result.warning) {
+                    // Can delete after a confirmation - only empty shift instances (of any desk) remain
                     modal.setAttribute('data-modal-state', 'ready-with-warning');
-                    document.getElementById('instanceUsageCount').textContent = instanceCount;
+                    document.getElementById('deleteWarningText').textContent = result.warning;
                     document.getElementById('instanceUsageWarning').style.display = 'block';
                     document.getElementById('deleteConfirmButton').style.display = 'block';
                     document.getElementById('deleteConfirmButton').setAttribute('data-can-submit', 'true');

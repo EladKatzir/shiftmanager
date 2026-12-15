@@ -19,6 +19,12 @@ public sealed class ShiftTypeRowViewModel
     /// </summary>
     public bool CanEdit { get; init; }
 
+    /// <summary>
+    /// PT-06: false for the built-in status types (HOME, HOME_AM, HOME_PM, OFFLINE): the row offers no Delete button for them, because
+    /// the server never deletes them. (Whether a custom type is in use is answered by the dialog's usage check, per desk-wide counts.)
+    /// </summary>
+    public bool CanDelete { get; init; } = true;
+
     /// <summary>The name of the shift type in the viewer's language (company override, resx, then the bilingual columns).</summary>
     public string LocalizedName { get; init; } = string.Empty;
 

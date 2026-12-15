@@ -17962,4 +17962,16 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>The note could not be deleted.</value>
   </data>
+  <data name="Blueprints_DeleteRefused_InUse" xml:space="preserve">
+    <value>Shift type '{0}' cannot be deleted: {1} assignment(s) on {2} desk(s) and {3} program(s) still use it, and deleting it would remove them from every desk. Remove those first.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_System" xml:space="preserve">
+    <value>'{0}' is a built-in status type and cannot be deleted.</value>
+  </data>
+  <data name="Blueprints_DeleteRefused_CapacityOverride" xml:space="preserve">
+    <value>Shift type '{0}' cannot be deleted: {1} capacity override(s) refer to it. Remove the capacity override(s) first.</value>
+  </data>
+  <data name="Blueprints_DeleteWarn_EmptyInstances" xml:space="preserve">
+    <value>Shift type '{0}' has {1} empty shift instance(s) (nobody is assigned) on {2} desk(s). Deleting the type removes all of them from every desk's calendar. This cannot be undone.</value>
+  </data>
 </root>

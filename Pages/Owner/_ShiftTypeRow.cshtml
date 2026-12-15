@@ -180,11 +180,15 @@
                 <icon name="clock" /> @Localizer["Blueprints_EditTime"]
             </button>
 
-            @* P1-4: the delete dialog names the shift the way the row does (PT-05: the viewer's language, not the English computed name) *@
-            <button type="button" class="btn btn-sm btn-danger" data-shift-name="@Model.LocalizedName"
-                    onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
-                <icon name="trash-2" /> <loc key="Delete" />
-            </button>
+            @* P1-4: the delete dialog names the shift the way the row does (PT-05: the viewer's language, not the English computed name).
+               PT-06: the built-in status types are never deleted, so their row offers no Delete button. *@
+            @if (Model.CanDelete)
+            {
+                <button type="button" class="btn btn-sm btn-danger" data-shift-name="@Model.LocalizedName"
+                        onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
+                    <icon name="trash-2" /> <loc key="Delete" />
+                </button>
+            }
         }
     </td>
 </tr>
