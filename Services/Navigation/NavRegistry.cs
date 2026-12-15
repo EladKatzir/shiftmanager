@@ -101,7 +101,10 @@ public static class NavRegistry
         // replacements can be used in anger before anything is redirected or deleted.
         Hub("Nav2_Access", "key-round",
             Link("Access_Permissions", "/Access/Permissions", policy: G("ViewGrants"), icon: "key"),
-            Link("Nav2_RoleTemplates", "/Owner/Hub/RoleTemplates", policy: G("AdminAccess"), icon: "copy")),
+            Link("Nav2_RoleTemplates", "/Owner/Hub/RoleTemplates", policy: G("AdminAccess"), icon: "copy"),
+            // R167 (PT-19): the sidebar hide-rules editor. AdminAccess = Owner only; NavTreeFilter.IsNeverHide keeps it visible
+            // whatever any rule says, so no rule can lock the Owner out of the page that edits the rules.
+            Link("Nav2_SidebarRules", "/Owner/Hub/SidebarRules", policy: G("AdminAccess"), icon: "eye-off")),
 
         // ── Insights (observation) ────────────────────────────────────────────────
         Hub("Nav2_Insights", "line-chart",
