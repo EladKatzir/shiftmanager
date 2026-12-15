@@ -48,6 +48,7 @@ public static class NavTreeFilter
     /// visible child that are not clickable themselves, and nodes <paramref name="isAuthorized"/> refuses. Returns copies of
     /// the surviving groups carrying only their visible children; the input is not modified.
     /// </summary>
+    /// <param name="roots">The full tree (normally <c>NavRegistry.Root</c>).</param>
     /// <param name="isAuthorized">The page's own policy result for a node (null policy = any signed-in user is the caller's call).</param>
     /// <param name="isFlagOn">Whether a feature flag is on for the viewer.</param>
     /// <param name="hiddenKeys">LocKeys to hide; empty = nothing hidden.</param>
