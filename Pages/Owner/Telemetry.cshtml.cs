@@ -17,13 +17,16 @@ public class TelemetryModel : ShiftManager.Pages.LocalizedPageModel
 {
     private readonly IClientTelemetryService _telemetryService;
     private readonly ILogger<TelemetryModel> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public TelemetryModel(
         IStringLocalizer<SharedResources> localizer,
         IClientTelemetryService telemetryService,
-        ILogger<TelemetryModel> logger)
+        ILogger<TelemetryModel> logger,
+        IAuditLogService? auditLogService = null)
         : base(localizer)
     {
+        _auditLogService = auditLogService;
         _telemetryService = telemetryService;
         _logger = logger;
     }
@@ -98,6 +101,10 @@ public class TelemetryModel : ShiftManager.Pages.LocalizedPageModel
             _logger.LogInformation(
                 "Telemetry cleanup triggered by owner: {Events} events, {Errors} errors, {Metrics} metrics deleted (>{Days}d)",
                 events, errors, metrics, retentionDays);
+
+            // PT-25b: who deleted how much telemetry.
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("TelemetryCleanedUp", "Telemetry", null,
+                $"Deleted telemetry older than {retentionDays} days: {events} events, {errors} errors, {metrics} metrics"));
 
             Success = string.Format(
                 _localizer["Telemetry_Cleanup_Success"].Value,

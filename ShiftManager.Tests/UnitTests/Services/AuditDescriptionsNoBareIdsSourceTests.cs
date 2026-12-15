@@ -20,7 +20,7 @@ public sealed class AuditDescriptionsNoBareIdsSourceTests
     private static readonly string[] Roots = { "Pages", "Services", "Controllers" };
 
     private static readonly Regex AuditCall = new(
-        @"\b_?\w*[aA]udit\w*\.(?:Try)?(?:LogAsync|LogUserActionAsync|LogSystemActionAsync)\s*\(", RegexOptions.Compiled);
+        @"\b_?\w*[aA]udit\w*\.(?:Try)?(?:LogAsync|LogUserActionAsync|LogSystemActionAsync|LogCurrentUserAsync|LogApiKeyActionAsync)\s*\(", RegexOptions.Compiled);
 
     private static readonly Regex Reference = new(
         @"(?i)\b(?:user|trainee|approver|company|desk|shift instance|shift type)\s+#?\{(?<expr>[^{}]*)\}", RegexOptions.Compiled);

@@ -18079,4 +18079,19 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditAction_LoggedOut" xml:space="preserve">
     <value>Sign-out</value>
   </data>
+  <data name="AuditAction_UserDataExported" xml:space="preserve">
+    <value>Personal data exported</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryExecuted" xml:space="preserve">
+    <value>Database query run</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryRefused" xml:space="preserve">
+    <value>Database query refused</value>
+  </data>
+  <data name="AuditAction_SeedDataApplied" xml:space="preserve">
+    <value>Seed data applied</value>
+  </data>
+  <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
+    <value>Telemetry deleted</value>
+  </data>
 </root>

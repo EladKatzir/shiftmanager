@@ -24,6 +24,8 @@ public sealed class AuditCoverageLabelsTests
             "DirectorCompanyAssigned", "DirectorCompanyRevoked", "DirectorCompanyReassigned", "UserRoleChanged",
             // PT-25a sign-in
             "LoginSucceeded", "LoginFailed", "AccountLockedOut", "LoggedOut",
+            // PT-25b data access
+            "UserDataExported", "DatabaseQueryExecuted", "DatabaseQueryRefused", "SeedDataApplied", "TelemetryCleanedUp",
         })
             yield return new object[] { action };
     }

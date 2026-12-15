@@ -18039,4 +18039,19 @@
   <data name="AuditAction_LoggedOut" xml:space="preserve">
     <value>יציאה מהמערכת</value>
   </data>
+  <data name="AuditAction_UserDataExported" xml:space="preserve">
+    <value>נתונים אישיים יוצאו</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryExecuted" xml:space="preserve">
+    <value>שאילתת מסד נתונים הורצה</value>
+  </data>
+  <data name="AuditAction_DatabaseQueryRefused" xml:space="preserve">
+    <value>שאילתת מסד נתונים נדחתה</value>
+  </data>
+  <data name="AuditAction_SeedDataApplied" xml:space="preserve">
+    <value>נתוני ברירת מחדל הוטענו</value>
+  </data>
+  <data name="AuditAction_TelemetryCleanedUp" xml:space="preserve">
+    <value>נתוני טלמטריה נמחקו</value>
+  </data>
 </root>

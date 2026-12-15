@@ -20,9 +20,11 @@ public class SeedDataModel : PageModel
     private readonly AppDbContext _db;
     private readonly ILogger<SeedDataModel> _logger;
     private readonly IJobTypeService _jobTypeService;
+    private readonly IAuditLogService? _auditLogService;
 
-    public SeedDataModel(AppDbContext db, ILogger<SeedDataModel> logger, IJobTypeService jobTypeService)
+    public SeedDataModel(AppDbContext db, ILogger<SeedDataModel> logger, IJobTypeService jobTypeService, IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _jobTypeService = jobTypeService;
@@ -75,6 +77,7 @@ public class SeedDataModel : PageModel
             // 4. Feature Flags
             await SeedFeatureFlagsInternalAsync();
 
+            await AuditSeedAsync("Applied all seed data: grant types, role templates, the organization and feature flags");
             Message = "All seed data applied successfully.";
         }
         catch (Exception ex)
@@ -92,6 +95,8 @@ public class SeedDataModel : PageModel
         try
         {
             var count = await SeedGrantTypesInternalAsync();
+            if (count > 0)
+                await AuditSeedAsync($"Seeded {count} grant types");
             Message = count > 0 ? $"Seeded {count} grant types." : "Grant types already exist, skipped.";
         }
         catch (Exception ex)
@@ -109,6 +114,8 @@ public class SeedDataModel : PageModel
         try
         {
             var count = await SeedRoleTemplatesInternalAsync();
+            if (count > 0)
+                await AuditSeedAsync($"Seeded {count} role templates with their grants");
             Message = count > 0 ? $"Seeded {count} role templates with grants." : "Role templates already exist, skipped.";
         }
         catch (Exception ex)
@@ -129,6 +136,7 @@ public class SeedDataModel : PageModel
             if (!existed)
             {
                 await ShiftyOrganizationSeed.SeedAsync(_db);
+                await AuditSeedAsync("Seeded the organization hierarchy");
                 Message = "Organization hierarchy seeded successfully.";
             }
             else
@@ -151,6 +159,8 @@ public class SeedDataModel : PageModel
         try
         {
             var count = await SeedFeatureFlagsInternalAsync();
+            if (count > 0)
+                await AuditSeedAsync($"Seeded {count} feature flags");
             Message = count > 0 ? $"Seeded {count} feature flags." : "Feature flags already exist, skipped.";
         }
         catch (Exception ex)
@@ -162,6 +172,10 @@ public class SeedDataModel : PageModel
         await LoadStatusAsync();
         return Page();
     }
+
+    /// <summary>PT-25b: one row for a seed action that changed data (a run that found everything already there changes nothing).</summary>
+    private Task AuditSeedAsync(string description)
+        => _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("SeedDataApplied", "SeedData", null, description));
 
     // === Internal seed methods ===
 

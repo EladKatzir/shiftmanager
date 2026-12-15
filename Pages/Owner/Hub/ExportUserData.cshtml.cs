@@ -26,13 +26,16 @@ public class ExportUserDataModel : PageModel
     private readonly AppDbContext _db;
     private readonly ILogger<ExportUserDataModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IAuditLogService? _auditLogService;
 
     public ExportUserDataModel(
         UserDataExportService exportService,
         AppDbContext db,
         ILogger<ExportUserDataModel> logger,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _exportService = exportService;
         _db = db;
         _logger = logger;
@@ -98,6 +101,7 @@ public class ExportUserDataModel : PageModel
 
             const int batchSize = 200;
             var results = new List<object>();
+            var exportedIds = new List<int>();
 
             for (int i = 0; i < SelectedUserIds.Count; i += batchSize)
             {
@@ -108,6 +112,7 @@ public class ExportUserDataModel : PageModel
                     if (data != null)
                     {
                         results.Add(data);
+                        exportedIds.Add(uid);
                     }
                     else
                     {
@@ -134,6 +139,14 @@ public class ExportUserDataModel : PageModel
             _logger.LogInformation(
                 "Batch export completed: {Count} users exported",
                 results.Count);
+
+            // PT-25b: who exported whose personal data - one row per person exported, the person as the structured subject.
+            var people = await AuditNameLookup.PeopleAsync(_db, exportedIds, _logger);
+            foreach (var uid in exportedIds)
+            {
+                await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("UserDataExported", "User", uid,
+                    $"Exported the personal data of {people[uid]} as part of a batch of {exportedIds.Count} people", SubjectUserId: uid));
+            }
 
             return File(bytes, "application/json", fileName);
         }
@@ -169,6 +182,10 @@ public class ExportUserDataModel : PageModel
             var bytes = System.Text.Encoding.UTF8.GetBytes(json);
 
             _logger.LogInformation("User data exported for UserId={UserId} by Owner", userId);
+
+            // PT-25b: who exported whose personal data; the person is the structured subject.
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("UserDataExported", "User", userId,
+                $"Exported the personal data of {await AuditNameLookup.PersonAsync(_db, userId, _logger)}", SubjectUserId: userId));
 
             return File(bytes, "application/json", fileName);
         }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services;
 using System.Data;
 using System.Data.Common;
 
@@ -18,12 +19,15 @@ public class DatabaseConsoleModel : PageModel
     private readonly AppDbContext _db;
     private readonly ILogger<DatabaseConsoleModel> _logger;
     private readonly IConfiguration _configuration;
+    private readonly IAuditLogService? _auditLogService;
 
     public DatabaseConsoleModel(
         AppDbContext db,
         ILogger<DatabaseConsoleModel> logger,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _configuration = configuration;
@@ -44,6 +48,18 @@ public class DatabaseConsoleModel : PageModel
         await LoadTablesAsync();
     }
 
+    /// <summary>PT-25b: a refused console query (a write, or several statements) is itself worth a row - who tried what.</summary>
+    private Task AuditRefusedAsync(string query)
+        => _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DatabaseQueryRefused", "Database", null,
+            $"Refused a query that is not a single read-only SELECT: {AuditQueryText(query)}"));
+
+    /// <summary>The query text for an audit row: one line, cut to 500 characters (with an ellipsis when cut).</summary>
+    private static string AuditQueryText(string query)
+    {
+        var oneLine = string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return oneLine.Length <= 500 ? oneLine : oneLine[..500] + "…";
+    }
+
     public async Task<IActionResult> OnPostAsync()
     {
         try
@@ -62,6 +78,7 @@ public class DatabaseConsoleModel : PageModel
 
             if (!upperQuery.StartsWith("SELECT"))
             {
+                await AuditRefusedAsync(trimmedQuery);
                 TempData["ErrorMessage"] = "For safety, only SELECT queries are allowed in the console."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return Page();
             }
@@ -69,6 +86,7 @@ public class DatabaseConsoleModel : PageModel
             // Security: Reject multi-statement queries (prevents "SELECT 1; DROP TABLE x" injection)
             if (trimmedQuery.Contains(';'))
             {
+                await AuditRefusedAsync(trimmedQuery);
                 TempData["ErrorMessage"] = "For safety, queries containing semicolons are not allowed. Please use a single SELECT statement."; TempData["ErrorId"] = HttpContext.TraceIdentifier;
                 return Page();
             }
@@ -127,6 +145,10 @@ public class DatabaseConsoleModel : PageModel
                 ResultRows = ResultRows.Take(maxRows).ToList();
                 IsResultTruncated = true;
             }
+
+            // PT-25b: who ran which query. The query text (cut to 500 characters) and the row count; NEVER the result.
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("DatabaseQueryExecuted", "Database", null,
+                $"Ran a read-only query ({ResultRows.Count} rows returned): {AuditQueryText(trimmedQuery)}"));
 
             var truncatedNote = IsResultTruncated ? $" (limited to {maxRows:N0} rows)" : "";
             TempData["SuccessMessage"] = $"Query executed successfully. {ResultRows.Count} rows returned{truncatedNote}.";
