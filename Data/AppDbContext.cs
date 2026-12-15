@@ -96,6 +96,8 @@ public class AppDbContext : DbContext
     // Only ever hide cosmetically; nothing here is read to authorize anything.
     public DbSet<SidebarHideRule> SidebarHideRules => Set<SidebarHideRule>();
     public DbSet<SidebarHideRuleItem> SidebarHideRuleItems => Set<SidebarHideRuleItem>();
+    // PT-07: the shift types a desk hides from its own Shifts calendars ("Hide from my calendar"); tenant-filtered by the desk.
+    public DbSet<DeskHiddenShiftType> DeskHiddenShiftTypes => Set<DeskHiddenShiftType>();
     public DbSet<TeamCalendar> TeamCalendars => Set<TeamCalendar>();
     public DbSet<TeamCalendarMember> TeamCalendarMembers => Set<TeamCalendarMember>();
     public DbSet<DeskTeamView> DeskTeamViews => Set<DeskTeamView>();

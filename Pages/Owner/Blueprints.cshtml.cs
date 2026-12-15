@@ -34,6 +34,8 @@ public class BlueprintsModel : PageModel
     private readonly IShiftTypeUsageService _usageService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IShiftTypeEditPolicy _editPolicy;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -48,7 +50,9 @@ public class BlueprintsModel : PageModel
         IShiftCategoryService categoryService,
         IShiftTypeUsageService usageService,
         IStringLocalizer<SharedResources> localizer,
-        IShiftTypeEditPolicy editPolicy)
+        IShiftTypeEditPolicy editPolicy,
+        IDeskShiftVisibilityService? deskVisibility = null,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         _localizationService = localizationService;
@@ -63,6 +67,9 @@ public class BlueprintsModel : PageModel
         _usageService = usageService;
         _localizer = localizer;
         _editPolicy = editPolicy;
+        // PT-07: optional, so every existing construction of the page keeps compiling; the container supplies both.
+        _deskVisibility = deskVisibility;
+        _annotationFeature = annotationFeature;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();
@@ -681,6 +688,10 @@ public class BlueprintsModel : PageModel
             return RedirectToPage();
         }
     }
+
+    /// <summary>PT-07 (R164): hide a shift type from the current desk's Shifts calendars, or show it again.</summary>
+    public Task<IActionResult> OnPostSetDeskHiddenAsync(int shiftTypeId, bool hidden)
+        => Task.FromResult<IActionResult>(NotFound());
 
     // --- Shift Category handlers (gated by ManageShiftCategories on the target molecule) ---
 

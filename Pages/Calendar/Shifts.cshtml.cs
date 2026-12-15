@@ -41,6 +41,8 @@ public class ShiftsModel : PageModel
     private readonly IShiftTabService _tabService;
     private readonly IDraftModeService _draftService;
     private readonly IFeatureFlagService _featureFlags;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     // Per-request: shiftTypeId → set of tab ids whose effective set contains it (empty = all; shared/home/
     // offline on every tab). Populated in BuildUserBasedCalendarAsync; drives cross-over + per-cell ghosting.
@@ -64,7 +66,9 @@ public class ShiftsModel : PageModel
         IShiftCategoryService categoryService,
         IShiftTabService tabService,
         IDraftModeService draftService,
-        IFeatureFlagService featureFlags)
+        IFeatureFlagService featureFlags,
+        IDeskShiftVisibilityService? deskVisibility = null,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         _calendarService = calendarService;
@@ -84,6 +88,9 @@ public class ShiftsModel : PageModel
         _tabService = tabService;
         _draftService = draftService;
         _featureFlags = featureFlags;
+        // PT-07: optional, so every existing construction of the page keeps compiling; the container supplies both.
+        _deskVisibility = deskVisibility;
+        _annotationFeature = annotationFeature;
     }
 
     // Query parameters
