@@ -51,7 +51,7 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "7") }, "test")),
         };
-        return new BackupModel(configuration, _audit.Object, NullLogger<BackupModel>.Instance, export.Object)
+        return new BackupModel(configuration, _audit.Object, NullLogger<BackupModel>.Instance, export.Object, BlueprintsPageKit.RealLocalizer())
         {
             PageContext = new PageContext { HttpContext = http },
             TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>()),

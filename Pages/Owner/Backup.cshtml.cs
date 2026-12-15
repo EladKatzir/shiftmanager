@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Localization;
+using ShiftManager.Resources;
 using ShiftManager.Services;
 using ShiftManager.Services.Backup;
 using System.IO.Compression;
@@ -23,13 +25,16 @@ public class BackupModel : PageModel
     private readonly IDeploymentExportService _exportService;
     private readonly BackupRetentionOptions _retention;
     private readonly string? _encryptionPassphrase;
+    private readonly IStringLocalizer<SharedResources> _localizer;
 
     public BackupModel(
         IConfiguration configuration,
         IAuditLogService auditLogService,
         ILogger<BackupModel> logger,
-        IDeploymentExportService exportService)
+        IDeploymentExportService exportService,
+        IStringLocalizer<SharedResources> localizer)
     {
+        _localizer = localizer;
         _auditLogService = auditLogService;
         _logger = logger;
         _exportService = exportService;
