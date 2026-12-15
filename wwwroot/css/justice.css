@@ -834,9 +834,14 @@ table.jt tbody tr.drillable { cursor: pointer; }
 table.jt tbody tr.drillable:hover .row-name-text { color: var(--primary); text-decoration: underline; }
 table.jt tbody tr.drillable:hover .drill-arr { transform: translateX(3px); color: var(--primary); }
 
-/* Locked comparison-only rows */
+/* Locked comparison-only rows.
+   Dimmed by COLOUR, never by a row-level opacity (PT-14 fix round 2, browser check F-4): the <tr> also carries .table-row-anim
+   (animation: fadeIn ... both, fadeIn ends on opacity: 1), and an animation with fill-mode both outranks every normal declaration,
+   so "opacity: .62" here never applied (the row painted at 1). Had it applied, it would also have multiplied into the text
+   carriers (lock badge, no-target pill, basis tag fell to 2.2:1 - 3.5:1). The name and the figures take --text-muted; the two
+   carriers whose nominal pair is a light-theme near-miss (--text-muted on --surface-soft = 4.31:1) sit on --surface; every pair
+   stays >= 4.5:1 in both themes (JusticeLockedRowDimTests). The sparkline / share-fill / avatar are graphics or decorative. */
 table.jt tbody tr.locked {
-  opacity: 0.62;
   cursor: default;
   background: repeating-linear-gradient(
     135deg, transparent, transparent 5px,
@@ -850,6 +855,11 @@ table.jt tbody tr.locked {
   );
 }
 table.jt tbody tr.locked:hover { background: repeating-linear-gradient(135deg, transparent, transparent 5px, rgba(0,0,0,.015) 5px, rgba(0,0,0,.015) 10px); }
+table.jt tbody tr.locked td,
+table.jt tbody tr.locked .row-name-text { color: var(--text-muted); }
+table.jt tbody tr.locked .row-avatar-init { background: var(--surface); color: var(--text-muted); }
+table.jt tbody tr.locked .lock-badge,
+table.jt tbody tr.locked .dev-pill.dev-band-notarget { background: var(--surface); }
 
 /* Name cell */
 .row-name-cell { display: flex; align-items: center; gap: 0.5rem; }
