@@ -37,7 +37,7 @@ internal sealed class PageAuditKit : IDisposable
         Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
         Db.Database.EnsureCreated();
         Db.Companies.AddRange(
-            new Company { Id = 1, Name = "DeskOne", DisplayName = "Desk One", Slug = "desk-one" },
+            new Company { Id = 1, Name = "DeskOne", DisplayName = "Desk One", Slug = "desk-one", MoleculeId = 5 },
             new Company { Id = 2, Name = "DeskTwo", DisplayName = "Desk Two", Slug = "desk-two" });
         Db.SaveChanges();
         Db.ChangeTracker.Clear();
@@ -75,6 +75,22 @@ internal sealed class PageAuditKit : IDisposable
         Db.SaveChanges();
         Db.ChangeTracker.Clear();
         return user;
+    }
+
+    /// <summary>One shift (type, instance, one slot held by <paramref name="userId"/>) of desk 1; returns (instance id, assignment id).</summary>
+    public (int InstanceId, int AssignmentId) AddShift(DateOnly date, int? userId, string key = "MORNING")
+    {
+        var type = new ShiftType { Scope = ShiftScope.Molecule, MoleculeId = 5, Key = key, Start = new TimeOnly(8, 0), End = new TimeOnly(16, 0) };
+        Db.ShiftTypes.Add(type);
+        Db.SaveChanges();
+        var instance = new ShiftInstance { CompanyId = 1, ShiftTypeId = type.Id, WorkDate = date, Name = "x", StaffingRequired = 1 };
+        Db.ShiftInstances.Add(instance);
+        Db.SaveChanges();
+        var slot = new ShiftAssignment { CompanyId = 1, ShiftInstanceId = instance.Id, UserId = userId };
+        Db.ShiftAssignments.Add(slot);
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+        return (instance.Id, slot.Id);
     }
 
     public static ClaimsPrincipal Principal(int userId, int companyId = 1, params Claim[] extra)
