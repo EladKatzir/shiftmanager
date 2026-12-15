@@ -2,6 +2,7 @@
 @model ShiftManager.Pages.Owner.HousekeepingModel
 @using Microsoft.Extensions.Localization
 @using ShiftManager.Resources
+@using ShiftManager.Services.Housekeeping
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
 @{
@@ -150,6 +151,21 @@
             <dt><loc key="Housekeeping_Archives" /></dt>
             <dd>@Bytes(Model.Storage.ArchivesBytes)</dd>
         </dl>
+        <p class="hk-help">
+            @if (Model.Options.Vacuum == HousekeepingVacuumMode.Monthly)
+            {
+                @Localizer["Housekeeping_VacuumSchedule", Model.Options.VacuumWindowStart.ToString("HH:mm"), Model.Options.VacuumWindowEnd.ToString("HH:mm")]
+            }
+            else
+            {
+                <loc key="Housekeeping_VacuumScheduleOff" />
+            }
+        </p>
+
+        <form method="post" asp-page-handler="VacuumNow">
+            <button type="submit" class="btn btn-primary"><icon name="database" /> <loc key="Housekeeping_VacuumNow" /></button>
+        </form>
+        <p class="hk-help"><loc key="Housekeeping_VacuumHelp" /></p>
     </div>
 </div>
 

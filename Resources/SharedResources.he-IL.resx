@@ -18195,4 +18195,37 @@
   <data name="ShiftHistory_OlderArchived" xml:space="preserve">
     <value>היסטוריה ישנה יותר נמצאת בארכיון החודשי.</value>
   </data>
+  <data name="Housekeeping_Table_FreeTextRevisions" xml:space="preserve">
+    <value>גרסאות של טקסט חופשי</value>
+  </data>
+  <data name="Housekeeping_Table_CellNoteRevisions" xml:space="preserve">
+    <value>גרסאות של הערות</value>
+  </data>
+  <data name="Housekeeping_VacuumNow" xml:space="preserve">
+    <value>דחוס את מסד הנתונים עכשיו</value>
+  </data>
+  <data name="Housekeeping_VacuumHelp" xml:space="preserve">
+    <value>כותב מחדש את קובץ מסד הנתונים כדי שהמקום שפונה בעקבות מחיקת שורות יחזור לדיסק. הפעולה דורשת מקום פנוי בדיסק של לפחות פי שניים מגודל מסד הנתונים, עשויה להימשך מספר דקות, והאתר איטי בזמן הביצוע.</value>
+  </data>
+  <data name="Housekeeping_VacuumSchedule" xml:space="preserve">
+    <value>אוטומטי: פעם בחודש, בין {0} ל-{1}, לאחר ריצה שמחקה שורות, כשהמקום הפנוי בדיסק מאפשר.</value>
+  </data>
+  <data name="Housekeeping_VacuumScheduleOff" xml:space="preserve">
+    <value>הדחיסה האוטומטית כבויה (Housekeeping:Vacuum).</value>
+  </data>
+  <data name="Housekeeping_VacuumDone" xml:space="preserve">
+    <value>מסד הנתונים נדחס: {0} לפני, {1} אחרי ({2} שניות).</value>
+  </data>
+  <data name="Housekeeping_VacuumNoRoom" xml:space="preserve">
+    <value>אין מספיק מקום פנוי בדיסק: הדחיסה דורשת לפחות פי שניים מגודל מסד הנתונים. דבר לא שונה.</value>
+  </data>
+  <data name="Housekeeping_VacuumNotAFile" xml:space="preserve">
+    <value>מסד הנתונים אינו קובץ בדיסק, ולכן אין מה לדחוס.</value>
+  </data>
+  <data name="Housekeeping_VacuumDiskUnknown" xml:space="preserve">
+    <value>לא ניתן היה לקרוא את המקום הפנוי בדיסק, ולכן לא בוצעה פעולה.</value>
+  </data>
+  <data name="Housekeeping_VacuumFailed" xml:space="preserve">
+    <value>הדחיסה לא הסתיימה. מסד הנתונים לא שונה.</value>
+  </data>
 </root>

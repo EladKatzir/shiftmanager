@@ -68,6 +68,18 @@ internal static partial class HousekeepingLog
         Message = "Housekeeping scheduling loop error; trying again in five minutes")]
     internal static partial void SchedulingLoopError(ILogger logger, Exception ex);
 
+    [LoggerMessage(EventId = 19716, Level = LogLevel.Information,
+        Message = "Housekeeping vacuum finished: database file {BytesBefore} -> {BytesAfter} bytes in {Seconds:F1} s")]
+    internal static partial void VacuumFinished(ILogger logger, long bytesBefore, long bytesAfter, double seconds);
+
+    [LoggerMessage(EventId = 19717, Level = LogLevel.Error,
+        Message = "Housekeeping vacuum failed after {Seconds:F1} s; the database ({BytesBefore} bytes) was not changed")]
+    internal static partial void VacuumFailed(ILogger logger, Exception ex, long bytesBefore, double seconds);
+
+    [LoggerMessage(EventId = 19718, Level = LogLevel.Warning,
+        Message = "Housekeeping vacuum skipped ({Reason}): {Detail}")]
+    internal static partial void VacuumSkipped(ILogger logger, string reason, string detail);
+
     [LoggerMessage(EventId = 19715, Level = LogLevel.Information,
         Message = "Housekeeping notifications ({Mode}): {Eligible} read notification(s) are past the retention, {Deleted} deleted")]
     internal static partial void NotificationsChecked(ILogger logger, string mode, int eligible, int deleted);

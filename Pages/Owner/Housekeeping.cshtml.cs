@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -83,6 +84,8 @@ public class HousekeepingModel : PageModel
         HousekeepingTable.ApiRequestLogs => "Housekeeping_Table_ApiRequestLogs",
         HousekeepingTable.EmailApiLogs => "Housekeeping_Table_EmailApiLogs",
         HousekeepingTable.GriffinApiLogs => "Housekeeping_Table_GriffinApiLogs",
+        HousekeepingTable.FreeTextRevisions => "Housekeeping_Table_FreeTextRevisions",
+        HousekeepingTable.CellNoteRevisions => "Housekeeping_Table_CellNoteRevisions",
         _ => "Housekeeping_Table",
     };
 
@@ -106,7 +109,39 @@ public class HousekeepingModel : PageModel
         return RedirectToPage();
     }
 
-    public Task<IActionResult> OnPostVacuumNowAsync() => throw new NotImplementedException();
+    /// <summary>Q28 C: compacts the database now. Audited with the signed-in user; the job writes the result row.</summary>
+    public async Task<IActionResult> OnPostVacuumNowAsync()
+    {
+        await _audit.LogAsync(new AuditEntry("HousekeepingVacuumRequested", "Housekeeping", null, "Housekeeping vacuum requested from the Owner page"));
+
+        var result = await _runner.VacuumNowAsync(HttpContext.RequestAborted);
+        switch (result.Outcome)
+        {
+            case VacuumOutcome.Done:
+                TempData["SuccessMessage"] = _localizer["Housekeeping_VacuumDone", FormatBytes(result.BytesBefore), FormatBytes(result.BytesAfter),
+                    result.Duration.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture)].Value;
+                break;
+            case VacuumOutcome.Skipped:
+                TempData["ErrorMessage"] = result.Skip switch
+                {
+                    VacuumSkipReason.NotEnoughDiskSpace => _localizer["Housekeeping_VacuumNoRoom"].Value,
+                    VacuumSkipReason.NotAFile => _localizer["Housekeeping_VacuumNotAFile"].Value,
+                    VacuumSkipReason.DiskSpaceUnknown => _localizer["Housekeeping_VacuumDiskUnknown"].Value,
+                    _ => _localizer["Housekeeping_AlreadyRunning"].Value,
+                };
+                break;
+            default:
+                _logger.LogWarning("Housekeeping page: the vacuum failed ({Detail})", result.Detail);
+                TempData["ErrorMessage"] = _localizer["Housekeeping_VacuumFailed"].Value;
+                TempData["ErrorId"] = HttpContext.TraceIdentifier;
+                break;
+        }
+
+        return RedirectToPage();
+    }
+
+    /// <summary>The same size text the cards above use (the Backup page's helper).</summary>
+    private static string FormatBytes(long bytes) => BackupModel.BackupFileInfo.FormatBytes(bytes);
 
     /// <summary>
     /// Downloads one archive zip. The table must be exactly an enum name and the month an exact <c>yyyy-MM</c> (or <c>yyyy-MM-N</c>) id:

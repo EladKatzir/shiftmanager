@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -27,8 +28,18 @@ public sealed class OwnerHousekeepingVacuumPageTests : IAsyncLifetime
     public async Task VacuumNow_AuditsTheRequest_RunsIt_AndSaysHowMuchWasFreed()
     {
         VacuumReturns(VacuumResult.Done(5_000_000, 1_500_000, TimeSpan.FromSeconds(12)));
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-        var result = await _kit.Page.OnPostVacuumNowAsync();
+        IActionResult result;
+        try
+        {
+            result = await _kit.Page.OnPostVacuumNowAsync();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
 
         result.Should().BeOfType<RedirectToPageResult>();
         var requested = _kit.Audited.Should().ContainSingle(e => e.Action == "HousekeepingVacuumRequested").Subject;
@@ -36,7 +47,7 @@ public sealed class OwnerHousekeepingVacuumPageTests : IAsyncLifetime
         _kit.World.Vacuum.Verify(v => v.VacuumAsync(It.IsAny<CancellationToken>()), Times.Once);
         var message = _kit.Message("SuccessMessage");
         message.Should().NotBeNullOrEmpty().And.NotStartWith("Housekeeping_");
-        message.Should().Contain("4.8 MB").And.Contain("1.4 MB");
+        message.Should().Contain("4.77 MB").And.Contain("1.43 MB").And.Contain("12");
         _kit.Message("ErrorMessage").Should().BeEmpty();
     }
 

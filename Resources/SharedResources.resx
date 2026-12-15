@@ -18235,4 +18235,37 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="ShiftHistory_OlderArchived" xml:space="preserve">
     <value>Older history is in the monthly archive.</value>
   </data>
+  <data name="Housekeeping_Table_FreeTextRevisions" xml:space="preserve">
+    <value>Free text revisions</value>
+  </data>
+  <data name="Housekeeping_Table_CellNoteRevisions" xml:space="preserve">
+    <value>Note revisions</value>
+  </data>
+  <data name="Housekeeping_VacuumNow" xml:space="preserve">
+    <value>Compact the database now</value>
+  </data>
+  <data name="Housekeeping_VacuumHelp" xml:space="preserve">
+    <value>Rewrites the database file so the space freed by deleted rows goes back to the disk. It needs free disk space of at least twice the database size, can take several minutes, and the site is slow while it runs.</value>
+  </data>
+  <data name="Housekeeping_VacuumSchedule" xml:space="preserve">
+    <value>Automatic: once a month, between {0} and {1}, after a run that deleted rows, when free disk space allows.</value>
+  </data>
+  <data name="Housekeeping_VacuumScheduleOff" xml:space="preserve">
+    <value>Automatic compacting is off (Housekeeping:Vacuum).</value>
+  </data>
+  <data name="Housekeeping_VacuumDone" xml:space="preserve">
+    <value>The database was compacted: {0} before, {1} after ({2} s).</value>
+  </data>
+  <data name="Housekeeping_VacuumNoRoom" xml:space="preserve">
+    <value>Not enough free disk space: compacting needs at least twice the database size free. Nothing was changed.</value>
+  </data>
+  <data name="Housekeeping_VacuumNotAFile" xml:space="preserve">
+    <value>The database is not a file on disk, so there is nothing to compact.</value>
+  </data>
+  <data name="Housekeeping_VacuumDiskUnknown" xml:space="preserve">
+    <value>The free disk space could not be read, so nothing was done.</value>
+  </data>
+  <data name="Housekeeping_VacuumFailed" xml:space="preserve">
+    <value>Compacting did not finish. The database was not changed.</value>
+  </data>
 </root>

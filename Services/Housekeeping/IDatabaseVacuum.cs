@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -63,12 +65,102 @@ public sealed class SqliteDatabaseVacuum : IDatabaseVacuum
     /// <summary>Free space must be at least this many times the database size.</summary>
     public const int RequiredFreeSpaceFactor = 2;
 
+    private readonly IConfiguration _configuration;
+    private readonly IDiskSpace _disk;
+    private readonly ILogger<SqliteDatabaseVacuum> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
     public SqliteDatabaseVacuum(IConfiguration configuration, IDiskSpace disk, ILogger<SqliteDatabaseVacuum> logger)
     {
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _disk = disk ?? throw new ArgumentNullException(nameof(disk));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>A test seam: how long VACUUM waits for a lock.</summary>
     internal int BusyTimeoutMilliseconds { get; set; } = DefaultBusyTimeoutMilliseconds;
 
-    public Task<VacuumResult> VacuumAsync(CancellationToken ct = default) => throw new NotImplementedException();
+    public async Task<VacuumResult> VacuumAsync(CancellationToken ct = default)
+    {
+        if (!await _gate.WaitAsync(0, ct).ConfigureAwait(false))
+            return Skip(VacuumSkipReason.AlreadyRunning, 0, "Another vacuum is in progress.");
+        try
+        {
+            return await RunAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<VacuumResult> RunAsync(CancellationToken ct)
+    {
+        var connectionString = _configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            connectionString = "Data Source=app.db";
+
+        string path;
+        try
+        {
+            path = Path.GetFullPath(DatabaseBackupService.ExtractDbPath(connectionString));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return Skip(VacuumSkipReason.NotAFile, 0, "The database path in the connection string is not a usable file path.");
+        }
+
+        if (!File.Exists(path))
+            return Skip(VacuumSkipReason.NotAFile, 0, "The database is not a file on disk.");
+
+        var before = new FileInfo(path).Length;
+        var free = _disk.GetFreeBytes(path);
+        if (free is null)
+            return Skip(VacuumSkipReason.DiskSpaceUnknown, before, "The free disk space could not be read.");
+        if (free.Value < before * RequiredFreeSpaceFactor)
+            return Skip(VacuumSkipReason.NotEnoughDiskSpace, before,
+                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Free disk space ({free.Value} bytes) is less than {RequiredFreeSpaceFactor} x the database size ({before} bytes)."));
+
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            // A private, unpooled connection: VACUUM needs the file to itself, and closing it leaves the application's pool alone. The
+            // file exists, so it must never be created by a typo in the connection string.
+            var builder = new SqliteConnectionStringBuilder(connectionString) { Pooling = false, Mode = SqliteOpenMode.ReadWrite };
+            await using var conn = new SqliteConnection(builder.ToString());
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+
+            var timeoutSeconds = Math.Max(1, (BusyTimeoutMilliseconds + 999) / 1000);
+            await ExecuteAsync(conn, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"PRAGMA busy_timeout = {BusyTimeoutMilliseconds};"), timeoutSeconds, ct).ConfigureAwait(false);
+            await ExecuteAsync(conn, "VACUUM;", timeoutSeconds, ct).ConfigureAwait(false);
+            // In WAL mode the rewritten pages are in the -wal file until a checkpoint folds them in and the main file is truncated.
+            // Harmless in any other journal mode.
+            await ExecuteAsync(conn, "PRAGMA wal_checkpoint(TRUNCATE);", timeoutSeconds, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidOperationException)
+        {
+            clock.Stop();
+            HousekeepingLog.VacuumFailed(_logger, ex, before, clock.Elapsed.TotalSeconds);
+            return VacuumResult.Failed(before, clock.Elapsed, ex.Message);
+        }
+
+        clock.Stop();
+        var after = new FileInfo(path).Length;
+        HousekeepingLog.VacuumFinished(_logger, before, after, clock.Elapsed.TotalSeconds);
+        return VacuumResult.Done(before, after, clock.Elapsed);
+    }
+
+    private VacuumResult Skip(VacuumSkipReason reason, long before, string detail)
+    {
+        HousekeepingLog.VacuumSkipped(_logger, reason.ToString(), detail);
+        return VacuumResult.Skipped(reason, before, detail);
+    }
+
+    private static async Task ExecuteAsync(SqliteConnection conn, string sql, int timeoutSeconds, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.CommandTimeout = timeoutSeconds;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 }

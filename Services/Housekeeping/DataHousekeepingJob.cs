@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ShiftManager.Data;
 
 namespace ShiftManager.Services.Housekeeping;
 
@@ -124,7 +126,10 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             await NotificationsAsync(report, mode, ct).ConfigureAwait(false);
 
             if (kind == HousekeepingRunKind.Scheduled)
+            {
                 await TelemetryAsync(report, options, ct).ConfigureAwait(false);
+                await VacuumIfDueAsync(report, options, ct).ConfigureAwait(false);
+            }
 
             report.Ran = true;
         }
@@ -140,7 +145,33 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         return report;
     }
 
-    public Task<VacuumResult> VacuumNowAsync(CancellationToken ct = default) => throw new NotImplementedException();
+    public async Task<VacuumResult> VacuumNowAsync(CancellationToken ct = default)
+    {
+        if (!await _running.WaitAsync(0, ct).ConfigureAwait(false))
+            return VacuumResult.Skipped(VacuumSkipReason.AlreadyRunning, 0, "A housekeeping run is already in progress.");
+
+        try
+        {
+            VacuumResult result;
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                result = await _vacuum.VacuumAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                HousekeepingLog.StepFailed(_logger, ex, "Vacuum");
+                result = VacuumResult.Failed(0, clock.Elapsed, ex.Message);
+            }
+
+            await RecordVacuumAsync(result, "manual", ct).ConfigureAwait(false);
+            return result;
+        }
+        finally
+        {
+            _running.Release();
+        }
+    }
 
     private HousekeepingRunReport NotRun(HousekeepingRunReport report, string reason)
     {
@@ -217,6 +248,71 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         ct.ThrowIfCancellationRequested();
     }
 
+    /// <summary>
+    /// The monthly vacuum (Q28 A): after a scheduled Apply run that deleted rows, inside the window, once per calendar month. A skipped or
+    /// failed vacuum does not count as the month's, so the next deleting night tries again.
+    /// </summary>
+    private async Task VacuumIfDueAsync(HousekeepingRunReport report, HousekeepingOptions options, CancellationToken ct)
+    {
+        if (report.Mode != HousekeepingMode.Apply || options.Vacuum != HousekeepingVacuumMode.Monthly)
+            return;
+        if (report.RowsDeleted + (report.Notifications?.Deleted ?? 0) == 0)
+            return;
+
+        var localNow = _time.GetLocalNow();
+        var timeOfDay = TimeOnly.FromDateTime(localNow.DateTime);
+        if (timeOfDay < options.VacuumWindowStart || timeOfDay >= options.VacuumWindowEnd)
+        {
+            HousekeepingLog.RunSkipped(_logger, "The vacuum is due but it is outside the vacuum window.");
+            return;
+        }
+
+        try
+        {
+            if (await VacuumedInMonthAsync(MonthMarker(localNow.DateTime), ct).ConfigureAwait(false))
+                return;
+
+            var result = await _vacuum.VacuumAsync(ct).ConfigureAwait(false);
+            report.Vacuum = result;
+            await RecordVacuumAsync(result, "scheduled", ct).ConfigureAwait(false);
+            if (result.Outcome == VacuumOutcome.Failed)
+                report.Errors.Add($"Vacuum failed ({result.Detail})");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HousekeepingLog.StepFailed(_logger, ex, "Vacuum");
+            report.Errors.Add($"Vacuum failed ({ex.Message})");
+        }
+    }
+
+    /// <summary>The marker a <c>HousekeepingVacuum</c> audit row carries in its Details: the local calendar month by this job's clock.</summary>
+    private static string MonthMarker(DateTime local) => string.Create(CultureInfo.InvariantCulture, $"month={local:yyyy-MM}");
+
+    private async Task<bool> VacuumedInMonthAsync(string marker, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // SECURITY-AUDITED: reads only whether a system audit row of this one action exists for this month; the row belongs to whichever
+        // desk the system writer chose, so the desk filter must not hide it. Nothing from the row is returned.
+        return await db.AuditLogs.IgnoreQueryFilters().AnyAsync(a => a.Action == "HousekeepingVacuum" && a.Details == marker, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A vacuum that worked marks the month (<c>HousekeepingVacuum</c>); one that failed is audited on its own; a skip is only logged and shown.</summary>
+    private async Task RecordVacuumAsync(VacuumResult result, string how, CancellationToken ct)
+    {
+        if (result.Outcome == VacuumOutcome.Done)
+        {
+            var description = string.Create(CultureInfo.InvariantCulture,
+                $"Housekeeping vacuum ({how}): database file {result.BytesBefore} -> {result.BytesAfter} bytes in {result.Duration.TotalSeconds:F1} s");
+            await _audit.WriteAsync(new AuditEntry("HousekeepingVacuum", "Housekeeping", null, description, MonthMarker(_time.GetLocalNow().DateTime)), ct).ConfigureAwait(false);
+        }
+        else if (result.Outcome == VacuumOutcome.Failed)
+        {
+            var description = string.Create(CultureInfo.InvariantCulture, $"Housekeeping vacuum failed ({how}) after {result.Duration.TotalSeconds:F1} s; the database was not changed");
+            await _audit.WriteAsync(new AuditEntry("HousekeepingVacuumFailed", "Housekeeping", null, description, result.Detail), ct).ConfigureAwait(false);
+        }
+    }
+
     private static bool TryParseMonth(string text, out int year, out int month)
     {
         year = month = 0;
@@ -239,6 +335,16 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             if (a.ZipPath != null)
                 details.Append(", ").Append(Path.GetFileName(a.ZipPath));
             details.AppendLine();
+        }
+
+        if (report.Vacuum is { } v)
+        {
+            details.AppendLine(v.Outcome switch
+            {
+                VacuumOutcome.Done => string.Create(CultureInfo.InvariantCulture, $"Vacuum: done, {v.BytesBefore} -> {v.BytesAfter} bytes in {v.Duration.TotalSeconds:F1} s"),
+                VacuumOutcome.Skipped => $"Vacuum: skipped ({v.Skip}: {v.Detail})",
+                _ => $"Vacuum: failed ({v.Detail})",
+            });
         }
 
         if (report.Notifications is { } n)
