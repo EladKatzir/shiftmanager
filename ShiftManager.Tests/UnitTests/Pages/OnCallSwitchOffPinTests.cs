@@ -13,7 +13,9 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
+using ShiftManager.Services;
 using ShiftManager.Pages.Calendar;
 using ShiftManager.Tests.Helpers;
 using ShiftManager.Tests.UnitTests.ViewComponents;
@@ -197,6 +199,8 @@ public sealed class OnCallSwitchOffPinTests
         {
             using var scope = _host.Services.CreateScope();
             var services = scope.ServiceProvider;
+            // the pins are SWITCH-OFF bytes: set the switch here (the shared host seeds it ON; order-dependent before, see a5cda6c)
+            await services.GetRequiredService<IFeatureFlagService>().SetFlagAsync(FeatureFlagSeed.Flags.CalendarAnnotations, false);
 
             var http = new DefaultHttpContext { RequestServices = services };
             var routeData = new RouteData();
