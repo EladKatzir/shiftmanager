@@ -29,8 +29,10 @@ public sealed class LegacyNoteCSwitchOffPinTests
     // the row partial draws a By Person row the same way for the Shifts and the Chores calendar type
     internal const string PinRowByPersonOverviewChips = "DB5A0B121DF5D237872C600A32298C0FA58095E564B2BB6CE1AF0A557F277114";
     internal const string PinRowOnCallOverviewBadge = "FC7FC50629A8E984611003756B7A86655BA945C80EE9FD2F77CC2CC360F850F2";
-    internal const string PinGridShiftsByPersonOverviewChips = "93E72CBEE0257A5A71C208233E5231A6187180F48280881FD85DBA7B6EEF6983";
-    internal const string PinGridChoresOverviewChips = "BA00F31B9881E12E10A8DB59C58E57ED44415ED1330342D6D8F72554F424BB22";
+    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
+    internal const string PinGridShiftsByPersonOverviewChips = "0ECF2A1CEEA07CD5FCAD70B264FAF2ACA4B2C8CA921AD9E28BA80CFA3D1CCB2A";
+    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
+    internal const string PinGridChoresOverviewChips = "930DAA45298210E4A490587EAE5AF000AE449F85490E197DDE715B114F8ECBAF";
 
     // ---- the fixed models ------------------------------------------------------------------------------------------------
 
