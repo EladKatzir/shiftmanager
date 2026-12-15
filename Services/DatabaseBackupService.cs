@@ -130,12 +130,12 @@ public partial class DatabaseBackupService : BackgroundService
         // Ensure backup directory exists
         Directory.CreateDirectory(_backupDirectory);
 
-        var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         // Sanitize reason to prevent path traversal — alphanumeric + hyphens only
         var safeReason = new string(reason.Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray());
         if (string.IsNullOrEmpty(safeReason)) safeReason = "manual";
-        var backupFileName = $"app.db.backup-{timestamp}-{safeReason}";
-        var backupPath = Path.Combine(_backupDirectory, backupFileName);
+        // PT-29: a name no file uses yet (time to the millisecond plus a random part): two backups of one second never collide.
+        var backupPath = BackupFileNames.NewPath(_backupDirectory, BackupClass.Nightly, DateTime.Now, safeReason);
+        var backupFileName = Path.GetFileName(backupPath);
         var backupComplete = false;   // once the file is complete a later failure (e.g. a cancelled zip) must not delete it
 
         try

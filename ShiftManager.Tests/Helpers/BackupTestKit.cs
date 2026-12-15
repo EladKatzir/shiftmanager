@@ -146,6 +146,22 @@ public sealed class BackupTestFolder : IDisposable
     }
 
     /// <summary>A small stand-in backup file with a fixed write time (what retention looks at when the name has no time).</summary>
+    /// <summary>
+    /// Makes every zip written in the current async flow fail its verification (the temporary zip is overwritten with
+    /// garbage after it was written), so a test can force "the backup cannot be zipped" without knowing the file name,
+    /// which now carries a random part. Dispose to restore.
+    /// </summary>
+    public static IDisposable CorruptEveryZip()
+    {
+        ShiftManager.Services.Backup.BackupZipper.AfterWriteForTests.Value = tempZip => File.WriteAllText(tempZip, "not a zip");
+        return new ResetZipHook();
+    }
+
+    private sealed class ResetZipHook : IDisposable
+    {
+        public void Dispose() => ShiftManager.Services.Backup.BackupZipper.AfterWriteForTests.Value = null;
+    }
+
     public static string TouchFile(string directory, string fileName, DateTime lastWriteLocal, int bytes = 64)
     {
         var path = Path.Combine(directory, fileName);

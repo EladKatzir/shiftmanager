@@ -18,6 +18,10 @@ public static class BackupZipper
 {
     private const int BufferSize = 81920;
 
+    /// <summary>Test seam: used as <c>afterWrite</c> when a call passes none, so a test can make every zip of its own async flow fail
+    /// verification without knowing the (random) file names. Async-local: parallel tests cannot see each other's value.</summary>
+    internal static readonly AsyncLocal<Action<string>?> AfterWriteForTests = new();
+
     public static Task<BackupZipResult> ZipAsync(string sourcePath, CancellationToken cancellationToken = default) =>
         ZipAsync(sourcePath, afterWrite: null, cancellationToken);
 
@@ -29,6 +33,8 @@ public static class BackupZipper
         ArgumentException.ThrowIfNullOrEmpty(sourcePath);
         if (!File.Exists(sourcePath))
             throw new FileNotFoundException("Backup file not found", sourcePath);
+
+        afterWrite ??= AfterWriteForTests.Value;
 
         var entryName = Path.GetFileName(sourcePath);
         var zipPath = sourcePath + BackupFileNames.ZipExtension;

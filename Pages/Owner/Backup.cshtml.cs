@@ -100,9 +100,9 @@ public class BackupModel : PageModel
             var backupsFolder = _backupsFolder;
             Directory.CreateDirectory(backupsFolder);
 
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            var backupFileName = $"backup_{timestamp}.db";
-            var backupFilePath = Path.Combine(backupsFolder, backupFileName);
+            // PT-29: a name no file uses yet (time to the millisecond plus a random part): two clicks in one second never collide.
+            var backupFilePath = BackupFileNames.NewPath(backupsFolder, BackupClass.Manual, DateTime.Now);
+            var backupFileName = Path.GetFileName(backupFilePath);
 
             var dbPath = _dbPath;
 

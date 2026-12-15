@@ -621,8 +621,9 @@ using (var scope = app.Services.CreateScope())
             {
                 var backupDir = app.Configuration.GetValue<string>("Backup:Directory") ?? "Backups";
                 Directory.CreateDirectory(backupDir);
-                var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                var preMigrationPath = Path.Combine(backupDir, $"app.db.pre-migration-{timestamp}");
+                // PT-29: a name no file uses yet (time to the millisecond plus a random part), never overwriting another copy.
+                var preMigrationPath = ShiftManager.Services.Backup.BackupFileNames.NewPath(
+                    backupDir, ShiftManager.Services.Backup.BackupClass.PreMigration, DateTime.Now);
                 File.Copy(dbFilePath, preMigrationPath, overwrite: false);
                 LogPreMigrationBackupCreated(logger, preMigrationPath, new FileInfo(preMigrationPath).Length / 1024.0);
 
@@ -630,16 +631,21 @@ using (var scope = app.Services.CreateScope())
                 // failed upgrade) and the newest Backup:Retention:PreMigration (default 3) are kept.
                 try
                 {
-                    var preMigrationKeep = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised().PreMigration;
-                    var preMigrationFiles = Directory.GetFiles(backupDir, "app.db.pre-migration-*")
-                        .Select(f => new FileInfo(f))
-                        .OrderByDescending(f => f.LastWriteTime)
-                        .Skip(preMigrationKeep)
-                        .ToList();
-                    foreach (var oldFile in preMigrationFiles)
+                    // Only names this application writes are rotated (an app.db.pre-migration-notes file somebody placed there is
+                    // left alone), the copy just taken is never deleted, and copies dated in the future (clock set back) are kept.
+                    var retention = ShiftManager.Services.Backup.BackupRetentionOptions.From(app.Configuration).Normalised();
+                    var outcome = ShiftManager.Services.Backup.BackupFolderMaintenance.ApplyRetention(
+                        backupDir, retention, DateTime.Now,
+                        protectedNames: new[] { Path.GetFileName(preMigrationPath) },
+                        classes: new[] { ShiftManager.Services.Backup.BackupClass.PreMigration });
+                    foreach (var oldName in outcome.Deleted)
                     {
-                        oldFile.Delete();
-                        LogPreMigrationBackupCleanedUp(logger, oldFile.Name);
+                        LogPreMigrationBackupCleanedUp(logger, oldName);
+                    }
+
+                    foreach (var failedName in outcome.Failed)
+                    {
+                        LogPreMigrationCleanupFailed(logger, new IOException($"Could not delete the old pre-migration copy {failedName}."));
                     }
                 }
                 catch (Exception cleanupEx)

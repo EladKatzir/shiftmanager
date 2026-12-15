@@ -56,7 +56,7 @@ public sealed class PurgeServicePrePurgeZipTests : IDisposable
     {
         var path = await NewService().CreatePrePurgeBackupAsync(_f.BackupsDir);
 
-        Path.GetFileName(path).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db\.zip$");
+        Path.GetFileName(path).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}-\d{3}-[0-9a-f]{6}\.db\.zip$");
         Names().Should().ContainSingle().Which.Should().Be(Path.GetFileName(path));
         var inner = _f.ExtractOnlyEntry(path);
         BackupTestFolder.ReadTag(inner).Should().Be("live");
@@ -113,19 +113,14 @@ public sealed class PurgeServicePrePurgeZipTests : IDisposable
     [Fact]
     public async Task PrePurgeCopy_WhenItCannotBeZipped_IsKeptUncompressed_AndThePurgeIsNotAborted()
     {
-        // A zip with the name the copy would get is already there (a different one): never overwritten.
-        var now = DateTime.Now;
-        var decoys = Enumerable.Range(-1, 8)
-            .Select(offset => _f.InBackups($"pre_purge_{now.AddSeconds(offset):yyyyMMdd_HHmmss}.db.zip"))
-            .ToList();
-        foreach (var d in decoys) BackupTestFolder.WriteZip(d, ("x.db", new byte[] { 1, 2, 3 }));
-        var shas = decoys.Select(BackupTestFolder.Sha256Hex).ToList();
+        // The zip does not verify (forced: the temporary zip is damaged after it was written): the original is kept.
+        using var failing = BackupTestFolder.CorruptEveryZip();
 
         var path = await NewService().CreatePrePurgeBackupAsync(_f.BackupsDir);
 
-        Path.GetFileName(path).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db$");
+        Path.GetFileName(path).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}-\d{3}-[0-9a-f]{6}\.db$");
         BackupTestFolder.ReadTag(path).Should().Be("live", "the uncompressed copy is a complete backup");
-        decoys.Select(BackupTestFolder.Sha256Hex).Should().Equal(shas);
+        Names("*.zip*").Should().BeEmpty("no zip and no temporary zip is left behind");
     }
 
     [Fact]

@@ -81,7 +81,11 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
         _accessor.Setup(a => a.HttpContext).Returns(httpContext);
 
         _configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = "Data Source=" + _dbPath })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = "Data Source=" + _dbPath,
+                ["Backup:Directory"] = Path.Combine(_dir, "Backups"),   // per test: never the shared <current directory>\Backups
+            })
             .Build();
     }
 
@@ -235,21 +239,13 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
             TypedConfirmation = $"DELETE {name.ToUpperInvariant()} BEFORE {Cutoff:yyyy-MM-dd}"
         };
 
-        for (var attempt = 0; ; attempt++)
         {
-            // A fresh context per purge, as a request has. The backup is <current directory>\Backups\pre_purge_<second>.db
-            // and refuses to overwrite: each backup is deleted again below, and a collision with another test class
-            // running in the same second (the purge then aborts before deleting anything) is retried once.
+            // A fresh context per purge, as a request has. The pre-purge backup goes to this test's own Backups folder under
+            // the temp directory (Backup:Directory), so no other test class can collide with it.
             using var db = new AppDbContext(_options, _tenant);
             var service = new PurgeService(db, _tenant, _archive.Object, _audit.Object, logger ?? NullLogger<PurgeService>.Instance,
                 _configuration, _accessor.Object, _companyCache.Object);
             var result = await service.PurgeDataAsync(request);
-
-            if (!result.Success && attempt == 0 && result.Error?.Contains("pre-purge backup", StringComparison.Ordinal) == true)
-            {
-                await Task.Delay(1100);
-                continue;
-            }
 
             var instances = -1;
             var assignments = -1;

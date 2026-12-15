@@ -50,7 +50,7 @@ public sealed class DatabaseBackupServiceZipTests : IDisposable
         var path = await NewService().PerformBackupAsync("scheduled");
 
         path.Should().NotBeNull();
-        Path.GetFileName(path).Should().MatchRegex(@"^app\.db\.backup-\d{8}-\d{6}-scheduled\.zip$");
+        Path.GetFileName(path).Should().MatchRegex(@"^app\.db\.backup-\d{8}-\d{6}-\d{3}-[0-9a-f]{6}-scheduled\.zip$");
         File.Exists(path).Should().BeTrue("the returned path is the file that is on disk");
         Names().Should().ContainSingle().Which.Should().Be(Path.GetFileName(path), "the uncompressed copy is deleted after the zip verified");
 
@@ -111,12 +111,11 @@ public sealed class DatabaseBackupServiceZipTests : IDisposable
         var now = DateTime.Now;
         var older = Enumerable.Range(1, 12).Select(i => NightlyZip(now.AddDays(-i))).ToList();
         foreach (var n in older) BackupTestFolder.TouchFile(_f.BackupsDir, n, now.AddDays(-1));
-        for (var s = -1; s <= 8; s++)
-            Directory.CreateDirectory(_f.InBackups($"app.db.backup-{now.AddSeconds(s):yyyyMMdd-HHmmss}-scheduled.zip"));
+        using var failing = BackupTestFolder.CorruptEveryZip();   // the new zip does not verify, so the raw copy stays
 
         var path = await NewService().PerformBackupAsync("scheduled");
 
-        Path.GetFileName(path).Should().MatchRegex(@"^app\.db\.backup-\d{8}-\d{6}-scheduled$", "no .zip: the raw copy is the backup now");
+        Path.GetFileName(path).Should().MatchRegex(@"^app\.db\.backup-\d{8}-\d{6}-\d{3}-[0-9a-f]{6}-scheduled$", "no .zip: the raw copy is the backup now");
         BackupTestFolder.ReadTag(path!).Should().Be("live");
         Names().Where(n => older.Contains(n)).Should().HaveCount(12, "nothing is pruned on the strength of a backup that is not in its final form");
     }

@@ -83,7 +83,7 @@ public sealed class OwnerBackupZipRestoreTests : IDisposable
 
         result.Should().BeOfType<PageResult>();
         var name = Names("backup_*").Should().ContainSingle().Subject;
-        name.Should().MatchRegex(@"^backup_\d{8}_\d{6}\.db\.zip$");
+        name.Should().MatchRegex(@"^backup_\d{8}_\d{6}-\d{3}-[0-9a-f]{6}\.db\.zip$");
         Names("*.db").Should().BeEmpty("the uncompressed copy is deleted once the zip verified");
         BackupTestFolder.ReadTag(_f.ExtractOnlyEntry(_f.InBackups(name))).Should().Be("live");
 

@@ -575,9 +575,8 @@ public partial class PurgeService : IPurgeService
             backupsDir ??= Path.GetFullPath(_configuration.GetValue<string>("Backup:Directory") ?? "Backups");
             Directory.CreateDirectory(backupsDir);
 
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            var backupFileName = $"pre_purge_{timestamp}.db";
-            var backupFilePath = Path.Combine(backupsDir, backupFileName);
+            // PT-29: a name no file uses yet (time to the millisecond plus a random part): two purges in one second never collide.
+            var backupFilePath = BackupFileNames.NewPath(backupsDir, BackupClass.PrePurge, DateTime.Now);
 
             _logger.LogInformation("Creating pre-purge backup: {BackupPath}", backupFilePath);
 

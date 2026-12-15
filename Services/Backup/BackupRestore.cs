@@ -385,7 +385,7 @@ public static class DatabaseRestorer
         var preRestorePath = string.Empty;
         if (File.Exists(dbPath))
         {
-            preRestorePath = Path.Combine(backupsFolder, $"pre_restore_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+            preRestorePath = BackupFileNames.NewPath(backupsFolder, BackupClass.PreRestore, DateTime.Now);
             var createdCopy = false;
             try
             {

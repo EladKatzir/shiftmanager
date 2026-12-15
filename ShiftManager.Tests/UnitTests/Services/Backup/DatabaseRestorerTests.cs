@@ -65,7 +65,7 @@ public sealed class DatabaseRestorerTests : IDisposable
     private void AssertPreRestoreCopyIsTheOldLiveDatabase(DatabaseRestoreResult result)
     {
         result.PreRestoreZipped.Should().BeTrue();
-        Path.GetFileName(result.PreRestoreBackupPath).Should().MatchRegex(@"^pre_restore_\d{8}_\d{6}\.db\.zip$");
+        Path.GetFileName(result.PreRestoreBackupPath).Should().MatchRegex(@"^pre_restore_\d{8}_\d{6}-\d{3}-[0-9a-f]{6}\.db\.zip$");
         var copy = _f.ExtractOnlyEntry(result.PreRestoreBackupPath);
         BackupTestFolder.ReadTag(copy).Should().Be("live");
         BackupTestFolder.RowCount(copy).Should().Be(40);
@@ -252,10 +252,7 @@ public sealed class DatabaseRestorerTests : IDisposable
     public async Task Restore_WhenTheSafetyCopyCannotBeZipped_KeepsTheRawCopy_AndStillRestores()
     {
         PlainBackup("backup_20261215_101010.db", tag: "from-db", rows: 100);
-        // Occupy every zip name the pre-restore copy could get in the next seconds with a directory: the rename fails.
-        var now = DateTime.Now;
-        for (var s = -1; s <= 4; s++)
-            Directory.CreateDirectory(_f.InBackups($"pre_restore_{now.AddSeconds(s):yyyyMMdd_HHmmss}.db.zip"));
+        using var failing = BackupTestFolder.CorruptEveryZip();   // the safety copy's zip does not verify, so the raw copy stays
 
         var result = await Restore("backup_20261215_101010.db");
 

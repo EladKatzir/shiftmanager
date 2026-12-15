@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 namespace ShiftManager.Services.Backup;
@@ -10,19 +11,19 @@ namespace ShiftManager.Services.Backup;
 /// </summary>
 public enum BackupClass
 {
-    /// <summary><c>app.db.backup-{yyyyMMdd-HHmmss}-{reason}</c>: written by <c>DatabaseBackupService</c> (startup and nightly).</summary>
+    /// <summary><c>app.db.backup-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}</c>: written by <c>DatabaseBackupService</c> (startup and nightly).</summary>
     Nightly,
 
-    /// <summary><c>backup_{yyyyMMdd_HHmmss}.db</c>: the Owner Backup page's "Create new backup".</summary>
+    /// <summary><c>backup_{yyyyMMdd_HHmmss}[-{fff}-{random}].db</c>: the Owner Backup page's "Create new backup".</summary>
     Manual,
 
-    /// <summary><c>pre_restore_{yyyyMMdd_HHmmss}.db</c>: the copy of the live database taken just before a restore.</summary>
+    /// <summary><c>pre_restore_{yyyyMMdd_HHmmss}[-{fff}-{random}].db</c>: the copy of the live database taken just before a restore.</summary>
     PreRestore,
 
-    /// <summary><c>pre_purge_{yyyyMMdd_HHmmss}.db</c>: the copy taken by the data purge.</summary>
+    /// <summary><c>pre_purge_{yyyyMMdd_HHmmss}[-{fff}-{random}].db</c>: the copy taken by the data purge.</summary>
     PrePurge,
 
-    /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}</c>: taken on application start before a migration (Q27 = B: never zipped).</summary>
+    /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>: taken on application start before a migration (Q27 = B: never zipped).</summary>
     PreMigration,
 }
 
@@ -50,25 +51,31 @@ public static class BackupFileNames
     /// <summary>A zip that is still being written; renamed to <c>.zip</c> only after it verified.</summary>
     public const string ZipTempExtension = ".zip.tmp";
 
+    /// <summary>Names written since the unique-name change carry <c>-{fff}-{6 hex digits}</c> after the time (milliseconds and a random part, so two
+    /// backups of the same second never share a name); older names have only the seconds.</summary>
     private static readonly Regex TimestampPattern = new(
-        @"(?<d>\d{8})[-_](?<t>\d{6})", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
+        @"(?<d>\d{8})[-_](?<t>\d{6})(?:-(?<ms>\d{3})-[0-9a-f]{6}(?![0-9a-z]))?",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
+
+    private const int RandomHexDigits = 6;
+    private const int MaxNameAttempts = 20;
 
     // PT-29 fix round 1 (I-3): the EXACT names the application writes, anchored. A file somebody put in the folder by hand
     // (backup_old.db, backup_notes.txt, pre_purge_x.db) is not one of ours and is never counted, zipped or deleted.
     private const RegexOptions NamePatternOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
     private static readonly TimeSpan NamePatternTimeout = TimeSpan.FromMilliseconds(250);
 
-    /// <summary><c>app.db.backup-{yyyyMMdd-HHmmss}-{reason}[.enc][.zip]</c>; the reason is what <c>DatabaseBackupService</c> keeps (letters, digits, hyphens).</summary>
+    /// <summary><c>app.db.backup-{yyyyMMdd-HHmmss}[-{fff}-{random}]-{reason}[.enc][.zip]</c>; the reason is what <c>DatabaseBackupService</c> keeps (letters, digits, hyphens).</summary>
     private static readonly Regex NightlyPattern = new(
-        @"^app\.db\.backup-\d{8}-\d{6}-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+        @"^app\.db\.backup-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
 
-    /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}</c>, never zipped (Q27 = B).</summary>
+    /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}[-{fff}-{random}]</c>, never zipped (Q27 = B).</summary>
     private static readonly Regex PreMigrationPattern = new(
-        @"^app\.db\.pre-migration-\d{8}-\d{6}$", NamePatternOptions, NamePatternTimeout);
+        @"^app\.db\.pre-migration-\d{8}-\d{6}(-\d{3}-[0-9a-f]{6})?$", NamePatternOptions, NamePatternTimeout);
 
-    /// <summary><c>backup_</c> / <c>pre_restore_</c> / <c>pre_purge_</c> + <c>{yyyyMMdd_HHmmss}.db[.zip]</c>.</summary>
+    /// <summary><c>backup_</c> / <c>pre_restore_</c> / <c>pre_purge_</c> + <c>{yyyyMMdd_HHmmss}[-{fff}-{random}].db[.zip]</c>.</summary>
     private static readonly Regex StampedDbPattern = new(
-        @"^(?<kind>backup|pre_restore|pre_purge)_\d{8}_\d{6}\.db(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+        @"^(?<kind>backup|pre_restore|pre_purge)_\d{8}_\d{6}(-\d{3}-[0-9a-f]{6})?\.db(\.zip)?$", NamePatternOptions, NamePatternTimeout);
 
     /// <summary>The kind of backup a file name is, or <c>null</c> for anything that is not EXACTLY a name the application writes
     /// (those files are never touched by retention). WAL/SHM side files and scratch files are not backups either, and neither
@@ -105,7 +112,7 @@ public static class BackupFileNames
         }
     }
 
-    /// <summary>The local time embedded in a backup file name (<c>yyyyMMdd-HHmmss</c> or <c>yyyyMMdd_HHmmss</c>), or <c>null</c>.</summary>
+    /// <summary>The local time embedded in a backup file name (<c>yyyyMMdd-HHmmss</c> or <c>yyyyMMdd_HHmmss</c>, plus the milliseconds a new name carries), or <c>null</c>.</summary>
     public static DateTime? TimestampOf(string fileName)
     {
         if (string.IsNullOrEmpty(fileName)) return null;
@@ -113,10 +120,10 @@ public static class BackupFileNames
         {
             var m = TimestampPattern.Match(fileName);
             if (!m.Success) return null;
-            return DateTime.TryParseExact(m.Groups["d"].Value + m.Groups["t"].Value, "yyyyMMddHHmmss",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var ts)
-                ? ts
-                : null;
+            if (!DateTime.TryParseExact(m.Groups["d"].Value + m.Groups["t"].Value, "yyyyMMddHHmmss",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var ts))
+                return null;
+            return m.Groups["ms"].Success ? ts.AddMilliseconds(int.Parse(m.Groups["ms"].Value, CultureInfo.InvariantCulture)) : ts;
         }
         catch (RegexMatchTimeoutException)
         {
@@ -124,13 +131,54 @@ public static class BackupFileNames
         }
     }
 
-    /// <summary>A new, unused path for a backup of <paramref name="kind"/> in <paramref name="directory"/>; see the internal overload.</summary>
+    /// <summary>
+    /// A new path for a backup of <paramref name="kind"/> in <paramref name="directory"/> that no file uses yet. The name carries
+    /// the time down to the millisecond and a random part (<c>-{fff}-{6 hex digits}</c> after the seconds), so two backups
+    /// of the same second never share a name, and it is checked against the folder: a name whose file, or whose
+    /// <c>.zip</c> / <c>.enc</c> form, already exists is never returned, so a backup can never overwrite another.
+    /// </summary>
+    /// <param name="directory">The Backups folder the file is going to be written into.</param>
+    /// <param name="kind">Which kind of backup the file is.</param>
+    /// <param name="nowLocal">The local time to put in the name.</param>
+    /// <param name="reason">The reason part of a nightly name (<c>scheduled</c>, <c>startup</c>); ignored for the other kinds.</param>
+    /// <exception cref="IOException">Every candidate was taken (practically impossible).</exception>
     public static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason = null) =>
-        throw new NotImplementedException();
+        NewPath(directory, kind, nowLocal, reason, RandomHex);
 
     /// <summary>Test seam: <paramref name="randomHex"/> supplies the random part of the name.</summary>
-    internal static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason, Func<string> randomHex) =>
-        throw new NotImplementedException();
+    internal static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason, Func<string> randomHex)
+    {
+        for (var attempt = 0; attempt < MaxNameAttempts; attempt++)
+        {
+            var path = Path.Combine(directory, NewFileName(kind, nowLocal, reason, randomHex()));
+            if (!IsTaken(path))
+                return path;
+        }
+
+        throw new IOException($"No unused backup file name could be found in {directory}.");
+    }
+
+    private static string NewFileName(BackupClass kind, DateTime nowLocal, string? reason, string hex)
+    {
+        var millis = nowLocal.Millisecond.ToString("D3", CultureInfo.InvariantCulture);
+        var dashed = nowLocal.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + millis + "-" + hex;
+        var underscored = nowLocal.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "-" + millis + "-" + hex;
+        return kind switch
+        {
+            BackupClass.Nightly => NightlyPrefix + dashed + "-" + (string.IsNullOrEmpty(reason) ? "manual" : reason),
+            BackupClass.PreMigration => PreMigrationPrefix + dashed,
+            BackupClass.Manual => ManualPrefix + underscored + ".db",
+            BackupClass.PreRestore => PreRestorePrefix + underscored + ".db",
+            BackupClass.PrePurge => PrePurgePrefix + underscored + ".db",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
+    }
+
+    private static bool IsTaken(string path) =>
+        File.Exists(path) || File.Exists(path + ZipExtension) || File.Exists(path + ".enc") || File.Exists(path + ".enc" + ZipExtension);
+
+    private static string RandomHex() =>
+        RandomNumberGenerator.GetInt32(1 << (4 * RandomHexDigits)).ToString("x" + RandomHexDigits, CultureInfo.InvariantCulture);
 
     /// <summary>A <c>-wal</c> / <c>-shm</c> side file written next to a copied (not <c>VACUUM INTO</c>) backup.</summary>
     public static bool IsSidecar(string fileName) =>
