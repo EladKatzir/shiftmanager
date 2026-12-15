@@ -148,6 +148,8 @@ describe('minor 6: colours in Quick Entry', () => {
 });
 
 describe('minor 7: the "N more rows..." text', () => {
+    const COLUMNS = 9;
+
     function lazyPage(options) {
         const o = Object.assign({ modesOn: false, localizer: {} }, options || {});
         const page = createPage({ touch: false, pathname: '/Calendar/Chores', localizer: o.localizer });
@@ -162,7 +164,17 @@ describe('minor 7: the "N more rows..." text', () => {
             label.textContent = 'Row ' + n;
             tbody.appendChild(node(doc, 'tr', { 'data-row-id': 'user-' + n, 'data-group-id': 'g1' }, [label]));
         }
-        doc.body.appendChild(node(doc, 'div', { class: 'excel-calendar', 'data-calendar-type': 'chores' }, [node(doc, 'table', { class: 'excel-calendar__table' }, [tbody])]));
+        // PT-01: a real grid, with its <colgroup> and header row (1 label + 7 day + 1 total column = 9): the helper rows span the table's
+        // REAL column count, not a fixed 100 (see lazy-rows-colspan.test.js).
+        const cols = [];
+        const heads = [];
+        for (let c = 0; c < COLUMNS; c++) {
+            cols.push(node(doc, 'col', { class: 'excel-calendar__col', 'data-col-key': 'c' + c }));
+            heads.push(node(doc, 'th', { scope: 'col' }));
+        }
+        const table = node(doc, 'table', { class: 'excel-calendar__table' }, [
+            node(doc, 'colgroup', {}, cols), node(doc, 'thead', { class: 'excel-calendar__header' }, [node(doc, 'tr', {}, heads)]), tbody]);
+        doc.body.appendChild(node(doc, 'div', { class: 'excel-calendar', 'data-calendar-type': 'chores' }, [table]));
         loadScripts(page, ['calendar-lazy-rows.js']);
         domContentLoaded(page);
         const loading = tbody.children.find((r) => r.className === 'calendar-lazy-loading');
@@ -174,7 +186,7 @@ describe('minor 7: the "N more rows..." text', () => {
         assert.ok(loading, 'the lazy window put its "more rows" row in');
         assert.equal(loading.textContent, '12 more rows...');
         const cell = loading.children[0];
-        assert.equal(cell.getAttribute('colspan'), '100');
+        assert.equal(cell.getAttribute('colspan'), String(COLUMNS), 'the loading row spans the table\'s real column count (PT-01), not the old fixed 100');
         assert.equal(cell.getAttribute('style'), 'text-align:center;padding:0.5rem;color:var(--muted);font-size:0.85rem;');
         assert.equal(cell.children[0].className, 'calendar-lazy-loading__text');
     });

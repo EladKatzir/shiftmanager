@@ -7,9 +7,10 @@ developer's app (`:5000`) or the dev `app.db` (the snapshot reads it once, `mode
 Plain Python + Playwright (no pytest) and Windows PowerShell 5.1 (`pwsh` is not installed). All commands below run from the
 repository root.
 
-**Two agents, two lanes (HX-04).** Everything on this page describes **lane 1**, which is what you get when you give no lane. A second,
-fully separate instance - **lane 2**, `127.0.0.1:5198` - can run at the same time for another agent: see [Two lanes](#two-lanes-hx-04)
-(`-Lane 2` / `--lane 2` on every command; **a command without a lane acts on lane 1**).
+**Browser lanes (HX-04; lanes 3-5 added by PT-S0).** Everything on this page describes **lane 1**, which is what you get when you give no lane. Up to four
+further, fully separate instances - **lanes 2 to 5**, `127.0.0.1:5198` / `5197` / `5196` / `5195` - can run at the same time for other agents: see
+[Browser lanes](#browser-lanes-hx-04) (`-Lane N` / `--lane N` on every command; **a command without a lane acts on lane 1**). The playtest data for the PT
+tasks is loaded into a lane as described in [Playtest repro](#playtest-repro-pt-tasks).
 
 ## One-time prerequisites
 
@@ -95,7 +96,7 @@ set (they write fixtures / probes into the isolated DB, or are slow). A test sel
 
 | Option | Meaning |
 |---|---|
-| `-Lane 1\|2` | Which instance (default 1 = everything on this page; 2 = the second lane, see [Two lanes](#two-lanes-hx-04)). `SM_LANE` does the same when `-Lane` is not given - set it in the SAME command line, never "once per shell" (an agent's tool calls do not keep environment variables; a command without a lane acts on lane 1); the two must agree; anything else is refused (exit 64). Ports are never free-form: `-MailPort` is accepted only when it equals the lane's mail port. |
+| `-Lane 1\|2\|3\|4\|5` | Which instance (default 1 = everything on this page; 2-5 = the other lanes, see [Browser lanes](#browser-lanes-hx-04)). `SM_LANE` does the same when `-Lane` is not given - set it in the SAME command line, never "once per shell" (an agent's tool calls do not keep environment variables; a command without a lane acts on lane 1); the two must agree; anything else is refused (exit 64). Ports are never free-form: `-MailPort` is accepted only when it equals the lane's mail port. |
 | *(none)* | Build the current checkout (uncommitted changes included, recorded as `buildDirty`) -> `%TEMP%\sm-notes-pub`. |
 | `-Build <sha>` | Check the commit out with `git worktree add --detach %TEMP%\sm-notes-wt\<sha>` (your working tree is never touched) and publish to `%TEMP%\sm-notes-pub-<sha>`. |
 | `-KeepDb` | Restart on the existing copy (no new copy). The HMAC secret is reused so API keys created earlier still work. |
@@ -137,18 +138,28 @@ venv launchers) the listener is a different executable and the script aborts wit
 | `%TEMP%\sm-notes-evid\<run id>\` | Evidence of one run: `summary.json`, per-test JSON, screenshots, `fixture_writes.jsonl`. |
 | `%TEMP%\sm-notes-logs\` | `instance.out.log` / `instance.err.log`, publish logs, mail sink logs. |
 
-Lane 2 writes the same names with the suffix `-l2` (`sm-notes-env-l2.json`, `sm-notes-db-l2\`, ...): see [Two lanes](#two-lanes-hx-04). The dense performance
-data files live in `%TEMP%\sm-notes-dense\` (lane 2: `sm-notes-dense-l2\`), see "Performance baseline".
+Lane N (2-5) writes the same names with the suffix `-lN` (`sm-notes-env-l2.json`, `sm-notes-db-l3\`, ...): see [Browser lanes](#browser-lanes-hx-04). The dense performance
+data files live in `%TEMP%\sm-notes-dense\` (lane N: `sm-notes-dense-lN\`), see "Performance baseline".
 
-## Two lanes (HX-04)
+## Browser lanes (HX-04)
 
-Two agents can each have a browser lane **at the same time**. A *lane* is a complete, separate copy of everything the harness creates; the
-two lanes share nothing but the frozen source snapshot, which both only read.
+(This section was called "Two lanes" until PT-S0 added lanes 3-5 on the owner's ruling R174, "open as many browser lanes as you need"; a reference to
+"Two lanes" means this section.)
 
-| | **Lane 1** (default - no lane given) | **Lane 2** |
+Up to five agents can each have a browser lane **at the same time**. A *lane* is a complete, separate copy of everything the harness creates; the
+lanes share nothing but the frozen source snapshot, which all of them only read. Lane N's app listens on `127.0.0.1:(5200 - N)`, its mail sink on
+`127.0.0.1:(5300 - N)`, and every folder and file name of lanes 2-5 is lane 1's name plus the suffix `-lN`:
+
+| Lane | App | Mail sink (`-Mail`) | Suffix | Start / stop it with |
+|---|---|---|---|---|
+| **1** (default - no lane given) | `127.0.0.1:5199` | `127.0.0.1:5299` | none | `run_isolated.ps1` / `stop_isolated.ps1` (no lane) - **during the playtest phase this is the owner's instance: never touch it** |
+| 2 | `127.0.0.1:5198` | `127.0.0.1:5298` | `-l2` | `-Lane 2` / `--lane 2` |
+| 3 | `127.0.0.1:5197` | `127.0.0.1:5297` | `-l3` | `-Lane 3` / `--lane 3` |
+| 4 | `127.0.0.1:5196` | `127.0.0.1:5296` | `-l4` | `-Lane 4` / `--lane 4` |
+| 5 | `127.0.0.1:5195` | `127.0.0.1:5295` | `-l5` | `-Lane 5` / `--lane 5` |
+
+| | **Lane 1** (default) | **Lane N** (2-5; shown for lane 2, N = 3, 4, 5 alike) |
 |---|---|---|
-| App | `127.0.0.1:5199` | `127.0.0.1:5198` |
-| Mail sink (`-Mail`) | `127.0.0.1:5299` | `127.0.0.1:5298` |
 | DB copy | `%TEMP%\sm-notes-db\app.db` | `%TEMP%\sm-notes-db-l2\app.db` |
 | Env file (read by `common.py`) | `%TEMP%\sm-notes-env.json` | `%TEMP%\sm-notes-env-l2.json` (also records `"lane": 2`) |
 | Logs | `%TEMP%\sm-notes-logs` | `%TEMP%\sm-notes-logs-l2` |
@@ -159,36 +170,41 @@ two lanes share nothing but the frozen source snapshot, which both only read.
 | **Shared, read-only** | `%TEMP%\sm-notes-src` (the frozen snapshot; each lane copies it with the SQLite online-backup API, `mode=ro`) | same |
 
 The dense data files are the only other folder a lane writes (`db.py backup <app.db> <file>`) and starts from (`run_isolated.ps1 -SourceDb <file>`,
-`perf_paired.py --m1 / --m0`). **Each lane has its own folder, and a lane starts only from its own** (decision: the other lane may regenerate or delete its
-files at any time, and a shared folder would make two agents overwrite each other's `dense_M0.db`): `run_isolated.ps1` refuses a `-SourceDb` inside the other
-lane's dense folder and `perf_paired.py` refuses such a `--m1` / `--m0`. A file outside both folders is fine.
+`perf_paired.py --m1 / --m0`). **Each lane has its own folder, and a lane starts only from its own** (decision: another lane may regenerate or delete its
+files at any time, and a shared folder would make two agents overwrite each other's `dense_M0.db`): `run_isolated.ps1` refuses a `-SourceDb` inside another
+lane's dense folder and `perf_paired.py` refuses such a `--m1` / `--m0`. A file outside every lane's folder is fine - that is why the playtest snapshot
+(see "Playtest repro") lives in `%TEMP%\sm-notes-playtest-snap`, which belongs to no lane.
 
 Lane 1 is exactly what the harness was before HX-04: no lane given = lane 1, same ports, same folders, same env file bytes (it does not gain a
-`lane` key), same messages. Only lanes 1 and 2 exist; every name above derives from the lane number - a port or folder is never given free-form
+`lane` key), same messages. Only lanes 1 to 5 exist; every name above derives from the lane number - a port or folder is never given free-form
 (`-MailPort` is only accepted when it equals the lane's own, and `SM_ENV_FILE`, which has always been there, is still validated against the lane).
+Lanes 3-5 are the lane-2 rules with another number (ports 5197-5195, mail sinks 5297-5295, suffixes `-l3` ... `-l5`); `lane.py --selftest` checks every pair of
+lanes against each other. Hand-opened browsers share cookies per HOST, not per port (see "Browser state"): `127.0.0.1:5198` and `127.0.0.1:5197` share one
+cookie jar in ONE profile, so use one browser profile (or the harness's own fresh contexts) per lane.
 
 ### Start, test, stop
 
 ```powershell
-# lane 2: write the lane on EVERY command (a PowerShell / Bash tool call of an agent does not keep environment variables from the call before)
+# lane N (2-5; shown for lane 2 - replace the 2 by 3, 4 or 5 in EVERY command): write the lane on every command (a PowerShell / Bash tool call of an agent
+# does not keep environment variables from the call before)
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Lane 2 -Build <sha>
 python tests\e2e\notes-excel\run_e2e.py --lane 2 --only "smoke*"
 powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 -Lane 2 -RemoveWorktrees
-# a Python entry point without a --lane option (set_switch.py, capture_baselines.py, perf_paired.py, fixtures\*.py ...): SM_LANE in the SAME command line
+# a Python entry point without a --lane option (set_switch.py, capture_baselines.py, perf_paired.py, pt_kit.py, fixtures\*.py ...): SM_LANE in the SAME command line
 $env:SM_LANE = '2'; python tests\e2e\notes-excel\set_switch.py on --no-probe
 ```
 
-* **A command without a lane acts on lane 1.** That default is what keeps lane 1 exactly as it was, and it is the one dangerous mistake of a lane-2 agent:
-  `stop_isolated.ps1` without `-Lane 2` stops the OTHER agent's instance; `run_isolated.ps1` without `-Lane 2` stops it, deletes and republishes lane 1's
-  publish folder and replaces lane 1's DB copy; `run_e2e.py` without `--lane 2` tests lane 1.
+* **A command without a lane acts on lane 1.** That default is what keeps lane 1 exactly as it was, and it is the one dangerous mistake of an agent on lane 2-5:
+  `stop_isolated.ps1` without `-Lane N` stops the OTHER agent's instance (during the playtest phase: the owner's); `run_isolated.ps1` without `-Lane N` stops it,
+  deletes and republishes lane 1's publish folder and replaces lane 1's DB copy; `run_e2e.py` without `--lane N` tests lane 1.
 * **Never rely on `SM_LANE` "once per shell".** The Bash / PowerShell tool calls of an agent do not keep environment variables from one call to the next, so a
-  lane set earlier is gone when the next command runs and that command silently acts on lane 1. Pass `-Lane 2` (the PowerShell scripts) or `--lane 2`
+  lane set earlier is gone when the next command runs and that command silently acts on lane 1. Pass `-Lane N` (the PowerShell scripts) or `--lane N`
   (`run_e2e.py`) on **every** command, or set `SM_LANE` in the same command line (`$env:SM_LANE = '2'; python ...` in PowerShell, `SM_LANE=2 python ...` in
   Bash). The Python entry points other than `run_e2e.py` (`set_switch.py`, `capture_baselines.py`, `perf_paired.py`, `fixtures\*.py`, ...) have no `--lane`
   option and take the lane from `SM_LANE` only, so for them the same command line is the only way. `-Lane` / `--lane` and `SM_LANE` must agree; `run_e2e.py`
   and `perf_paired.py` pass their lane on to the processes they start.
-* The first `-Build` of a lane takes a full publish (about 150 MB under `%TEMP%`, a checkout of the repository under `sm-notes-wt-l2`):
-  delete them when you are done (`stop_isolated.ps1 -Lane 2 -RemoveWorktrees` removes the checkouts of THAT lane only; remove the publish folder
+* The first `-Build` of a lane takes a full publish (about 150 MB under `%TEMP%`, a checkout of the repository under `sm-notes-wt-lN`):
+  delete them when you are done (`stop_isolated.ps1 -Lane N -RemoveWorktrees` removes the checkouts of THAT lane only; remove the publish folder
   and the lane's DB / log / evidence folders yourself, by exact name - see Rules, 5).
 
 ### Why every lane publishes its own copy of a build
@@ -196,32 +212,32 @@ $env:SM_LANE = '2'; python tests\e2e\notes-excel\set_switch.py on --no-probe
 `run_isolated.ps1` deletes and rebuilds its publish folder on every start (a running instance's folder is never published into, because the
 previous instance is stopped first), and the app WRITES into its own publish folder (the owner archives land in `<publish folder>\Archives`;
 `output_probes.py` reads them there). A publish folder shared by two running instances would therefore be rebuilt under the other lane, and
-two apps would share archives. The safest choice is **no sharing**: lane 2 builds from its own checkout (`dotnet publish` also writes `obj\` /
-`bin\` into the checkout it runs in, so two lanes cannot share a checkout either) into `sm-notes-pub[-<sha>]-l2`. A lane can only ever delete
+two apps would share archives. The safest choice is **no sharing**: lane N builds from its own checkout (`dotnet publish` also writes `obj\` /
+`bin\` into the checkout it runs in, so two lanes cannot share a checkout either) into `sm-notes-pub[-<sha>]-lN`. A lane can only ever delete
 a publish folder that carries its own suffix (`run_isolated.ps1` proves it before it removes anything); the price is one extra publish per lane.
 
 ### Guards (per lane)
 
 * **`stop_isolated.ps1`** considers only the listener on its OWN lane's `127.0.0.1` port, by PID, and only when the executable is
-  `ShiftManager.exe` in that lane's publish folder: lane 1 = `sm-notes-pub*` but never a `...-l2` folder, lane 2 = `sm-notes-pub[-<7 hex>]-l2`
-  exactly. The other lane's instance, the owner's app on `:5000` and anything else are reported (PID + path) and never killed; the mail sink is
+  `ShiftManager.exe` in that lane's publish folder: lane 1 = `sm-notes-pub*` but never a `...-l2` ... `...-l5` folder, lane N = `sm-notes-pub[-<7 hex>]-lN`
+  exactly. Another lane's instance, the owner's app on `:5000` and anything else are reported (PID + path) and never killed; the mail sink is
   stopped only when it is the PID in this lane's env file, runs `mail_sink.py` and was started with this lane's `--port`. `-RemoveWorktrees`
-  removes only the checkouts under this lane's `sm-notes-wt[-l2]`.
+  removes only the checkouts under this lane's `sm-notes-wt[-lN]`.
 * **`run_isolated.ps1`** takes its start-up stop from the same script with the same lane, refuses `-SourceDb` = either lane's instance DB, and
   proves that the publish folder it is about to delete is a publish folder of its lane.
 * **Python (`common.py`)** fixes the lane at import (`SM_LANE`, default 1) and `load_config()` aborts unless the env file belongs to that lane:
   its `lane` key (absent = 1), `SM_BASE` = the lane's URL, `SM_DB` inside the lane's DB folder and equal to the connection string the instance
   started with, `SM_EVID` inside the lane's evidence root, `publishDir` a publish folder of the lane, the mail sink on the lane's port; an `SM_BASE`
   / `SM_DB` / `SM_EVID` environment variable may only confirm them. `verify_instance()` additionally needs the PID in the lane's env file to be
-  the listener on the lane's port. A lane-2 test therefore cannot reach lane 1's instance, database or evidence folder - and the reverse - even
+  the listener on the lane's port. A test of lane N therefore cannot reach another lane's instance, database or evidence folder even
   with a hand-edited or swapped env file (`SM_ENV_FILE`). `db.fixture_write` / `fixture_insert_many` accept only files inside the lane's DB folder.
-* **`test_bv08_perf`** refuses to run (before any request) while the other lane's instance listens on its port, on any address, and
-  `--arg perf_record=default` (or a path to the committed `baseline/perf_e02fd55.json`) is refused on any lane but 1, up front: the committed baseline
-  has one canonical writer (a session baseline in a file under `%TEMP%` stays possible on lane 2).
-* **`perf_paired.py`** refuses to start while the other lane's instance listens, and again before every instance it starts; every child it starts gets the
+* **`test_bv08_perf`** refuses to run (before any request) while ANOTHER lane's instance listens on its port, on any address (so a performance run needs the other
+  four lanes idle), and `--arg perf_record=default` (or a path to the committed `baseline/perf_e02fd55.json`) is refused on any lane but 1, up front: the committed
+  baseline has one canonical writer (a session baseline in a file under `%TEMP%` stays possible on lanes 2-5).
+* **`perf_paired.py`** refuses to start while another lane's instance listens, and again before every instance it starts; every child it starts gets the
   lane explicitly (`run_isolated.ps1 -Lane N`, `stop_isolated.ps1 -Lane N`, `SM_LANE=N`), and a failed start of a counted instance prints the exit code only.
-* **`capture_baselines.py`** writes the committed baseline files from lane 1 only (a lane-2 capture needs `--out`); `baselines.py` normalizes a
-  lane-2 publish folder (`sm-notes-pub[-<sha>]-l2`) to the same `sm-notes-pub-<build>` placeholder as lane 1's.
+* **`capture_baselines.py`** writes the committed baseline files from lane 1 only (a capture on lanes 2-5 needs `--out`); `baselines.py` normalizes the
+  publish folder of lanes 2-5 (`sm-notes-pub[-<sha>]-lN`) to the same `sm-notes-pub-<build>` placeholder as lane 1's.
 
 ### Browser state
 
@@ -230,27 +246,64 @@ The harness never shares a profile: each `run_e2e.py` process launches its own C
 `browser.new_context()` (a fresh, in-memory cookie jar; no `storage_state`, cookie file or user-data folder is written anywhere), so two
 concurrent runs - one per lane - cannot see each other's cookies. The one on-disk profile, P0-04's `--arg warm_profile=<dir>` (HTTP cache +
 cookies), is keyed by lane: its marker file records the lane (lane 1 keeps the bare build sha as ever) and `--arg warm=check` refuses a profile
-primed on the other lane. **Do not drive both lanes from one hand-opened browser** (your own Chrome, a Playwright MCP session): use one profile
+primed on another lane. **Do not drive two lanes from one hand-opened browser** (your own Chrome, a Playwright MCP session): use one profile
 per lane, or the second login replaces the first.
 
 ### Rules
 
-1. **One agent per lane.** Never start, stop or test on a lane you were not given; never delete the other lane's folders.
-2. **Performance only with the other lane idle** (no instance, and no build or test run next to it): `test_bv08_perf` checks the listener, the
+1. **One agent per lane.** Never start, stop or test on a lane you were not given; never delete another lane's folders.
+2. **Performance only with every other lane idle** (no instance, and no build or test run next to it): `test_bv08_perf` checks the listeners, the
    rest is on you.
-3. **A timing-sensitive result obtained while both lanes ran is re-run alone before it counts** (perf numbers, TTFB, anything with a
-   threshold on milliseconds, a flaky wait that passed only on the second try). Say in the report which lane was busy.
+3. **A timing-sensitive result obtained while another lane ran is re-run alone before it counts** (perf numbers, TTFB, anything with a
+   threshold on milliseconds, a flaky wait that passed only on the second try). Say in the report which lanes were busy.
 4. Committed baselines (`capture_baselines.py` without `--out`, `test_bv08_perf --arg perf_record=default`) are written from lane 1 only, on a fresh copy of the golden build, as before.
 5. Clean up what your lane created (publish folder, `-Build` checkout, DB copy, logs, evidence you do not need, dense data files): disk is tight.
-   **Never clean up with a `sm-notes-*` wildcard** (nor `sm-notes-pub*`, `sm-notes-db*`, `sm-notes-evid*`, `sm-notes-dense*`): lane 1's names are
-   PREFIXES of lane 2's, so a wildcard run from lane 1 deletes lane 2's folders (and `sm-notes-src`, the snapshot both lanes share). Lane 1 removes
-   exact names it created (`sm-notes-pub-<sha>`, `sm-notes-db`, ...); lane 2 touches only names that carry `-l2` (`sm-notes-pub-<sha>-l2`,
-   `sm-notes-db-l2`, `sm-notes-env-l2.json`, ...), which no lane-1 name does. List what a pattern would match before deleting anything.
+   **Never clean up with a `sm-notes-*` wildcard** (nor `sm-notes-pub*`, `sm-notes-db*`, `sm-notes-evid*`, `sm-notes-dense*`, nor `*-l*`): lane 1's names are
+   PREFIXES of every other lane's, so a wildcard run from lane 1 deletes the folders of lanes 2-5 (and `sm-notes-src`, the snapshot all lanes share, and
+   `sm-notes-playtest-snap`, the playtest snapshot). Lane 1 removes exact names it created (`sm-notes-pub-<sha>`, `sm-notes-db`, ...); lane N touches only
+   names that carry `-lN` (`sm-notes-pub-<sha>-l3`, `sm-notes-db-l3`, `sm-notes-env-l3.json`, ...), which no other lane's name does. List what a pattern would
+   match before deleting anything.
 
 `python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (no instance, no browser; runs a few PowerShell and Python
-sub-processes): the lane table, "no lane = today's constants", the PowerShell mirror giving the same decisions as Python (including which
-`ShiftManager.exe` each lane's stop script may stop), cross-lane refusals of base URL / DB / evidence / publish folder / mail port / env file,
-the perf, perf-record and baseline guards, the dense-data folder rule, the warm-profile marker and the `--lane` option.
+sub-processes): the lane table of all five lanes, "no lane = today's constants", the PowerShell mirror giving the same decisions as Python (including which
+`ShiftManager.exe` each lane's stop script may stop), cross-lane refusals of base URL / DB / evidence / publish folder / mail port / env file for every pair
+of lanes, the perf, perf-record and baseline guards, the dense-data folder rule, the warm-profile marker and the `--lane` option.
+
+## Playtest repro (PT tasks)
+
+The owner's playtest ran on **lane 1**, which during the playtest phase is the owner's own instance: nobody starts, stops, writes to, logs in on or deletes anything
+of it. The PT tasks' browser proofs need the playtest's data (its users, desks, molecules, shifts and assignments) on a lane of their own, with working logins for
+the two people the owner played, `yuval@d360.dom` and `talia@d360.dom`. `run_isolated.ps1 -SourceDb <lane 1's app.db>` is refused on purpose (a lane never starts
+from another lane's instance database), so `pt_kit.py` (PT-00) does the two steps:
+
+1. **Snapshot** - `python tests\e2e\notes-excel\pt_kit.py snapshot`: a read-only online backup of lane 1's database (the SQLite backup API, source opened
+   `mode=ro`; lane 1 keeps running and is not locked or written) into `%TEMP%\sm-notes-playtest-snap\playtest_<UTC stamp>.db` plus a `.json` sidecar (size, SHA-256,
+   source). That folder belongs to no lane, so every lane may start from it. One snapshot per wave is enough (`pt_kit.py latest` prints the newest path); it is a point-in-time
+   copy, so row ids quoted in a report are valid for that file only. `snapshot` refuses a destination inside any lane's folder, a publish folder, a build checkout or the
+   frozen snapshot.
+2. **Load it into your lane N (2-5)** and set the logins. The password comes from `SM_TEST_PWD` (User scope) and is never printed; every command carries the lane:
+
+```powershell
+$snap = python tests\e2e\notes-excel\pt_kit.py latest
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\run_isolated.ps1 -Lane N -Build <sha> -SourceDb $snap
+$env:SM_LANE = 'N'; $env:SM_TEST_PWD = [Environment]::GetEnvironmentVariable('SM_TEST_PWD','User'); python tests\e2e\notes-excel\pt_kit.py set-logins
+# the kit's own proof (offline half + yuval / talia log in + a wrong password is refused); skipped on a lane that does not hold the snapshot
+$env:SM_TEST_PWD = [Environment]::GetEnvironmentVariable('SM_TEST_PWD','User'); python tests\e2e\notes-excel\run_e2e.py --lane N --only "test_pt00*"
+# ... your browser proof (a script: import pt_kit; page = pt_kit.login(context, "talia@d360.dom")) ...
+powershell -ExecutionPolicy Bypass -File tests\e2e\notes-excel\stop_isolated.ps1 -Lane N -RemoveWorktrees
+```
+
+* `set-logins` writes only `PasswordHash` / `PasswordSalt` (the app's own scheme: PBKDF2-SHA256, 100,000 iterations, 16-byte salt, 32-byte hash) and clears a failed-login
+  count / lock-out of the named users in **that lane's** `app.db`; it refuses lane 1 and every path that is not exactly the `app.db` of lane 2-5, refuses unless every named
+  e-mail exists once and is active (all or none), and logs the user ids (never a password, hash or salt) to `<lane evidence root>\pt_kit_audit.jsonl`. The instance may be
+  running. Other e-mails: `pt_kit.py set-logins <email> ...`.
+* `pt_kit.login(context, email)` is `ui.login` (the real login form) and refuses on lane 1. `python tests\e2e\notes-excel\test_pt00_kit_selftest.py` is the offline half
+  of the self-test (no instance; needs `SM_TEST_PWD`).
+* The copy is not the frozen snapshot: the env file records `sourceIsFrozenSnapshot: false`, the dev seeders run again at start (a few seeded rows can differ from lane 1),
+  and the committed baselines / goldens do not apply to it (never capture one from it). `run_e2e.py`'s preflight needs the seeded `moladmin.oren@test` persona, which the
+  playtest copy still has.
+* Clean up what you created, by exact name (lane N's publish folder, DB, logs, evidence, checkout); `%TEMP%\sm-notes-playtest-snap` is shared by all lanes - leave it
+  for the controller.
 
 ## Modules
 
@@ -258,7 +311,8 @@ the perf, perf-record and baseline guards, the dense-data folder rule, the warm-
 |---|---|
 | `qa01_c5_harness_checks.ps1` | QA-01 / C5: two harness guards no normal run provokes. `-Lane N -Check Listener` (lane instance RUNNING): the REAL `Get-ListenerPid` text of `run_isolated.ps1` (parsed out by AST) must return the pid for the right parent + exe and THROW for a wrong parent, a wrong exe, a port nobody listens on and a foreign listener (the lane's mail sink). `-Check ProductionRefusal` (lane STOPPED): the lane's published exe in Production on a throwaway copy of the frozen snapshot WITHOUT `ApiKeyHmacSecret` must exit by itself, never listen and say "ApiKeyHmacSecret is not configured" (Program.cs); the control is `run_isolated.ps1 -Environment Production`, which passes a per-run secret. Exit 0 = every case as expected. |
 | `lane.py`, `lane.ps1` | HX-04: the lane table (ports, folder names, env file) - `lane.py` for Python (`common.py` applies it at import from `SM_LANE`), `lane.ps1` for `run_isolated.ps1` / `stop_isolated.ps1`. `python tests\e2e\notes-excel\lane.py --selftest` is the offline proof (see [Two lanes](#two-lanes-hx-04)). |
-| `common.py` | Reads the lane's env file (`sm-notes-env.json`; lane 2: `sm-notes-env-l2.json`); **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
+| `pt_kit.py`, `test_pt00_kit_selftest.py` | PT-00: the playtest repro kit - `pt_kit.py snapshot` (read-only online backup of lane 1's DB into the lane-free folder `%TEMP%\sm-notes-playtest-snap`), `pt_kit.py latest`, `SM_LANE=N pt_kit.py set-logins` (the test password for yuval / talia in lane N's copy; lanes 2-5 only), `pt_kit.login(context, email)`. The self-test is `run_e2e.py --lane N --only "test_pt00*"` (tags `pt`, `pt00`; not in the default selection) or, offline, `python test_pt00_kit_selftest.py`. See [Playtest repro](#playtest-repro-pt-tasks). |
+| `common.py` | Reads the lane's env file (`sm-notes-env.json`; lane N: `sm-notes-env-lN.json`); **aborts if `SM_DB` differs from the connection string the instance was started with**, is outside `%TEMP%\sm-notes-db`, or the base URL is not `http://127.0.0.1:5199`; redaction (tokens, passwords, API keys, Python-repr `{'password': '...'}` fragments, the known secrets, `register_secret()` for run-time keys); evidence folder; personas (emails only); `Window` = the run's relative dates. |
 | `db.py` | Read helpers (`q`, `scalar`, `count`, ... always `mode=ro`); `clean_window()` / `first_clean_week()` (the first future weeks without calendar data); `table_digests` / `diff_digests` (DB diff); `fixture_write(sql, params, label="QA-...")` and `fixture_insert_many` - the only write paths, refuse any file outside `%TEMP%\sm-notes-db`, require the `QA-` label and audit every write; `backup_db`. |
 | `ui.py` | `login`, personas, `goto`, `reveal_row` (lazy rows), `search_select` (SearchableSelect driver), Quick Entry helpers, `confirm_remove` (two-click chip removal), `served_literal`, `poll_until`, `observe` (bounded wait for something that may NOT happen), `wait_realtime`, `doc_origin` / `wait_new_document` (page reload detection), `NetLog`, `ReloadWatch`, `GridRefreshHold` (keeps the in-place grid refresh pending while a probe reads the grid before it), `api_post`, axe helpers. |
 | `ch_kit.py` | CH-B kit (not a test): `ChBase` (on `ui04_kit.Base`; `open_chores`, `peer` = a real `ChoreChanged` event through a committed Chores draft, `select_mode`, `close_all`, fixture clean-up), `Net` (request / navigation recorder), `PageFetchRoute` (pass / hold / 500 / abort the in-place grid fetch), in-page probes |
@@ -493,8 +547,8 @@ on purpose, and the split is what the file records:
   sub-check, so it fails by design until the last of them has an owner's test: see "Deferred checks and their owners" below). The service-level query count
   is asserted in xUnit (below), and so is the page-level count since SH-01 (`ShiftsPageAnnotationQueryCountTests`); neither is measured by this test.
 
-The commands below are lane 1's. On lane 2: `-Lane 2` on every PowerShell script, `--lane 2` on `run_e2e.py`, `$env:SM_LANE = '2';` in the SAME command line of
-every other Python command (see "Two lanes"), `sm-notes-db-l2` / `sm-notes-dense-l2` instead of `sm-notes-db` / `sm-notes-dense`. A performance run needs the OTHER lane
+The commands below are lane 1's. On lane N (2-5): `-Lane N` on every PowerShell script, `--lane N` on `run_e2e.py`, `$env:SM_LANE = 'N';` in the SAME command line of
+every other Python command (see "Browser lanes"), `sm-notes-db-lN` / `sm-notes-dense-lN` instead of `sm-notes-db` / `sm-notes-dense`. A performance run needs every OTHER lane
 idle, and `perf_record=default` (the committed baseline) is lane 1 only.
 
 ```powershell

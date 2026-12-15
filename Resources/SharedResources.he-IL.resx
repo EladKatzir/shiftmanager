@@ -17934,4 +17934,16 @@
   <data name="Blueprints_DeleteWarn_EmptyInstances" xml:space="preserve">
     <value>לסוג המשמרת '{0}' יש {1} מופעי משמרת ריקים (אף אחד לא משובץ) ב-{2} דסקים. מחיקת הסוג תסיר את כולם מלוח השנה של כל דסק. לא ניתן לבטל פעולה זו.</value>
   </data>
+  <data name="Nav2_SidebarRules" xml:space="preserve">
+    <value>כללי סרגל הצד</value>
+  </data>
+  <data name="SidebarRules_Title" xml:space="preserve">
+    <value>כללי סרגל הצד</value>
+  </data>
+  <data name="SidebarRules_Subtitle" xml:space="preserve">
+    <value>הסתרת פריטי ניווט עבור קבוצות של אנשים. הכללים רק מסתירים: איש לא מקבל או מאבד גישה, ודף מוסתר עדיין נפתח דרך הקישור שלו.</value>
+  </data>
+  <data name="SidebarRules_Empty" xml:space="preserve">
+    <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
+  </data>
 </root>

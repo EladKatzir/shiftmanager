@@ -56,7 +56,13 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         var historyBefore = await ReadHistoryAsync();
         historyBefore.Last().Should().Be(_template.VacuumMigrationId);
 
-        await MigrateLikeStartupAsync();
+        // Migration 3 only: a migration added after it (PT-19 and later) is applied further down and has tests of its own, so this
+        // test keeps asserting what it was written for - that AddCalendarAnnotations adds exactly the six tables and their indexes.
+        await using (var target = PreP008DatabaseTemplate.Context(_cs))
+        {
+            var id = target.Database.GetMigrations().Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+            target.GetService<IMigrator>().Migrate(id);
+        }
         var after = await ReadSchemaAsync();
         var historyAfter = await ReadHistoryAsync();
 
@@ -77,7 +83,9 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         historyAfter.Skip(historyBefore.Count).Should().ContainSingle().Which.Should().EndWith(MigrationSuffix);
         var vacuumIndex = historyAfter.IndexOf(_template.VacuumMigrationId);
         historyAfter[vacuumIndex + 1].Should().EndWith(MigrationSuffix, "AddCalendarAnnotations is migration 3, right after ApiKeyVacuum");
-        (await ReadMigrationOrderAsync()).Should().Equal(historyAfter, "every migration of the assembly is applied, in order, and no other");
+        (await ReadMigrationOrderAsync()).Should().StartWith(historyAfter, "the migrations applied so far are the first ones of the assembly, in order, and no other");
+
+        await MigrateLikeStartupAsync(); // the rest of the assembly (later migrations), the way the application starts
 
         await using var ctxAfter = PreP008DatabaseTemplate.Context(_cs);
         (await ctxAfter.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
