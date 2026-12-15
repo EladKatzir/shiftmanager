@@ -64,7 +64,7 @@ public sealed class SwapCreateAuditNameTests : IAsyncLifetime
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
         var model = new CreateModel(localizer.Object, _db, company.Object, grants.Object, audit.Object,
-            BusyServiceMockFactory.NoOp(), Mock.Of<INotificationService>())
+            BusyServiceMockFactory.NoOp(), Mock.Of<INotificationService>(), Mock.Of<ICompanyLocalizationService>(), Mock.Of<ITenantResolver>())
         {
             SelectedAssignmentId = 700,
             ToUserId = Target
