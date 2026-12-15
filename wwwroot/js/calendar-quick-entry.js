@@ -2446,7 +2446,7 @@
               en: '\u2014 click a cell and type a name to assign; {0} opens commands (assigners).', pieces: [['code', '/']]
             },
             { check: false, nameKey: 'ModesGuide_Mode_FreeText_Name', nameEn: 'Free Text', labelKey: 'ModesGuide_Mode_FreeText_Text',
-              en: '\u2014 click a cell to write free text on it; it is saved when you leave the cell.'
+              en: '\u2014 click a cell to write free text on it; it is saved when you leave the cell. While the box is empty the arrow keys move to the neighbouring cell.'
             }
         ] },
         { kind: 'title', labelKey: 'ModesGuide_Section_Commands', en: 'Quick Entry commands' },

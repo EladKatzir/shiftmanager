@@ -17813,7 +17813,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Free Text</value>
   </data>
   <data name="ModesGuide_Mode_FreeText_Text" xml:space="preserve">
-    <value>— click a cell to write free text on it; it is saved when you leave the cell.</value>
+    <value>— click a cell to write free text on it; it is saved when you leave the cell. While the box is empty the arrow keys move to the neighbouring cell.</value>
   </data>
   <data name="ModesGuide_Section_Commands" xml:space="preserve">
     <value>Quick Entry commands</value>
