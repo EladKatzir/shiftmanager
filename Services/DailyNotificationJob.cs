@@ -189,6 +189,9 @@ public class DailyNotificationJob : BackgroundService
                 // DailyNotificationPreferences (and on the requests/chores the digest lists) hid every row: nobody was found.
                 // The tenant is set to the desk being processed, per loop iteration (the resolver is scoped to this job run).
                 tenantResolver.SetCurrentTenantId(companyId);
+                // Re-review M-1: one scope and one context serve every desk; drop what the previous desk loaded so nothing tracked
+                // there can be fixed up into this desk's reads. (The job only reads; there is nothing to lose.)
+                db.ChangeTracker.Clear();
 
                 // Get users who should receive digest at this time for this company
                 var userIds = await notificationService.GetUsersForDailyDigestAsync(currentTime, companyId);
@@ -212,6 +215,8 @@ public class DailyNotificationJob : BackgroundService
                     // Already served under an earlier desk in this run (multi-desk person): skip.
                     if (!servedUserIds.Add(userId))
                         continue;
+
+                    db.ChangeTracker.Clear();
 
                     try
                     {
