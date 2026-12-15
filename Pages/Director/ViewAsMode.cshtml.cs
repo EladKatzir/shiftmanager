@@ -36,10 +36,13 @@ public class ViewAsModeModel : LocalizedPageModel
     public async Task OnGetAsync()
     {
         var companyIds = await _directorService.GetDirectorCompanyIdsAsync();
-        AssignedCompanies = await _db.Companies
+        // PT-12a: the list prints LocalizedName, so it sorts by it (in the viewer's culture), not by the English slug.
+        AssignedCompanies = (await _db.Companies
             .Where(c => companyIds.Contains(c.Id))
-            .OrderBy(c => c.Name)
-            .ToListAsync();
+            .ToListAsync())
+            .OrderBy(c => c.LocalizedName, StringComparer.Create(System.Globalization.CultureInfo.CurrentUICulture, ignoreCase: true))
+            .ThenBy(c => c.Id)
+            .ToList();
 
         IsCurrentlyViewing = _viewAsModeService.IsViewingAsManager();
         if (IsCurrentlyViewing)

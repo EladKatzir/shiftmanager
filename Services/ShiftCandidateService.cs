@@ -73,8 +73,12 @@ public class ShiftCandidateService : IShiftCandidateService
         // SECURITY-AUDITED: SAFE — molecule-scoped; the endpoint gates molecule access before this runs.
         var companyIds = await _db.Companies.IgnoreQueryFilters()
             .Where(c => c.MoleculeId == moleculeId).Select(c => c.Id).ToListAsync();
-        var names = await _db.Companies.IgnoreQueryFilters()
-            .Where(c => companyIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
+        // PT-12a: the viewer's-language desk name, not the English slug.
+        var names = (await _db.Companies.IgnoreQueryFilters()
+            .Where(c => companyIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
+            .ToListAsync())
+            .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
         var users = await _db.Users.IgnoreQueryFilters()
             .Where(u => u.IsActive && u.AccountType != AccountType.GroupUser && companyIds.Contains(u.CompanyId))
             .OrderBy(u => u.DisplayName)
@@ -91,9 +95,11 @@ public class ShiftCandidateService : IShiftCandidateService
         {
             var users = await _tech.GetEligibleUsersForShiftTypeAsync(moleculeId, shiftType.Id, categoryFilter);
             var companyIds = users.Select(u => u.CompanyId).Distinct().ToList();
-            var names = await _db.Companies.IgnoreQueryFilters()
+            var names = (await _db.Companies.IgnoreQueryFilters()
                 .Where(c => companyIds.Contains(c.Id))
-                .ToDictionaryAsync(c => c.Id, c => c.Name);
+                .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
+                .ToListAsync())
+                .ToDictionary(c => c.Id, c => OrgNames.Desk(c.Name, c.DisplayName, c.NameHe));
             return users.Select(u => new EligibleCandidateDto(
                 u.Id, u.DisplayName, names.GetValueOrDefault(u.CompanyId))).ToList();
         }
