@@ -1,14 +1,18 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Api;
+using ShiftManager.Services;
 using ShiftManager.Services.Housekeeping;
 
 namespace ShiftManager.Tests.Helpers;
@@ -35,9 +39,11 @@ public sealed class HousekeepingWorld : IAsyncDisposable
 
     private readonly ServiceProvider _provider;
 
-    private HousekeepingWorld(SqliteDbContextFixture fixture, string root, FixedTimeProvider time, IConfiguration configuration, ServiceProvider provider, int deskId)
+    private HousekeepingWorld(
+        SqliteDbContextFixture fixture, string root, FixedTimeProvider time, IConfiguration configuration, ServiceProvider provider, int deskId, Mock<IClientTelemetryService> telemetry)
     {
         Fixture = fixture;
+        Telemetry = telemetry;
         Root = root;
         Time = time;
         Configuration = configuration;
@@ -60,6 +66,9 @@ public sealed class HousekeepingWorld : IAsyncDisposable
 
     public int DeskId { get; }
 
+    /// <summary>The client-telemetry service the job's scope resolves (cleanup returns 0/0/0 unless a test sets it up otherwise).</summary>
+    public Mock<IClientTelemetryService> Telemetry { get; }
+
     public IServiceProvider Services => _provider;
 
     public IServiceScopeFactory Scopes => _provider.GetRequiredService<IServiceScopeFactory>();
@@ -79,15 +88,35 @@ public sealed class HousekeepingWorld : IAsyncDisposable
             foreach (var kv in config) settings[kv.Key] = kv.Value;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
 
+        var telemetry = new Mock<IClientTelemetryService>();
+        telemetry.Setup(t => t.CleanupOldDataAsync(It.IsAny<int>())).ReturnsAsync((0, 0, 0));
+
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddScoped(_ => fixture.CreateContext());
+        services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
+        services.AddScoped(_ => Mock.Of<ITenantResolver>());
+        services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddSingleton(telemetry.Object);
         configure?.Invoke(services);
         var provider = services.BuildServiceProvider();
 
-        return new HousekeepingWorld(fixture, root, new FixedTimeProvider(nowUtc ?? DefaultNow), configuration, provider, company.Id);
+        return new HousekeepingWorld(fixture, root, new FixedTimeProvider(nowUtc ?? DefaultNow), configuration, provider, company.Id, telemetry);
     }
 
     public MonthlyArchiver NewArchiver() => new(Scopes, Settings, NullLogger<MonthlyArchiver>.Instance, Time);
+
+    public SystemAuditWriter NewAuditWriter() => new(Scopes, NullLogger<SystemAuditWriter>.Instance);
+
+    public DataHousekeepingJob NewJob(IMonthlyArchiver? archiver = null) =>
+        new(Scopes, archiver ?? NewArchiver(), Settings, NewAuditWriter(), NullLogger<DataHousekeepingJob>.Instance, Time);
+
+    /// <summary>The audit rows of one action, oldest first (read across desks).</summary>
+    public async Task<List<AuditLog>> AuditRowsAsync(string action)
+    {
+        await using var db = Fixture.CreateContext();
+        return await db.AuditLogs.IgnoreQueryFilters().Where(a => a.Action == action).OrderBy(a => a.Id).ToListAsync();
+    }
 
     // ---- rows -----------------------------------------------------------------------------------------------------------
 
@@ -142,7 +171,7 @@ public sealed class HousekeepingWorld : IAsyncDisposable
         if (conn.State != System.Data.ConnectionState.Open) conn.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"SELECT COUNT(*) FROM \"{sqlTable}\"" + (where is null ? "" : " WHERE " + where);
-        return Convert.ToInt64(cmd.ExecuteScalar());
+        return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
     public List<int> Ids(string sqlTable, string? where = null)
