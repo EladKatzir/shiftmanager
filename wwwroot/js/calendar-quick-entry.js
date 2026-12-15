@@ -2020,11 +2020,12 @@
         };
     }
 
-    // A row to land on: not a group header, and rendered - not hidden by the row-visibility rule (a collapsed group, the Shifts filter:
-    // display none; a row the lazy loader has not reached: calendar-lazy-hidden).
+    // A row to land on: not a group header, and rendered - not hidden by the row-visibility rule (calendar-lazy-rows.js: a collapsed
+    // group, the filter, a row the lazy loader has not reached; every one of them is an inline display: none). The loader's class
+    // calendar-lazy-hidden is NOT asked: while a search is active the lazy window is lifted, the rows are displayed and keep the class.
     function isLandingRow(tr) {
         if (tr.classList.contains('excel-calendar__group-header')) return false;
-        if (tr.hidden || tr.classList.contains('calendar-lazy-hidden')) return false;
+        if (tr.hidden) return false;
         if (tr.style && tr.style.display === 'none') return false;
         return tr.offsetParent !== null;          // null = not rendered; undefined (a DOM without layout) = taken as rendered
     }
