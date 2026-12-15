@@ -327,6 +327,7 @@ public partial class DatabaseBackupService : BackgroundService
             var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, prune: pruneAfterwards, cancellationToken: cancellationToken);
             finalPath = finalized.FinalPath;
             backupFileName = Path.GetFileName(finalPath);
+            await AuditRetentionSkippedAsync(verified, pruneAfterwards, finalized.Zipped, backupFileName, cancellationToken);
             if (finalized.Zipped)
             {
                 // Backups from before PT-29 are still uncompressed: compress the ones the rotation kept.
@@ -354,6 +355,38 @@ public partial class DatabaseBackupService : BackgroundService
             }
 
             throw;
+        }
+    }
+
+    /// <summary>
+    /// PT-29 (R171): when the newest nightly backup cannot be trusted to rotate the folder on its account (it failed its integrity
+    /// check, or could not be zipped), retention skips the verified backups; that is audited, through the system writer because a
+    /// background job has no user and no desk of its own. A failing audit store never costs the backup.
+    /// </summary>
+    private async Task AuditRetentionSkippedAsync(bool verified, bool markedUnverified, bool zipped, string fileName, CancellationToken cancellationToken)
+    {
+        if (_audit is null)
+            return;
+
+        var reasons = new List<string>();
+        if (!verified)
+            reasons.Add(markedUnverified
+                ? "the backup failed its integrity check (kept as an unverified backup; verified backups are not rotated)"
+                : "the backup failed its integrity check and could not be renamed to the unverified kind (nothing is rotated)");
+        if (!zipped)
+            reasons.Add("the backup could not be zipped (the uncompressed copy is kept; nothing is rotated)");
+        if (reasons.Count == 0)
+            return;
+
+        try
+        {
+            await _audit.WriteAsync(
+                new AuditEntry("BackupRetentionSkipped", "Backup", null, "Backup retention skipped: " + string.Join("; ", reasons), fileName),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            BackupLog.RetentionSkippedAuditFailed(_logger, ex, fileName);
         }
     }
 
