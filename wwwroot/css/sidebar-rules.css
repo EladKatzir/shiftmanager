@@ -249,3 +249,34 @@
 .sr-preview__item--group {
     font-weight: var(--font-semibold);
 }
+
+/* =====================================================================
+   Contrast guards (browser check of PT-19..21: F-1 dark theme, F-2 light theme).
+
+   F-1  The "New rule" link is an anchor, so site.css's :root[data-theme="dark"] a (0,2,1) and a:hover (0,3,1) out-ranked
+        .btn--primary and painted --primary text on the --primary button (1.00:1). The Save button has the same pair in the dark
+        theme (white on #5B9BD5 = 2.96:1). Inside the editor and the dark theme the primary button is --primary-strong, the
+        dark-mode surface for white text (7.1:1), with --primary-contrast text in ONE rule per state; the colour is !important so
+        no link rule can take it back. Same pair as the .cal-tab--active fix in site.css. The light theme needs nothing
+        (white on --primary 11.5:1, hovered 9.0:1).
+   F-2  .badge--warning is --warning on --warning-soft: 2.14:1 in the light theme. Inside the editor the text is --text on the
+        badge's own soft surface (14.9:1 light, 10.3:1 dark); no dark badge override exists, so the plain scoped rule is enough.
+        The depth-0 header rows sit on --surface-soft, where --text-muted is 4.31:1 in the light theme: their captions use --text.
+   ===================================================================== */
+
+:root[data-theme="dark"] .sr .btn--primary,
+:root[data-theme="dark"] .sr .btn--primary:hover,
+:root[data-theme="dark"] .sr .btn--primary:active {
+    background-color: var(--primary-strong);
+    border-color: var(--primary-strong);
+    color: var(--primary-contrast) !important;
+}
+
+.sr .badge--warning {
+    color: var(--text);
+}
+
+.sr-row[data-depth="0"] .sr-row__route,
+.sr-row[data-depth="0"] .sr-row__note {
+    color: var(--text);
+}

@@ -6794,6 +6794,53 @@ code {
 }
 
 /* ----------------------------------------
+   Anchor Buttons in the Dark Theme (a.btn--*, D22): keep a readable button label
+   ----------------------------------------
+   An anchor styled as a button (<a class="btn btn--primary">) is caught by the dark link rules above, (0,2,1) and :hover (0,3,1),
+   which out-rank every .btn--* variant's own text colour (components.css, (0,1,0)): the label became --primary on the variant's
+   surface. Measured from the dark tokens (AnchorButtonDarkThemeTests computes every variant and state):
+     primary     --primary on --primary 1.00:1. White on the dark --primary is only 2.96:1 even without the link rule, so the pair
+                 is --primary-strong (#2A5A8F, the dark-mode surface for white text) with --primary-contrast: 7.10:1, one rule per
+                 state, the same pair as the .cal-tab--active fix.
+     danger      --primary on --danger 1.21:1; success 1.20:1. The dark surfaces are bright (--danger #FC8181, --success #52B788)
+                 and their token text is white (2.4:1 even without the link rule), so the label is the dark ink --bg:
+                 7.6 / 7.5:1 at rest, 9.1 / 9.2:1 hovered, 5.6 / 5.5:1 on the pressed 85% mix. The outline-danger combination keeps
+                 its own readable hover pair (components.css), so it is left out with :not(.btn--outline).
+     secondary,  --primary on --surface-soft is 4.28:1 while pressed (5.3-5.7:1 at rest and hovered), so both keep their own
+     ghost       text colour, --text, in every state.
+     outline     --primary / --primary-hover on --bg, --surface and --primary-soft are 4.7:1 or more: no rule needed.
+   Scoped to a.btn--<variant>: a plain link keeps the dark link colour above, and the light theme has no link rule at all. The
+   colour is !important (a pressed/hovered state must not lose it); only the primary pair also sets its surface. A <button> with
+   .btn--primary is not an anchor and keeps its token pair (2.96:1 in the dark theme; a page can scope its own fix, see
+   sidebar-rules.css). components.css stays untouched.
+   ---------------------------------------- */
+:root[data-theme="dark"] a.btn--primary,
+:root[data-theme="dark"] a.btn--primary:hover,
+:root[data-theme="dark"] a.btn--primary:active {
+  background-color: var(--primary-strong);
+  border-color: var(--primary-strong);
+  color: var(--primary-contrast) !important;
+}
+
+:root[data-theme="dark"] a.btn--secondary,
+:root[data-theme="dark"] a.btn--secondary:hover,
+:root[data-theme="dark"] a.btn--secondary:active,
+:root[data-theme="dark"] a.btn--ghost,
+:root[data-theme="dark"] a.btn--ghost:hover,
+:root[data-theme="dark"] a.btn--ghost:active {
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline),
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline):hover,
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline):active,
+:root[data-theme="dark"] a.btn--success,
+:root[data-theme="dark"] a.btn--success:hover,
+:root[data-theme="dark"] a.btn--success:active {
+  color: var(--bg) !important;
+}
+
+/* ----------------------------------------
    Dark Mode: Table Header & Cell Text
    ---------------------------------------- */
 :root[data-theme="dark"] th {
