@@ -365,12 +365,21 @@
         return corner;
     }
 
-    function markCornersAsButtons() {
-        if (!cornerCanOpenFilter()) return;
+    // F-B (lane-3 browser check): calendar.css draws the corner as a dropdown on EVERY calendar (pointer cursor, the caret), so a page with no
+    // filter dialog (Team, Overview) showed a clickable-looking corner that does nothing. The look belongs where the filter exists: a corner on a
+    // page that defines none is marked data-filter-none="1", which site.css turns into the plain cursor and no caret. The markup the server
+    // writes is unchanged (every switch-off byte pin is what it was). Re-run after an in-place refresh, like the role/tabindex below.
+    function markCorners() {
+        var canOpen = cornerCanOpenFilter();
         document.querySelectorAll(CORNER_SELECTOR).forEach(function (corner) {
             if (corner.getAttribute('data-filter-wired') === '1') return;
-            corner.setAttribute('role', 'button');
-            corner.setAttribute('tabindex', '0');
+            if (canOpen) {
+                corner.removeAttribute('data-filter-none');
+                corner.setAttribute('role', 'button');
+                corner.setAttribute('tabindex', '0');
+            } else {
+                corner.setAttribute('data-filter-none', '1');
+            }
         });
     }
 
@@ -387,9 +396,9 @@
     });
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', markCornersAsButtons);
+        document.addEventListener('DOMContentLoaded', markCorners);
     } else {
-        markCornersAsButtons();
+        markCorners();
     }
-    document.addEventListener('calendar:grid-refreshed', markCornersAsButtons);
+    document.addEventListener('calendar:grid-refreshed', markCorners);
 })();

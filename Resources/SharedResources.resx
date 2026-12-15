@@ -18112,6 +18112,27 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} cell note(s) and free-text entr(ies) on shift type '{0}' will be kept but will lose their link to the shift, so they will no longer show on the calendar.</value>
   </data>
+  <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
+    <value>Hide from my calendar</value>
+  </data>
+  <data name="Blueprints_ShowOnMyCalendar" xml:space="preserve">
+    <value>Show on my calendar</value>
+  </data>
+  <data name="Blueprints_HiddenForDeskBadge" xml:space="preserve">
+    <value>Hidden on this desk</value>
+  </data>
+  <data name="Blueprints_HideFromMyCalendar_Tooltip" xml:space="preserve">
+    <value>Stops this desk's Shifts calendars from drawing the shift type. Assignments are kept: a row that has someone assigned in the viewed period is still shown. Other desks are not affected.</value>
+  </data>
+  <data name="Blueprints_DeleteHideInstead" xml:space="preserve">
+    <value>To stop it showing on your calendar, use "Hide from my calendar" on this page instead.</value>
+  </data>
+  <data name="AuditAction_ShiftTypeHiddenForDesk" xml:space="preserve">
+    <value>Shift Type Hidden For Desk</value>
+  </data>
+  <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
+    <value>Shift Type Shown For Desk</value>
+  </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>These items are not part of the navigation: {0}.</value>
   </data>
@@ -18267,5 +18288,65 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Housekeeping_VacuumFailed" xml:space="preserve">
     <value>Compacting did not finish. The database was not changed.</value>
+  </data>
+  <data name="Timeline_ShiftTitle" xml:space="preserve">
+    <value>Shift — {0}</value>
+  </data>
+  <data name="Timeline_ShiftTitleShadowing" xml:space="preserve">
+    <value>Shift — {0} (Shadowing)</value>
+  </data>
+  <data name="Timeline_Training" xml:space="preserve">
+    <value>Training: {0}</value>
+  </data>
+  <data name="Timeline_Hours" xml:space="preserve">
+    <value>{0:F1} hours</value>
+  </data>
+  <data name="Timeline_Shadowing" xml:space="preserve">
+    <value>Shadowing: {0}</value>
+  </data>
+  <data name="Timeline_Vacation" xml:space="preserve">
+    <value>Vacation</value>
+  </data>
+  <data name="Timeline_After" xml:space="preserve">
+    <value>After</value>
+  </data>
+  <data name="Timeline_Day" xml:space="preserve">
+    <value>Day</value>
+  </data>
+  <data name="Timeline_DayLabel" xml:space="preserve">
+    <value>{0} day</value>
+  </data>
+  <data name="Timeline_OneDay" xml:space="preserve">
+    <value>1 day</value>
+  </data>
+  <data name="Timeline_Days" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Timeline_OnDutyHakam" xml:space="preserve">
+    <value>On-Duty Hakam</value>
+  </data>
+  <data name="Timeline_OnDutyLead" xml:space="preserve">
+    <value>On-Duty Lead</value>
+  </data>
+  <data name="Timeline_Chore" xml:space="preserve">
+    <value>Chore: {0}</value>
+  </data>
+  <data name="ShiftType_HOME_AM" xml:space="preserve">
+    <value>After (AM)</value>
+  </data>
+  <data name="ShiftType_HOME_PM" xml:space="preserve">
+    <value>After (PM)</value>
+  </data>
+  <data name="Calendar_Error_ShiftInstanceBelongsToAnotherDesk" xml:space="preserve">
+    <value>This shift belongs to another desk and can only be deleted from there.</value>
+  </data>
+  <data name="PendingSecondApproval" xml:space="preserve">
+    <value>Pending second approval</value>
+  </data>
+  <data name="Warning_ShiftProgramService_OverwriteSkippedOtherDesk" xml:space="preserve">
+    <value>Skipped {0}: the shift on that date belongs to another desk, so it was left as it is.</value>
+  </data>
+  <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
+    <value>This is a built-in name from the system translation. It can't be renamed here.</value>
   </data>
 </root>

@@ -6,6 +6,13 @@ namespace ShiftManager.Models;
 public class ShiftInstance : IBelongsToCompany
 {
     public int Id { get; set; }
+
+    /// <summary>
+    /// Provenance: the desk whose user created this molecule-wide row (see <c>ShiftAssignScope.ResolveInstanceCompanyIdAsync</c>).
+    /// It is NOT an ownership scope and says nothing about whose shift this is: never filter a person's or a desk's shifts by
+    /// it (PD-1). A person's shifts are the <see cref="ShiftAssignment"/> rows that name the person; a desk's shifts are the
+    /// assignment rows stamped with the desk (<c>Services/PersonShiftQueries</c>).
+    /// </summary>
     public int CompanyId { get; set; }
     public int ShiftTypeId { get; set; }
     public ShiftType ShiftType { get; set; } = null!;

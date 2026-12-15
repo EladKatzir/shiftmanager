@@ -8,6 +8,7 @@ using ShiftManager.Models.Support;
 using ShiftManager.Services;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -23,8 +24,10 @@ namespace ShiftManager.Pages.Home
         private readonly ILogger<IndexModel> _logger;
         private readonly IWhoIsOnShiftService _whoIsOnShiftService;
         private readonly IAnnouncementService _announcementService;
+        private readonly ICompanyLocalizationService _names;
+        private readonly ITenantResolver _tenantResolver;
 
-        public IndexModel(AppDbContext context, ICompanyContext companyContext, IGrantService grantService, ILogger<IndexModel> logger, IWhoIsOnShiftService whoIsOnShiftService, IAnnouncementService announcementService)
+        public IndexModel(AppDbContext context, ICompanyContext companyContext, IGrantService grantService, ILogger<IndexModel> logger, IWhoIsOnShiftService whoIsOnShiftService, IAnnouncementService announcementService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
         {
             _context = context;
             _companyContext = companyContext;
@@ -32,10 +35,15 @@ namespace ShiftManager.Pages.Home
             _logger = logger;
             _whoIsOnShiftService = whoIsOnShiftService;
             _announcementService = announcementService;
+            _names = names;
+            _tenantResolver = tenantResolver;
         }
 
         // Common properties (all users)
         public ShiftAssignment? NextShift { get; set; }
+
+        /// <summary>The next shift's type name for the badge. PT-12b: in the viewer's language (see LoadCommonDataAsync).</summary>
+        public string? NextShiftName { get; set; }
         public int UnreadNotificationsCount { get; set; }
         public List<UserNotification> RecentNotifications { get; set; } = new();
         public int ShiftsThisWeek { get; set; }
@@ -108,6 +116,10 @@ namespace ShiftManager.Pages.Home
             // Common data for all users
             await LoadCommonDataAsync(userId, companyId, today, startOfWeek, endOfWeek);
 
+            // PT-15 fix (M-2): the manager card is about the VIEWED desk (the switcher-aware resolver), not the home claim desk; the
+            // employee card and the common data keep the claim desk, as before.
+            var viewedDeskId = _tenantResolver.GetCurrentTenantId();
+
             // Role-specific data
             if (!IsAdmin)
             {
@@ -115,11 +127,11 @@ namespace ShiftManager.Pages.Home
             }
             else if (IsAdmin && !IsDirector)
             {
-                await LoadManagerDataAsync(companyId, today);
+                await LoadManagerDataAsync(viewedDeskId, today);
             }
             else if (IsDirector)
             {
-                await LoadDirectorDataAsync(companyId, today, userId);
+                await LoadDirectorDataAsync(viewedDeskId, today, userId);
             }
 
             // Active company announcements (everyone) — preserved from the legacy landing.
@@ -129,11 +141,15 @@ namespace ShiftManager.Pages.Home
         internal async Task LoadCommonDataAsync(int userId, int companyId, DateOnly today, DateOnly startOfWeek, DateOnly endOfWeek)
         {
             // Phase 2C: Parallelize independent queries using Task.WhenAll
-            var nextShiftTask = _context.ShiftAssignments
+            // PT-13a (PD-1, Q5 = A): "my shifts" are the person's own assignments, any desk, read by the person.
+            // The viewed/home desk is NOT a filter here: ShiftInstance.CompanyId is provenance (the desk that created
+            // the molecule-wide row), and the tenant filter on the required ShiftInstance navigation used to drop every
+            // shift on an instance stamped with another desk.
+            var nextShiftTask = PersonShiftQueries.AssignmentsOf(_context, userId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
                 .Include(sa => sa.User)
-                .Where(sa => sa.UserId == userId && sa.CompanyId == companyId && sa.ShiftInstance.WorkDate >= today)
+                .Where(sa => sa.ShiftInstance.WorkDate >= today)
                 .OrderBy(sa => sa.ShiftInstance.WorkDate)
                 .FirstOrDefaultAsync();
 
@@ -146,11 +162,10 @@ namespace ShiftManager.Pages.Home
                 .Take(5)
                 .ToListAsync();
 
-            var weekShiftsTask = _context.ShiftAssignments
+            var weekShiftsTask = PersonShiftQueries.AssignmentsOf(_context, userId)
                 .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
-                .Where(sa => sa.UserId == userId && sa.CompanyId == companyId
-                    && sa.ShiftInstance.WorkDate >= startOfWeek && sa.ShiftInstance.WorkDate < endOfWeek)
+                .Where(sa => sa.ShiftInstance.WorkDate >= startOfWeek && sa.ShiftInstance.WorkDate < endOfWeek)
                 .ToListAsync();
 
             // Wait for all queries to complete in parallel
@@ -158,6 +173,11 @@ namespace ShiftManager.Pages.Home
 
             // Extract results
             NextShift = nextShiftTask.Result;
+            // PT-12b: the badge names the shift type in the viewer's language, resolved for the VIEWED desk (an override a desk
+            // set reads under that desk's tenant; the instance's stamp is provenance, not the desk being looked at).
+            NextShiftName = NextShift?.ShiftInstance?.ShiftType is { } nextType
+                ? await _names.ResolveShiftTypeNameAsync(nextType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name)
+                : null;
             var notifications = notificationsTask.Result;
             var weekShifts = weekShiftsTask.Result;
 
@@ -217,18 +237,16 @@ namespace ShiftManager.Pages.Home
             DeclinedRequestsCount = requests.Count(r => r.Status == RequestStatus.Declined);
         }
 
-        private async Task LoadManagerDataAsync(int companyId, DateOnly today)
+        internal async Task LoadManagerDataAsync(int companyId, DateOnly today)
         {
             var next30Days = today.AddDays(30);
 
             // Phase 2C: Parallelize independent queries using Task.WhenAll
-            var shiftsInPeriodTask = _context.ShiftInstances
-                .Where(si => si.CompanyId == companyId && si.WorkDate >= today && si.WorkDate < next30Days)
+            // PT-15 (PD-1): the desk's shifts are the instances of the assignments stamped with the desk (plus never-staffed
+            // instances stamped with it). ShiftInstance.CompanyId is provenance, so comparing the instance's desk with the
+            // assignment's desk counted a shift as unassigned whenever the two differed.
+            var shiftsInPeriodTask = PersonShiftQueries.InstancesOfDesks(_context, new[] { companyId }, today, next30Days.AddDays(-1))
                 .Include(si => si.ShiftType)
-                .ToListAsync();
-
-            var assignmentsTask = _context.ShiftAssignments
-                .Where(sa => sa.CompanyId == companyId && sa.UserId != null && sa.ShiftInstance.WorkDate >= today && sa.ShiftInstance.WorkDate < next30Days)
                 .ToListAsync();
 
             var pendingTimeOffTask = _context.TimeOffRequests
@@ -240,15 +258,16 @@ namespace ShiftManager.Pages.Home
                 .CountAsync();
 
             // Wait for all queries to complete in parallel
-            await Task.WhenAll(shiftsInPeriodTask, assignmentsTask, pendingTimeOffTask, pendingSwapsTask);
+            await Task.WhenAll(shiftsInPeriodTask, pendingTimeOffTask, pendingSwapsTask);
 
             // Extract results
             var shiftsInPeriod = shiftsInPeriodTask.Result;
-            var assignments = assignmentsTask.Result;
             PendingTimeOffCount = pendingTimeOffTask.Result;
             PendingSwapsCount = pendingSwapsTask.Result;
 
-            var assignmentsByShift = assignments.GroupBy(a => a.ShiftInstanceId).ToDictionary(g => g.Key, g => g.Count());
+            // "Assigned" is the whole instance's filled slots (all desks): a shared molecule-wide instance is staffed when
+            // all of its slots are, not when the viewed desk's own rows reach StaffingRequired. Counts only.
+            var assignmentsByShift = await PersonShiftQueries.FilledSlotCountsAsync(_context, shiftsInPeriod.Select(si => si.Id).ToList());
 
             UnassignedShiftsCount = shiftsInPeriod.Count(si =>
             {

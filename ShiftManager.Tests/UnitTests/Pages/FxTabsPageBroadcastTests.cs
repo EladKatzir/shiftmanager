@@ -42,7 +42,8 @@ public sealed class FxTabsPageBroadcastTests : IDisposable
         loc.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
         loc.Setup(l => l[It.IsAny<string>(), It.IsAny<object[]>()]).Returns<string, object[]>((k, _) => new LocalizedString(k, k));
         var page = new IndexModel(loc.Object, _kit.Db, NullLogger<IndexModel>.Instance, new ShiftTabService(_kit.Db, _kit.Shifts),
-            Mock.Of<IJobTypeService>(), grants.Object, Mock.Of<ICompanyContext>(), Mock.Of<IAuditLogService>());
+            Mock.Of<IJobTypeService>(), grants.Object, Mock.Of<ICompanyContext>(), Mock.Of<IAuditLogService>(),
+            new ShiftNameResolverDouble().Object, Mock.Of<ITenantResolver>());
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, W.Admin.ToString(CultureInfo.InvariantCulture)) }, "fx2-test"))

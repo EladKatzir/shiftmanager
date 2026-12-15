@@ -27,6 +27,16 @@ public class BusyService : IBusyService
 
     private const int OverrideTokenExpiryMinutes = 5;
 
+    /// <summary>
+    /// PT-12b (review I-4): the display name of a shift type in conflict text and busy chips - the app's resource strings in the
+    /// UI language (see <see cref="ShiftTypeNames.FromResources"/>), no longer the computed English name. Display text only: no
+    /// scheduling rule reads it.
+    /// </summary>
+    private string ShiftName(string key, string? nameKey, string? nameHe, string? nameEn)
+        => ShiftTypeNames.FromResources(_localizer,
+            new ShiftType { Key = key, NameKey = nameKey, NameHe = nameHe, NameEn = nameEn },
+            CultureInfo.CurrentUICulture.Name);
+
     public BusyService(
         AppDbContext db,
         IStringLocalizer<SharedResources> localizer,
@@ -67,7 +77,9 @@ public class BusyService : IBusyService
                 sa.ShiftInstance.ShiftType.Key,
                 sa.ShiftInstance.ShiftType.Start,
                 sa.ShiftInstance.ShiftType.End,
-                ShiftTypeNameEn = sa.ShiftInstance.ShiftType.NameEn
+                ShiftTypeNameEn = sa.ShiftInstance.ShiftType.NameEn,
+                ShiftTypeNameHe = sa.ShiftInstance.ShiftType.NameHe,
+                ShiftTypeNameKey = sa.ShiftInstance.ShiftType.NameKey
             })
             .ToListAsync();
 
@@ -103,7 +115,7 @@ public class BusyService : IBusyService
             BusyShiftHit? shiftHit = userShift == null
                 ? null
                 : new BusyShiftHit(
-                    Name: new ShiftType { Key = userShift.Key, NameEn = userShift.ShiftTypeNameEn }.Name,
+                    Name: ShiftName(userShift.Key, userShift.ShiftTypeNameKey, userShift.ShiftTypeNameHe, userShift.ShiftTypeNameEn),
                     Start: userShift.Start.ToString("HH:mm", CultureInfo.InvariantCulture),
                     End: userShift.End.ToString("HH:mm", CultureInfo.InvariantCulture),
                     IsHome: userShift.Key == ShiftType.KEY_HOME || userShift.Key == ShiftType.KEY_HOME_PM || userShift.Key == ShiftType.KEY_HOME_AM,
@@ -307,13 +319,15 @@ public class BusyService : IBusyService
             {
                 sa.ShiftInstance.ShiftType.Key,
                 sa.ShiftInstance.ShiftType.NameEn,
+                sa.ShiftInstance.ShiftType.NameHe,
+                sa.ShiftInstance.ShiftType.NameKey,
                 sa.ShiftInstance.ShiftType.Start,
                 sa.ShiftInstance.ShiftType.End
             })
             .FirstOrDefaultAsync();
         if (existingShift != null)
         {
-            var name = new ShiftType { Key = existingShift.Key, NameEn = existingShift.NameEn }.Name;
+            var name = ShiftName(existingShift.Key, existingShift.NameKey, existingShift.NameHe, existingShift.NameEn);
             warnings.Add(new ValidationIssue(
                 "SHIFT_EXISTS_CONFLICT", _localizer["Warning_ShiftExistsOnHomeDate"],
                 ValidationSeverity.Warning, ValidationCategory.HomeConflict,
@@ -529,7 +543,9 @@ public class BusyService : IBusyService
                       || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_PM
                       || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_AM,
                 ShiftKey = sa.ShiftInstance.ShiftType.Key,
-                ShiftNameEn = sa.ShiftInstance.ShiftType.NameEn
+                ShiftNameEn = sa.ShiftInstance.ShiftType.NameEn,
+                ShiftNameHe = sa.ShiftInstance.ShiftType.NameHe,
+                ShiftNameKey = sa.ShiftInstance.ShiftType.NameKey
             }).ToListAsync();
 
         // A neighbour blocks concurrency only if its column says so AND it isn't a presence status.
@@ -552,7 +568,7 @@ public class BusyService : IBusyService
                             Key: "OVERLAP",
                             Category: "Overlap",
                             ResourceType: "shift",
-                            ResourceName: new ShiftType { Key = ra.ShiftKey, NameEn = ra.ShiftNameEn }.Name,
+                            ResourceName: ShiftName(ra.ShiftKey, ra.ShiftNameKey, ra.ShiftNameHe, ra.ShiftNameEn),
                             Date: ra.WorkDate,
                             StartTime: ra.Start.ToString("HH:mm", CultureInfo.InvariantCulture),
                             EndTime: ra.End.ToString("HH:mm", CultureInfo.InvariantCulture))));
@@ -628,7 +644,7 @@ public class BusyService : IBusyService
                         Key: "SHIFT_EXISTS_CONFLICT",
                         Category: "HomeConflict",
                         ResourceType: "shift",
-                        ResourceName: new ShiftType { Key = realShiftOnDate.ShiftKey, NameEn = realShiftOnDate.ShiftNameEn }.Name,
+                        ResourceName: ShiftName(realShiftOnDate.ShiftKey, realShiftOnDate.ShiftNameKey, realShiftOnDate.ShiftNameHe, realShiftOnDate.ShiftNameEn),
                         Date: realShiftOnDate.WorkDate,
                         StartTime: realShiftOnDate.Start.ToString("HH:mm", CultureInfo.InvariantCulture),
                         EndTime: realShiftOnDate.End.ToString("HH:mm", CultureInfo.InvariantCulture))));
@@ -872,13 +888,15 @@ public class BusyService : IBusyService
             {
                 sa.ShiftInstance.ShiftType.Key,
                 sa.ShiftInstance.ShiftType.NameEn,
+                sa.ShiftInstance.ShiftType.NameHe,
+                sa.ShiftInstance.ShiftType.NameKey,
                 sa.ShiftInstance.ShiftType.Start,
                 sa.ShiftInstance.ShiftType.End
             })
             .FirstOrDefaultAsync();
         if (existingShift != null)
         {
-            var name = new ShiftType { Key = existingShift.Key, NameEn = existingShift.NameEn }.Name;
+            var name = ShiftName(existingShift.Key, existingShift.NameKey, existingShift.NameHe, existingShift.NameEn);
             warnings.Add(new ValidationIssue(
                 "SHIFT_EXISTS_CONFLICT", _localizer["Warning_ShiftExistsOnHomeDate"],
                 ValidationSeverity.Warning, ValidationCategory.HomeConflict,

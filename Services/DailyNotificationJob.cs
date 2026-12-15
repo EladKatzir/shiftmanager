@@ -134,7 +134,8 @@ public class DailyNotificationJob : BackgroundService
         _logger.LogInformation("Daily Notification Job stopped");
     }
 
-    private async Task ProcessDailyDigestsAsync(CancellationToken stoppingToken)
+    // internal for the tests (InternalsVisibleTo): the job is driven without the hosted-service loop.
+    internal async Task ProcessDailyDigestsAsync(CancellationToken stoppingToken)
     {
         // F-05: Generate job-execution ID for log correlation (background jobs have no HTTP context)
         var jobExecutionId = $"job-daily-{Guid.NewGuid():N}";
@@ -146,11 +147,17 @@ public class DailyNotificationJob : BackgroundService
         using var serviceScope = _serviceProvider.CreateScope();
         var db = serviceScope.ServiceProvider.GetRequiredService<AppDbContext>();
         var notificationService = serviceScope.ServiceProvider.GetRequiredService<INotificationService>();
+        var tenantResolver = serviceScope.ServiceProvider.GetRequiredService<ITenantResolver>();
 
-        // Get all companies
+        // Get all companies (in id order, so a person with a preference on several desks is served deterministically)
         var companyIds = await db.Companies
+            .OrderBy(c => c.Id)
             .Select(c => c.Id)
             .ToListAsync();
+
+        // D11: one digest (and one set of day-before reminders) per PERSON per run. A multi-desk person has one preference row
+        // per (user, desk); without this she would be mailed once per desk.
+        var servedUserIds = new HashSet<int>();
 
         _logger.LogInformation("Found {CompanyCount} companies to check", companyIds.Count);
 
@@ -164,6 +171,14 @@ public class DailyNotificationJob : BackgroundService
 
             try
             {
+                // D11: this job has no HttpContext, so the tenant resolver answers 0 and the tenant filter on
+                // DailyNotificationPreferences (and on the requests/chores the digest lists) hid every row: nobody was found.
+                // The tenant is set to the desk being processed, per loop iteration (the resolver is scoped to this job run).
+                tenantResolver.SetCurrentTenantId(companyId);
+                // Re-review M-1: one scope and one context serve every desk; drop what the previous desk loaded so nothing tracked
+                // there can be fixed up into this desk's reads. (The job only reads; there is nothing to lose.)
+                db.ChangeTracker.Clear();
+
                 // Get users who should receive digest at this time for this company
                 var userIds = await notificationService.GetUsersForDailyDigestAsync(currentTime, companyId);
 
@@ -182,6 +197,12 @@ public class DailyNotificationJob : BackgroundService
                 {
                     if (stoppingToken.IsCancellationRequested)
                         break;
+
+                    // Already served under an earlier desk in this run (multi-desk person): skip.
+                    if (!servedUserIds.Add(userId))
+                        continue;
+
+                    db.ChangeTracker.Clear();
 
                     try
                     {

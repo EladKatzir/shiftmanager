@@ -88,9 +88,10 @@ public class ScheduleExportService : IScheduleExportService
         var endDate = DateOnly.FromDateTime(request.EndDate);
 
         // Query shift instances with assignments
-        var shiftInstancesQuery = _db.ShiftInstances
-            .Include(si => si.ShiftType)
-            .Where(si => si.WorkDate >= startDate && si.WorkDate <= endDate);
+        // PT-15 (PD-1): the desk's shifts are the instances of the assignment rows stamped with the desk (plus never-staffed
+        // instances stamped with it); ShiftInstance.CompanyId is provenance. companyId = the viewed desk (tenant resolver).
+        IQueryable<ShiftInstance> shiftInstancesQuery = PersonShiftQueries.InstancesOfDesks(_db, new[] { companyId }, startDate, endDate)
+            .Include(si => si.ShiftType);
 
         // Apply job type filter if specified
         if (request.JobTypeId.HasValue)
@@ -108,7 +109,7 @@ public class ScheduleExportService : IScheduleExportService
 
         // Get assignments for these shift instances
         var shiftInstanceIds = shiftInstances.Select(si => si.Id).ToList();
-        var assignments = await _db.ShiftAssignments
+        var assignments = await PersonShiftQueries.AssignmentsOfDesk(_db, companyId)
             .Include(sa => sa.User)
             .Where(sa => shiftInstanceIds.Contains(sa.ShiftInstanceId))
             .ToListAsync();
