@@ -1519,6 +1519,13 @@ public partial class UsersModel : LocalizedPageModel
                 }
             }
 
+            // PT-25a: the role change is audited here ALSO in /Admin/AuditLog (the RoleAssignmentAudit row above stays: it is the
+            // role history). One row; the person is the subject; both roles and their templates are named.
+            await _auditLogService.LogUserActionAsync(currentUserId, new AuditEntry(
+                "UserRoleChanged", "User", u.Id,
+                await RoleChangeAuditTextAsync(u, oldRole, oldRoleTemplateId),
+                SubjectUserId: u.Id));
+
             // Notify the affected user of their role change (impactful account change).
             await _notificationService.NotifyAsync(u.Id, NotificationType.RoleChanged,
                 ShiftManager.Services.Notifications.NotificationCategory.Account,
@@ -1528,6 +1535,17 @@ public partial class UsersModel : LocalizedPageModel
             TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_RoleUpdated"], targetRole, u.DisplayName);
         }
         return RedirectToPage();
+    }
+
+    /// <summary>PT-25a: "Changed the role of {person} from {old role} to {new role}", each role followed by its role template when it
+    /// has one ("Manager (role template Lead (900))"). Reads the person and the templates' names; never throws (falls back to bare ids).</summary>
+    private async Task<string> RoleChangeAuditTextAsync(AppUser changed, UserRole oldRole, int? oldRoleTemplateId)
+    {
+        var person = await AuditNameLookup.PersonAsync(_db, changed.Id, _logger);
+        var oldTemplate = oldRoleTemplateId is int oldId ? await AuditNameLookup.RoleTemplateAsync(_db, oldId, _logger) : null;
+        var newTemplate = changed.RoleTemplateId is int newId ? await AuditNameLookup.RoleTemplateAsync(_db, newId, _logger) : null;
+        static string Role(UserRole role, string? template) => template is null ? role.ToString() : $"{role} (role template {template})";
+        return $"Changed the role of {person} from {Role(oldRole, oldTemplate)} to {Role(changed.Role, newTemplate)}";
     }
 
     public async Task<IActionResult> OnPostJobTypeAsync(int id, int? jobTypeId)

@@ -18,6 +18,10 @@ public sealed class AuditCoverageLabelsTests
             // PT-25a requests
             "TimeOffRequestCreated", "TimeOffRequestApproved", "TimeOffRequestFirstApproval", "TimeOffRequestDeclined",
             "TimeOffRequestCanceled", "TimeOffRequestDeleted", "SwapRequestCreated", "SwapRequestApproved", "SwapRequestDeclined",
+            // PT-25a permissions
+            "GrantBackfillExecuted", "OwnerGrantsApplied", "UserManagementGrantsApplied", "GrantDelegationChanged",
+            "RoleTemplateGrantAdded", "RoleTemplateGrantUpdated", "RoleTemplateGrantRemoved", "AllGrantsRepaired", "UserGrantsRepaired",
+            "DirectorCompanyAssigned", "DirectorCompanyRevoked", "DirectorCompanyReassigned", "UserRoleChanged",
         })
             yield return new object[] { action };
     }

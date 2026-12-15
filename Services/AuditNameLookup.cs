@@ -231,5 +231,40 @@ public static class AuditNameLookup
             : $"{giver} gives up {shift}";
     }
 
+    /// <summary>PT-25a: "{grant key} ({grant id}) on role template {template key} ({template id})", the text the role-template edit
+    /// page writes for a template grant change, so the Hub's rows for the same change read the same. RoleTemplate and GrantType carry no
+    /// tenant filter (reference data). A failed lookup gives the bare ids and logs a warning; it never throws.</summary>
+    public static async Task<string> RoleTemplateGrantAsync(AppDbContext db, int roleTemplateId, int grantTypeId, ILogger? logger = null)
+    {
+        try
+        {
+            var names = await db.GrantTypes.AsNoTracking()
+                .Where(gt => gt.Id == grantTypeId)
+                .Select(gt => new { GrantKey = gt.Key, TemplateKey = db.RoleTemplates.Where(t => t.Id == roleTemplateId).Select(t => t.Key).FirstOrDefault() })
+                .FirstOrDefaultAsync();
+            return $"{AuditText.GrantType(grantTypeId, names?.GrantKey)} on role template {AuditText.RoleTemplate(roleTemplateId, names?.TemplateKey)}";
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for role template grant {GrantTypeId}", grantTypeId);
+            return $"(GrantTypeId={grantTypeId}) on role template Id={roleTemplateId}";
+        }
+    }
+
+    /// <summary>PT-25a: "{key} ({id})" or "#{id} (deleted)" for a role template; one query, never throws (a failure gives "#{id}").</summary>
+    public static async Task<string> RoleTemplateAsync(AppDbContext db, int roleTemplateId, ILogger? logger = null)
+    {
+        try
+        {
+            var key = await db.RoleTemplates.AsNoTracking().Where(t => t.Id == roleTemplateId).Select(t => t.Key).FirstOrDefaultAsync();
+            return AuditText.RoleTemplate(roleTemplateId, key);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for role template {RoleTemplateId}", roleTemplateId);
+            return Bare(roleTemplateId);
+        }
+    }
+
     private static string Bare(int id) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"#{id}");
 }

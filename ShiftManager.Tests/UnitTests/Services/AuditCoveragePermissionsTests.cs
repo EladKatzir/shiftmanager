@@ -321,7 +321,7 @@ public sealed class AuditCoveragePermissionsTests : IDisposable
 
     private AdminGrantsController Repair(IGrantService grants, int? actor = W.Admin)
     {
-        var controller = new AdminGrantsController(grants, NullLogger<AdminGrantsController>.Instance, _audit.Object);
+        var controller = new AdminGrantsController(grants, NullLogger<AdminGrantsController>.Instance, _audit.Object, _kit.Db);
         var claims = actor is int id
             ? new[] { new Claim(ClaimTypes.NameIdentifier, id.ToString(CultureInfo.InvariantCulture)) }
             : Array.Empty<Claim>();

@@ -17988,4 +17988,43 @@
   <data name="AuditAction_SwapRequestDeclined" xml:space="preserve">
     <value>בקשת החלפה נדחתה</value>
   </data>
+  <data name="AuditAction_GrantBackfillExecuted" xml:space="preserve">
+    <value>הרצת השלמת הרשאות</value>
+  </data>
+  <data name="AuditAction_OwnerGrantsApplied" xml:space="preserve">
+    <value>הרשאות בעלים הוחלו</value>
+  </data>
+  <data name="AuditAction_UserManagementGrantsApplied" xml:space="preserve">
+    <value>הרשאות ניהול משתמשים הוחלו</value>
+  </data>
+  <data name="AuditAction_GrantDelegationChanged" xml:space="preserve">
+    <value>שונתה היכולת להעביר הרשאה</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantAdded" xml:space="preserve">
+    <value>הרשאה נוספה לתבנית תפקיד</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantUpdated" xml:space="preserve">
+    <value>הרשאה בתבנית תפקיד עודכנה</value>
+  </data>
+  <data name="AuditAction_RoleTemplateGrantRemoved" xml:space="preserve">
+    <value>הרשאה הוסרה מתבנית תפקיד</value>
+  </data>
+  <data name="AuditAction_AllGrantsRepaired" xml:space="preserve">
+    <value>תוקנו ההרשאות של כל המשתמשים</value>
+  </data>
+  <data name="AuditAction_UserGrantsRepaired" xml:space="preserve">
+    <value>תוקנו ההרשאות של משתמש</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyAssigned" xml:space="preserve">
+    <value>מנהל שויך לדסק</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyRevoked" xml:space="preserve">
+    <value>שיוך מנהל לדסק בוטל</value>
+  </data>
+  <data name="AuditAction_DirectorCompanyReassigned" xml:space="preserve">
+    <value>מנהל הועבר לדסק אחר</value>
+  </data>
+  <data name="AuditAction_UserRoleChanged" xml:space="preserve">
+    <value>תפקיד משתמש שונה</value>
+  </data>
 </root>

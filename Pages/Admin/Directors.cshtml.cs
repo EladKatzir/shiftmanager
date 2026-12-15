@@ -163,6 +163,12 @@ public class DirectorsModel : LocalizedPageModel
         _logger.LogInformation("Assigned Director {DirectorEmail} to Company {CompanyName} by {GrantedBy}",
             director.Email, company.Name, currentUserId);
 
+        // PT-25a: who gave which director which desk; the director is the subject.
+        await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry(
+            "DirectorCompanyAssigned", "DirectorCompany", newAssignment.Id,
+            $"Assigned director {AuditText.Person(director.Id, director.DisplayName)} to {AuditText.Desk(company.Id, string.IsNullOrWhiteSpace(company.DisplayName) ? company.Name : company.DisplayName)}",
+            SubjectUserId: director.Id));
+
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DirectorAssignedToCompany"].Value, director.DisplayName, company.LocalizedName);
         return RedirectToPage();
     }
@@ -187,6 +193,16 @@ public class DirectorsModel : LocalizedPageModel
 
         _logger.LogInformation("Revoked Director access for {DirectorEmail} from Company {CompanyName}",
             assignment.User!.Email, assignment.Company!.Name);
+
+        // PT-25a: who took which desk away from which director.
+        var revokeEntry = new AuditEntry(
+            "DirectorCompanyRevoked", "DirectorCompany", assignment.Id,
+            $"Revoked director access of {AuditText.Person(assignment.UserId, assignment.User.DisplayName)} to {AuditText.Desk(assignment.CompanyId, string.IsNullOrWhiteSpace(assignment.Company.DisplayName) ? assignment.Company.Name : assignment.Company.DisplayName)}",
+            SubjectUserId: assignment.UserId);
+        if (int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var revokerId))
+            await _auditLogService.TryLogUserActionAsync(revokerId, revokeEntry);
+        else
+            await _auditLogService.TryLogAsync(revokeEntry);
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DirectorAccessRevoked"].Value, assignment.User.DisplayName, assignment.Company.Name);
         return RedirectToPage();
@@ -225,6 +241,7 @@ public class DirectorsModel : LocalizedPageModel
         }
 
         // Soft delete old, create new
+        var oldCompanyId = assignment.CompanyId;
         assignment.IsDeleted = true;
         assignment.DeletedAt = DateTime.UtcNow;
 
@@ -244,6 +261,18 @@ public class DirectorsModel : LocalizedPageModel
 
         _logger.LogInformation("Reassigned Director {UserId} from Company {OldCompanyId} to {NewCompanyId}",
             assignment.UserId, assignment.CompanyId, newCompanyId);
+
+        // PT-25a: who moved which director from which desk to which; one row.
+        var directorText = await AuditNameLookup.PersonAsync(_db, assignment.UserId, _logger);
+        var deskTexts = await AuditNameLookup.DesksAsync(_db, new[] { oldCompanyId, newCompanyId }, _logger);
+        var reassignEntry = new AuditEntry(
+            "DirectorCompanyReassigned", "DirectorCompany", newAssignment.Id,
+            $"Moved director {directorText} from {deskTexts[oldCompanyId]} to {deskTexts[newCompanyId]}",
+            SubjectUserId: assignment.UserId);
+        if (currentUserId > 0)
+            await _auditLogService.TryLogUserActionAsync(currentUserId, reassignEntry);
+        else
+            await _auditLogService.TryLogAsync(reassignEntry);
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_DirectorReassigned"].Value, company.LocalizedName);
         return RedirectToPage();
