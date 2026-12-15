@@ -305,7 +305,11 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
                 User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "100") }, "fx2"))
             });
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = "Data Source=" + DbPath }).Build();
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Default"] = "Data Source=" + DbPath,
+                    ["Backup:Directory"] = Path.Combine(Directory, "Backups"),   // per test: never the shared <current directory>\Backups
+                }).Build();
             Service = new PurgeService(Db, tenant.Object, archive.Object, Mock.Of<IAuditLogService>(), NullLogger<PurgeService>.Instance,
                 configuration, accessor.Object, cache.Object, new ShiftBroadcaster(Hub, new ChoresPageHarness.FixedSwitch(true), Db, NullLogger<ShiftBroadcaster>.Instance));
         }
@@ -320,25 +324,12 @@ public sealed class FxBulkWriterBroadcastTests : IDisposable
 
     private static async Task<PurgeResult> PurgeAsync(PurgeWorld world, ArchiveDataTypes types)
     {
-        // The pre-purge backup lands in <current directory>\Backups: the one file this creates is removed again afterwards.
-        var backups = Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Backups");
-        var existedBefore = System.IO.Directory.Exists(backups);
-        PurgeResult? result = null;
-        try
+        // The pre-purge backup lands in this world's own Backups folder (Backup:Directory under the temp directory), which is
+        // deleted with the world: it never shares a folder, or a file name, with another test.
+        return await world.Service.PurgeDataAsync(new PurgeRequest
         {
-            result = await world.Service.PurgeDataAsync(new PurgeRequest
-            {
-                CutoffDate = new DateOnly(2025, 1, 1), Types = types, ArchiveConfirmed = true, TypedConfirmation = "DELETE TESTCO BEFORE 2025-01-01"
-            });
-            return result;
-        }
-        finally
-        {
-            if (!string.IsNullOrEmpty(result?.BackupPath) && File.Exists(result.BackupPath))
-                File.Delete(result.BackupPath);
-            if (!existedBefore && System.IO.Directory.Exists(backups) && !System.IO.Directory.EnumerateFileSystemEntries(backups).Any())
-                System.IO.Directory.Delete(backups);
-        }
+            CutoffDate = new DateOnly(2025, 1, 1), Types = types, ArchiveConfirmed = true, TypedConfirmation = "DELETE TESTCO BEFORE 2025-01-01"
+        });
     }
 
     [Fact]

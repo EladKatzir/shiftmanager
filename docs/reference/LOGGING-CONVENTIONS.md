@@ -40,7 +40,8 @@ in the same file don't collide with sibling files.
 | 15000–15099    | `Controllers/Api/V1/UsersController.cs`  | ✅ In use (16 methods cover 26 call sites) |
 | 16000–16099    | `Controllers/Api/V1/FeedbackController.cs` | ✅ In use (17 methods cover 32 call sites) |
 | 17000–17099    | `Services/GriffinService.cs`             | ✅ In use (18 methods cover 26 call sites) |
-| 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (26 methods cover 26 call sites) |
+| 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (22 methods cover 22 call sites; 18040–18043 retired by PT-29, retention moved to `Services/Backup`) |
+| 18100–18199    | `Services/Backup/*` (`BackupLog.cs`)      | ✅ In use (PT-29: 16 of 100 IDs allocated, 18100–18115: zip written / zip failed, retention deleted / delete failed / retention failed, legacy file zipped, restore WAL checkpoint ok / failed, restore side file or scratch file not deleted, 18110 future-dated backups left alone, 18111 retention skipped for a backup that could not be verified and could not be marked unverified, 18112 old pre-purge folder reported at startup, 18113 fallback copy could not be checkpointed, 18114 a nightly that failed its integrity check was kept as an unverified backup (D15), 18115 that rename failed; file names, folders and counts only, never a passphrase or data) |
 | 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |
@@ -292,8 +293,10 @@ The full method-by-method mapping lives in `Services/GriffinService.Logging.cs`.
 
 ### `Services/DatabaseBackupService.cs` — 18000–18099
 
-Service class — pure Pattern A. 26 methods cover 26 call sites (1.00× ratio — every
-event is semantically distinct, no reuse opportunity).
+Service class — pure Pattern A. 22 methods cover 22 call sites (1.00× ratio — every
+event is semantically distinct, no reuse opportunity). PT-29 retired 18040–18043 (the
+2-backup cleanup); the Backups-folder rotation is now `Services/Backup/*`, logged in
+18100–18199 (see the table above).
 
 | Sub-range   | Section                              | Methods | Sites | Description |
 |-------------|--------------------------------------|---------|-------|-------------|
@@ -301,7 +304,7 @@ event is semantically distinct, no reuse opportunity).
 | 18010–18018 | Backup creation                      | 9       | 9     | Per-step lifecycle + DB/file/disk-full errors |
 | 18020–18024 | Cleanup of old backups               | 5       | 5     | Retention policy lifecycle + cleanup-on-failure |
 | 18030–18031 | Restore validation                   | 2       | 2     | Pre-restore checks |
-| 18040–18043 | Statistics                           | 4       | 4     | Disk usage / count / size summary |
+| 18040–18043 | (retired, PT-29)                     | 0       | 0     | Old "keep 2" cleanup; see 18100–18199 |
 | 18050       | Misc                                 | 1       | 1     | Unscheduled diagnostic |
 
 **Note on format specifiers**: `{SizeKB:F1}` and `{Hours:F1}` are valid in source-gen
