@@ -7,7 +7,8 @@
 @{
     Layout = "_Layout";
     ViewData["Title"] = L["HelpNav_Title"];
-    var tree = await Nav.GetVisibleNavAsync(User);
+    // Q3 = A: a help map of the app, so the Owner's sidebar hide rules are NOT applied here.
+    var tree = await Nav.GetVisibleNavAsync(User, applyHideRules: false);
 }
 
 <div class="help-page">

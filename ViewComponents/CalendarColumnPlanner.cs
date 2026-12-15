@@ -28,7 +28,9 @@ public static class CalendarColumnPlanner
     /// <summary>Matches `.excel-calendar--compact .excel-calendar__header-day { min-width: 60px }`.</summary>
     public const int DefaultCompactDayWidth = 60;
 
-    public const int DefaultTotalWidth = 80;
+    /// <summary>PT-03: the weekly-total header ("Total shifts", <c>white-space: nowrap</c>) needs about 101 px in Hebrew;
+    /// 80 px clipped it. A width the user saved still wins.</summary>
+    public const int DefaultTotalWidth = 112;
 
     /// <summary>Narrowest a column may be dragged. The single source of truth: the drag handle
     /// clamps to it, the save endpoint rejects below it, and the view emits it to the DOM.</summary>

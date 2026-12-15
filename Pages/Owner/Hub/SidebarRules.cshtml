@@ -1,0 +1,25 @@
+@page
+@model ShiftManager.Pages.Owner.Hub.SidebarRulesModel
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@using ShiftManager.ViewComponents
+@inject IStringLocalizer<SharedResources> Localizer
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = Localizer["SidebarRules_Title"].Value;
+}
+
+@await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
+{
+    new BreadcrumbItem { Label = Localizer["OwnerHub_Title"], Url = "/Owner/Hub" },
+    new BreadcrumbItem { Label = Localizer["SidebarRules_Title"], IsActive = true }
+})
+
+<div class="page-header">
+    <h1 class="page-title"><loc key="SidebarRules_Title" /></h1>
+    <p class="page-subtitle"><loc key="SidebarRules_Subtitle" /></p>
+</div>
+
+<div class="empty-state">
+    <p><loc key="SidebarRules_Empty" /></p>
+</div>

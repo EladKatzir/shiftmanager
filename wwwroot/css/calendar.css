@@ -4709,6 +4709,10 @@
 
 .excel-calendar__header-total {
   background: var(--surface-soft) !important;
+  /* PT-03 (owner answer Q13 = A): this cell is light, so it carries its own text colour. `.excel-calendar__header th` (0,1,1) sets the
+     white --primary-contrast and out-ranks this rule (0,1,0), hence !important, as for the background. The label span inherits it
+     (`.excel-calendar__header th *`). --text on --surface-soft passes AA in both themes. */
+  color: var(--text) !important;
   text-align: center;
   min-width: 40px;
   max-width: 50px;
