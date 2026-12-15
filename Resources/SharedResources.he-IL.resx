@@ -18153,4 +18153,7 @@
   <data name="Warning_ShiftProgramService_OverwriteSkippedOtherDesk" xml:space="preserve">
     <value>דילוג על {0}: המשמרת בתאריך זה שייכת לדסק אחר ולכן נשארה כפי שהיא.</value>
   </data>
+  <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
+    <value>זהו שם מובנה מתרגום המערכת ואי אפשר לשנות אותו כאן.</value>
+  </data>
 </root>

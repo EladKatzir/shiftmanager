@@ -174,7 +174,10 @@
                 <button type="button"
                         class="btn btn-sm btn-secondary edit-name-btn"
                         data-shift-id="@shiftType.Id"
-                        data-name-key="@shiftType.NameKey">
+                        data-name-key="@shiftType.NameKey"
+                        data-name-en="@Model.CurrentNameEn"
+                        data-name-he="@Model.CurrentNameHe"
+                        data-name-builtin="@(Model.NameIsBuiltIn ? "true" : "false")">
                     <icon name="pencil" /> @Localizer["Blueprints_EditName"]
                 </button>
             }

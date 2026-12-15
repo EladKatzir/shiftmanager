@@ -435,7 +435,7 @@ public sealed class BlueprintsPageKit : IDisposable
     /// <summary>The ONE place that calls the page's constructor (a task that adds a collaborator changes only this method).</summary>
     private BlueprintsModel Construct(BlueprintsConstruction p) => new(
         p.Db,
-        Localization.Object,
+        p.Names ?? Localization.Object,
         p.Audit,
         NullLogger<BlueprintsModel>.Instance,
         p.Tenant,
@@ -471,6 +471,9 @@ public sealed class BlueprintsPageKit : IDisposable
         public IShiftTypeUsageService Usage { get; set; } = null!;
         public IShiftTypeEditPolicy? EditPolicy { get; set; }
         public IJobTypeService JobTypes { get; set; } = null!;
+
+        /// <summary>F-3: a REAL (or other) name resolver instead of the kit's culture-aware mock (null = the mock).</summary>
+        public ICompanyLocalizationService? Names { get; set; }
 
         /// <summary>PT-07: the per-desk hide service (null = not wired, as in a test that predates it).</summary>
         public IDeskShiftVisibilityService? DeskVisibility { get; set; }
