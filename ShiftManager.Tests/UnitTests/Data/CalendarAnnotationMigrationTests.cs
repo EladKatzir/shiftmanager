@@ -56,7 +56,12 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         var historyBefore = await ReadHistoryAsync();
         historyBefore.Last().Should().Be(_template.VacuumMigrationId);
 
-        await MigrateLikeStartupAsync();
+        // Up to AddCalendarAnnotations itself, not "up to the latest": later migrations (PT-22 AuditLogSubjectUser, ...) have
+        // their own tests and must not change what this one pins.
+        await using (var ctx = PreP008DatabaseTemplate.Context(_cs))
+        {
+            ctx.GetService<IMigrator>().Migrate(ctx.Database.GetMigrations().Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal)));
+        }
         var after = await ReadSchemaAsync();
         var historyAfter = await ReadHistoryAsync();
 
@@ -77,11 +82,12 @@ public sealed class CalendarAnnotationMigrationTests : IDisposable
         historyAfter.Skip(historyBefore.Count).Should().ContainSingle().Which.Should().EndWith(MigrationSuffix);
         var vacuumIndex = historyAfter.IndexOf(_template.VacuumMigrationId);
         historyAfter[vacuumIndex + 1].Should().EndWith(MigrationSuffix, "AddCalendarAnnotations is migration 3, right after ApiKeyVacuum");
-        (await ReadMigrationOrderAsync()).Should().Equal(historyAfter, "every migration of the assembly is applied, in order, and no other");
+        (await ReadMigrationOrderAsync()).TakeWhile(m => !m.EndsWith(MigrationSuffix, StringComparison.Ordinal)).Append(historyAfter.Last())
+            .Should().Equal(historyAfter, "every migration up to this one is applied, in order, and no other");
 
+        // Everything after it (the later migrations) is still pending here, and applying them is the later migrations' own tests.
         await using var ctxAfter = PreP008DatabaseTemplate.Context(_cs);
-        (await ctxAfter.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
-        ctxAfter.Database.HasPendingModelChanges().Should().BeFalse("the model snapshot matches the model exactly");
+        (await ctxAfter.Database.GetPendingMigrationsAsync()).Should().NotContain(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
     }
 
     [Fact]
