@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace ShiftManager.Services.Backup;
@@ -8,8 +9,11 @@ namespace ShiftManager.Services.Backup;
 /// <param name="Deleted">Old pre-migration copies the rotation deleted.</param>
 /// <param name="Failed">Old copies the rotation should have deleted and could not.</param>
 /// <param name="RotationError">The rotation threw (the copy itself is still valid).</param>
+/// <param name="SkippedNoPendingMigrations">No copy was taken because the database is already at the newest migration.</param>
+/// <param name="PendingCheckError">The pending-migrations check threw; the copy was taken anyway (the safe side).</param>
 public sealed record PreMigrationBackupResult(
-    string? CopyPath, double CopyKilobytes, IReadOnlyList<string> Deleted, IReadOnlyList<string> Failed, Exception? RotationError);
+    string? CopyPath, double CopyKilobytes, IReadOnlyList<string> Deleted, IReadOnlyList<string> Failed, Exception? RotationError,
+    bool SkippedNoPendingMigrations = false, Exception? PendingCheckError = null);
 
 /// <summary>PT-29 (R171, Q27 = B): the copy of the database taken on application start before a migration, and its rotation.</summary>
 public static class PreMigrationBackup
@@ -21,7 +25,8 @@ public static class PreMigrationBackup
     /// clock was set back) is kept. A failed rotation never invalidates the copy: it is reported in the result.
     /// </summary>
     /// <exception cref="IOException">The copy could not be made.</exception>
-    public static PreMigrationBackupResult TakeAndRotate(string databaseFilePath, string backupDirectory, IConfiguration configuration, DateTime nowLocal)
+    public static PreMigrationBackupResult TakeAndRotate(
+        string databaseFilePath, string backupDirectory, IConfiguration configuration, DateTime nowLocal, Func<bool>? hasPendingMigrations = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (!File.Exists(databaseFilePath))
@@ -46,4 +51,7 @@ public static class PreMigrationBackup
             return new PreMigrationBackupResult(copyPath, kilobytes, Array.Empty<string>(), Array.Empty<string>(), ex);
         }
     }
+
+    /// <summary>True when the database <paramref name="db"/> opens is behind the newest migration (skeleton: always true).</summary>
+    public static bool HasPendingMigrations(DbContext db) => true;
 }
