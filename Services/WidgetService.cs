@@ -56,17 +56,23 @@ public class WidgetService : IWidgetService
     private readonly IGrantService _grantService;
     private readonly IStoreService _storeService;
     private readonly IQuickInfoConfigService _configService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
     public WidgetService(
         AppDbContext context,
         IGrantService grantService,
         IStoreService storeService,
-        IQuickInfoConfigService configService)
+        IQuickInfoConfigService configService,
+        ICompanyLocalizationService names,
+        ITenantResolver tenantResolver)
     {
         _context = context;
         _grantService = grantService;
         _storeService = storeService;
         _configService = configService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     public async Task<OnCallWidgetData> BuildOnCallWidgetAsync(int userId, int currentCompanyId = 0, int moleculeId = 0)
@@ -362,20 +368,22 @@ public class WidgetService : IWidgetService
             .IgnoreQueryFilters()
             .Where(st => (st.NameEn != null && (st.NameEn.Contains("BR") || st.NameEn.Contains("Katzin")))
                       || st.Key.Contains("BR") || st.Key.Contains("Katzin"))
-            .Select(st => new { st.Id, Name = st.NameEn ?? st.Key })
+            .AsNoTracking()
             .ToListAsync();
 
         if (!brShiftTypes.Any()) return contacts;
 
         var brShiftTypeIds = brShiftTypes.Select(st => st.Id).ToList();
-        var shiftTypeNames = brShiftTypes.ToDictionary(st => st.Id, st => st.Name);
 
         // Security: IgnoreQueryFilters — on-call contacts are cross-company by design
+        // PT-15 (PD-1): the desk's on-call people are the assignment rows stamped with the desk; the instance's own stamp
+        // (provenance) is not a filter - a desk member on an instance stamped with another desk was missing from the widget.
+        // SECURITY-AUDITED: bounded by sa.CompanyId == companyId (the viewed desk), as before.
         var onDutyData = await _context.ShiftInstances
             .IgnoreQueryFilters()
-            .Where(si => si.WorkDate == targetDate && si.CompanyId == companyId && brShiftTypeIds.Contains(si.ShiftTypeId))
+            .Where(si => si.WorkDate == targetDate && brShiftTypeIds.Contains(si.ShiftTypeId))
             .Join(
-                _context.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.UserId != null && sa.CompanyId == companyId),
+                PersonShiftQueries.AssignmentsOfDesk(_context, companyId).Where(sa => sa.UserId != null),
                 si => si.Id,
                 sa => sa.ShiftInstanceId,
                 (si, sa) => new { si.ShiftTypeId, sa.UserId }
@@ -396,6 +404,13 @@ public class WidgetService : IWidgetService
                 }
             )
             .ToListAsync();
+
+        // PT-12b: the contact's role names the shift type through the company-localization chain, in the viewer's language (one
+        // resolution per type actually on duty) - it used to print NameEn ?? Key. Review I-3: for the VIEWER's desk, not the listed
+        // desk (a granted desk's contacts are listed for a viewer on another desk; the override table is read for the viewer).
+        var usedTypeIds = onDutyData.Select(d => d.ShiftTypeId).ToHashSet();
+        var shiftTypeNames = await ShiftTypeNames.ResolveAsync(
+            _names, brShiftTypes.Where(st => usedTypeIds.Contains(st.Id)), _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
 
         foreach (var shift in onDutyData)
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
@@ -8,11 +9,15 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
 {
     private readonly AppDbContext _db;
     private readonly IGrantService _grantService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
-    public WhoIsOnShiftService(AppDbContext db, IGrantService grantService)
+    public WhoIsOnShiftService(AppDbContext db, IGrantService grantService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
     {
         _db = db;
         _grantService = grantService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     /// <inheritdoc />
@@ -43,15 +48,14 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
             .Where(st =>
                 (st.MoleculeId != null && accessibleMoleculeIds.Contains(st.MoleculeId.Value)) ||
                 (st.AreaId != null && accessibleAreaIds.Contains(st.AreaId.Value)))
-            .Select(st => new { st.Id, st.NameEn, st.Key })
+            .AsNoTracking()
             .ToListAsync();
 
+        // PT-12b: each type is named once through the company-localization chain (override, resx, NameHe/NameEn, computed name)
+        // for the VIEWER's desk and language - the private English table this service used to carry is gone.
+        var names = await ShiftTypeNames.ResolveAsync(_names, shiftTypes, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
         return shiftTypes
-            .Select(st => new MonitorableShiftType(
-                st.Id,
-                // Mirror ShiftType.Name computed property: NameEn first, then key-based fallback
-                !string.IsNullOrWhiteSpace(st.NameEn) ? st.NameEn : FormatShiftName(st.Key),
-                st.Key))
+            .Select(st => new MonitorableShiftType(st.Id, names[st.Id], st.Key))
             .ToList();
     }
 
@@ -143,10 +147,12 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
         var shiftTypeMeta = await _db.ShiftTypes
             .IgnoreQueryFilters()
             .Where(st => selectedIds.Contains(st.Id))
-            .Select(st => new { st.Id, st.NameEn, st.Key, st.Start, st.End })
+            .AsNoTracking()
             .ToListAsync();
 
         var shiftTypeDict = shiftTypeMeta.ToDictionary(st => st.Id);
+        // PT-12b: one resolution per selected type, for the viewer's desk and language.
+        var shiftTypeNames = await ShiftTypeNames.ResolveAsync(_names, shiftTypeMeta, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
 
         // Build one cube per selected shift type.
         var cubes = new List<ShiftCube>();
@@ -155,9 +161,7 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
             if (!shiftTypeDict.TryGetValue(shiftTypeId, out var meta))
                 continue; // shift type no longer exists — skip gracefully
 
-            var shiftName = !string.IsNullOrWhiteSpace(meta.NameEn)
-                ? meta.NameEn
-                : FormatShiftName(meta.Key);
+            var shiftName = shiftTypeNames[shiftTypeId];
 
             var instance = instances.FirstOrDefault(i => i.ShiftTypeId == shiftTypeId);
 
@@ -219,23 +223,4 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
 
         return cubes;
     }
-
-    /// <summary>
-    /// Mirrors ShiftType.Name computed property fallback for key-based display names.
-    /// Used when NameEn is null/empty (molecule/area shifts without a custom English name).
-    /// </summary>
-    private static string FormatShiftName(string key) => key switch
-    {
-        ShiftType.KEY_MORNING => "Morning Shift",
-        ShiftType.KEY_NOON => "Afternoon Shift",
-        ShiftType.KEY_AFTERNOON => "Afternoon Shift",
-        ShiftType.KEY_NIGHT => "Night Shift",
-        ShiftType.KEY_MIDDLE => "Mid Shift",
-        ShiftType.KEY_EVENING => "Evening Shift",
-        ShiftType.KEY_OFFLINE => "Offline",
-        ShiftType.KEY_HOME => "Home",
-        _ => System.Globalization.CultureInfo.CurrentCulture.TextInfo
-                .ToTitleCase((key.StartsWith("CUSTOM_", StringComparison.OrdinalIgnoreCase)
-                    ? key[7..] : key).Replace('_', ' ').ToLower())
-    };
 }

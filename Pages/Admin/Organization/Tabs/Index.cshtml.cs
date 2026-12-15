@@ -24,6 +24,8 @@ public class IndexModel : LocalizedPageModel
     private readonly IGrantService _grantService;
     private readonly ICompanyContext _companyContext;
     private readonly IAuditLogService _auditLogService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -33,7 +35,9 @@ public class IndexModel : LocalizedPageModel
         IJobTypeService jobTypeService,
         IGrantService grantService,
         ICompanyContext companyContext,
-        IAuditLogService auditLogService) : base(localizer)
+        IAuditLogService auditLogService,
+        ICompanyLocalizationService names,
+        ITenantResolver tenantResolver) : base(localizer)
     {
         _db = db;
         _logger = logger;
@@ -42,6 +46,8 @@ public class IndexModel : LocalizedPageModel
         _grantService = grantService;
         _companyContext = companyContext;
         _auditLogService = auditLogService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     // View models
@@ -132,8 +138,11 @@ public class IndexModel : LocalizedPageModel
             .Where(st => st.MoleculeId == MoleculeId.Value && (st.JobTypeId == JobTypeId || st.JobTypeId == null))
             .OrderBy(st => st.Start)
             .ToListAsync();
+        // PT-12b (review I-4): the editor lists shift types by the company-localization chain, in the UI language, for the VIEWED
+        // desk (it listed NameEn ?? Key in every language). One resolver call per type.
+        var scopeTypeNames = await ShiftTypeNames.ResolveAsync(_names, scopeShiftTypes, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
         ScopeShiftTypes = scopeShiftTypes
-            .Select(st => new ShiftTypeOption(st.Id, string.IsNullOrWhiteSpace(st.NameEn) ? st.Key : st.NameEn!))
+            .Select(st => new ShiftTypeOption(st.Id, scopeTypeNames[st.Id]))
             .ToList();
 
         // Tabs for (molecule, jobtype) with their membership + usage + remembered-by counts.

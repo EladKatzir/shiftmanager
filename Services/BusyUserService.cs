@@ -130,13 +130,17 @@ public class BusyUserService : IBusyUserService
             .ToList();
 
         // Batch query for shifts (exclude Offline shifts as they don't block)
-        var usersWithShifts = await (from a in _db.ShiftAssignments
+        // PT-13b (PD-1): the company's people are the bound (the roster above); their shifts are read by the person, not by
+        // the instance's desk stamp (ShiftInstance.CompanyId is provenance - a desk member working an instance stamped with
+        // another desk showed as free). HOME/OFFLINE are presence statuses, never shifts. Display only: BusyService is the
+        // scheduling authority and is untouched.
+        var usersWithShifts = await (from a in PersonShiftQueries.AssignmentsOfUsers(_db, users)
                                      join si in _db.ShiftInstances on a.ShiftInstanceId equals si.Id
                                      join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
-                                     where si.CompanyId == companyId &&
-                                           si.WorkDate == date &&
+                                     where si.WorkDate == date &&
                                            a.UserId != null &&
                                            st.Key != ShiftType.KEY_OFFLINE && // Offline doesn't count as busy (use Key instead of computed property)
+                                           st.Key != ShiftType.KEY_HOME && st.Key != ShiftType.KEY_HOME_AM && st.Key != ShiftType.KEY_HOME_PM && // HOME presence, same rule
                                            (excludeShiftTypeId == null || st.Id != excludeShiftTypeId) &&
                                            // Time overlap check (simplified - assumes same-day shifts)
                                            st.Start < end && start < st.End
@@ -237,14 +241,15 @@ public class BusyUserService : IBusyUserService
         }).ToList();
 
         // --- Shifts: single query for the entire date range ---
-        var shiftData = await (from a in _db.ShiftAssignments
+        // PT-13b (PD-1): read by the person across the company roster (see GetBusyUsersAsync); HOME/OFFLINE are not shifts.
+        var shiftData = await (from a in PersonShiftQueries.AssignmentsOfUsers(_db, users)
                                join si in _db.ShiftInstances on a.ShiftInstanceId equals si.Id
                                join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
-                               where si.CompanyId == companyId &&
-                                     si.WorkDate >= startDate &&
+                               where si.WorkDate >= startDate &&
                                      si.WorkDate <= endDate &&
                                      a.UserId != null &&
                                      st.Key != ShiftType.KEY_OFFLINE &&
+                                     st.Key != ShiftType.KEY_HOME && st.Key != ShiftType.KEY_HOME_AM && st.Key != ShiftType.KEY_HOME_PM &&
                                      st.Start < end && start < st.End
                                select new { Date = si.WorkDate, UserId = a.UserId!.Value })
                                .ToListAsync();
@@ -379,6 +384,7 @@ public class BusyUserService : IBusyUserService
                                      si.WorkDate <= endDate &&
                                      a.UserId != null &&
                                      st.Key != ShiftType.KEY_OFFLINE &&
+                                     st.Key != ShiftType.KEY_HOME && st.Key != ShiftType.KEY_HOME_AM && st.Key != ShiftType.KEY_HOME_PM &&
                                      st.Start < end && start < st.End
                                select new { Date = si.WorkDate, UserId = a.UserId!.Value })
                                .ToListAsync();

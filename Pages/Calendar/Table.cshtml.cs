@@ -382,8 +382,10 @@ public partial class TableModel : PageModel
         else
         {
             // COMPANY MODE (original behavior): load shifts for current company only
-            instances = await _db.ShiftInstances
-                .Where(si => si.WorkDate >= StartDate && si.WorkDate <= EndDate)
+            // PT-15 (PD-1): the desk's shifts are the instances of the assignment rows stamped with the desk (plus
+            // never-staffed instances stamped with it). ShiftInstance.CompanyId is provenance: reading by it hid the desk's
+            // own shifts on instances stamped with another desk. companyId = the viewed desk (tenant resolver).
+            instances = await PersonShiftQueries.InstancesOfDesks(_db, new[] { companyId }, StartDate, EndDate)
                 .ToListAsync();
 
             var shiftTypeIdsWithInstances = instances.Select(si => si.ShiftTypeId).Distinct().ToHashSet();
@@ -415,7 +417,7 @@ public partial class TableModel : PageModel
                 .ToListAsync();
 
             var instanceIds = instances.Select(i => i.Id).ToList();
-            assignments = await _db.ShiftAssignments
+            assignments = await PersonShiftQueries.AssignmentsOfDesk(_db, companyId)
                 .Include(a => a.User)
                 .Include(a => a.Trainee)
                 .Where(a => instanceIds.Contains(a.ShiftInstanceId))
@@ -838,17 +840,20 @@ public partial class TableModel : PageModel
                 }
             }
 
-            // Assign user to slot
+            // Assign user to slot. PT-18 (PD-1): the slot now belongs to the desk of the person who fills it (their home desk,
+            // the stamp the live assign service writes too), not the desk that created the empty slot; clearing a slot keeps it.
+            // SECURITY-AUDITED: SAFE — entity lookup by unique ID (the assignee); only the assignee's desk id is read, and it is
+            // written onto the slot that was authorized above by the slot's shift type.
+            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.UserId);
             assignment.UserId = request.UserId;
+            if (user != null)
+                assignment.CompanyId = user.CompanyId;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "ShiftAssignment", request.AssignmentId);
             if (!saveResult.Success)
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             await transaction.CommitAsync();
-
-            // SECURITY-AUDITED: SAFE — entity lookup by unique ID
-            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.UserId);
 
             await _auditLogService.LogAsync("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to slot on {shiftDate:yyyy-MM-dd}"));
@@ -1381,6 +1386,15 @@ public partial class TableModel : PageModel
 
             if (instance == null)
             {
+                // PT-15 fix (M-4): the desk's own Table lists an instance stamped with ANOTHER desk when it holds this desk's rows;
+                // deleting it would take that desk's assignments with it, so the delete stays refused (no widening) - but it now
+                // says so instead of "not found". Only when this desk has rows on the instance (no id-existence oracle for
+                // instances the desk has nothing to do with).
+                if (!moleculeIdParam.HasValue
+                    && await PersonShiftQueries.AssignmentsOfDesk(_db, companyId).AnyAsync(sa => sa.ShiftInstanceId == request.ShiftInstanceId))
+                {
+                    return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceBelongsToAnotherDesk"].Value });
+                }
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceNotFound"].Value });
             }
 
@@ -1698,16 +1712,19 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidOverrideToken"].Value });
             }
 
-            // Change primary user
+            // Change primary user. PT-18 review I-1: the row now belongs to the desk of the person who holds it (their home desk, the
+            // stamp the live assign service and the slot-fill write), not the previous holder's desk.
+            // SECURITY-AUDITED: SAFE — entity lookup by unique ID (the new person); only the person's desk id is read, and it is
+            // written onto the row that was authorized above by the row's shift type.
+            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.NewUserId);
             var previousUserId = assignment.UserId;
             assignment.UserId = request.NewUserId;
+            if (user != null)
+                assignment.CompanyId = user.CompanyId;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "ShiftAssignment", request.AssignmentId);
             if (!saveResult.Success)
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
-
-            // SECURITY-AUDITED: SAFE — entity lookup by unique ID
-            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.NewUserId);
 
             // Send real-time notification (fire-and-forget)
             try
@@ -2416,9 +2433,10 @@ public partial class TableModel : PageModel
                     && sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
                 .Select(sa => new { UserId = sa.UserId!.Value, Date = sa.ShiftInstance!.WorkDate })
                 .ToListAsync()
-            : await _db.ShiftAssignments
-                .Where(sa => sa.UserId != null && empIds.Contains(sa.UserId!.Value)
-                    && sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
+            // PT-15 (PD-1): company mode reads the roster's shifts by the person (their rows, any desk's instance); empIds
+            // is the viewed desk's own employee roster built above.
+            : await PersonShiftQueries.AssignmentsOfUsers(_db, empIds)
+                .Where(sa => sa.ShiftInstance!.WorkDate >= startDate && sa.ShiftInstance.WorkDate <= endDate)
                 .Select(sa => new { UserId = sa.UserId!.Value, Date = sa.ShiftInstance!.WorkDate })
                 .ToListAsync())
             .GroupBy(x => (x.UserId, x.Date))
@@ -3039,6 +3057,7 @@ public partial class TableModel : PageModel
             // Get all instances in the current view — molecule or company scoped
             List<ShiftInstance> instances;
             List<ShiftAssignment> assignments;
+            Dictionary<int, int>? companyModeFilled = null; // company mode: per-instance filled slots (all desks), counts only
 
             if (moleculeId.HasValue && jobTypeId.HasValue)
             {
@@ -3063,15 +3082,19 @@ public partial class TableModel : PageModel
             }
             else
             {
-                instances = await _db.ShiftInstances
-                    .Where(si => si.WorkDate >= startDate && si.WorkDate <= endDate)
+                // PT-15 (PD-1): the desk's shifts are the instances of the assignment rows stamped with the desk (plus
+                // never-staffed instances stamped with it); ShiftInstance.CompanyId is provenance. companyId = the
+                // VIEWED desk (tenant resolver - switcher-aware, the desk the old tenant filter pinned; the home-claim
+                // companyId above is not it). The fill count of an instance is its filled slots across ALL desks (counts
+                // only), so a shared instance is not reported as underfilled.
+                var viewedDeskId = _tenantResolver.GetCurrentTenantId();
+                instances = await PersonShiftQueries.InstancesOfDesks(_db, new[] { viewedDeskId }, startDate, endDate)
                     .Include(si => si.ShiftType)
                     .ToListAsync();
 
                 var instanceIds = instances.Select(i => i.Id).ToList();
-                assignments = await _db.ShiftAssignments
-                    .Where(a => instanceIds.Contains(a.ShiftInstanceId))
-                    .ToListAsync();
+                assignments = new List<ShiftAssignment>();
+                companyModeFilled = await PersonShiftQueries.FilledSlotCountsAsync(_db, instanceIds);
             }
 
             var conflicts = new List<object>();
@@ -3079,7 +3102,9 @@ public partial class TableModel : PageModel
             foreach (var instance in instances)
             {
                 var instanceAssignments = assignments.Where(a => a.ShiftInstanceId == instance.Id).ToList();
-                var filledCount = instanceAssignments.Count(a => a.UserId.HasValue);
+                var filledCount = companyModeFilled != null
+                    ? companyModeFilled.GetValueOrDefault(instance.Id)
+                    : instanceAssignments.Count(a => a.UserId.HasValue);
                 var localizedShiftName = await LocalizeShiftTypeName(instance.ShiftType);
 
                 // Check if underfilled

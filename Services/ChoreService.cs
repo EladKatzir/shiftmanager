@@ -178,9 +178,10 @@ public class ChoreService : IChoreService
     /// </summary>
     public async Task<bool> HasShiftOnDateAsync(int userId, DateOnly date)
     {
-        return await _db.ShiftAssignments
-            .Include(sa => sa.ShiftInstance)
-            .AnyAsync(sa => sa.UserId == userId && sa.ShiftInstance!.WorkDate == date);
+        // PT-13b (PD-1): the person's own shift on that date, whichever desk stamped the instance. Callers have already
+        // been authorized for this assignee (CanUserManageChoreForAssigneeAsync / the chores grants).
+        return await PersonShiftQueries.AssignmentsOf(_db, userId)
+            .AnyAsync(sa => sa.ShiftInstance!.WorkDate == date);
     }
 
     /// <summary>
@@ -188,9 +189,10 @@ public class ChoreService : IChoreService
     /// </summary>
     public async Task<ShiftAssignment?> GetShiftOnDateAsync(int userId, DateOnly date)
     {
-        return await _db.ShiftAssignments
+        // PT-13b (PD-1): see HasShiftOnDateAsync.
+        return await PersonShiftQueries.AssignmentsOf(_db, userId)
             .Include(sa => sa.ShiftInstance)
-            .FirstOrDefaultAsync(sa => sa.UserId == userId && sa.ShiftInstance!.WorkDate == date);
+            .FirstOrDefaultAsync(sa => sa.ShiftInstance!.WorkDate == date);
     }
 
     /// <summary>

@@ -77,7 +77,8 @@ public sealed class CalendarTabsAdminAtomicityTests
         return new TabsIndexModel(
             loc.Object, db, NullLogger<TabsIndexModel>.Instance,
             new ShiftTabService(db), Mock.Of<IJobTypeService>(),
-            grant.Object, companyCtx.Object, Mock.Of<IAuditLogService>())
+            grant.Object, companyCtx.Object, Mock.Of<IAuditLogService>(),
+            new ShiftNameResolverDouble().Object, Mock.Of<ITenantResolver>())
         {
             PageContext = new PageContext { HttpContext = httpCtx },
             TempData = new TempDataDictionary(httpCtx, Mock.Of<ITempDataProvider>()),

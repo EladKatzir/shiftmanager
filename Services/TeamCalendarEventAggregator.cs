@@ -493,13 +493,14 @@ public class TeamCalendarEventAggregator
     {
         // Task 24: Include SourceTimeOffRequest so HOME chip can resolve source
         // (rotation/vacation/after) for the source icon.
-        var assignments = await _context.ShiftAssignments
+        // PT-13b (PD-1): the members' own rows, any desk's instance. The member list is the bound: it is validated
+        // same-company when the team is saved (TeamCalendarService.SetMembersAsync). ShiftInstance.CompanyId is provenance,
+        // so a member working an instance stamped with another desk used to show as free.
+        var assignments = await PersonShiftQueries.AssignmentsOfUsers(_context, memberUserIds)
             .Include(a => a.ShiftInstance)
             .ThenInclude(si => si.ShiftType)
             .Include(a => a.SourceTimeOffRequest)
             .Where(a =>
-                a.UserId != null &&
-                memberUserIds.Contains(a.UserId.Value) &&
                 a.ShiftInstance.WorkDate >= weekStart &&
                 a.ShiftInstance.WorkDate <= weekEnd)
             .ToListAsync();
