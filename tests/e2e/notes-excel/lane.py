@@ -1,12 +1,15 @@
 """Lane table of the notes-excel E2E harness (HX-04).
 
-Two isolated ShiftManager instances can run side by side, one per agent. A LANE fixes everything that must not be shared between them:
+Up to five isolated ShiftManager instances can run side by side, one per agent (lanes 1 and 2 since HX-04; lanes 3 to 5 added by PT-S0 on the
+owner's ruling R174, "open as many browser lanes as you need"). A LANE fixes everything that must not be shared between them:
 
     lane 1 = today's instance: 127.0.0.1:5199, mail sink 5299, the unsuffixed folders under %TEMP% (``sm-notes-db``, ``sm-notes-env.json``,
              ``sm-notes-evid``, ``sm-notes-logs``, ``sm-notes-wt``, ``sm-notes-pub[-<sha>]``, and the dense performance data files in
              ``sm-notes-dense``). Used when no lane is given: nothing changes.
     lane 2 = 127.0.0.1:5198, mail sink 5298, the same folders with the suffix ``-l2`` (``sm-notes-db-l2``, ``sm-notes-env-l2.json``, ...,
              ``sm-notes-pub[-<sha>]-l2``).
+    lane 3 = 127.0.0.1:5197, mail sink 5297, suffix ``-l3``;   lane 4 = 127.0.0.1:5196, mail sink 5296, suffix ``-l4``;
+    lane 5 = 127.0.0.1:5195, mail sink 5295, suffix ``-l5``.   (lane N: port 5200-N, mail sink 5300-N, suffix ``-lN``; lane 1 has no suffix.)
 
 Shared READ-ONLY between the lanes: the frozen source snapshot ``%TEMP%\\sm-notes-src`` (each lane copies it with the SQLite online-backup API,
 ``mode=ro``). Nothing else is shared; in particular every lane publishes its OWN copy of a build (the app writes into its publish folder: archives).
@@ -17,7 +20,7 @@ importing ``common``, and ``lane.ps1`` is the PowerShell mirror used by ``run_is
 
     python lane.py --selftest        offline proof: derivation table, defaults == today's constants, PowerShell parity, cross-lane refusals
 
-Only lanes 1 and 2 exist. A port is never given free-form: it always comes from the lane.
+Only lanes 1 to 5 exist. A port is never given free-form: it always comes from the lane.
 """
 import collections
 import os
@@ -25,15 +28,19 @@ import re
 import sys
 
 HOST = "127.0.0.1"
-LANES = (1, 2)
+LANES = (1, 2, 3, 4, 5)
 DEFAULT_LANE = 1
 
-_SUFFIX = {1: "", 2: "-l2"}
-_PORT = {1: 5199, 2: 5198}
-_MAIL_PORT = {1: 5299, 2: 5298}
+_SUFFIX = {1: "", 2: "-l2", 3: "-l3", 4: "-l4", 5: "-l5"}
+_PORT = {1: 5199, 2: 5198, 3: 5197, 4: 5196, 5: 5195}
+_MAIL_PORT = {1: 5299, 2: 5298, 3: 5297, 4: 5296, 5: 5295}
 
-# the lane-2 publish folder: sm-notes-pub-l2 (current checkout) / sm-notes-pub-<7 hex>-l2 (-Build <sha>)
-_LANE2_PUB = re.compile(r"^sm-notes-pub(?:-[0-9a-f]{7})?-l2$", re.IGNORECASE)
+# "1, 2, 3, 4 or 5": the text of every refusal that names the valid lanes (lane.ps1 spells the same text)
+LANE_LIST_TEXT = ", ".join(str(n) for n in LANES[:-1]) + f" or {LANES[-1]}"
+_LANE_DIGITS = "[" + "".join(str(n) for n in LANES) + "]"
+
+# a lane-N publish folder (N = 2..5): sm-notes-pub-lN (current checkout) / sm-notes-pub-<7 hex>-lN (-Build <sha>). Group 1 = the lane number.
+_LANE_N_PUB = re.compile(r"^sm-notes-pub(?:-[0-9a-f]{7})?-l([" + "".join(str(n) for n in LANES if n != 1) + r"])$", re.IGNORECASE)
 
 LaneSpec = collections.namedtuple("LaneSpec", [
     "lane", "suffix", "host", "port", "mail_port", "base", "db_dir", "backup_dir", "env_file", "evid_root", "log_dir", "wt_root", "dense_dir"])
@@ -53,13 +60,13 @@ def resolve_lane(requested=None, env_value=None):
 
     * neither given -> lane 1 (today's behaviour);
     * both given and different -> refused (an exported ``SM_LANE=2`` must not be silently overridden by ``--lane 1``, or the reverse);
-    * anything but exactly ``1`` or ``2`` -> refused (no ``0``, ``3``, ``02``, ``1,2``, free-form text). An EMPTY value counts as not given."""
+    * anything but exactly ``1``, ``2``, ``3``, ``4`` or ``5`` -> refused (no ``0``, ``6``, ``02``, ``1,2``, free-form text). An EMPTY value counts as not given."""
     req, env = _clean(requested), _clean(env_value)
     if req is not None and env is not None and req != env:
         raise LaneError(f"lane {req!r} was requested but SM_LANE={env!r} is set - they must agree (unset SM_LANE or repeat the same lane)")
     chosen = req if req is not None else env if env is not None else str(DEFAULT_LANE)
-    if not re.fullmatch(r"[12]", chosen):
-        raise LaneError(f"lane must be 1 or 2, got {chosen!r} (only two lanes exist)")
+    if not re.fullmatch(_LANE_DIGITS, chosen):
+        raise LaneError(f"lane must be {LANE_LIST_TEXT}, got {chosen!r} (only lanes {LANES[0]}-{LANES[-1]} exist)")
     return int(chosen)
 
 
@@ -72,7 +79,7 @@ def lane_from_argv(argv):
         arg = argv[i]
         if arg == "--lane":
             if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
-                raise LaneError("--lane needs a value (1 or 2)")
+                raise LaneError(f"--lane needs a value ({LANE_LIST_TEXT})")
             value, i = argv[i + 1], i + 2
         elif arg.startswith("--lane="):
             value, i = arg[len("--lane="):], i + 1
@@ -88,7 +95,7 @@ def lane_from_argv(argv):
 def lane_spec(lane, temp):
     """Every lane-dependent name, derived from the lane number and the %TEMP% folder. Lane 1 yields today's constants exactly."""
     if lane not in LANES:
-        raise LaneError(f"lane must be 1 or 2, got {lane!r}")
+        raise LaneError(f"lane must be {LANE_LIST_TEXT}, got {lane!r}")
     suffix = _SUFFIX[lane]
     db_dir = os.path.join(temp, "sm-notes-db" + suffix)
     return LaneSpec(
@@ -106,16 +113,17 @@ def publish_dir_name(lane, short_sha=None):
 
 
 def publish_dir_name_ok(name, lane):
-    """Does a publish-folder NAME belong to ``lane``? Lane 2: exactly ``sm-notes-pub[-<7 hex>]-l2``. Lane 1: what it has always accepted
-    (``sm-notes-pub*``) EXCEPT a lane-2 name. A stop script only kills a ShiftManager.exe whose folder passes this for ITS lane."""
-    if lane == 2:
-        return bool(_LANE2_PUB.match(name))
-    return name.lower().startswith("sm-notes-pub") and not _LANE2_PUB.match(name)
+    """Does a publish-folder NAME belong to ``lane``? Lanes 2-5: exactly ``sm-notes-pub[-<7 hex>]-l<lane>``. Lane 1: what it has always accepted
+    (``sm-notes-pub*``) EXCEPT the publish folder of lanes 2-5. A stop script only kills a ShiftManager.exe whose folder passes this for ITS lane."""
+    match = _LANE_N_PUB.match(name)
+    if lane != 1:
+        return bool(match) and int(match.group(1)) == lane
+    return name.lower().startswith("sm-notes-pub") and not match
 
 
 def foreign_dense_lane(path, lane, temp):
-    """The OTHER lane whose dense-data folder (``%TEMP%\\sm-notes-dense[-l2]``) holds ``path``, or ``None``. A lane starts only from its own dense files
-    (or from files outside both folders): the other lane may regenerate or delete its folder at any time. Pure; the path is compared as written
+    """The OTHER lane whose dense-data folder (``%TEMP%\\sm-notes-dense[-l<N>]``) holds ``path``, or ``None``. A lane starts only from its own dense files
+    (or from files outside all lanes' folders): another lane may regenerate or delete its folder at any time. Pure; the path is compared as written
     (real path, case-insensitive on Windows); a folder that merely starts like the other lane's name (``sm-notes-dense-l2x``) is not inside it."""
     full = os.path.normcase(os.path.realpath(path))
     for other in LANES:

@@ -230,7 +230,7 @@ def data_file(label, role, path):
     foreign = common.foreign_dense_lane(path)
     if foreign is not None:
         raise common.ConfigError(f"data file {path!r} lies in the dense data folder of lane {foreign}; lane {common.LANE} uses its own ({common.DENSE_DIR}) - the other lane may "
-                                 "regenerate or delete its files while this experiment reads them (README, 'Two lanes')")
+                                 "regenerate or delete its files while this experiment reads them (README, 'Browser lanes')")
     if not os.path.isfile(path):
         raise common.ConfigError(f"data file {path!r} does not exist (README, 'Performance baseline': make_dense_data.py, db.py backup)")
     h = hashlib.sha256()
@@ -263,7 +263,7 @@ def stop_isolated_command():
 
 
 def require_quiet_machine(what):
-    """HX-04: a timing experiment needs the machine quiet - refuse (ConfigError) while the OTHER lane's instance is listening (README, 'Two lanes')."""
+    """HX-04: a timing experiment needs the machine quiet - refuse (ConfigError) while the OTHER lane's instance is listening (README, 'Browser lanes')."""
     common.require_other_lane_idle(f"the paired performance experiment ({what})")
 
 
