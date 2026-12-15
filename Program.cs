@@ -376,6 +376,7 @@ builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<IShiftGroupingService, ShiftGroupingService>();
 builder.Services.AddScoped<IShiftCategoryService, ShiftCategoryService>();
+builder.Services.AddScoped<IShiftTypeUsageService, ShiftTypeUsageService>(); // PT-06: all-desk usage counts for the Blueprints delete
 builder.Services.AddScoped<IShiftTabService, ShiftTabService>();
 builder.Services.AddScoped<IChoreCategoryService, ChoreCategoryService>();
 // Draft Mode (Spec F): one DraftModeService instance per scope serves BOTH the shifts staging/overlay surface

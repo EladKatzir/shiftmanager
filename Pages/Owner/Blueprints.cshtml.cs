@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
+using ShiftManager.Resources;
 using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Owner;
@@ -29,6 +31,8 @@ public class BlueprintsModel : PageModel
     private readonly IShiftTypeCacheService _shiftTypeCache;
     private readonly IGrantService _grantService;
     private readonly IShiftCategoryService _categoryService;
+    private readonly IShiftTypeUsageService _usageService;
+    private readonly IStringLocalizer<SharedResources> _localizer;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -40,7 +44,9 @@ public class BlueprintsModel : PageModel
         IJobTypeService jobTypeService,
         IShiftTypeCacheService shiftTypeCache,
         IGrantService grantService,
-        IShiftCategoryService categoryService)
+        IShiftCategoryService categoryService,
+        IShiftTypeUsageService usageService,
+        IStringLocalizer<SharedResources> localizer)
     {
         _db = db;
         _localizationService = localizationService;
@@ -52,6 +58,8 @@ public class BlueprintsModel : PageModel
         _shiftTypeCache = shiftTypeCache;
         _grantService = grantService;
         _categoryService = categoryService;
+        _usageService = usageService;
+        _localizer = localizer;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();

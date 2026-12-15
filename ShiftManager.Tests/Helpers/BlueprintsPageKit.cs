@@ -215,6 +215,21 @@ public sealed class BlueprintsPageKit : IDisposable
         return instance.Id;
     }
 
+    /// <summary>One more slot on an existing instance (a person, a trainee, or both null for an empty slot).</summary>
+    public void AddSlot(int instanceId, int desk, int? userId, int? traineeUserId = null)
+    {
+        Db.ShiftAssignments.Add(new ShiftAssignment
+        {
+            ShiftInstanceId = instanceId,
+            CompanyId = desk,
+            UserId = userId,
+            TraineeUserId = traineeUserId,
+            IsTraineeShift = traineeUserId != null
+        });
+        Db.SaveChanges();
+        Db.ChangeTracker.Clear();
+    }
+
     public int AddProgram(int shiftTypeId, int desk)
     {
         var program = new ShiftProgram
@@ -297,6 +312,7 @@ public sealed class BlueprintsPageKit : IDisposable
             Concurrency = new ConcurrencyService(NullLogger<ConcurrencyService>.Instance),
             Cache = Cache.Object,
             Categories = new ShiftCategoryService(db),
+            Usage = new ShiftTypeUsageService(db),
             JobTypes = JobTypesService()
         };
         configure?.Invoke(parts);
@@ -318,7 +334,9 @@ public sealed class BlueprintsPageKit : IDisposable
         p.JobTypes,
         p.Cache,
         p.Grants,
-        p.Categories);
+        p.Categories,
+        p.Usage,
+        RealLocalizer());
 
     private IJobTypeService JobTypesService()
     {
@@ -338,6 +356,7 @@ public sealed class BlueprintsPageKit : IDisposable
         public IConcurrencyService Concurrency { get; set; } = null!;
         public IShiftTypeCacheService Cache { get; set; } = null!;
         public IShiftCategoryService Categories { get; set; } = null!;
+        public IShiftTypeUsageService Usage { get; set; } = null!;
         public IJobTypeService JobTypes { get; set; } = null!;
     }
 }
