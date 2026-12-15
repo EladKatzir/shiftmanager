@@ -7,6 +7,7 @@
 /* ========================================
    Import Modular CSS Files
    ======================================== */
+/* css-bundle: 01a0913171ca - hash of the files imported below; ShiftManager.Tests SiteCssBundleStampTests prints the value to set when one of them changes. Do not remove: it changes THIS file, so the immutable ?v= of /css/site.css changes and returning browsers fetch the new imports (DEP-1). */
 @import url('tokens.css');
 @import url('components.css');
 @import url('navigation.css');
@@ -3540,12 +3541,17 @@ thead th {
   animation: slideUp 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55) backwards;
   position: relative;
   overflow: hidden;
-  cursor: pointer;
 }
 
 a.stat-card {
   text-decoration: none;
   color: inherit;
+}
+
+/* PT-32: the pointer is the affordance of a LINK card. Every .stat-card the pages render today is a plain div (a number, nothing
+   to open), so it must not look clickable; a card written as a link keeps the pointer, the lift and the shimmer below. */
+[data-ui-version="v2"] a.stat-card {
+  cursor: pointer;
 }
 
 /* Staggered animation delays */
@@ -3564,11 +3570,11 @@ a.stat-card {
   transition: transform 0.6s;
 }
 
-[data-ui-version="v2"] .stat-card:hover::before {
+[data-ui-version="v2"] a.stat-card:hover::before {
   transform: translateX(100%);
 }
 
-[data-ui-version="v2"] .stat-card:hover {
+[data-ui-version="v2"] a.stat-card:hover {
   transform: translateY(-8px) scale(1.02);
   box-shadow: var(--shadow-xl), var(--shadow-glow);
   border-color: rgba(var(--primary-rgb), 0.3);
@@ -6754,6 +6760,101 @@ code {
 
 :root[data-theme="dark"] a:hover {
   color: var(--primary-hover);
+}
+
+/* ----------------------------------------
+   Calendar Tab Pills (.cal-tab, F-1): readable in every state
+   ----------------------------------------
+   The pills are anchors, so the dark anchor rule above (0,2,1) out-ranks the page's own .cal-tab / .cal-tab--active (0,1,0): the
+   active pill's label was --primary on --primary (1.00:1) and an inactive one 4.28:1. components.css also turns an anchor's
+   :hover (0,5,1) and :active (0,4,1) text into --primary, in every theme, which is the active pill's background; a plain
+   colour cannot win against those, so the colour is !important (components.css stays untouched).
+   The active pill is --primary-strong with --primary-contrast in ONE rule: white on the dark theme's own --primary (#5B9BD5) is
+   only 3.0:1, while --primary-strong (#2A5A8F) is the dark-mode surface for white text (the annotation styles use the same
+   pair, about 6.9:1 in both themes). The rules match by class, so the Admin Tabs preview (span pills) follows the calendar.
+   The active rules come after the inactive ones: same specificity, both !important, the later one wins on the active pill.
+   ---------------------------------------- */
+:root[data-theme="dark"] .cal-tab,
+:root[data-theme="dark"] .cal-tab:hover,
+:root[data-theme="dark"] .cal-tab:active {
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] .cal-tab--active,
+:root[data-theme="dark"] .cal-tab--active:hover,
+:root[data-theme="dark"] .cal-tab--active:active {
+  background: var(--primary-strong);
+  color: var(--primary-contrast) !important;
+}
+
+/* Light theme: the active pill keeps its pair (white on --primary) while hovered or pressed; components.css would make the text --primary. */
+.cal-tab--active:hover,
+.cal-tab--active:active {
+  color: var(--primary-contrast) !important;
+}
+
+/* ----------------------------------------
+   Anchor Buttons in the Dark Theme (a.btn--*, D22): keep a readable button label
+   ----------------------------------------
+   An anchor styled as a button (<a class="btn btn--primary">) is caught by the dark link rules above, (0,2,1) and :hover (0,3,1),
+   which out-rank every .btn--* variant's own text colour (components.css, (0,1,0)): the label became --primary on the variant's
+   surface. Measured from the dark tokens (AnchorButtonDarkThemeTests computes every variant and state):
+     primary     --primary on --primary 1.00:1. White on the dark --primary is only 2.96:1 even without the link rule, so the pair
+                 is --primary-strong (#2A5A8F, the dark-mode surface for white text) with --primary-contrast: 7.10:1, one rule per
+                 state, the same pair as the .cal-tab--active fix.
+     danger      --primary on --danger 1.21:1; success 1.20:1. The dark surfaces are bright (--danger #FC8181, --success #52B788)
+                 and their token text is white (2.4:1 even without the link rule), so the label is the dark ink --bg:
+                 7.6 / 7.5:1 at rest, 9.1 / 9.2:1 hovered, 5.6 / 5.5:1 on the pressed 85% mix. The outline-danger combination keeps
+                 its own readable hover pair (components.css), so it is left out with :not(.btn--outline).
+     secondary,  --primary on --surface-soft is 4.28:1 while pressed (5.3-5.7:1 at rest and hovered), so both keep their own
+     ghost       text colour, --text, in every state.
+     outline     --primary / --primary-hover on --bg, --surface and --primary-soft are 4.7:1 or more: no rule needed.
+   Scoped to a.btn--<variant>: a plain link keeps the dark link colour above, and the light theme has no link rule at all. The
+   colour is !important (a pressed/hovered state must not lose it); only the primary pair also sets its surface. A <button> with
+   .btn--primary is not an anchor and keeps its token pair (2.96:1 in the dark theme; a page can scope its own fix, see
+   sidebar-rules.css). components.css stays untouched.
+   ---------------------------------------- */
+:root[data-theme="dark"] a.btn--primary,
+:root[data-theme="dark"] a.btn--primary:hover,
+:root[data-theme="dark"] a.btn--primary:active {
+  background-color: var(--primary-strong);
+  border-color: var(--primary-strong);
+  color: var(--primary-contrast) !important;
+}
+
+:root[data-theme="dark"] a.btn--secondary,
+:root[data-theme="dark"] a.btn--secondary:hover,
+:root[data-theme="dark"] a.btn--secondary:active,
+:root[data-theme="dark"] a.btn--ghost,
+:root[data-theme="dark"] a.btn--ghost:hover,
+:root[data-theme="dark"] a.btn--ghost:active {
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline),
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline):hover,
+:root[data-theme="dark"] a.btn--danger:not(.btn--outline):active,
+:root[data-theme="dark"] a.btn--success,
+:root[data-theme="dark"] a.btn--success:hover,
+:root[data-theme="dark"] a.btn--success:active {
+  color: var(--bg) !important;
+}
+
+/* ----------------------------------------
+   Calendar corner without a filter (PT-32 follow-up, F-B)
+   ----------------------------------------
+   calendar.css draws the corner cell ("People" / "Shifts" with its caret) as a dropdown on every calendar: a pointer cursor
+   (.excel-calendar__corner[data-mode], 0,2,0), a caret in the grid markup. Overview and Team have no filter dialog to open, so
+   calendar-lazy-rows.js marks the corner of a page that defines none data-filter-none="1" and it is drawn as the plain cell it
+   is: default cursor, no caret. The cursor rule adds an attribute to calendar.css's selector (0,3,0), so it wins whatever the
+   order of the files; calendar.css stays untouched.
+   ---------------------------------------- */
+.excel-calendar__corner[data-mode][data-filter-none] {
+  cursor: default;
+}
+
+.excel-calendar__corner[data-filter-none] .excel-calendar__mode-chevron {
+  display: none;
 }
 
 /* ----------------------------------------

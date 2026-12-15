@@ -31,6 +31,10 @@
     var HIDDEN_SELECTORS = [
         '.cal-toolbar__toggle-group:not(.cal-toolbar__primary)',
         '.cal-toolbar__selector:not(.cal-toolbar__primary)',
+        // UI-01: the three-mode selector (only rendered while FF_CALENDAR_ANNOTATIONS is on). Its mobile hide rule
+        // lives in calendar-annotations.css; its handlers are delegated on document (calendar-modes.js), so this
+        // id-less clone works and closes the sheet.
+        '.cal-toolbar .cal-mode-selector',
         '.cal-toolbar .quick-entry-toggle',
         '.cal-toolbar .quick-entry-help-btn',
         '.cal-toolbar .dl-control',

@@ -36,10 +36,19 @@
     let elapsedUpdateTimer = null;
     let isDisposing = false;
 
+    // UI-03a (realtime lifetime). With the annotation switch on (<html data-calendar-modes="on">) dispose runs on `pagehide`
+    // instead of `beforeunload`, so a navigation the user cancels ("Stay on page") keeps realtime alive, and resume() brings
+    // realtime back after a back-forward-cache restore. With the switch off nothing below changes today's behaviour.
+    const modesOn = document.documentElement.getAttribute('data-calendar-modes') === 'on';
+    let initOptions = null;              // the options of initialize(), kept for resume()
+    let activeCalendar = null;           // { calendarType, scope } of the current group (initialize / changeGroup)
+    let lifecycle = 0;                   // grows with every dispose() and resume(): a late dispose tail must not undo a resume
+    let visibilityHandlerInstalled = false;
+
     /**
      * Initialize calendar real-time updates.
      * @param {Object} options - Configuration options
-     * @param {string} options.calendarType - 'shifts', 'chores', 'oncall', 'overview'
+     * @param {string} options.calendarType - 'shifts', 'chores', 'oncall', 'overview', 'team'
      * @param {Object} options.scope - Scope parameters (moleculeId, jobTypeId, areaId, companyId)
      * @param {Function} options.onRefresh - Callback to refresh calendar data
      * @param {Object} options.handlers - Event handlers for each event type
@@ -50,6 +59,8 @@
         // Store refresh callback
         refreshCallback = onRefresh;
         eventHandlers = handlers || {};
+        initOptions = options;
+        activeCalendar = { calendarType, scope };
 
         // Build group name
         currentGroup = buildGroupName(calendarType, scope);
@@ -79,6 +90,9 @@
                 return `oncall-${scope.areaId}`;
             case 'overview':
                 return `overview-${scope.companyId}`;
+            case 'team':
+                // FX-2 round 3: the Team page (/Calendar/Team) - what a desk's Overview group receives is copied to team-{companyId}.
+                return `team-${scope.companyId}`;
             default:
                 throw new Error(`Unknown calendar type: ${calendarType}`);
         }
@@ -108,8 +122,13 @@
             .configureLogging(signalR.LogLevel.Warning)
             .build();
 
+        // The callbacks below belong to THIS connection: after resume() built a new one, a late callback of the old
+        // connection (its close event arrives when its stop() completes) must not touch the state of the new one.
+        const conn = connection;
+
         // Set up connection state handlers
         connection.onreconnecting((error) => {
+            if (conn !== connection) return;
             connectionState = 'reconnecting';
             if (isDisposing) return; // Intentional teardown — suppress warnings
             disconnectedSince = disconnectedSince || Date.now();
@@ -119,6 +138,7 @@
         });
 
         connection.onreconnected((connectionId) => {
+            if (conn !== connection) return;
             connectionState = 'connected';
             disconnectedSince = null;
             reconnectAttempts = 0;
@@ -130,6 +150,7 @@
         });
 
         connection.onclose((error) => {
+            if (conn !== connection) return;
             connectionState = 'disconnected';
             if (isDisposing) return; // Intentional teardown — suppress warnings
             disconnectedSince = disconnectedSince || Date.now();
@@ -226,6 +247,17 @@
             }
         });
 
+        // FX-2 round 2: the calendar tabs of this Shifts calendar changed (Admin > Organization > Tabs). The Shifts page gives
+        // onTabsChanged (a guarded reload: the tab strip sits outside the grid the shadow refresh swaps); any other page just refreshes.
+        connection.on('TabsChanged', (evt) => {
+            Logger.log('CalendarRT', 'TabsChanged:', evt);
+            if (eventHandlers.onTabsChanged) {
+                eventHandlers.onTabsChanged(evt);
+            } else {
+                triggerShadowRefresh();
+            }
+        });
+
         connection.on('OnCallChanged', (evt) => {
             Logger.log('CalendarRT', 'OnCallChanged:', evt);
             if (eventHandlers.onOnCallChanged) {
@@ -234,6 +266,35 @@
                 triggerShadowRefresh();
             }
         });
+
+        // FND-05 (05 §10): the content-free annotation events go to window.CalendarAnnotations, looked up at EVENT
+        // time (calendar-annotations.js and UI-02/UI-03 define it; no per-page registration to forget). Never
+        // filtered by tab here — the level filter belongs to the annotation module. The server sends these only
+        // while the annotation switch is on; without the module they are ignored.
+        connection.on('AnnotationChanged', (evt) => {
+            Logger.log('CalendarRT', 'AnnotationChanged:', evt);
+            dispatchAnnotationEvent('onAnnotationChanged', evt);
+        });
+
+        connection.on('AnnotationsBulkChanged', (evt) => {
+            Logger.log('CalendarRT', 'AnnotationsBulkChanged:', evt);
+            dispatchAnnotationEvent('onBulkChanged', evt);
+        });
+    }
+
+    /**
+     * Hand an annotation event to window.CalendarAnnotations[method], resolved now (not at load time).
+     */
+    function dispatchAnnotationEvent(method, evt) {
+        const target = window.CalendarAnnotations;
+        if (!target || typeof target[method] !== 'function') {
+            return;
+        }
+        try {
+            target[method](evt);
+        } catch (e) {
+            Logger.warn('CalendarRT', method + ' failed:', e);
+        }
     }
 
     /**
@@ -245,13 +306,15 @@
         }
 
         connectionState = 'connecting';
+        const conn = connection;
 
         try {
             const timeoutPromise = new Promise((_, reject) => {
                 setTimeout(() => reject(new Error('Connection timeout')), CONFIG.connectionTimeout);
             });
 
-            await Promise.race([connection.start(), timeoutPromise]);
+            await Promise.race([conn.start(), timeoutPromise]);
+            if (conn !== connection) return; // disposed (or replaced by resume()) while starting
 
             connectionState = 'connected';
             disconnectedSince = null;
@@ -263,6 +326,7 @@
             await joinGroup();
 
         } catch (error) {
+            if (conn !== connection) return; // disposed (or replaced by resume()) while starting
             connectionState = 'disconnected';
             if (isDisposing) return; // Intentional teardown — suppress warnings
             disconnectedSince = disconnectedSince || Date.now();
@@ -313,6 +377,7 @@
      */
     async function changeGroup(newCalendarType, newScope) {
         await leaveGroup();
+        activeCalendar = { calendarType: newCalendarType, scope: newScope };
         currentGroup = buildGroupName(newCalendarType, newScope);
         await joinGroup();
         triggerShadowRefresh(); // Refresh with new scope
@@ -451,6 +516,10 @@
      * Set up page visibility change handler.
      */
     function setupVisibilityHandler() {
+        // Once per page: resume() calls this again and must not add the listeners a second time.
+        if (visibilityHandlerInstalled) return;
+        visibilityHandlerInstalled = true;
+
         document.addEventListener('visibilitychange', () => {
             isPageVisible = document.visibilityState === 'visible';
 
@@ -497,6 +566,18 @@
             shadowRefreshTimer = null;
 
             if (refreshCallback && isPageVisible) {
+                // UI-03a (switch on only): while a registered input is dirty or composing, the page's refresh callback is
+                // not run (on pages where it still reloads the page it would take the typed text with it). The guard
+                // replays this function once after the input closes.
+                if (modesOn) {
+                    const guard = window.CalendarEditGuard;
+                    if (guard && typeof guard.shouldDeferRefresh === 'function' && typeof guard.deferRefresh === 'function'
+                        && guard.shouldDeferRefresh()) {
+                        Logger.log('CalendarRT', 'Shadow refresh deferred: an input is being edited');
+                        guard.deferRefresh(triggerShadowRefresh);
+                        return;
+                    }
+                }
                 try {
                     Logger.log('CalendarRT', 'Executing shadow refresh');
                     await refreshCallback();
@@ -569,6 +650,7 @@
      * Cleanup - call when leaving the page.
      */
     async function dispose() {
+        const generation = ++lifecycle;
         isDisposing = true;
         stopPolling();
         removeShadowRefreshTriggers();
@@ -582,23 +664,66 @@
             clearTimeout(shadowRefreshTimer);
         }
 
-        if (connection) {
+        const conn = connection;
+        if (conn) {
             await leaveGroup();
-            await connection.stop();
+            await conn.stop();
+            // resume() may have run while this was waiting (a page frozen in the back-forward cache thaws with the
+            // stop still pending): the state now belongs to the new connection.
+            if (generation !== lifecycle) return;
             connection = null;
         }
 
+        if (generation !== lifecycle) return;
         connectionState = 'disconnected';
         currentGroup = null;
         Logger.log('CalendarRT', 'Disposed');
     }
 
+    /**
+     * UI-03a: bring realtime back after dispose() — called on `pageshow` with `persisted` (a back-forward-cache restore).
+     * Keeps the options of initialize() (and a later changeGroup), resets the disposal state, opens ONE new connection,
+     * re-adds the shadow-refresh triggers (never the visibility listeners twice), restarts the timer that dispose cleared
+     * and runs a catch-up refresh (guarded like every shadow refresh). Returns false when there is nothing to resume.
+     */
+    function resume() {
+        if (!initOptions || !isDisposing) return false;
+
+        lifecycle++;
+        isDisposing = false;
+        connection = null;
+        connectionState = 'disconnected';
+        reconnectAttempts = 0;
+        disconnectedSince = null;
+        // dispose() cleared the pending shadow-refresh timer without clearing the flag: reset both, or no refresh ever runs.
+        shadowRefreshPending = false;
+        shadowRefreshTimer = null;
+        isPageVisible = document.visibilityState !== 'hidden';
+
+        refreshCallback = initOptions.onRefresh;
+        eventHandlers = initOptions.handlers || {};
+        currentGroup = buildGroupName(activeCalendar.calendarType, activeCalendar.scope);
+
+        startElapsedTimer();
+        initializeSignalR();
+        setupShadowRefreshTriggers();
+        setupVisibilityHandler();
+        triggerShadowRefresh();
+
+        Logger.log('CalendarRT', 'Resumed for group:', currentGroup);
+        return true;
+    }
+
     // Update stale indicator elapsed time every 10s while disconnected
-    elapsedUpdateTimer = setInterval(() => {
-        if (connectionState !== 'connected' && disconnectedSince) {
-            updateConnectionIndicator();
-        }
-    }, 10000);
+    function startElapsedTimer() {
+        if (elapsedUpdateTimer) return;
+        elapsedUpdateTimer = setInterval(() => {
+            if (connectionState !== 'connected' && disconnectedSince) {
+                updateConnectionIndicator();
+            }
+        }, 10000);
+    }
+    startElapsedTimer();
 
     // Expose public API
     window.CalendarRealtime = {
@@ -606,10 +731,19 @@
         changeGroup,
         refresh,
         getStatus,
-        dispose
+        dispose,
+        resume
     };
 
-    // Auto-dispose on page unload
-    window.addEventListener('beforeunload', dispose);
+    // Auto-dispose on page unload. Chosen once, at load: `pagehide` with the annotation switch on (a `beforeunload` the user
+    // answers with "Stay" must not kill realtime), today's `beforeunload` with it off.
+    if (modesOn) {
+        window.addEventListener('pagehide', dispose);
+        window.addEventListener('pageshow', (e) => {
+            if (e && e.persisted) resume();
+        });
+    } else {
+        window.addEventListener('beforeunload', dispose);
+    }
 
 })();

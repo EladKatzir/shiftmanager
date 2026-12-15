@@ -2,8 +2,8 @@
 CRITICAL DLL CHECKSUMS
 =======================================================================
 
-Generated: 2026-10-06 19:06:34
-Version:   v6.1.0
+Generated: 2026-12-15 12:14:03
+Version:   v6.2.0
 
 Windows verify example:
   CertUtil -hashfile SomeFile.dll SHA256
@@ -13,8 +13,8 @@ SixLabors.ImageSharp.dll
   Size:  2099712 bytes
 
 ShiftManager.dll
-  SHA256: E48768C3E0D0D662E8F7480E2FD75470819BCE32978345243E2A496F6C5E7202
-  Size:  23473664 bytes
+  SHA256: 4D40C2093C4FB00099CA63B564D48BEEB18C9F96BDE8CFA92226BAA1A4C3A020
+  Size:  26134528 bytes
 
 e_sqlite3.dll
   SHA256: 39923CFDAD272169C217406A60214FFE9BD6C1B3BD396A3EFF94B781BD8D3376

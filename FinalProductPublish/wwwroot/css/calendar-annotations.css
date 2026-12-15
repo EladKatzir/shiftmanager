@@ -1,0 +1,2122 @@
+/* ============================================================================
+   Calendar annotations redesign — new styles (05 §9).
+   Linked with asp-append-version from each calendar page's @section Styles (Pages/Shared/_CalendarAnnotationStyles.cshtml),
+   ONLY while FF_CALENDAR_ANNOTATIONS is on. Never @import-ed through site.css (DEF-STALE). Logical properties only (RTL is the default).
+   ============================================================================ */
+
+/* ---- UI-01: three-mode selector (Regular / Quick Entry / Free Text) --------------------------------------------- */
+
+/* The selector replaces today's Quick Entry toggle while the switch is on. The toggle stays in the markup (byte-identical
+   page with the switch off) but is never shown, also not as a clone in the Tools overflow sheet. */
+html[data-calendar-modes="on"] .quick-entry-toggle {
+    display: none !important;
+}
+
+.cal-mode-selector {
+    display: inline-flex;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    overflow: hidden;
+}
+
+.cal-mode-selector[hidden] {
+    display: none !important;
+}
+
+.cal-mode-selector__option {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    min-height: 32px;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.cal-mode-selector__option + .cal-mode-selector__option {
+    border-inline-start: 1px solid var(--border);
+}
+
+.cal-mode-selector__option:hover {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+/* The chosen mode. --primary-strong (#2A5A8F in both themes) with white text is ~6.9:1 in light AND dark mode — the
+   dark theme's --primary (#5B9BD5) would be ~2.9:1 against white, so it is not used here. Contrast rule: a colored
+   background always sets its text color explicitly, with !important. */
+.cal-mode-selector__option[aria-checked="true"],
+.cal-mode-selector__option[aria-checked="true"]:hover {
+    background: var(--primary-strong);
+    color: var(--primary-contrast) !important;
+}
+
+.cal-mode-selector__option:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.cal-mode-selector__option[aria-checked="true"]:focus-visible {
+    outline-color: var(--primary-contrast);
+}
+
+/* Quick Entry needs a fine pointer (mouse, trackpad, pen with hover). Without one the option is not offered and the
+   effective mode is Regular (calendar-modes.js); the STORED mode is not changed. */
+@media not all and (any-pointer: fine) {
+    .cal-mode-selector__option--fine-pointer {
+        display: none !important;
+    }
+}
+
+/* Mobile: like the toggle, the selector moves into the Tools overflow sheet (calendar-tools-overflow.js clones
+   `.cal-toolbar .cal-mode-selector`). Mirrors the calendar.css mobile hide list, which is not edited (protected). */
+@media (max-width: 768px) {
+    .cal-toolbar .cal-mode-selector {
+        display: none;
+    }
+
+    #calendarToolsSheetBody .cal-mode-selector:not([hidden]) {
+        display: flex;
+        width: 100%;
+        margin-block: var(--space-2);
+    }
+
+    #calendarToolsSheetBody .cal-mode-selector__option {
+        flex: 1 1 0;
+        min-height: 44px;
+    }
+}
+
+@media print {
+    .cal-mode-selector {
+        display: none !important;
+    }
+}
+
+/* ---- UI-02: Free Text previews, note markers and inherited levels (05 §9) ---------------------------------------- */
+
+/* Markup contract (Pages/Shared/Components/ExcelCalendarTable/_CellAnnotation.cshtml): a .cal-annot band is a SIBLING of
+   .excel-calendar__cell-content (the empty-slot hint depends on that element staying empty). Every control is a real
+   <button> positioned against the <td> (position: relative in calendar.css): the note marker in the reserved strip at the
+   top inline-START corner (the + sits at top inline-END), the expand control at the bottom inline-start, the pencil at the
+   bottom inline-end. Nothing here ever changes a row's height by itself: the preview is clamped to two lines and the full
+   text lives in the portaled popover (calendar-annotation-expand.js). Colours are explicit token PAIRS (a coloured
+   background always carries its own text colour, light and dark); logical properties only (RTL is the default). */
+
+.cal-annot {
+    display: block;
+    margin-block-start: var(--space-1);
+    min-inline-size: 0;
+    color: var(--text);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: start;
+}
+
+/* Zero specificity: every control below sets its own box without !important. */
+:where(.cal-annot button) {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+
+.cal-annot [hidden] {
+    display: none !important;
+}
+
+/* The preview: server text under a two-line clamp. pre-line keeps the author's line breaks; anywhere-wrapping keeps a long
+   token inside a 60 px month column. */
+.cal-annot__text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    color: var(--text);
+}
+
+/* Note marker — a count in the reserved strip at the top inline-start corner. --primary-strong with white text is ~6.9:1 in
+   the light and the dark theme (the dark --primary would be ~2.9:1). */
+.cal-notes-marker {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    z-index: 2;
+    min-inline-size: 16px;
+    block-size: 16px;
+    padding-inline: 4px;
+    border-radius: var(--radius-full);
+    background: var(--primary-strong);
+    color: var(--primary-contrast) !important;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    /* UI-02-FX-R2 N2: the count's own direction. "99+" has no strong character, so in a right-to-left grid the + would take the grid's
+       direction and read "+99"; plaintext orders the text by its own content (left-to-right here). NOT `direction`: that would also
+       flip this control's logical insets and its centring. */
+    unicode-bidi: plaintext;
+}
+
+.cal-notes-marker:focus-visible,
+.cal-annot__expand:focus-visible,
+.cal-annot__edit:focus-visible,
+.cal-ctx-ind:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
+}
+
+/* A cell with a marker keeps its first chip clear of it. */
+.excel-calendar__cell:has(> .cal-annot > .cal-notes-marker) > .excel-calendar__cell-content {
+    margin-block-start: 14px;
+}
+
+/* Expand — "there is more than the two lines": shown by the server when the text has more, by calendar-annotation-expand.js
+   when the clamp overflows. Bottom inline-start corner of the cell. */
+.cal-annot__expand {
+    position: absolute;
+    inset-block-end: 2px;
+    inset-inline-start: 2px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 16px;
+    block-size: 16px;
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    line-height: 1;
+}
+
+.cal-annot__expand::before {
+    content: "\2026";
+    font-size: 0.75rem;
+    line-height: 1;
+}
+
+/* Writers' pencil — bottom inline-end corner; on hover/focus with a fine pointer, always with a coarse one. */
+.cal-annot__edit {
+    position: absolute;
+    inset-block-end: 2px;
+    inset-inline-end: 2px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 16px;
+    block-size: 16px;
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    line-height: 1;
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+}
+
+.cal-annot__edit::before {
+    content: "\270E";
+    font-size: 0.6875rem;
+    line-height: 1;
+}
+
+.excel-calendar__cell:hover .cal-annot__edit,
+.excel-calendar__cell:focus-within .cal-annot__edit,
+.excel-calendar__header-day:hover .cal-annot__edit,
+.excel-calendar__header-day:focus-within .cal-annot__edit,
+.cal-annot__edit:focus-visible {
+    opacity: 1;
+}
+
+/* The shared pencil (R116, UI-02 fix round 1): an empty writable cell carries no pencil markup of its own; the grid root has
+   ONE hidden button that the cell editor's script (UI-03) shows over the hovered / focused writable cell (a row with
+   data-anchor-writable="true" plus the cell's data-date). It sits outside every cell, so the cell hover rule above never
+   reaches it: once shown it is opaque. A class rule's display must not undo the hidden attribute. The script sets its
+   position (absolute inside the grid root, or it moves the button into the cell). */
+.cal-annot__edit--floating {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inset-block-end: auto;
+    inset-inline-end: auto;
+    z-index: 4;
+    opacity: 1;
+}
+
+.cal-annot__edit--floating[hidden] {
+    display: none;
+}
+
+/* Inherited level(s): ONE compact line, read-only. The tab dot mirrors .cal-tab__dot. */
+.cal-annot--inherited {
+    display: block;
+    margin-block-start: 1px;
+    padding-inline-start: 4px;
+    border-inline-start: 2px dashed var(--border-strong);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-style: italic;
+    font-size: 0.6875rem;
+    color: var(--text);
+}
+
+/* UI-02-FX2 AF-1 (replaces UI-02-FX F2's start margin and R128). The expand control (bottom inline-start) and the pencil (bottom
+   inline-end) are absolute in the cell's bottom corners, so the lines of the layer keep clear of them. The room is reserved on the
+   CONTAINER (.cal-annot, a plain div) and not on the preview: the preview is a <bdi>, which takes the direction of its OWN text, so an
+   inline padding on it landed on the wrong side whenever the text and the page ran opposite ways (an English note on the Hebrew page and
+   the other way round). The container takes the grid's direction, like the buttons, so a logical side names the same edge for both,
+   whatever the text. The <bdi> keeps its isolation (its direction is right for its text) and the markup is untouched.
+   The reserve is the control's inset + size + a 2 px gap, minus the cell's padding (--space-2 = 8 px): 2 + 16 + 2 - 8 = 12 px, 16 px for
+   the 20 px coarse control. Inline padding / margin only: the preview still clamps at two lines and the inherited line is one nowrap
+   line, so no row ever changes height; the lines wrap a little narrower, which the control's presence says anyway. The start strip only
+   exists while the expand control is shown (the script reveals it on overflow); a hidden control reserves nothing.
+   Needs :has() (Chrome / Edge 105, Firefox 121, Safari 15.4). Without it the rules are dropped as a whole and the layer looks as it did
+   before UI-02-FX (the controls over the text): nothing breaks, the reserve is a refinement.
+   The pencil's end strip is not reserved for the preview on a fine pointer (R131): there it shows on hover / focus only, so the overlap is
+   accepted, and only the inherited line (the cell's last line, where the pencil sits) keeps clear of it, with a margin of its own. */
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) {
+    padding-inline-start: 12px;
+}
+
+.cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
+    margin-inline-end: 12px;
+}
+
+.cal-annot__dot {
+    display: inline-block;
+    inline-size: 8px;
+    block-size: 8px;
+    margin-inline-end: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-full);
+    background: var(--text-muted);
+    vertical-align: middle;
+}
+
+.cal-annot__inh-notes {
+    margin-inline-start: 4px;
+    font-weight: 600;
+}
+
+/* Draft marker — a staged value (UI-06). Dashed outline + text colour, no coloured fill, so it holds in both themes. */
+.cal-annot__draft {
+    display: inline-block;
+    margin-inline-start: 2px;
+    padding-inline: 4px;
+    border: 1px dashed var(--text);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-transform: uppercase;
+}
+
+/* Compact variant (month view, 60 px columns): glyph and count only. The preview lives in the popover. */
+.cal-annot--compact {
+    min-block-size: 0;
+}
+
+.cal-annot--compact .cal-annot__expand {
+    position: static;
+    margin-inline-end: 2px;
+}
+
+.cal-annot--compact .cal-annot__expand::before {
+    content: "\2630";
+}
+
+.cal-annot--compact .cal-annot--inherited {
+    padding: 0;
+    border: 0;
+}
+
+/* UI-02-FX2 AF-2: the month cell's pencil is absolute at the cell's bottom inline-end corner too (and always visible on a coarse pointer),
+   so the inherited line, the cell's last line, keeps clear of it as the week / day line does (F2): inset + size + a 2 px gap minus THIS
+   cell's padding (--space-1 = 4 px, calendar.css .excel-calendar--compact .excel-calendar__cell): 2 + 16 + 2 - 4 = 16 px, 20 px on a
+   coarse pointer (2 + 20 + 2 - 4). A margin on the inline-end side only: the line stays one nowrap block, so a month row keeps its
+   height. The 50 px content box keeps 34 / 30 px for the dot. The expand control of this variant is static (in flow), so it needs none. */
+.cal-annot--compact:has(> .cal-annot__edit) > .cal-annot--inherited {
+    margin-inline-end: 16px;
+}
+
+/* Header variant: a one-line band inside the date header. The preview is aria-hidden in the markup; the buttons carry the
+   names. UI-02-FX F1: the band's own colour is NOT relied on for the annotation text. The grid paints today's header --accent
+   with white text (2.96:1 in the light theme, 1.7:1 in the dark one) and the dark theme's normal header is --primary (#5B9BD5,
+   2.96:1), so inheriting it fails WCAG 1.4.3 for the 12 px text. Every text carrier of the band (the preview, the inherited line,
+   the draft marker) carries its own explicit pair, --primary-strong with --primary-contrast (white on #2A5A8F, over 6:1 in BOTH
+   themes - the same pair as the note marker), whatever the band is: normal, weekend, today or past. */
+.cal-annot--header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-inline-size: 100%;
+    margin-block-start: 2px;
+    overflow: hidden;
+    color: inherit;
+    font-weight: 400;
+}
+
+.cal-annot--header .cal-notes-marker,
+.cal-annot--header .cal-annot__expand,
+.cal-annot--header .cal-annot__edit {
+    position: static;
+    flex: none;
+}
+
+.cal-annot--header .cal-annot__expand {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    justify-content: flex-start;
+    padding-inline: 4px;
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
+    text-align: start;
+}
+
+.cal-annot--header .cal-annot__expand::before {
+    content: none;
+}
+
+.cal-annot--header .cal-annot__text {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+}
+
+/* UI-02-FX F7 (and fix round 1): an EMPTY writable header (the band holds only the pencil) must cost no height, with any pointer.
+   The band is a flex row in flow (2 px margin + the 16 px pencil = 18 px: the measured 82 px against 64 px; opacity never changed a
+   height), so it leaves the flow: absolute, at the cell's inline-end edge (6 px: clear of the 4 px of the column resizer that lies
+   inside the cell, and mirrored by the logical property, like the today marker's 3 px border on the inline-START edge). Where it
+   sits depends on the grid; the th is 12 px padding + a 21 px day-name line (14 px at the body's line-height of 1.5) + an 18 px date
+   line + 12 px padding + a 1 px border = 64 px, and y0 below is the bottom of the date line:
+   - week / day (columns of at least 100 px): in the DATE line. With no top offset the band keeps its static position, y0 (it follows
+     the date in the markup), and a negative margin lifts the 16 px box into that line: [y0 - 17, y0 - 1]. It is below the day name's
+     line (which ends at y0 - 18), beside the 36 px date (a 100 px column leaves 32 px each side of it, the box needs 22), and above a
+     legacy day-note chip row (that stack starts 4 px below y0). Being static-anchored it follows the date line when the cell grows
+     or its content is centred lower.
+   - month (the 60 px column): nothing fits beside the date (12 px each side, the box needs 22), so a fine pointer keeps the top
+     corner [2, 18] (above the date line, over the first 6 px of the day name's line only) and a coarse pointer keeps the band in
+     flow (below; the only place a header's pencil costs height, and the contract states how much).
+   The pencil follows the pencil rule: hidden at rest, shown on hover / focus of the header cell, always shown on a coarse pointer.
+   A header WITH content keeps its row (it may grow, as designed). The selector lists the band's children (the partial's header
+   branch). `:has(> :not(.cal-annot__edit))` would say the same and is exactly as :has()-dependent; the list stays because a test
+   (TheEmptyBandsWhitelist_...) pins it to the partial, which is what keeps it from going stale. :has() is Chrome 105 / Firefox 121;
+   F2, R128, R131 and these empty-band rules all rely on it (calendar.css uses it the same way): a browser without it drops them and
+   shows the pre-fix result (the in-flow, taller header band; the controls over the inherited line / preview text). Nothing breaks.
+   Columns the user resizes below about 80 px (fine) / 92 px (touch) can put the pencil over the date text: CSS cannot read a column's
+   width, so that is an accepted limit (R131b). The band is absolute and shrink-wraps to the pencil's box, while the pencil's focus
+   ring is drawn outside it (outline 2 px + offset 1 px), so the empty band must not clip (N1, WCAG 2.4.7); a band WITH content keeps
+   `overflow: hidden` from the base rule so its text never spills out of the cell. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__header-day {
+    position: relative;
+}
+
+.cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    position: absolute;
+    inset-inline-end: 6px;
+    z-index: 2;
+    margin-block-start: 0;
+    overflow: visible;
+}
+
+.excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    margin-block-start: -17px;
+}
+
+.excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+    inset-block-start: 2px;
+}
+
+/* calendar.css gives every descendant of the header the header's text colour (.excel-calendar__header th *); a control
+   with its own light background carries its own dark text. */
+.cal-annot--header .cal-annot__edit,
+.cal-annot--header .cal-ctx-ind {
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-annot--header .cal-annot__draft {
+    border-color: currentColor;
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
+}
+
+.cal-annot--header .cal-annot--inherited {
+    flex: 1 1 100%;
+    border-inline-start-color: currentColor;
+    background: var(--primary-strong);
+    color: var(--primary-contrast);
+}
+
+/* A chip's contextual indicator (hidden until the linked anchor has annotations; the server decides). */
+.cal-ctx-ind {
+    flex: none;
+    appearance: none;
+    inline-size: 14px;
+    block-size: 14px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.625rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.cal-ctx-ind::before {
+    content: "\270E";
+}
+
+.cal-ctx-ind[hidden] {
+    display: none !important;
+}
+
+/* Coarse pointers: the pencil is always visible and every control is larger. The marker stays at 20 px so it fits beside
+   the 36 px + in a 60 px month column (the cell's padding box is 58 px: 0 + 20 | 36 + 0, a 2 px gap; UI-02-FX F5). */
+@media (pointer: coarse) {
+    .cal-annot__edit {
+        opacity: 1;
+    }
+
+    /* F7 (fix round 1): the empty header band leaves the flow on touch too (the ruling is not pointer-qualified). The pencil is a 24 px
+       target (WCAG 2.5.8): the 20 px pill in a 2 px transparent border, as the cell marker's box below (C29); the inset ring takes the
+       place of the border's own 1 px ring. Week / day: the visible pill stays where the fine pencil is (inline-end 6 = 4 + the 2 px
+       border), and the box [y0 - 20, y0 + 4] starts with the pill at the bottom of the day name's line (y0 - 18) and ends where the
+       first legacy chip begins (y0 + 4); inline it is [inset 4, 28] from the edge, clear of the resizer's 4 px and, in a 100 px
+       column, of the 36 px date (it fits from 92 px up). The month column keeps the band in flow: a 24 px box beside the date or
+       the short day name does not fit in 60 px, so on touch only a month header grows, by the 2 px margin + the 20 px pencil = 22 px
+       (the 24 px box below is for the out-of-flow week / day band only: in flow it would add 4 px more). */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+        inset-inline-end: 4px;
+        margin-block-start: -20px;
+    }
+
+    .excel-calendar--compact .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) {
+        position: static;
+        margin-block-start: 2px;
+    }
+
+    /* AF-1 / F2 / R128: the container's strips for the 20 px controls (2 + 20 + 2 - 8 = 16). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__expand:not([hidden])) {
+        padding-inline-start: 16px;
+    }
+
+    /* R131: on a coarse pointer a writer's pencil is ALWAYS visible (nothing to hover): 20 px at [2, 22] from the inline-end edge, while
+       the lines end at the cell's padding (8 px), so it would permanently cover ~14 px of a full last line. The container reserves its
+       end strip (the preview AND the inherited line end before the pencil), so the inherited line's own fine-pointer margin is reset
+       here: it sits inside the padded container, and 16 + 16 would be a double reserve. On a FINE pointer nothing is reserved for the
+       preview (see the base rule). */
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) {
+        padding-inline-end: 16px;
+    }
+
+    .cal-annot:not(.cal-annot--header):not(.cal-annot--compact):has(> .cal-annot__edit) > .cal-annot--inherited {
+        margin-inline-end: 0;
+    }
+
+    /* AF-2: the month cell's strip for the 20 px pencil (2 + 20 + 2 - 4 = 20). */
+    .cal-annot--compact:has(> .cal-annot__edit) > .cal-annot--inherited {
+        margin-inline-end: 20px;
+    }
+
+    .cal-notes-marker,
+    .cal-annot__expand,
+    .cal-annot__edit {
+        min-inline-size: 20px;
+        block-size: 20px;
+    }
+
+    /* F7 (fix round 1): the out-of-flow (week / day) empty header pencil is a 24 px target. Kept AFTER the generic 20 px rule above on
+       purpose: CalendarAnnotationStylesTests reads the first coarse rule of that comma list for the month column's arithmetic. */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot--header:not(:has(> .cal-notes-marker, > .cal-annot__expand, > .cal-annot--inherited, > .cal-annot__draft)) .cal-annot__edit {
+        min-inline-size: 24px;
+        block-size: 24px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+        box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .cal-notes-marker {
+        line-height: 20px;
+    }
+
+    .excel-calendar__cell:has(> .cal-annot > .cal-notes-marker) > .excel-calendar__cell-content {
+        margin-block-start: 18px;
+    }
+
+    .cal-ctx-ind {
+        inline-size: 24px;
+        block-size: 24px;
+    }
+
+    /* UI-02-FX F5: month view (the 60 px column, 58 px of padding box): the marker starts at the edge and the + sits at the edge,
+       so 20 | 36 leaves a 2 px gap in both directions (the marker was 2 px inside the +). The marker shows at most "99+" (the partial caps the displayed count): three 11 px bold glyphs of at
+       most 0.6 em are 19.8 px, so with no inline padding the widest text stays inside the 20 px box. */
+    .excel-calendar--compact .cal-notes-marker {
+        inset-inline-start: 0;
+        padding-inline: 0;
+    }
+
+    .excel-calendar[data-annotations-enabled].excel-calendar--compact .excel-calendar__add-btn {
+        inset-inline-end: 0;
+    }
+
+    /* UI-02-FX C29 (the safe part): a 24 x 24 px box for the note marker, where it moves nothing. The visible 20 px pill is
+       unchanged: a 2 px transparent border (the background stops at the padding box) and offsets 2 px smaller. The marker is
+       absolute, so its box affects no neighbour. NOT in the month view (no room beside the 36 px +) and NOT in a date header
+       (there the marker is in a flex row: 24 px would make the header taller). */
+    .excel-calendar:not(.excel-calendar--compact) .cal-annot:not(.cal-annot--header) > .cal-notes-marker {
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        min-inline-size: 24px;
+        block-size: 24px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+    }
+}
+
+/* Past and today columns: the grid dims a past cell and a past header as a WHOLE (opacity .5 / .45 + grayscale). With
+   annotations on, the dimming moves to the non-annotation children, so an annotation layer keeps full contrast; the
+   background that the old opacity washed out is mixed explicitly. Same look for the chips, same contrast for the notes. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past {
+    opacity: 1;
+    filter: none;
+    background: color-mix(in srgb, var(--surface-soft) 50%, var(--surface));
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > :not(.cal-annot):not(.excel-calendar__add-btn):not(.cal-annot__edit) {
+    opacity: 0.5;
+    filter: grayscale(40%);
+}
+
+/* The + button is a direct child of the cell and has its OWN opacity rules in calendar.css (0, .08 on a past cell, .7 on
+   hover). The rule above must not replace them (it did: a permanent half-visible + on every past cell). The share of the old
+   whole-cell dimming the button carried (cell .5 x .08 = .04; hover .5 x .7 = .35) is kept with filter: opacity(), which
+   MULTIPLIES with the button's own opacity instead of overriding it. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__add-btn {
+    filter: grayscale(40%) opacity(50%);
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past {
+    opacity: 1;
+    filter: none;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past > :not(.cal-annot) {
+    opacity: 0.45;
+    filter: grayscale(40%);
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past.excel-calendar__header-day--weekend {
+    background: color-mix(in srgb, var(--primary-hover) 45%, transparent);
+}
+
+[data-theme="dark"] .excel-calendar[data-annotations-enabled] .excel-calendar__header-day--past.excel-calendar__header-day--weekend {
+    background: color-mix(in srgb, var(--primary-strong) 45%, transparent);
+}
+
+/* Today's header forces --primary-contrast on its descendants; the header band follows it. The pencil and the marker keep
+   their own explicit pairs (surface/text, primary-strong/white), which hold on --accent. */
+.excel-calendar__header-day--today .cal-annot--header {
+    color: var(--primary-contrast) !important;
+}
+
+/* ---- the expand popover (portaled to <body> by calendar-annotation-expand.js) ------------------------------------ */
+
+.cal-annot-popover {
+    position: fixed;
+    /* UI-02-FX F8, 05 §9 (low -> high): grid, sticky thead (--z-sticky-corner 1023), editor overlay and expand popover, bottom
+       sheet (1040 backdrop / 1050), modal dialogs (--z-modal 1050, FeedbackModal 1051 / 1052). One above --z-fixed (1030, the
+       sidebar toggle and the dock): 1031. It was a literal 9000, above every dialog. */
+    z-index: calc(var(--z-fixed) + 1);
+    inline-size: max-content;
+    min-inline-size: 220px;
+    max-inline-size: min(360px, calc(100vw - 16px));
+    max-block-size: min(70vh, 480px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    line-height: 1.4;
+    text-align: start;
+}
+
+.cal-annot-popover:focus {
+    outline: none;
+}
+
+.cal-annot-popover:focus-visible {
+    box-shadow: var(--shadow-lg), var(--shadow-focus);
+}
+
+.cal-annot-popover__close {
+    float: inline-end;
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    margin-inline-start: var(--space-2);
+    padding: 0 var(--space-1);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.cal-annot-popover__close:hover {
+    background: var(--surface-soft);
+}
+
+.cal-annot-popover__section + .cal-annot-popover__section {
+    margin-block-start: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.cal-annot-popover__label {
+    display: block;
+    margin-block-end: var(--space-1);
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    color: var(--text);
+}
+
+.cal-annot-popover__text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text);
+}
+
+.cal-annot-popover__meta {
+    display: block;
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    color: var(--text);
+}
+
+@media print {
+    .cal-notes-marker,
+    .cal-annot__expand,
+    .cal-annot__edit,
+    .cal-ctx-ind {
+        display: none !important;
+    }
+}
+
+/* ==========================================================================
+   UI-03b: the Free Text editor (calendar-freetext-editor.js) — BEGIN
+   --------------------------------------------------------------------------
+   The overlay and the tray are portaled to <body>. They sit one step above the fixed page chrome and BELOW every
+   dialog (--z-modal and the FeedbackModal above it), so a confirmation or an error dialog always covers the editor.
+   Every surface states its own background AND text colour from the theme tokens (--surface / --text hold in light and
+   dark); the coloured states are borders and edges, never a coloured fill behind text. Logical properties only.
+   No priority override is used: the [hidden] rule below is more specific than every display rule of the elements the
+   script hides, and the print rule comes last.
+   ========================================================================== */
+
+.cal-ft-editor {
+    position: fixed;
+    z-index: calc(var(--z-fixed) + 1);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 220px;
+    max-inline-size: calc(100vw - 8px);
+    max-block-size: calc(100vh - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-2);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 2px solid var(--primary);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    line-height: 1.4;
+    text-align: start;
+}
+
+.cal-ft-editor[hidden],
+.cal-ft-editor [hidden],
+.cal-ft-tray[hidden] {
+    display: none;
+}
+
+.cal-ft-editor--unsaved {
+    border-color: var(--danger);
+}
+
+.cal-ft-editor--view {
+    border-color: var(--border-strong);
+}
+
+/* The cell scrolled out of the visible grid: the editor waits at the edge, visibly not on its cell. */
+.cal-ft-editor--detached {
+    border-style: dashed;
+}
+
+.cal-ft-editor__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-editor__where {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__draft,
+.cal-ft-editor__unsaved {
+    padding-inline: var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__unsaved {
+    border-color: var(--danger);
+}
+
+.cal-ft-editor__counter {
+    margin-inline-start: auto;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.cal-ft-editor__counter--over {
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--danger);
+}
+
+.cal-ft-editor__input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 3.2em;
+    max-block-size: 240px;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    resize: none;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    line-height: 1.4;
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-editor__input:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 1px;
+}
+
+.cal-ft-editor__input[readonly] {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-ft-editor__notices,
+.cal-ft-editor__alert,
+.cal-ft-editor__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.cal-ft-editor__notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-soft);
+    color: var(--text);
+    border-inline-start: 3px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+
+.cal-ft-editor__notice--error {
+    border-inline-start-color: var(--danger);
+}
+
+.cal-ft-editor__notice--warning {
+    border-inline-start-color: var(--warning);
+}
+
+.cal-ft-editor__notice-text {
+    flex: 1 1 12em;
+}
+
+.cal-ft-editor__panel {
+    padding: var(--space-2);
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+
+.cal-ft-editor__panel-title {
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-ft-editor__quote {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cal-ft-editor__quote-label {
+    color: var(--text);              /* on the panel's soft surface: the muted tone is under 4.5:1 there */
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-editor__quote-text {
+    margin: 0;
+    max-block-size: 8em;
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-editor__panel-actions,
+.cal-ft-editor__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* Save / Cancel are the full-screen (mobile) editor's; the in-grid overlay is driven by the keys and autosave. */
+.cal-ft-editor__actions {
+    display: none;
+}
+
+.cal-ft-editor--view .cal-ft-editor__actions,
+.cal-ft-editor--unsaved .cal-ft-editor__actions,
+.cal-ft-editor--fullscreen .cal-ft-editor__actions {
+    display: flex;
+}
+
+.cal-ft-editor__btn {
+    appearance: none;
+    min-block-size: 28px;
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cal-ft-editor__btn:hover {
+    background: var(--surface-hover, var(--surface-soft));
+    color: var(--text);
+}
+
+.cal-ft-editor__btn--primary {
+    border-color: var(--primary);
+    border-width: 2px;
+}
+
+.cal-ft-editor__btn:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 1px;
+}
+
+.cal-ft-editor__btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* Full screen (touch and narrow viewports): Enter is a newline, Save / Cancel are explicit. No body scroll lock is
+   taken: the editor covers the viewport and keeps its own scrolling to itself. */
+.cal-ft-editor--fullscreen {
+    inset: 0;
+    inline-size: auto;
+    max-inline-size: none;
+    max-block-size: none;
+    padding: var(--space-3);
+    gap: var(--space-2);
+    border: 0;
+    border-radius: 0;
+    font-size: var(--text-body, 1rem);
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__input {
+    flex: 1 1 auto;
+    min-block-size: 6em;
+    max-block-size: none;
+    font-size: 1rem;
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__actions {
+    justify-content: flex-end;
+}
+
+.cal-ft-editor--fullscreen .cal-ft-editor__btn {
+    min-block-size: 44px;
+    padding-inline: var(--space-4);
+}
+
+/* ---- the tray: texts that could not be saved through their editor ---- */
+
+.cal-ft-tray {
+    position: fixed;
+    z-index: calc(var(--z-fixed) + 1);
+    inset-block-end: var(--space-3);
+    inset-inline-start: var(--space-3);
+    box-sizing: border-box;
+    inline-size: min(420px, calc(100vw - 2 * var(--space-3)));
+    max-block-size: 45vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3);
+    background: var(--surface-elevated, var(--surface));
+    color: var(--text);
+    border: 2px solid var(--danger);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-small);
+    text-align: start;
+}
+
+.cal-ft-tray__title {
+    margin: 0 0 var(--space-2);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.cal-ft-tray__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cal-ft-tray__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.cal-ft-tray__where {
+    flex: 1 1 100%;
+    color: var(--text-muted);
+    font-size: var(--text-tiny);
+}
+
+.cal-ft-tray__text {
+    flex: 1 1 100%;
+    max-block-size: 6em;
+    overflow-y: auto;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+}
+
+.cal-ft-tray--flash {
+    animation: cal-ft-tray-flash 0.6s ease-out 2;
+}
+
+@keyframes cal-ft-tray-flash {
+    50% { box-shadow: 0 0 0 4px var(--danger); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cal-ft-tray--flash {
+        animation: none;
+        outline: 4px solid var(--danger);
+    }
+}
+
+/* ---- a cell whose text is waiting unsaved (its editor moved on, or was closed) ---- */
+
+.excel-calendar__cell[data-ft-unsaved],
+.excel-calendar__header-day[data-ft-unsaved] {
+    outline: 2px dashed var(--danger);
+    outline-offset: -2px;
+}
+
+.excel-calendar__cell[data-ft-unsaved]::after,
+.excel-calendar__header-day[data-ft-unsaved]::after {
+    content: attr(data-ft-unsaved);
+    display: block;
+    inline-size: fit-content;
+    margin-block-start: 2px;
+    padding-inline: var(--space-1);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-tiny);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+/* ---- the shared pencil once the editor's script has moved it into the hovered / focused empty cell ---- */
+
+.excel-calendar__cell > .cal-annot__edit--floating {
+    inset-block-start: auto;
+    inset-inline-start: auto;
+    inset-block-end: 2px;
+    inset-inline-end: 2px;
+}
+
+@media print {
+    .cal-ft-editor,
+    .cal-ft-tray,
+    .excel-calendar__cell[data-ft-unsaved]::after,
+    .excel-calendar__header-day[data-ft-unsaved]::after {
+        display: none;
+    }
+}
+
+/* UI-03b: the Free Text editor — END */
+
+/* ==========================================================================
+   UI-04: the Cell Notes panel (calendar-cell-notes.js) and the full-screen Notes page (Pages/Calendar/Notes.cshtml)
+   --------------------------------------------------------------------------
+   Everything below belongs to ONE feature and ships behind FF_CALENDAR_ANNOTATIONS: the aside is created by the script
+   (which is only linked with the switch on) and the page answers 404 with the switch off, so with it off nothing here
+   ever matches. Only logical properties (the aside docks on the inline-end side: the right edge in LTR, the left in RTL)
+   and existing tokens, which carry both themes: the one exception is the two links, which have a [data-theme="dark"]
+   rule of their own (--primary-strong is ~2.2:1 on the dark panel). No priority override anywhere in this block. The grid's
+   marker is not styled here at all: its look and its 24 px hit area belong to the UI-02 / UI-02-FX rules above.
+   Layering (z-index): the aside sits at calc(var(--z-fixed) - 1) = 1029 - above the sticky grid headers and corner
+   (1019-1023), below the fixed chrome (1030), the Free Text editor and the expand popover (calc(var(--z-fixed) + 1) =
+   1031, set by UI-02-FX F8), the bottom sheet (1040), modals (1050) and the FeedbackModal (1051/1052). An open dialog
+   always covers it.
+   Text colours: every coloured surface states its own text colour for BOTH themes. The panel and the cards use
+   --surface-elevated / --surface with --text, and --text-muted only on those two (4.5:1 or better in both themes); the
+   soft surface (--surface-soft: banners, the history) always carries --text, because --text-muted is only 4.3:1 on it in
+   the light theme; the primary button is --primary-strong with --primary-contrast (~6.9:1 in both themes, as the marker);
+   errors are --danger on --danger-soft. CellNotesStylesTests computes every pair below.
+   ========================================================================== */
+.cal-notes-panel {
+    background: var(--surface-elevated);
+    color: var(--text);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.cal-notes-panel--aside {
+    position: fixed;
+    inset-block: var(--header-height, 64px) 0;
+    inset-inline-end: 0;
+    inline-size: min(26rem, 92vw);
+    z-index: calc(var(--z-fixed) - 1);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-inline-start: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+}
+
+.cal-notes-panel--aside[hidden] {
+    display: none;
+}
+
+/* A wide window makes room for the pinned panel instead of covering the last columns; a narrow one lets it overlay. */
+@media (min-width: 1100px) {
+    body.cal-notes-open {
+        padding-inline-end: 26rem;
+    }
+}
+
+.cal-notes-panel:focus {
+    outline: none;
+}
+
+.cal-notes-panel:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: -2px;
+}
+
+.cal-notes-panel__content,
+.cal-notes-panel__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.cal-notes-panel__content {
+    padding: var(--space-4);
+}
+
+.cal-notes-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.cal-notes-panel__title,
+.cal-notes-page__title {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-notes-panel__close {
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.cal-notes-panel__identity p {
+    margin: 0;
+}
+
+.cal-notes-panel__calendar,
+.cal-notes-panel__row {
+    font-weight: 600;
+}
+
+.cal-notes-panel__level,
+.cal-notes-panel__date {
+    color: var(--text-muted);
+}
+
+/* The status line is the panel's live region: empty, it is hidden by SIZE (out of the flex flow, so it adds no gap), never by
+   display:none - an element removed from the accessibility tree and added back together with its text is announced unreliably. */
+.cal-notes-status:empty {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.cal-notes-status {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.cal-notes-banner {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border);
+}
+
+.cal-notes-section__title,
+.cal-notes-section__subtitle,
+.cal-notes-freetext__title,
+.cal-notes-history__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-notes-section__subtitle,
+.cal-notes-freetext__title {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+.cal-notes-section__tab,
+.cal-notes-freetext__text,
+.cal-notes-leftover p {
+    margin: 0;
+}
+
+.cal-notes-freetext {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+}
+
+.cal-notes-freetext__text,
+.cal-notes-leftover__text {
+    white-space: pre-wrap;
+}
+
+/* The text the user typed that could not be saved: kept on screen, selectable, never dropped. */
+.cal-notes-leftover {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-leftover__text {
+    margin: 0;
+    padding: var(--space-2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+
+.cal-notes-section--other {
+    padding-inline-start: var(--space-3);
+    border-inline-start: 3px solid var(--border-strong);
+}
+
+.cal-notes-list,
+.cal-notes-history__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cal-notes-empty,
+.cal-notes-state {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.cal-note,
+.cal-rev {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-note--mine {
+    border-inline-start: 4px solid var(--primary-strong);
+}
+
+.cal-note--deleted {
+    border-style: dashed;
+}
+
+.cal-note__meta,
+.cal-rev__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+
+.cal-note__author,
+.cal-rev__kind {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-note__text,
+.cal-rev__text,
+.cal-note-conflict__text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.cal-note__deleted,
+.cal-note__hidden,
+.cal-rev__hidden {
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.cal-note__actions,
+.cal-note-editor__actions,
+.cal-note-conflict__actions,
+.cal-notes-addrow,
+.cal-notes-history__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.cal-notes-history__head {
+    justify-content: space-between;
+}
+
+.cal-notes-history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+/* The status lines inside the history sit on the soft surface: --text, not --text-muted (see the header comment). */
+.cal-notes-history__state {
+    margin: 0;
+    color: var(--text);
+}
+
+.cal-notes-btn {
+    min-block-size: 2rem;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cal-notes-btn:hover:not([disabled]) {
+    border-color: var(--primary);
+}
+
+.cal-notes-btn[disabled] {
+    cursor: not-allowed;
+    border-style: dashed;
+}
+
+.cal-notes-btn--primary {
+    background: var(--primary-strong);
+    border-color: var(--primary-strong);
+    color: var(--primary-contrast);
+}
+
+.cal-notes-btn--primary[disabled] {
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-btn--danger {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+/* After the generic hover rule, same specificity (0,3,0): the Delete button keeps its danger border on hover and says "hovered"
+   with the soft danger surface (the pair of the error messages: --danger on --danger-soft, AA in both themes). */
+.cal-notes-btn--danger:hover:not([disabled]) {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.cal-notes-btn:focus-visible,
+.cal-notes-panel__close:focus-visible,
+.cal-note-editor__text:focus-visible,
+.cal-notes-source:focus-visible,
+.cal-notes-page__back:focus-visible,
+.cal-notes-leftover__text:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-note-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-note-editor__label {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.cal-note-editor__text {
+    inline-size: 100%;
+    min-block-size: 6rem;
+    padding: var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.cal-note-editor__text[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+/* "n / 2000": quiet from 1800 characters on, and the danger colour (plus weight: the colour is never the only carrier) once the
+   limit is passed; the text next to it says what to do. dir=ltr on the element keeps the digits in order in RTL. */
+.cal-note-editor__counter {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    text-align: end;
+}
+
+.cal-note-editor__counter--over {
+    color: var(--danger);
+    font-weight: 700;
+}
+
+.cal-note-editor__error,
+.cal-note-conflict,
+.cal-note-gone {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.cal-note-conflict,
+.cal-note-gone {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-note-conflict p,
+.cal-note-gone p {
+    margin: 0;
+}
+
+.cal-note-conflict__title {
+    font-weight: 700;
+}
+
+.cal-note-conflict__text {
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-note-editor__changed {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-notes-source,
+.cal-notes-page__back {
+    align-self: flex-start;
+    color: var(--primary-strong);
+    font-weight: 600;
+}
+
+/* --primary-strong (#2A5A8F) is ~2.2:1 on the dark panel: the dark theme's own --primary carries the link. */
+[data-theme="dark"] .cal-notes-source,
+[data-theme="dark"] .cal-notes-page__back {
+    color: var(--primary);
+}
+
+/* The full-screen page of a narrow screen. */
+.cal-notes-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--surface-elevated);
+    color: var(--text);
+}
+
+.cal-notes-page__head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.cal-notes-panel--page {
+    padding: 0;
+}
+
+.cal-notes-panel--page .cal-notes-panel__content {
+    padding: 0;
+}
+
+@media (pointer: coarse) {
+    .cal-notes-btn,
+    .cal-notes-panel__close {
+        min-block-size: 2.75rem;
+    }
+
+    .cal-notes-panel__close {
+        min-inline-size: 2.75rem;
+    }
+}
+
+/* Paper has no use for a docked side panel, and the room it made on screen would only narrow the printout. */
+@media print {
+    .cal-notes-panel--aside {
+        display: none;
+    }
+
+    body.cal-notes-open {
+        padding-inline-end: 0;
+    }
+}
+
+/* ==========================================================================
+   UI-06: draft staging — the "changed live" marker, the staged labels of the notes panel and the commit clash dialog
+   --------------------------------------------------------------------------
+   Linked only with the annotation switch on. Logical properties only (RTL); every background comes with its text colour;
+   the dialog sits above the page's modals (FeedbackModal uses --z-modal + 1 / + 2) because it is opened by the commit.
+   ========================================================================== */
+
+/* A staged value whose live text changed meanwhile: the staged text stays, the marker says so (a solid warning line and
+   the words - never colour alone). */
+.cal-annot__draft--live-changed {
+    border-style: solid;
+    border-color: var(--warning);
+    text-transform: none;
+}
+
+.cal-annot--header .cal-annot__draft--live-changed {
+    border-color: currentColor;
+    border-style: double;
+    border-width: 3px;
+}
+
+/* Notes panel: a change that exists only in the caller's draft. */
+.cal-note__draft {
+    display: inline-block;
+    padding-inline: var(--space-1);
+    border: 1px dashed var(--text);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-tiny);
+    font-weight: 700;
+}
+
+.cal-clash-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal, 1050) + 3);
+    background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.cal-clash {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal, 1050) + 4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    inline-size: min(40rem, calc(100vw - 2 * var(--space-3)));
+    block-size: fit-content;
+    max-block-size: calc(100vh - 2 * var(--space-3));
+    margin: auto;                     /* fixed + inset 0 + a fitted size: centred on both axes, in either direction */
+    padding: var(--space-4);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+}
+
+.cal-clash:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-clash__title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-body);
+    font-weight: 700;
+}
+
+.cal-clash__intro,
+.cal-clash__again,
+.cal-clash__where,
+.cal-clash__only,
+.cal-clash__text {
+    margin: 0;
+}
+
+.cal-clash__again {
+    padding: var(--space-2);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cal-clash__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.cal-clash__item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.cal-clash__where {
+    font-weight: 700;
+}
+
+.cal-clash__side {
+    padding: var(--space-2);
+    border-inline-start: 3px solid var(--border-strong);
+    background: var(--surface-soft);
+    color: var(--text);
+}
+
+.cal-clash__side--draft {
+    border-inline-start-style: dashed;
+}
+
+.cal-clash__label {
+    display: block;
+    color: var(--text);
+    font-size: var(--text-small);
+    font-weight: 600;
+}
+
+.cal-clash__text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
+.cal-clash__text--none {
+    font-style: italic;
+}
+
+.cal-clash__only {
+    font-size: var(--text-small);
+    font-weight: 600;
+}
+
+.cal-clash__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+}
+
+.cal-clash__choice {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 2rem;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.cal-clash__radio:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+.cal-clash__footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+/* ==========================================================================
+   UI-05: touch and keyboard access (calendar-annotation-access.js) - BEGIN
+   --------------------------------------------------------------------------
+   Three small things, all behind the annotation switch (the classes and the attribute are written only by that script,
+   which is loaded only with the switch on):
+   - the section the script appends to the bottom sheet ("Edit free text", "Notes", "Details: {name}"): full-width
+     buttons of 44 px, the size of the sheet's other touch controls. The sheet's own surface and layer are untouched;
+   - a chip that is a tab stop (the chips of the focused cell, see the script) gets NO rule here: its focus ring is the
+     app's own for every tab stop (components.css, [tabindex]:not([tabindex="-1"]):focus-visible), and this stylesheet
+     declares no border and no outline on a chip (UI-02-FX2 AF-4: the chip's box is calendar.css's);
+   - the hint that describes such a chip to a screen reader: out of sight, never out of the accessibility tree.
+   Colours are theme tokens only (a surface always states its text colour); logical properties only; no layer of its own.
+   ========================================================================== */
+.cal-access-sheet {
+    margin-block-start: var(--space-3, 0.75rem);
+}
+
+.cal-access-sheet__title {
+    margin-block-end: var(--space-2, 0.5rem);
+}
+
+.cal-access-sheet__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2, 0.5rem);
+}
+
+.cal-access-sheet__btn {
+    display: block;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding-block: var(--space-2, 0.5rem);
+    padding-inline: var(--space-3, 0.75rem);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.cal-access-sheet__btn:focus-visible {
+    outline: 2px solid var(--border-focus, var(--primary));
+    outline-offset: 2px;
+}
+
+.cal-access-hint {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+/* UI-05 - END */
+
+/* ==========================================================================
+   LEG-04: "Notify relevant people" (calendar-annotation-notify.js)
+   The confirmation lists one person per line. The shared feedback dialog prints
+   its message as one paragraph, so the line breaks are kept here, and only while
+   the script holds this class on the body (it takes it off when the dialog is
+   answered).
+   ========================================================================== */
+body.cal-notify-dialog-open .feedback-message {
+    white-space: pre-line;
+}
+
+/* ==========================================================================
+   TM-01: the label of the Team grid ("From Overview")
+   --------------------------------------------------------------------------
+   The Team page shows the Overview annotations of the desk it displays, read-only; the label says where they come from. Written
+   by the grid only with the switch on and only for a Team grid, in front of the grid root (so the in-place refresh, which swaps
+   the root, leaves it alone). The text colour is stated for its soft background in both themes (the project's contrast rule),
+   only logical properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.cal-from-overview {
+    display: block;
+    inline-size: fit-content;
+    margin-block: 0 0.25rem;
+    padding-block: 0.125rem;
+    padding-inline: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+/* ==========================================================================
+   LEG-01: legacy day notes (the date-header chips and the day-notes panel)
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on (the grid adds the modifier classes then), so with the switch off
+   none of this ever matches. The look says "an older kind of note" without taking any room: a dashed border and an
+   italic text on the soft surface. Every box metric of the plain chip stays — the border keeps its widths (1px and the
+   2px start edge), nothing here sets padding, margin, font size, line height or height — so the date header keeps the
+   height --excel-calendar-header-height publishes. The text colour is stated for the coloured (soft) background in
+   both themes. No priority override is needed: the plain chip already forces its text colour, on the very same element.
+   Only logical properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar__day-note.excel-calendar__day-note--legacy {
+    background: var(--surface-soft);
+    color: var(--text);
+    border: 1px dashed var(--border-strong);
+    border-inline-start: 2px dashed var(--border-strong);
+    font-style: italic;
+    cursor: pointer;
+}
+
+/* The panel behind the chips and the trigger: its rows get the same dashed edge, so the panel reads as the legacy list. */
+.cal-day-notes--legacy .cal-day-notes__item {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   EVT-02-FX: a chip's shift name keeps a readable start, and a chip's user text is cut at ITS end
+   --------------------------------------------------------------------------
+   NAME-COLLAPSED. A chip is a row flex box (calendar.css: .excel-calendar__assignment). The name is `flex: 1` (basis 0%, it only
+   gets what is left over); the assignment note is `display: block; max-width: 100%` with the default `flex: 0 1 auto`, so its
+   basis is its own text width. A note longer than the chip therefore takes the whole row and the name is left with 0 px (measured
+   on a 110 px By Person chip, in the builds before EVT-02 and EVT-04 too: the markup and both rules are switch-independent).
+   calendar.css is protected; the fix is this override, scoped under the switch-on grid attribute (specificity 0,6,0 against
+   calendar.css's 0,1,0, so no `!important`):
+     - the note is capped at half of the chip (the rest of the row is the name's) and has a flex-shrink weight of 1000, so it
+       gives way first: the flex algorithm scales each shrink factor by the item's base size, so the name's share of any squeeze
+       is about 1 in 5000 until the note is gone;
+     - the name starts from `flex-basis: 3ch` (about 20 px at the chip's 12 px font: one letter and the ellipsis) instead of 0.
+       That is a SOFT floor, on purpose. A hard `min-inline-size: 3ch` (the first version) also holds while the chip's fixed-size
+       controls (the context indicator 14 px / 24 px on touch, the trainee badge 22 px, the hover x and + 18 px each) need the
+       room, and pushes them out of the chip in the 100 px default column and in the 60 px month column. The soft floor keeps
+       the three characters as long as the note can still give way, and only then yields to the controls, so the fix never adds
+       a spill: where the controls alone do not fit, the name is 0 px as it is today (the accepted case).
+   The name keeps calendar.css's grow 1 / shrink 1: with the room to spare it fills the row exactly as today, and with a shrink
+   factor of 1 it can absorb a squeeze alone once the note is gone (the flex algorithm distributes only the fraction of the free
+   space that the unfrozen shrink factors sum to, when that sum is below one).
+   The commitment chip (a column: name over time) keeps its own layout and is left out; the note of a commitment chip is a time
+   range that calendar.css isolates as LTR. The HOME chip (icons + name + time range + note) is the same name/note span pair in the
+   same row flex box and IS covered (FX-4 fix round 1, review FX-B 4.1; calendar.css carries the same two rules and the RTL fix
+   without the switch, so this layer now only out-ranks them with identical values).
+   Full texts stay in the chip's details popover (EVT-04) and, where the chip has one, its tooltip.
+
+   RTL-BADGE-HEAD-CLIP. A Latin name on the RTL page is an LTR run inside an RTL block: the block is start-aligned at the right
+   edge, so the run overflows to the left and the ellipsis cuts its HEAD ("...t cleanup"). `unicode-bidi: plaintext` resolves the
+   direction of each user-text element from its own first strong character: a Latin name starts at the left and loses its tail, a
+   Hebrew name starts at the right and loses its tail. Short texts keep their place on the RTL page (rtl.css's inherited
+   `text-align: right` is physical and untouched); a short Hebrew name on the English page now aligns to its own start (the right).
+   No markup attribute is added, so the chip markup budget and the switch-off bytes do not change.
+   Logical properties only; no !important; no media query and no :hover (the soft floor needs neither).
+   ========================================================================== */
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-name {
+    flex-basis: 3ch;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
+    flex-shrink: 1000;
+    max-inline-size: 50%;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment-name,
+.excel-calendar[data-annotations-enabled] .excel-calendar__trainee-name,
+.excel-calendar[data-annotations-enabled] .excel-calendar__assignment:not(.chip-commitment) .excel-calendar__assignment-note {
+    unicode-bidi: plaintext;
+}
+/* end EVT-02-FX */
+
+/* ==========================================================================
+   LEG-02: legacy overview notes (type C: the note text of an Overview / Team cell, the 📋 chip of a By Person row and the 📋 badge
+   of a By Shift / On-Call cell) that open their details
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="C" (and the grid root carries
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A note that opens its details says so with a
+   pointer; the note text of an Overview / Team cell, which is plain text, also gets the dashed underline the legacy person
+   notes (LEG-03) have, so it reads as openable. Nothing here takes room or changes a colour: no padding, margin, size, border,
+   outline, background or text colour is declared (the chip and the badge keep the look they have, so there is no contrast to
+   restate), only the pointer and a decoration line of the text itself. The popover is the EVT-04 / LEG-03 one. Only logical
+   properties and existing tokens (RTL and dark mode need no override); no priority override is needed. This block sits BEFORE
+   LEG-03's, which stays the last section of the file.
+   ========================================================================== */
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="C"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__badge--note[data-legacy-note="C"] {
+    cursor: pointer;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__note[data-legacy-note="C"]:hover {
+    text-decoration-style: solid;
+}
+
+/* ==========================================================================
+   LEG-03: legacy person notes (type B: the text chips and the 📝 badges) that open their details
+   --------------------------------------------------------------------------
+   Rendered ONLY with the annotation switch on: the server marks a note data-legacy-note="B" (and the grid root carries
+   data-legacy-note-scope) then, so with the switch off none of this ever matches. A person note that opens its details looks
+   like a legacy day note (LEG-01): the soft surface, the text colour, italic, a dashed line and a pointer. It takes no more
+   room than before: neither the chip nor the badge declares ANY border or outline here, and both get the same dashed UNDERLINE of
+   their text, which takes no room. (UI-02-FX2 AF-4: the first design restyled "the accent edge the chip already has", but a flagged chip
+   has none with the switch off: every flagged chip is a text-entry chip, whose --_role-color is the token text-entry, not a colour, so
+   calendar.css's generic border-inline-start: 3px solid var(--_role-color, ...) (0,3,0) is invalid at computed-value time and the
+   explicit [data-role-color="text-entry"] rule (0,2,0, a dotted edge) loses to it: width 0. A declared edge STYLE gave the chip the
+   initial width, medium = 3 px, on the inline-start side: the chip grew.) Nothing here sets padding, margin, font size, line height,
+   height or display (the cell is tight). The
+   details popover itself is the EVT-04 one; this adds what a note needs there: the author lines, and the Delete action with
+   its confirmation. Every coloured background states its own text colour: the soft surface takes the text colour in both
+   themes; the plain button is the soft surface with the text colour; the danger button is the soft danger tint with the
+   danger colour (the theme's white-on-danger pair is about 2.4:1 in the dark theme, so it is not used). The chip rule is
+   (0,4,0), above the dark theme's (0,3,0) override of calendar.css, so no priority override is needed. Only logical
+   properties and existing tokens (RTL and dark mode need no override).
+   ========================================================================== */
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"],
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    background: var(--surface-soft);
+    color: var(--text);
+    font-style: italic;
+    cursor: pointer;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] .excel-calendar__assignment-name {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__assignment[data-legacy-note="B"] .excel-calendar__assignment-name:hover {
+    text-decoration-style: solid;
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"] {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--border-strong);
+}
+
+.excel-calendar[data-legacy-note-scope] .excel-calendar__text-entry[data-legacy-note="B"]:hover {
+    text-decoration-style: solid;
+}
+
+.assignment-details__author {
+    margin: 0;
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.assignment-details__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+}
+
+.assignment-details__confirm {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.assignment-details__button {
+    min-block-size: 28px;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.assignment-details__button:hover,
+.assignment-details__button:focus-visible {
+    border-color: var(--text-muted);
+}
+
+.assignment-details__button:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus);
+}
+
+.assignment-details__button:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.assignment-details__button--danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.assignment-details__button--danger:hover,
+.assignment-details__button--danger:focus-visible {
+    border-color: var(--danger);
+}

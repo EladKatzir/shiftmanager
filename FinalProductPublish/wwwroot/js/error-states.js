@@ -160,10 +160,12 @@
             level = 'info',
             message,
             title,
-            duration = CONFIG.toastDuration,
             showClose = true,
             onRetry
         } = options;
+        // FX-FINAL: not a destructuring default. The minifier (NUglify) renames CONFIG but leaves a name inside a destructuring
+        // default alone, so the served script threw "CONFIG is not defined" on every call without a duration.
+        const duration = options.duration === undefined ? CONFIG.toastDuration : options.duration;
 
         const container = getToastContainer();
 

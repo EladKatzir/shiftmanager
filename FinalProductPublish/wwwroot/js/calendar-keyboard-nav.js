@@ -6,7 +6,9 @@
  *                   they cross into the previous/next period and land on the matching edge cell.
  *   Up / Down     — move between shift/user rows (skipping group headers and collapsed/lazy-hidden
  *                   rows). They stop at the top/bottom row (no period change).
- *   Enter / Space — open the assignment picker on an editable cell.
+ *   Enter / Space — Quick Entry on: open its input on the cell (the twin of clicking the cell body).
+ *                   Quick Entry off: open the assignment picker via the cell's "+" button.
+ *                   Shift+Enter / Shift+Space on a Chores cell in note mode opens the note box instead.
  *
  * Implemented as a single delegated keydown listener on document, so it survives the in-place grid
  * refresh without any per-cell re-binding. Alt+Arrow is intentionally left to the existing toolbar
@@ -27,6 +29,10 @@
     // data-date, so this selector naturally excludes it.
     var CELL_SELECTOR = '.excel-calendar__cell[data-date]';
     var FOCUS_HINT_KEY = 'calKbdFocus';
+
+    // Whether the latest Enter/Space press on a cell was handled (Quick Entry claimed it, or it clicked "+"). Only then
+    // are that key's auto-repeats swallowed; an unclaimed key keeps its native repeat (a held Space keeps scrolling).
+    var lastActivationHandled = false;
 
     function isRtl() {
         return (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl';
@@ -108,7 +114,42 @@
         try {
             sessionStorage.setItem(FOCUS_HINT_KEY, JSON.stringify({ rowId: rowId || null, edge: edge }));
         } catch (e) { /* private mode / quota — navigation still works, just no focus restore */ }
-        window.location.assign(anchor.href);
+        // UI-03b: with the annotation switch on, every navigation goes through the edit guard (an open Free Text editor
+        // is saved first; a failed save keeps the page). The guard exists only then: otherwise exactly as before.
+        var guard = hintClearingGuard(window.CalendarEditGuard);
+        if (guard && typeof guard.navigate === 'function') guard.navigate(anchor.href);
+        else window.location.assign(anchor.href);
+    }
+
+    // UI-05 (UI-03b U-m6): the edit guard may refuse the navigation (a save failed: the user stays on this page). The focus
+    // hint written above would then wait in sessionStorage and move the focus on some later, unrelated load of the page,
+    // so it is taken back. Without a guard (switch off) this returns what it was given: nothing changes.
+    function hintClearingGuard(guard) {
+        if (!guard || typeof guard.navigate !== 'function') return guard;
+        return {
+            navigate: function (href) {
+                var asked = guard.navigate(href);
+                if (asked && typeof asked.then === 'function') {
+                    asked.then(function (went) {
+                        if (went !== false) return;
+                        try { sessionStorage.removeItem(FOCUS_HINT_KEY); } catch (e) { /* nothing was stored either */ }
+                    });
+                }
+                return asked;
+            }
+        };
+    }
+
+    // UI-05: what Enter on a focused cell means is the activation router's decision (calendar-modes.js: one decision point
+    // for click, tap, Enter and F2). Only a plain Enter is routed, and only while the annotation switch is on
+    // (<html data-calendar-modes="on">); Space and Shift+Enter keep their meaning, and with the switch off nobody is asked.
+    function enterRoute(e, cell) {
+        if (e.key !== 'Enter' || e.shiftKey) return null;
+        if (document.documentElement.getAttribute('data-calendar-modes') === 'on') {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.routeFor === 'function') return { modes: modes, route: modes.routeFor(e, cell) };
+        }
+        return null;
     }
 
     function handleHorizontal(cell, key) {
@@ -178,8 +219,32 @@
                 break;
             case 'Enter':
             case ' ': {
+                // A held Enter/Space auto-repeats onto the same cell: act once per press, not once per repeat.
+                if (e.repeat) { if (lastActivationHandled) e.preventDefault(); break; }
+                lastActivationHandled = false;
                 var addBtn = cell.querySelector('.excel-calendar__add-btn');
+                // Quick Entry on: Enter is the keyboard twin of clicking the cell body (its input), not of clicking "+".
+                // Quick Entry off: Enter stays the twin of "+" (the sheet); Shift+Enter is the twin of clicking the cell
+                // body, which is how a keyboard user reaches the Chores note box on a cell that has a "+".
+                // calendar-quick-entry.js loads after this file, so it is resolved at event time, not at load time.
+                var routed = enterRoute(e, cell);
+                // Free Text mode: the editor (its own capture listener normally takes this Enter before it gets here).
+                if (routed && routed.route === 'freeText' && typeof routed.modes.activate === 'function') {
+                    lastActivationHandled = true;
+                    e.preventDefault();
+                    routed.modes.activate(e, cell);
+                    break;
+                }
+                // The router said "the sheet": Quick Entry has no claim on this Enter and is not asked.
+                var qe = routed && routed.route === 'sheet' ? null : window.CalendarQuickEntry;
+                if (qe && typeof qe.activateCell === 'function' &&
+                    qe.activateCell(cell, { wantsSheet: !!addBtn && !e.shiftKey })) {
+                    lastActivationHandled = true;
+                    e.preventDefault();
+                    break;
+                }
                 if (addBtn) {
+                    lastActivationHandled = true;
                     e.preventDefault();
                     addBtn.click();
                 }

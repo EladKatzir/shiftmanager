@@ -11,9 +11,30 @@
         return t ? t.value : '';
     }
 
+    // F-A (D23): a page whose view shows fewer rows than its calendar (Just mine, a tab, a hidden shift type) publishes the FULL default order
+    // of every namespace on the grid root (data-reorder-defaults, JSON: group id -> row ids; "" = the categories, or the rows of a grid
+    // without groups). The first save of a user with nothing stored yet sends it along, so the server keeps the rows this view does not show
+    // in their default slots instead of leaving them without a position (which sorts them to the end). null = nothing published for this group.
+    function defaultOrderFor(groupId) {
+        var g = getGrid(); if (!g) return null;
+        var raw = g.getAttribute('data-reorder-defaults');
+        if (!raw) return null;
+        try {
+            var all = JSON.parse(raw);
+            var ids = all && typeof all === 'object' ? all[groupId] : null;
+            // the server refuses more than 2000 ids; a calendar that large saves as before rather than failing the whole save
+            return Array.isArray(ids) && ids.length && ids.length <= 2000 ? ids : null;
+        } catch (e) {
+            return null; // an unreadable attribute must never block the save
+        }
+    }
+
     function postOrder(groupId, itemIds, revert) {
         var key = ctxKey();
         if (!key) return;
+        var payload = { contextKey: key, groupId: groupId, itemIds: itemIds };
+        var defaultOrder = defaultOrderFor(groupId);
+        if (defaultOrder) payload.defaultOrder = defaultOrder;
         function fail() {
             // #7: the DOM was moved optimistically; on a failed save, revert it so the UI never shows an
             // order the server rejected (previously it silently snapped back only on a full page reload).
@@ -24,7 +45,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'RequestVerificationToken': csrf() },
             credentials: 'same-origin',
-            body: JSON.stringify({ contextKey: key, groupId: groupId, itemIds: itemIds })
+            body: JSON.stringify(payload)
         }).then(function (r) {
             if (!r.ok) fail();
         }).catch(function () {

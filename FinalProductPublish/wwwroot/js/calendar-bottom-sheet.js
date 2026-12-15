@@ -31,6 +31,11 @@
     var backdropElement = null;
     var contentElement = null;
     var isOpen = false;
+    // The two things open() / close() leave waiting, so the other one can cancel them: close()'s hide after the slide-out
+    // animation (closeTimer), and open()'s slide-in frame (openFrame: its generation; openPending: that frame has not run yet).
+    var closeTimer = null;
+    var openFrame = 0;
+    var openPending = false;
     var touchStartY = 0;
     var touchCurrentY = 0;
     var isDragging = false;
@@ -125,7 +130,10 @@
         closeBtn.addEventListener('click', close);
 
         // Title
-        var title = document.createElement('h3');
+        // FX-6 (QA-02b1 a11y): h2 - the sheet opens over a page whose headings stop at h1/h2, so an h3 skipped a level (axe heading-order).
+        // Only with the annotation switch on (<html data-calendar-modes="on">): this file is served with the switch off too, where the title
+        // stays the h3 it was at e02fd55 (review FX-6 I-3: the always-on set does not include the bottom sheet).
+        var title = document.createElement(document.documentElement.getAttribute('data-calendar-modes') === 'on' ? 'h2' : 'h3');
         title.className = 'bottom-sheet__title';
         title.id = 'bottom-sheet-title';
 
@@ -212,6 +220,8 @@
     // --- Open the sheet with cell data ---
     function open(cellData) {
         createSheet();
+        // A close() whose slide-out has not finished yet (a tap on the cell within ~0.3 s) must not hide the sheet we are opening now.
+        cancelPendingClose();
         currentCellData = cellData;
 
         populateContent(cellData);
@@ -219,8 +229,12 @@
         sheetElement.removeAttribute('hidden');
         document.body.classList.add('bottom-sheet-open');
 
-        // Trigger animation
+        // Trigger animation. A close() before this frame runs cancels it (openFrame moves on).
+        var frame = ++openFrame;
+        openPending = true;
         requestAnimationFrame(function () {
+            if (frame !== openFrame) return;
+            openPending = false;
             sheetElement.classList.add('bottom-sheet--open');
             isOpen = true;
 
@@ -232,17 +246,34 @@
         });
     }
 
+    // The slide-out of a close() is still running: take its hide back and reset what the slide-out and a swipe-to-dismiss left on the
+    // elements, so the sheet that opens next is the plain one.
+    function cancelPendingClose() {
+        if (closeTimer === null) return;
+        clearTimeout(closeTimer);
+        closeTimer = null;
+        sheetElement.classList.remove('bottom-sheet--closing');
+        contentElement.style.transform = '';
+        contentElement.style.transition = '';
+        backdropElement.style.opacity = '';
+    }
+
     // --- Close the sheet ---
     function close() {
-        if (!isOpen) return;
+        // Not open, and no opening frame waiting to open it: nothing to close. A sheet that is only waiting for its opening frame IS
+        // shown already (open() un-hides it at once), so it is closed like an open one and its frame is cancelled.
+        if (!isOpen && !openPending) return;
         isOpen = false;
+        openPending = false;
+        openFrame++;
 
         sheetElement.classList.remove('bottom-sheet--open');
         sheetElement.classList.add('bottom-sheet--closing');
 
         var duration = prefersReducedMotion() ? 0 : ANIMATION_DURATION;
 
-        setTimeout(function () {
+        closeTimer = setTimeout(function () {
+            closeTimer = null;
             sheetElement.classList.remove('bottom-sheet--closing');
             sheetElement.setAttribute('hidden', '');
             document.body.classList.remove('bottom-sheet-open');
@@ -312,8 +343,9 @@
                     item.appendChild(badge);
                 }
 
-                // Remove button with tap-to-confirm pattern
-                if (!cellData.isReadOnly && assignment.id) {
+                // Remove button with tap-to-confirm pattern. An explicit data-removable="false" (the server's
+                // per-viewer verdict, same as the grid chip's ×) wins; absent keeps the original rule.
+                if (!cellData.isReadOnly && assignment.id && assignment.removable !== 'false') {
                     var removeBtn = document.createElement('button');
                     removeBtn.type = 'button';
                     removeBtn.className = 'bottom-sheet__remove-btn';
@@ -461,101 +493,116 @@
                 }
             }
 
-            // User/ShiftType selector
-            var fieldGroup = document.createElement('div');
-            fieldGroup.className = 'bottom-sheet__field';
-
-            var selectLabel = document.createElement('label');
-            selectLabel.className = 'bottom-sheet__field-label';
-            selectLabel.setAttribute('for', 'bottom-sheet-user-select');
-
-            // Detect if dropdown shows shift types (user-mode) or users (shift-mode)
-            var hiddenSelect = document.querySelector('[data-role="assignee-select"]');
-            var itemType = hiddenSelect ? (hiddenSelect.dataset.itemType || 'user') : 'user';
-            if (itemType === 'shifttype') {
-                selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectShift || 'Select Shift');
+            var userSelect;
+            if (calendarType === 'chores') {
+                // The row IS the assignee ("user-{id}"): don't make the assigner re-pick the person they
+                // already clicked on. A hidden input keeps every downstream read of userSelect.value
+                // (assign click, eligibility hint) unchanged.
+                userSelect = document.createElement('input');
+                userSelect.type = 'hidden';
+                userSelect.id = 'bottom-sheet-user-select';
+                userSelect.value = (cellData.rowId && cellData.rowId.indexOf('user-') === 0)
+                    ? cellData.rowId.replace('user-', '')
+                    : '';
+                addSection.appendChild(userSelect);
+                bodyEl.appendChild(addSection);
             } else {
-                selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectUser || 'Select User');
-            }
-            fieldGroup.appendChild(selectLabel);
+                // User/ShiftType selector
+                var fieldGroup = document.createElement('div');
+                fieldGroup.className = 'bottom-sheet__field';
 
-            var userSelect = document.createElement('select');
-            userSelect.className = 'bottom-sheet__select';
-            userSelect.id = 'bottom-sheet-user-select';
-            userSelect.setAttribute('data-searchable', '');
+                var selectLabel = document.createElement('label');
+                selectLabel.className = 'bottom-sheet__field-label';
+                selectLabel.setAttribute('for', 'bottom-sheet-user-select');
 
-            // Default empty option
-            var defaultOpt = document.createElement('option');
-            defaultOpt.value = '';
-            defaultOpt.textContent = (window.AppLocalizer?.BottomSheet_DefaultOption || '-- Select --');
-            userSelect.appendChild(defaultOpt);
-
-            // For shift-mode rows, fetch eligible users per shift type. Tech molecules always use the
-            // endpoint (today's behavior); workforce molecules switch to it only when the 3b category
-            // flag is on — so flag-off keeps the legacy page-list behavior byte-identical.
-            var calPageConfig = window.CalendarPageConfig;
-            if (calPageConfig && (calPageConfig.isTechMolecule || calPageConfig.categoryEligibilityEnabled)
-                    && calPageConfig.moleculeId > 0
-                    && itemType === 'user' && cellData.rowId && cellData.rowId.startsWith('shift-')) {
-                var shiftTypeId = parseInt(cellData.rowId.replace('shift-', ''), 10);
-                if (!isNaN(shiftTypeId) && shiftTypeId > 0) {
-                    populateEligibleUsersAsync(userSelect, calPageConfig.moleculeId, shiftTypeId, cellData.date);
+                // Detect if dropdown shows shift types (user-mode) or users (shift-mode)
+                var hiddenSelect = document.querySelector('[data-role="assignee-select"]');
+                var itemType = hiddenSelect ? (hiddenSelect.dataset.itemType || 'user') : 'user';
+                if (itemType === 'shifttype') {
+                    selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectShift || 'Select Shift');
                 } else {
-                    // Malformed rowId — fall back to full molecule user list
-                    var fallbackUsers = getAvailableUsers(cellData);
-                    fallbackUsers.forEach(function (user) {
-                        var opt = document.createElement('option');
-                        opt.value = user.id;
-                        opt.textContent = user.name;
-                        opt.dataset.userName = user.name;
-                        userSelect.appendChild(opt);
-                    });
-                    if (cellData.date && calPageConfig && calPageConfig.moleculeId > 0) {
-                        decorateOptionsWithBusyAsync(userSelect, fallbackUsers.map(function (u) { return u.id; }), cellData.date, calPageConfig.moleculeId, null)
-                            .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                    selectLabel.textContent = (window.AppLocalizer?.BottomSheet_SelectUser || 'Select User');
+                }
+                fieldGroup.appendChild(selectLabel);
+
+                userSelect = document.createElement('select');
+                userSelect.className = 'bottom-sheet__select';
+                userSelect.id = 'bottom-sheet-user-select';
+                userSelect.setAttribute('data-searchable', '');
+
+                // Default empty option
+                var defaultOpt = document.createElement('option');
+                defaultOpt.value = '';
+                defaultOpt.textContent = (window.AppLocalizer?.BottomSheet_DefaultOption || '-- Select --');
+                userSelect.appendChild(defaultOpt);
+
+                // For shift-mode rows, fetch eligible users per shift type. Tech molecules always use the
+                // endpoint (today's behavior); workforce molecules switch to it only when the 3b category
+                // flag is on — so flag-off keeps the legacy page-list behavior byte-identical.
+                var calPageConfig = window.CalendarPageConfig;
+                if (calPageConfig && (calPageConfig.isTechMolecule || calPageConfig.categoryEligibilityEnabled)
+                        && calPageConfig.moleculeId > 0
+                        && itemType === 'user' && cellData.rowId && cellData.rowId.startsWith('shift-')) {
+                    var shiftTypeId = parseInt(cellData.rowId.replace('shift-', ''), 10);
+                    if (!isNaN(shiftTypeId) && shiftTypeId > 0) {
+                        populateEligibleUsersAsync(userSelect, calPageConfig.moleculeId, shiftTypeId, cellData.date);
+                    } else {
+                        // Malformed rowId — fall back to full molecule user list
+                        var fallbackUsers = getAvailableUsers(cellData);
+                        fallbackUsers.forEach(function (user) {
+                            var opt = document.createElement('option');
+                            opt.value = user.id;
+                            opt.textContent = user.name;
+                            opt.dataset.userName = user.name;
+                            userSelect.appendChild(opt);
+                        });
+                        if (cellData.date && calPageConfig && calPageConfig.moleculeId > 0) {
+                            decorateOptionsWithBusyAsync(userSelect, fallbackUsers.map(function (u) { return u.id; }), cellData.date, calPageConfig.moleculeId, null)
+                                .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                        }
+                    }
+                } else {
+                    // Populate from available users (read from page data or cell context)
+                    var availableUsers = getAvailableUsers(cellData);
+                    // PF8: group "this tab" first ONLY when the options are USERS (shift-mode). In BY-USER mode
+                    // the options are shift TYPES (itemType === 'shifttype', no data-in-tab), so partition would
+                    // dump them ALL under an "Other in molecule" header — render those as a flat list instead.
+                    if (itemType === 'user') {
+                        appendUsersGrouped(userSelect, availableUsers.map(function (u) {
+                            return { id: u.id, name: u.name, companyName: u.companyName, inTab: !!u.inTab };
+                        }));
+                    } else {
+                        availableUsers.forEach(function (u) {
+                            var flatOpt = document.createElement('option');
+                            flatOpt.value = u.id;
+                            flatOpt.dataset.userName = u.name;
+                            flatOpt.textContent = u.companyName ? (u.name + ' — ' + u.companyName) : u.name;
+                            userSelect.appendChild(flatOpt);
+                        });
+                    }
+
+                    // Busy decoration for USER options (shift by-shift mode, chores, on-duty). SKIP by-user mode
+                    // (itemType === 'shifttype'): those option ids are shift-TYPE ids, not user ids, so decorating
+                    // them would query busy-status for the wrong/colliding user ids and paint bogus badges.
+                    if (itemType === 'user' && cellData.date && calPageConfig && calPageConfig.moleculeId > 0 && availableUsers.length > 0) {
+                        var userIdList = availableUsers
+                            .map(function (u) { return parseInt(u.id, 10); })
+                            .filter(function (n) { return !isNaN(n) && n > 0; });
+                        if (userIdList.length > 0) {
+                            decorateOptionsWithBusyAsync(userSelect, userIdList, cellData.date, calPageConfig.moleculeId, null)
+                                .catch(function (err) { console.warn('Busy decoration failed:', err); });
+                        }
                     }
                 }
-            } else {
-                // Populate from available users (read from page data or cell context)
-                var availableUsers = getAvailableUsers(cellData);
-                // PF8: group "this tab" first ONLY when the options are USERS (shift-mode). In BY-USER mode
-                // the options are shift TYPES (itemType === 'shifttype', no data-in-tab), so partition would
-                // dump them ALL under an "Other in molecule" header — render those as a flat list instead.
-                if (itemType === 'user') {
-                    appendUsersGrouped(userSelect, availableUsers.map(function (u) {
-                        return { id: u.id, name: u.name, companyName: u.companyName, inTab: !!u.inTab };
-                    }));
-                } else {
-                    availableUsers.forEach(function (u) {
-                        var flatOpt = document.createElement('option');
-                        flatOpt.value = u.id;
-                        flatOpt.dataset.userName = u.name;
-                        flatOpt.textContent = u.companyName ? (u.name + ' — ' + u.companyName) : u.name;
-                        userSelect.appendChild(flatOpt);
-                    });
-                }
 
-                // Busy decoration for USER options (shift by-shift mode, chores, on-duty). SKIP by-user mode
-                // (itemType === 'shifttype'): those option ids are shift-TYPE ids, not user ids, so decorating
-                // them would query busy-status for the wrong/colliding user ids and paint bogus badges.
-                if (itemType === 'user' && cellData.date && calPageConfig && calPageConfig.moleculeId > 0 && availableUsers.length > 0) {
-                    var userIdList = availableUsers
-                        .map(function (u) { return parseInt(u.id, 10); })
-                        .filter(function (n) { return !isNaN(n) && n > 0; });
-                    if (userIdList.length > 0) {
-                        decorateOptionsWithBusyAsync(userSelect, userIdList, cellData.date, calPageConfig.moleculeId, null)
-                            .catch(function (err) { console.warn('Busy decoration failed:', err); });
-                    }
-                }
+                fieldGroup.appendChild(userSelect);
+                addSection.appendChild(fieldGroup);
+                bodyEl.appendChild(addSection);
+
+                // Creation-time hook: enhance now; async-populated options + busy decoration
+                // re-sync via the per-select observer (SEL-3/SEL-4). Width is measured on open.
+                if (window.SearchableSelect) window.SearchableSelect.enhance(userSelect);
             }
-
-            fieldGroup.appendChild(userSelect);
-            addSection.appendChild(fieldGroup);
-            bodyEl.appendChild(addSection);
-
-            // Creation-time hook: enhance now; async-populated options + busy decoration
-            // re-sync via the per-select observer (SEL-3/SEL-4). Width is measured on open.
-            if (window.SearchableSelect) window.SearchableSelect.enhance(userSelect);
 
             // Action buttons
             var assignBtn = document.createElement('button');
@@ -573,10 +620,11 @@
             actionsEl.appendChild(assignBtn);
 
             // Wire the chore eligibility hint now that userSelect + assignBtn both exist (closure-safe).
-            // The user dropdown changes the assignee; the chore-type dropdown change is wired above.
+            // On chores the assignee is taken from the row (userSelect is a hidden input that never fires
+            // 'change'), so the hint is seeded once here; the chore-type dropdown's own change listener,
+            // wired above, handles later changes.
             if (calendarType === 'chores' && refreshElig) {
-                userSelect.addEventListener('change', refreshElig);
-                refreshElig(); // seed the hint for the row's default user + selected type
+                refreshElig(); // seed the hint for the row's user + the selected type
             }
         }
 
@@ -593,6 +641,25 @@
         cancelBtn.textContent = (window.AppLocalizer?.Close || 'Close');
         cancelBtn.addEventListener('click', close);
         actionsEl.appendChild(cancelBtn);
+
+        // UI-05: the annotation layer adds its entries (Edit free text, Notes, Details) to the sheet it was just filled for.
+        // The module exists only while the annotation switch is on (calendar-annotation-access.js, looked up at call time),
+        // so with the switch off nothing is called and the sheet is what it was.
+        var annotationAccess = window.CalendarAnnotationAccess;
+        if (annotationAccess && typeof annotationAccess.sheetPopulated === 'function') {
+            annotationAccess.sheetPopulated(cellData, bodyEl, close);
+        }
+    }
+
+    // UI-05: the activation router of the three calendar modes (calendar-modes.js), or null. It exists only while the
+    // annotation switch is on (<html data-calendar-modes="on">); with the switch off, or if the script did not load, the
+    // cell handler below asks nobody and behaves as before.
+    function annotationRouter() {
+        if (document.documentElement.getAttribute('data-calendar-modes') === 'on') {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.routeFor === 'function') return modes;
+        }
+        return null;
     }
 
     // --- Build context label for the sheet ---
@@ -1345,6 +1412,9 @@
             var chipShiftTypeId = assignEl.dataset.shiftTypeId || '';
 
             var entryType = assignEl.dataset.entryType || '';
+            // Per-viewer removability, emitted by _CalendarRow.cshtml only for chips that compute it (note chips on
+            // the Chores calendar): 'true' | 'false', or '' when the server did not say.
+            var removable = assignEl.dataset.removable || '';
 
             assignments.push({
                 id: assignmentId ? parseInt(assignmentId, 10) : null,
@@ -1354,7 +1424,8 @@
                 traineeName: traineeName || null,
                 userId: chipUserId ? parseInt(chipUserId, 10) : null,
                 shiftTypeId: chipShiftTypeId ? parseInt(chipShiftTypeId, 10) : null,
-                entryType: entryType
+                entryType: entryType,
+                removable: removable
             });
         });
 
@@ -1377,7 +1448,9 @@
             hasVacation: hasVacation,
             hasChore: hasChore,
             hasOnDuty: hasOnDuty,
-            note: note
+            note: note,
+            // UI-05 fix round 1 (M-2): the cell itself, for the annotation entries (a row id and a date can name two cells).
+            cell: cellEl
         };
     }
 
@@ -1388,6 +1461,15 @@
             return;
         }
 
+        // UI-02-FX2 AF-3: the controls of the annotation layer have an action of their own (the notes marker and the expand control open
+        // the text popover, the pencil and the chip's context indicator open the editor / the linked cell), so a tap on one is not a tap
+        // on the cell: it must not open this sheet over them (z-index 1050 covers the popover's 1031). The open popover itself is not in
+        // the list: it is appended to document.body, outside every cell, so a click in it never gets past the cell check below.
+        // The same "ignore the controls that act" selector list as calendar-assignment-details.js; it swallows nothing (no preventDefault,
+        // no stopPropagation), so the handlers of those controls, whenever they were registered, still get the click. These classes are
+        // written only by the annotation layer (the switch-on markup and the expand script), so a page with the switch off never matches.
+        var ANNOTATION_CONTROLS = '.cal-notes-marker, .cal-annot__expand, .cal-annot__edit, .cal-ctx-ind';
+
         // Listen for taps on calendar cells
         document.addEventListener('click', function (e) {
             // Only respond to taps on excel calendar cells
@@ -1397,8 +1479,18 @@
             // Don't trigger if tapping the add button directly (let it handle itself)
             if (e.target.closest('.excel-calendar__add-btn')) return;
 
+            // Don't trigger on a control of the annotation layer (AF-3)
+            if (e.target.closest(ANNOTATION_CONTROLS)) return;
+
             // Don't trigger on assignment elements that have their own handlers
             if (e.target.closest('.excel-calendar__assignment[onclick]')) return;
+
+            // UI-05: with the switch on the router decides, by the pointer of THIS press (pointerdown's pointerType), what a
+            // press on a cell means in the current mode; the sheet opens only for the answer 'sheet' (a touch or pen tap).
+            // "This device has a touchscreen" (isTouchDevice, asked once at load) no longer turns a mouse click on a
+            // touchscreen laptop into a sheet. Like the guards above it only returns: nothing is swallowed.
+            var router = annotationRouter();
+            if (router && router.routeFor(e, cell) !== 'sheet') return;
 
             // Extract data and open sheet
             var cellData = extractCellData(cell);

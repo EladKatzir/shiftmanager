@@ -1,7 +1,10 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using ShiftManager.Models;
+using ShiftManager.Models.Annotations;
 using ShiftManager.Models.Api;
+using ShiftManager.Models.Navigation;
 using ShiftManager.Models.Support;
 using ShiftManager.Models.Telemetry;
 using ShiftManager.Services;
@@ -16,6 +19,34 @@ public class AppDbContext : DbContext
         : base(options)
     {
         _tenantResolver = tenantResolver;
+    }
+
+    /// <summary>
+    /// Whether this context was given a tenant resolver. OnModelCreating registers most of the tenant query
+    /// filters only when it was (the two <c>if (_tenantResolver != null)</c> blocks); the CalendarDayNote filter
+    /// is registered either way. The model therefore differs on this flag, so it is part of the model-cache
+    /// key — see <see cref="AppDbContextModelCacheKeyFactory"/>.
+    /// </summary>
+    internal bool HasTenantResolver => _tenantResolver != null;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        // EF's default model-cache key is the context type alone; this context builds a different model with
+        // and without a tenant resolver, so the key must say which one it needs.
+        //
+        // Constraints of registering it here:
+        // - OnConfiguring runs AFTER the options passed to the constructor are applied, so this replaces any
+        //   IModelCacheKeyFactory replacement a caller (e.g. a test) put in those options.
+        // - ReplaceService only works while EF builds its own internal service provider. If UseInternalServiceProvider
+        //   is ever added, EF rejects this call ("A call was made to 'ReplaceService', but Entity Framework is not
+        //   building its own internal service provider ..."); the replacement must then be registered in that provider.
+        // - The base DbContext constructor resolves an internal service provider from the options AS PASSED (to set
+        //   up the DbSet properties). If those options lack this registration, this call changes them and EF builds a
+        //   second provider for the changed options (two per distinct options configuration; measured on EF 9.0.9),
+        //   and they count toward EF's limit of 20, whose ManyServiceProvidersCreatedWarning throws by default.
+        //   Program.cs therefore applies the same registration to the AddDbContext options, so production options
+        //   already carry it and EF builds one provider. A direct `new AppDbContext(options)` without it costs two.
+        AppDbContextModelCacheKeyFactory.Register(optionsBuilder);
     }
 
     public DbSet<Company> Companies => Set<Company>();
@@ -48,6 +79,25 @@ public class AppDbContext : DbContext
     public DbSet<UserDayNote> UserDayNotes => Set<UserDayNote>();
     public DbSet<CalendarTextEntry> CalendarTextEntries => Set<CalendarTextEntry>();
     public DbSet<CalendarDayNote> CalendarDayNotes => Set<CalendarDayNote>();
+
+    // Calendar annotations (FND-02, 05 §4): Free Text and Cell Notes with revision history, the per-user mode preference
+    // and annotation edits staged inside a Draft Mode session. NOT IBelongsToCompany and NO query filter: calendar-scoped,
+    // cross-desk by design — isolation is the Project bound of the scope resolver. Everything on top of these tables sits
+    // behind FF_CALENDAR_ANNOTATIONS; the tables themselves are inert while it is off.
+    public DbSet<CalendarFreeText> CalendarFreeTexts => Set<CalendarFreeText>();
+    public DbSet<CalendarFreeTextRevision> CalendarFreeTextRevisions => Set<CalendarFreeTextRevision>();
+    public DbSet<CalendarCellNote> CalendarCellNotes => Set<CalendarCellNote>();
+    public DbSet<CalendarCellNoteRevision> CalendarCellNoteRevisions => Set<CalendarCellNoteRevision>();
+    public DbSet<UserCalendarModePreference> UserCalendarModePreferences => Set<UserCalendarModePreference>();
+    public DbSet<DraftAnnotationChange> DraftAnnotationChanges => Set<DraftAnnotationChange>();
+
+    // Sidebar hide rules (PT-19, R167): Owner-level settings that cover people of every desk. NOT IBelongsToCompany and NO query
+    // filter, on purpose: a rule is global, and the sidebar of a person who looks at another desk must follow the same rules.
+    // Only ever hide cosmetically; nothing here is read to authorize anything.
+    public DbSet<SidebarHideRule> SidebarHideRules => Set<SidebarHideRule>();
+    public DbSet<SidebarHideRuleItem> SidebarHideRuleItems => Set<SidebarHideRuleItem>();
+    // PT-07: the shift types a desk hides from its own Shifts calendars ("Hide from my calendar"); tenant-filtered by the desk.
+    public DbSet<DeskHiddenShiftType> DeskHiddenShiftTypes => Set<DeskHiddenShiftType>();
     public DbSet<TeamCalendar> TeamCalendars => Set<TeamCalendar>();
     public DbSet<TeamCalendarMember> TeamCalendarMembers => Set<TeamCalendarMember>();
     public DbSet<DeskTeamView> DeskTeamViews => Set<DeskTeamView>();
@@ -521,6 +571,13 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<AuditLog>()
             .HasIndex(a => new { a.CompanyId, a.Action });
 
+        // PT-22: "what happened to this person" (structured subject) and "what happened to this entity" (the history popover).
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.SubjectUserId, a.Timestamp });
+
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.EntityType, a.EntityId });
+
         modelBuilder.Entity<AuditLog>()
             .HasOne(a => a.User)
             .WithMany()
@@ -569,13 +626,6 @@ public class AppDbContext : DbContext
         // Index for querying by company and date
         modelBuilder.Entity<Chore>()
             .HasIndex(c => new { c.CompanyId, c.Date });
-
-        // Unique constraint: Only one active chore per user per day
-        // Filter ensures canceled chores don't count toward uniqueness
-        modelBuilder.Entity<Chore>()
-            .HasIndex(c => new { c.CompanyId, c.UserId, c.Date, c.CanceledAt })
-            .IsUnique()
-            .HasFilter("CanceledAt IS NULL");
 
         // Configure relationships
         modelBuilder.Entity<Chore>()
@@ -793,6 +843,141 @@ public class AppDbContext : DbContext
         // companyId, so this is never invoked in unit tests where _tenantResolver is null.
         modelBuilder.Entity<CalendarDayNote>()
             .HasQueryFilter(e => e.CompanyId == _tenantResolver!.GetCurrentTenantId());
+
+        // ========================================
+        // Calendar annotations (FND-02, 05 §4) — Free Text, Cell Notes, revisions, mode preference, draft staging.
+        // NO query filter and not IBelongsToCompany, unlike CalendarDayNote above: an annotation belongs to a CALENDAR and
+        // is read by everyone who can open it, from whichever desk (reads key on the non-null ScopeKey). The Project bound
+        // of the scope resolver is the isolation, applied before any read.
+        //
+        // Foreign-key rule of thumb, decided in 05 §4: nothing here may add a new reason for a delete elsewhere to fail, and
+        // nothing may silently destroy text.
+        //   - typed scope columns (molecule, job type, area, desk, shift type, tab) -> SetNull: identity is the ScopeKey /
+        //     TargetId, so a vanished parent leaves the text intact and unreachable, and nulling relocates nothing;
+        //   - SubjectUser -> Cascade: person data (PDR-12), and a hard-deleted user's staged rows go with them;
+        //   - author / editor / creator / deleter -> SetNull: authorship is a permission, so it is never reassigned
+        //     (the rationale of the CalendarDayNote.CreatedByUser mapping above);
+        //   - revisions -> Cascade from their row; ViaDraftSession -> SetNull (provenance only).
+        // ========================================
+        modelBuilder.Entity<CalendarFreeText>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // One Free Text per anchor. All four columns are NOT NULL (TargetId 0 for a header), so SQLite's NULL-distinct
+            // unique indexes cannot let a duplicate through (compare CalendarDayNoteService's filtered variants).
+            entity.HasIndex(e => new { e.ScopeKey, e.AnchorKind, e.Date, e.TargetId }).IsUnique();
+            // One range read returns the calendar level and every tab level of a calendar.
+            entity.HasIndex(e => new { e.CalendarKey, e.Date });
+            entity.HasOne(e => e.Tab).WithMany().HasForeignKey(e => e.TabId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Molecule).WithMany().HasForeignKey(e => e.MoleculeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.JobType).WithMany().HasForeignKey(e => e.JobTypeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Area).WithMany().HasForeignKey(e => e.AreaId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.DeskCompany).WithMany().HasForeignKey(e => e.DeskCompanyId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.SubjectUser).WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.CreatedByUser).WithMany().HasForeignKey(e => e.CreatedByUserId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.UpdatedByUser).WithMany().HasForeignKey(e => e.UpdatedByUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<CalendarFreeTextRevision>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.FreeTextId, e.Version }).IsUnique();
+            entity.HasOne(e => e.FreeText).WithMany(f => f.Revisions).HasForeignKey(e => e.FreeTextId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.EditorUser).WithMany().HasForeignKey(e => e.EditorUserId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.ViaDraftSession).WithMany().HasForeignKey(e => e.ViaDraftSessionId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<CalendarCellNote>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            // MANY notes per anchor, so the anchor index is deliberately NOT unique (a note is one person's contribution).
+            entity.HasIndex(e => new { e.CalendarKey, e.Date });
+            entity.HasIndex(e => new { e.ScopeKey, e.AnchorKind, e.Date, e.TargetId });
+            entity.HasOne(e => e.Tab).WithMany().HasForeignKey(e => e.TabId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Molecule).WithMany().HasForeignKey(e => e.MoleculeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.JobType).WithMany().HasForeignKey(e => e.JobTypeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Area).WithMany().HasForeignKey(e => e.AreaId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.DeskCompany).WithMany().HasForeignKey(e => e.DeskCompanyId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.SubjectUser).WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.AuthorUser).WithMany().HasForeignKey(e => e.AuthorUserId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.DeletedByUser).WithMany().HasForeignKey(e => e.DeletedByUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<CalendarCellNoteRevision>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.CellNoteId, e.Version });
+            entity.HasOne(e => e.CellNote).WithMany(n => n.Revisions).HasForeignKey(e => e.CellNoteId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.EditorUser).WithMany().HasForeignKey(e => e.EditorUserId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.ViaDraftSession).WithMany().HasForeignKey(e => e.ViaDraftSessionId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Per-user preference, NOT company-scoped (like UserCalendarColumnWidth) — but with a real foreign key, so a hard
+        // delete of the user takes their preferences with them instead of leaving orphans.
+        modelBuilder.Entity<UserCalendarModePreference>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.UserId, e.CalendarKey }).IsUnique();
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DraftAnnotationChange>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.DraftSessionId);
+            // MoleculeId, JobTypeId, AreaId, DeskCompanyId, TabNameEn and TabNameHe (the rest of the anchor block of
+            // CalendarFreeText, R103) are plain nullable columns on purpose: 05 §4 lists no foreign key for them here, and
+            // with no navigation property EF adds none by convention.
+            // Two partial unique indexes, one per kind of staged change (SQLite supports them; same HasIndex(expr, name)
+            // overload as the DraftSession single-active indexes). NULL CellNoteId (an add, or a vanished note) is
+            // distinct in a unique index, so rows without a live note are never limited.
+            entity.HasIndex(e => new { e.DraftSessionId, e.ScopeKey, e.AnchorKind, e.Date, e.TargetId }, "UX_DraftAnnotationChanges_FreeText_Anchor")
+                .IsUnique()
+                .HasFilter(string.Create(CultureInfo.InvariantCulture, $"\"Op\" = {(int)DraftAnnotationOp.FreeTextSet}"));
+            entity.HasIndex(e => new { e.DraftSessionId, e.CellNoteId }, "UX_DraftAnnotationChanges_Note_Target")
+                .IsUnique()
+                .HasFilter(string.Create(CultureInfo.InvariantCulture,
+                    $"\"Op\" IN ({(int)DraftAnnotationOp.NoteEdit}, {(int)DraftAnnotationOp.NoteDelete})"));
+            entity.HasOne(e => e.DraftSession).WithMany().HasForeignKey(e => e.DraftSessionId).OnDelete(DeleteBehavior.Cascade);
+            // SetNull: a staged edit/delete whose note vanished is reported as a clash with only "keep live".
+            entity.HasOne(e => e.CellNote).WithMany().HasForeignKey(e => e.CellNoteId).OnDelete(DeleteBehavior.SetNull);
+            // Cascade, not SetNull: the user delete (Admin/Users) never fails, and a staged row ABOUT a deleted person has
+            // no meaning without them — even when it points at their own person-day note.
+            entity.HasOne(e => e.SubjectUser).WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Tab).WithMany().HasForeignKey(e => e.TabId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Sidebar hide rules (PT-19). Global tables: no tenant filter (see the DbSets). The four filter columns of a rule are plain
+        // nullable integers with NO foreign key: SetNull would widen a rule to "all" when its role template, job type, molecule or
+        // desk is deleted, Restrict would block those delete flows; a stale id simply matches nobody. An item belongs to its rule
+        // (Cascade) and is unique per (rule, key).
+        modelBuilder.Entity<SidebarHideRule>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+        });
+
+        modelBuilder.Entity<SidebarHideRuleItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.NavKey).IsRequired().HasMaxLength(128);
+            entity.HasIndex(e => new { e.RuleId, e.NavKey }).IsUnique();
+            entity.HasOne(e => e.Rule).WithMany(r => r.Items).HasForeignKey(e => e.RuleId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Per-desk shift-type hide (PT-07, PD-4). One row per (desk, shift type). A deleted shift type or desk takes its hide rows (Cascade:
+        // a hide row about nothing has no meaning, and neither delete flow may fail on it). HiddenByUserId is a plain stamp with NO foreign
+        // key, so the user delete (Admin/Users) meets no new reference. The tenant filter ("the viewer's current desk") is registered with
+        // the others above.
+        modelBuilder.Entity<DeskHiddenShiftType>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.CompanyId, e.ShiftTypeId }).IsUnique();
+            entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Configure Language Management
         // CompanyLanguageSettings: Unique index on CompanyId (one settings per company)
@@ -1029,6 +1214,10 @@ public class AppDbContext : DbContext
             modelBuilder.Entity<CompanySettings>()
                 .HasQueryFilter(cs => cs.CompanyId == _tenantResolver.GetCurrentTenantId());
 
+            // PT-07: "Hide from my calendar" is per desk: a desk sees (and writes) only its own hide rows.
+            modelBuilder.Entity<DeskHiddenShiftType>()
+                .HasQueryFilter(e => e.CompanyId == _tenantResolver.GetCurrentTenantId());
+
             // Note: ApiRequestLog does NOT have a query filter — CompanyId is nullable (logs unauthenticated attempts)
 
             // Home Rotation System: Query filters for tenant scoping
@@ -1110,12 +1299,24 @@ public class AppDbContext : DbContext
             .HasForeignKey(k => k.CompanyId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // CreatedBy is the key's OWNER (the requester; P0-08). Restrict: deleting a user removes their own keys
+        // explicitly first (Pages/Admin/Users.cshtml.cs, UserCompanyTransferService).
         modelBuilder.Entity<ApiKey>()
             .HasOne(k => k.CreatedByUser)
             .WithMany()
             .HasForeignKey(k => k.CreatedBy)
             .OnDelete(DeleteBehavior.Restrict)
             .IsRequired(false);  // Navigation is optional due to query filters
+
+        // The approving administrator. SetNull: deleting the approver must leave the owner's key working.
+        // Migration ApiKeyOwnerHashOnly adds this FK with a native ALTER TABLE ... ADD COLUMN ... REFERENCES
+        // (no table rebuild), so its schema must stay exactly what this mapping produces.
+        modelBuilder.Entity<ApiKey>()
+            .HasOne(k => k.ApprovedByUser)
+            .WithMany()
+            .HasForeignKey(k => k.ApprovedByUserId)
+            .OnDelete(DeleteBehavior.SetNull)
+            .IsRequired(false);
 
         modelBuilder.Entity<ApiRequestLog>()
             .HasIndex(l => new { l.CompanyId, l.Timestamp });

@@ -1,6 +1,6 @@
 ﻿================================================================================
                     SHIFTMANAGER QUICK START GUIDE
-                           Version 6.1.0
+                           Version 6.2.0
 ================================================================================
 
 Get ShiftManager running in 3 simple steps!
@@ -179,10 +179,10 @@ IMPORTANT REMINDERS
 VERSION INFORMATION
 ================================================================================
 
-Version:        6.1.0
-Release Date:   2026-10-06
-Package Size:   173 MB
-Git Commit:     6330495
+Version:        6.2.0
+Release Date:   2026-12-15
+Package Size:   177 MB
+Git Commit:     82e964d
 
 This is a self-contained deployment. No .NET installation required.
 

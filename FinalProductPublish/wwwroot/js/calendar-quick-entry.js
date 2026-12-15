@@ -7,6 +7,17 @@
     var activeInput = null;
     var dropdown = null;
     var selectedIndex = -1;
+    // P0-03: the index of the item the USER chose, or -1. Whatever updateDropdown() pre-selects so that Enter can commit it (the top
+    // match, the "Add day note" / "Create chore" / time-off fallback) is not a choice: Tab commits only explicitIndex and otherwise just
+    // advances to the next cell. Two gestures choose, the last one wins:
+    //   - the arrow keys (keyIndex, set by moveSelection; the visible mark is the --active row);
+    //   - the pointer ENTERING an option other than the one it was last over (pointerIndex); its only visible mark is the :hover background,
+    //     so the choice ends when the pointer leaves the dropdown and the arrow choice, if there is one, is what is left.
+    // Hover never touches selectedIndex, the --active row or aria-activedescendant, so Enter commits what it always did. Everything is
+    // reset by clearExplicitChoice() wherever selectedIndex is reset.
+    var explicitIndex = -1;
+    var keyIndex = -1;
+    var pointerIndex = -1;
     var allItems = [];
     var filteredItems = [];
     var isComposing = false;
@@ -47,13 +58,61 @@
 
     // --- Helpers ---
 
+    // UI-01: with the annotation switch on, the server renders <html data-calendar-modes="on"> and Quick Entry is one
+    // of three modes driven by calendar-modes.js through setActive(). The page configuration then lives on the mode
+    // selector (#calendarModeSelector, server-rendered), never on the old toggle, and the localStorage flag is neither
+    // read nor written (a rollback restores each browser's previous state). The flag is read from the DOM at call
+    // time, not from the existence of window.CalendarModes, so script order does not matter.
+    function modesOn() {
+        return document.documentElement.getAttribute('data-calendar-modes') === 'on';
+    }
+
+    function modesConfigFlag(name) {
+        var cfg = document.getElementById('calendarModeSelector');
+        return cfg ? cfg.getAttribute(name) === 'true' : false;
+    }
+
     // Reads data-can-assign from the toggle button (set by the page based on Model.CanEdit).
     // Users without assign grants (only WriteOverviewNotes) get false — slash menu is suppressed
     // so they can only type plain free text. Plain-text submission goes through the regular
     // Enter-submit path and is authorized server-side by HasCalendarNotePermissionAsync.
+    // Modes on: the same value, from the page configuration (AnnotationConfig.CanAssign).
     function canUserAssign() {
+        if (modesOn()) return modesConfigFlag('data-can-assign');
         var btn = document.getElementById('quickEntryToggle');
         return btn ? btn.dataset.canAssign === 'true' : false;
+    }
+
+    // The Chores note box on a plain cell click. Switch off: the toggle's presence (it only renders for users with note
+    // permission, Model.CanWriteNote in Chores.cshtml) — the server enforces. Modes on: AnnotationConfig.LegacyChoreNoteMode,
+    // false — Chores Regular click becomes Free Text / Add note (CH-01, UI-05).
+    function choreNoteModeAvailable() {
+        if (modesOn()) return modesConfigFlag('data-legacy-chore-note-mode');
+        return !!document.getElementById('quickEntryToggle');
+    }
+
+    // Chores calendar: a cell click types a NOTE ("I'm unavailable") unless the user is in Quick Entry AND can
+    // assign chores, in which case it creates a chore (unchanged).
+    function isChoreNoteMode() {
+        return isChoresCalendar()
+            && choreNoteModeAvailable()
+            && !(isActive && canUserAssign());
+    }
+
+    function commitNote() {
+        if (!activeInput || !activeCell) return;
+        var text = (activeInput.value || '').trim();
+        var cd = activeInput._cellData;
+        if (!text || !cd || !cd.rowId || cd.rowId.indexOf('user-') !== 0) {
+            closeInput();
+            return;
+        }
+        var userId = parseInt(cd.rowId.replace('user-', ''), 10);
+        var date = cd.date;
+        closeInput();
+        if (typeof window.quickAddTextEntry === 'function') {
+            window.quickAddTextEntry(date, userId, text);
+        }
     }
 
     function getCulture() {
@@ -78,10 +137,31 @@
                 : 'Disable Just Mine to use Quick Entry',
             'QuickEntry_CreateChore': isHe ? '\u05E6\u05D5\u05E8 \u05EA\u05D5\u05E8\u05E0\u05D5\u05EA' : 'Create chore',
             'QuickEntry_TitlePlaceholder': isHe ? '\u05DB\u05D5\u05EA\u05E8\u05EA...' : 'Title...',
+            'QuickEntry_DutyRowPeopleOnly': isHe
+                ? '\u05D1\u05E9\u05D5\u05E8\u05D5\u05EA \u05DB\u05D5\u05E0\u05E0\u05D5\u05EA \u05E0\u05D9\u05EA\u05DF \u05DC\u05E9\u05D1\u05E5 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3. \u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD \u05E9\u05DC \u05D0\u05D3\u05DD.'
+                : 'On-call duty rows accept people only. Type a person\'s name.',
             'QuickEntry_EnterYesEscNo': isHe ? 'Enter=\u05DB\u05DF, Esc=\u05DC\u05D0' : 'Enter=yes, Esc=no',
-            'QuickEntry_AddDayNote': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05EA \u05D9\u05D5\u05DD' : 'Add day note'
+            'QuickEntry_AddDayNote': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05EA \u05D9\u05D5\u05DD' : 'Add day note',
+            'QuickEntry_NotePlaceholder': isHe ? '\u05D4\u05D5\u05E1\u05E3 \u05D4\u05E2\u05E8\u05D4\u2026' : 'Add a note\u2026'
         };
         return labels[key] || key;
+    }
+
+    function isHexColor(value) {
+        return typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value);
+    }
+
+    // '#111' or '#fff', whichever has the better contrast on the hex colour `value` (WCAG relative luminance; 0.179 is the point where
+    // black and white text contrast equally). A value that is not a hex colour gets the white text of the chip's original style.
+    function readableTextOn(value) {
+        if (!isHexColor(value)) return '#fff';
+        var hex = value.length === 4 ? value.charAt(1) + value.charAt(1) + value.charAt(2) + value.charAt(2) + value.charAt(3) + value.charAt(3) : value.slice(1);
+        function channel(offset) {
+            var c = parseInt(hex.substr(offset, 2), 16) / 255;
+            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        var luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+        return luminance > 0.179 ? '#111' : '#fff';
     }
 
     function getCurrentMode() {
@@ -106,6 +186,11 @@
         return !!document.querySelector('.excel-calendar[data-calendar-type="chores"]');
     }
 
+    // On-Call By-Duty calendar: the ROW is a duty type (`dutytype-{TypeValue}`), so only a person can be picked on it (P0-02, DEF-B1).
+    function isDutyRowCell(cellData) {
+        return !!(cellData && typeof cellData.rowId === 'string' && cellData.rowId.indexOf('dutytype-') === 0);
+    }
+
     function isShiftsCalendar() {
         return !!document.querySelector('.excel-calendar[data-calendar-type="shifts"]');
     }
@@ -117,10 +202,103 @@
         return isShiftsCalendar() && !!window.__draftSessionId;
     }
 
+    // SH-03 (switch on): "Add day note" no longer creates a legacy day note. It opens the date header's Free Text editor (the caller
+    // may write that header, inside the write window) or Add note (everyone else), with the typed text as a PENDING addition - the
+    // text is written only when the user saves there. Both stage into an open draft by themselves (UI-06), so a Shifts draft does not
+    // refuse it. The modules are looked up here, when an item is picked, never at load: the script order must not decide.
+    var dayNoteOpening = false;
+
+    // The header's annotation anchor for the column of `cell`, with the header element (Add note's opener); null when the grid has
+    // no such header or the annotation runtime says it is not an anchor.
+    function headerAnchorOf(cell, date) {
+        var runtime = window.CalendarAnnotations;
+        if (!runtime || typeof runtime.anchorOf !== 'function' || !cell) return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return null;
+        var selector = 'th.excel-calendar__header-day[data-date="' + date + '"]';
+        var root = typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        var header = (root && root.querySelector(selector)) || document.querySelector(selector);
+        if (!header) return null;
+        var anchor = runtime.anchorOf(header);
+        return anchor ? { anchor: anchor, header: header } : null;
+    }
+
+    // FX-6 (QA-02b1 D2 / L1-13): a viewer without write permission has a read-only grid, and the header of a day without text has no
+    // annotation band for them (anchorOf answers null). "The text could not be opened. Try again." would send them into a retry that
+    // can never work, so that case says what is true: this calendar is read-only.
+    function isReadOnlyGrid(cell) {
+        var root = cell && typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        root = root || document.querySelector('.excel-calendar');
+        return !!root && root.getAttribute('data-readonly') === 'true';
+    }
+
+    function cannotOpenDayNote(readOnly) {
+        var key = readOnly ? 'QuickEntry_DayNoteReadOnly' : 'FreeText_CannotOpen';
+        var fallback = readOnly ? 'This calendar is read-only, so a day note cannot be added here.' : 'The text could not be opened. Try again.';
+        var label = getLocalizedLabel(key);
+        var message = label && label !== key ? label : fallback;
+        if (window.showToast) window.showToast(message, 'warning');
+    }
+
+    // Opens the editor (writer) or Add note. The Quick Entry input stays open - with the typed text - until the answer says it opened;
+    // a second pick while the first is still opening is ignored. No server call is made here: nothing is written by this action.
+    function openDayNoteAnnotation(item, date) {
+        if (dayNoteOpening) return;
+        var found = headerAnchorOf(activeCell, date);
+        var editor = window.CalendarFreeTextEditor;
+        var notes = window.CalendarCellNotes;
+        var asEditor = !!found && !!found.anchor.writable && !!found.anchor.inWriteWindow && !!editor && typeof editor.open === 'function';
+        var asNote = !!found && !asEditor && !!notes && typeof notes.addNote === 'function';
+        if (!asEditor && !asNote) { cannotOpenDayNote(!found && isReadOnlyGrid(activeCell)); return; }
+
+        var input = activeInput;
+        var result;
+        dayNoteOpening = true;
+        try {
+            result = asEditor
+                ? editor.open(found.anchor, { pendingText: item.text, pendingMode: 'ask' })
+                : notes.addNote(found.anchor, { pendingText: item.text, opener: found.header });
+        } catch (err) {
+            result = false;
+        }
+        Promise.resolve(result).then(function (opened) {
+            dayNoteOpening = false;
+            if (opened !== false && activeInput === input) closeInput();      // false: it did not open (it said why); the text stays here
+        }, function () {
+            dayNoteOpening = false;
+            cannotOpenDayNote();
+        });
+    }
+
+    // A typed time-off keyword on a people row that may enter time off: while a Shifts draft is active it keeps its hint (never a live write).
+    function isTimeOffKeywordOnPeopleRow(query, cellData) {
+        return !!(cellData && cellData.rowId && cellData.rowId.indexOf('user-') === 0 && cellData.canEnterTimeOff && parseTimeOffQuery(query));
+    }
+
     function draftNonShiftHint() {
         return getCulture() === 'he-IL'
             ? 'תורנויות והערות אינן חלק מטיוטת משמרות — השתמשו בטיוטה של לוח התורנויות/כוננויות'
             : "Chores and day-notes aren't part of a shift draft — use the Chores/On-Call calendar's draft";
+    }
+
+    // A Chores note is a live per-user text entry (quickAddTextEntry sends no draftSessionId; the date-header day-note is a
+    // separate path, quickAddDayNote), so Chores note mode, which writes one per click, would bypass a Chores draft. Note
+    // mode is therefore refused while a Chores draft is active. Quick Entry ON as an assigner is not note mode: its chores
+    // stage into the draft as usual.
+    function isChoresDraftActive() {
+        return isChoresCalendar() && !!window.__draftSessionId;
+    }
+
+    // Told once per page load: the refusal is silent afterwards, and a toast on every click would nag.
+    var choresDraftNoNotesToldOnce = false;
+
+    function notifyChoresDraftNoNotes() {
+        if (choresDraftNoNotesToldOnce) return;
+        if (typeof showToast === 'function') {
+            choresDraftNoNotesToldOnce = true;
+            showToast(getCulture() === 'he-IL'
+                ? 'הערות אינן חלק מטיוטת תורנויות — צאו ממצב טיוטה כדי להוסיף הערה'
+                : "Notes aren't part of a chores draft — leave draft mode to add a note", 'info');
+        }
     }
 
     // Render a non-selectable, greyed hint row (used when a non-shift quick-add is disabled in shifts draft).
@@ -134,7 +312,9 @@
     }
 
     function isJustMineActive() {
-        return window.location.search.indexOf('JustMine=True') !== -1;
+        // PT-04 (M-2): either spelling of the bool is the filter being on - the toolbar link writes "True" (a C# bool), the filter
+        // dialog "true" - and a longer value or another parameter that merely ends in the name is not.
+        return /[?&]JustMine=true(?:&|$)/i.test(window.location.search);
     }
 
     // --- Hebrew normalization & fuzzy match ---
@@ -577,7 +757,29 @@
             e.preventDefault(); // prevent blur on input
         });
 
+        // P0-03: a pointer that MOVES into an option other than the one it was last over is the user choosing it (Tab then commits it); a
+        // jitter inside the same row is not a new choice, so it never overrides a later arrow choice. 'mousemove', not 'mouseenter' /
+        // 'mouseover': Chromium also fires those when a re-render puts a row under a pointer that is merely resting there.
+        dropdown.addEventListener('mousemove', function (e) {
+            var option = e.target && e.target.closest ? e.target.closest('[role="option"]') : null;
+            var idx = option ? parseInt(option.dataset.index, 10) : NaN;
+            if (isNaN(idx) || !filteredItems[idx] || idx === pointerIndex) return;
+            pointerIndex = idx;
+            explicitIndex = idx;
+        });
+        // The pointer's mark (the :hover background) is gone once it leaves, so its choice is too; an arrow choice is not the pointer's to clear.
+        dropdown.addEventListener('mouseleave', function () {
+            pointerIndex = -1;
+            explicitIndex = keyIndex;
+        });
+
         return dropdown;
+    }
+
+    function clearExplicitChoice() {
+        explicitIndex = -1;
+        keyIndex = -1;
+        pointerIndex = -1;
     }
 
     function removeDropdown() {
@@ -586,6 +788,7 @@
             dropdown = null;
         }
         selectedIndex = -1;
+        clearExplicitChoice();
         filteredItems = [];
     }
 
@@ -622,6 +825,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
+        clearExplicitChoice();
 
         var result = filterAndGroup(query);
         var groups = result.groups;
@@ -683,7 +887,9 @@
                 el.id = dropdown.id + '-item-' + idx;
                 el.dataset.index = idx;
 
-                if (entry.item.color) {
+                // FX-FINAL (client minor 6): the colour is concatenated into cssText, so only a hex colour is let through (every source is
+                // #RRGGBB already: the server sanitises each data-color); anything else draws no dot.
+                if (entry.item.color && isHexColor(entry.item.color)) {
                     var colorDot = document.createElement('span');
                     colorDot.style.cssText = 'display:inline-block;width:10px;height:10px;border-radius:50%;background:' + entry.item.color + ';flex-shrink:0;';
                     el.appendChild(colorDot);
@@ -721,9 +927,10 @@
             }
         }
 
-        if (query.trim().length > 0 && isChoresCalendar() &&
+        if (query.trim().length > 0 && isChoresCalendar() && canUserAssign() &&
             activeInput._cellData && activeInput._cellData.rowId.indexOf('user-') === 0) {
-            // On Chores calendar: always offer creating a chore with typed text as title
+            // On Chores calendar: offer creating a chore with typed text as title — but only to someone who can
+            // assign (spec W5). A note-only user would get a 403 on save; their typed line is a note instead.
             var choreItem = { type: 'direct-chore', text: query.trim() };
             var choreIdx = filteredItems.length;
             filteredItems.push(choreItem);
@@ -755,14 +962,16 @@
             if (totalItems === 0) selectedIndex = choreIdx; // Auto-select when no chore type matches
             totalItems++;
         } else if (query.trim().length > 0 && isShiftsDraftActive() &&
-            activeInput._cellData && activeInput._cellData.date) {
+            activeInput._cellData && activeInput._cellData.date &&
+            (!modesOn() || isTimeOffKeywordOnPeopleRow(query, activeInput._cellData))) {
+            // (SH-03: with the switch on a day note stages into the draft through the header editor / Add note, so only a time-off keyword keeps this hint.)
             // Sub-project B: day-notes are not part of a shifts draft — show a greyed hint, no actionable
             // option (direct submission is also blocked in selectItem).
             // Merge note (draft × manual-timeoff): manual time-off is likewise a non-shift quick-add that
             // performs a LIVE write, so it stays suppressed while a shifts draft is active — this branch
             // is ordered BEFORE the time-off branch below so the draft's staging contract wins.
             if (totalItems === 0) appendDraftDisabledHint();
-        } else if (query.trim().length > 0 &&
+        } else if (query.trim().length > 0 && !(modesOn() && isShiftsDraftActive()) &&
             activeInput._cellData && activeInput._cellData.rowId &&
             activeInput._cellData.rowId.indexOf('user-') === 0 &&
             activeInput._cellData.canEnterTimeOff &&
@@ -889,6 +1098,7 @@
         dropdown.innerHTML = '';
         filteredItems = [];
         selectedIndex = -1;
+        clearExplicitChoice();
 
         var mode = getCurrentMode();
         var matchText = partial.substring(1).toLowerCase(); // strip leading /
@@ -978,28 +1188,80 @@
 
         var selectedItem = items[selectedIndex];
         if (!selectedItem) return;
+        keyIndex = selectedIndex;
+        explicitIndex = selectedIndex;
         selectedItem.classList.add('quick-entry-item--active');
         selectedItem.scrollIntoView({ block: 'nearest' });
 
         activeInput.setAttribute('aria-activedescendant', selectedItem.id || '');
     }
 
+    // --- Cell activation (click and keyboard) ---
+
+    // The two cell-level refusals shared by the click and keyboard paths (pure checks, so their order is moot).
+    // Note mode only: a Justice-highlighted cell (data-justice-hole="1", set by justice-panel.js) belongs to the
+    // candidate drawer, whose own document click handler opens it for this same click. Opening the note box as
+    // well would stack both. Quick Entry ON (noteOnly === false) is deliberately left as it was.
+    // --past still blocks (QuickAddTextEntry rejects past dates).
+    // --readonly no longer blocks: quick-entry owns its own permission tier (WriteOverviewNotes),
+    // and the server enforces scope via CanReachUserForNoteAsync. The toggle itself is only visible
+    // when the user has note permission (CanWriteNote on the page model), so if this runs
+    // the user is already authorized to attempt writes.
+    function cellBlocksInput(cell, noteOnly) {
+        if (noteOnly && cell.getAttribute('data-justice-hole') === '1') return true;
+        return cell.classList.contains('excel-calendar__cell--past');
+    }
+
+    // Opens the input on a cell: the shared tail of a click and of a keyboard activation. Returns whether an
+    // input opened.
+    function openCell(cell, noteOnly) {
+        if (noteOnly && isChoresDraftActive()) {
+            notifyChoresDraftNoNotes();
+            return false;
+        }
+
+        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') {
+            return false;
+        }
+
+        var cellData = window.CalendarBottomSheet.extractCellData(cell);
+        if (!cellData || !cellData.rowId || !cellData.date) return false;
+
+        openInput(cell, cellData, noteOnly);
+        return true;
+    }
+
+    // Keyboard twin of clicking a cell body, called by calendar-keyboard-nav.js on Enter/Space at event time.
+    //   true  = Quick Entry (or Chores note mode) owns this activation — an input was opened, or the open was
+    //           refused (on purpose for a blocked cell or a Chores draft; silently when extractCellData is unavailable or the
+    //           cell has no rowId/date, where openCell returns false); the caller must NOT fall back to the "+" sheet.
+    //   false = Quick Entry has no claim; the caller keeps its own behaviour.
+    // opts.wantsSheet: the caller would otherwise open the "+" sheet. With Quick Entry off that stays the
+    // meaning of Enter, so the note box is only reached on such a cell by the caller's Shift variant.
+    function activateCell(cell, opts) {
+        if (!cell) return false;
+        var noteOnly = isChoreNoteMode();
+        if (!isActive && !noteOnly) return false;
+        if (!isActive && opts && opts.wantsSheet) return false;
+        if (cellBlocksInput(cell, noteOnly)) return true;
+        openCell(cell, noteOnly);
+        return true;
+    }
+
     // --- Cell click handler ---
 
     function handleCellClick(e) {
-        if (!isActive) return;
+        var noteOnly = isChoreNoteMode();
+        if (!isActive && !noteOnly) return;
+
+        // A click inside the cell whose note box is already open (e.g. to place the caret) must not re-open it:
+        // openInput() would discard the text typed so far.
+        if (activeInput && activeInput._noteMode && activeCell && activeCell.contains(e.target)) return;
 
         var cell = e.target.closest('.excel-calendar__cell');
         if (!cell) return;
 
-        // --past still blocks (QuickAddTextEntry rejects past dates).
-        // --readonly no longer blocks: quick-entry owns its own permission tier (WriteOverviewNotes),
-        // and the server enforces scope via CanReachUserForNoteAsync. The toggle itself is only visible
-        // when the user has note permission (CanWriteNote on the page model), so if this handler runs
-        // the user is already authorized to attempt writes.
-        if (cell.classList.contains('excel-calendar__cell--past')) {
-            return;
-        }
+        if (cellBlocksInput(cell, noteOnly)) return;
 
         // Don't intercept clicks on existing assignments or buttons.
         // The trainee picker is a runtime-injected <select> inserted as a sibling of the chip,
@@ -1018,19 +1280,37 @@
         e.preventDefault();
         e.stopPropagation();
 
-        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') {
-            return;
-        }
-
-        var cellData = window.CalendarBottomSheet.extractCellData(cell);
-        if (!cellData || !cellData.rowId || !cellData.date) return;
-
-        openInput(cell, cellData);
+        openCell(cell, noteOnly);
     }
 
     // --- Input lifecycle ---
 
-    function openInput(cell, cellData) {
+    // UI-03a (refresh survival, switch on only): the open input registers with window.CalendarEditGuard (calendar-annotations.js,
+    // looked up at call time). While it is dirty (a non-empty value) or composing, in-place grid refreshes and reload fallbacks are
+    // deferred and replayed after it closes, so a live update no longer takes the typed text with it. It registers no saveIfDirty:
+    // Quick Entry text is never saved on navigation and never raises the unload warning, as today. With the switch off, or
+    // without the guard, nothing is registered and Quick Entry behaves exactly as before.
+    function registerWithEditGuard(input) {
+        if (!modesOn()) return;
+        var guard = window.CalendarEditGuard;
+        if (!guard || typeof guard.register !== 'function') return;
+        input._editGuardEntry = {
+            name: 'quickEntry',
+            isDirty: function () { return (input.value || '') !== ''; },
+            isComposing: function () { return isComposing && activeInput === input; }
+        };
+        guard.register(input._editGuardEntry);
+    }
+
+    function unregisterFromEditGuard(input) {
+        var entry = input && input._editGuardEntry;
+        if (!entry) return;
+        input._editGuardEntry = null;
+        var guard = window.CalendarEditGuard;
+        if (guard && typeof guard.unregister === 'function') guard.unregister(entry);
+    }
+
+    function openInput(cell, cellData, noteOnly) {
         closeInput();
         activeCell = cell;
         cell.classList.add('quick-entry-active');
@@ -1049,9 +1329,27 @@
         cell.appendChild(input);
         input.focus();
         activeInput = input;
+        registerWithEditGuard(input);
         input._keyboardNavInitialized = true; // Prevent keyboard-nav.js from hijacking space key
 
         input._cellData = cellData;
+
+        if (noteOnly) {
+            // Plain text box: no eligibility fetch, no suggestion dropdown, no slash palette.
+            input._noteMode = true;
+            input.setAttribute('role', 'textbox');
+            input.removeAttribute('aria-expanded');
+            input.removeAttribute('aria-haspopup');
+            input.removeAttribute('aria-autocomplete');
+            input.maxLength = 200;                       // QuickAddTextEntry rejects longer text
+            input.placeholder = getLocalizedLabel('QuickEntry_NotePlaceholder');
+            input.setAttribute('aria-label', input.placeholder);
+            input.addEventListener('keydown', handleKeydown);
+            input.addEventListener('compositionstart', function () { isComposing = true; });
+            input.addEventListener('compositionend', function () { isComposing = false; });
+            input.addEventListener('blur', handleBlur);
+            return;
+        }
 
         // 3b: per-shift eligibility fetch-on-focus. Only when the per-company flag is on AND this is a
         // shift-mode user-assignment cell. Otherwise _eligActive stays false and the legacy path runs.
@@ -1110,6 +1408,7 @@
 
     function closeInput() {
         dismissPrompt(false);
+        dayNoteOpening = false;
 
         if (scrollHandler) {
             window.removeEventListener('scroll', scrollHandler, true);
@@ -1117,6 +1416,7 @@
         }
 
         if (activeInput) {
+            unregisterFromEditGuard(activeInput);
             if (activeInput._chip) {
                 activeInput._chip.remove();
                 activeInput._chip = null;
@@ -1136,6 +1436,7 @@
         }
 
         selectedIndex = -1;
+        clearExplicitChoice();
         slashCommand = null;
         choreTypeForTitle = null;
     }
@@ -1145,6 +1446,7 @@
     function handleInput() {
         if (isComposing) return;
         if (!activeInput) return;
+        if (activeInput._noteMode) return;   // note mode has no suggestions to filter
 
         savedInputState = saveInputState();
         var value = activeInput.value;
@@ -1157,7 +1459,8 @@
 
         // Slash palette is only available to users with assign grants (data-can-assign="true").
         // Note-only tier (grant 110) types `/` as literal text — the dropdown never opens.
-        if (value.startsWith('/') && !slashCommand && canUserAssign()) {
+        // A duty row (On-Call) takes people only, so no command palette there (P0-02).
+        if (value.startsWith('/') && !slashCommand && canUserAssign() && !isDutyRowCell(activeInput._cellData)) {
             showSlashPalette(value);
             return;
         }
@@ -1168,6 +1471,35 @@
     function handleKeydown(e) {
         if (isComposing) {
             if (e.key === 'Tab') e.preventDefault();
+            return;
+        }
+
+        // A held key auto-repeats into whatever is focused. The Enter that OPENED this input (keyboard-nav, or the user
+        // holding Enter) must never also confirm a suggestion/note, so ignore the repeats; a deliberate commit is a fresh keydown.
+        if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+
+        // PT-09 (R165): with the annotation switch on, an EMPTY input is a cursor - the arrows move to the neighbouring cell and open
+        // its input there. Before the note-box and prompt branches: the Chores note box follows the same rule, and arrowIntent itself
+        // keeps the keys of an inline prompt, a slash-command chip, typed text and an IME composition.
+        var arrowDir = arrowIntent(e, arrowState(e));
+        if (arrowDir) {
+            e.preventDefault();
+            moveToNeighbour(activeCell, arrowDir);      // false at the edge of the grid: the empty input stays where it is
+            return;
+        }
+
+        if (activeInput && activeInput._noteMode) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var savedNoteCell = activeCell;
+                commitNote();   // closeInput() runs inside, before the POST: focus is on BODY until it is put back
+                if (savedNoteCell) savedNoteCell.focus({ preventScroll: true });
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                var noteCell = activeCell;
+                closeInput();
+                if (noteCell) noteCell.focus();
+            }
             return;
         }
 
@@ -1202,6 +1534,7 @@
                 break;
             case 'Enter':
                 e.preventDefault();
+                var enterCell = activeCell;
                 if (choreTypeForTitle) {
                     commitChoreTitle();
                 } else if (activeInput && activeInput._eligActive && activeInput._eligState === 'loading') {
@@ -1226,20 +1559,26 @@
                         }
                     }
                 }
+                // Paths that close the input synchronously (commitChoreTitle, the direct-chore item) leave focus on BODY before the
+                // POST resolves; put it back on the cell so the refresh's own focus-restore (calendar-inline-edit.js) can carry it
+                // across the grid swap, as Esc already does.
+                if (enterCell && !activeInput && document.body.contains(enterCell)) enterCell.focus({ preventScroll: true });
                 break;
             case 'Tab':
                 e.preventDefault();
                 if (choreTypeForTitle) {
                     commitChoreTitle();
-                } else if (selectedIndex >= 0 && filteredItems[selectedIndex]) {
-                    var tabItem = filteredItems[selectedIndex];
+                } else if (explicitIndex >= 0 && filteredItems[explicitIndex]) {
+                    // Only an item the user chose (arrow keys / pointer) is committed. An auto-selected default is not: Tab means "next
+                    // cell", and committing the fallback silently wrote a calendar-wide day note (DEF-B5b). Enter still commits it.
+                    var tabItem = filteredItems[explicitIndex];
                     if (tabItem.type === '_command') {
                         selectSlashCommand(tabItem);
                     } else {
-                        selectItem(tabItem, true);
+                        selectItem(tabItem, e.shiftKey ? 'prev' : true);     // M-2: Shift+Tab commits it too, then goes BACKWARD
                     }
                 } else {
-                    advanceToNextCell();
+                    advanceToNextCell(null, e.shiftKey);
                 }
                 break;
             case 'Escape':
@@ -1273,14 +1612,16 @@
 
     // --- Item selection ---
 
+    // advance: falsy = stay; true = commit, then Tab's next cell; 'prev' = commit, then Shift+Tab's previous cell (M-2).
     function selectItem(item, advance) {
         if (!activeInput || !activeCell) return;
 
         // Sub-project B: in shifts draft mode, non-shift quick-adds are disabled. Guard direct submission
         // (Enter on an auto-selected item) — no-op with a hint. Shift/user/HOME assignments still stage.
+        // SH-03: with the switch on a day note is the header editor / Add note, which stage into the draft (UI-06): not refused.
         if (isShiftsDraftActive() && item &&
             (item.type === 'chore' || item.type === 'direct-chore' || item.type === 'duty'
-             || item.type === 'day-note' || item.type === 'text-entry')) {
+             || (item.type === 'day-note' && !modesOn()) || item.type === 'text-entry')) {
             if (window.showToast) window.showToast(draftNonShiftHint(), 'info');
             closeInput();
             return;
@@ -1289,6 +1630,15 @@
         var cellData = activeInput._cellData;
         var rowId = cellData.rowId;
         var date = cellData.date;
+
+        // On-Call duty rows (P0-02, DEF-B1): the row is a duty TYPE, so the only thing that can be picked is a person. Any other item
+        // (a duty type, a chore, a typed note...) must never reach quickAddOnDuty - its id would be sent as the assignee (BV-04b assigned
+        // user 1 as the Hakam). Refuse with a hint; no request is sent.
+        if (isDutyRowCell(cellData) && (!item || item.type !== 'user')) {
+            closeInput();
+            if (window.showToast) window.showToast(getLocalizedLabel('QuickEntry_DutyRowPeopleOnly'), 'info');
+            return;
+        }
 
         var qeConfirm = function (warningsOrMessage) {
             if (window.FeedbackModal && typeof window.FeedbackModal.confirm === 'function') {
@@ -1327,10 +1677,10 @@
                 var dcPromise = window.quickAddChore(date, dcUserId, item.text, dcChoreTypeId, qeConfirm);
                 if (dcPromise && typeof dcPromise.then === 'function') {
                     dcPromise.then(function () {
-                        if (doAdvanceDC) advanceToNextCell(currentCellDC);
+                        if (doAdvanceDC) advanceToNextCell(currentCellDC, advance === 'prev');
                     });
                 } else {
-                    if (doAdvanceDC) advanceToNextCell(currentCellDC);
+                    if (doAdvanceDC) advanceToNextCell(currentCellDC, advance === 'prev');
                 }
             } else {
                 closeInput();
@@ -1348,11 +1698,11 @@
                 if (tePromise && typeof tePromise.then === 'function') {
                     tePromise.then(function () {
                         closeInput();
-                        if (doAdvanceTE) advanceToNextCell(currentCellTE);
+                        if (doAdvanceTE) advanceToNextCell(currentCellTE, advance === 'prev');
                     });
                 } else {
                     closeInput();
-                    if (doAdvanceTE) advanceToNextCell(currentCellTE);
+                    if (doAdvanceTE) advanceToNextCell(currentCellTE, advance === 'prev');
                 }
             } else {
                 closeInput();
@@ -1361,6 +1711,11 @@
         }
 
         if (item.type === 'day-note') {
+            // SH-03: switch on - the header editor / Add note, never a legacy (type A) day note.
+            if (modesOn()) {
+                openDayNoteAnnotation(item, date);
+                return;
+            }
             // Day-scoped note — attaches to the DATE (company-wide), not a user. Works in any mode/row.
             var currentCellDN = activeCell;
             var doAdvanceDN = !!advance;
@@ -1368,11 +1723,11 @@
             if (dnPromise && typeof dnPromise.then === 'function') {
                 dnPromise.then(function () {
                     closeInput();
-                    if (doAdvanceDN) advanceToNextCell(currentCellDN);
+                    if (doAdvanceDN) advanceToNextCell(currentCellDN, advance === 'prev');
                 });
             } else {
                 closeInput();
-                if (doAdvanceDN) advanceToNextCell(currentCellDN);
+                if (doAdvanceDN) advanceToNextCell(currentCellDN, advance === 'prev');
             }
             return;
         }
@@ -1386,11 +1741,11 @@
             if (toPromise && typeof toPromise.then === 'function') {
                 toPromise.then(function () {
                     closeInput();
-                    if (doAdvanceTO) advanceToNextCell(currentCellTO);
+                    if (doAdvanceTO) advanceToNextCell(currentCellTO, advance === 'prev');
                 });
             } else {
                 closeInput();
-                if (doAdvanceTO) advanceToNextCell(currentCellTO);
+                if (doAdvanceTO) advanceToNextCell(currentCellTO, advance === 'prev');
             }
             return;
         }
@@ -1400,11 +1755,10 @@
         var doAdvance = !!advance;
 
         var promise;
-        // On-Call By-Duty calendar: the ROW is a duty type and the picked item is the assignee.
-        // Route by row identity, NOT item.type: the on-call assignee <select> carries no
-        // data-item-type, so its user items load as type 'shift' (not 'user'). Keying off the
-        // row's `dutytype-` prefix is the reliable signal — otherwise the pick fell through to
-        // quickAddShift (NaN/duty-id args → failed assign, and previously an NRE at Table:818).
+        // On-Call By-Duty calendar: the ROW is a duty type and the picked item is the assignee. Route by row
+        // identity (the `dutytype-` prefix): otherwise the pick would fall through to quickAddShift
+        // (NaN/duty-id args → failed assign, and previously an NRE at Table:818). The guard at the top of
+        // selectItem guarantees the item is a user here (the on-call assignee <select> is data-item-type="user").
         if (rowId.indexOf('dutytype-') === 0) {
             var qeDutyTypeValue = rowId.substring('dutytype-'.length);
             promise = window.quickAddOnDuty(date, parseInt(item.id, 10), parseInt(qeDutyTypeValue, 10), undefined, qeConfirm);
@@ -1427,11 +1781,11 @@
         if (promise && typeof promise.then === 'function') {
             promise.then(function () {
                 closeInput();
-                if (doAdvance) advanceToNextCell(currentCell);
+                if (doAdvance) advanceToNextCell(currentCell, advance === 'prev');
             });
         } else {
             closeInput();
-            if (doAdvance) advanceToNextCell(currentCell);
+            if (doAdvance) advanceToNextCell(currentCell, advance === 'prev');
         }
     }
 
@@ -1454,7 +1808,9 @@
         chip.className = 'quick-entry-chip quick-entry-chip--chore';
         if (choreTypeForTitle.color) {
             chip.style.background = choreTypeForTitle.color;
-            chip.style.color = '#fff';
+            // FX-FINAL (client minor 6): with the annotation switch on the text colour follows the luminance of the type colour (a light
+            // colour keeps readable text); with it off the chip keeps the white text it always had.
+            chip.style.color = modesOn() ? readableTextOn(choreTypeForTitle.color) : '#fff';
         }
         chip.textContent = choreTypeForTitle.text;
         activeInput.parentNode.insertBefore(chip, activeInput);
@@ -1565,7 +1921,7 @@
 
     // --- Cell advancement ---
 
-    function advanceToNextCell(fromCell) {
+    function advanceToNextCell(fromCell, backwards) {
         var cell = fromCell || activeCell;
         if (!cell) return;
 
@@ -1580,9 +1936,12 @@
 
         if (currentIdx === -1) return;
 
-        // Try next cell in same row
-        var nextIdx = currentIdx + 1;
-        if (nextIdx < cells.length) {
+        // M-2: Shift+Tab (backwards) is the same walk the other way round.
+        var step = backwards ? -1 : 1;
+
+        // Try the next (Shift+Tab: the previous) cell in the same row
+        var nextIdx = currentIdx + step;
+        if (nextIdx >= 0 && nextIdx < cells.length) {
             var nextCell = cells[nextIdx];
             if (!nextCell.classList.contains('excel-calendar__cell--readonly') &&
                 !nextCell.classList.contains('excel-calendar__cell--past')) {
@@ -1594,26 +1953,165 @@
             }
         }
 
-        // Try first cell of next row
-        var nextRow = row.nextElementSibling;
+        // Try the first cell of the next row (Shift+Tab: the last cell of the previous row). M-2: a row that is not displayed (a
+        // collapsed group, the filter, the lazy window) is skipped - an input opened in it could not be seen or typed into.
+        var nextRow = backwards ? row.previousElementSibling : row.nextElementSibling;
         while (nextRow) {
-            var nextRowCells = nextRow.querySelectorAll('.excel-calendar__cell');
-            for (var j = 0; j < nextRowCells.length; j++) {
-                var candidate = nextRowCells[j];
-                if (!candidate.classList.contains('excel-calendar__cell--readonly') &&
-                    !candidate.classList.contains('excel-calendar__cell--past')) {
-                    var nextCellData = window.CalendarBottomSheet.extractCellData(candidate);
-                    if (nextCellData && nextCellData.rowId && nextCellData.date) {
-                        openInput(candidate, nextCellData);
-                        return;
+            if (isLandingRow(nextRow)) {
+                var nextRowCells = nextRow.querySelectorAll('.excel-calendar__cell');
+                for (var j = backwards ? nextRowCells.length - 1 : 0; j >= 0 && j < nextRowCells.length; j += step) {
+                    var candidate = nextRowCells[j];
+                    if (!candidate.classList.contains('excel-calendar__cell--readonly') &&
+                        !candidate.classList.contains('excel-calendar__cell--past')) {
+                        var nextCellData = window.CalendarBottomSheet.extractCellData(candidate);
+                        if (nextCellData && nextCellData.rowId && nextCellData.date) {
+                            openInput(candidate, nextCellData);
+                            return;
+                        }
                     }
                 }
             }
-            nextRow = nextRow.nextElementSibling;
+            nextRow = backwards ? nextRow.previousElementSibling : nextRow.nextElementSibling;
         }
 
         // Nothing found, just close
         closeInput();
+    }
+
+    // --- Excel-like arrows (PT-09, owner ruling R165; switch on only) ---
+    //
+    // While the input is EMPTY an arrow key moves to the neighbouring cell and opens its input there, with Tab's skip rules: Up / Down =
+    // the same date in the previous / next visible row, Left / Right = Tab / Shift+Tab (the later / earlier date; mirrored in a
+    // right-to-left page, because the later date is on the left there). Typed text keeps its arrows (Up / Down = the suggestion list,
+    // Left / Right = the caret). The shared truth table is tests/js/helpers/arrow_rule_cases.js.
+
+    /**
+     * What an arrow key pressed in the input means: 'next' | 'prev' | 'up' | 'down' (move there) or null (the key is the input's own).
+     *   st = { modesOn, empty, composing, chip, prompt, rtl }
+     *   modesOn    the annotation switch is on (<html data-calendar-modes="on">); off = today's keys, always null
+     *   empty      the input holds ''        chip   a slash-command / chore-type chip stands before it: it counts as TYPED
+     *   composing  an IME composition is open (the event's own isComposing / keyCode 229 count too)
+     *   prompt     the inline Enter-yes / Esc-no prompt is showing
+     *   rtl        the grid is right-to-left (only read for Left / Right)
+     * Never with Alt (the period shortcut), Ctrl / Meta (word / line jumps) or Shift (selection) held.
+     */
+    function arrowIntent(e, st) {
+        if (!e || !st || !st.modesOn) return null;
+        var key = e.key;
+        if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return null;
+        if (!st.empty || st.chip || st.prompt) return null;
+        if (st.composing || e.isComposing || e.keyCode === 229) return null;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+        if (key === 'ArrowDown') return 'down';
+        if (key === 'ArrowUp') return 'up';
+        var later = st.rtl ? key === 'ArrowLeft' : key === 'ArrowRight';
+        return later ? 'next' : 'prev';
+    }
+
+    // The direction of the grid around `cell` (computed style; the page's dir attribute when the style says nothing).
+    function isRtlAround(cell) {
+        var grid = cell && typeof cell.closest === 'function' ? cell.closest('.excel-calendar') : null;
+        var node = grid || cell || document.documentElement;
+        var dir = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node).direction : '';
+        return dir === 'rtl' || (!dir && (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl');
+    }
+
+    // What arrowIntent asks about the open input. The direction is read only for the horizontal keys.
+    function arrowState(e) {
+        var horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+        return {
+            modesOn: modesOn(),
+            empty: !!activeInput && (activeInput.value || '') === '',
+            composing: isComposing,
+            chip: !!activeInput && (!!activeInput._chip || !!slashCommand || !!choreTypeForTitle),
+            prompt: !!promptResolve,
+            rtl: horizontal ? isRtlAround(activeCell) : false
+        };
+    }
+
+    // A row to land on: not a group header, and rendered - not hidden by the row-visibility rule (calendar-lazy-rows.js: a collapsed
+    // group, the filter, a row the lazy loader has not reached; every one of them is an inline display: none). The loader's class
+    // calendar-lazy-hidden is NOT asked: while a search is active the lazy window is lifted, the rows are displayed and keep the class.
+    function isLandingRow(tr) {
+        if (tr.classList.contains('excel-calendar__group-header')) return false;
+        if (tr.hidden) return false;
+        if (tr.style && tr.style.display === 'none') return false;
+        return tr.offsetParent !== null;          // null = not rendered; undefined (a DOM without layout) = taken as rendered
+    }
+
+    // The cell data Quick Entry would open `cell` with, or null when `cell` is not one to land on. Tab's rule: not a past or a read-only
+    // cell, and one with cell data (the weekly-total cell has no date). The Chores note box takes the click path's rule instead
+    // (cellBlocksInput): a note may be written on a read-only cell, which is exactly what a note-only user has.
+    function landingData(cell, noteOnly) {
+        if (noteOnly) {
+            if (cellBlocksInput(cell, true)) return null;
+        } else if (cell.classList.contains('excel-calendar__cell--readonly') || cell.classList.contains('excel-calendar__cell--past')) {
+            return null;
+        }
+        if (!window.CalendarBottomSheet || typeof window.CalendarBottomSheet.extractCellData !== 'function') return null;
+        var data = window.CalendarBottomSheet.extractCellData(cell);
+        return data && data.rowId && data.date ? data : null;
+    }
+
+    // The cell an arrow leads to: { cell, data } or null (the edge of the grid). Tab's mover in both directions, but a cell that is not
+    // one to land on is skipped WITHIN the row too (Tab jumps to the next row there), and rows that are not rendered are skipped.
+    function findNeighbour(fromCell, dir, noteOnly) {
+        var fromRow = fromCell.closest('tr');
+        var table = fromRow ? fromRow.closest('table') : null;
+        if (!table) return null;
+        var all = table.querySelectorAll('tbody tr[data-row-id]');
+        var rows = [];
+        for (var i = 0; i < all.length; i++) {
+            if (all[i] === fromRow || isLandingRow(all[i])) rows.push(all[i]);
+        }
+        var r = rows.indexOf(fromRow);
+        if (r === -1) return null;
+
+        var data, cells, k;
+        if (dir === 'up' || dir === 'down') {
+            var date = fromCell.getAttribute('data-date');
+            var vertical = dir === 'down' ? 1 : -1;
+            for (var v = r + vertical; v >= 0 && v < rows.length; v += vertical) {
+                cells = rows[v].querySelectorAll('.excel-calendar__cell');
+                for (k = 0; k < cells.length; k++) {
+                    if (cells[k].getAttribute('data-date') !== date) continue;
+                    data = landingData(cells[k], noteOnly);
+                    if (data) return { cell: cells[k], data: data };
+                }
+            }
+            return null;
+        }
+
+        var step = dir === 'next' ? 1 : -1;
+        for (var h = r; h >= 0 && h < rows.length; h += step) {
+            cells = rows[h].querySelectorAll('.excel-calendar__cell');
+            if (h === r) {
+                k = -1;
+                for (var c = 0; c < cells.length; c++) { if (cells[c] === fromCell) { k = c; break; } }
+                if (k === -1) return null;
+                k += step;
+            } else {
+                k = step > 0 ? 0 : cells.length - 1;
+            }
+            for (; k >= 0 && k < cells.length; k += step) {
+                data = landingData(cells[k], noteOnly);
+                if (data) return { cell: cells[k], data: data };
+            }
+        }
+        return null;
+    }
+
+    // Opens the input on the neighbour of `fromCell` in `dir`, in the same kind of box (the Chores note box stays a note box).
+    // Returns whether it moved: false at the edge of the grid, where the empty input stays open.
+    function moveToNeighbour(fromCell, dir) {
+        var cell = fromCell || activeCell;
+        if (!cell) return false;
+        var noteOnly = !!(activeInput && activeInput._noteMode);
+        if (noteOnly && isChoresDraftActive()) return false;
+        var target = findNeighbour(cell, dir, noteOnly);
+        if (!target) return false;
+        openInput(target.cell, target.data, noteOnly);
+        return true;
     }
 
     // --- First-use tooltip ---
@@ -1738,9 +2236,9 @@
         // triggerCalendarRefresh() (calendar-inline-edit.js) swaps the entire grid via
         // grid.replaceWith(fresh) after every assignment/note save. A listener bound to the
         // old node would be orphaned, leaving the UI "locked" (no input opens) until a full
-        // page reload — the Phase 1 lockup bug. handleCellClick already gates on isActive +
-        // closest('.excel-calendar__cell'), so document-level delegation is safe and immune
-        // to grid swaps. (The bottom-sheet cell handler only binds on touch devices, so there
+        // page reload — the Phase 1 lockup bug. handleCellClick already gates on isActive (or
+        // Chores note mode) + closest('.excel-calendar__cell'), so document-level delegation is
+        // safe and immune to grid swaps. (The bottom-sheet cell handler only binds on touch devices, so there
         // is no desktop conflict; on touch it runs in capture phase and still takes priority.)
         document.addEventListener('click', handleCellClick);
         // Re-point the SignalR DOM observer after each in-place grid refresh.
@@ -1748,8 +2246,19 @@
         setupDomObserver();
     }
 
+    // Chores: note mode must work with Quick Entry OFF, so the document-level click handler stays attached.
+    // (Document-level delegation also survives the in-place grid swaps, as attachListeners notes.)
+    // addEventListener ignores a duplicate (same type + listener), so attachListeners() re-adding it is a no-op.
+    function attachNoteModeListener() {
+        if (isChoresCalendar() && choreNoteModeAvailable()) {
+            document.addEventListener('click', handleCellClick);
+        }
+    }
+
     function detachListeners() {
-        document.removeEventListener('click', handleCellClick);
+        if (!(isChoresCalendar() && choreNoteModeAvailable())) {
+            document.removeEventListener('click', handleCellClick);
+        }
         document.removeEventListener('calendar:grid-refreshed', handleGridRefreshed);
         calendarTable = null;
         teardownDomObserver();
@@ -1772,6 +2281,15 @@
     // --- Toggle ---
 
     function toggle() {
+        // UI-01: modes on — the selector owns the mode (the toggle is not shown); a legacy caller switches through it.
+        if (modesOn()) {
+            var modes = window.CalendarModes;
+            if (modes && typeof modes.set === 'function') {
+                modes.set(isActive ? 'regular' : 'quickEntry');
+            }
+            return;
+        }
+
         if (isJustMineActive()) {
             if (typeof showToast === 'function') {
                 showToast(getLocalizedLabel('QuickEntry_DisabledJustMine'), 'error');
@@ -1808,11 +2326,49 @@
         }
     }
 
+    // --- setActive (UI-01) ---
+
+    // Idempotent and silent (no toast, no tooltip, no localStorage): the mode router (calendar-modes.js) calls it with the
+    // effective mode as often as it likes. Keeps window.quickEntryActive in sync (read by calendar-realtime.js and
+    // keyboard-nav.js). Refuses to turn on under Just Mine, like toggle(), but quietly — the router already narrows the
+    // effective mode with canActivate(), so a stored Quick Entry under Just Mine never loops a toast.
+    // Returns the resulting state.
+    function setActive(on) {
+        if (!!on === isActive) {
+            window.quickEntryActive = isActive;
+            return isActive;
+        }
+        if (on) {
+            if (isJustMineActive()) return false;
+            isActive = true;
+            window.quickEntryActive = true;
+            allItems = []; // force reload on next open
+            attachListeners();
+        } else {
+            isActive = false;
+            window.quickEntryActive = false;
+            closeInput();
+            detachListeners();
+            dismissTooltip();
+        }
+        return isActive;
+    }
+
+    // Whether Quick Entry may be turned on on this page now (the "surface" half of the effective mode).
+    function canActivate() {
+        return !isJustMineActive();
+    }
+
     // --- Init from localStorage ---
 
     function initFromStorage() {
+        // UI-01: modes on — the server-stored mode decides; the browser's flag is left untouched for a rollback.
+        if (modesOn()) return;
         var saved = localStorage.getItem(LS_KEY_ACTIVE);
-        if (saved === 'true') {
+        // The #quickEntryToggle button is the only way to turn Quick Entry on (every calendar page renders it
+        // only for users who may use it). A page without it must not inherit a stored "on" state, e.g. one left
+        // behind by another account in the same browser: it would activate chore/duty entry the server then refuses.
+        if (saved === 'true' && document.getElementById('quickEntryToggle')) {
             setTimeout(function () { toggle(); }, 100);
         }
     }
@@ -1877,7 +2433,12 @@
         }
     }
 
+    function helpCloseLabel(isHe) {
+        return (window.AppLocalizer && window.AppLocalizer['Aria_CloseDialog']) || (isHe ? '\u05E1\u05D2\u05D9\u05E8\u05D4' : 'Close');
+    }
+
     function createHelpModal() {
+        if (modesOn()) return createModesHelpModal();
         var isHe = getCulture() === 'he-IL';
         var defaultLang = isHe ? 'he' : 'en';
 
@@ -1893,7 +2454,7 @@
         // Header
         var header = document.createElement('div');
         header.className = 'quick-entry-help-header';
-        var closeLabel = (window.AppLocalizer && window.AppLocalizer['Aria_CloseDialog']) || (isHe ? '\u05E1\u05D2\u05D9\u05E8\u05D4' : 'Close');
+        var closeLabel = helpCloseLabel(isHe);
         header.innerHTML =
             '<h3 id="quickEntryHelpTitle">' + (isHe ? '\u05DE\u05D3\u05E8\u05D9\u05DA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4' : 'Quick Entry Guide') + '</h3>' +
             '<button type="button" class="quick-entry-help-close" aria-label="' + closeLabel + '" onclick="window.CalendarQuickEntry.closeHelp()">&times;</button>';
@@ -1960,10 +2521,12 @@
             '<div class="quick-entry-help-section-title">Text Notes</div>' +
             '<p>Type any text without <code>/</code> to save it as a calendar note on that cell. ' +
             'Notes appear as \uD83D\uDCDD badges on other calendar views.</p>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Available in user-mode only (Shifts page).</p>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">Available in user-mode (Shifts and Chores pages).</p>' +
 
             '<div class="quick-entry-help-section-title">Keyboard</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd>Enter</kbd><span>On a cell: open Quick Entry (when it is on)</span>' +
+                '<kbd>Shift+Enter</kbd><span>On a Chores cell with Quick Entry off: add a note</span>' +
                 '<kbd>Tab</kbd><span>Next cell</span>' +
                 '<kbd>Shift+Tab</kbd><span>Previous cell</span>' +
                 '<kbd>Enter</kbd><span>Confirm selection</span>' +
@@ -1974,8 +2537,8 @@
             '<div class="quick-entry-help-section-title">Availability by Page</div>' +
             '<div class="quick-entry-help-avail">' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Shifts</strong><span>\u2014 all commands + text notes</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Chores</strong><span>\u2014 <code>/chore</code> only</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 <code>/duty</code> only</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>Chores</strong><span>\u2014 <code>/chore</code> + text notes</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>On-Call</strong><span>\u2014 people only: type a name</span></div>' +
             '</div>';
     }
 
@@ -1998,10 +2561,12 @@
             '<p>\u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05D8\u05E7\u05E1\u05D8 \u05D7\u05D5\u05E4\u05E9\u05D9 \u05DC\u05DC\u05D0 <code dir="ltr">/</code> ' +
             '\u05DB\u05D3\u05D9 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D4\u05E2\u05E8\u05D4 \u05E2\u05DC \u05D4\u05EA\u05D0. ' +
             '\u05D4\u05E2\u05E8\u05D5\u05EA \u05DE\u05D5\u05E4\u05D9\u05E2\u05D5\u05EA \u05DB\u05E1\u05DE\u05DC \uD83D\uDCDD \u05D1\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA \u05DC\u05D5\u05D7 \u05E9\u05E0\u05D4 \u05D0\u05D7\u05E8\u05D5\u05EA.</p>' +
-            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D6\u05DE\u05D9\u05DF \u05E8\u05E7 \u05D1\u05EA\u05E6\u05D5\u05D2\u05EA \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD (\u05D3\u05E3 \u05DE\u05E9\u05DE\u05E8\u05D5\u05EA).</p>' +
+            '<p style="color:var(--text-muted);font-size:0.75rem;font-style:italic;">\u05D6\u05DE\u05D9\u05DF \u05D1\u05EA\u05E6\u05D5\u05D2\u05EA \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD (\u05D3\u05E4\u05D9 \u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05D5\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA).</p>' +
 
             '<div class="quick-entry-help-section-title">\u05DE\u05E7\u05E9\u05D9 \u05E7\u05D9\u05E6\u05D5\u05E8</div>' +
             '<div class="quick-entry-help-kbd-grid">' +
+                '<kbd dir="ltr">Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0: \u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05E6\u05D0\u05D4 \u05DE\u05D4\u05D9\u05E8\u05D4 (\u05DB\u05E9\u05D4\u05D9\u05D0 \u05E4\u05E2\u05D9\u05DC\u05D4)</span>' +
+                '<kbd dir="ltr">Shift+Enter</kbd><span>\u05E2\u05DC \u05EA\u05D0 \u05D1\u05D3\u05E3 \u05D4\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA \u05DB\u05E9\u05D4\u05D4\u05E7\u05E6\u05D0\u05D4 \u05D4\u05DE\u05D4\u05D9\u05E8\u05D4 \u05DB\u05D1\u05D5\u05D9\u05D4: \u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E2\u05E8\u05D4</span>' +
                 '<kbd dir="ltr">Tab</kbd><span>\u05EA\u05D0 \u05D4\u05D1\u05D0</span>' +
                 '<kbd dir="ltr">Shift+Tab</kbd><span>\u05EA\u05D0 \u05E7\u05D5\u05D3\u05DD</span>' +
                 '<kbd dir="ltr">Enter</kbd><span>\u05D0\u05D9\u05E9\u05D5\u05E8 \u05D1\u05D7\u05D9\u05E8\u05D4</span>' +
@@ -2012,25 +2577,205 @@
             '<div class="quick-entry-help-section-title">\u05D6\u05DE\u05D9\u05E0\u05D5\u05EA \u05DC\u05E4\u05D9 \u05D3\u05E3</div>' +
             '<div class="quick-entry-help-avail">' +
                 '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA</strong><span>\u2014 \u05DB\u05DC \u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA + \u05D4\u05E2\u05E8\u05D5\u05EA \u05D8\u05E7\u05E1\u05D8</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA</strong><span>\u2014 <code dir="ltr">/chore</code> \u05D1\u05DC\u05D1\u05D3</span></div>' +
-                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DB\u05D5\u05E0\u05E0\u05D9\u05D5\u05EA</strong><span>\u2014 <code dir="ltr">/duty</code> \u05D1\u05DC\u05D1\u05D3</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA</strong><span>\u2014 <code dir="ltr">/chore</code> + \u05D4\u05E2\u05E8\u05D5\u05EA \u05D8\u05E7\u05E1\u05D8</span></div>' +
+                '<div class="quick-entry-help-avail-row"><span class="quick-entry-help-avail-check">\u2713</span><strong>\u05DB\u05D5\u05E0\u05E0\u05D9\u05D5\u05EA</strong><span>\u2014 \u05D0\u05E0\u05E9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3: \u05D4\u05E7\u05DC\u05D9\u05D3\u05D5 \u05E9\u05DD</span></div>' +
             '</div>';
+    }
+
+    // --- Three-mode help (UI-01, DEF-B6a; FX-FINAL client I-1) - shown while the annotation switch is on ---
+    //
+    // The guide is DATA. Every sentence is a resx key (ModesGuide_*), read through getLocalizedLabel(), so the localization allowlist
+    // test sees each labelKey / nameKey and the text of both languages lives in the resx files only. ONE panel is built, in the
+    // language of the interface (no English / Hebrew tabs), out of nodes and textContent: a translation can never inject markup.
+    // `en` / `nameEn` is the English fallback of a key the page did not provide (a Node test pins every fallback to the resx value).
+    // A text may carry {0} / {1}: they stand for the keycap / code pieces of `pieces`, which are what the user presses or types and
+    // are not translated. The Quick Entry guide shown while the switch is off (buildHelpContentEn / He) is a different, untouched dialog.
+    var MODES_GUIDE = [
+        { kind: 'title', labelKey: 'ModesGuide_Section_Modes', en: 'Three modes' },
+        { kind: 'text', labelKey: 'ModesGuide_Intro', en: 'Pick a mode in the toolbar. Your choice is remembered for each calendar on your account, on any computer. Quick Entry needs a mouse or trackpad: on a touch-only screen the calendar opens in Regular and your choice is kept.' },
+        { kind: 'rows', rows: [
+            { check: false, nameKey: 'ModesGuide_Mode_Regular_Name', nameEn: 'Regular', labelKey: 'ModesGuide_Mode_Regular_Text',
+              en: '\u2014 click selects a cell; {0} or {1} opens the assignment sheet (a tap on touch screens).', pieces: [['kbd', 'Enter'], ['code', '+']]
+            },
+            { check: false, nameKey: 'ModesGuide_Mode_QuickEntry_Name', nameEn: 'Quick Entry', labelKey: 'ModesGuide_Mode_QuickEntry_Text',
+              en: '\u2014 click a cell and type a name to assign; {0} opens commands (assigners). While the box is empty the arrow keys move between cells; type to reach the suggestions.', pieces: [['code', '/']]
+            },
+            { check: false, nameKey: 'ModesGuide_Mode_FreeText_Name', nameEn: 'Free Text', labelKey: 'ModesGuide_Mode_FreeText_Text',
+              en: '\u2014 click a cell to write free text on it; it is saved when you leave the cell. While the box is empty the arrow keys move to the neighbouring cell.'
+            }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Commands', en: 'Quick Entry commands' },
+        { kind: 'commands', rows: [
+            { icon: '\uD83D\uDCC5', code: '/shift', labelKey: 'ModesGuide_Cmd_Shift', en: 'Assign shift' },
+            { icon: '\uD83E\uDDF9', code: '/chore', labelKey: 'ModesGuide_Cmd_Chore', en: 'Assign chore \u2192 select type \u2192 enter title' },
+            { icon: '\uD83D\uDEE1\uFE0F', code: '/duty', labelKey: 'ModesGuide_Cmd_Duty', en: 'Assign on-call duty' },
+            { icon: '\uD83C\uDFE0', code: '/home', labelKey: 'ModesGuide_Cmd_Home', en: 'HOME shift' }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Keyboard', en: 'Keyboard' },
+        { kind: 'keys', rows: [
+            { cap: 'F2', labelKey: 'ModesGuide_Key_F2', en: 'Edit the cell\'s free text (in any mode)' },
+            { cap: 'Shift+F2', labelKey: 'ModesGuide_Key_ShiftF2', en: 'Add a note to the cell' },
+            { cap: 'Enter', labelKey: 'ModesGuide_Key_Enter', en: 'Free Text: save and go to the cell below. Quick Entry: confirm' },
+            { cap: 'Tab', labelKey: 'ModesGuide_Key_Tab', en: 'Save and go to the next cell in reading direction' },
+            { cap: 'Shift+Tab', labelKey: 'ModesGuide_Key_ShiftTab', en: 'Save and go to the previous cell' },
+            { cap: 'Alt+Enter', labelKey: 'ModesGuide_Key_AltEnter', en: 'New line in free text' },
+            { cap: 'Esc', labelKey: 'ModesGuide_Key_Esc', en: 'Cancel & close' },
+            { cap: '/', labelKey: 'ModesGuide_Key_Slash', en: 'Quick Entry: open the command palette' }
+        ] },
+        { kind: 'title', labelKey: 'ModesGuide_Section_Pages', en: 'Availability by Page' },
+        { kind: 'rows', rows: [
+            { check: true, nameKey: 'ModesGuide_Page_Shifts_Name', nameEn: 'Shifts', labelKey: 'ModesGuide_Page_Shifts_Text',
+              en: '\u2014 all three modes; every command'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Chores_Name', nameEn: 'Chores', labelKey: 'ModesGuide_Page_Chores_Text',
+              en: '\u2014 all three modes; {0}', pieces: [['code', '/chore']]
+            },
+            { check: true, nameKey: 'ModesGuide_Page_OnCall_Name', nameEn: 'On-Call', labelKey: 'ModesGuide_Page_OnCall_Text',
+              en: '\u2014 all three modes; Quick Entry takes people only'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Overview_Name', nameEn: 'Overview', labelKey: 'ModesGuide_Page_Overview_Text',
+              en: '\u2014 all three modes; Quick Entry enters time off'
+            },
+            { check: true, nameKey: 'ModesGuide_Page_Team_Name', nameEn: 'Team', labelKey: 'ModesGuide_Page_Team_Text',
+              en: '\u2014 Regular and Quick Entry (time off)'
+            }
+        ] },
+        { kind: 'note', labelKey: 'ModesGuide_Footnote', en: 'Free Text is offered where you can write on at least one cell.' }
+    ];
+
+    function guideText(key, fallback) {
+        var value = getLocalizedLabel(key);
+        return value && value !== key ? value : fallback;
+    }
+
+    function guideEl(tag, className, text) {
+        var el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text !== undefined) el.textContent = text;
+        return el;
+    }
+
+    // Fills `parent` with a localized text whose {0} / {1} stand for the keycap / code pieces of `pieces`.
+    function fillGuideText(parent, template, pieces, isHe) {
+        var parts = String(template).split(/(\{\d+\})/);
+        for (var i = 0; i < parts.length; i++) {
+            if (!parts[i]) continue;
+            var m = /^\{(\d+)\}$/.exec(parts[i]);
+            var piece = m && pieces ? pieces[parseInt(m[1], 10)] : null;
+            if (piece) {
+                var el = guideEl(piece[0], '', piece[1]);
+                if (isHe) el.setAttribute('dir', 'ltr');
+                parent.appendChild(el);
+            } else {
+                parent.appendChild(document.createTextNode(parts[i]));
+            }
+        }
+    }
+
+    function buildModesGuidePanel(isHe) {
+        var panel = guideEl('div', 'quick-entry-help-panel');
+        panel.setAttribute('data-lang', isHe ? 'he' : 'en');
+        if (isHe) panel.setAttribute('dir', 'rtl');
+        MODES_GUIDE.forEach(function (block) {
+            var list;
+            if (block.kind === 'title') {
+                panel.appendChild(guideEl('div', 'quick-entry-help-section-title', guideText(block.labelKey, block.en)));
+            } else if (block.kind === 'text' || block.kind === 'note') {
+                var p = guideEl('p', '', guideText(block.labelKey, block.en));
+                if (block.kind === 'note') {
+                    p.style.color = 'var(--text-muted)';
+                    p.style.fontSize = '0.75rem';
+                    p.style.fontStyle = 'italic';
+                }
+                panel.appendChild(p);
+            } else if (block.kind === 'rows') {
+                list = guideEl('div', 'quick-entry-help-avail');
+                block.rows.forEach(function (row) {
+                    var line = guideEl('div', 'quick-entry-help-avail-row');
+                    if (row.check) line.appendChild(guideEl('span', 'quick-entry-help-avail-check', '\u2713'));
+                    line.appendChild(guideEl('strong', '', guideText(row.nameKey, row.nameEn)));
+                    var text = guideEl('span');
+                    fillGuideText(text, guideText(row.labelKey, row.en), row.pieces, isHe);
+                    line.appendChild(text);
+                    list.appendChild(line);
+                });
+                panel.appendChild(list);
+            } else if (block.kind === 'commands') {
+                list = guideEl('div', 'quick-entry-help-commands');
+                block.rows.forEach(function (row) {
+                    var line = guideEl('div', 'quick-entry-help-cmd-row');
+                    line.appendChild(guideEl('span', 'quick-entry-help-cmd-icon', row.icon));
+                    var code = guideEl('code', '', row.code);
+                    if (isHe) code.setAttribute('dir', 'ltr');
+                    line.appendChild(code);
+                    line.appendChild(guideEl('span', '', guideText(row.labelKey, row.en)));
+                    list.appendChild(line);
+                });
+                panel.appendChild(list);
+            } else if (block.kind === 'keys') {
+                list = guideEl('div', 'quick-entry-help-kbd-grid');
+                block.rows.forEach(function (row) {
+                    var cap = guideEl('kbd', '', row.cap);
+                    if (isHe) cap.setAttribute('dir', 'ltr');
+                    list.appendChild(cap);
+                    list.appendChild(guideEl('span', '', guideText(row.labelKey, row.en)));
+                });
+                panel.appendChild(list);
+            }
+        });
+        return panel;
+    }
+
+    function createModesHelpModal() {
+        var isHe = getCulture() === 'he-IL';
+
+        var modal = guideEl('div', 'quick-entry-help-modal');
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'quickEntryHelpTitle');
+
+        var dialog = guideEl('div', 'quick-entry-help-dialog modal__content');
+
+        var header = guideEl('div', 'quick-entry-help-header');
+        var title = guideEl('h3', '', guideText('ModesGuide_Title', 'Calendar Modes Guide'));
+        title.setAttribute('id', 'quickEntryHelpTitle');
+        header.appendChild(title);
+        var close = guideEl('button', 'quick-entry-help-close', '\u00D7');
+        close.setAttribute('type', 'button');
+        close.setAttribute('aria-label', helpCloseLabel(isHe));
+        close.setAttribute('onclick', 'window.CalendarQuickEntry.closeHelp()');
+        header.appendChild(close);
+        dialog.appendChild(header);
+
+        dialog.appendChild(buildModesGuidePanel(isHe));
+        modal.appendChild(dialog);
+        return modal;
     }
 
     // --- Public API ---
 
     window.CalendarQuickEntry = {
         toggle: toggle,
+        setActive: setActive,
+        canActivate: canActivate,
         isActive: function () { return isActive; },
         showHelp: showHelp,
         closeHelp: closeHelp,
         switchTab: switchHelpTab,
+        activateCell: activateCell,
+        arrowIntent: arrowIntent,
+        moveToNeighbour: moveToNeighbour,
         _tabKeydown: handleHelpTabKeydown
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initFromStorage);
-    } else {
+    function init() {
+        attachNoteModeListener();
         initFromStorage();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
     }
 })();

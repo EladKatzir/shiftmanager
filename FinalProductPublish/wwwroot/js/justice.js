@@ -10,7 +10,8 @@
  *   2. Drill-into dropdown: open/close, outside-click, Escape,
  *      aria-expanded, arrow-key nav of items.
  *   3. Period date inputs: auto-submit #justice-period-form on change.
- *   4. Drillable table rows: keyboard Enter/Space navigates href.
+ *   4. Drillable table rows: a click on the row, or Enter/Space on the focused
+ *      row, navigates to its data-drill-href (PT-11; delegated on the document).
  *   5. Group-by toggle: NOT present in markup — skipped (see report).
  *
  * Reduced-motion: any CSS transitions/animations are already handled
@@ -45,7 +46,7 @@
  *   .drill-menu                       — dropdown panel (role=listbox)
  *   .drill-menu-item[role=option]     — <a> links inside menu
  *   #justice-period-form              — date range form (auto-submit on change)
- *   tr.drillable[data-drill-href]     — keyboard-navigable row links
+ *   tr.drillable[data-drill-href]     — clickable / keyboard-navigable row links
  *   [data-groupby-toggle]             — NOT present in cshtml (skipped)
  */
 (function () {
@@ -518,18 +519,63 @@
     }
 
     /* ─────────────────────────────────────────────────────────────
-       4. DRILLABLE TABLE ROWS — keyboard Enter/Space navigation
+       4. DRILLABLE TABLE ROWS — click and keyboard (Enter/Space)
+       PT-11: the row had only a keydown handler (and its attributes were
+       emitted HTML-encoded), so a click on the row or its "›" arrow did
+       nothing. Both events are delegated on the document: one listener
+       serves every row, including a row that is added later.
+       Clicks inside a link/button/input/select/label/textarea in the row are
+       theirs; a click that ends a text selection is not a drill; the target
+       must be a same-site path (one leading slash), never a full URL.
     ───────────────────────────────────────────────────────────── */
-    document.querySelectorAll('tr.drillable[data-drill-href]').forEach(function (tr) {
-        tr.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                var href = tr.getAttribute('data-drill-href');
-                if (href) {
-                    window.location.href = href;
-                }
-            }
-        });
+    var DRILL_ROW_SELECTOR = 'tr.drillable[data-drill-href]';
+    var DRILL_INNER_SELECTOR = 'a, button, input, select, label, textarea';
+
+    function drillRowOf(target) {
+        if (!target || typeof target.closest !== 'function') return null;
+        return target.closest(DRILL_ROW_SELECTOR);
+    }
+
+    /**
+     * The row's drill target when it is a same-site path, else null. The server builds it with Url.Page, so it is "/" followed by a
+     * letter ("/Admin/Analytics?..."). Anything else is refused: browsers read a backslash as a slash and drop tabs and newlines
+     * inside a URL, so "/\host", "/<TAB>/host" or "/ /host" could leave the site although they start with one "/"; "//host" and
+     * "scheme:" are refused by the same rule. Control characters and spaces are refused anywhere in the value.
+     */
+    function drillHrefOf(row) {
+        var href = row.getAttribute('data-drill-href');
+        if (!href || !/^\/[A-Za-z]/.test(href) || /[\u0000- \u007f]/.test(href)) return null;
+        return href;
+    }
+
+    function hasTextSelection() {
+        if (typeof window.getSelection !== 'function') return false;
+        var sel = window.getSelection();
+        return !!(sel && String(sel).length > 0);
+    }
+
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented) return;
+        var row = drillRowOf(e.target);
+        if (!row) return;
+        var inner = e.target.closest(DRILL_INNER_SELECTOR);
+        if (inner && inner !== row && row.contains(inner)) return;
+        if (hasTextSelection()) return;
+        var href = drillHrefOf(row);
+        if (href) {
+            window.location.href = href;
+        }
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var row = drillRowOf(e.target);
+        /* only the focused row itself: Enter/Space inside a control of the row stays that control's */
+        if (!row || e.target !== row) return;
+        var href = drillHrefOf(row);
+        if (!href) return;
+        e.preventDefault();
+        window.location.href = href;
     });
 
     /* ─────────────────────────────────────────────────────────────
