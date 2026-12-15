@@ -92,8 +92,11 @@ internal sealed class OnCallPageKit : IDisposable
         return new CalendarAnnotationAuthorizer(Db, Grants, W.JobTypes(Db), Resolver(), W.Validator(Db), assignScope, OnDuty());
     }
 
-    /// <summary>The page model, built by constructor injection from a small provider.</summary>
-    public OnCallModel Model(int? areaId = null, DateOnly? start = null, string viewMode = "week")
+    /// <summary>The page model, built by constructor injection from a small provider. <paramref name="draftMode"/> /
+    /// <paramref name="justMine"/> are the page's <c>?DraftMode=</c> / <c>?JustMine=</c>; <paramref name="draftDutyService"/>
+    /// replaces the (empty) draft-duty service of the kit, for a render over a viewer's open Draft (PT-04).</summary>
+    public OnCallModel Model(int? areaId = null, DateOnly? start = null, string viewMode = "week", bool draftMode = false,
+        bool justMine = false, IDraftDutyService? draftDutyService = null)
     {
         var localizer = new Mock<IStringLocalizer<SharedResources>>();
         localizer.Setup(l => l[It.IsAny<string>()]).Returns<string>(k => new LocalizedString(k, k));
@@ -109,7 +112,7 @@ internal sealed class OnCallPageKit : IDisposable
         services.AddSingleton<ILogger<OnCallModel>>(NullLogger<OnCallModel>.Instance);
         services.AddSingleton<ICalendarTextEntryService>(new CalendarTextEntryService(Db));
         services.AddSingleton(Mock.Of<IJusticeService>());
-        services.AddSingleton(Mock.Of<IDraftDutyService>());
+        services.AddSingleton(draftDutyService ?? Mock.Of<IDraftDutyService>());
         services.AddSingleton(Mock.Of<IDraftLifecycle>());
         services.AddSingleton<IAnnotationFeature>(new ChoresPageHarness.FixedSwitch(SwitchOn));
         services.AddSingleton<ICalendarScopeResolver>(Resolver());
@@ -118,6 +121,8 @@ internal sealed class OnCallPageKit : IDisposable
         model.Start = (start ?? W.D).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         model.ViewMode = viewMode;
         model.AreaId = areaId;
+        model.DraftMode = draftMode;
+        model.JustMine = justMine;
         return model;
     }
 
