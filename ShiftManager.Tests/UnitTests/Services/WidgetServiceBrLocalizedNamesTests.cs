@@ -35,8 +35,9 @@ public sealed class WidgetServiceBrLocalizedNamesTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
-    private static WidgetService Service(AppDbContext db, ICompanyLocalizationService names)
-        => new(db, Mock.Of<IGrantService>(), Mock.Of<IStoreService>(), Mock.Of<IQuickInfoConfigService>(), names);
+    private static WidgetService Service(AppDbContext db, ICompanyLocalizationService names, int? viewerDesk = null)
+        => new(db, Mock.Of<IGrantService>(), Mock.Of<IStoreService>(), Mock.Of<IQuickInfoConfigService>(), names,
+            new PersonShiftWorld.PinnedDeskTenant(viewerDesk ?? PersonShiftWorld.Own));
 
     [Fact]
     public async Task Role_InHebrew_NamesTheShiftInHebrew()
@@ -61,7 +62,21 @@ public sealed class WidgetServiceBrLocalizedNamesTests : IDisposable
     }
 
     [Fact]
-    public async Task Role_IsResolvedForTheDeskTheWidgetIsBuiltFor()
+    public async Task Role_IsResolvedForTheViewersDesk_NotForTheDeskWhoseContactsAreListed()
+    {
+        // Review I-3: a granted desk's contacts are listed for a viewer on ANOTHER desk. The names are resolved for the VIEWER's desk
+        // (the tenant the override table is read for); asking with the listed desk used to poison that desk's override cache.
+        using var he = UiCulture.Set("he-IL");
+        using var db = _world.ForDesk(PersonShiftWorld.Foreign);
+        var resolver = new ShiftNameResolverDouble();
+
+        await Service(db, resolver.Object, viewerDesk: PersonShiftWorld.Foreign).GetCompanyOnCallAsync(PersonShiftWorld.Own, Date);
+
+        resolver.Calls.Should().ContainSingle().Which.Should().Be(new ShiftNameResolverDouble.Call("BR_ONCALL", PersonShiftWorld.Foreign, "he-IL"));
+    }
+
+    [Fact]
+    public async Task Role_ForTheViewersOwnDesk_IsResolvedForThatDesk()
     {
         using var he = UiCulture.Set("he-IL");
         using var db = _world.ForDesk(PersonShiftWorld.Own);

@@ -40,7 +40,8 @@ public sealed class WidgetServiceBrCrossDeskTests : IDisposable
     public void Dispose() => _world.Dispose();
 
     private static WidgetService Service(AppDbContext db)
-        => new(db, Mock.Of<IGrantService>(), Mock.Of<IStoreService>(), Mock.Of<IQuickInfoConfigService>(), new ShiftNameResolverDouble().Object);
+        => new(db, Mock.Of<IGrantService>(), Mock.Of<IStoreService>(), Mock.Of<IQuickInfoConfigService>(), new ShiftNameResolverDouble().Object,
+            new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own));
 
     private static readonly DateTime Date = PersonShiftWorld.Day(2).ToDateTime(TimeOnly.MinValue);
 

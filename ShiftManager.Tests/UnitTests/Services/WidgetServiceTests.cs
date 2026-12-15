@@ -39,7 +39,8 @@ public class WidgetServiceTests : IDisposable
             _grantServiceMock.Object,
             _storeServiceMock.Object,
             _configServiceMock.Object,
-            new ShiftNameResolverDouble().Object);
+            new ShiftNameResolverDouble().Object,
+            Mock.Of<ITenantResolver>());
     }
 
     public void Dispose()
