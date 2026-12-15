@@ -1386,6 +1386,15 @@ public partial class TableModel : PageModel
 
             if (instance == null)
             {
+                // PT-15 fix (M-4): the desk's own Table lists an instance stamped with ANOTHER desk when it holds this desk's rows;
+                // deleting it would take that desk's assignments with it, so the delete stays refused (no widening) - but it now
+                // says so instead of "not found". Only when this desk has rows on the instance (no id-existence oracle for
+                // instances the desk has nothing to do with).
+                if (!moleculeIdParam.HasValue
+                    && await PersonShiftQueries.AssignmentsOfDesk(_db, companyId).AnyAsync(sa => sa.ShiftInstanceId == request.ShiftInstanceId))
+                {
+                    return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceBelongsToAnotherDesk"].Value });
+                }
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_ShiftInstanceNotFound"].Value });
             }
 
@@ -1703,16 +1712,19 @@ public partial class TableModel : PageModel
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidOverrideToken"].Value });
             }
 
-            // Change primary user
+            // Change primary user. PT-18 review I-1: the row now belongs to the desk of the person who holds it (their home desk, the
+            // stamp the live assign service and the slot-fill write), not the previous holder's desk.
+            // SECURITY-AUDITED: SAFE — entity lookup by unique ID (the new person); only the person's desk id is read, and it is
+            // written onto the row that was authorized above by the row's shift type.
+            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.NewUserId);
             var previousUserId = assignment.UserId;
             assignment.UserId = request.NewUserId;
+            if (user != null)
+                assignment.CompanyId = user.CompanyId;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "ShiftAssignment", request.AssignmentId);
             if (!saveResult.Success)
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
-
-            // SECURITY-AUDITED: SAFE — entity lookup by unique ID
-            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.NewUserId);
 
             // Send real-time notification (fire-and-forget)
             try
