@@ -17952,4 +17952,25 @@
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
   </data>
+  <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
+    <value>הסתר מהלוח שלי</value>
+  </data>
+  <data name="Blueprints_ShowOnMyCalendar" xml:space="preserve">
+    <value>הצג בלוח שלי</value>
+  </data>
+  <data name="Blueprints_HiddenForDeskBadge" xml:space="preserve">
+    <value>מוסתר בדסק זה</value>
+  </data>
+  <data name="Blueprints_HideFromMyCalendar_Tooltip" xml:space="preserve">
+    <value>לוחות המשמרות של הדסק יפסיקו להציג את סוג המשמרת. השיבוצים נשמרים: שורה שיש בה שיבוץ בתקופה המוצגת תמשיך להופיע. דסקים אחרים אינם מושפעים.</value>
+  </data>
+  <data name="Blueprints_DeleteHideInstead" xml:space="preserve">
+    <value>כדי להפסיק להציג אותו בלוח שלך, השתמשו ב"הסתר מהלוח שלי" בעמוד זה במקום.</value>
+  </data>
+  <data name="AuditAction_ShiftTypeHiddenForDesk" xml:space="preserve">
+    <value>סוג משמרת הוסתר בדסק</value>
+  </data>
+  <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
+    <value>סוג משמרת הוצג שוב בדסק</value>
+  </data>
 </root>

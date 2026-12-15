@@ -18,6 +18,13 @@
         {
             <span class="badge badge-secondary"><loc key="Offline" /></span>
         }
+        @* PT-07: the viewer's current desk hides this type from its Shifts calendars (only with FF_CALENDAR_ANNOTATIONS on). *@
+        @if (Model.IsHiddenForDesk)
+        {
+            <span class="badge badge-secondary js-hidden-for-desk-badge" title="@Localizer["Blueprints_HideFromMyCalendar_Tooltip"]">
+                <icon name="eye-off" /> @Localizer["Blueprints_HiddenForDeskBadge"]
+            </span>
+        }
         @* 3b: nudge admins to categorize assignable shift types so the user-picker can filter them. *@
         @if (shiftType.CategoryId == null && shiftType.JobTypeId != null
              && !shiftType.IsOffline && shiftType.Key != "HOME")
@@ -187,6 +194,18 @@
                 <button type="button" class="btn btn-sm btn-danger" data-shift-name="@Model.LocalizedName"
                         onclick="confirmDeleteShiftType(@shiftType.Id, this.dataset.shiftName)">
                     <icon name="trash-2" /> <loc key="Delete" />
+                </button>
+            }
+
+            @* PT-07 (R164): "Hide from my calendar" - per desk, whoever may edit the type; only with FF_CALENDAR_ANNOTATIONS on. *@
+            @if (Model.DeskHideEnabled)
+            {
+                <button type="button" class="btn btn-sm btn-secondary hide-for-desk-btn"
+                        data-shift-id="@shiftType.Id"
+                        data-hidden="@(Model.IsHiddenForDesk ? "true" : "false")"
+                        title="@Localizer["Blueprints_HideFromMyCalendar_Tooltip"]">
+                    <icon name="@(Model.IsHiddenForDesk ? "eye" : "eye-off")" />
+                    @(Model.IsHiddenForDesk ? Localizer["Blueprints_ShowOnMyCalendar"] : Localizer["Blueprints_HideFromMyCalendar"])
                 </button>
             }
         }
