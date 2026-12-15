@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Moq;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Pages.Owner;
@@ -55,6 +56,19 @@ public sealed class BlueprintsEditNameMarkupTests : IDisposable
         html.Should().Contain("edit-name-btn");
         Attribute(html, "data-name-en").Should().Be("Morning");
         Attribute(html, "data-name-he").Should().Be("בוקר");
+        Attribute(html, "data-name-builtin").Should().Be("false", "the kit's resolver reads the columns, so a rename shows");
+    }
+
+    [Fact]
+    public async Task ABuiltInName_IsMarkedOnTheButton_SoTheDialogCanSayItUpFront()
+    {
+        // the resolver answers the same text whatever the columns say = the system translation supplies the name
+        _kit.Localization.Setup(l => l.ResolveShiftTypeNameAsync(It.Is<ShiftType>(s => s.Id == K.StMorningAlhut), It.IsAny<int>(), "en-US")).ReturnsAsync("Morning Shift");
+        _kit.Localization.Setup(l => l.ResolveShiftTypeNameAsync(It.Is<ShiftType>(s => s.Id == K.StMorningAlhut), It.IsAny<int>(), "he-IL")).ReturnsAsync("משמרת בוקר");
+
+        var html = await RenderRowAsync(K.StMorningAlhut);
+
+        Attribute(html, "data-name-builtin").Should().Be("true");
     }
 
     [Fact]
@@ -95,5 +109,18 @@ public sealed class BlueprintsEditNameMarkupTests : IDisposable
         handler.Should().Contain("dataset.nameEn").And.Contain("dataset.nameHe");
         handler.Should().NotContain("Localization.get(", "that API ignores the culture and falls back to the key itself");
         handler.Should().NotContain("nameKey");
+    }
+
+    [Fact]
+    public void TheDialog_ShowsTheBuiltInNoteUpFront_AndTheScriptTogglesItFromTheButton()
+    {
+        var page = File.ReadAllText(Path.Combine(CssTestHelpers.LocateRepoRoot(), "Pages", "Owner", "Blueprints.cshtml")).Replace("\r\n", "\n");
+        var modal = page[page.IndexOf("@* Edit Name Modal *@", StringComparison.Ordinal)..];
+        modal = modal[..modal.IndexOf("@* Add Name Keys Modal", StringComparison.Ordinal)];
+        modal.Should().Contain("id=\"editNameBuiltInNote\"").And.Contain("Blueprints_RenameBuiltIn");
+
+        var start = page.IndexOf("// Edit Name Modal", StringComparison.Ordinal);
+        var handler = page[start..page.IndexOf("function closeEditNameModal", start, StringComparison.Ordinal)];
+        handler.Should().Contain("dataset.nameBuiltin").And.Contain("editNameBuiltInNote");
     }
 }

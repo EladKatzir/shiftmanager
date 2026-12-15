@@ -38,6 +38,13 @@ public sealed class ShiftTypeRowViewModel
     /// <summary>F-3: the CURRENT Hebrew name (as <see cref="CurrentNameEn"/>, for he-IL).</summary>
     public string CurrentNameHe { get; init; } = string.Empty;
 
+    /// <summary>
+    /// D24: true when renaming this type here would not change what the page shows (the system translation supplies its name), so the
+    /// Edit name dialog says so up front and the server refuses the save. False for a custom type and for a company-scoped type
+    /// with a name key (its company override wins over the translation).
+    /// </summary>
+    public bool NameIsBuiltIn { get; init; }
+
     /// <summary>PT-07: true when "Hide from my calendar" is available (the annotations switch is on); the row then offers the toggle and the badge.</summary>
     public bool DeskHideEnabled { get; init; }
 
