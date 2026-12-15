@@ -362,6 +362,9 @@ public partial class IndexModel : LocalizedPageModel
             }
         }
 
+        // PT-25a: one audit row for the decision, once it is saved.
+        await AuditTimeOffDecisionAsync(currentUserId, "TimeOffRequestApproved", "Approved", r);
+
         // Process approval side effects (shift removal, trainee cancel, notification)
         try
         {
@@ -448,6 +451,9 @@ public partial class IndexModel : LocalizedPageModel
             }
         }
 
+        // PT-25a: one audit row for the decision, once it is saved.
+        await AuditTimeOffDecisionAsync(currentUserId, "TimeOffRequestDeclined", "Declined", r);
+
         // Send notification to user
         await _notificationService.CreateTimeOffNotificationAsync(r.UserId, RequestStatus.Declined, r.StartDate, r.EndDate, r.Id);
 
@@ -516,15 +522,15 @@ public partial class IndexModel : LocalizedPageModel
 
         // IgnoreQueryFilters: these entities may belong to a different company than current tenant
         var assign = await _db.ShiftAssignments.IgnoreQueryFilters().FirstOrDefaultAsync(a => a.Id == s.FromAssignmentId);
-        if (assign == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); return RedirectToPage(); }
+        if (assign == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); await AuditSwapDecisionAsync(currentUserId, "SwapRequestDeclined", "Declined", s, null, "declined automatically: the shift is gone"); return RedirectToPage(); }
 
         var si = await _db.ShiftInstances.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == assign.ShiftInstanceId);
-        if (si == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); return RedirectToPage(); }
+        if (si == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); await AuditSwapDecisionAsync(currentUserId, "SwapRequestDeclined", "Declined", s, assign.ShiftInstanceId, "declined automatically: the shift is gone"); return RedirectToPage(); }
 
         var shiftType = await _db.ShiftTypes.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == si.ShiftTypeId);
-        if (shiftType == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); return RedirectToPage(); }
+        if (shiftType == null) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); await AuditSwapDecisionAsync(currentUserId, "SwapRequestDeclined", "Declined", s, si.Id, "declined automatically: the shift type is gone"); return RedirectToPage(); }
 
-        if (!s.ToUserId.HasValue) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); return RedirectToPage(); }
+        if (!s.ToUserId.HasValue) { s.Status = RequestStatus.Declined; await _concurrencyService.SaveWithConcurrencyHandlingAsync(() => _db.SaveChangesAsync(), "SwapRequest", id); await trx.CommitAsync(); await AuditSwapDecisionAsync(currentUserId, "SwapRequestDeclined", "Declined", s, si.Id, "declined automatically: nobody to swap with"); return RedirectToPage(); }
 
         var validation = await _assignmentService.ValidateShiftAssignmentAsync(s.ToUserId.Value, si.Id);
         if (!validation.CanAssign)
@@ -552,6 +558,9 @@ public partial class IndexModel : LocalizedPageModel
             }
         }
         await trx.CommitAsync();
+
+        // PT-25a: one audit row for the decision, once it is committed.
+        await AuditSwapDecisionAsync(currentUserId, "SwapRequestApproved", "Approved", s, si.Id);
 
         // FX-2: committed - the shift changed hands on the peers' Shifts grids (best effort). Round 3 (M-2): the person who GAVE the
         // shift up is no longer on the slot, so their desk's Overview / molecule's Chores are told explicitly.
@@ -633,7 +642,7 @@ public partial class IndexModel : LocalizedPageModel
                               join si in _db.ShiftInstances.IgnoreQueryFilters() on assign.ShiftInstanceId equals si.Id
                               join st in _db.ShiftTypes.IgnoreQueryFilters() on si.ShiftTypeId equals st.Id
                               where sr.Id == id
-                              select new { assign.UserId, ShiftType = st, WorkDate = si.WorkDate })
+                              select new { assign.UserId, ShiftType = st, WorkDate = si.WorkDate, InstanceId = si.Id })
                               .FirstOrDefaultAsync();
 
         string? resolvedShiftInfo = null;
@@ -657,6 +666,9 @@ public partial class IndexModel : LocalizedPageModel
                 return RedirectToPage();
             }
         }
+
+        // PT-25a: one audit row for the decision, once it is saved.
+        await AuditSwapDecisionAsync(currentUserId, "SwapRequestDeclined", "Declined", s, shiftData?.InstanceId);
 
         // Send notification to user (if there was one)
         if (resolvedUserId.HasValue)
@@ -760,6 +772,12 @@ public partial class IndexModel : LocalizedPageModel
                 }
             }
 
+            // PT-25a: one audit row for the delete, once it is committed (the request itself is gone; the row keeps what it was).
+            await _auditLogService.TryLogUserActionAsync(currentUserId, new AuditEntry(
+                "TimeOffRequestDeleted", "TimeOffRequest", request.Id,
+                $"Deleted approved {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)} of {AuditText.Person(request.UserId, userName)}",
+                SubjectUserId: request.UserId));
+
             // FX-2 round 3 (I-2): the leave chip left the person's row - tell the open calendars as soon as the delete is committed
             // (best effort, never throws), before the notification below which may.
             if (_shiftBroadcaster is not null)
@@ -783,6 +801,25 @@ public partial class IndexModel : LocalizedPageModel
             await OnGetAsync();
             return Page();
         }
+    }
+
+    /// <summary>PT-25a: one audit row for a decision on a time-off request: who acted, on whose request, which dates.</summary>
+    private async Task AuditTimeOffDecisionAsync(int actorUserId, string action, string verb, TimeOffRequest request)
+    {
+        var person = await AuditNameLookup.PersonAsync(_db, request.UserId, _logger);
+        await _auditLogService.TryLogUserActionAsync(actorUserId, new AuditEntry(
+            action, "TimeOffRequest", request.Id,
+            $"{verb} {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)} of {person}",
+            SubjectUserId: request.UserId));
+    }
+
+    /// <summary>PT-25a: one audit row for a decision on a swap request: who acted, who gives which shift to whom. The giver is the subject.</summary>
+    private async Task AuditSwapDecisionAsync(int actorUserId, string action, string verb, SwapRequest swap, int? shiftInstanceId, string? note = null)
+    {
+        var what = await AuditNameLookup.SwapAsync(_db, swap.FromUserId, swap.ToUserId, shiftInstanceId, _logger);
+        await _auditLogService.TryLogUserActionAsync(actorUserId, new AuditEntry(
+            action, "SwapRequest", swap.Id, $"{verb} swap request: {what}{(note is null ? string.Empty : $" ({note})")}",
+            SubjectUserId: swap.FromUserId));
     }
 
     /// <summary>

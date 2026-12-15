@@ -17961,4 +17961,31 @@
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
   </data>
+  <data name="AuditAction_TimeOffRequestCreated" xml:space="preserve">
+    <value>הוגשה בקשת חופשה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestApproved" xml:space="preserve">
+    <value>בקשת חופשה אושרה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestFirstApproval" xml:space="preserve">
+    <value>אישור ראשון לבקשת חופשה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeclined" xml:space="preserve">
+    <value>בקשת חופשה נדחתה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestCanceled" xml:space="preserve">
+    <value>בקשת חופשה בוטלה</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeleted" xml:space="preserve">
+    <value>חופשה מאושרת נמחקה</value>
+  </data>
+  <data name="AuditAction_SwapRequestCreated" xml:space="preserve">
+    <value>נוצרה בקשת החלפה</value>
+  </data>
+  <data name="AuditAction_SwapRequestApproved" xml:space="preserve">
+    <value>בקשת החלפה אושרה</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeclined" xml:space="preserve">
+    <value>בקשת החלפה נדחתה</value>
+  </data>
 </root>

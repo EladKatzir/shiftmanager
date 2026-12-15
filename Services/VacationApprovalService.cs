@@ -446,6 +446,13 @@ public class VacationApprovalService : IVacationApprovalService
             return (false, "VacationApproval_Error");
         }
 
+        // PT-25a: the decision leaves one audit row (a first step of a dual approval is its own action: nothing is approved yet).
+        if (finalApproved)
+            await AuditRequestDecisionAsync(approverId, "TimeOffRequestApproved", "Approved", request);
+        else
+            await AuditRequestDecisionAsync(approverId, "TimeOffRequestFirstApproval", "Recorded first approval of", request,
+                "; a second approval is still needed");
+
         _logger.LogInformation(
             "Request {RequestId} approval action by user {ApproverId} (finalApproved={FinalApproved})",
             requestId, approverId, finalApproved);
@@ -569,6 +576,9 @@ public class VacationApprovalService : IVacationApprovalService
             _logger.LogError(ex, "Failed to decline vacation request {RequestId}", requestId);
             return (false, "VacationApproval_Error");
         }
+
+        // PT-25a: one audit row for the decision. The reason a person typed is not copied into it.
+        await AuditRequestDecisionAsync(declinerId, "TimeOffRequestDeclined", "Declined", request);
 
         _logger.LogInformation(
             "Request {RequestId} declined by user {DeclinerId}. Reason: {Reason}",
@@ -811,6 +821,9 @@ public class VacationApprovalService : IVacationApprovalService
         request.Status = RequestStatus.Canceled;
         await _context.SaveChangesAsync();
 
+        // PT-25a: one audit row for the cancel (the page that calls this method writes none of its own).
+        await AuditRequestDecisionAsync(userId, "TimeOffRequestCanceled", "Canceled", request);
+
         _logger.LogInformation("Request {RequestId} canceled by user {UserId}", requestId, userId);
 
         // Sync materialised HOME rows for the cancellation
@@ -844,6 +857,20 @@ public class VacationApprovalService : IVacationApprovalService
         }
 
         return (true, "VacationApproval_Canceled");
+    }
+
+    /// <summary>
+    /// PT-25a: one audit row for a decision on a time-off request - who acted (the actor), on whose request (the owner is the row's
+    /// subject, named "name (id)"), which dates. Free text a person typed (a reason, a "day at" label) is never copied in. The row
+    /// is written after the change is committed; the audit service is fail-open, so a failed row never undoes the decision.
+    /// </summary>
+    private async Task AuditRequestDecisionAsync(int actorUserId, string action, string verb, TimeOffRequest request, string suffix = "")
+    {
+        var person = await AuditNameLookup.PersonAsync(_context, request.UserId, _logger);
+        await _auditLogService.LogUserActionAsync(actorUserId, new AuditEntry(
+            action, "TimeOffRequest", request.Id,
+            $"{verb} {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)} of {person}{suffix}",
+            SubjectUserId: request.UserId));
     }
 
     /// <summary>

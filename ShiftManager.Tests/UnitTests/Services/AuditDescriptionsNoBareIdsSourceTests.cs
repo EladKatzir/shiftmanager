@@ -20,7 +20,7 @@ public sealed class AuditDescriptionsNoBareIdsSourceTests
     private static readonly string[] Roots = { "Pages", "Services", "Controllers" };
 
     private static readonly Regex AuditCall = new(
-        @"\b_?\w*[aA]udit\w*\.(?:LogAsync|LogUserActionAsync|LogSystemActionAsync)\s*\(", RegexOptions.Compiled);
+        @"\b_?\w*[aA]udit\w*\.(?:Try)?(?:LogAsync|LogUserActionAsync|LogSystemActionAsync)\s*\(", RegexOptions.Compiled);
 
     private static readonly Regex Reference = new(
         @"(?i)\b(?:user|trainee|approver|company|desk|shift instance|shift type)\s+#?\{(?<expr>[^{}]*)\}", RegexOptions.Compiled);
@@ -156,6 +156,7 @@ public sealed class AuditDescriptionsNoBareIdsSourceTests
     [InlineData("_audit.LogAsync(\"A\", \"E\", 1, $\"Assigned user {SelectedUserId.Value} to it\");", 1)]
     [InlineData("_audit.LogSystemActionAsync(\"A\", \"E\", 1, $\"User #{uid} moved from company #{companyId}\");", 2)]
     [InlineData("_audit.LogAsync(\"A\", \"E\", 1, $\"Set {(on ? \"x\" : \"y\")} for user {u.Id}\");", 1)]
+    [InlineData("_auditLogService.TryLogUserActionAsync(actor, new AuditEntry(\"A\", \"E\", 1, $\"Approved leave of user {request.UserId}\"));", 1)]
     public void TheScanner_FlagsEveryBareIdReference(string source, int expected)
     {
         FindViolations(source, out var calls).Should().HaveCount(expected);

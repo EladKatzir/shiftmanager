@@ -216,5 +216,20 @@ public static class AuditNameLookup
         }
     }
 
+    /// <summary>A swap request in one phrase: "{giver} gives {shift} to {taker}", or "{giver} gives up {shift}" when nobody takes it.
+    /// The two people come from ONE query; the shift is looked up by <paramref name="shiftInstanceId"/> (null = the shift is gone:
+    /// "a shift that no longer exists"). Never throws; a failed lookup gives the bare ids.</summary>
+    public static async Task<string> SwapAsync(AppDbContext db, int fromUserId, int? toUserId, int? shiftInstanceId, ILogger? logger = null)
+    {
+        var people = await PeopleAsync(db, toUserId is int taker ? new[] { fromUserId, taker } : new[] { fromUserId }, logger);
+        var shift = shiftInstanceId is int instanceId
+            ? await InstanceAsync(db, instanceId, logger)
+            : "a shift that no longer exists";
+        var giver = people[fromUserId];
+        return toUserId is int to
+            ? $"{giver} gives {shift} to {people[to]}"
+            : $"{giver} gives up {shift}";
+    }
+
     private static string Bare(int id) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"#{id}");
 }

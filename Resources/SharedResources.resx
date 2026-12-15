@@ -18001,4 +18001,31 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} cell note(s) and free-text entr(ies) on shift type '{0}' will be kept but will lose their link to the shift, so they will no longer show on the calendar.</value>
   </data>
+  <data name="AuditAction_TimeOffRequestCreated" xml:space="preserve">
+    <value>Time Off Requested</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestApproved" xml:space="preserve">
+    <value>Time Off Request Approved</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestFirstApproval" xml:space="preserve">
+    <value>Time Off Request First Approval</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeclined" xml:space="preserve">
+    <value>Time Off Request Declined</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestCanceled" xml:space="preserve">
+    <value>Time Off Request Canceled</value>
+  </data>
+  <data name="AuditAction_TimeOffRequestDeleted" xml:space="preserve">
+    <value>Approved Time Off Deleted</value>
+  </data>
+  <data name="AuditAction_SwapRequestCreated" xml:space="preserve">
+    <value>Swap Request Created</value>
+  </data>
+  <data name="AuditAction_SwapRequestApproved" xml:space="preserve">
+    <value>Swap Request Approved</value>
+  </data>
+  <data name="AuditAction_SwapRequestDeclined" xml:space="preserve">
+    <value>Swap Request Declined</value>
+  </data>
 </root>

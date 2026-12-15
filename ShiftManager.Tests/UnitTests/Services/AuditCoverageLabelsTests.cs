@@ -1,0 +1,43 @@
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using ShiftManager.Tests.Helpers;
+
+namespace ShiftManager.Tests.UnitTests.Services;
+
+/// <summary>
+/// PT-25a/PT-25b: every audit action the coverage work introduces has a readable label in BOTH languages (the audit pages show
+/// <c>AuditAction_{Action}</c> and fall back to the raw action name when it is missing, which is what an owner must not see for a
+/// new action). The pages' action dropdowns use the same keys.
+/// </summary>
+public sealed class AuditCoverageLabelsTests
+{
+    public static IEnumerable<object[]> NewActions()
+    {
+        foreach (var action in new[]
+        {
+            // PT-25a requests
+            "TimeOffRequestCreated", "TimeOffRequestApproved", "TimeOffRequestFirstApproval", "TimeOffRequestDeclined",
+            "TimeOffRequestCanceled", "TimeOffRequestDeleted", "SwapRequestCreated", "SwapRequestApproved", "SwapRequestDeclined",
+        })
+            yield return new object[] { action };
+    }
+
+    private static string Value(string resx, string key)
+    {
+        var match = Regex.Match(resx, "<data name=\"" + Regex.Escape(key) + "\"[^>]*>\\s*<value>(?<v>.*?)</value>", RegexOptions.Singleline);
+        return match.Success ? match.Groups["v"].Value : string.Empty;
+    }
+
+    [Theory]
+    [MemberData(nameof(NewActions))]
+    public void TheActionHasAnEnglishAndAHebrewLabel(string action)
+    {
+        var key = $"AuditAction_{action}";
+        var english = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.resx"), key);
+        var hebrew = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.he-IL.resx"), key);
+
+        english.Should().NotBeNullOrWhiteSpace($"{key} needs an English label");
+        hebrew.Should().NotBeNullOrWhiteSpace($"{key} needs a Hebrew label");
+        hebrew.Should().NotBe(english, "the Hebrew label is translated, not a copy of the English one");
+    }
+}
