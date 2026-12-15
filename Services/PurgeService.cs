@@ -405,16 +405,10 @@ public partial class PurgeService : IPurgeService
 
         var instanceIds = instances.Select(si => si.Id).ToList();
 
-        // SECURITY-AUDITED: SAFE — read-only; the tenant filter would hide exactly the rows this check is for (other
-        // desks' assignments). It is bounded by explicit instance ids that this desk's own filtered query returned and
-        // by CompanyId != this desk, and it returns only instance ids that stay inside this service: they decide which
-        // of this desk's instances to keep. No other desk's data is read out, changed or deleted.
-        var keptIds = await _db.ShiftAssignments
-            .IgnoreQueryFilters()
-            .Where(sa => sa.CompanyId != companyId && instanceIds.Contains(sa.ShiftInstanceId))
-            .Select(sa => sa.ShiftInstanceId)
-            .Distinct()
-            .ToListAsync();
+        // PT-16: the C19-1 rule is shared with the desk delete and the desk move (ShiftInstanceDeskReleaseService), so it has one
+        // definition. It is bounded by explicit instance ids that this desk's own filtered query returned; the query is the one this
+        // method has always run (read-only, CompanyId != this desk).
+        var keptIds = await ShiftInstanceDeskReleaseService.FindInstanceIdsCarryingOtherDesksAssignmentsAsync(_db, instanceIds, companyId);
 
         if (keptIds.Count == 0)
         {

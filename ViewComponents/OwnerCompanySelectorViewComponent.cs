@@ -48,7 +48,8 @@ public class OwnerCompanySelectorViewComponent : ViewComponent
                 // Duplicate names exist — append molecule name for disambiguation
                 foreach (var c in group)
                 {
-                    var moleculeName = c.Molecule?.DisplayName ?? c.Molecule?.Name;
+                    // PT-12a: DisplayName is "" (not null) for a molecule without one, so '??' never reached Name.
+                    var moleculeName = OrgNames.Display(c.Molecule?.Name, c.Molecule?.DisplayName);
                     var displayName = !string.IsNullOrEmpty(moleculeName)
                         ? $"{c.LocalizedName} - {moleculeName}"
                         : c.LocalizedName;

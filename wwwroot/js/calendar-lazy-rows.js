@@ -130,12 +130,36 @@
         }
     }
 
+    // PT-01: how many columns the table really has - what the helper rows below (the sentinel and the "N more rows" row) must span.
+    // They used to span 100: under `table-layout: fixed` (.excel-calendar--resizable) a cell that spans 100 columns makes the browser
+    // create 100 columns and hand the width the real <col>s do not use to the phantom ones, an empty band beside the calendar.
+    // The <colgroup> is the plan of the grid (a <col span="n"> is n columns); without one the colspans of the first header row
+    // are summed; without that, 1. Never 0 (a colspan of 0 is not a span of the whole table).
+    function tableColumnCount(table) {
+        var count = 0;
+        var colgroup = table.querySelector('colgroup');
+        var cols = colgroup ? colgroup.querySelectorAll('col') : [];
+        for (var i = 0; i < cols.length; i++) {
+            count += Math.max(1, parseInt(cols[i].getAttribute('span'), 10) || 1);
+        }
+        if (count === 0) {
+            var thead = table.querySelector('thead');
+            var headerRow = thead ? thead.querySelector('tr') : null;
+            var cells = headerRow ? headerRow.children : [];
+            for (var j = 0; j < cells.length; j++) {
+                count += Math.max(1, parseInt(cells[j].getAttribute('colspan'), 10) || 1);
+            }
+        }
+        return count > 0 ? count : 1;
+    }
+
     window.CalendarRowVisibility = {
         setFilter: setFilter,
         matchesFilter: matchesFilter,
         applyGroup: applyGroup,
         applyAll: applyAll,
-        updateCounts: updateCounts
+        updateCounts: updateCounts,
+        columnCount: tableColumnCount
     };
 
     // Take a row out of the lazy set (the loader has reached it) and show it as the rule says: not when its group is collapsed
@@ -208,10 +232,13 @@
                 hiddenRows.push(rows[i]);
             }
 
+            // PT-01: both helper rows span the table's real column count (see tableColumnCount)
+            var columns = tableColumnCount(table);
+
             // Add a sentinel row at the end of the visible section
             var sentinel = document.createElement('tr');
             sentinel.className = 'calendar-lazy-sentinel';
-            sentinel.innerHTML = '<td colspan="100" style="height:1px;padding:0;border:none;"></td>';
+            sentinel.innerHTML = '<td colspan="' + columns + '" style="height:1px;padding:0;border:none;"></td>';
             // Insert sentinel after the last visible row
             var lastVisibleRow = rows[start - 1];
             if (lastVisibleRow.nextSibling) {
@@ -224,7 +251,7 @@
             var loadingRow = document.createElement('tr');
             loadingRow.className = 'calendar-lazy-loading';
             var loadingCell = document.createElement('td');
-            loadingCell.setAttribute('colspan', '100');
+            loadingCell.setAttribute('colspan', String(columns));
             loadingCell.setAttribute('style', 'text-align:center;padding:0.5rem;color:var(--muted);font-size:0.85rem;');
             var loadingText = document.createElement('span');
             loadingText.className = 'calendar-lazy-loading__text';

@@ -56,7 +56,8 @@ public sealed class LegacyNoteSwitchOffPinTests
     internal const string PinRowByPersonChips = "8BFBDF8191B23C5A78B979F8CA421828C026C46240394F1470895589F505B3AB";
     internal const string PinRowOverviewBadges = "C212480BC25F4B181DE768D200007AD1FC72243FBACFBFB701303307ABA3E3F9";
     internal const string PinRowDutyBadges = "590B27565B3374E8749272775880940788BBC1D9F927E485D14AF4528FDEE44C";
-    internal const string PinGridShifts = "913A82A31528C1641443D64767DCD3189725D86E9E3B149AA950B7B4C1B03264";
+    // PT-03: re-captured at the owner-approved total-column width 112 (Q13 = A); the only byte difference to the old pin is the total <col>: data-default-width and style width 80 -> 112.
+    internal const string PinGridShifts = "1B274D17C751637730FC4CDB128F5067732C37BDD75CA7BD3785F576AF54EB11";
     internal const string PinGridOverview = "4E5BA5416B3FABEC0D953307641C1E2FD11D4B58CF9B372FD4CD97106C4AE1A4";
 
     internal const string PinOverviewEmptyBody = "73A31B89921AE5856613BCD483F560104616D46B99E64ADD9442242D886F89C7";
