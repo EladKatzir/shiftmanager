@@ -43,6 +43,17 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
         _kit = new FxBroadcastKit(switchOn);
     }
 
+    /// <summary>
+    /// PT-37: the rename / re-time handler now asks the Blueprints edit right too. These tests are about what the handlers announce, not
+    /// who may write (TableShiftMetadataAuthorizationTests covers that with the real grant service), so the right is granted here.
+    /// </summary>
+    private static IShiftTypeEditPolicy AllowEveryEdit()
+    {
+        var policy = new Mock<IShiftTypeEditPolicy>();
+        policy.Setup(p => p.CanEditAsync(It.IsAny<int>(), It.IsAny<ShiftType>())).ReturnsAsync((true, (string?)null));
+        return policy.Object;
+    }
+
     private TableModel Table()
     {
         var assignment = new Mock<IShiftAssignmentService>();
@@ -80,7 +91,8 @@ public sealed class FxTableWriterBroadcastTests : IDisposable
             shiftTabService: Mock.Of<IShiftTabService>(),
             remediation: Mock.Of<IFailureRemediationService>(),
             assignScope: new ShiftAssignScope(_kit.Db, grant.Object, Mock.Of<ITenantResolver>(), new HttpContextAccessor()),
-            shiftBroadcaster: _kit.Shifts);
+            shiftBroadcaster: _kit.Shifts,
+            shiftTypeEditPolicy: AllowEveryEdit());
 
         model.PageContext = new PageContext
         {
