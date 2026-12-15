@@ -172,15 +172,17 @@ public sealed class PersonShiftQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task AssignmentsOfDesk_MultiDeskUserViewingTheSecondDesk_GetsThatDesksRows()
+    public async Task AssignmentsOfDesk_MultiDeskUserViewingTheSecondDesk_GetsBothRows_TheStampedOneAndTheOneHeldAsAMember()
     {
+        // D10 (review I-2): before the ruling only the row stamped with the viewed desk showed; the member's row stamped with her
+        // home desk (Own) now shows on the second desk too, because she is a live member of it.
         var shared = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq,
             (PersonShiftWorld.MultiDesk, PersonShiftWorld.Own), (PersonShiftWorld.MultiDesk, PersonShiftWorld.Foreign));
         using var db = _world.ForDesk(PersonShiftWorld.Foreign);
 
         var rows = await PersonShiftQueries.AssignmentsOfDesk(db, PersonShiftWorld.Foreign).ToListAsync();
 
-        rows.Should().ContainSingle().Which.Id.Should().Be(shared.SlotIds[1]);
+        rows.Select(r => r.Id).Should().BeEquivalentTo(new[] { shared.SlotIds[0], shared.SlotIds[1] });
     }
 
     [Fact]

@@ -43,6 +43,16 @@ public static class PersonShiftQueries
         => db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.TraineeUserId == traineeUserId);
 
     /// <summary>
+    /// Every assignment row that names <paramref name="userId"/> as the assigned person OR as the shadowing trainee, on any
+    /// desk's instance (the "is this person already busy in that window" probe).
+    /// </summary>
+    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by UserId/TraineeUserId (the person's own rows); the
+    // ShiftInstance/ShiftType navigations reached from these rows are molecule-wide by design (PD-1); callers pass a person
+    // they are already authorized to act on.
+    public static IQueryable<ShiftAssignment> AssignmentsOrShadowingOf(AppDbContext db, int userId)
+        => db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.UserId == userId || sa.TraineeUserId == userId);
+
+    /// <summary>
     /// Every assignment of any of <paramref name="userIds"/> (as the assigned person), on any desk's instance.
     /// </summary>
     // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by the caller-supplied UserId roster (the persons' own rows);
@@ -56,44 +66,64 @@ public static class PersonShiftQueries
             .Where(sa => sa.UserId != null && ids.Contains(sa.UserId.Value));
     }
 
-    // ---- Desk readers (PT-15): a desk's shifts are the assignment rows stamped with the desk ----
+    // ---- Desk readers (PT-15, ruling D10): a desk's shifts ----
+    //
+    // A desk view shows an assignment row when the row's STAMP is one of the viewed desks OR the row's PERSON is a member of
+    // one of them (a live CompanyMembership, not deleted). The live assign service (and, since PT-18, the Table and the Draft
+    // commit) stamps a row with the assignee's HOME desk, so a multi-desk member's row on an instance a second desk created
+    // carries the home desk's stamp; the membership arm keeps that person on the second desk's views. A person who is not a
+    // member of a viewed desk never shows there through a row stamped with another desk. Empty slots (no person) are matched by
+    // their stamp only.
 
     /// <summary>
-    /// Every assignment row stamped with <paramref name="deskId"/> (filled or an empty slot), on any desk's instance.
+    /// The rows a desk list sees: stamped with one of <paramref name="ids"/>, or held by a member of one of them.
     /// </summary>
-    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by sa.CompanyId == desk (the audited precedent is
-    // OverviewCalendarBuilder, which pins the same bound); the instance's own tenant filter must not drop a desk's rows
-    // (ShiftInstance.CompanyId is provenance - PD-1); callers pass the viewed desk (_tenantResolver.GetCurrentTenantId())
-    // or a desk list already authorized by the scope switcher.
+    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by sa.CompanyId IN the desk list or by a live membership of the
+    // assigned person in that same desk list; the membership read is only an existence probe (no membership row leaves the query).
+    private static IQueryable<ShiftAssignment> DeskRows(AppDbContext db, List<int> ids)
+        => db.ShiftAssignments.IgnoreQueryFilters()
+            .Where(sa => ids.Contains(sa.CompanyId)
+                || (sa.UserId != null
+                    && db.CompanyMemberships.IgnoreQueryFilters()
+                        .Any(m => m.UserId == sa.UserId.Value && !m.IsDeleted && ids.Contains(m.CompanyId))));
+
+    /// <summary>
+    /// Every assignment row a desk view of <paramref name="deskId"/> shows (filled or an empty slot): stamped with the desk, or
+    /// held by a member of the desk (D10), on any desk's instance.
+    /// </summary>
+    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by sa.CompanyId == desk or a live membership of the assigned person
+    // in that desk (the audited precedent for the stamp bound is OverviewCalendarBuilder); the instance's own tenant filter must
+    // not drop a desk's rows (ShiftInstance.CompanyId is provenance - PD-1); callers pass the viewed desk
+    // (_tenantResolver.GetCurrentTenantId()).
     public static IQueryable<ShiftAssignment> AssignmentsOfDesk(AppDbContext db, int deskId)
-        => db.ShiftAssignments.IgnoreQueryFilters().Where(sa => sa.CompanyId == deskId);
+        => DeskRows(db, new List<int> { deskId });
 
     /// <summary>
-    /// Every assignment row stamped with one of <paramref name="deskIds"/> (filled or an empty slot), on any desk's instance.
+    /// Every assignment row a desk view of <paramref name="deskIds"/> shows (filled or an empty slot): stamped with one of the
+    /// desks, or held by a member of one of them (D10), on any desk's instance.
     /// </summary>
-    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by sa.CompanyId IN the caller-supplied desk list; the callers pass
-    // a list already validated by the scope switcher (ScopeFilterService.ValidateScopeAccessAsync /
-    // ResolveCompanyIdsForScopeAsync); the instance's tenant filter must not drop a desk's rows (PD-1).
+    // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by sa.CompanyId IN the caller-supplied desk list or by a live
+    // membership of the assigned person in that list; the callers pass the viewed desk or a ScopeFilterService-validated list
+    // (ValidateScopeAccessAsync / ResolveCompanyIdsForScopeAsync), never a client-supplied one; the instance's tenant filter must
+    // not drop a desk's rows (PD-1).
     public static IQueryable<ShiftAssignment> AssignmentsOfDesks(AppDbContext db, IReadOnlyCollection<int> deskIds)
-    {
-        var ids = deskIds as List<int> ?? deskIds.ToList();
-        return db.ShiftAssignments.IgnoreQueryFilters().Where(sa => ids.Contains(sa.CompanyId));
-    }
+        => DeskRows(db, deskIds as List<int> ?? deskIds.ToList());
 
     /// <summary>
     /// The instances a desk view shows in <paramref name="from"/>..<paramref name="to"/> (inclusive): the distinct
-    /// instances of the desks' assignment rows, plus - so that nothing the old reader showed disappears - an instance
-    /// stamped with one of the desks that has NO assignment rows at all (a never-staffed shift of the desk).
+    /// instances of the desks' assignment rows (stamped with a desk, or held by a member of a desk - D10), plus - so that
+    /// nothing the old reader showed disappears - an instance stamped with one of the desks that has NO assignment rows at all
+    /// (a never-staffed shift of the desk).
     /// </summary>
     // SECURITY-AUDITED: IgnoreQueryFilters SAFE — bounded by the same desk list as AssignmentsOfDesks (rows stamped with the
-    // desks) plus rowless instances stamped with the desks; the tenant filter on the instance must not drop a desk's
-    // shifts (PD-1). The instance and its ShiftType are molecule-wide by design.
+    // desks or held by their members) plus rowless instances stamped with the desks; the tenant filter on the instance must
+    // not drop a desk's shifts (PD-1). The instance and its ShiftType are molecule-wide by design.
     public static IQueryable<ShiftInstance> InstancesOfDesks(AppDbContext db, IReadOnlyCollection<int> deskIds, DateOnly from, DateOnly to)
     {
         var ids = deskIds as List<int> ?? deskIds.ToList();
         return db.ShiftInstances.IgnoreQueryFilters()
             .Where(si => si.WorkDate >= from && si.WorkDate <= to
-                && (db.ShiftAssignments.IgnoreQueryFilters().Any(sa => sa.ShiftInstanceId == si.Id && ids.Contains(sa.CompanyId))
+                && (DeskRows(db, ids).Any(sa => sa.ShiftInstanceId == si.Id)
                     || (ids.Contains(si.CompanyId)
                         && !db.ShiftAssignments.IgnoreQueryFilters().Any(sa => sa.ShiftInstanceId == si.Id))));
     }
