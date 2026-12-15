@@ -183,4 +183,18 @@ public partial class NotificationService
     [LoggerMessage(EventId = 2064, Level = LogLevel.Error,
         Message = "TryCreateNotificationWithDiagnosticsAsync: unexpected error for recipient {UserId} (CompanyId={CompanyId})")]
     private static partial void LogTryCreateUnexpectedError(ILogger logger, System.Exception ex, int userId, int? companyId);
+
+    // ── Digest / reminder guards (PT-13b D11 re-review) ───────────────────
+
+    [LoggerMessage(EventId = 2065, Level = LogLevel.Information,
+        Message = "User {UserId} is deactivated; no digest or reminder is sent")]
+    private static partial void LogDigestUserInactive(ILogger logger, int userId);
+
+    [LoggerMessage(EventId = 2066, Level = LogLevel.Information,
+        Message = "The digest for user {UserId} was already delivered today; not sending it again")]
+    private static partial void LogDigestAlreadyDelivered(ILogger logger, int userId);
+
+    [LoggerMessage(EventId = 2067, Level = LogLevel.Information,
+        Message = "The day-before reminder for user {UserId} was already delivered today; not sending it again")]
+    private static partial void LogDayBeforeAlreadyDelivered(ILogger logger, int userId);
 }

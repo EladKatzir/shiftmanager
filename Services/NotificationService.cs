@@ -714,10 +714,16 @@ public partial class NotificationService : INotificationService
             // When lowerBound > upperBound, the window crosses midnight
             var crossesMidnight = lowerBound > upperBound;
 
+            // PT-13b D11 re-review (I-3): a deactivated user keeps their preference rows (deactivation is not a delete), so the
+            // finder leaves them out; both send methods below also refuse them.
+            // SECURITY-AUDITED: IgnoreQueryFilters SAFE - an existence probe on the person's own IsActive flag, by the id of the
+            // preference row's user (Users carries the tenant filter and a multi-desk member's home desk is another tenant);
+            // no user data is returned.
             var userIds = await _db.DailyNotificationPreferences
                 .Where(p => p.CompanyId == companyId
                          && p.IsActive
                          && p.ReceiveDailyDigest
+                         && _db.Users.IgnoreQueryFilters().Any(u => u.Id == p.UserId && u.IsActive)
                          && (crossesMidnight
                              ? (p.PreferredTime >= lowerBound || p.PreferredTime <= upperBound)
                              : (p.PreferredTime >= lowerBound && p.PreferredTime <= upperBound)))
@@ -736,6 +742,27 @@ public partial class NotificationService : INotificationService
     }
 
     /// <summary>
+    /// PT-13b D11 re-review (I-1): was this exact mail (same address, same subject) already DELIVERED today (UTC day)? The record
+    /// is the e-mail log row the delivery pipeline writes for every mail it sends (<c>MailService.SendMailDirectAsync</c>, finally
+    /// block): durable, survives a restart, and a failed delivery (Success = false) does not count, so it is retried. Limits: a
+    /// mail still waiting in the queue has no row yet (a backlog longer than the tick interval can let a second one through), and
+    /// a person who changes language between two ticks has a differently worded subject.
+    /// </summary>
+    private async Task<bool> WasDeliveredTodayAsync(string recipientEmail, string subject)
+    {
+        var todayStartUtc = DateTime.UtcNow.Date;
+        // SECURITY-AUDITED: IgnoreQueryFilters SAFE - EmailApiLog carries the tenant filter and a multi-desk person's earlier mail is
+        // logged under the desk it was sent for, not the desk now being processed; bounded by the exact recipient address, the exact
+        // subject and today's UTC day. Only a boolean leaves this method.
+        return await _db.EmailApiLogs
+            .IgnoreQueryFilters()
+            .AnyAsync(l => l.Success
+                        && l.RecipientEmail == recipientEmail
+                        && l.EmailSubject == subject
+                        && l.Timestamp >= todayStartUtc);
+    }
+
+    /// <summary>
     /// Generate and send daily digest email for a specific user
     /// </summary>
     public async Task<bool> SendDailyDigestAsync(int userId, int companyId)
@@ -747,6 +774,13 @@ public partial class NotificationService : INotificationService
             {
                 LogDigestUserMissing(_logger, userId);
                 return false;
+            }
+
+            // I-3: a deactivated person is not mailed (not an error: there is simply nothing to send).
+            if (!user.IsActive)
+            {
+                LogDigestUserInactive(_logger, userId);
+                return true;
             }
 
             var preference = await _db.DailyNotificationPreferences
@@ -764,6 +798,16 @@ public partial class NotificationService : INotificationService
 
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var nextWeek = today.AddDays(7);
+
+            // I-1: at most ONE digest per person per day. The job's finder matches +-15 minutes (a 30-minute window) and the job ticks
+            // every 15 minutes, so a person is due at two ticks (and, with a different time on each desk, on two desks). The subject
+            // carries the date, so "this exact mail was already delivered to this address today" is the durable record.
+            var subject = string.Format(CultureInfo.CurrentCulture, _localizer["Email_DailyDigestSubject"], _localization.FormatMediumDate(today));
+            if (await WasDeliveredTodayAsync(user.Email, subject))
+            {
+                LogDigestAlreadyDelivered(_logger, userId);
+                return true; // not an error: it was sent earlier today
+            }
 
             var digestParts = new List<string>();
 
@@ -1026,8 +1070,6 @@ public partial class NotificationService : INotificationService
 </body>
 </html>";
 
-            var subject = string.Format(CultureInfo.CurrentCulture, _localizer["Email_DailyDigestSubject"], _localization.FormatMediumDate(today));
-
             var sendResult = await _mailService.SendMailAsync(user.Email, subject, emailBody);
 
             if (sendResult.Success)
@@ -1063,6 +1105,13 @@ public partial class NotificationService : INotificationService
                 return;
             }
 
+            // I-3: a deactivated person is not mailed.
+            if (!user.IsActive)
+            {
+                LogDigestUserInactive(_logger, userId);
+                return;
+            }
+
             // Get reminder preferences
             var prefs = await _db.DailyNotificationPreferences
                 .FirstOrDefaultAsync(p => p.UserId == userId && p.CompanyId == companyId && p.IsActive);
@@ -1078,6 +1127,15 @@ public partial class NotificationService : INotificationService
             using var _reminderCulture = new Helpers.CultureScope(user.PreferredLanguage);
 
             var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+
+            // I-1: at most ONE day-before reminder per person per day (see the digest above); the subject carries tomorrow's date.
+            var subject = string.Format(CultureInfo.CurrentCulture, _localizer["Email_ReminderSubject"], _localization.FormatMediumDate(tomorrow));
+            if (await WasDeliveredTodayAsync(user.Email, subject))
+            {
+                LogDayBeforeAlreadyDelivered(_logger, userId);
+                return;
+            }
+
             var reminderParts = new List<string>();
 
             // 1. Upcoming Shifts
@@ -1206,8 +1264,6 @@ public partial class NotificationService : INotificationService
     </div>
 </body>
 </html>";
-
-            var subject = string.Format(CultureInfo.CurrentCulture, _localizer["Email_ReminderSubject"], _localization.FormatMediumDate(tomorrow));
 
             var sendResult = await _mailService.SendMailAsync(user.Email, subject, emailBody);
 
