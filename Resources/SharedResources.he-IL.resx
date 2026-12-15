@@ -17901,4 +17901,10 @@
   <data name="LegacyNote_DeleteFailed" xml:space="preserve">
     <value>לא ניתן היה למחוק את ההערה.</value>
   </data>
+  <data name="Justice_Done" xml:space="preserve">
+    <value>בוצע</value>
+  </data>
+  <data name="Justice_Planned" xml:space="preserve">
+    <value>מתוכנן</value>
+  </data>
 </root>

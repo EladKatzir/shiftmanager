@@ -146,10 +146,10 @@ public class AnalyticsModel : LocalizedPageModel
 
         await PopulateScopeOptionsAsync(userId, ct);
 
-        // Period defaults: current calendar month from the 1st to today.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        EffectivePeriodStart = PeriodStart ?? new DateOnly(today.Year, today.Month, 1);
-        EffectivePeriodEnd = PeriodEnd ?? today;
+        // Period defaults: the WHOLE current calendar month (PT-14, Q17 (b)) of the server's local date (PD-7); planned work counts too.
+        var (monthStart, monthEnd) = CurrentMonth();
+        EffectivePeriodStart = PeriodStart ?? monthStart;
+        EffectivePeriodEnd = PeriodEnd ?? monthEnd;
         if (EffectivePeriodEnd < EffectivePeriodStart)
         {
             EffectivePeriodEnd = EffectivePeriodStart;
@@ -251,9 +251,9 @@ public class AnalyticsModel : LocalizedPageModel
         // Re-run the same query the page is rendering. Keeps the export aligned with what the
         // user sees on screen (same scope, same period, same toggle state).
         await PopulateScopeOptionsAsync(userId, ct);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var start = PeriodStart ?? new DateOnly(today.Year, today.Month, 1);
-        var end = PeriodEnd ?? today;
+        var (monthStart, monthEnd) = CurrentMonth();
+        var start = PeriodStart ?? monthStart;
+        var end = PeriodEnd ?? monthEnd;
         NormalizeScopeAndLevelDefaults();
         if (ScopeId is null)
         {
@@ -287,10 +287,12 @@ public class AnalyticsModel : LocalizedPageModel
         csv.AppendLine($"Basis,{Basis}");
         csv.AppendLine($"Spread Index,{view.SpreadIndex:F2}");
         csv.AppendLine();
-        // Columns: Name | Actual | % of total (ActualShare) | Expected | Expected % of total (ExpectedShare) | Deviation % | Band | Basis | Key
+        // Columns: Name | Actual | % of total (ActualShare) | Expected | Expected % of total (ExpectedShare) | Deviation % | Band | Basis | Key | Done | Planned
+        // PT-14 (R166): Actual is the whole period; Done (work dated up to today) + Planned (after today) = Actual, same units. They are
+        // appended last so no existing column moves.
         // PT-12a (Q18 = A): Name is what the screen shows (the viewer's language); Key, last, is the English slug of a desk or
         // molecule row (empty on a person row), so the export never has to identify a row by its displayed text.
-        csv.AppendLine("Name,Actual,% of total,Expected,Expected % of total,Deviation %,Band,Basis,Key");
+        csv.AppendLine("Name,Actual,% of total,Expected,Expected % of total,Deviation %,Band,Basis,Key,Done,Planned");
         foreach (var row in view.Rows)
         {
             var actualShare = row.ActualShare.HasValue ? $"{row.ActualShare.Value * 100m:F1}%" : "";
@@ -302,7 +304,7 @@ public class AnalyticsModel : LocalizedPageModel
             var band = GetActiveBand(row);
             var safeName = CsvText(row.Name);
             var safeKey = string.IsNullOrEmpty(row.Key) ? "" : CsvText(row.Key);
-            csv.AppendLine($"{safeName},{row.Actual:F0},{actualShare},{expected:F2},{expectedShareStr},{dev},{band},{Basis},{safeKey}");
+            csv.AppendLine($"{safeName},{row.Actual:F0},{actualShare},{expected:F2},{expectedShareStr},{dev},{band},{Basis},{safeKey},{row.ActualDone:F0},{row.ActualPlanned:F0}");
         }
 
         var fileName = $"Justice_{Level}_{Basis}_{start:yyyyMMdd}_{end:yyyyMMdd}.csv";
@@ -313,6 +315,14 @@ public class AnalyticsModel : LocalizedPageModel
         preamble.CopyTo(output, 0);
         bytes.CopyTo(output, preamble.Length);
         return File(output, "text/csv", fileName);
+    }
+
+    /// <summary>First and last day of the month that contains the server's local "today" (PD-7).</summary>
+    private (DateOnly Start, DateOnly End) CurrentMonth()
+    {
+        var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
+        var start = new DateOnly(today.Year, today.Month, 1);
+        return (start, new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)));
     }
 
     /// <summary>

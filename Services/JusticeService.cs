@@ -13,7 +13,8 @@ namespace ShiftManager.Services;
 ///        - UsersInCompany     -> one row per user in scope
 ///        - CompaniesInMolecule -> one row per company in scope
 ///        - MoleculesInArea    -> one row per molecule in scope
-///   2. For each row, compute Actual (count of completed work in period) and Expected
+///   2. For each row, compute Actual (every assigned item of the WHOLE period, done + planned, PT-14; split at the server's local today
+///      into <see cref="JusticeRow.ActualDone"/> and <see cref="JusticeRow.ActualPlanned"/>) and Expected
 ///      (resolved per the targets/overrides table or, for Shift work-type, from
 ///      Sum(ShiftInstance.StaffingRequired)).
 ///   3. Compute deviation %, band, and the page-wide spread index.
@@ -247,7 +248,7 @@ public class JusticeService : IJusticeService
         var headcount = users.Count;
 
         // Per-user actual
-        var userActuals = await CountActualPerUserAsync(q, new[] { companyId }, ct);
+        var (userDone, userPlanned) = await CountActualPerUserSplitAsync(q, new[] { companyId }, ct);
 
         // Compute scope-wide shift capacity (only for Shift / All) so we can divide it by headcount
         // to give each user their fair share. Chore/OnDuty per-user expected falls out of the targets
@@ -264,7 +265,9 @@ public class JusticeService : IJusticeService
         var rows = new List<JusticeRow>(users.Count);
         foreach (var u in users)
         {
-            var actual = userActuals.GetValueOrDefault(u.Id, 0m);
+            var done = userDone.GetValueOrDefault(u.Id, 0m);
+            var planned = userPlanned.GetValueOrDefault(u.Id, 0m);
+            var actual = done + planned;
             var (devPct, band) = ComputeDeviation(actual, perUserExpected);
             rows.Add(new JusticeRow(
                 Id: u.Id,
@@ -276,7 +279,9 @@ public class JusticeService : IJusticeService
                 Band: band)
             {
                 // User rows are terminal; honor the cap if one was supplied (defaults to true).
-                IsDrillable = IsRowDrillable(drillableChildIds, u.Id)
+                IsDrillable = IsRowDrillable(drillableChildIds, u.Id),
+                ActualDone = done,
+                ActualPlanned = planned
             });
         }
         return rows;
@@ -344,7 +349,7 @@ public class JusticeService : IJusticeService
         if (companies.Count == 0) return new List<JusticeRow>();
 
         var companyIds = companies.Select(c => c.Id).ToArray();
-        var actualByCompany = await CountActualPerCompanyAsync(q, companyIds, ct);
+        var (doneByCompany, plannedByCompany) = await CountActualPerCompanySplitAsync(q, companyIds, ct);
 
         // Per-company headcount, for the per-user-default rollup path.
         // Exclude GroupUser from headcount so the per-user expected rolls up over the same
@@ -371,7 +376,9 @@ public class JusticeService : IJusticeService
         var rows = new List<JusticeRow>(companies.Count);
         foreach (var c in companies)
         {
-            var actual = actualByCompany.GetValueOrDefault(c.Id, 0m);
+            var done = doneByCompany.GetValueOrDefault(c.Id, 0m);
+            var planned = plannedByCompany.GetValueOrDefault(c.Id, 0m);
+            var actual = done + planned;
             var head = headcountByCompany.GetValueOrDefault(c.Id, 0);
             var capacity = capacityByCompany.GetValueOrDefault(c.Id, 0m);
 
@@ -387,7 +394,9 @@ public class JusticeService : IJusticeService
                 Band: band)
             {
                 IsDrillable = IsRowDrillable(drillableChildIds, c.Id),
-                Key = c.Name
+                Key = c.Name,
+                ActualDone = done,
+                ActualPlanned = planned
             });
         }
         return rows;
@@ -441,13 +450,15 @@ public class JusticeService : IJusticeService
             ? await SumShiftCapacityPerCompanyAsync(q, allCompanyIds, ct)
             : new Dictionary<int, decimal>();
 
-        var actualByCompany = await CountActualPerCompanyAsync(q, allCompanyIds, ct);
+        var (doneByCompany, plannedByCompany) = await CountActualPerCompanySplitAsync(q, allCompanyIds, ct);
 
         var rows = new List<JusticeRow>(molecules.Count);
         foreach (var m in molecules)
         {
             var compIds = companyIdsByMolecule.GetValueOrDefault(m.Id, Array.Empty<int>());
-            decimal moleculeActual = compIds.Sum(cid => actualByCompany.GetValueOrDefault(cid, 0m));
+            decimal moleculeDone = compIds.Sum(cid => doneByCompany.GetValueOrDefault(cid, 0m));
+            decimal moleculePlanned = compIds.Sum(cid => plannedByCompany.GetValueOrDefault(cid, 0m));
+            decimal moleculeActual = moleculeDone + moleculePlanned;
             int moleculeHead = compIds.Sum(cid => headcountByCompany.GetValueOrDefault(cid, 0));
             decimal moleculeCapacity = compIds.Sum(cid => capacityByCompany.GetValueOrDefault(cid, 0m));
 
@@ -463,7 +474,9 @@ public class JusticeService : IJusticeService
                 Band: band)
             {
                 IsDrillable = IsRowDrillable(drillableChildIds, m.Id),
-                Key = m.Name
+                Key = m.Name,
+                ActualDone = moleculeDone,
+                ActualPlanned = moleculePlanned
             });
         }
         return rows;
@@ -533,7 +546,7 @@ public class JusticeService : IJusticeService
         }
 
         // Per-user actuals — ONE query spanning ALL companies in the molecule.
-        var userActuals = await CountActualPerUserAsync(q, companyIds, ct);
+        var (userDone, userPlanned) = await CountActualPerUserSplitAsync(q, companyIds, ct);
 
         var rows = new List<JusticeRow>(users.Count);
         foreach (var u in users)
@@ -546,7 +559,9 @@ public class JusticeService : IJusticeService
             // and produce meaningless expected values for individual users).
             var perUserExpected = ResolvePerUserExpected(q, u.CompanyId, headcount, capacity, targets);
 
-            var actual = userActuals.GetValueOrDefault(u.Id, 0m);
+            var done = userDone.GetValueOrDefault(u.Id, 0m);
+            var planned = userPlanned.GetValueOrDefault(u.Id, 0m);
+            var actual = done + planned;
             var (devPct, band) = ComputeDeviation(actual, perUserExpected);
 
             rows.Add(new JusticeRow(
@@ -560,7 +575,9 @@ public class JusticeService : IJusticeService
             {
                 // User rows are terminal (leaf nodes) — IsDrillable is irrelevant; honor cap anyway.
                 IsDrillable = IsRowDrillable(drillableChildIds, u.Id),
-                GroupLabel  = companyNameById[u.CompanyId]
+                GroupLabel  = companyNameById[u.CompanyId],
+                ActualDone = done,
+                ActualPlanned = planned
             });
         }
         return rows;
@@ -576,12 +593,47 @@ public class JusticeService : IJusticeService
         return perUser.Values.Sum();
     }
 
+    /// <summary>
+    /// PT-14 (R166): Actual per user for the WHOLE period (done + planned), so fairness includes the plan. Callers that
+    /// only need the total use this; the rows that show the split use <see cref="CountActualPerUserSplitAsync"/>.
+    /// </summary>
     private async Task<Dictionary<int, decimal>> CountActualPerUserAsync(JusticeQuery q, int[] companyIds, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var endCap = q.PeriodEnd < today ? q.PeriodEnd : today;
+        var (done, planned) = await CountActualPerUserSplitAsync(q, companyIds, ct);
+        return MergeCounts(done, planned);
+    }
 
+    /// <summary>
+    /// PT-14 (R166, PD-7): the period's work per user in two parts. DONE = work dated on or before today (the server's local
+    /// date, <see cref="Today"/>); PLANNED = work dated after it. Units are those of <see cref="JusticeRow.Actual"/>: shifts = count,
+    /// chores = weighted minutes, on-duty = days. Each part is the same query the whole-period count used to be, over its own date
+    /// range, so every filter (exempt shifts, categories, cancelled chores, scope) applies to both identically.
+    /// </summary>
+    private async Task<(Dictionary<int, decimal> Done, Dictionary<int, decimal> Planned)> CountActualPerUserSplitAsync(
+        JusticeQuery q, int[] companyIds, CancellationToken ct)
+    {
+        var today = Today();
+        var doneTo = q.PeriodEnd < today ? q.PeriodEnd : today;
+        var plannedFrom = q.PeriodStart > today ? q.PeriodStart : today.AddDays(1);
+
+        var done = await CountActualPerUserInRangeAsync(q, companyIds, q.PeriodStart, doneTo, ct);
+        var planned = await CountActualPerUserInRangeAsync(q, companyIds, plannedFrom, q.PeriodEnd, ct);
+        return (done, planned);
+    }
+
+    private static Dictionary<int, decimal> MergeCounts(Dictionary<int, decimal> a, Dictionary<int, decimal> b)
+    {
+        var merged = new Dictionary<int, decimal>(a);
+        foreach (var kv in b)
+            merged[kv.Key] = merged.GetValueOrDefault(kv.Key, 0m) + kv.Value;
+        return merged;
+    }
+
+    private async Task<Dictionary<int, decimal>> CountActualPerUserInRangeAsync(
+        JusticeQuery q, int[] companyIds, DateOnly rangeStart, DateOnly rangeEnd, CancellationToken ct)
+    {
         var byUser = new Dictionary<int, decimal>();
+        if (rangeStart > rangeEnd) return byUser; // nothing falls in this part of the period
 
         if (q.WorkType is JusticeWorkType.Shift or JusticeWorkType.All)
         {
@@ -590,8 +642,8 @@ public class JusticeService : IJusticeService
                 .IgnoreQueryFilters()
                 .Where(a => a.UserId != null
                             && companyIds.Contains(a.CompanyId)
-                            && a.ShiftInstance.WorkDate >= q.PeriodStart
-                            && a.ShiftInstance.WorkDate <= endCap);
+                            && a.ShiftInstance.WorkDate >= rangeStart
+                            && a.ShiftInstance.WorkDate <= rangeEnd);
             if (q.ExcludeExemptShifts)
             {
                 shiftQ = shiftQ.Where(a => a.ShiftInstance.ShiftType.Key != ShiftType.KEY_HOME
@@ -619,8 +671,8 @@ public class JusticeService : IJusticeService
                 .IgnoreQueryFilters()
                 .Where(c => companyIds.Contains(c.CompanyId)
                             && c.CanceledAt == null
-                            && c.Date >= q.PeriodStart
-                            && c.Date <= endCap);
+                            && c.Date >= rangeStart
+                            && c.Date <= rangeEnd);
             // Phase 5: optional ChoreCategory narrowing. Restricts to chores whose type belongs to the
             // category. Free-text (null ChoreTypeId) chores are excluded by a category filter by design.
             if (q.ChoreCategoryId is int choreCatId)
@@ -642,8 +694,8 @@ public class JusticeService : IJusticeService
             // the scoping is performed by joining to AppUser and filtering by the caller's authorized companies.
             var dutyRows = await _db.OnDuties
                 .Where(od => od.CanceledAt == null
-                             && od.Date >= q.PeriodStart
-                             && od.Date <= endCap
+                             && od.Date >= rangeStart
+                             && od.Date <= rangeEnd
                              && _db.Users.IgnoreQueryFilters()
                                   .Any(u => u.Id == od.UserId && companyIds.Contains(u.CompanyId)))
                 .GroupBy(od => od.UserId)
@@ -656,26 +708,35 @@ public class JusticeService : IJusticeService
         return byUser;
     }
 
-    private async Task<Dictionary<int, decimal>> CountActualPerCompanyAsync(JusticeQuery q, int[] companyIds, CancellationToken ct)
+    /// <summary>PT-14: the period's work per company in two parts (done up to today, planned after it); see <see cref="CountActualPerUserSplitAsync"/>.</summary>
+    private async Task<(Dictionary<int, decimal> Done, Dictionary<int, decimal> Planned)> CountActualPerCompanySplitAsync(
+        JusticeQuery q, int[] companyIds, CancellationToken ct)
     {
         // Reuse the per-user counter then attribute each user back to a company. One DB roundtrip
         // for users-in-companies plus the work counts.
-        var perUser = await CountActualPerUserAsync(q, companyIds, ct);
-        if (perUser.Count == 0) return new Dictionary<int, decimal>();
+        var (doneByUser, plannedByUser) = await CountActualPerUserSplitAsync(q, companyIds, ct);
+        var userIds = doneByUser.Keys.Union(plannedByUser.Keys).ToList();
+        if (userIds.Count == 0)
+            return (new Dictionary<int, decimal>(), new Dictionary<int, decimal>());
 
         var userToCompany = await _db.Users
             .IgnoreQueryFilters()
-            .Where(u => perUser.Keys.Contains(u.Id))
+            .Where(u => userIds.Contains(u.Id))
             .Select(u => new { u.Id, u.CompanyId })
             .ToDictionaryAsync(u => u.Id, u => u.CompanyId, ct);
 
-        var byCompany = new Dictionary<int, decimal>();
-        foreach (var kv in perUser)
+        static Dictionary<int, decimal> ToCompanies(Dictionary<int, decimal> byUser, Dictionary<int, int> userToCompany)
         {
-            if (userToCompany.TryGetValue(kv.Key, out var cid))
-                byCompany[cid] = byCompany.GetValueOrDefault(cid, 0m) + kv.Value;
+            var byCompany = new Dictionary<int, decimal>();
+            foreach (var kv in byUser)
+            {
+                if (userToCompany.TryGetValue(kv.Key, out var cid))
+                    byCompany[cid] = byCompany.GetValueOrDefault(cid, 0m) + kv.Value;
+            }
+            return byCompany;
         }
-        return byCompany;
+
+        return (ToCompanies(doneByUser, userToCompany), ToCompanies(plannedByUser, userToCompany));
     }
 
     private async Task<Dictionary<int, decimal>> SumShiftCapacityPerCompanyAsync(JusticeQuery q, int[] companyIds, CancellationToken ct)
@@ -749,9 +810,9 @@ public class JusticeService : IJusticeService
             bucketEnds[i]   = monthEnd;
         }
 
-        // Cap to today (same convention as CountActualPerUserAsync).
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var spanEnd = lastBucketEnd < today ? lastBucketEnd : today;
+        // PT-14 (R166): no cap at today. The last bucket holds the whole month, planned days included, like the table's Actual
+        // (the series is the same quantity per month as the row's Actual).
+        var spanEnd = lastBucketEnd;
 
         // --- 2. Determine the company IDs in scope ---
         // We reuse ResolveScopeCompanyIdsAsync which already handles all three scope kinds.
@@ -1221,7 +1282,7 @@ public class JusticeService : IJusticeService
         var companyIds = await ResolveScopeCompanyIdsAsync(q, ct);
         if (companyIds.Length == 0) return new List<UnfilledHole>();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var today = Today();
         var lookFrom = q.PeriodStart > today ? q.PeriodStart : today;
 
         // SECURITY: IgnoreQueryFilters required for cross-company aggregation across the molecule;
@@ -1354,7 +1415,7 @@ public class JusticeService : IJusticeService
             .ToList();
         if (underloaded.Count == 0) return new List<UnfilledHole>();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var today = Today();
         var lookFrom = q.PeriodStart > today ? q.PeriodStart : today;
         var underloadedIds = underloaded.Select(t => t.row.Id).ToList();
 
@@ -1411,7 +1472,7 @@ public class JusticeService : IJusticeService
     /// </summary>
     private async Task<List<UnfilledHole>> BuildOnDutyHolesAsync(JusticeQuery q, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var today = Today();
         var lookFrom = q.PeriodStart > today ? q.PeriodStart : today;
         if (lookFrom > q.PeriodEnd) return new List<UnfilledHole>();
 
@@ -1710,7 +1771,15 @@ public class JusticeService : IJusticeService
 
         // Build the after-view rows by replacing only the candidate's row in-place.
         var afterRows = rows.Select(r => r.Id == candidateRow.Id
-            ? r with { Actual = newActual, DeviationPercent = devAfter, Band = bandAfter }
+            ? r with
+            {
+                Actual = newActual,
+                // PT-14: the hole is on a known date, so the +1 lands in the done or the planned part like any other assignment.
+                ActualDone = r.ActualDone + (sim.Hole.Date <= Today() ? 1m : 0m),
+                ActualPlanned = r.ActualPlanned + (sim.Hole.Date <= Today() ? 0m : 1m),
+                DeviationPercent = devAfter,
+                Band = bandAfter
+            }
             : r).ToList();
 
         var afterValidRows = afterRows.Where(r => r.Band != DeviationBand.NoTarget && r.DeviationPercent.HasValue).ToList();

@@ -813,7 +813,14 @@ else
                   </div>
                 </td>
                 @* Actual (Phase 5: hours for chore work-type) *@
-                <td class="num" dir="ltr">@FormatChoreOrRaw(row.Actual, Model.WorkType)</td>
+                @* PT-14 (R166): Actual is the whole period; the small figure is (done / planned). The number comes FIRST so the basis toggle in
+                   justice.js (parseFloat of this cell) keeps reading Actual. *@
+                <td class="num" dir="ltr">@FormatChoreOrRaw(row.Actual, Model.WorkType)@if (row.Actual > 0)
+                  {
+                    <text> </text><span class="actual-split"
+                          style="color:var(--text-muted);font-size:0.72rem;white-space:nowrap;"
+                          title="@Localizer["Justice_Done"]: @FormatChoreOrRaw(row.ActualDone, Model.WorkType) · @Localizer["Justice_Planned"]: @FormatChoreOrRaw(row.ActualPlanned, Model.WorkType)">(@FormatChoreOrRaw(row.ActualDone, Model.WorkType) / @FormatChoreOrRaw(row.ActualPlanned, Model.WorkType))</span>
+                  }</td>
                 @* % of total with mini share bar *@
                 <td class="num" dir="ltr">
                   <div class="share-bar-wrap">
