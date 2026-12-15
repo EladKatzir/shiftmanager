@@ -32,6 +32,11 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
     private readonly ILogger<DataHousekeepingJob> _logger;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _running = new(1, 1);
+
+    // What the audit rows and the run report say about a failure: that it happened, never the exception text (an I/O message names a server
+    // path, and these rows are read by a desk's admins). The exception itself, with the path, is in the server log.
+    private const string SeeLog = "see the server log";
+    private const string VacuumFailureText = "The vacuum failed; the server log has the reason.";
     private HousekeepingRunReport? _last;
     private DateOnly? _lastScheduledDay;
 
@@ -161,7 +166,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 HousekeepingLog.StepFailed(_logger, ex, "Vacuum");
-                result = VacuumResult.Failed(0, clock.Elapsed, ex.Message);
+                result = VacuumResult.Failed(0, clock.Elapsed, VacuumFailureText);
             }
 
             await RecordVacuumAsync(result, "manual", ct).ConfigureAwait(false);
@@ -196,7 +201,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 HousekeepingLog.StepFailed(_logger, ex, spec.FolderName);
-                report.Errors.Add($"{spec.FolderName}: could not list the months to archive ({ex.Message})");
+                report.Errors.Add($"{spec.FolderName}: could not list the months to archive ({SeeLog})");
                 continue;
             }
 
@@ -225,7 +230,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             HousekeepingLog.StepFailed(_logger, ex, "Notifications");
-            report.Errors.Add($"Notification cleanup failed ({ex.Message})");
+            report.Errors.Add($"Notification cleanup failed ({SeeLog})");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -242,7 +247,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             HousekeepingLog.StepFailed(_logger, ex, "ClientTelemetry");
-            report.Errors.Add($"Telemetry cleanup failed ({ex.Message})");
+            report.Errors.Add($"Telemetry cleanup failed ({SeeLog})");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -276,12 +281,12 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             report.Vacuum = result;
             await RecordVacuumAsync(result, "scheduled", ct).ConfigureAwait(false);
             if (result.Outcome == VacuumOutcome.Failed)
-                report.Errors.Add($"Vacuum failed ({result.Detail})");
+                report.Errors.Add($"Vacuum failed ({SeeLog})");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             HousekeepingLog.StepFailed(_logger, ex, "Vacuum");
-            report.Errors.Add($"Vacuum failed ({ex.Message})");
+            report.Errors.Add($"Vacuum failed ({SeeLog})");
         }
     }
 
@@ -309,7 +314,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         else if (result.Outcome == VacuumOutcome.Failed)
         {
             var description = string.Create(CultureInfo.InvariantCulture, $"Housekeeping vacuum failed ({how}) after {result.Duration.TotalSeconds:F1} s; the database was not changed");
-            await _audit.WriteAsync(new AuditEntry("HousekeepingVacuumFailed", "Housekeeping", null, description, result.Detail), ct).ConfigureAwait(false);
+            await _audit.WriteAsync(new AuditEntry("HousekeepingVacuumFailed", "Housekeeping", null, description, VacuumFailureText), ct).ConfigureAwait(false);
         }
     }
 
@@ -343,7 +348,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             {
                 VacuumOutcome.Done => string.Create(CultureInfo.InvariantCulture, $"Vacuum: done, {v.BytesBefore} -> {v.BytesAfter} bytes in {v.Duration.TotalSeconds:F1} s"),
                 VacuumOutcome.Skipped => $"Vacuum: skipped ({v.Skip}: {v.Detail})",
-                _ => $"Vacuum: failed ({v.Detail})",
+                _ => $"Vacuum: failed ({SeeLog})",
             });
         }
 

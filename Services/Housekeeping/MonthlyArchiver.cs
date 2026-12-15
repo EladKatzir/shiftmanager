@@ -119,8 +119,10 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
         }
         catch (Exception ex)
         {
+            // The exception (with the path an I/O error names) goes to the server log; the result, which ends up in an audit row a desk's
+            // admins can read, only says that it failed.
             HousekeepingLog.ArchiveFailed(_logger, ex, table.ToString(), monthId);
-            return new ArchiveMonthResult(table, monthId, 0, null, false, 0, ex.Message);
+            return new ArchiveMonthResult(table, monthId, 0, null, false, 0, "The month could not be archived; the server log has the reason.");
         }
         finally
         {
