@@ -43,8 +43,16 @@ internal sealed class ShiftsPageKit : IDisposable
     private readonly W.Caller _caller;
     private readonly Mock<IAnnotationFeature> _feature = new();
 
-    public ShiftsPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null)
+    private readonly bool _deskHide;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+
+    /// <param name="deskHide">PT-07: gives the page the REAL <see cref="DeskShiftVisibilityService"/> (on this request's context and
+    /// tenant) and the switch; false = the page is built without either, as every test that predates PT-07 builds it.</param>
+    /// <param name="deskVisibility">PT-07: a fake visibility service instead of the real one (used with the switch).</param>
+    public ShiftsPageKit(W world, int userId, bool switchOn = true, IInterceptor? interceptor = null, int? switchedDesk = null,
+        bool deskHide = false, IDeskShiftVisibilityService? deskVisibility = null)
     {
+        _deskHide = deskHide || deskVisibility is not null;
         _caller = world.As(userId, switchedDesk);
         _feature.Setup(f => f.IsEnabledAsync()).ReturnsAsync(switchOn);
         var options = new DbContextOptionsBuilder<AppDbContext>(world.Options);
@@ -52,6 +60,7 @@ internal sealed class ShiftsPageKit : IDisposable
             options.AddInterceptors(interceptor);
         Db = new AppDbContext(options.Options, _caller.Tenant);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
+        _deskVisibility = deskVisibility ?? (deskHide ? new DeskShiftVisibilityService(Db, _caller.Tenant) : null);
         // FX-5 (R143): the request's ONE draft-session cache, shared as the application's scoped registration shares it by the
         // page's draft lookup, the mode configuration, the grid builder (through the staging service) and the hook.
         Sessions = new DraftSessionRequestCache(Db);
@@ -150,7 +159,9 @@ internal sealed class ShiftsPageKit : IDisposable
             draftService: new DraftModeService(Db, Mock.Of<IShiftAssignmentService>(),
                 new ShiftAssignScope(Db, Grants, _caller.Tenant, new HttpContextAccessor { HttpContext = _caller.Http }),
                 sessionCache: Sessions),
-            featureFlags: Mock.Of<IFeatureFlagService>());
+            featureFlags: Mock.Of<IFeatureFlagService>(),
+            deskVisibility: _deskVisibility,
+            annotationFeature: _deskHide ? _feature.Object : null);
         model.PageContext = new PageContext { HttpContext = _caller.Http };
         model.MoleculeId = moleculeId;
         model.JobTypeId = jobTypeId;

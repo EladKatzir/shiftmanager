@@ -28,6 +28,12 @@ public sealed class ShiftTypeRowViewModel
     /// <summary>The name of the shift type in the viewer's language (company override, resx, then the bilingual columns).</summary>
     public string LocalizedName { get; init; } = string.Empty;
 
+    /// <summary>PT-07: true when "Hide from my calendar" is available (the annotations switch is on); the row then offers the toggle and the badge.</summary>
+    public bool DeskHideEnabled { get; init; }
+
+    /// <summary>PT-07: true when the viewer's current desk hides this shift type from its Shifts calendars (the badge; the toggle then offers "show").</summary>
+    public bool IsHiddenForDesk { get; init; }
+
     /// <summary>The molecule the page is showing (the category picker is offered only for rows of this molecule).</summary>
     public int? SelectedMoleculeId { get; init; }
 

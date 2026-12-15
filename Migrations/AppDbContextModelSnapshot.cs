@@ -1723,6 +1723,34 @@ namespace ShiftManager.Migrations
                     b.ToTable("Departments");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.DeskHiddenShiftType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("HiddenAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HiddenByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ShiftTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShiftTypeId");
+
+                    b.HasIndex("CompanyId", "ShiftTypeId")
+                        .IsUnique();
+
+                    b.ToTable("DeskHiddenShiftTypes");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.DeskTeamView", b =>
                 {
                     b.Property<int>("Id")
@@ -5728,6 +5756,23 @@ namespace ShiftManager.Migrations
                         .IsRequired();
 
                     b.Navigation("Molecule");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.DeskHiddenShiftType", b =>
+                {
+                    b.HasOne("ShiftManager.Models.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.ShiftType", "ShiftType")
+                        .WithMany()
+                        .HasForeignKey("ShiftTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ShiftType");
                 });
 
             modelBuilder.Entity("ShiftManager.Models.DeskTeamView", b =>

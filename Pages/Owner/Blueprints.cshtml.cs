@@ -34,6 +34,8 @@ public class BlueprintsModel : PageModel
     private readonly IShiftTypeUsageService _usageService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IShiftTypeEditPolicy _editPolicy;
+    private readonly IDeskShiftVisibilityService? _deskVisibility;
+    private readonly ShiftManager.Services.Annotations.IAnnotationFeature? _annotationFeature;
 
     public BlueprintsModel(
         AppDbContext db,
@@ -48,7 +50,9 @@ public class BlueprintsModel : PageModel
         IShiftCategoryService categoryService,
         IShiftTypeUsageService usageService,
         IStringLocalizer<SharedResources> localizer,
-        IShiftTypeEditPolicy editPolicy)
+        IShiftTypeEditPolicy editPolicy,
+        IDeskShiftVisibilityService? deskVisibility = null,
+        ShiftManager.Services.Annotations.IAnnotationFeature? annotationFeature = null)
     {
         _db = db;
         _localizationService = localizationService;
@@ -63,6 +67,9 @@ public class BlueprintsModel : PageModel
         _usageService = usageService;
         _localizer = localizer;
         _editPolicy = editPolicy;
+        // PT-07: optional, so every existing construction of the page keeps compiling; the container supplies both.
+        _deskVisibility = deskVisibility;
+        _annotationFeature = annotationFeature;
     }
 
     public List<ShiftType> ShiftTypes { get; set; } = new();
@@ -118,11 +125,22 @@ public class BlueprintsModel : PageModel
     /// <summary>For every listed shift type: its name in the viewer's language (company override, resx, then the bilingual columns).</summary>
     public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
 
+    /// <summary>
+    /// PT-07 (R164): true when "Hide from my calendar" is available - FF_CALENDAR_ANNOTATIONS is on and the page has the visibility service.
+    /// False = the rows carry no toggle and no badge and the handler answers 404.
+    /// </summary>
+    public bool DeskHideEnabled { get; private set; }
+
+    /// <summary>PT-07: the shift types the viewer's CURRENT desk hides from its Shifts calendars (empty while <see cref="DeskHideEnabled"/> is false).</summary>
+    public IReadOnlySet<int> HiddenShiftTypeIds { get; private set; } = new HashSet<int>();
+
     /// <summary>The view model of one row of the shift-type table (<c>_ShiftTypeRow.cshtml</c>).</summary>
     public ShiftTypeRowViewModel RowViewModelFor(ShiftType shiftType) => new()
     {
         ShiftType = shiftType,
         CanEdit = CanEditShiftType.TryGetValue(shiftType.Id, out var canEdit) && canEdit,
+        DeskHideEnabled = DeskHideEnabled,
+        IsHiddenForDesk = DeskHideEnabled && HiddenShiftTypeIds.Contains(shiftType.Id),
         CanDelete = !ShiftTypeUsageService.IsSystemKey(shiftType.Key),
         LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
         SelectedMoleculeId = SelectedMoleculeId,
@@ -188,6 +206,13 @@ public class BlueprintsModel : PageModel
         // PT-05 (R164): answer "may the viewer edit this row?" once per row with the very check the handlers use, list
         // only those rows unless the viewer asked for everything, and resolve each listed row's name in the viewer's language.
         await ListShiftTypesAsync(sortedShiftTypes, userId, companyId);
+
+        // PT-07: the per-desk hide - the toggle and the badge exist only with the annotations switch on.
+        if (await DeskHideAvailableAsync())
+        {
+            DeskHideEnabled = true;
+            HiddenShiftTypeIds = await _deskVisibility!.GetHiddenShiftTypeIdsAsync();
+        }
 
         // Shift categories for the selected molecule + whether the user may manage them.
         if (SelectedMoleculeId.HasValue)
@@ -551,7 +576,7 @@ public class BlueprintsModel : PageModel
 
         var usage = await _usageService.GetUsageAsync(shiftTypeId);
         var localizedName = await LocalizedNameAsync(shiftType, _tenantResolver.GetCurrentTenantId());
-        var refusal = DeleteRefusal(localizedName, usage);
+        var refusal = DeleteRefusal(localizedName, usage, await DeskHideAvailableAsync());
         var warning = refusal == null ? DeleteWarning(localizedName, usage) : null;
         return new JsonResult(new
         {
@@ -574,7 +599,14 @@ public class BlueprintsModel : PageModel
     /// PT-06 (Q8 = A): why the shift type may not be deleted, or null when it may. System types never; a type with an assignment or a
     /// program on any desk not (hide it instead); a capacity override (RESTRICT foreign key) has its own message.
     /// </summary>
-    private string? DeleteRefusal(string name, ShiftTypeUsage usage)
+    private string? DeleteRefusal(string name, ShiftTypeUsage usage, bool hideInstead)
+    {
+        var refusal = DeleteRefusalCore(name, usage);
+        // PT-07 / Q8 = A: the refusal offers "Hide from my calendar" instead - only when that toggle exists (the annotations switch is on).
+        return refusal != null && hideInstead ? refusal + " " + _localizer["Blueprints_DeleteHideInstead"].Value : refusal;
+    }
+
+    private string? DeleteRefusalCore(string name, ShiftTypeUsage usage)
     {
         if (usage.IsSystem)
             return _localizer["Blueprints_DeleteRefused_System", name].Value;
@@ -625,12 +657,15 @@ public class BlueprintsModel : PageModel
             var companyId = _tenantResolver.GetCurrentTenantId();
             var localizedName = await LocalizedNameAsync(shiftType, companyId);
 
+            // PT-07: whether a refusal may point at "Hide from my calendar" (the switch is read before the transaction opens).
+            var hideInstead = await DeskHideAvailableAsync();
+
             // PT-06: the usage is read and the delete done in ONE transaction, so a slot filled between the check and the delete
             // cannot slip into the cascade (on SQLite the write fails instead of deleting).
             await using var transaction = await _db.Database.BeginTransactionAsync();
 
             var usage = await _usageService.GetUsageAsync(shiftTypeId);
-            var refusal = DeleteRefusal(localizedName, usage);
+            var refusal = DeleteRefusal(localizedName, usage, hideInstead);
             if (refusal != null)
             {
                 TempData["ErrorMessage"] = refusal;
@@ -681,6 +716,54 @@ public class BlueprintsModel : PageModel
             return RedirectToPage();
         }
     }
+
+    /// <summary>
+    /// PT-07 (R164, PD-4): "Hide from my calendar" - hides a shift type from the CURRENT desk's Shifts calendars, or shows it again.
+    /// Whoever may edit the shift type (the same check as Edit / Delete) may do it; the desk is the request's tenant, so a switched
+    /// user changes the desk they are looking at. Behind FF_CALENDAR_ANNOTATIONS: with the switch off the handler does not exist (404).
+    /// </summary>
+    public async Task<IActionResult> OnPostSetDeskHiddenAsync(int shiftTypeId, bool hidden)
+    {
+        if (!await DeskHideAvailableAsync())
+            return NotFound();
+
+        try
+        {
+            var userId = GetCurrentUserId();
+            var shiftType = await _db.ShiftTypes.FindAsync(shiftTypeId);
+            if (shiftType == null)
+                return new JsonResult(new { success = false, error = "Shift type not found" }) { StatusCode = 404 };
+
+            var (allowed, errorMessage) = await CheckEditGrantForShiftTypeAsync(userId, shiftType);
+            if (!allowed)
+                return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
+
+            var changed = await _deskVisibility!.SetHiddenAsync(shiftTypeId, hidden, userId);
+            if (changed)
+            {
+                var companyId = _tenantResolver.GetCurrentTenantId();
+                var desk = await _db.Companies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.DisplayName ?? c.Name).FirstOrDefaultAsync();
+                var deskLabel = FormattableString.Invariant($"{desk} ({companyId})");
+                await _auditLogService.LogAsync(hidden ? "ShiftTypeHiddenForDesk" : "ShiftTypeShownForDesk", "ShiftType", shiftTypeId,
+                    hidden
+                        ? $"Hid shift type {await AuditLabelAsync(shiftType)} from the calendars of desk {deskLabel}."
+                        : $"Showed shift type {await AuditLabelAsync(shiftType)} again on the calendars of desk {deskLabel}.");
+            }
+            return new JsonResult(new { success = true, hidden });
+        }
+        catch (Exception ex)
+        {
+            LogDeskHideFailed(_logger, ex);
+            return new JsonResult(new { success = false, error = "Failed to update shift type visibility" });
+        }
+    }
+
+    private static readonly Action<ILogger, Exception?> LogDeskHideFailed = LoggerMessage.Define(
+        LogLevel.Error, new EventId(17070, nameof(LogDeskHideFailed)), "Failed to change the per-desk visibility of a shift type");
+
+    /// <summary>PT-07: whether "Hide from my calendar" exists - the annotations switch is on and the visibility service is wired (never fails open).</summary>
+    private async Task<bool> DeskHideAvailableAsync()
+        => _deskVisibility is not null && _annotationFeature is not null && await _annotationFeature.IsEnabledAsync();
 
     // --- Shift Category handlers (gated by ManageShiftCategories on the target molecule) ---
 

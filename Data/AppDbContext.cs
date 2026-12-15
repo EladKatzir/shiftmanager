@@ -96,6 +96,8 @@ public class AppDbContext : DbContext
     // Only ever hide cosmetically; nothing here is read to authorize anything.
     public DbSet<SidebarHideRule> SidebarHideRules => Set<SidebarHideRule>();
     public DbSet<SidebarHideRuleItem> SidebarHideRuleItems => Set<SidebarHideRuleItem>();
+    // PT-07: the shift types a desk hides from its own Shifts calendars ("Hide from my calendar"); tenant-filtered by the desk.
+    public DbSet<DeskHiddenShiftType> DeskHiddenShiftTypes => Set<DeskHiddenShiftType>();
     public DbSet<TeamCalendar> TeamCalendars => Set<TeamCalendar>();
     public DbSet<TeamCalendarMember> TeamCalendarMembers => Set<TeamCalendarMember>();
     public DbSet<DeskTeamView> DeskTeamViews => Set<DeskTeamView>();
@@ -965,6 +967,18 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Rule).WithMany(r => r.Items).HasForeignKey(e => e.RuleId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        // Per-desk shift-type hide (PT-07, PD-4). One row per (desk, shift type). A deleted shift type or desk takes its hide rows (Cascade:
+        // a hide row about nothing has no meaning, and neither delete flow may fail on it). HiddenByUserId is a plain stamp with NO foreign
+        // key, so the user delete (Admin/Users) meets no new reference. The tenant filter ("the viewer's current desk") is registered with
+        // the others above.
+        modelBuilder.Entity<DeskHiddenShiftType>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.CompanyId, e.ShiftTypeId }).IsUnique();
+            entity.HasOne(e => e.ShiftType).WithMany().HasForeignKey(e => e.ShiftTypeId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Company>().WithMany().HasForeignKey(e => e.CompanyId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         // Configure Language Management
         // CompanyLanguageSettings: Unique index on CompanyId (one settings per company)
         modelBuilder.Entity<CompanyLanguageSettings>()
@@ -1199,6 +1213,10 @@ public class AppDbContext : DbContext
 
             modelBuilder.Entity<CompanySettings>()
                 .HasQueryFilter(cs => cs.CompanyId == _tenantResolver.GetCurrentTenantId());
+
+            // PT-07: "Hide from my calendar" is per desk: a desk sees (and writes) only its own hide rows.
+            modelBuilder.Entity<DeskHiddenShiftType>()
+                .HasQueryFilter(e => e.CompanyId == _tenantResolver.GetCurrentTenantId());
 
             // Note: ApiRequestLog does NOT have a query filter — CompanyId is nullable (logs unauthenticated attempts)
 
