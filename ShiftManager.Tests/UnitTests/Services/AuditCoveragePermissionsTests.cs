@@ -257,7 +257,7 @@ public sealed class AuditCoveragePermissionsTests : IDisposable
         row.Action.Should().Be("RoleTemplateGrantAdded");
         row.EntityType.Should().Be("RoleTemplate");
         row.EntityId.Should().Be(900);
-        row.Description.Should().Be($"Added grant 'ViewUsers ({typeId})' on role template 'BRDirector (900)'");
+        row.Description.Should().Be($"Added grant ViewUsers ({typeId}) on role template BRDirector (900)");
         row.Details.Should().Contain("CanOwn=True").And.Contain("CanGive=False");
     }
 
@@ -297,7 +297,7 @@ public sealed class AuditCoveragePermissionsTests : IDisposable
         row.Action.Should().Be("RoleTemplateGrantUpdated");
         row.EntityType.Should().Be("RoleTemplate");
         row.EntityId.Should().Be(900);
-        row.Description.Should().Be($"Updated grant 'ViewUsers ({typeId})' on role template 'BRDirector (900)' (GrantId={grantId})");
+        row.Description.Should().Be($"Updated grant ViewUsers ({typeId}) on role template BRDirector (900) (GrantId={grantId})");
         row.Details.Should().Contain("CanGive=True");
     }
 
@@ -314,7 +314,7 @@ public sealed class AuditCoveragePermissionsTests : IDisposable
         var row = _audit.Entries.Should().ContainSingle().Subject;
         row.Action.Should().Be("RoleTemplateGrantRemoved");
         row.EntityId.Should().Be(900);
-        row.Description.Should().Be($"Removed grant 'ViewUsers ({typeId})' on role template 'BRDirector (900)' (GrantId={grantId})");
+        row.Description.Should().Be($"Removed grant ViewUsers ({typeId}) on role template BRDirector (900) (GrantId={grantId})");
     }
 
     // ---------------------------------------------------------------- REST: AdminGrantsController (repair)
