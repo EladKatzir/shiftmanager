@@ -18009,4 +18009,13 @@
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
   </data>
+  <data name="Calendar_Error_ShiftInstanceBelongsToAnotherDesk" xml:space="preserve">
+    <value>המשמרת שייכת לדסק אחר וניתן למחוק אותה רק משם.</value>
+  </data>
+  <data name="PendingSecondApproval" xml:space="preserve">
+    <value>ממתין לאישור שני</value>
+  </data>
+  <data name="Warning_ShiftProgramService_OverwriteSkippedOtherDesk" xml:space="preserve">
+    <value>דילוג על {0}: המשמרת בתאריך זה שייכת לדסק אחר ולכן נשארה כפי שהיא.</value>
+  </data>
 </root>
