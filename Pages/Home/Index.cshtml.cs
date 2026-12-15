@@ -8,6 +8,7 @@ using ShiftManager.Models.Support;
 using ShiftManager.Services;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -168,7 +169,11 @@ namespace ShiftManager.Pages.Home
 
             // Extract results
             NextShift = nextShiftTask.Result;
-            NextShiftName = NextShift?.ShiftInstance?.ShiftType?.Name;
+            // PT-12b: the badge names the shift type in the viewer's language, resolved for the VIEWED desk (an override a desk
+            // set reads under that desk's tenant; the instance's stamp is provenance, not the desk being looked at).
+            NextShiftName = NextShift?.ShiftInstance?.ShiftType is { } nextType
+                ? await _names.ResolveShiftTypeNameAsync(nextType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name)
+                : null;
             var notifications = notificationsTask.Result;
             var weekShifts = weekShiftsTask.Result;
 

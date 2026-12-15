@@ -365,13 +365,12 @@ public class WidgetService : IWidgetService
             .IgnoreQueryFilters()
             .Where(st => (st.NameEn != null && (st.NameEn.Contains("BR") || st.NameEn.Contains("Katzin")))
                       || st.Key.Contains("BR") || st.Key.Contains("Katzin"))
-            .Select(st => new { st.Id, Name = st.NameEn ?? st.Key })
+            .AsNoTracking()
             .ToListAsync();
 
         if (!brShiftTypes.Any()) return contacts;
 
         var brShiftTypeIds = brShiftTypes.Select(st => st.Id).ToList();
-        var shiftTypeNames = brShiftTypes.ToDictionary(st => st.Id, st => st.Name);
 
         // Security: IgnoreQueryFilters — on-call contacts are cross-company by design
         // PT-15 (PD-1): the desk's on-call people are the assignment rows stamped with the desk; the instance's own stamp
@@ -402,6 +401,12 @@ public class WidgetService : IWidgetService
                 }
             )
             .ToListAsync();
+
+        // PT-12b: the contact's role names the shift type through the company-localization chain, in the viewer's language, for
+        // the desk this widget is built for (one resolution per type actually on duty) - it used to print NameEn ?? Key.
+        var usedTypeIds = onDutyData.Select(d => d.ShiftTypeId).ToHashSet();
+        var shiftTypeNames = await ShiftTypeNames.ResolveAsync(
+            _names, brShiftTypes.Where(st => usedTypeIds.Contains(st.Id)), companyId, CultureInfo.CurrentUICulture.Name);
 
         foreach (var shift in onDutyData)
         {

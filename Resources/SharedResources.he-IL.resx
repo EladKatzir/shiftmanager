@@ -17913,4 +17913,52 @@
   <data name="SidebarRules_Empty" xml:space="preserve">
     <value>עדיין אין כללי סרגל צד. כל אחד רואה את הניווט שההרשאות שלו מאפשרות.</value>
   </data>
+  <data name="Timeline_ShiftTitle" xml:space="preserve">
+    <value>משמרת — {0}</value>
+  </data>
+  <data name="Timeline_ShiftTitleShadowing" xml:space="preserve">
+    <value>משמרת — {0} (צל)</value>
+  </data>
+  <data name="Timeline_Training" xml:space="preserve">
+    <value>חפיפה: {0}</value>
+  </data>
+  <data name="Timeline_Hours" xml:space="preserve">
+    <value>{0:F1} שעות</value>
+  </data>
+  <data name="Timeline_Shadowing" xml:space="preserve">
+    <value>צל: {0}</value>
+  </data>
+  <data name="Timeline_Vacation" xml:space="preserve">
+    <value>חופשה</value>
+  </data>
+  <data name="Timeline_After" xml:space="preserve">
+    <value>אפטר</value>
+  </data>
+  <data name="Timeline_Day" xml:space="preserve">
+    <value>יום</value>
+  </data>
+  <data name="Timeline_DayLabel" xml:space="preserve">
+    <value>יום {0}</value>
+  </data>
+  <data name="Timeline_OneDay" xml:space="preserve">
+    <value>יום אחד</value>
+  </data>
+  <data name="Timeline_Days" xml:space="preserve">
+    <value>{0} ימים</value>
+  </data>
+  <data name="Timeline_OnDutyHakam" xml:space="preserve">
+    <value>כוננות חק״מכו</value>
+  </data>
+  <data name="Timeline_OnDutyLead" xml:space="preserve">
+    <value>כוננות מובילתו</value>
+  </data>
+  <data name="Timeline_Chore" xml:space="preserve">
+    <value>מטלה: {0}</value>
+  </data>
+  <data name="ShiftType_HOME_AM" xml:space="preserve">
+    <value>אפטר (בוקר)</value>
+  </data>
+  <data name="ShiftType_HOME_PM" xml:space="preserve">
+    <value>אפטר (ערב)</value>
+  </data>
 </root>

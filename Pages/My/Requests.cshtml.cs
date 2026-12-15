@@ -121,19 +121,47 @@ public partial class RequestsModel : LocalizedPageModel
             LogFoundAssignments(_logger, userAssignmentIds.Count, userId);
 
             LogLoadingSwapRequests(_logger);
-            MySwapRequests = await _db.SwapRequests
+            var swaps = await _db.SwapRequests
                 .Where(sr => userAssignmentIds.Contains(sr.FromAssignmentId))
                 .OrderByDescending(r => r.CreatedAt)
-                .Select(r => new MySwapRequest
+                .Select(r => new { r.Id, r.FromAssignmentId, r.ToUserId, r.Status, r.CreatedAt })
+                .ToListAsync();
+
+            // PT-12b: each row carries the real offered shift (its date and its type's name in the viewer's language, for the
+            // VIEWED desk) and the target person's name - they used to be placeholders ("Swap Request", "Target User", today).
+            // The shift is read by the person (PD-1: its instance may be stamped with another desk).
+            var swapAssignmentIds = swaps.Select(s => s.FromAssignmentId).Distinct().ToList();
+            var swapShifts = await PersonShiftQueries.AssignmentsOf(_db, userId)
+                .Where(sa => swapAssignmentIds.Contains(sa.Id))
+                .Join(_db.ShiftInstances, sa => sa.ShiftInstanceId, si => si.Id, (sa, si) => new { sa.Id, si.WorkDate, si.ShiftTypeId })
+                .Join(_db.ShiftTypes, x => x.ShiftTypeId, st => st.Id, (x, st) => new { x.Id, x.WorkDate, ShiftType = st })
+                .ToListAsync();
+            var swapTypeNames = await ShiftTypeNames.ResolveAsync(_companyLocalizationService, swapShifts.Select(s => s.ShiftType),
+                _tenantResolver.GetCurrentTenantId(), System.Globalization.CultureInfo.CurrentUICulture.Name);
+            var swapTargetIds = swaps.Where(s => s.ToUserId != null).Select(s => s.ToUserId!.Value).Distinct().ToList();
+            // SECURITY-AUDITED: IgnoreQueryFilters SAFE - display names only, bounded by the target ids of the signed-in person's
+            // OWN swap requests (a target may be a member of another desk); no other column leaves the query.
+            var swapTargetNames = swapTargetIds.Count == 0
+                ? new Dictionary<int, string>()
+                : await _db.Users.IgnoreQueryFilters()
+                    .Where(u => swapTargetIds.Contains(u.Id))
+                    .Select(u => new { u.Id, u.DisplayName })
+                    .ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+            var swapShiftById = swapShifts.ToDictionary(s => s.Id);
+
+            MySwapRequests = swaps.Select(r =>
+            {
+                swapShiftById.TryGetValue(r.FromAssignmentId, out var shift);
+                return new MySwapRequest
                 {
                     Id = r.Id,
-                    ShiftDate = DateOnly.FromDateTime(DateTime.Today), // Will fix with proper join later
-                    ShiftTypeName = "Swap Request", // Will fix with proper join later
-                    ToUserName = "Target User", // Will fix with proper join later
+                    ShiftDate = shift?.WorkDate ?? default,
+                    ShiftTypeName = shift != null ? swapTypeNames[shift.ShiftType.Id] : "",
+                    ToUserName = r.ToUserId is int to && swapTargetNames.TryGetValue(to, out var targetName) ? targetName : "",
                     Status = r.Status.ToString(),
                     CreatedAt = r.CreatedAt
-                })
-                .ToListAsync();
+                };
+            }).ToList();
             LogLoadedSwapRequests(_logger, MySwapRequests.Count, userId);
 
             // Load available shifts for swapping (user's upcoming assignments)

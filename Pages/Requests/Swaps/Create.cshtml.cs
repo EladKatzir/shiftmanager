@@ -8,6 +8,7 @@ using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Requests.Swaps;
@@ -75,8 +76,15 @@ public class CreateModel : LocalizedPageModel
                               join st in _db.ShiftTypes on si.ShiftTypeId equals st.Id
                               where si.WorkDate >= DateOnly.FromDateTime(DateTime.Today)
                               orderby si.WorkDate
-                              select new AssignmentVM(a.Id, $"{si.WorkDate:yyyy-MM-dd} {st.Key}")).ToListAsync();
-        MyAssignments = upcoming;
+                              select new { a.Id, si.WorkDate, ShiftType = st }).ToListAsync();
+
+        // PT-12b: the label names the shift type in the viewer's language (company-localization chain, the VIEWED desk), not its
+        // raw key ("MORNING", "P009_M1"); one resolution per distinct type.
+        var names = await ShiftTypeNames.ResolveAsync(_names, upcoming.Select(u => u.ShiftType),
+            _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
+        MyAssignments = upcoming
+            .Select(u => new AssignmentVM(u.Id, $"{u.WorkDate:yyyy-MM-dd} {names[u.ShiftType.Id]}"))
+            .ToList();
 
         var companyId = _companyContext.GetCompanyIdOrThrow();
         OtherUsers = await _db.Users.Where(u => u.CompanyId == companyId && u.IsActive && u.Id != userId).OrderBy(u => u.DisplayName).ToListAsync();

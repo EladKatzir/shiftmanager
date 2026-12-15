@@ -102,7 +102,9 @@ public class TraineeService : ITraineeService
             await AnnounceTraineeChangeAsync(new[] { assignment.ShiftInstanceId }, assignment.UserId);
 
             // Send notifications
-            var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, assignment.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
+            // PT-12b: named for the VIEWED desk, not the instance's stamp (provenance: the desk of whoever created the row);
+            // a desk's own wording is read through the tenant filter and was never found under the instance's desk.
+            var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
             var shiftInfo = FormatShiftInfo(shiftTypeName, assignment.ShiftInstance.WorkDate);
             var primaryUserName = assignment.User?.DisplayName ?? "an employee";
 
@@ -162,7 +164,9 @@ public class TraineeService : ITraineeService
 
             var traineeId = assignment.TraineeUserId.Value;
             var traineeName = assignment.Trainee?.DisplayName ?? "Trainee";
-            var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, assignment.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
+            // PT-12b: named for the VIEWED desk, not the instance's stamp (provenance: the desk of whoever created the row);
+            // a desk's own wording is read through the tenant filter and was never found under the instance's desk.
+            var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
             var shiftInfo = FormatShiftInfo(shiftTypeName, assignment.ShiftInstance.WorkDate);
 
             assignment.TraineeUserId = null;
@@ -346,7 +350,9 @@ public class TraineeService : ITraineeService
 
             foreach (var assignment in assignments)
             {
-                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, assignment.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
+                // PT-12b: named for the VIEWED desk, not the instance's stamp (provenance: the desk of whoever created the row);
+                // a desk's own wording is read through the tenant filter and was never found under the instance's desk.
+                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
                 var shiftInfo = FormatShiftInfo(shiftTypeName, assignment.ShiftInstance.WorkDate);
 
                 assignment.TraineeUserId = null;
@@ -438,7 +444,9 @@ public class TraineeService : ITraineeService
 
             foreach (var assignment in overlappingAssignments)
             {
-                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, assignment.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
+                // PT-12b: named for the VIEWED desk, not the instance's stamp (provenance: the desk of whoever created the row);
+                // a desk's own wording is read through the tenant filter and was never found under the instance's desk.
+                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(assignment.ShiftInstance.ShiftType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
                 var shiftInfo = FormatShiftInfo(shiftTypeName, assignment.ShiftInstance.WorkDate);
 
                 assignment.TraineeUserId = null;

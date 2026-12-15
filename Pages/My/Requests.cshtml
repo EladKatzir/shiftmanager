@@ -180,11 +180,15 @@
                                                 @Localization.FormatMediumDate(request.ShiftDate)
                                             </span>
                                             <span class="status-badge status-@request.Status.ToLower()">
-                                                @request.Status
+                                                @Localizer[request.Status]
                                             </span>
                                         </div>
                                         <div class="request-item-details">
                                             <span class="text-caption">@request.ShiftTypeName</span>
+                                            @if (!string.IsNullOrEmpty(request.ToUserName))
+                                            {
+                                                <span class="text-caption">@request.ToUserName</span>
+                                            }
                                         </div>
                                     </div>
                                 </div>

@@ -105,7 +105,9 @@ public class ManageModel : LocalizedPageModel
             return RedirectToPage("/AccessDenied");
         }
 
-        TypeDisplayName = Type.Key.StartsWith("CUSTOM_") ? Type.Name : _localizer[$"ShiftType_{Type.Key}"].Value;
+        // PT-12b: the heading names the shift type through the company-localization chain (override, resx, NameHe/NameEn, computed
+        // name) in the viewer's language for the VIEWED desk - it printed the raw resx key's English text before.
+        TypeDisplayName = await _localizationService.ResolveShiftTypeNameAsync(Type, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
 
         // One instance per (shift type, date), whatever desk stamped it — the same lookup as the Calendar/Table assign
         // path; a missing one is created stamped inside the type's scope (never the caller's login desk).
@@ -342,7 +344,9 @@ public class ManageModel : LocalizedPageModel
             // Send notification before removing (only if user is assigned)
             if (a.UserId.HasValue)
             {
-                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(a.ShiftInstance.ShiftType, a.ShiftInstance.CompanyId, CultureInfo.CurrentUICulture.Name);
+                // PT-12b: the VIEWED desk, not the instance's stamp (provenance: the desk of whoever created the row) - the desk's
+                // own wording for the shift type is read through the tenant filter and was never found under the instance's desk.
+                var shiftTypeName = await _localizationService.ResolveShiftTypeNameAsync(a.ShiftInstance.ShiftType, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
                 await _notificationService.CreateShiftRemovedNotificationAsync(
                     a.UserId.Value,
                     shiftTypeName,

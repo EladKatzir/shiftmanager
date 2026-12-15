@@ -32,6 +32,18 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
+    /// <summary>The kit names every instance "P009"; instances generated from a program have no name (their title comes from
+    /// the shift type), so the instance is added with an empty name unless a test gives it one.</summary>
+    private (int InstanceId, int[] SlotIds) AddUnnamed(int shiftTypeId, DateOnly date, int instanceDesk, params (int? UserId, int? SlotDesk)[] slots)
+    {
+        var created = _world.Add(shiftTypeId, date, instanceDesk, slots);
+        var instance = _world.Db.ShiftInstances.Find(created.InstanceId)!;
+        instance.Name = string.Empty;
+        _world.Db.SaveChanges();
+        _world.Db.ChangeTracker.Clear();
+        return created;
+    }
+
     private PersonalTimelineService Service(AppDbContext db)
         => new(db, ResxStringLocalizer.RealResolver(db), new ResxStringLocalizer(), new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own));
 
@@ -48,7 +60,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     [Fact]
     public async Task Shift_InHebrew_TitleAndHoursAreHebrew_OnAnInstanceStampedWithAnotherDesk()
     {
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var he = UiCulture.Set("he-IL");
 
         var shift = Shift(await TimelineAsync(PersonShiftWorld.Viewer));
@@ -61,7 +73,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     [Fact]
     public async Task Shift_InEnglish_TitleAndHoursAreEnglish()
     {
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var en = UiCulture.Set("en-US");
 
         var shift = Shift(await TimelineAsync(PersonShiftWorld.Viewer));
@@ -79,7 +91,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
         type.NameHe = null;
         _world.Db.SaveChanges();
         _world.Db.ChangeTracker.Clear();
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var he = UiCulture.Set("he-IL");
 
         var shift = Shift(await TimelineAsync(PersonShiftWorld.Viewer));
@@ -91,7 +103,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     [Fact]
     public async Task Shift_AnInstanceName_StillWinsAsTheTitle()
     {
-        var created = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        var created = AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         var instance = _world.Db.ShiftInstances.Find(created.InstanceId)!;
         instance.Name = "ערב חג";
         _world.Db.SaveChanges();
@@ -109,7 +121,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
             new CompanyLocalizationOverride { CompanyId = PersonShiftWorld.Hq, Culture = "he-IL", ResourceKey = "P009_M1", OverrideValue = "בוקר של המטה" });
         _world.Db.SaveChanges();
         _world.Db.ChangeTracker.Clear();
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var he = UiCulture.Set("he-IL");
 
         (await TimelineAsync(PersonShiftWorld.Viewer)).Items.Single().Title.Should().Be("משמרת — בוקר של הדסק שלי");
@@ -118,7 +130,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     [Fact]
     public async Task Shift_WithATrainee_SaysTrainingInTheViewersLanguage()
     {
-        var created = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        var created = AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         var slot = _world.Db.ShiftAssignments.Find(created.SlotIds[0])!;
         slot.TraineeUserId = PersonShiftWorld.Trainee;
         _world.Db.SaveChanges();
@@ -133,7 +145,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     [Fact]
     public async Task Shadowing_TheTraineesItem_IsLocalized()
     {
-        var created = _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        var created = AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         var slot = _world.Db.ShiftAssignments.Find(created.SlotIds[0])!;
         slot.TraineeUserId = PersonShiftWorld.Trainee;
         _world.Db.SaveChanges();
@@ -214,7 +226,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     public async Task InHebrew_NoEnglishLiteralSurvives_AnywhereOnTheTimeline()
     {
         SeedOtherItems();
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var he = UiCulture.Set("he-IL");
 
         var timeline = await TimelineAsync(PersonShiftWorld.Viewer);
@@ -228,7 +240,7 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
     public async Task Stats_AndOrdering_AreUnchanged()
     {
         SeedOtherItems();
-        _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
+        AddUnnamed(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Hq, (PersonShiftWorld.Viewer, PersonShiftWorld.Own));
         using var he = UiCulture.Set("he-IL");
 
         var timeline = await TimelineAsync(PersonShiftWorld.Viewer);
