@@ -6763,6 +6763,37 @@ code {
 }
 
 /* ----------------------------------------
+   Calendar Tab Pills (.cal-tab, F-1): readable in every state
+   ----------------------------------------
+   The pills are anchors, so the dark anchor rule above (0,2,1) out-ranks the page's own .cal-tab / .cal-tab--active (0,1,0): the
+   active pill's label was --primary on --primary (1.00:1) and an inactive one 4.28:1. components.css also turns an anchor's
+   :hover (0,5,1) and :active (0,4,1) text into --primary, in every theme, which is the active pill's background; a plain
+   colour cannot win against those, so the colour is !important (components.css stays untouched).
+   The active pill is --primary-strong with --primary-contrast in ONE rule: white on the dark theme's own --primary (#5B9BD5) is
+   only 3.0:1, while --primary-strong (#2A5A8F) is the dark-mode surface for white text (the annotation styles use the same
+   pair, about 6.9:1 in both themes). The rules match by class, so the Admin Tabs preview (span pills) follows the calendar.
+   The active rules come after the inactive ones: same specificity, both !important, the later one wins on the active pill.
+   ---------------------------------------- */
+:root[data-theme="dark"] .cal-tab,
+:root[data-theme="dark"] .cal-tab:hover,
+:root[data-theme="dark"] .cal-tab:active {
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] .cal-tab--active,
+:root[data-theme="dark"] .cal-tab--active:hover,
+:root[data-theme="dark"] .cal-tab--active:active {
+  background: var(--primary-strong);
+  color: var(--primary-contrast) !important;
+}
+
+/* Light theme: the active pill keeps its pair (white on --primary) while hovered or pressed; components.css would make the text --primary. */
+.cal-tab--active:hover,
+.cal-tab--active:active {
+  color: var(--primary-contrast) !important;
+}
+
+/* ----------------------------------------
    Dark Mode: Table Header & Cell Text
    ---------------------------------------- */
 :root[data-theme="dark"] th {
