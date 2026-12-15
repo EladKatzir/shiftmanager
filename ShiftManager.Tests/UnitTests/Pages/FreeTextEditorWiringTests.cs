@@ -262,7 +262,8 @@ public sealed class FreeTextEditorWiringTests
     {
         var js = WithoutComments(EditorJs);
 
-        js.Should().Contain("keyAction(e, { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden })",
+        // PT-08: the context is built first (the arrows add empty / composing / rtl to it); the three fields of U-I1 / R136 are unchanged.
+        js.Should().Contain("var ctx = { fullscreen: fullscreen, alert: !alertEl.hidden, panel: !panelEl.hidden };").And.Contain("var act = keyAction(e, ctx);",
             "U-I1 / R136: Tab cycles inside the editor only while the failure notice or a panel shows, or full screen");
         js.Should().Contain("actionsEl.appendChild(lockable(button('cal-ft-editor__btn cal-ft-editor__btn--primary cal-ft-editor__save'",
             "N1: Save is locked like the other buttons, with the focus rescue");
