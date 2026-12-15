@@ -569,6 +569,13 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<AuditLog>()
             .HasIndex(a => new { a.CompanyId, a.Action });
 
+        // PT-22: "what happened to this person" (structured subject) and "what happened to this entity" (the history popover).
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.SubjectUserId, a.Timestamp });
+
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.CompanyId, a.EntityType, a.EntityId });
+
         modelBuilder.Entity<AuditLog>()
             .HasOne(a => a.User)
             .WithMany()
