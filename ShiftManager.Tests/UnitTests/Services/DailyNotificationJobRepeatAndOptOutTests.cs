@@ -285,6 +285,93 @@ public sealed class DailyNotificationJobRepeatAndOptOutTests : IDisposable
         row.ReceiveDailyDigest.Should().BeTrue("Quiet changes instant e-mails only; an existing, deliberate digest subscription is untouched");
     }
 
+    // ---- D21: a person in Quiet mode gets no digest and no reminder (the opt-out wins) --------------------------------
+
+    [Fact]
+    public async Task AQuietPerson_WithAnOldDigestSubscription_GetsNoDigest()
+    {
+        // The old rows: created by the opt-out path before I-2, digest ON, now Quiet. No data is touched; the send path refuses.
+        SeedTomorrowsShiftOf(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Quiet);
+
+        await RunAsync(BuildJob());
+
+        _mails.Should().BeEmpty("Quiet means no daily digest: the opt-out wins over a digest subscription");
+    }
+
+    [Fact]
+    public async Task AQuietPerson_GetsNoDayBeforeReminder()
+    {
+        SeedTomorrowsShiftOf(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, digestContent: false, reminder: true);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Quiet);
+
+        await RunAsync(BuildJob());
+
+        _mails.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task APersonQuietOnHerHomeDesk_IsNotMailedUnderHerSecondDesk_EitherDeskIsDue()
+    {
+        // Engagement is stored on the home desk's row (the opt-out link resolves the person's own desk); a second-desk row that
+        // is still "Engaged" must not bring the digest back: the opt-out is the PERSON's.
+        SeedTomorrowsShiftOf(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Foreign);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Quiet);
+
+        await RunAsync(BuildJob());
+
+        _mails.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AReEngagedPerson_GetsTheDigestAgain()
+    {
+        SeedTomorrowsShiftOf(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Quiet);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Engaged);
+
+        await RunAsync(BuildJob());
+
+        _mails.Should().ContainSingle("undoing the opt-out (Engaged) restores the subscription the person still has");
+    }
+
+    private NotificationService FinderOn(int desk)
+    {
+        var db = new AppDbContext(_world.World.Options, new PersonShiftWorld.PinnedDeskTenant(desk));
+        return new NotificationService(db, NullLogger<NotificationService>.Instance, new PersonShiftWorld.PinnedDeskTenant(desk),
+            Mock.Of<IMailService>(), Mock.Of<IStringLocalizer<SharedResources>>(), Mock.Of<IConfiguration>(),
+            Mock.Of<ILocalizationService>(), Mock.Of<ICompanyLocalizationService>());
+    }
+
+    [Fact]
+    public async Task TheFinder_LeavesOutAQuietPerson_AndKeepsAnEngagedOne()
+    {
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Colleague, PersonShiftWorld.Own);
+        await Preferences().SetEngagementModeAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own, EngagementMode.Quiet);
+
+        var due = await FinderOn(PersonShiftWorld.Own).GetUsersForDailyDigestAsync(NowUtc(), PersonShiftWorld.Own);
+
+        due.Should().Equal(PersonShiftWorld.Colleague);
+    }
+
+    [Fact]
+    public async Task TheFinder_LeavesOutADeactivatedPerson()
+    {
+        await SeedPreferenceAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Own);
+        await SeedPreferenceAsync(PersonShiftWorld.Colleague, PersonShiftWorld.Own);
+        await DeactivateAsync(PersonShiftWorld.Viewer);
+
+        var due = await FinderOn(PersonShiftWorld.Own).GetUsersForDailyDigestAsync(NowUtc(), PersonShiftWorld.Own);
+
+        due.Should().Equal(PersonShiftWorld.Colleague);
+    }
+
     // ---- I-3: a deactivated user gets neither the digest nor the reminder ---------------------------------------------
 
     private async Task DeactivateAsync(int userId)
