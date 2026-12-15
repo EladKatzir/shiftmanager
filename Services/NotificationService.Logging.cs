@@ -197,4 +197,8 @@ public partial class NotificationService
     [LoggerMessage(EventId = 2067, Level = LogLevel.Information,
         Message = "The day-before reminder for user {UserId} was already delivered today; not sending it again")]
     private static partial void LogDayBeforeAlreadyDelivered(ILogger logger, int userId);
+
+    [LoggerMessage(EventId = 2068, Level = LogLevel.Information,
+        Message = "User {UserId} is in Quiet mode; no digest or reminder is sent")]
+    private static partial void LogDigestUserQuiet(ILogger logger, int userId);
 }

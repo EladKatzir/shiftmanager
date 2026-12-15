@@ -724,6 +724,11 @@ public partial class NotificationService : INotificationService
                          && p.IsActive
                          && p.ReceiveDailyDigest
                          && _db.Users.IgnoreQueryFilters().Any(u => u.Id == p.UserId && u.IsActive)
+                         // D21: the opt-out wins. Engagement is stored per (person, desk) row (the opt-out link writes the home desk's),
+                         // and the OPT-OUT is the person's: any active Quiet row of hers, on any desk, keeps her out. Same probe rules
+                         // as above (bounded by the preference row's own user id; a boolean in, no data out).
+                         && !_db.DailyNotificationPreferences.IgnoreQueryFilters()
+                                .Any(q => q.UserId == p.UserId && q.IsActive && q.EngagementMode == EngagementMode.Quiet)
                          && (crossesMidnight
                              ? (p.PreferredTime >= lowerBound || p.PreferredTime <= upperBound)
                              : (p.PreferredTime >= lowerBound && p.PreferredTime <= upperBound)))
@@ -740,6 +745,18 @@ public partial class NotificationService : INotificationService
             return new List<int>();
         }
     }
+
+    /// <summary>
+    /// D21: is this person in Quiet mode (any active preference row of hers, on any desk)? Engagement is written to the home
+    /// desk's row by the opt-out link and the notification center, but the daily digest is processed per desk, so the answer must
+    /// not depend on which desk's row is being processed.
+    /// </summary>
+    private Task<bool> IsQuietAnywhereAsync(int userId)
+        // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by the person's own user id (a multi-desk person's rows live under
+        // different tenants); only a boolean leaves this method.
+        => _db.DailyNotificationPreferences
+            .IgnoreQueryFilters()
+            .AnyAsync(p => p.UserId == userId && p.IsActive && p.EngagementMode == EngagementMode.Quiet);
 
     /// <summary>
     /// PT-13b D11 re-review (I-1): was this exact mail (same address, same subject) already DELIVERED today (UTC day)? The record
@@ -790,6 +807,14 @@ public partial class NotificationService : INotificationService
             {
                 LogDigestNoPreference(_logger, userId);
                 return false;
+            }
+
+            // D21: a person in Quiet mode gets no daily digest (the opt-out wins over a digest subscription, including the old rows
+            // the opt-out path created with the digest on). Not an error: there is nothing to send.
+            if (await IsQuietAnywhereAsync(userId))
+            {
+                LogDigestUserQuiet(_logger, userId);
+                return true;
             }
 
             // Render this digest under the recipient's learned language (background jobs have no
@@ -1119,6 +1144,13 @@ public partial class NotificationService : INotificationService
             if (prefs == null || (!prefs.RemindBeforeShifts && !prefs.RemindBeforeChores && !prefs.RemindBeforeOnDuty))
             {
                 LogDayBeforeNotEnabled(_logger, userId);
+                return;
+            }
+
+            // D21: a person in Quiet mode gets no day-before reminder either.
+            if (await IsQuietAnywhereAsync(userId))
+            {
+                LogDigestUserQuiet(_logger, userId);
                 return;
             }
 
