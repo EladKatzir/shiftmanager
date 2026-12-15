@@ -43,7 +43,10 @@ public class NavigationServiceTests
         current.SetupGet(c => c.UserId).Returns(1);
         current.SetupGet(c => c.CompanyId).Returns(1);
 
-        return new NavigationService(authz.Object, flags.Object, current.Object);
+        var rules = new Mock<ISidebarRuleService>();
+        rules.Setup(r => r.GetHiddenKeysForUserAsync(It.IsAny<int>())).ReturnsAsync(new System.Collections.Generic.HashSet<string>());
+
+        return new NavigationService(authz.Object, flags.Object, current.Object, rules.Object);
     }
 
     [Fact]

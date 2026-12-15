@@ -5,17 +5,23 @@
 .DESCRIPTION
   Only functions are defined here (no side effects when dot-sourced):
 
-    Resolve-LaneNumber    -Requested <-Lane value> -FromEnv <$env:SM_LANE>   -> 1 or 2 (no lane = 1; the two must agree; anything else throws)
-    Get-LaneConfig        -Lane <1|2> -Temp <%TEMP%>                           -> ordered table: ports, folders, env file (same keys as lane.py)
-    Get-LanePublishName   -Lane <1|2> [-Short <sha7>]                          -> sm-notes-pub[-<sha>][-l2]
+    Get-LaneNumbers                                                            -> 1, 2, 3, 4, 5 (the lanes that exist; every loop over lanes uses this)
+    Resolve-LaneNumber    -Requested <-Lane value> -FromEnv <$env:SM_LANE>   -> 1..5 (no lane = 1; the two must agree; anything else throws)
+    Get-LaneConfig        -Lane <1..5> -Temp <%TEMP%>                          -> ordered table: ports, folders, env file (same keys as lane.py)
+    Get-LanePublishName   -Lane <1..5> [-Short <sha7>]                         -> sm-notes-pub[-<sha>][-lN]
     Test-LanePublishDirName / Test-LanePublishExe                              -> "does this ShiftManager.exe belong to THIS lane?"
-    Get-ForeignDenseLane  -Path <file> -Lane <1|2> -Temp <%TEMP%>              -> the OTHER lane whose dense-data folder holds the file, else 0
+    Get-ForeignDenseLane  -Path <file> -Lane <1..5> -Temp <%TEMP%>             -> the OTHER lane whose dense-data folder holds the file, else 0
     Invoke-LaneDump       -CasesFile <json>                                    -> JSON used by `python lane.py --selftest` to prove parity with lane.py
 
   Lane 1 = 127.0.0.1:5199 (mail 5299), unsuffixed %TEMP% folders: exactly what the scripts used before HX-04.
-  Lane 2 = 127.0.0.1:5198 (mail 5298), the same names with the suffix -l2. A port is never free-form: it comes from the lane.
+  Lane 2 = 127.0.0.1:5198 (mail 5298), the same names with the suffix -l2. Lanes 3-5 (PT-S0): 5197 / 5297 -l3, 5196 / 5296 -l4, 5195 / 5295 -l5
+  (lane N: app port 5200-N, mail sink 5300-N, suffix -lN). A port is never free-form: it comes from the lane.
   Keep this file plain ASCII (Windows PowerShell 5.1 reads BOM-less files in the ANSI code page).
 #>
+
+function Get-LaneNumbers {
+    return @(1, 2, 3, 4, 5)
+}
 
 function Resolve-LaneNumber {
     param([string]$Requested, [string]$FromEnv)
@@ -28,18 +34,19 @@ function Resolve-LaneNumber {
     }
     $chosen = '1'
     if ($null -ne $req) { $chosen = $req } elseif ($null -ne $envLane) { $chosen = $envLane }
-    if ($chosen -cnotmatch '^[12]\z') { throw "lane must be 1 or 2, got '$chosen' (only two lanes exist)" }
+    if ($chosen -cnotmatch '^[1-5]\z') { throw "lane must be 1, 2, 3, 4 or 5, got '$chosen' (only lanes 1-5 exist)" }
     return [int]$chosen
 }
 
 function Get-LaneConfig {
     # Keys are the same snake_case names lane.py's LaneSpec uses (lane.py --selftest compares the two tables).
     param([int]$Lane, [string]$Temp)
-    if (($Lane -ne 1) -and ($Lane -ne 2)) { throw "lane must be 1 or 2, got '$Lane' (only two lanes exist)" }
+    if ((Get-LaneNumbers) -notcontains $Lane) { throw "lane must be 1, 2, 3, 4 or 5, got '$Lane' (only lanes 1-5 exist)" }
+    # lane N: app port 5200-N, mail sink port 5300-N, suffix -lN (lane 1 has no suffix: exactly what the scripts always used)
     $suffix = ''
-    $port = 5199
-    $mailPort = 5299
-    if ($Lane -eq 2) { $suffix = '-l2'; $port = 5198; $mailPort = 5298 }
+    if ($Lane -ne 1) { $suffix = "-l$Lane" }
+    $port = 5200 - $Lane
+    $mailPort = 5300 - $Lane
     $dbDir = Join-Path $Temp ('sm-notes-db' + $suffix)
     return [ordered]@{
         lane       = $Lane
@@ -64,7 +71,7 @@ function Get-ForeignDenseLane {
     param([string]$Path, [int]$Lane, [string]$Temp)
     if ([string]::IsNullOrWhiteSpace($Path)) { return 0 }
     $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
-    foreach ($n in 1, 2) {
+    foreach ($n in (Get-LaneNumbers)) {
         if ($n -eq $Lane) { continue }
         $folder = (Get-LaneConfig -Lane $n -Temp $Temp).dense_dir.TrimEnd('\')
         if (($full -ieq $folder) -or $full.StartsWith($folder + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $n }
@@ -73,20 +80,20 @@ function Get-ForeignDenseLane {
 }
 
 function Get-LanePublishName {
-    # sm-notes-pub (current checkout) / sm-notes-pub-<sha7> (-Build <sha>), plus -l2 on lane 2.
+    # sm-notes-pub (current checkout) / sm-notes-pub-<sha7> (-Build <sha>), plus -lN on lanes 2-5.
     param([int]$Lane, [string]$Short)
     $suffix = ''
-    if ($Lane -eq 2) { $suffix = '-l2' }
+    if ($Lane -ne 1) { $suffix = "-l$Lane" }
     if ([string]::IsNullOrEmpty($Short)) { return ('sm-notes-pub' + $suffix) }
     return ('sm-notes-pub-' + $Short + $suffix)
 }
 
 function Test-LanePublishDirName {
-    # Lane 2: exactly sm-notes-pub[-<7 hex>]-l2. Lane 1: what it always accepted (sm-notes-pub*) EXCEPT a lane-2 name.
+    # Lanes 2-5: exactly sm-notes-pub[-<7 hex>]-lN. Lane 1: what it always accepted (sm-notes-pub*) EXCEPT the publish folder of lanes 2-5.
     param([string]$Name, [int]$Lane)
-    $isLane2 = ($Name -imatch '^sm-notes-pub(-[0-9a-f]{7})?-l2$')
-    if ($Lane -eq 2) { return $isLane2 }
-    return (($Name -like 'sm-notes-pub*') -and (-not $isLane2))
+    $m = [regex]::Match($Name, '^sm-notes-pub(-[0-9a-f]{7})?-l([2-5])$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($Lane -ne 1) { return ($m.Success -and ([int]$m.Groups[2].Value -eq $Lane)) }
+    return (($Name -like 'sm-notes-pub*') -and (-not $m.Success))
 }
 
 function Test-LanePublishExe {
@@ -106,7 +113,7 @@ function Invoke-LaneDump {
     $cases = Get-Content -LiteralPath $CasesFile -Raw | ConvertFrom-Json
     $temp = [string]$cases.temp
     $lanes = [ordered]@{}
-    foreach ($n in 1, 2) { $lanes[[string]$n] = Get-LaneConfig -Lane $n -Temp $temp }
+    foreach ($n in (Get-LaneNumbers)) { $lanes[[string]$n] = Get-LaneConfig -Lane $n -Temp $temp }
     $publish = New-Object System.Collections.Generic.List[object]
     foreach ($c in $cases.publish) { $publish.Add([bool](Test-LanePublishDirName -Name ([string]$c[1]) -Lane ([int]$c[0]))) }
     $exe = New-Object System.Collections.Generic.List[object]

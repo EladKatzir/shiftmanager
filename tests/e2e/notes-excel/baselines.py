@@ -98,8 +98,9 @@ _RE_WIN_PROFILE = re.compile(r"[A-Za-z]:\\Users\\[^\\'\"\s]+")      # C:\Users\<
 # e02fd55 is the historical example (it is the normalizer fixture ``archiveMessage`` in ``compare_baseline.py``). Only the folder NAME is
 # masked, and only as a whole path segment (preceded by a separator, followed by neither a letter,
 # a digit nor a hyphen): sm-notes-db, sm-notes-evid, or a longer name that merely starts like it stay untouched. HX-04: lane 2's publish folder
-# (sm-notes-pub[-<sha>]-l2) is the same folder under another lane, so it gets the same placeholder - a lane-2 capture compares like a lane-1 one.
-_RE_PUB_FOLDER = re.compile(r"(?<=[\\/])sm-notes-pub(?:-[0-9a-f]{7})?(?:-l2)?(?![0-9A-Za-z-])")
+# (sm-notes-pub[-<sha>]-l2) is the same folder under another lane, so it gets the same placeholder - a lane-2 capture compares like a lane-1 one
+# (PT-S0: the same for the publish folders of lanes 3-5, -l3 / -l4 / -l5).
+_RE_PUB_FOLDER = re.compile(r"(?<=[\\/])sm-notes-pub(?:-[0-9a-f]{7})?(?:-l[2-5])?(?![0-9A-Za-z-])")
 PUB_FOLDER_PLACEHOLDER = "sm-notes-pub-<build>"
 _RE_FILE_STAMP = re.compile(r"(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")       # archive_import_1_20261017_154055.zip (run clock)
 _RE_ISO_DATE_FULL = re.compile(r"\d{4}-\d{2}-\d{2}")
