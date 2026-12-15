@@ -25,6 +25,9 @@
     // null - and writes nothing - unless the page is in a draft and the switch is on, or is off with staged notes left over.
     var draftCommitHook = await DraftCommitClientHook.BuildAsync(HttpContext, modeConfig, Model.DraftMode ? Model.ActiveDraftId : null,
         "/Calendar/OnCall?handler=CommitDraft", Localizer["DraftCommit_NotPublished"].Value, Localizer["Draft_ReturnToLive"].Value.Trim());
+    // Just mine param (PT-04 follow-up to M-1), appended to the previous / next links like the Shifts toolbar's justParam: the toggle
+    // survives a period change. Off writes nothing, so the page is byte for byte today's with it off.
+    var justParam = Model.JustMine ? "&JustMine=True" : "";
 }
 
 @* Breadcrumb *@
@@ -80,7 +83,7 @@
             </div>
 
             <div class="cal-toolbar__date-nav cal-toolbar__primary">
-                <a href="?AreaId=@Model.AreaId&Start=@Model.PreviousStart&ViewMode=@Model.ViewMode&DutyTypeFilter=@Model.DutyTypeFilter"
+                <a href="?AreaId=@Model.AreaId&Start=@Model.PreviousStart&ViewMode=@Model.ViewMode&DutyTypeFilter=@Model.DutyTypeFilter@(justParam)"
                    class="btn btn-ghost cal-toolbar__nav-btn"
                    data-cal-nav="prev"
                    title="@Localizer["Previous"]">
@@ -100,7 +103,7 @@
                     </span>
                 </div>
 
-                <a href="?AreaId=@Model.AreaId&Start=@Model.NextStart&ViewMode=@Model.ViewMode&DutyTypeFilter=@Model.DutyTypeFilter"
+                <a href="?AreaId=@Model.AreaId&Start=@Model.NextStart&ViewMode=@Model.ViewMode&DutyTypeFilter=@Model.DutyTypeFilter@(justParam)"
                    class="btn btn-ghost cal-toolbar__nav-btn"
                    data-cal-nav="next"
                    title="@Localizer["Next"]">
