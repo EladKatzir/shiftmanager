@@ -266,12 +266,30 @@ public sealed class PurgeSharedShiftInstanceTests : IDisposable
 
     private static int ScalarInt(string path, string sql)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString();
-        using var conn = new SqliteConnection(cs);
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        // PT-29: the pre-purge copy is a zip holding the database; read the database out of it.
+        string? scratch = null;
+        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            scratch = Path.Combine(Path.GetTempPath(), "pts9", Guid.NewGuid().ToString("N") + ".db");
+            Directory.CreateDirectory(Path.GetDirectoryName(scratch)!);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(zip.Entries.Single(), scratch);
+            path = scratch;
+        }
+
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString();
+            using var conn = new SqliteConnection(cs);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            return Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            if (scratch != null) File.Delete(scratch);
+        }
     }
 
     private void Exec(string sql)

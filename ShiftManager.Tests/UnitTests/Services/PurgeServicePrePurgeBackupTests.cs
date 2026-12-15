@@ -184,7 +184,7 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
             result.BackupPath.Should().NotBeNullOrEmpty();
             File.Exists(result.BackupPath).Should().BeTrue();
             Path.GetDirectoryName(result.BackupPath).Should().Be(backupsFolder);
-            Path.GetFileName(result.BackupPath).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db$");
+            Path.GetFileName(result.BackupPath).Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db\.zip$");
             ScalarText(result.BackupPath, "PRAGMA integrity_check").Should().Be("ok");
         }
         finally
@@ -212,9 +212,9 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
 
         Path.GetDirectoryName(backupPath).Should().Be(_backupsDir);
         var fileName = Path.GetFileName(backupPath);
-        fileName.Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db$");
+        fileName.Should().MatchRegex(@"^pre_purge_\d{8}_\d{6}\.db\.zip$");
         var stamp = DateTime.ParseExact(
-            fileName["pre_purge_".Length..^".db".Length], "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+            fileName["pre_purge_".Length..^".db.zip".Length], "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         stamp.Should().BeOnOrAfter(before.AddSeconds(-1)).And.BeOnOrBefore(after);
         File.Exists(backupPath).Should().BeTrue();
         ScalarLong(backupPath, CountRows).Should().Be(3);
@@ -417,12 +417,30 @@ public sealed class PurgeServicePrePurgeBackupTests : IDisposable
     /// <summary>Reads a standalone database file through its own short-lived, non-pooled connection.</summary>
     private static T Scalar<T>(string path, string sql)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
-        using var conn = new SqliteConnection(cs);
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return (T)Convert.ChangeType(cmd.ExecuteScalar()!, typeof(T), CultureInfo.InvariantCulture);
+        // PT-29: the pre-purge copy is a zip holding the database; read the database out of it.
+        string? scratch = null;
+        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            scratch = Path.Combine(Path.GetTempPath(), "pts9", Guid.NewGuid().ToString("N") + ".db");
+            Directory.CreateDirectory(Path.GetDirectoryName(scratch)!);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(zip.Entries.Single(), scratch);
+            path = scratch;
+        }
+
+        try
+        {
+            var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+            using var conn = new SqliteConnection(cs);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            return (T)Convert.ChangeType(cmd.ExecuteScalar()!, typeof(T), CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            if (scratch != null) File.Delete(scratch);
+        }
     }
 
     private static long ScalarLong(string path, string sql) => Scalar<long>(path, sql);

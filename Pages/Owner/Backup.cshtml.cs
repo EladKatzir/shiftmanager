@@ -39,6 +39,8 @@ public class BackupModel : PageModel
 
     public List<BackupFileInfo> Backups { get; set; } = new();
     public List<BackupFileInfo> SystemBackups { get; set; } = new();
+    public long ManualTotalBytes { get; set; }
+    public long SystemTotalBytes { get; set; }
     // Success / Error properties removed — feedback now flows through TempData → _Layout FeedbackModal bridge.
     public ExportManifest? LastExportInfo { get; set; }
     public bool ShowRestoreBanner { get; set; }
