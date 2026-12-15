@@ -66,6 +66,9 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
     /// <summary>Test seam: runs with the path of a freshly written zip, before it is verified (tamper with it here).</summary>
     internal Action<string>? AfterZipWrittenForTests { get; set; }
 
+    /// <summary>Test seam: how long to wait before reading a zip again after it could not be opened (skeleton: not used yet).</summary>
+    internal TimeSpan ReadRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
+
     private DateTime NowUtc => _time.GetUtcNow().UtcDateTime;
 
     private sealed record ArchiveManifest(string Table, string Month, int Part, int RowCount, long MinId, long MaxId, string Sha256, string CreatedUtc, string AppVersion);

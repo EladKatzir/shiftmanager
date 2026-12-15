@@ -27,8 +27,12 @@ public class ShiftHistoryModel : PageModel
     // PT-27: optional so that a caller that has no archiver (the existing tests) keeps the old behaviour.
     private readonly IMonthlyArchiver? _archiver;
 
-    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService, IMonthlyArchiver? archiver = null)
+    // M-5: the archive hint is only true once the Apply mode has really removed rows (skeleton: not used yet).
+    private readonly HousekeepingSettings? _settings;
+
+    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService, IMonthlyArchiver? archiver = null, HousekeepingSettings? settings = null)
     {
+        _settings = settings;
         _db = db;
         _grantService = grantService;
         _directorService = directorService;
