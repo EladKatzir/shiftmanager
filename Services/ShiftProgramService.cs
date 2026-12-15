@@ -295,12 +295,19 @@ public class ShiftProgramService : IShiftProgramService
                 }
             }
 
-            // Check if instance already exists
+            // Check if instance already exists. PT-17 (PD-1): ShiftInstance.CompanyId is provenance (the desk of whoever created the
+            // row), so the question is "does this shift already have an instance on this date?" - any desk's - exactly the
+            // (shift type, date) key the Shifts calendar, the Table and the Draft commit find an instance by. Asked through the
+            // tenant filter it missed an instance stamped with another desk and created a second one for the same shift and date.
+            // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by the program's own shift type and the single date being
+            // generated; the instance is only reused (its staffing/slots follow this program), and the caller gets back only
+            // instances this generation created or updated. The program itself was loaded through the tenant filter above.
             var existingInstance = await _db.ShiftInstances
-                .FirstOrDefaultAsync(si =>
-                    si.CompanyId == program.CompanyId &&
-                    si.WorkDate == date &&
-                    si.ShiftTypeId == program.ShiftTypeId);
+                .IgnoreQueryFilters()
+                .Where(si => si.WorkDate == date && si.ShiftTypeId == program.ShiftTypeId)
+                .OrderBy(si => si.CompanyId == program.CompanyId ? 0 : 1)
+                .ThenBy(si => si.Id)
+                .FirstOrDefaultAsync();
 
             if (existingInstance != null)
             {
@@ -314,7 +321,10 @@ public class ShiftProgramService : IShiftProgramService
                     existingInstance.UpdatedAt = DateTime.UtcNow;
 
                     // Update assignment slots to match new staffing requirement
+                    // SECURITY-AUDITED: IgnoreQueryFilters SAFE - bounded by the id of the instance found above; slots of a reused
+                    // instance can be stamped with other desks (PD-1), and a filtered read would undercount them.
                     var existingAssignments = await _db.ShiftAssignments
+                        .IgnoreQueryFilters()
                         .Where(a => a.ShiftInstanceId == existingInstance.Id)
                         .ToListAsync();
 
