@@ -55,7 +55,7 @@ The editor header always says which level you are changing ("Whole calendar" or 
 
 | Mode | What a click or Enter does |
 |---|---|
-| **Regular** (default) | Works as the calendar always did. On a cell where you may write Free Text, clicking or Enter opens the editor; where you may only add notes it opens **Add note**. |
+| **Regular** (default) | Works as the calendar always did: a click selects a cell and Enter (or **+**) opens the cell's sheet. On **Overview**, Enter or a double-click opens the Free Text editor; on **Chores**, a click on a cell you may write opens it. |
 | **Quick Entry** | The existing Quick Entry bar. Available where it was available before, on a mouse-driven device. |
 | **Free Text** | Every cell you may write opens the Free Text editor straight away. Offered only if you can write at least one cell. |
 

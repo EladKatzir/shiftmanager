@@ -69,6 +69,6 @@ Paste this file (or point the new session at it) to start. Written 2026-12-15 at
 
 - Owner items and decisions: `docs/notes-excel/07_PLAYTEST_FIXES/00_OWNER_ITEMS_AND_DECISIONS.md`, `06_CONTROLLER_DECISIONS.md`,
   `07_PLANNED_LATER.md`.
-- Tabs research (how tabs and per-tab shift types work): `.superpowers/sdd/06_IMPLEMENTATION_PLAN/research-tabs.md`.
+- Tabs research (how tabs and per-tab shift types work): `docs/notes-excel/07_PLAYTEST_FIXES/09_TABS_RESEARCH.md` (its "gaps" list = 7 small tab issues found, not fixed).
 - Release notes: `docs/notes-excel/release/RELEASE_NOTES.en.md`, `RELEASE_NOTES_PLAYTEST.en.md`.
 - e2e harness: `tests/e2e/notes-excel/README.md`.
