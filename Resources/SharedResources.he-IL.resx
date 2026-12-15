@@ -17907,6 +17907,9 @@
   <data name="Justice_Planned" xml:space="preserve">
     <value>מתוכנן</value>
   </data>
+  <data name="Error_DeskShiftTypesCarryOtherDesksShifts" xml:space="preserve">
+    <value>לדסק יש סוגי משמרות משלו, ו-{0} משמרות מסוגים אלה כוללות שיבוצים של דסקים אחרים. מחיקה או העברה של הדסק ימחקו את השיבוצים האלה, ולכן לא בוצע שום שינוי. יש להסיר או לשבץ מחדש את המשמרות האלה קודם.</value>
+  </data>
   <data name="Nav2_SidebarRules" xml:space="preserve">
     <value>כללי סרגל הצד</value>
   </data>

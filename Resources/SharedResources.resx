@@ -17947,6 +17947,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Justice_Planned" xml:space="preserve">
     <value>Planned</value>
   </data>
+  <data name="Error_DeskShiftTypesCarryOtherDesksShifts" xml:space="preserve">
+    <value>This desk has its own shift types, and {0} shift(s) of those types carry assignments of other desks. Deleting or moving the desk would delete those assignments, so nothing was changed. Remove or reassign those shifts first.</value>
+  </data>
   <data name="Nav2_SidebarRules" xml:space="preserve">
     <value>Sidebar rules</value>
   </data>
