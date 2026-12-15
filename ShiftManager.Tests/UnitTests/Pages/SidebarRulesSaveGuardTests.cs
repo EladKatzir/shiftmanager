@@ -164,7 +164,7 @@ public sealed class SidebarRulesSaveGuardTests : IAsyncLifetime
         var refused = await model.OnPostSaveRuleAsync(Input("Old", new[] { "Nav2_Approvals", "Gone_Old_Key", "Other_Gone_Key" }, created.Id, role: RoleEmployee));
         refused.Should().BeOfType<PageResult>();
         model.View.ErrorKey.Should().Be("SidebarRules_Err_UnknownKey");
-        model.View.ErrorItemKeys.Should().Equal("Other_Gone_Key", "only the key that is neither a registry key nor stored on this rule");
+        model.View.ErrorItemKeys.Should().BeEquivalentTo(new[] { "Other_Gone_Key" }, "only the key that is neither a registry key nor stored on this rule");
         (await StoredRulesAsync()).Single().Items.Select(i => i.NavKey).Should().BeEquivalentTo("Nav2_Approvals", "Gone_Old_Key", "Requests");
     }
 
@@ -198,7 +198,7 @@ public sealed class SidebarRulesSaveGuardTests : IAsyncLifetime
         model.View.ErrorKey.Should().Be("SidebarRules_Err_UnknownKey");
         model.View.ErrorItemKeys.Count.Should().BeInRange(1, 10, "the message names a few keys, not thousands");
         model.View.Editor.UnknownKeys.Should().BeEmpty("forged keys are not echoed back as editor rows");
-        model.View.Editor.Tree.Where(e => e.Checked).Select(e => e.Key).Should().Equal("Nav2_Approvals", "the Owner's valid choice is kept on screen");
+        model.View.Editor.Tree.Where(e => e.Checked).Select(e => e.Key).Should().BeEquivalentTo(new[] { "Nav2_Approvals" }, "the Owner's valid choice is kept on screen");
         (await StoredRulesAsync()).Should().BeEmpty();
         _world.Db.SidebarHideRuleItems.Count().Should().Be(0);
         NothingWasAudited();

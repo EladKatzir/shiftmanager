@@ -45,6 +45,8 @@ public enum SidebarRuleSaveStatus
 
     /// <summary>A rule that hides nothing is meaningless; delete the rule instead.</summary>
     NoItems,
+    /// <summary>A key that is neither a navigation key of the registry nor already stored on the rule being updated (M-1).</summary>
+    UnknownKey,
 }
 
 /// <summary>The outcome of <see cref="ISidebarRuleService.SaveRuleAsync"/>. A refused save changed nothing.</summary>

@@ -60,6 +60,7 @@ public sealed class SidebarRulesPageTests : IAsyncLifetime
         // M-2 (fix round 1): a saved filter must exist, so the role template and job type the tests filter on are real rows.
         _world.Db.RoleTemplates.Add(new RoleTemplate { Id = 5, Key = "Employee", NameKey = "Role_Employee", IsActive = true });
         _world.Db.JobTypes.Add(new JobType { Id = 7, AreaId = 1, Name = "Techno", DisplayName = "Techno", IsActive = true });
+        _world.Db.Molecules.Add(new Molecule { Id = SidebarRuleWorld.MoleculeNorth, AreaId = 1, Name = "North", DisplayName = "North" });
         await _world.Db.SaveChangesAsync();
         _world.Db.ChangeTracker.Clear();
         _rules = _world.NewService();
@@ -300,7 +301,7 @@ public sealed class SidebarRulesPageTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AKeyOver128Characters_IsRefused_AndExactly128IsAccepted()
+    public async Task AKeyOver128Characters_IsRefusedAsTooLong_AndExactly128PassesTheLengthCheck_ButIsStillNotARegistryKey()
     {
         var tooLong = BuildModel();
         await tooLong.OnPostSaveRuleAsync(Input("k", K(new string('k', 129))));
@@ -309,9 +310,11 @@ public sealed class SidebarRulesPageTests : IAsyncLifetime
         tooLong.View.ErrorKey.Should().Be("SidebarRules_Err_KeyTooLong");
         (await StoredRulesAsync()).Should().BeEmpty();
 
+        // Fix round 1 (M-1): the length cap is only the first gate; a 128-character key passes it but is not a registry key.
         var exact = BuildModel();
-        (await exact.OnPostSaveRuleAsync(Input("k", K(new string('k', 128))))).Should().BeOfType<RedirectToPageResult>();
-        (await StoredRulesAsync()).Single().Items.Single().NavKey.Should().HaveLength(128);
+        await exact.OnPostSaveRuleAsync(Input("k", K(new string('k', 128))));
+        exact.View.ErrorKey.Should().Be("SidebarRules_Err_UnknownKey", "128 characters is within the cap, but only registry keys are storable");
+        (await StoredRulesAsync()).Should().BeEmpty();
     }
 
     [Fact]

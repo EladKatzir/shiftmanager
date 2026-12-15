@@ -32,6 +32,13 @@ public interface ISidebarRuleService
     /// </summary>
     Task<int> CountCoveredUsersAsync(SidebarHideRule rule);
 
+    /// <summary>
+    /// "Covers N people" for each of <paramref name="rules"/>, in the same order, with ONE SQL command however many rules there
+    /// are (the rule list showed one query per rule). Each count is exactly what <see cref="CountCoveredUsersAsync"/> gives for
+    /// that rule (same matching rule, active people of every desk, counts only). No rules: no query.
+    /// </summary>
+    Task<IReadOnlyList<int>> CountCoveredUsersForRulesAsync(IReadOnlyList<SidebarHideRule> rules);
+
     // ---- Writes and the editor's reads (PT-20). Only the Owner-only rules page (Grant:AdminAccess) calls these. ----
 
     /// <summary>Every rule with its items, by name. Rule tables are global (no tenant filter).</summary>

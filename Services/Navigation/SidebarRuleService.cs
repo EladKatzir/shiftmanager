@@ -114,11 +114,62 @@ public sealed class SidebarRuleService : ISidebarRuleService
             .CountAsync();
     }
 
+    public async Task<IReadOnlyList<int>> CountCoveredUsersForRulesAsync(IReadOnlyList<SidebarHideRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if (rules.Count == 0) return Array.Empty<int>();
+
+        // SECURITY-AUDITED: IgnoreQueryFilters is SAFE here - same bound as CountCoveredUsersAsync: a rule covers people of EVERY
+        // desk, so the viewed-desk tenant filter must not apply; only four ids per ACTIVE person leave the query (no name, email or
+        // id), the callers are the Owner-only rules page (Grant:AdminAccess) and the result is counts only.
+        var people = await (
+            from u in _db.Users.IgnoreQueryFilters().Where(x => x.IsActive)
+            let homeMolecule = _db.Companies.Where(c => c.Id == u.CompanyId).Select(c => c.MoleculeId).FirstOrDefault()
+            select new { u.RoleTemplateId, u.JobTypeId, Molecule = homeMolecule, u.CompanyId })
+            .ToListAsync();
+
+        // One query for every rule; the matching is the single in-memory rule (SidebarRuleMatcher) over the distinct tuples.
+        var tuples = people
+            .GroupBy(p => new SidebarTuple(p.RoleTemplateId, p.JobTypeId, p.Molecule, p.CompanyId))
+            .Select(g => (Tuple: g.Key, Count: g.Count()))
+            .ToList();
+        var counts = new List<int>(rules.Count);
+        foreach (var rule in rules)
+        {
+            counts.Add(tuples.Where(t => SidebarRuleMatcher.Matches(rule, t.Tuple)).Sum(t => t.Count));
+        }
+        return counts;
+    }
+
     /// <summary>Longest rule name (the column is <c>[MaxLength(120)]</c>).</summary>
     public const int MaxNameLength = 120;
 
     /// <summary>Longest item key (the column is <c>[MaxLength(128)]</c>).</summary>
     public const int MaxKeyLength = 128;
+
+    /// <summary>How many offending keys a refusal names (a forged post of thousands of keys must not become a thousand-key message).</summary>
+    public const int MaxRefusedKeysShown = 10;
+
+    /// <summary>Every navigation key of the registry (hubs, subgroups and pages), exact case: the only keys a save may add (M-1).</summary>
+    private static readonly HashSet<string> RegistryKeys = BuildRegistryKeys();
+
+    /// <summary>True when <paramref name="key"/> is a navigation key of the registry (exact, ordinal).</summary>
+    public static bool IsRegistryKey(string key) => RegistryKeys.Contains(key);
+
+    private static HashSet<string> BuildRegistryKeys()
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(IEnumerable<NavNode> nodes)
+        {
+            foreach (var n in nodes)
+            {
+                keys.Add(n.LocKey);
+                Walk(n.ChildNodes);
+            }
+        }
+        Walk(NavRegistry.Root);
+        return keys;
+    }
 
     public async Task<IReadOnlyList<SidebarHideRule>> ListRulesAsync()
     {
@@ -167,12 +218,38 @@ public sealed class SidebarRuleService : ISidebarRuleService
         if (refused.Count > 0) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NeverHideKey, RefusedKeys: refused);
         if (keys.Count == 0) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NoItems);
 
-        var now = DateTime.UtcNow;
+        SidebarHideRule? rule = null;
         if (input.Id is int id)
         {
-            var rule = await _db.SidebarHideRules.Include(r => r.Items).FirstOrDefaultAsync(r => r.Id == id);
+            rule = await _db.SidebarHideRules.Include(r => r.Items).FirstOrDefaultAsync(r => r.Id == id);
             if (rule is null) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NotFound);
+        }
 
+        // M-1: a key is accepted only when it is a navigation key of the registry, or is already stored on THIS rule (a page that
+        // left the registry stays on the rule and can be unticked). That also bounds a save to the registry's size plus the rule's
+        // own leftovers. The refusal names only the first few offenders.
+        var storedKeys = rule is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : rule.Items.Select(i => i.NavKey).ToHashSet(StringComparer.Ordinal);
+        var unknown = keys.Where(k => !RegistryKeys.Contains(k) && !storedKeys.Contains(k)).ToList();
+        if (unknown.Count > 0)
+        {
+            return new SidebarRuleSaveResult(SidebarRuleSaveStatus.UnknownKey, RefusedKeys: unknown.Take(MaxRefusedKeysShown).ToList());
+        }
+
+        // M-2: a filter id must exist; the id the rule already stores in that same filter is tolerated, so a rule whose target was
+        // deleted can still be renamed or have its items changed (it just cannot be moved to another missing id).
+        if (!await FilterExistsAsync(input.RoleTemplateId, rule?.RoleTemplateId, id => _db.RoleTemplates.AnyAsync(r => r.Id == id))
+            || !await FilterExistsAsync(input.JobTypeId, rule?.JobTypeId, id => _db.JobTypes.AnyAsync(j => j.Id == id))
+            || !await FilterExistsAsync(input.MoleculeId, rule?.MoleculeId, id => _db.Molecules.AnyAsync(m => m.Id == id))
+            || !await FilterExistsAsync(input.DeskCompanyId, rule?.DeskCompanyId, id => _db.Companies.AnyAsync(c => c.Id == id)))
+        {
+            return new SidebarRuleSaveResult(SidebarRuleSaveStatus.BadFilter);
+        }
+
+        var now = DateTime.UtcNow;
+        if (rule is not null)
+        {
             var before = Snapshot(rule);
             rule.Name = name;
             rule.RoleTemplateId = input.RoleTemplateId;
@@ -225,6 +302,11 @@ public sealed class SidebarRuleService : ISidebarRuleService
     }
 
     private static bool IsValidFilter(int? id) => id is null or > 0;
+
+    /// <summary>A null filter ("all") and the id the rule already stores pass; any other id must be a row. Role templates, job
+    /// types, molecules and desks are global tables (no tenant filter), and the Owner pages are system-wide.</summary>
+    private static async Task<bool> FilterExistsAsync(int? id, int? storedId, Func<int, Task<bool>> exists) =>
+        id is null || id == storedId || await exists(id.Value);
 
     private static SidebarRuleSnapshot Snapshot(SidebarHideRule rule) => new(
         rule.Id, rule.Name, rule.RoleTemplateId, rule.JobTypeId, rule.MoleculeId, rule.DeskCompanyId,

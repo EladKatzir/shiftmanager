@@ -49,7 +49,7 @@
         <div class="alert alert--danger" role="alert">
             <div class="alert__content">
                 <p class="alert__message">@(Model.ErrorItemKeys.Count > 0
-                    ? Localizer[errorKey, string.Join(", ", Model.ErrorItemKeys.Select(k => Localizer[k].Value))]
+                    ? Localizer[errorKey, string.Join(", ", Model.ErrorItemKeys.Select(k => errorKey == "SidebarRules_Err_UnknownKey" ? k : Localizer[k].Value))]
                     : Localizer[errorKey])</p>
             </div>
         </div>

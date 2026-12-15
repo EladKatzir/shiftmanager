@@ -117,10 +117,12 @@ public class SidebarRulesModel : PageModel
             {
                 var after = result.After!;
                 var created = result.Before is null;
-                await _audit.LogAsync(
+                // PT-22: an AuditEntry with no CompanyId, so the row belongs to the desk the SERVER resolves (the viewed desk), never to
+                // a value from the request (the rule's own desk filter is data, not the audit desk).
+                await _audit.LogAsync(new AuditEntry(
                     "SidebarRuleSaved", EntityType, after.Id,
-                    string.Create(CultureInfo.InvariantCulture, $"Sidebar rule '{after.Name}' {(created ? "created" : "updated")}"),
-                    SidebarRuleAuditDetails.ForSave(result.Before, after));
+                    string.Create(CultureInfo.InvariantCulture, $"Sidebar rule {RuleLabel(after.Id, after.Name)} {(created ? "created" : "updated")}"),
+                    SidebarRuleAuditDetails.ForSave(result.Before, after)));
                 TempData["SuccessMessage"] = _localizer["SidebarRules_Saved"].Value;
                 return RedirectToPage(new { ruleId = after.Id });
             }
@@ -143,22 +145,31 @@ public class SidebarRulesModel : PageModel
             return RedirectToPage();
         }
 
-        await _audit.LogAsync(
+        await _audit.LogAsync(new AuditEntry(
             "SidebarRuleDeleted", EntityType, deleted.Id,
-            string.Create(CultureInfo.InvariantCulture, $"Sidebar rule '{deleted.Name}' deleted"),
-            SidebarRuleAuditDetails.ForDelete(deleted));
+            string.Create(CultureInfo.InvariantCulture, $"Sidebar rule {RuleLabel(deleted.Id, deleted.Name)} deleted"),
+            SidebarRuleAuditDetails.ForDelete(deleted)));
         TempData["SuccessMessage"] = _localizer["SidebarRules_Deleted"].Value;
         return RedirectToPage();
     }
+
+    /// <summary>"'name' (id)" on one line (a posted name may hold line breaks; an audit description is one line).</summary>
+    private static string RuleLabel(int id, string name) =>
+        string.Create(CultureInfo.InvariantCulture, $"'{string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}' ({id})");
 
     /// <summary>A refused save: HTTP 400, the editor again with what the Owner chose, the reason on top. Nothing was written.</summary>
     private async Task<IActionResult> RefuseAsync(RuleInput input, List<string> postedKeys, SidebarRuleSaveResult result)
     {
         _logger.LogInformation("Sidebar rule save refused: {Status} (rule {RuleId})", result.Status, input.Id);
 
-        // The Owner's choices, as posted: keys the registry knows tick their boxes, the rest stay listed as unknown items
-        // (a key too long to have been stored is not echoed back).
-        var hidden = postedKeys.Select(k => k?.Trim()).Where(k => !string.IsNullOrEmpty(k) && k.Length <= SidebarRuleService.MaxKeyLength)
+        // The Owner's choices, as posted: keys the registry knows tick their boxes; a key the rule already stores stays listed as an
+        // unknown item. Anything else (a forged key, one too long to be stored) is not echoed back as a row.
+        var stored = input.Id is int ruleId && await _rules.GetRuleAsync(ruleId) is { } existing
+            ? existing.Items.Select(i => i.NavKey).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+        var hidden = postedKeys.Select(k => k?.Trim())
+            .Where(k => !string.IsNullOrEmpty(k) && k.Length <= SidebarRuleService.MaxKeyLength
+                && (SidebarRuleService.IsRegistryKey(k) || stored.Contains(k)))
             .Select(k => k!).ToHashSet(StringComparer.Ordinal);
         var editor = await BuildEditorAsync(
             input.Id, input.Name ?? string.Empty,
@@ -181,6 +192,7 @@ public class SidebarRulesModel : PageModel
         SidebarRuleSaveStatus.KeyTooLong => "SidebarRules_Err_KeyTooLong",
         SidebarRuleSaveStatus.NeverHideKey => "SidebarRules_Err_NeverHide",
         SidebarRuleSaveStatus.NoItems => "SidebarRules_Err_NoItems",
+        SidebarRuleSaveStatus.UnknownKey => "SidebarRules_Err_UnknownKey",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Not a refusal"),
     };
 
@@ -361,9 +373,12 @@ public class SidebarRulesModel : PageModel
         var moleculeNames = moleculeOptions.ToDictionary(o => o.Id, o => o.Text);
         var deskNames = deskOptions.ToDictionary(o => o.Id, o => o.Text);
 
+        // One query for every rule's "covers N people" (not one per rule).
+        var coverCounts = await _rules.CountCoveredUsersForRulesAsync(stored);
         var rows = new List<SidebarRuleRow>();
-        foreach (var rule in stored)
+        for (var i = 0; i < stored.Count; i++)
         {
+            var rule = stored[i];
             rows.Add(new SidebarRuleRow
             {
                 Id = rule.Id,
@@ -373,7 +388,7 @@ public class SidebarRulesModel : PageModel
                 Molecule = Describe(rule.MoleculeId, moleculeNames),
                 Desk = Describe(rule.DeskCompanyId, deskNames),
                 ItemCount = rule.Items.Count,
-                Covers = await _rules.CountCoveredUsersAsync(rule),
+                Covers = coverCounts[i],
                 CreatorName = rule.CreatedByUserId is int by && creators.TryGetValue(by, out var creator) ? creator : null,
             });
         }

@@ -18066,4 +18066,7 @@
   <data name="Blueprints_DeleteWarn_NotesLoseShift" xml:space="preserve">
     <value>{1} הערות בתאים ורשומות טקסט חופשי בסוג המשמרת '{0}' יישמרו, אך יאבדו את הקישור למשמרת ולא יוצגו עוד בלוח השנה.</value>
   </data>
+  <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
+    <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
+  </data>
 </root>
