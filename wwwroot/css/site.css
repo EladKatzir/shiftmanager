@@ -6841,6 +6841,23 @@ code {
 }
 
 /* ----------------------------------------
+   Calendar corner without a filter (PT-32 follow-up, F-B)
+   ----------------------------------------
+   calendar.css draws the corner cell ("People" / "Shifts" with its caret) as a dropdown on every calendar: a pointer cursor
+   (.excel-calendar__corner[data-mode], 0,2,0), a caret in the grid markup. Overview and Team have no filter dialog to open, so
+   calendar-lazy-rows.js marks the corner of a page that defines none data-filter-none="1" and it is drawn as the plain cell it
+   is: default cursor, no caret. The cursor rule adds an attribute to calendar.css's selector (0,3,0), so it wins whatever the
+   order of the files; calendar.css stays untouched.
+   ---------------------------------------- */
+.excel-calendar__corner[data-mode][data-filter-none] {
+  cursor: default;
+}
+
+.excel-calendar__corner[data-filter-none] .excel-calendar__mode-chevron {
+  display: none;
+}
+
+/* ----------------------------------------
    Dark Mode: Table Header & Cell Text
    ---------------------------------------- */
 :root[data-theme="dark"] th {

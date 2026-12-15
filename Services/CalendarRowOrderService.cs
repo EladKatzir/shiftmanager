@@ -18,7 +18,8 @@ public class CalendarRowOrderService : ICalendarRowOrderService
         return rows.ToDictionary(o => (o.GroupId, o.RowId), o => o.SortOrder);
     }
 
-    public async Task SaveOrderAsync(int userId, string contextKey, string groupId, IReadOnlyList<string> itemIds)
+    public async Task SaveOrderAsync(int userId, string contextKey, string groupId, IReadOnlyList<string> itemIds,
+        IReadOnlyList<string>? defaultOrder = null)
     {
         // The namespace is rewritten (delete + insert) from the MERGE of the saved order and the sent one (D12, see MergeOrder), so a save
         // from a filtered view (Just mine, a calendar tab, a distribution-list filter) does not wipe the positions of the rows it hides.
@@ -33,6 +34,11 @@ public class CalendarRowOrderService : ICalendarRowOrderService
             .OrderBy(o => o.SortOrder).ThenBy(o => o.RowId)
             .Select(o => o.RowId)
             .ToListAsync();
+        // F-A (D23): with NOTHING stored for this namespace yet there is no order to merge into, and the rows a partial view hides would get no
+        // stored position (the grid draws positioned rows first, so they would jump to the end). The caller's full default order stands in
+        // for the saved one: the stored order becomes that order with the moved visible rows changed, hidden rows in their default slots.
+        if (saved.Count == 0 && defaultOrder is { Count: > 0 })
+            saved = SeedFromDefaultOrder(defaultOrder);
         var merged = MergeOrder(saved, itemIds);
 
         await _db.UserCalendarRowOrders
@@ -53,6 +59,11 @@ public class CalendarRowOrderService : ICalendarRowOrderService
         await _db.SaveChangesAsync();
         if (ownsTransaction) await tx!.CommitAsync();
     }
+
+    /// <summary>The default order as a saved one: each id once (the first occurrence counts - the unique index must never see an id twice),
+    /// empty ids skipped.</summary>
+    private static List<string> SeedFromDefaultOrder(IReadOnlyList<string> defaultOrder) =>
+        defaultOrder.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
     /// D12: the saved order of a namespace with the sent (possibly partial) order merged in. The sent rows take, in the order they were
