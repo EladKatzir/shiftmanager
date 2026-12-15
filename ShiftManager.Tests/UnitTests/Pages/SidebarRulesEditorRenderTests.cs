@@ -209,7 +209,7 @@ public sealed class SidebarRulesEditorRenderTests : IAsyncLifetime
         var decoded = WebUtility.HtmlDecode(html);
         decoded.Should().MatchRegex("Orphan[\\s\\S]*?Unknown");
         Regex.Matches(html, "<form[^>]*data-confirm-modal[^>]*>").Should().HaveCount(2, "one confirmed delete form per rule");
-        foreach (Match form in Regex.Matches(html, "<form[^>]*data-confirm-modal[^>]*>[\\s\\S]*?</form>"))
+        foreach (System.Text.RegularExpressions.Match form in Regex.Matches(html, "<form[^>]*data-confirm-modal[^>]*>[\\s\\S]*?</form>"))
         {
             form.Value.Should().Contain("handler=DeleteRule").And.Contain("name=\"ruleId\"").And.Contain("__RequestVerificationToken");
         }

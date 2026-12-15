@@ -579,7 +579,7 @@ public sealed class SidebarRulesPageTests : IAsyncLifetime
         var result = (JsonResult)await model.OnGetCoverageAsync(5, null, null, null);
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
-        json.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal("count", "the Owner gets a number, never a list of people");
+        json.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(new[] { "count" }, "the Owner gets a number, never a list of people");
     }
 
     [Fact]

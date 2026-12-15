@@ -197,7 +197,8 @@ public sealed class NavPreviewServiceTests : IAsyncLifetime
         var tree = await preview.PreviewForUserAsync(_target.Id);
 
         Keys(tree).Should().Contain("Nav2_Home", "every signed-in person has Home and the null-policy pages");
-        scopes.Should().NotBeEmpty().And.OnlyContain(s => s == new GrantScope(CompanyId: SidebarRuleWorld.DeskAlhut));
+        var homeDeskOnly = new GrantScope(CompanyId: SidebarRuleWorld.DeskAlhut);
+        scopes.Should().NotBeEmpty().And.OnlyContain(s => s == homeDeskOnly);
     }
 
     [Fact]
@@ -221,7 +222,7 @@ public sealed class NavPreviewServiceTests : IAsyncLifetime
         parameters.Should().NotContain(typeof(ICurrentUserService));
         parameters.Should().NotContain(typeof(IAuthorizationService));
         parameters.Should().NotContain(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor));
-        typeof(INavPreviewService).GetMethods().Select(m => m.Name).Should().Equal("PreviewForUserAsync", "the preview has exactly one entry point");
+        typeof(INavPreviewService).GetMethods().Select(m => m.Name).Should().Equal(new[] { "PreviewForUserAsync" }, "the preview has exactly one entry point");
     }
 
     [Fact]

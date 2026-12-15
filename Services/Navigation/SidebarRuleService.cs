@@ -114,6 +114,127 @@ public sealed class SidebarRuleService : ISidebarRuleService
             .CountAsync();
     }
 
+    /// <summary>Longest rule name (the column is <c>[MaxLength(120)]</c>).</summary>
+    public const int MaxNameLength = 120;
+
+    /// <summary>Longest item key (the column is <c>[MaxLength(128)]</c>).</summary>
+    public const int MaxKeyLength = 128;
+
+    public async Task<IReadOnlyList<SidebarHideRule>> ListRulesAsync()
+    {
+        // The rule tables are global (no tenant filter), so there is nothing to bypass.
+        return await _db.SidebarHideRules.AsNoTracking()
+            .Include(r => r.Items)
+            .OrderBy(r => r.Name).ThenBy(r => r.Id)
+            .ToListAsync();
+    }
+
+    public async Task<SidebarHideRule?> GetRuleAsync(int ruleId)
+    {
+        return await _db.SidebarHideRules.AsNoTracking()
+            .Include(r => r.Items)
+            .FirstOrDefaultAsync(r => r.Id == ruleId);
+    }
+
+    public async Task<SidebarRuleSaveResult> SaveRuleAsync(SidebarRuleInput input, int? actingUserId)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var name = (input.Name ?? string.Empty).Trim();
+        if (name.Length == 0) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NameRequired);
+        if (name.Length > MaxNameLength) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NameTooLong);
+
+        if (!IsValidFilter(input.RoleTemplateId) || !IsValidFilter(input.JobTypeId)
+            || !IsValidFilter(input.MoleculeId) || !IsValidFilter(input.DeskCompanyId))
+        {
+            return new SidebarRuleSaveResult(SidebarRuleSaveStatus.BadFilter);
+        }
+
+        // Keys: trimmed, blanks and duplicates dropped, ordinal like the filter that reads them.
+        var keys = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in input.NavKeys ?? Array.Empty<string>())
+        {
+            var key = raw?.Trim();
+            if (string.IsNullOrEmpty(key)) continue;
+            if (key.Length > MaxKeyLength) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.KeyTooLong);
+            if (seen.Add(key)) keys.Add(key);
+        }
+
+        // The lockout guard, enforced on the way IN as well as on the way out (NavTreeFilter): exactly the never-hide pages are
+        // refused; a hub that merely contains one is fine (the filter keeps the protected pages inside it).
+        var refused = keys.Where(k => NavTreeFilter.NeverHideKeys.Contains(k)).ToList();
+        if (refused.Count > 0) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NeverHideKey, RefusedKeys: refused);
+        if (keys.Count == 0) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NoItems);
+
+        var now = DateTime.UtcNow;
+        if (input.Id is int id)
+        {
+            var rule = await _db.SidebarHideRules.Include(r => r.Items).FirstOrDefaultAsync(r => r.Id == id);
+            if (rule is null) return new SidebarRuleSaveResult(SidebarRuleSaveStatus.NotFound);
+
+            var before = Snapshot(rule);
+            rule.Name = name;
+            rule.RoleTemplateId = input.RoleTemplateId;
+            rule.JobTypeId = input.JobTypeId;
+            rule.MoleculeId = input.MoleculeId;
+            rule.DeskCompanyId = input.DeskCompanyId;
+            rule.UpdatedAt = now;
+
+            var wanted = new HashSet<string>(keys, StringComparer.Ordinal);
+            foreach (var gone in rule.Items.Where(i => !wanted.Contains(i.NavKey)).ToList())
+            {
+                _db.SidebarHideRuleItems.Remove(gone);
+            }
+            var kept = rule.Items.Where(i => wanted.Contains(i.NavKey)).Select(i => i.NavKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in keys.Where(k => !kept.Contains(k)))
+            {
+                rule.Items.Add(new SidebarHideRuleItem { NavKey = key });
+            }
+
+            await _db.SaveChangesAsync();
+            return new SidebarRuleSaveResult(SidebarRuleSaveStatus.Saved, before, Snapshot(rule.Id, name, input, keys));
+        }
+
+        var created = new SidebarHideRule
+        {
+            Name = name,
+            RoleTemplateId = input.RoleTemplateId,
+            JobTypeId = input.JobTypeId,
+            MoleculeId = input.MoleculeId,
+            DeskCompanyId = input.DeskCompanyId,
+            CreatedByUserId = actingUserId,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Items = keys.Select(k => new SidebarHideRuleItem { NavKey = k }).ToList(),
+        };
+        _db.SidebarHideRules.Add(created);
+        await _db.SaveChangesAsync();
+        return new SidebarRuleSaveResult(SidebarRuleSaveStatus.Saved, null, Snapshot(created.Id, name, input, keys));
+    }
+
+    public async Task<SidebarRuleSnapshot?> DeleteRuleAsync(int ruleId)
+    {
+        var rule = await _db.SidebarHideRules.Include(r => r.Items).FirstOrDefaultAsync(r => r.Id == ruleId);
+        if (rule is null) return null;
+
+        var snapshot = Snapshot(rule);
+        _db.SidebarHideRules.Remove(rule); // the items go with it (cascade; EF removes the loaded ones itself)
+        await _db.SaveChangesAsync();
+        return snapshot;
+    }
+
+    private static bool IsValidFilter(int? id) => id is null or > 0;
+
+    private static SidebarRuleSnapshot Snapshot(SidebarHideRule rule) => new(
+        rule.Id, rule.Name, rule.RoleTemplateId, rule.JobTypeId, rule.MoleculeId, rule.DeskCompanyId,
+        rule.Items.Select(i => i.NavKey).OrderBy(k => k, StringComparer.Ordinal).ToList());
+
+    private static SidebarRuleSnapshot Snapshot(int id, string name, SidebarRuleInput input, IReadOnlyList<string> keys) => new(
+        id, name, input.RoleTemplateId, input.JobTypeId, input.MoleculeId, input.DeskCompanyId,
+        keys.OrderBy(k => k, StringComparer.Ordinal).ToList());
+
+
     private static HashSet<string> WithoutNeverHide(IEnumerable<string> keys)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
