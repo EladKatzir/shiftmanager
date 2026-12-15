@@ -57,6 +57,11 @@ public sealed class SidebarRulesPageTests : IAsyncLifetime
         _world = await SidebarRuleWorld.CreateAsync();
         var owner = await _world.AddUserAsync(SidebarRuleWorld.DeskAlhut, roleTemplateId: 1, jobTypeId: null);
         owner.Id.Should().Be(OwnerId, "the world numbers its users from 100; the first one is the acting Owner");
+        // M-2 (fix round 1): a saved filter must exist, so the role template and job type the tests filter on are real rows.
+        _world.Db.RoleTemplates.Add(new RoleTemplate { Id = 5, Key = "Employee", NameKey = "Role_Employee", IsActive = true });
+        _world.Db.JobTypes.Add(new JobType { Id = 7, AreaId = 1, Name = "Techno", DisplayName = "Techno", IsActive = true });
+        await _world.Db.SaveChangesAsync();
+        _world.Db.ChangeTracker.Clear();
         _rules = _world.NewService();
     }
 
