@@ -132,16 +132,23 @@ public class IndexModel : PageModel
             userMoleculeId = userCompany?.MoleculeId;
         }
 
+        // D3: only molecules inside the caller's ManageHomeTypes scope (the scope the POST handlers enforce) are listed or can be opened.
+        var manageable = await _grantService.ManageableMoleculeIdsAsync(User, GrantKey);
+
         AvailableMolecules = await _db.Molecules
             .IgnoreQueryFilters()
-            .Where(m => m.IsActive)
+            .Where(m => m.IsActive && manageable.Contains(m.Id))
             .Include(m => m.Area)
             .OrderBy(m => m.Area.Name).ThenBy(m => m.Name)
             .Select(m => new MoleculeOption(m.Id, $"{m.Area.DisplayName} / {m.DisplayName}"))
             .ToListAsync();
 
-        // Default to user's own molecule
-        if (!MoleculeId.HasValue && userMoleculeId.HasValue)
+        // A molecule asked for outside the scope is ignored, as if none had been asked for.
+        if (MoleculeId.HasValue && !manageable.Contains(MoleculeId.Value))
+            MoleculeId = null;
+
+        // Default to user's own molecule (when it is in scope)
+        if (!MoleculeId.HasValue && userMoleculeId.HasValue && manageable.Contains(userMoleculeId.Value))
             MoleculeId = userMoleculeId.Value;
         else if (!MoleculeId.HasValue && AvailableMolecules.Count > 0)
             MoleculeId = AvailableMolecules[0].Id;

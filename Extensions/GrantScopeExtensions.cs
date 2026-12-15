@@ -16,10 +16,20 @@ public static class GrantScopeExtensions
     /// </summary>
     public static async Task<bool> CoversMoleculeAsync(this IGrantService grants, ClaimsPrincipal user, string grantKey, int moleculeId)
     {
-        if (!int.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
-            return false;
-
-        var accessible = await grants.GetAccessibleMoleculeIdsForGrantAsync(userId, grantKey);
+        var accessible = await grants.ManageableMoleculeIdsAsync(user, grantKey);
         return accessible.Contains(moleculeId);
+    }
+
+    /// <summary>
+    /// D3: the molecules the signed-in user may act on for <paramref name="grantKey"/> (empty when there is no user-id claim or no grant).
+    /// The POST guards ask <see cref="CoversMoleculeAsync"/> about one molecule; the GET lists of the same pages are filtered with this set,
+    /// so what a page shows and what its handlers accept are the same scope.
+    /// </summary>
+    public static async Task<List<int>> ManageableMoleculeIdsAsync(this IGrantService grants, ClaimsPrincipal user, string grantKey)
+    {
+        if (!int.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId))
+            return new List<int>();
+
+        return await grants.GetAccessibleMoleculeIdsForGrantAsync(userId, grantKey);
     }
 }

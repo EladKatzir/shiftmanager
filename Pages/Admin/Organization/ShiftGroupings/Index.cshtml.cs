@@ -82,8 +82,16 @@ public class IndexModel : LocalizedPageModel
 
     private async Task LoadDataAsync()
     {
+        // D3: the page lists only what the caller's ManageShiftGroupings scope covers (the scope the POST handlers enforce): the groupings of
+        // those molecules, those molecules, the desks inside them, and the job types of their areas (or of those molecules).
+        var manageable = await _grantService.ManageableMoleculeIdsAsync(User, GrantKey);
+        // SECURITY-AUDITED: SAFE — Molecule has no tenant filter; bounded by the caller's own manageable molecule ids.
+        var manageableAreaIds = await _db.Molecules.IgnoreQueryFilters()
+            .Where(m => manageable.Contains(m.Id)).Select(m => m.AreaId).Distinct().ToListAsync();
+
         ShiftGroupings = (await _db.ShiftGroupings
             .IgnoreQueryFilters()
+            .Where(sg => manageable.Contains(sg.MoleculeId))
             .Include(sg => sg.Molecule)
             .Include(sg => sg.Companies)
             .Include(sg => sg.JobTypes)
@@ -106,7 +114,7 @@ public class IndexModel : LocalizedPageModel
 
         AvailableMolecules = (await _db.Molecules
             .IgnoreQueryFilters()
-            .Where(m => m.IsActive)
+            .Where(m => m.IsActive && manageable.Contains(m.Id))
             .Include(m => m.Area)
             .Select(m => new MoleculeOption(m.Id, m.DisplayName, m.Area.DisplayName))
             .ToListAsync())
@@ -116,6 +124,7 @@ public class IndexModel : LocalizedPageModel
 
         AvailableCompanies = (await _db.Companies
             .IgnoreQueryFilters()
+            .Where(c => c.MoleculeId.HasValue && manageable.Contains(c.MoleculeId.Value))
             .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .ToListAsync())
             .Select(c => new CompanyOption(c.Id, Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe)))
@@ -124,6 +133,7 @@ public class IndexModel : LocalizedPageModel
 
         var allActiveJobTypes = await _jobTypeService.GetAllJobTypesAsync();
         AvailableJobTypes = allActiveJobTypes
+            .Where(jt => jt.MoleculeId.HasValue ? manageable.Contains(jt.MoleculeId.Value) : manageableAreaIds.Contains(jt.AreaId))
             .Select(jt => new JobTypeOption(jt.Id, jt.DisplayName, jt.Area?.DisplayName ?? ""))
             .OrderBy(jt => jt.AreaName)
             .ThenBy(jt => jt.Name)
