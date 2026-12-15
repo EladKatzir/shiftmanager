@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Services.Housekeeping;
 
 namespace ShiftManager.Pages.Api.Calendar;
 
@@ -23,11 +24,15 @@ public class ShiftHistoryModel : PageModel
     private readonly IGrantService _grantService;
     private readonly IDirectorService _directorService;
 
-    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService)
+    // PT-27: optional so that a caller that has no archiver (the existing tests) keeps the old behaviour.
+    private readonly IMonthlyArchiver? _archiver;
+
+    public ShiftHistoryModel(AppDbContext db, IGrantService grantService, IDirectorService directorService, IMonthlyArchiver? archiver = null)
     {
         _db = db;
         _grantService = grantService;
         _directorService = directorService;
+        _archiver = archiver;
     }
 
     public async Task<IActionResult> OnGetAsync(int? userId, int? instanceId, int limit = 50)
