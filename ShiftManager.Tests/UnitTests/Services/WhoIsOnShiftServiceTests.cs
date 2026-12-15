@@ -6,6 +6,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
+using ShiftManager.Tests.Helpers;
 
 namespace ShiftManager.Tests.UnitTests.Services;
 
@@ -86,7 +87,7 @@ public sealed class WhoIsOnShiftServiceTests : IAsyncLifetime
         var grant = new Mock<IGrantService>();
         grant.Setup(g => g.GetAccessibleMoleculeIdsForGrantAsync(It.IsAny<int>(), "ViewShifts"))
             .ReturnsAsync(accessibleMoleculeIds ?? new List<int> { MoleculeId });
-        return new WhoIsOnShiftService(_db, grant.Object);
+        return new WhoIsOnShiftService(_db, grant.Object, new ShiftNameResolverDouble().Object, Mock.Of<ITenantResolver>());
     }
 
     private async Task<ShiftInstance> SeedTodayInstanceAsync(int shiftTypeId, int staffingRequired = 2)

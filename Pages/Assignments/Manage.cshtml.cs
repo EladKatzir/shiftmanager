@@ -58,6 +58,9 @@ public class ManageModel : LocalizedPageModel
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
 
     public ShiftType? Type { get; set; }
+
+    /// <summary>The shift type's name for the page heading (PT-12b: the viewer's language, resolved for the viewer's desk).</summary>
+    public string? TypeDisplayName { get; set; }
     public ShiftInstance Instance { get; set; } = default!;
     public List<(int AssignmentId, string UserLabel, int? TraineeUserId, string? TraineeName)> Assigned { get; set; } = new();
 
@@ -101,6 +104,8 @@ public class ManageModel : LocalizedPageModel
             _logger.LogWarning("User {UserId} attempted to access shift type {ShiftTypeId} without the right to assign it", currentUserId, ShiftTypeId);
             return RedirectToPage("/AccessDenied");
         }
+
+        TypeDisplayName = Type.Key.StartsWith("CUSTOM_") ? Type.Name : _localizer[$"ShiftType_{Type.Key}"].Value;
 
         // One instance per (shift type, date), whatever desk stamped it — the same lookup as the Calendar/Table assign
         // path; a missing one is created stamped inside the type's scope (never the caller's login desk).

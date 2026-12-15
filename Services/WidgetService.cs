@@ -56,17 +56,20 @@ public class WidgetService : IWidgetService
     private readonly IGrantService _grantService;
     private readonly IStoreService _storeService;
     private readonly IQuickInfoConfigService _configService;
+    private readonly ICompanyLocalizationService _names;
 
     public WidgetService(
         AppDbContext context,
         IGrantService grantService,
         IStoreService storeService,
-        IQuickInfoConfigService configService)
+        IQuickInfoConfigService configService,
+        ICompanyLocalizationService names)
     {
         _context = context;
         _grantService = grantService;
         _storeService = storeService;
         _configService = configService;
+        _names = names;
     }
 
     public async Task<OnCallWidgetData> BuildOnCallWidgetAsync(int userId, int currentCompanyId = 0, int moleculeId = 0)

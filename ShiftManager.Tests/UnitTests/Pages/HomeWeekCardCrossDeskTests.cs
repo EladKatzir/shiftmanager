@@ -33,7 +33,9 @@ public sealed class HomeWeekCardCrossDeskTests : IDisposable
             grantService: Mock.Of<IGrantService>(),
             logger: NullLogger<IndexModel>.Instance,
             whoIsOnShiftService: Mock.Of<IWhoIsOnShiftService>(),
-            announcementService: Mock.Of<IAnnouncementService>());
+            announcementService: Mock.Of<IAnnouncementService>(),
+            names: new ShiftNameResolverDouble().Object,
+            tenantResolver: new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own));
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(

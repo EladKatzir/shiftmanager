@@ -23,8 +23,10 @@ namespace ShiftManager.Pages.Home
         private readonly ILogger<IndexModel> _logger;
         private readonly IWhoIsOnShiftService _whoIsOnShiftService;
         private readonly IAnnouncementService _announcementService;
+        private readonly ICompanyLocalizationService _names;
+        private readonly ITenantResolver _tenantResolver;
 
-        public IndexModel(AppDbContext context, ICompanyContext companyContext, IGrantService grantService, ILogger<IndexModel> logger, IWhoIsOnShiftService whoIsOnShiftService, IAnnouncementService announcementService)
+        public IndexModel(AppDbContext context, ICompanyContext companyContext, IGrantService grantService, ILogger<IndexModel> logger, IWhoIsOnShiftService whoIsOnShiftService, IAnnouncementService announcementService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
         {
             _context = context;
             _companyContext = companyContext;
@@ -32,10 +34,15 @@ namespace ShiftManager.Pages.Home
             _logger = logger;
             _whoIsOnShiftService = whoIsOnShiftService;
             _announcementService = announcementService;
+            _names = names;
+            _tenantResolver = tenantResolver;
         }
 
         // Common properties (all users)
         public ShiftAssignment? NextShift { get; set; }
+
+        /// <summary>The next shift's type name for the badge. PT-12b: in the viewer's language (see LoadCommonDataAsync).</summary>
+        public string? NextShiftName { get; set; }
         public int UnreadNotificationsCount { get; set; }
         public List<UserNotification> RecentNotifications { get; set; } = new();
         public int ShiftsThisWeek { get; set; }
@@ -161,6 +168,7 @@ namespace ShiftManager.Pages.Home
 
             // Extract results
             NextShift = nextShiftTask.Result;
+            NextShiftName = NextShift?.ShiftInstance?.ShiftType?.Name;
             var notifications = notificationsTask.Result;
             var weekShifts = weekShiftsTask.Result;
 

@@ -21,8 +21,10 @@ public class CreateModel : LocalizedPageModel
     private readonly IAuditLogService _auditLogService;
     private readonly IBusyService _busyService;
     private readonly INotificationService _notificationService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
-    public CreateModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ICompanyContext companyContext, IGrantService grantService, IAuditLogService auditLogService, IBusyService busyService, INotificationService notificationService)
+    public CreateModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ICompanyContext companyContext, IGrantService grantService, IAuditLogService auditLogService, IBusyService busyService, INotificationService notificationService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
         : base(localizer)
     {
         _db = db;
@@ -31,6 +33,8 @@ public class CreateModel : LocalizedPageModel
         _auditLogService = auditLogService;
         _busyService = busyService;
         _notificationService = notificationService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     /// <summary>

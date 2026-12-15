@@ -15,7 +15,7 @@
     new BreadcrumbItem { Label = Localizer["ManageAssignments"], IsActive = true }
 })
 
-<h2>Assignments — @Model.Date.ToString("ddd, MMM d") — @(Model.Type != null ? (Model.Type.Key.StartsWith("CUSTOM_") ? Model.Type.Name : Localizer[$"ShiftType_{Model.Type.Key}"].Value) : "")</h2>
+<h2>Assignments — @Model.Date.ToString("ddd, MMM d") — @(Model.Type != null ? Model.TypeDisplayName : "")</h2>
 
 <div class="card">
     <div style="display:flex; gap:1rem; align-items:center; justify-content:space-between">

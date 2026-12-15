@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Models.Schedule;
 using ShiftManager.Models.Support;
+using ShiftManager.Resources;
 
 namespace ShiftManager.Services;
 
@@ -20,8 +22,17 @@ namespace ShiftManager.Services;
 public class PersonalTimelineService : IPersonalTimelineService
 {
     private readonly AppDbContext _db;
+    private readonly ICompanyLocalizationService _names;
+    private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly ITenantResolver _tenantResolver;
 
-    public PersonalTimelineService(AppDbContext db) => _db = db;
+    public PersonalTimelineService(AppDbContext db, ICompanyLocalizationService names, IStringLocalizer<SharedResources> localizer, ITenantResolver tenantResolver)
+    {
+        _db = db;
+        _names = names;
+        _localizer = localizer;
+        _tenantResolver = tenantResolver;
+    }
 
     public async Task<PersonalTimeline> GetTimelineAsync(int userId, DateOnly rangeStart, DateOnly rangeEnd)
     {

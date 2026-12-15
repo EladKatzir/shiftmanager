@@ -1,4 +1,5 @@
 using FluentAssertions;
+using ShiftManager.Data;
 using ShiftManager.Models.Schedule;
 using ShiftManager.Services;
 using ShiftManager.Tests.Helpers;
@@ -17,6 +18,9 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
+    private static PersonalTimelineService Service(AppDbContext db)
+        => new(db, new ShiftNameResolverDouble().Object, new ResxStringLocalizer(), new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own));
+
     private static IEnumerable<DateOnly> ShiftDates(PersonalTimeline t)
         => t.Items.Where(i => i.Type == ItemType.Shift).Select(i => i.Date).OrderBy(d => d);
 
@@ -25,7 +29,7 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
     {
         _world.SeedTaliaWeek();
         using var db = _world.ForDesk(PersonShiftWorld.Own);
-        var service = new PersonalTimelineService(db);
+        var service = Service(db);
 
         var timeline = await service.GetTimelineAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Day(0), PersonShiftWorld.Day(4));
 
@@ -39,7 +43,7 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
     {
         _world.SeedTaliaWeek();
         using var db = _world.ForDesk(PersonShiftWorld.Own);
-        var service = new PersonalTimelineService(db);
+        var service = Service(db);
 
         var timeline = await service.GetTimelineAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Day(2), PersonShiftWorld.Day(2));
 
@@ -53,7 +57,7 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
     {
         _world.SeedTaliaWeek();
         using var db = _world.ForDesk(PersonShiftWorld.Own);
-        var service = new PersonalTimelineService(db);
+        var service = Service(db);
 
         var timeline = await service.GetTimelineAsync(PersonShiftWorld.Other, PersonShiftWorld.Day(0), PersonShiftWorld.Day(6));
 
@@ -69,7 +73,7 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
         _world.Db.ChangeTracker.Clear();
 
         using var db = _world.ForDesk(PersonShiftWorld.Own);
-        var service = new PersonalTimelineService(db);
+        var service = Service(db);
 
         var timeline = await service.GetTimelineAsync(PersonShiftWorld.Trainee, PersonShiftWorld.Day(0), PersonShiftWorld.Day(6));
 
@@ -83,7 +87,7 @@ public sealed class PersonalTimelineCrossDeskTests : IDisposable
     {
         _world.Add(PersonShiftWorld.Normal, PersonShiftWorld.Day(2), PersonShiftWorld.Own, (PersonShiftWorld.Viewer, null));
         using var db = _world.ForDesk(PersonShiftWorld.Own);
-        var service = new PersonalTimelineService(db);
+        var service = Service(db);
 
         var timeline = await service.GetTimelineAsync(PersonShiftWorld.Viewer, PersonShiftWorld.Day(0), PersonShiftWorld.Day(6));
 

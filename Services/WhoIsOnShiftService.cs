@@ -8,11 +8,15 @@ public class WhoIsOnShiftService : IWhoIsOnShiftService
 {
     private readonly AppDbContext _db;
     private readonly IGrantService _grantService;
+    private readonly ICompanyLocalizationService _names;
+    private readonly ITenantResolver _tenantResolver;
 
-    public WhoIsOnShiftService(AppDbContext db, IGrantService grantService)
+    public WhoIsOnShiftService(AppDbContext db, IGrantService grantService, ICompanyLocalizationService names, ITenantResolver tenantResolver)
     {
         _db = db;
         _grantService = grantService;
+        _names = names;
+        _tenantResolver = tenantResolver;
     }
 
     /// <inheritdoc />

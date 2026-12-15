@@ -78,7 +78,8 @@ public sealed class SwapOffersCrossDeskTests : IDisposable
         var company = new Mock<ICompanyContext>();
         company.Setup(c => c.GetCompanyIdOrThrow()).Returns(PersonShiftWorld.Own);
         var model = new CreateModel(Localizer().Object, db, company.Object, Grants("RequestSwap").Object,
-            Mock.Of<IAuditLogService>(), BusyServiceMockFactory.NoOp(), Mock.Of<INotificationService>());
+            Mock.Of<IAuditLogService>(), BusyServiceMockFactory.NoOp(), Mock.Of<INotificationService>(),
+            new ShiftNameResolverDouble().Object, new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own));
         var http = Http(userId);
         model.PageContext = new PageContext { HttpContext = http };
         model.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
