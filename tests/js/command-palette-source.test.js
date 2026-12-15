@@ -77,13 +77,14 @@ const LEAVES = [
 ];
 
 const pagesFor = (leaves) => loadSite(JSON.stringify(leaves)).context.getCommandPalettePages();
-const routes = (pages) => pages.map((p) => p.url);
+// The pages are built inside the vm sandbox (another realm): copy them out before deepEqual compares prototypes.
+const routes = (pages) => Array.from(pages, (p) => p.url);
 
 test('PT-21: with the block, the palette is exactly the block (same routes, same order, same titles)', () => {
     const pages = pagesFor(LEAVES);
     assert.deepEqual(routes(pages), LEAVES.map((l) => l.route));
-    assert.deepEqual(pages.map((p) => p.title), LEAVES.map((l) => l.title));
-    assert.deepEqual(pages.map((p) => p.icon), LEAVES.map((l) => l.icon));
+    assert.deepEqual(Array.from(pages, (p) => p.title), LEAVES.map((l) => l.title));
+    assert.deepEqual(Array.from(pages, (p) => p.icon), LEAVES.map((l) => l.icon));
 });
 
 test('PT-21: with the block, no entry has a route that is not in the block (the old hard-coded list is not mixed in)', () => {
@@ -115,7 +116,7 @@ test('PT-21: every entry is usable by the palette code (string subtitle, no role
 });
 
 test('PT-21: an empty block means an empty palette, not the old list (a user with nothing visible sees nothing)', () => {
-    assert.deepEqual(pagesFor([]), []);
+    assert.deepEqual(Array.from(pagesFor([])), []);
 });
 
 test('PT-21: no block at all (a page without the layout data) falls back to the old list', () => {

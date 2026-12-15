@@ -949,8 +949,47 @@ async function confirmDeleteShiftInstance(pageUrl, instanceId, event) {
 
 // ============= COMMAND PALETTE =============
 
-// Note: Command palette pages will use localized strings from window.AppLocalizer
+// PT-21 (R167, Q2): the palette lists what the sidebar lists. _Layout.cshtml (partial _NavPaletteData) writes the signed-in
+// user's visible navigation leaves - grants, feature flags and the Owner's sidebar rules already applied on the server - into
+// <script type="application/json" id="navPaletteData">. With that block the palette is exactly that list; a page without the
+// block keeps the old hard-coded list below. A block that cannot be read gives an EMPTY palette, never the old list (the old
+// list knows nothing about the rules). This function is DOM-free (Node tests: tests/js/command-palette-source.test.js).
+function navPalettePagesFromJson(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  const pages = [];
+  data.forEach(function(entry) {
+    if (!entry || typeof entry !== 'object') return;
+    const title = entry.title;
+    const route = entry.route;
+    if (typeof title !== 'string' || title === '') return;
+    // Only a plain same-site path: one leading slash, no backslash, no control character (no javascript:, //host or /\host).
+    if (typeof route !== 'string' || !/^\/(?![\/\\])[^\\\u0000-\u001f]*$/.test(route)) return;
+    pages.push({
+      key: typeof entry.key === 'string' ? entry.key : '',
+      title: title,
+      subtitle: '',
+      url: route,
+      icon: (typeof entry.icon === 'string' && entry.icon !== '') ? entry.icon : 'file-text'
+    });
+  });
+  return pages;
+}
+
 function getCommandPalettePages() {
+  const block = document.getElementById('navPaletteData');
+  if (block) return navPalettePagesFromJson(block.textContent);
+  return getLegacyCommandPalettePages();
+}
+
+// The old hard-coded list: only the fallback for a page that does not carry the navPaletteData block.
+// Note: Command palette pages will use localized strings from window.AppLocalizer
+function getLegacyCommandPalettePages() {
   return [
     // Manager/Admin Pages
     { title: window.AppLocalizer.Home, subtitle: window.AppLocalizer.DashboardOverview, url: '/Home/Index', icon: 'home', roles: ['Manager', 'Director', 'Owner'] },

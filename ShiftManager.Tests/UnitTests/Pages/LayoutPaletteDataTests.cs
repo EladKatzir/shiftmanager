@@ -189,13 +189,24 @@ public sealed class LayoutPaletteDataTests
     }
 
     [Fact]
-    public async Task NoTitleInEitherCulture_IsARawResourceKey()
+    public async Task EveryTitle_InBothCultures_ComesFromAResource_NotFromTheRawKey()
     {
         var nav = NavSidebarRenderKit.BuildNav("owner");
         foreach (var culture in new[] { RazorPartialRenderer.DefaultCulture, Hebrew })
         {
             var block = ParseBlock(await NavSidebarRenderKit.RenderViewAsync(_renderer, Partial, nav, culture));
-            block.Where(e => e.Title == e.Key).Select(e => e.Key).Should().BeEmpty($"every leaf has a {culture.Name} title");
+            var previous = CultureInfo.CurrentUICulture;
+            CultureInfo.CurrentUICulture = culture;
+            try
+            {
+                // A title that equals its key is fine when the resource's text IS the key ("Schedule"); a key with no resource is not.
+                block.Where(e => Localizer[e.Key].ResourceNotFound).Select(e => e.Key)
+                    .Should().BeEmpty($"every leaf has a {culture.Name} resource");
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = previous;
+            }
         }
     }
 
