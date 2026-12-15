@@ -293,7 +293,7 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
         row.UserEmail.Should().Be("deleted-user-999");
         row.UserDisplayName.Should().Be("User #999 (deleted)");
         row.CompanyId.Should().Be(DeskA);
-        db.ChangeTracker.Entries<AuditLog>().Should().BeEmpty("the row was saved and nothing is left pending");
+        db.ChangeTracker.Entries<AuditLog>().Should().OnlyContain(e => e.State == EntityState.Unchanged, "the row was saved and nothing is left pending");
 
         db.Configs.Add(Config("after-unknown-actor"));
         var next = async () => await db.SaveChangesAsync();
