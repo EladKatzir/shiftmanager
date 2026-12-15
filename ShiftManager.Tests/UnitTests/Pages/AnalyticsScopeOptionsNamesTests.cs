@@ -139,6 +139,6 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
         var rows = lines.Skip(headerIndex + 1).Select(l => l.Split(',')).ToList();
         rows.Should().HaveCount(2);
         rows.Select(r => r[0].Trim('"')).Should().BeEquivalentTo(new[] { "תל", "אב" }, "Name is what the screen shows");
-        rows.Select(r => r[8]).Should().BeEquivalentTo(new[] { "Alpha", "Beta" }, "Key is the English slug");
+        rows.Select(r => r[8].Trim('"')).Should().BeEquivalentTo(new[] { "Alpha", "Beta" }, "Key is the English slug, quoted like Name");
     }
 }

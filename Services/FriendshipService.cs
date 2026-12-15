@@ -46,9 +46,12 @@ public class FriendshipService : IFriendshipService
 
         var companyIds = users.Select(u => u.CompanyId).Distinct().ToList();
         // SECURITY-AUDITED: SAFE — scoped by companyIds of user's accepted friends; returns names only
-        var companies = await _db.Companies.IgnoreQueryFilters()
+        // PT-12a: the viewer's-language desk name, not the English slug.
+        var companies = (await _db.Companies.IgnoreQueryFilters()
             .Where(c => companyIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name);
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
+            .ToListAsync())
+            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
 
         return friendships.Select(f =>
         {
@@ -317,9 +320,12 @@ public class FriendshipService : IFriendshipService
         // Get company names
         var companyIds = users.Select(u => u.CompanyId).Distinct().ToList();
         // SECURITY-AUDITED: SAFE — scoped by companyIds of search results; returns names only
-        var companies = await _db.Companies.IgnoreQueryFilters()
+        // PT-12a: the viewer's-language desk name, not the English slug.
+        var companies = (await _db.Companies.IgnoreQueryFilters()
             .Where(c => companyIds.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name);
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
+            .ToListAsync())
+            .ToDictionary(c => c.Id, c => Company.ResolveLocalizedName(c.Name, c.DisplayName, c.NameHe));
 
         return users.Select(u => new PotentialFriendDto(
             u.Id,

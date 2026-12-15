@@ -190,6 +190,20 @@ public class JusticeService : IJusticeService
     private static bool IsRowDrillable(IReadOnlyCollection<int>? drillableChildIds, int rowId)
         => drillableChildIds == null || drillableChildIds.Contains(rowId);
 
+    // PT-12a: the name a desk / molecule row shows is the viewer's language (the app's own resolvers), never the English slug alone.
+    // A row built from raw projected columns cannot use Company.LocalizedName (computed), hence the static resolver.
+    private static string DeskLabel(int id, string? name, string? displayName, string? nameHe)
+    {
+        var label = Company.ResolveLocalizedName(name, displayName, nameHe);
+        return string.IsNullOrWhiteSpace(label) ? $"Company #{id}" : label;
+    }
+
+    private static string MoleculeLabel(int id, string? name, string? displayName)
+    {
+        var label = OrgNames.Display(name, displayName);
+        return string.IsNullOrWhiteSpace(label) ? $"Molecule #{id}" : label;
+    }
+
     private async Task<List<JusticeRow>> BuildUsersInCompanyAsync(JusticeQuery q, List<JusticeTarget> targets, IReadOnlyCollection<int>? drillableChildIds, CancellationToken ct)
     {
         if (q.Scope != JusticeScope.Company || q.ScopeId is null)
@@ -317,7 +331,7 @@ public class JusticeService : IJusticeService
         var companies = await _db.Companies
             .IgnoreQueryFilters() // SECURITY: Justice viewer may span tenants (Owner/AreaAdmin); scope-gated upstream.
             .Where(c => c.MoleculeId == moleculeId && !c.IsHeadquarters) // HQ companies are excluded from justice tables (Issue 12)
-            .Select(c => new { c.Id, c.Name })
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -359,14 +373,15 @@ public class JusticeService : IJusticeService
             var (devPct, band) = ComputeDeviation(actual, expected);
             rows.Add(new JusticeRow(
                 Id: c.Id,
-                Name: c.Name ?? $"Company #{c.Id}",
+                Name: DeskLabel(c.Id, c.Name, c.DisplayName, c.NameHe),
                 AvatarUrl: null,
                 Actual: actual,
                 Expected: expected,
                 DeviationPercent: devPct,
                 Band: band)
             {
-                IsDrillable = IsRowDrillable(drillableChildIds, c.Id)
+                IsDrillable = IsRowDrillable(drillableChildIds, c.Id),
+                Key = c.Name
             });
         }
         return rows;
@@ -382,7 +397,7 @@ public class JusticeService : IJusticeService
         var molecules = await _db.Molecules
             .IgnoreQueryFilters() // SECURITY: AreaAdmin/Owner can view across tenancies; scope-gated upstream.
             .Where(m => m.AreaId == areaId)
-            .Select(m => new { m.Id, m.Name })
+            .Select(m => new { m.Id, m.Name, m.DisplayName })
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -434,14 +449,15 @@ public class JusticeService : IJusticeService
             var (devPct, band) = ComputeDeviation(moleculeActual, expected);
             rows.Add(new JusticeRow(
                 Id: m.Id,
-                Name: m.Name ?? $"Molecule #{m.Id}",
+                Name: MoleculeLabel(m.Id, m.Name, m.DisplayName),
                 AvatarUrl: null,
                 Actual: moleculeActual,
                 Expected: expected,
                 DeviationPercent: devPct,
                 Band: band)
             {
-                IsDrillable = IsRowDrillable(drillableChildIds, m.Id)
+                IsDrillable = IsRowDrillable(drillableChildIds, m.Id),
+                Key = m.Name
             });
         }
         return rows;
@@ -460,7 +476,7 @@ public class JusticeService : IJusticeService
         var companies = await _db.Companies
             .IgnoreQueryFilters()
             .Where(c => c.MoleculeId == moleculeId && !c.IsHeadquarters) // exclude HQ companies (Issue 12)
-            .Select(c => new { c.Id, c.Name })
+            .Select(c => new { c.Id, c.Name, c.DisplayName, c.NameHe })
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -468,8 +484,8 @@ public class JusticeService : IJusticeService
 
         var companyIds = companies.Select(c => c.Id).ToArray();
 
-        // Build a fast lookup: companyId → company name (for GroupLabel).
-        var companyNameById = companies.ToDictionary(c => c.Id, c => c.Name ?? $"Company #{c.Id}");
+        // Build a fast lookup: companyId → company name in the viewer's language (for GroupLabel; PT-12a).
+        var companyNameById = companies.ToDictionary(c => c.Id, c => DeskLabel(c.Id, c.Name, c.DisplayName, c.NameHe));
 
         // Load all ACTIVE users across all companies in ONE query.
         // SECURITY: IgnoreQueryFilters required — cross-company molecule-level pool.
