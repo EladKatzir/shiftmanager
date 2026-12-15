@@ -92,6 +92,7 @@ public sealed class NavSidebarNoRulesPinTests
         var employee = await RenderAsync("employee");
 
         SidebarRulesLink.IsMatch(owner).Should().BeTrue("the owner holds AdminAccess, so the Access hub lists the rules page");
+        SidebarRulesLink.Matches(owner).Count.Should().Be(1, "the owner delta is exactly one link: a second copy in another hub must fail here");
         var access = owner.IndexOf("data-nav-hub=\"Nav2_Access\"", StringComparison.Ordinal);
         var link = owner.IndexOf("href=\"/Owner/Hub/SidebarRules\"", StringComparison.Ordinal);
         var nextHub = owner.IndexOf("data-nav-hub=", access + 1, StringComparison.Ordinal);

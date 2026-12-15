@@ -1,0 +1,191 @@
+@model ShiftManager.Pages.Owner.Hub.SidebarRulesViewModel
+@using System.Globalization
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Pages.Owner.Hub
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@*
+    The sidebar-rules editor (R167, PT-20): the rule list, the editor (four filters, "covers N people", the whole navigation tree
+    with one eye box per node) and "preview as user". Rendered by SidebarRules.cshtml and by SidebarRulesEditorRenderTests.
+
+    Everything a person or the data supplies (rule names, person and desk names, stored keys) is output through Razor
+    encoding, never as raw markup. The one script (sidebar-rules.js) is external; no inline handlers. Colours come from the design
+    tokens in sidebar-rules.css, on neutral surfaces only.
+*@
+@{
+    var editor = Model.Editor;
+    var coversOne = Localizer["SidebarRules_CoversOne"].Value;
+    var coversMany = Localizer["SidebarRules_CoversMany"].Value;
+
+    string Label(FilterText f) => f.Kind switch
+    {
+        FilterTextKind.All => Localizer["All"].Value,
+        FilterTextKind.Unknown => Localizer["Unknown"].Value,
+        _ => f.Text ?? string.Empty,
+    };
+
+    string CoversText(int n) => n == 1 ? coversOne : string.Format(CultureInfo.CurrentCulture, coversMany, n);
+
+    var filters = new[]
+    {
+        (Field: "RoleTemplateId", Js: "roleTemplateId", LabelKey: "SidebarRules_FilterRole", Options: Model.RoleTemplates, Selected: editor.RoleTemplateId),
+        (Field: "JobTypeId", Js: "jobTypeId", LabelKey: "JobType", Options: Model.JobTypes, Selected: editor.JobTypeId),
+        (Field: "MoleculeId", Js: "moleculeId", LabelKey: "Molecule", Options: Model.Molecules, Selected: editor.MoleculeId),
+        (Field: "DeskCompanyId", Js: "deskCompanyId", LabelKey: "Company", Options: Model.Desks, Selected: editor.DeskCompanyId),
+    };
+}
+
+<div id="sidebarRulesEditor" class="sr"
+     data-covers-one="@coversOne"
+     data-covers-many="@coversMany"
+     data-preview-for="@Localizer["SidebarRules_PreviewFor"].Value"
+     data-search-none="@Localizer["SidebarRules_SearchNone"].Value"
+     data-covers-failed="@Localizer["SidebarRules_CoverageFailed"].Value"
+     data-preview-failed="@Localizer["SidebarRules_PreviewFailed"].Value"
+     data-search-failed="@Localizer["SidebarRules_SearchFailed"].Value">
+
+    @if (Model.ErrorKey is { } errorKey)
+    {
+        <div class="alert alert--danger" role="alert">
+            <div class="alert__content">
+                <p class="alert__message">@(Model.ErrorItemKeys.Count > 0
+                    ? Localizer[errorKey, string.Join(", ", Model.ErrorItemKeys.Select(k => errorKey == "SidebarRules_Err_UnknownKey" ? k : Localizer[k].Value))]
+                    : Localizer[errorKey])</p>
+            </div>
+        </div>
+    }
+
+    <div class="sr-grid">
+        <div class="sr-column">
+            @* ---- the rules *@
+            <section class="card" aria-labelledby="srRulesTitle">
+                <h2 class="sr-section-title" id="srRulesTitle">@Localizer["SidebarRules_RulesTitle"]</h2>
+                @if (Model.Rules.Count == 0)
+                {
+                    <p class="sr-hint">@Localizer["SidebarRules_Empty"]</p>
+                }
+                else
+                {
+                    <ul class="sr-rules">
+                        @foreach (var rule in Model.Rules)
+                        {
+                            <li class="sr-rule@(editor.RuleId == rule.Id ? " sr-rule--current" : "")">
+                                <span class="sr-rule__name">@rule.Name</span>
+                                <span class="sr-rule__meta">@Localizer["SidebarRules_FilterRole"]: @Label(rule.Role) | @Localizer["JobType"]: @Label(rule.Job) | @Localizer["Molecule"]: @Label(rule.Molecule) | @Localizer["Company"]: @Label(rule.Desk)</span>
+                                <span class="sr-rule__meta">@(rule.ItemCount == 1 ? Localizer["SidebarRules_HidesOne"] : Localizer["SidebarRules_HidesMany", rule.ItemCount]) | @CoversText(rule.Covers) | @Localizer["SidebarRules_CreatedBy", rule.CreatorName ?? Localizer["Unknown"].Value]</span>
+                                <div class="sr-rule__actions">
+                                    <a class="btn btn--outline btn--sm" asp-page="/Owner/Hub/SidebarRules" asp-route-ruleId="@rule.Id">@Localizer["Edit"]</a>
+                                    <form method="post" asp-page-handler="DeleteRule"
+                                          data-confirm-modal
+                                          data-confirm-title="@Localizer["SidebarRules_DeleteTitle"]"
+                                          data-confirm-message="@Localizer["SidebarRules_DeleteConfirm"]"
+                                          data-confirm-action="@Localizer["Delete"]"
+                                          data-confirm-level="danger">
+                                        <input type="hidden" name="ruleId" value="@rule.Id" />
+                                        <button type="submit" class="btn btn--danger btn--sm">@Localizer["Delete"]</button>
+                                    </form>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+                <div class="sr-actions">
+                    <a class="btn btn--primary btn--sm" asp-page="/Owner/Hub/SidebarRules">@Localizer["SidebarRules_NewRule"]</a>
+                </div>
+            </section>
+
+            @* ---- the editor *@
+            <section class="card" aria-labelledby="srEditorTitle">
+                <h2 class="sr-section-title" id="srEditorTitle">@(editor.IsNew ? Localizer["SidebarRules_NewRule"] : Localizer["SidebarRules_EditRule"])</h2>
+                <form method="post" asp-page-handler="SaveRule" id="sidebarRuleForm">
+                    @if (editor.RuleId is int ruleId)
+                    {
+                        <input type="hidden" name="input.Id" value="@ruleId" />
+                    }
+
+                    <div class="form-field">
+                        <label class="form-field__label" for="srName">@Localizer["Name"]</label>
+                        <input id="srName" name="input.Name" class="form-field__input" type="text" maxlength="120" required value="@editor.Name" />
+                    </div>
+
+                    <p class="sr-hint">@Localizer["SidebarRules_FiltersHint"]</p>
+                    <div class="sr-filters">
+                        @foreach (var f in filters)
+                        {
+                            <div class="form-field">
+                                <label class="form-field__label" for="srf-@f.Field">@Localizer[f.LabelKey]</label>
+                                <select id="srf-@f.Field" name="input.@f.Field" class="form-field__input" data-sr-filter="@f.Js">
+                                    <option value="" selected="@(f.Selected is null)">@Localizer["All"]</option>
+                                    @foreach (var o in f.Options)
+                                    {
+                                        <option value="@o.Id" selected="@(f.Selected == o.Id)">@o.Text</option>
+                                    }
+                                    @if (f.Selected is int unknownId && !f.Options.Any(o => o.Id == unknownId))
+                                    {
+                                        <option value="@unknownId" selected="selected">@Localizer["Unknown"] (#@unknownId)</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+                    </div>
+
+                    <p id="srCovers" class="sr-covers" aria-live="polite">@CoversText(editor.Covers)</p>
+
+                    <h3 class="sr-section-title">@Localizer["SidebarRules_HideItems"]</h3>
+                    <p class="sr-hint">@Localizer["SidebarRules_HideItemsHint"]</p>
+                    <p class="sr-hint">@Localizer["SidebarRules_NeverHideHint"]</p>
+
+                    <ul class="sr-tree">
+                        @foreach (var e in editor.Tree)
+                        {
+                            <li class="sr-row" data-sr-row data-key="@e.Key" data-parent="@e.ParentKey" data-depth="@e.Depth">
+                                <label class="sr-row__label@(e.NeverHide ? " is-locked" : "")">
+                                    <input type="checkbox" class="sr-eye" name="input.HiddenKeys" value="@e.Key" checked="@e.Checked" disabled="@e.NeverHide" />
+                                    <i data-lucide="eye-off" aria-hidden="true"></i>
+                                    <span class="sr-title">@Localizer[e.Key]</span>
+                                </label>
+                                @if (e.NeverHide)
+                                {
+                                    <span class="sr-row__note">@Localizer["SidebarRules_AlwaysShown"]</span>
+                                }
+                                else if (e.PartlyHideable)
+                                {
+                                    <span class="badge badge--warning" data-partly-hideable="@e.Key">@Localizer["SidebarRules_PartlyHideable"]</span>
+                                }
+                                @if (!string.IsNullOrEmpty(e.Route))
+                                {
+                                    <span class="sr-row__route">@e.Route</span>
+                                }
+                            </li>
+                        }
+                        @foreach (var key in editor.UnknownKeys)
+                        {
+                            <li class="sr-row sr-unknown">
+                                <label class="sr-row__label">
+                                    <input type="checkbox" class="sr-eye" name="input.HiddenKeys" value="@key" checked="checked" />
+                                    <span class="sr-title">@Localizer["SidebarRules_UnknownItem"]</span>
+                                </label>
+                                <code class="sr-rawkey">@key</code>
+                            </li>
+                        }
+                    </ul>
+
+                    <div class="sr-actions">
+                        <button type="submit" class="btn btn--primary">@Localizer["Save"]</button>
+                        <a class="btn btn--outline" asp-page="/Owner/Hub/SidebarRules">@Localizer["Cancel"]</a>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        @* ---- preview as user *@
+        <section class="card" aria-labelledby="srPreviewTitle">
+            <h2 class="sr-section-title" id="srPreviewTitle">@Localizer["SidebarRules_PreviewTitle"]</h2>
+            <p class="sr-hint">@Localizer["SidebarRules_PreviewHint"]</p>
+            <label class="form-field__label" for="srUserSearch">@Localizer["SidebarRules_PreviewSearch"]</label>
+            <input id="srUserSearch" type="search" class="form-field__input sr-search" autocomplete="off" />
+            <ul id="srUserResults" class="sr-results" aria-live="polite"></ul>
+            <div id="srPreview"></div>
+        </section>
+    </div>
+</div>
