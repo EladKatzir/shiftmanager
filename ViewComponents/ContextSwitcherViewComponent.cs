@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
+using ShiftManager.Models;
 using ShiftManager.Resources;
 using ShiftManager.Services;
 using Microsoft.EntityFrameworkCore;
@@ -79,13 +80,15 @@ public class ContextSwitcherViewComponent : ViewComponent
 
                 foreach (var molecule in molecules)
                 {
+                    // PT-12a: the group header is the molecule's label (DisplayName else Name), not the English slug.
+                    var moleculeLabel = OrgNames.Display(molecule.Name, molecule.DisplayName);
                     var moleculeGroup = new ContextGroup
                     {
-                        GroupName = molecule.Name,
+                        GroupName = moleculeLabel,
                         GroupType = "molecule",
                         Options = molecule.Companies
                             .OrderBy(c => c.LocalizedName)
-                            .Select(c => CreateContextOption(c.Id, c.LocalizedName, "company", molecule.Name, molecule.Id))
+                            .Select(c => CreateContextOption(c.Id, c.LocalizedName, "company", moleculeLabel, molecule.Id))
                             .ToList()
                     };
                     contexts.AddRange(moleculeGroup.Options);
@@ -105,14 +108,16 @@ public class ContextSwitcherViewComponent : ViewComponent
                     .IgnoreQueryFilters()
                     .Where(m => moleculeIds.Contains(m.Id) && m.IsActive)
                     .Include(m => m.Area)
-                    .OrderBy(m => m.Name)
                     .ToListAsync();
 
-                foreach (var mol in accessibleMolecules)
+                // PT-12a: a molecule option shows its label (DisplayName else Name) under its area's label, and the
+                // options sort by what they show in the viewer's culture (the English slug order was the DB order).
+                var labelComparer = StringComparer.Create(System.Globalization.CultureInfo.CurrentUICulture, ignoreCase: true);
+                foreach (var mol in accessibleMolecules.OrderBy(m => OrgNames.Display(m.Name, m.DisplayName), labelComparer).ThenBy(m => m.Id))
                 {
                     contexts.Add(CreateContextOption(
-                        mol.Id, mol.Name, "molecule",
-                        mol.Area?.Name ?? "", mol.Id));
+                        mol.Id, OrgNames.Display(mol.Name, mol.DisplayName), "molecule",
+                        mol.Area is null ? "" : OrgNames.Display(mol.Area.Name, mol.Area.DisplayName), mol.Id));
                 }
             }
             else
@@ -147,7 +152,7 @@ public class ContextSwitcherViewComponent : ViewComponent
                                 company.Id,
                                 company.LocalizedName,
                                 "company",
-                                company.Molecule?.Name ?? "",
+                                company.Molecule is null ? "" : OrgNames.Display(company.Molecule.Name, company.Molecule.DisplayName),
                                 company.MoleculeId));
                         }
                     }
@@ -173,7 +178,7 @@ public class ContextSwitcherViewComponent : ViewComponent
                                 company.Id,
                                 company.LocalizedName,
                                 "company",
-                                company.Molecule?.Name ?? "",
+                                company.Molecule is null ? "" : OrgNames.Display(company.Molecule.Name, company.Molecule.DisplayName),
                                 company.MoleculeId));
                         }
                     }
@@ -241,7 +246,7 @@ public class ContextSwitcherViewComponent : ViewComponent
                     GroupType = "molecule",
                     Options = g.ToList()
                 })
-                .OrderBy(g => g.GroupName)
+                .OrderBy(g => g.GroupName, StringComparer.Create(System.Globalization.CultureInfo.CurrentUICulture, ignoreCase: true))
                 .ToList();
 
             model.CurrentContext = currentContext;

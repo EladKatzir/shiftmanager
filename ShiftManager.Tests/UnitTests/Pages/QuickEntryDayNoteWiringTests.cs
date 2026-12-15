@@ -69,7 +69,11 @@ public sealed class QuickEntryDayNoteWiringTests
 
         foreach (var key in PendingKeys)
             names.Count(n => n == key).Should().Be(1, "{0} exactly once in {1}", key, file);
-        names.Skip(names.Count - 12).Should().Contain(PendingKeys, "new keys go at the end of the file (the LegacyNote block stays last as its test requires)");
+        // was "within the last 12 entries": later work appends its own keys after these (playtest fixes, R175), so the pin is
+        // now "each key once, all of them before the LegacyNote block"
+        var legacy = names.IndexOf("LegacyNote_WrittenBy");
+        foreach (var key in PendingKeys)
+            names.IndexOf(key).Should().BeLessThan(legacy, "{0} stays before the LegacyNote block in {1}", key, file);
     }
 
     // ---- the editor's panel ------------------------------------------------------------------------------------------------

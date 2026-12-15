@@ -1,15 +1,16 @@
 """Plain-Python E2E runner for the notes-excel harness (no pytest).
 
-    python tests\\e2e\\notes-excel\\run_e2e.py [--lane 1|2] [--only GLOB]... [--tag NAME]... [--list] [--headed]
+    python tests\\e2e\\notes-excel\\run_e2e.py [--lane 1..5] [--only GLOB]... [--tag NAME]... [--list] [--headed]
 
-Lanes (HX-04): without ``--lane`` / ``SM_LANE`` the run is on lane 1, the instance on 127.0.0.1:5199 (exactly as before). ``--lane 2`` (or the
-environment variable ``SM_LANE=2``) runs against the second isolated instance on 127.0.0.1:5198 with its own env file, DB copy and evidence
-root; the two must agree when both are given, only 1 and 2 exist, and a lane never talks to the other lane's instance or database.
+Lanes (HX-04, lanes 3-5 added by PT-S0): without ``--lane`` / ``SM_LANE`` the run is on lane 1, the instance on 127.0.0.1:5199 (exactly as before).
+``--lane N`` (or the environment variable ``SM_LANE=N``) runs against isolated instance N (lane 2 = 127.0.0.1:5198, lane 3 = 5197, lane 4 = 5196,
+lane 5 = 5195) with its own env file, DB copy and evidence root; the two must agree when both are given, only 1 to 5 exist, and a lane never talks
+to another lane's instance or database.
 
 Order of events
   1. PREFLIGHT - proves the DB wiring before any test runs:
-       * the lane's env file (sm-notes-env.json / sm-notes-env-l2.json) is valid; SM_DB equals the connection string the instance was started with;
-       * the recorded PID is the process LISTENING on the lane's port (lane 1: 127.0.0.1:5199) and /Auth/Login answers 200;
+       * the lane's env file (sm-notes-env.json / sm-notes-env-l2.json ... -l5.json) is valid; SM_DB equals the connection string the instance was started with;
+       * the recorded PID is the process LISTENING on the lane's port (lane 1: 127.0.0.1:5199, lane N: 5200-N) and /Auth/Login answers 200;
        * a ``QA-`` row written through the instance's own API appears in SM_DB (read ``mode=ro``) and is removed again: with the switch
          FF_CALENDAR_ANNOTATIONS OFF a legacy day note (POST /Api/Calendar/QuickAddDayNote), with it ON a header Free Text
          (POST /Api/Calendar/Annotations/FreeText) - the DB row says which is tried first, the other only on its own refusal (QA-02b1).
@@ -134,7 +135,7 @@ class PreflightError(Exception):
 
 
 def preflight(ctx):
-    """Prove that the instance answering on this lane's port (lane 1: :5199) reads and writes SM_DB. Raises PreflightError otherwise.
+    """Prove that the instance answering on this lane's port (lane 1: :5199, lane N: :5200-N) reads and writes SM_DB. Raises PreflightError otherwise.
 
     EVERY failure of the proof - configuration, login, a Playwright timeout/error, an API error, a database error -
     is reported as PreflightError (documented exit code 2, with a summary.json), never as a traceback.
@@ -304,9 +305,9 @@ def select(tests, only, tags):
 # Main
 # --------------------------------------------------------------------------------------------------
 def main(argv):
-    ap = argparse.ArgumentParser(description="notes-excel E2E runner (isolated instance on 127.0.0.1:5199; lane 2: 127.0.0.1:5198)")
-    ap.add_argument("--lane", metavar="1|2", help="which isolated instance (lane) to run against; default lane 1 (127.0.0.1:5199). The environment variable "
-                                                  "SM_LANE does the same; when both are given they must agree. Lane 2 = 127.0.0.1:5198, own env file / DB copy / evidence root")
+    ap = argparse.ArgumentParser(description="notes-excel E2E runner (isolated instance on 127.0.0.1:5199; lane N = 127.0.0.1:5200-N, N = 2..5)")
+    ap.add_argument("--lane", metavar="1..5", help="which isolated instance (lane) to run against; default lane 1 (127.0.0.1:5199). The environment variable "
+                                                   "SM_LANE does the same; when both are given they must agree. Lane N = 127.0.0.1:5200-N, own env file / DB copy / evidence root")
     ap.add_argument("--only", action="append", default=[], metavar="GLOB", help="run tests whose name matches this glob (repeatable)")
     ap.add_argument("--tag", action="append", default=[], metavar="NAME", help="run tests carrying this tag (repeatable)")
     ap.add_argument("--arg", action="append", default=[], metavar="KEY=VALUE", help="free-form input for the tests (ctx.args), repeatable")

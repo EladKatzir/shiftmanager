@@ -202,17 +202,19 @@
             <span class="filter-label"><loc key="Justice_Period" /></span>
             <div class="time-presets" role="group" aria-label="@Localizer["Justice_PeriodPresets_Aria"]">
                 @{
-                    var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-                    var thisMonthStart = new DateOnly(today.Year, today.Month, 1);
+                    @* PT-14 fix round 1 (I-1): the server-local date and month bounds come from the model (PD-7), like the default period. *@
+                    var today = Model.LocalToday;
+                    var thisMonthStart = Model.ThisMonthStart;
+                    var thisMonthEnd = Model.ThisMonthEnd;
                     var lastMonthStart = thisMonthStart.AddMonths(-1);
                     var lastMonthEnd   = thisMonthStart.AddDays(-1);
                     var last3Start     = thisMonthStart.AddMonths(-3);
-                    bool isThisMonth  = Model.EffectivePeriodStart == thisMonthStart && Model.EffectivePeriodEnd >= today.AddDays(-1);
+                    bool isThisMonth  = Model.EffectivePeriodStart == thisMonthStart && Model.EffectivePeriodEnd == thisMonthEnd;
                     bool isLastMonth  = Model.EffectivePeriodStart == lastMonthStart && Model.EffectivePeriodEnd == lastMonthEnd;
                     bool isLast3      = Model.EffectivePeriodStart == last3Start && !isThisMonth && !isLastMonth;
                 }
                 <a class="preset-btn @(isThisMonth ? "active" : "")"
-                   href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = thisMonthStart.ToString("yyyy-MM-dd"), to = today.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
+                   href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = thisMonthStart.ToString("yyyy-MM-dd"), to = thisMonthEnd.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
                    aria-pressed="@(isThisMonth ? "true" : "false")"><loc key="Justice_Preset_ThisMonth" /></a>
                 <a class="preset-btn @(isLastMonth ? "active" : "")"
                    href="@Url.Page("/Admin/Analytics", null, new { scope = Model.Scope, scopeId = Model.ScopeId, level = Model.Level, workType = Model.WorkType, excludeExempt = Model.ExcludeExemptShifts, basis = Model.Basis, from = lastMonthStart.ToString("yyyy-MM-dd"), to = lastMonthEnd.ToString("yyyy-MM-dd"), cmpFrom = Model.CompareFrom?.ToString("yyyy-MM-dd"), cmpTo = Model.CompareTo?.ToString("yyyy-MM-dd") })"
@@ -765,8 +767,9 @@ else
               rowIdx++;
               <tr class="@(isLocked ? "locked" : (string.IsNullOrEmpty(drillHref) ? "" : "drillable")) table-row-anim"
                   style="animation-delay:@animDelay;"
-                  @(string.IsNullOrEmpty(drillHref) ? "" : "tabindex=\"0\" role=\"row\"")
-                  @(string.IsNullOrEmpty(drillHref) ? "" : $"data-drill-href=\"{drillHref}\"")
+                  tabindex="@(string.IsNullOrEmpty(drillHref) ? null : "0")"
+                  role="@(string.IsNullOrEmpty(drillHref) ? null : "row")"
+                  data-drill-href="@(string.IsNullOrEmpty(drillHref) ? null : drillHref)"
                   aria-label="@row.Name">
                 <td>
                   <div class="row-name-cell">
@@ -812,7 +815,14 @@ else
                   </div>
                 </td>
                 @* Actual (Phase 5: hours for chore work-type) *@
-                <td class="num" dir="ltr">@FormatChoreOrRaw(row.Actual, Model.WorkType)</td>
+                @* PT-14 (R166): Actual is the whole period; the small figure is (done / planned). The number comes FIRST so the basis toggle in
+                   justice.js (parseFloat of this cell) keeps reading Actual. *@
+                <td class="num" dir="ltr">@FormatChoreOrRaw(row.Actual, Model.WorkType)@if (row.Actual > 0)
+                  {
+                    <text> </text><span class="actual-split"
+                          style="color:var(--text-muted);font-size:0.72rem;white-space:nowrap;"
+                          title="@Localizer["Justice_Done"]: @FormatChoreOrRaw(row.ActualDone, Model.WorkType) · @Localizer["Justice_Planned"]: @FormatChoreOrRaw(row.ActualPlanned, Model.WorkType)">(@FormatChoreOrRaw(row.ActualDone, Model.WorkType) / @FormatChoreOrRaw(row.ActualPlanned, Model.WorkType))</span>
+                  }</td>
                 @* % of total with mini share bar *@
                 <td class="num" dir="ltr">
                   <div class="share-bar-wrap">
@@ -852,14 +862,13 @@ else
                   @if (activeDev.HasValue)
                   {
                     <span class="dev-pill dev-band-@activeBand.ToString().ToLowerInvariant()"
-                          aria-label="@Localizer["Justice_DevPill_Aria", FormatDeviation(activeDev), Localizer["Justice_Band_" + activeBand.ToString()]]"
-                          @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                          aria-label="@Localizer["Justice_DevPill_Aria", FormatDeviation(activeDev), Localizer["Justice_Band_" + activeBand.ToString()]]">
                       <span class="dev-icon" aria-hidden="true">@BandIcon(activeBand)</span>@FormatDeviation(activeDev)
                     </span>
                   }
                   else
                   {
-                    <span class="dev-pill dev-band-notarget" @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                    <span class="dev-pill dev-band-notarget">
                       <loc key="Justice_NoTarget" />
                     </span>
                   }
@@ -873,7 +882,7 @@ else
                       var delta = row.DeltaVsCompare.Value;
                       var deltaCss = delta > 0 ? "delta-up" : (delta < 0 ? "delta-down" : "delta-flat");
                       var deltaSymbol = delta > 0 ? "▲" : (delta < 0 ? "▼" : "—");
-                      <span class="delta-badge @deltaCss" @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                      <span class="delta-badge @deltaCss">
                         @deltaSymbol @(delta != 0 ? Math.Abs(delta).ToString("F0") : "0")
                       </span>
                     }
@@ -906,11 +915,11 @@ else
                     var lastX = ((sparkVals.Count - 1) * spStep).ToString("F0", CultureInfo.InvariantCulture);
                     var lastY = SparkY(sparkVals[^1]);
                     <svg width="72" height="22" viewBox="0 0 72 22" aria-label="@Localizer["Justice_Trend_Aria"]" role="img"
-                         @(isLocked ? "style=\"opacity:.6;\"" : "")>
+                         style="@(isLocked ? "opacity:.6;" : null)">
                       <polyline points="@pts.ToString()"
                                 fill="none" class="dev-band-@activeBand.ToString().ToLowerInvariant()"
                                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                                @(isLocked ? "stroke-dasharray=\"4 2\"" : "") />
+                                stroke-dasharray="@(isLocked ? "4 2" : null)" />
                       <circle cx="@lastX" cy="@lastY" r="3" class="dev-band-@activeBand.ToString().ToLowerInvariant()" />
                     </svg>
                   }
