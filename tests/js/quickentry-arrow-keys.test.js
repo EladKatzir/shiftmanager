@@ -29,6 +29,14 @@ class LiveElement extends PageElement {
     removeEventListener(type, fn) { this.handlers = this.handlers.filter((h) => !(h.type === type && h.fn === fn)); }
     remove() { if (this.parentNode) this.parentNode.removeChild(this); }
     scrollIntoView() { }
+    // the siblings (M-2: the legacy Tab walks the rows with nextElementSibling; the shared fake has none)
+    get nextElementSibling() { return this.siblingAt(1); }
+    get previousElementSibling() { return this.siblingAt(-1); }
+    siblingAt(step) {
+        const list = this.parentNode ? this.parentNode.children : [];
+        const i = list.indexOf(this);
+        return i < 0 ? null : (list[i + step] || null);
+    }
     insertBefore(child, ref) {
         if (child.parentNode) child.parentNode.removeChild(child);
         const i = this.nodes.indexOf(ref);
@@ -452,3 +460,93 @@ describe('PT-09: with the switch OFF nothing changes', () => {
         assert.equal(p.where(), '1|3');
     });
 });
+
+// ---- 3. M-2: the legacy Tab / Shift+Tab (always on - decision D6; the switch decides nothing here) ---------------------------------
+
+/**
+ * Tab and Shift+Tab in the open input, with the switch ON and OFF alike (the fix is switch-independent):
+ *   - Tab skips a row that is not displayed (a collapsed group, the filter, the lazy window: inline display none), as the arrows do;
+ *   - Shift+Tab moves BACKWARD (it used to move forward, like Tab): to the previous cell, at the start of a row to the last cell of the
+ *     previous displayed row, and it commits a chosen suggestion exactly as Tab does before it moves.
+ * The within-row rule is today's (a next cell that is past / read-only / without data hands over to the next row).
+ */
+for (const modesOn of [false, true]) {
+    describe('M-2: Tab / Shift+Tab in the open input (switch ' + (modesOn ? 'ON' : 'OFF') + ')', () => {
+        const hiddenRow2 = { rowStyle: { 2: { display: 'none' } } };
+
+        it('control: Tab moves to the next cell; a past next cell hands over to the first landable cell of the next row (today)', () => {
+            const p = makePage({ modesOn });
+            p.open(1, 2);
+            p.key('Tab');
+            assert.equal(p.where(), '1|3');
+            const past = makePage({ modesOn, cellClass: { '1|3': 'excel-calendar__cell--past' } });
+            past.open(1, 2);
+            past.key('Tab');
+            assert.equal(past.where(), '2|1');
+        });
+
+        it('Tab at the end of a row skips a row that is not displayed', () => {
+            const p = makePage(Object.assign({ modesOn }, hiddenRow2));
+            p.open(1, 4);
+            p.key('Tab');
+            assert.equal(p.where(), '3|1', 'row 2 is display: none');
+        });
+
+        it('Tab with only hidden rows below closes the input (nothing to go to)', () => {
+            const p = makePage({ modesOn, rowStyle: { 2: { display: 'none' }, 3: { display: 'none' } } });
+            p.open(1, 4);
+            p.key('Tab');
+            assert.equal(p.where(), null);
+        });
+
+        it('Shift+Tab moves to the PREVIOUS cell of the row', () => {
+            const p = makePage({ modesOn });
+            p.open(1, 3);
+            const e = p.key('Tab', { shiftKey: true });
+            assert.equal(p.where(), '1|2');
+            assert.equal(e.defaultPrevented, true, 'the browser does not take the key');
+        });
+
+        it('Shift+Tab at the start of a row goes to the last cell of the previous row (the weekly total has no date: skipped)', () => {
+            const p = makePage({ modesOn });
+            p.open(2, 1);
+            p.key('Tab', { shiftKey: true });
+            assert.equal(p.where(), '1|4');
+        });
+
+        it('Shift+Tab skips a previous row that is not displayed', () => {
+            const p = makePage(Object.assign({ modesOn }, hiddenRow2));
+            p.open(3, 1);
+            p.key('Tab', { shiftKey: true });
+            assert.equal(p.where(), '1|4');
+        });
+
+        it('Shift+Tab at the very first cell closes the input; Shift+Tab then Tab comes back to the same cell', () => {
+            const first = makePage({ modesOn });
+            first.open(1, 1);
+            first.key('Tab', { shiftKey: true });
+            assert.equal(first.where(), null);
+            const back = makePage({ modesOn });
+            back.open(1, 3);
+            back.key('Tab', { shiftKey: true });
+            back.key('Tab');
+            assert.equal(back.where(), '1|3');
+        });
+
+        it('Shift+Tab with a suggestion CHOSEN commits it like Tab does, then moves backward (Tab: forward)', async () => {
+            for (const [init, expected] of [[{ shiftKey: true }, '1|2'], [{}, '1|4']]) {
+                const p = makePage({ modesOn });
+                const calls = [];
+                p.win.quickAddShift = (...args) => { calls.push(args); return Promise.resolve(); };
+                p.open(1, 3);
+                p.type('ab');
+                p.key('ArrowDown');                              // an explicit choice (an auto-selected default is not committed by Tab)
+                p.key('Tab', init);
+                await new Promise((resolve) => setImmediate(resolve));
+                assert.equal(calls.length, 1, 'the chosen suggestion was committed once');
+                assert.equal(p.where(), expected, init.shiftKey ? 'Shift+Tab moved backward' : 'Tab moved forward');
+            }
+        });
+    });
+}
+
