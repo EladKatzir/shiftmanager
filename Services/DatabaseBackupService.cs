@@ -276,7 +276,7 @@ public partial class DatabaseBackupService : BackgroundService
                         _backupDirectory, BackupClass.Unverified, BackupFileNames.TimestampOf(backupFileName) ?? DateTime.Now, safeReason);
                     var nightlyPath = backupPath;
                     var nightlyName = backupFileName;
-                    File.Move(nightlyPath, unverifiedPath);
+                    await MoveWithRetryAsync(nightlyPath, unverifiedPath, cancellationToken);
                     backupPath = unverifiedPath;   // from here on the file lives under its new name
                     backupFileName = Path.GetFileName(unverifiedPath);
                     BackupLog.BackupMarkedUnverified(_logger, nightlyName, backupFileName);
@@ -384,6 +384,27 @@ public partial class DatabaseBackupService : BackgroundService
         catch (Exception ex)
         {
             LogAuditLogCleanupFailed(_logger, ex);
+        }
+    }
+
+    private const int RenameAttempts = 5;
+
+    /// <summary>Renames a finished backup; a few attempts, because a sharing violation (an antivirus scanner that has just opened the
+    /// new file) is transient. The last failure is thrown.</summary>
+    private async Task MoveWithRetryAsync(string from, string to, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                MoveFile(from, to);
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < RenameAttempts)
+            {
+                if (RenameRetryDelay > TimeSpan.Zero)
+                    await Task.Delay(RenameRetryDelay, cancellationToken);
+            }
         }
     }
 
