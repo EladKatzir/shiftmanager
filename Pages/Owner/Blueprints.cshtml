@@ -987,8 +987,12 @@
             });
         });
 
-        // PT-07 (R164): "Hide from my calendar" / "Show on my calendar" - per desk. The server decides (edit right, switch); the page
-        // only asks and reloads, so the badge and the button always show the stored state. A refusal is shown as the server worded it.
+        @* PT-07 (R164): "Hide from my calendar" / "Show on my calendar" - per desk. The server decides (edit right, switch); the page
+           only asks and reloads, so the badge and the button always show the stored state. A refusal is shown as the server worded it.
+           Emitted only with the switch on (FF_CALENDAR_ANNOTATIONS): with it off the page is today's bytes (review M-1). *@
+        @if (Model.DeskHideEnabled)
+        {
+            <text>
         document.querySelectorAll('.hide-for-desk-btn').forEach(btn => {
             btn.addEventListener('click', async function () {
                 const shiftTypeId = parseInt(this.dataset.shiftId, 10);
@@ -1013,6 +1017,8 @@
                 this.disabled = false;
             });
         });
+            </text>
+        }
 
         // Issue 1: toggle "is blocking" / "counts toward hours" on a shift type.
         // Both flags are sent together (the DTO carries both); a failed save reverts the checkbox.
