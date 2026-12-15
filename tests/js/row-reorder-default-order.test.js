@@ -128,7 +128,8 @@ describe('PT-04 F-A: the row-reorder script sends the default order of the names
     });
 
     it('a grid without groups saves its rows under "" and sends the "" entry', () => {
-        const p = boot((doc) => [row(doc, 'shift-1'), row(doc, 'shift-3')], JSON.stringify({ '': ['shift-1', 'shift-2', 'shift-3'] }));
+        // _CalendarRow.cshtml always writes data-group-id (empty for a row with no group)
+        const p = boot((doc) => [row(doc, 'shift-1', ''), row(doc, 'shift-3', '')], JSON.stringify({ '': ['shift-1', 'shift-2', 'shift-3'] }));
         const tr3 = p.tbody.querySelector('tr[data-row-id="shift-3"]');
 
         altArrow(p.doc, gripOf(tr3), 'ArrowUp');

@@ -86,6 +86,19 @@
         annotationRootAttributes = legacyRootAttributes;
     }
 
+    // PT-04 fix round 2, F-A (D23): the FULL default order of every reorderable namespace, set by a page whose view shows fewer rows than its
+    // calendar (Just mine, a tab, a hidden shift type); calendar-row-reorder.js sends it with a save so the first reorder keeps the hidden rows
+    // in their default slots. Built as markup that is emitted or not (see above: a Razor data-* attribute is always written, even for null),
+    // directly before the closing > of the grid root with no whitespace of its own; a page that sets none leaves the root exactly as it was.
+    Microsoft.AspNetCore.Html.IHtmlContent? reorderDefaultsAttribute = null;
+    if (Model.RowOrderDefaults is { Count: > 0 } rowOrderDefaults)
+    {
+        reorderDefaultsAttribute = new Microsoft.AspNetCore.Html.HtmlContentBuilder()
+            .AppendHtml(" data-reorder-defaults=\"")
+            .Append(System.Text.Json.JsonSerializer.Serialize(rowOrderDefaults))
+            .AppendHtml("\"");
+    }
+
     // UI-02 fix round 1 (I-2, R116): an EMPTY writable cell carries no pencil markup of its own (the markup budget, 05 §14).
     // The grid renders ONE shared, hidden pencil instead — only with the switch on AND at least one writable row anchor —
     // which the cell editor's script (UI-03) shows over the hovered / focused writable cell. It decides that a cell is
@@ -175,7 +188,7 @@
      data-reorder-context="@(Model.RowOrderContextKey ?? "")"
      data-width-context="@(Model.ColumnWidthContextKey ?? "")"
      data-min-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MinWidth"
-     data-max-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MaxWidth"@annotationRootAttributes>
+     data-max-col-width="@ShiftManager.ViewComponents.CalendarColumnPlanner.MaxWidth"@annotationRootAttributes@(reorderDefaultsAttribute)>
 
     <table class="excel-calendar__table" role="grid" aria-rowcount="@Model.TotalRows">
         <colgroup>

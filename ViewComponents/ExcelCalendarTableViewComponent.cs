@@ -336,16 +336,60 @@ public class ExcelCalendarOverlay
     public List<string?> TextEntryScopeKeys { get; set; } = new();
 }
 
-/// <summary>F-A (D23): the default order of the namespaces a grid can reorder (RED stub: implemented in the GREEN commit).</summary>
+/// <summary>
+/// F-A (D23): the DEFAULT order of every namespace a grid lets the user reorder, computed from the rows and groups of the FULL view - the
+/// order the grid draws with nothing saved. A page whose view is narrower than its calendar (Just mine, a tab, a hidden shift type)
+/// publishes it on the grid (<see cref="ExcelCalendarTableViewModel.RowOrderDefaults"/>); the first reorder from that view sends it back with
+/// the save, and the service seeds the merge with it while nothing is stored, so the rows the view hides keep their default slots.
+/// </summary>
 public static class CalendarRowOrderDefaults
 {
+    /// <summary>
+    /// Namespace to ids: "" = the group ids in the order the grid draws them (SortOrder, as Default.cshtml sorts them) - or, for a grid with
+    /// no groups, the row ids; a group id = that group's row ids in the list's order. An empty namespace is left out.
+    /// </summary>
     public static Dictionary<string, List<string>> From(IReadOnlyList<ExcelCalendarRow> rows, IReadOnlyList<ExcelCalendarGroup>? groups)
-        => throw new NotImplementedException();
+    {
+        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        if (groups is { Count: > 0 })
+        {
+            var ordered = groups.OrderBy(g => g.SortOrder).ToList(); // stable, like the view's OrderBy(g => g.SortOrder)
+            result[""] = ordered.Select(g => g.Id).ToList();
+            foreach (var group in ordered)
+            {
+                var ids = rows.Where(r => (r.GroupId ?? "") == group.Id).Select(r => r.Id).ToList();
+                if (ids.Count > 0)
+                    result[group.Id] = ids;
+            }
+        }
+        else if (rows.Count > 0)
+        {
+            result[""] = rows.Select(r => r.Id).ToList();
+        }
+        return result;
+    }
 
+    /// <summary>
+    /// The full default order of the calendar (<paramref name="allRows"/>/<paramref name="allGroups"/>) when the view that is shown
+    /// (<paramref name="shownRows"/>/<paramref name="shownGroups"/>) leaves any of its rows or groups out; null when the view shows
+    /// everything, so a full view writes nothing extra.
+    /// </summary>
     public static Dictionary<string, List<string>>? WhenPartial(
         IReadOnlyList<ExcelCalendarRow> allRows, IReadOnlyList<ExcelCalendarGroup>? allGroups,
         IReadOnlyList<ExcelCalendarRow> shownRows, IReadOnlyList<ExcelCalendarGroup>? shownGroups)
-        => throw new NotImplementedException();
+    {
+        var full = From(allRows, allGroups);
+        var shown = From(shownRows, shownGroups);
+        foreach (var (key, fullIds) in full)
+        {
+            if (!shown.TryGetValue(key, out var shownIds))
+                return full;
+            var present = new HashSet<string>(shownIds, StringComparer.Ordinal);
+            if (fullIds.Any(id => !present.Contains(id)))
+                return full;
+        }
+        return null;
+    }
 }
 
 public static class CalendarOrderApplier

@@ -582,6 +582,7 @@ public class ShiftsModel : PageModel
         // the one rule in ShiftCalendarQueries, shared with the annotation anchor validator (FND-01).
         // No query filter on ShiftType — scope-based visibility now
         var shiftTypeQuery = ShiftCalendarQueries.ShiftTypesForCalendar(_db.ShiftTypes, moleculeId, areaId, jobTypeId);
+        var wholeCalendarQuery = shiftTypeQuery; // F-A (D23): the calendar's full set, before a tab narrows it
 
         // Tab (לשונית): a real tab shows its selected shift types; empty selection = all job-type shifts.
         // "All" (Tab == null) applies no restriction. HOME/OFFLINE presence ALWAYS renders on every tab (PF7);
@@ -614,6 +615,7 @@ public class ShiftsModel : PageModel
         // PT-07 (R164): the viewer's desk hides some shift types: they are not rows here unless they carry an assignment in the viewed period
         // (live or staged in the draft just overlaid). Only this page's grid is narrowed: the annotation validators and the tab map read
         // the unfiltered set above, so a note on a hidden row stays valid. Empty set (switch off, nothing hidden) = no change at all.
+        var shiftTypesOfTheTab = shiftTypes; // F-A (D23): before the desk hide and Just mine narrow it below
         var hiddenShiftTypeIds = await HiddenShiftTypeIdsAsync();
         if (hiddenShiftTypeIds.Count > 0)
         {
@@ -717,6 +719,7 @@ public class ShiftsModel : PageModel
             Groups = shiftGroups,
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
+        CalendarData.RowOrderDefaults = await ShiftRowOrderDefaultsAsync(moleculeId, wholeCalendarQuery, shiftTypesOfTheTab, rows, shiftGroups);
         CalendarData.RowMode = "Shifts";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -771,6 +774,7 @@ public class ShiftsModel : PageModel
 
         // Get users for this molecule/job type
         var users = await _calendarService.GetUsersForCalendarAsync(moleculeId, jobTypeId);
+        var wholeRoster = users; // F-A (D23): before Just mine and the tab roster narrow it
 
         // Filter to just current user if "Just Mine" is enabled
         if (JustMine)
@@ -866,6 +870,8 @@ public class ShiftsModel : PageModel
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
         // BuildUserBasedCalendarAsync only runs when Mode == "user" (see OnGet routing).
+        if (users.Count != wholeRoster.Count)
+            CalendarData.RowOrderDefaults = await UserRowOrderDefaultsAsync(wholeRoster, moleculeId, rows, groups);
         CalendarData.RowMode = "Users";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -873,6 +879,47 @@ public class ShiftsModel : PageModel
         CalendarData.TotalRows = CalendarData.Rows.Count + (CalendarData.Groups?.Count ?? 0) + 1;
         CalendarData.RowOrderContextKey = $"shifts:{moleculeId}:{jobTypeId}:user";
         CalendarData.ColumnWidthContextKey = $"shifts:{moleculeId}:{jobTypeId}";
+    }
+
+    /// <summary>
+    /// F-A (D23): the full default order of the By Shift grid when the view that is shown is narrower than the calendar (Just mine, a tab, a
+    /// shift type the desk hides), else null. The rows and groups of the whole calendar are the page's own category grouping over its whole
+    /// set of shift types (only ids and order are read, so the rows are bare); the shown view is whatever the page drew.
+    /// </summary>
+    private async Task<Dictionary<string, List<string>>?> ShiftRowOrderDefaultsAsync(
+        int moleculeId, IQueryable<ShiftType> wholeCalendarQuery, List<ShiftType> shiftTypesOfTheTab,
+        List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+    {
+        // With a tab the rows it leaves out are loaded here: the same query and order, without the tab.
+        var whole = Tab.HasValue
+            ? (await wholeCalendarQuery.OrderBy(st => st.Start).ToListAsync())
+                .OrderBy(st => st.Start).ThenBy(st => st.NameEn ?? st.Key).ToList()
+            : shiftTypesOfTheTab;
+        if (whole.Count == shownRows.Count)
+            return null; // one row per shift type: every one is shown
+
+        var wholeRows = whole.Select(st => new ExcelCalendarRow
+        {
+            Id = $"shift-{st.Id}",
+            GroupId = st.CategoryId.HasValue ? $"category-{st.CategoryId.Value}" : null
+        }).ToList();
+        var wholeGroups = await BuildShiftCategoryGroupsAsync(moleculeId, wholeRows);
+        return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
+    }
+
+    /// <summary>
+    /// F-A (D23): the full default order of the By Person grid when Just mine or the tab roster narrows it, else null: the rows and groups the
+    /// page's own grouping (distribution lists or categories) builds for the WHOLE roster, with no cell data (only ids and order are read).
+    /// </summary>
+    private async Task<Dictionary<string, List<string>>?> UserRowOrderDefaultsAsync(
+        List<AppUser> wholeRoster, int moleculeId, List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+    {
+        var (wholeRows, wholeGroups) = SelectedDistributionListIds.Any()
+            ? await BuildListGroupedRowsAsync(wholeRoster, SelectedDistributionListIds, moleculeId,
+                new(), new(), new(), new(), new(), new())
+            : await BuildCategoryGroupedRowsAsync(wholeRoster, moleculeId,
+                new(), new(), new(), new(), new(), new());
+        return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
     }
 
     /// <summary>
