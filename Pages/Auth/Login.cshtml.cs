@@ -154,6 +154,29 @@ public partial class LoginModel : LocalizedPageModel
         Response.Headers["Expires"] = "0";
     }
 
+    /// <summary>PT-25a: one audit row for a sign-in event of a KNOWN account. The person is both the actor and the subject (nobody is signed
+    /// in yet, so the service cannot find the actor itself) and the row belongs to the person's own desk. Never carries the typed
+    /// password or e-mail. The audit service never throws (fail-open), so a sign-in is never refused because its row failed.</summary>
+    private Task AuditLoginAsync(AppUser person, string action, string description)
+        => _auditLogService.TryLogUserActionAsync(person.Id, new AuditEntry(
+            action, "User", person.Id, description, SubjectUserId: person.Id, CompanyId: person.CompanyId > 0 ? person.CompanyId : null));
+
+    /// <summary>PT-25a: the row of a failed sign-in whose address matches nobody. A row needs an existing desk and an unknown account
+    /// has none, so it goes to the lowest-numbered desk; no desk at all (an empty database) writes nothing. The source address goes in
+    /// <c>Details</c> because a system row carries no address of its own.</summary>
+    private async Task AuditUnknownAccountAsync(string ipAddress)
+    {
+        if (_auditLogService is null)
+            return;
+        // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here - the anonymous sign-in flow has no tenant; this reads ONLY the id of the
+        // lowest-numbered desk, to attach the row to an existing desk; nothing read is shown to the caller.
+        var deskId = await _db.Companies.IgnoreQueryFilters().AsNoTracking().OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync();
+        if (deskId is null)
+            return;
+        await _auditLogService.LogSystemActionAsync(new AuditEntry(
+            "LoginFailed", "User", null, "Failed sign-in for an unknown account", $"FromIp={ipAddress}", CompanyId: deskId));
+    }
+
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
     {
         try
@@ -247,6 +270,10 @@ public partial class LoginModel : LocalizedPageModel
                     var remainingMinutes = (int)(user.LockoutEnd.Value - DateTime.UtcNow).TotalMinutes + 1;
                     LogAccountAlreadyLocked(_logger, ShiftManager.Services.PiiMasker.MaskEmail(Email), remainingMinutes);
 
+                    // PT-25a: a refused attempt on a locked account is a failed sign-in too (the typed password is never recorded).
+                    await AuditLoginAsync(user, "LoginFailed",
+                        $"Sign-in refused for {AuditText.Person(user.Id, user.DisplayName)}: the account is locked");
+
                     // Set lockout properties for UI display
                     IsAccountLocked = true;
                     LockoutMinutesRemaining = remainingMinutes;
@@ -282,6 +309,12 @@ public partial class LoginModel : LocalizedPageModel
 
                         LogAccountLockedAfterAttempts(_logger, ShiftManager.Services.PiiMasker.MaskEmail(Email), user.FailedLoginAttempts);
 
+                        // PT-25a: the attempt that locked the account is a failed sign-in, and the lockout is its own event.
+                        await AuditLoginAsync(user, "LoginFailed",
+                            $"Failed sign-in for {AuditText.Person(user.Id, user.DisplayName)} (attempt {user.FailedLoginAttempts} of 10)");
+                        await AuditLoginAsync(user, "AccountLockedOut",
+                            $"Locked {AuditText.Person(user.Id, user.DisplayName)} out for 3 minutes after {user.FailedLoginAttempts} failed sign-ins");
+
                         // Set lockout properties for UI display
                         IsAccountLocked = true;
                         LockoutMinutesRemaining = 3;
@@ -292,12 +325,20 @@ public partial class LoginModel : LocalizedPageModel
                     await _db.SaveChangesAsync();
                     LogLoginFailedAttempt(_logger, ShiftManager.Services.PiiMasker.MaskEmail(Email), user.FailedLoginAttempts);
 
+                    // PT-25a: the Locked users page reads this row's person and address for its "last failing address" column.
+                    await AuditLoginAsync(user, "LoginFailed",
+                        $"Failed sign-in for {AuditText.Person(user.Id, user.DisplayName)} (attempt {user.FailedLoginAttempts} of 10)");
+
                     // Set failed attempts count for warning display (only if user exists)
                     FailedAttemptsCount = user.FailedLoginAttempts;
                 }
                 else
                 {
                     LogLoginFailedUserNotFound(_logger, ShiftManager.Services.PiiMasker.MaskEmail(Email));
+
+                    // PT-25a: an unknown account. The typed address is NOT recorded (it may be anyone's, or a password typed into the
+                    // wrong box); only that it failed, and from which address.
+                    await AuditUnknownAccountAsync(ipAddress);
                 }
 
                 Error = _localizer["Error_Login_InvalidCredentials"];
@@ -440,6 +481,9 @@ public partial class LoginModel : LocalizedPageModel
             }
 
             LogSignedInSuccessfully(_logger, user.Id, ShiftManager.Services.PiiMasker.MaskEmail(user.Email), user.Role);
+
+            // PT-25a: the person has just signed in; the row names their own desk (the request has no signed-in person yet).
+            await AuditLoginAsync(user, "LoginSucceeded", $"Signed in as {AuditText.Person(user.Id, user.DisplayName)}");
 
             // A-07: Force redirect to password change page if MustChangePassword flag is set
             if (user.MustChangePassword)

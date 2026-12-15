@@ -18027,4 +18027,16 @@
   <data name="AuditAction_UserRoleChanged" xml:space="preserve">
     <value>תפקיד משתמש שונה</value>
   </data>
+  <data name="AuditAction_LoginSucceeded" xml:space="preserve">
+    <value>כניסה למערכת</value>
+  </data>
+  <data name="AuditAction_LoginFailed" xml:space="preserve">
+    <value>כניסה שנכשלה</value>
+  </data>
+  <data name="AuditAction_AccountLockedOut" xml:space="preserve">
+    <value>חשבון ננעל</value>
+  </data>
+  <data name="AuditAction_LoggedOut" xml:space="preserve">
+    <value>יציאה מהמערכת</value>
+  </data>
 </root>

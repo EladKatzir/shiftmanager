@@ -22,6 +22,8 @@ public sealed class AuditCoverageLabelsTests
             "GrantBackfillExecuted", "OwnerGrantsApplied", "UserManagementGrantsApplied", "GrantDelegationChanged",
             "RoleTemplateGrantAdded", "RoleTemplateGrantUpdated", "RoleTemplateGrantRemoved", "AllGrantsRepaired", "UserGrantsRepaired",
             "DirectorCompanyAssigned", "DirectorCompanyRevoked", "DirectorCompanyReassigned", "UserRoleChanged",
+            // PT-25a sign-in
+            "LoginSucceeded", "LoginFailed", "AccountLockedOut", "LoggedOut",
         })
             yield return new object[] { action };
     }

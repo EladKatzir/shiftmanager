@@ -31,6 +31,15 @@ public class LogoutModel : PageModel
     {
         if (User?.Identity?.IsAuthenticated == true)
         {
+            // PT-25a: one row for the sign-out, written while the person is still signed in (so the row lands on their current desk).
+            if (int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var signedOutUserId))
+            {
+                await _auditLogService.TryLogUserActionAsync(signedOutUserId, new AuditEntry(
+                    "LoggedOut", "User", signedOutUserId,
+                    $"Signed out {AuditText.Person(signedOutUserId, User.FindFirst(ClaimTypes.Name)?.Value)}",
+                    SubjectUserId: signedOutUserId));
+            }
+
             var authMethod = User.FindFirst("AuthMethod")?.Value;
 
             // If Griffin auth, clear Griffin-specific data
