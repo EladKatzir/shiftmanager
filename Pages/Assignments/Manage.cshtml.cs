@@ -360,6 +360,16 @@ public class ManageModel : LocalizedPageModel
             }
             _logger.LogInformation("Successfully removed assignment {AssignmentId}", assignmentId);
 
+            // PT-25a: who removed whom from which shift - the row the assign handler above already writes for the opposite change.
+            // An empty slot had nobody on it, so there is no person to record.
+            if (a.UserId is int removedUserId)
+            {
+                await _auditLogService.LogUserActionAsync(removeCurrentUserId, new AuditEntry(
+                    "ShiftUnassigned", "ShiftAssignment", assignmentId,
+                    $"Unassigned {await AuditNameLookup.PersonAsync(_db, removedUserId, _logger)} from {AuditShiftText(a.ShiftInstance)} on the Manage page",
+                    SubjectUserId: removedUserId));
+            }
+
             // FX-2: committed - the slot left the peers' open Shifts calendars (best effort, never throws).
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyInstancesAsync(new[] { a.ShiftInstanceId }, a.UserId, ShiftChange.Unassigned);
@@ -409,6 +419,15 @@ public class ManageModel : LocalizedPageModel
         }
         else
         {
+            // PT-25a: who added which trainee to whose slot; the trainee is the subject, as on the Calendar Table page.
+            var traineeText = await AuditNameLookup.PersonAsync(_db, traineeUserId, _logger);
+            var slotOwnerText = traineeAssignment.UserId is int slotOwnerId
+                ? await AuditNameLookup.PersonAsync(_db, slotOwnerId, _logger)
+                : "an empty slot";
+            await _auditLogService.LogUserActionAsync(currentUserId, new AuditEntry(
+                "TraineeAdded", "ShiftAssignment", assignmentId,
+                $"Added trainee {traineeText} to {slotOwnerText} on {AuditShiftText(traineeAssignment.ShiftInstance)} on the Manage page",
+                SubjectUserId: traineeUserId));
             TempData["SuccessMessage"] = _localizer["Success_TraineeAssigned"].Value;
         }
 
@@ -452,9 +471,24 @@ public class ManageModel : LocalizedPageModel
         }
         else
         {
+            // PT-25a: who removed which trainee from whose slot (the trainee is the subject). A slot with no trainee changed nothing.
+            if (removeTraineeAssignment.TraineeUserId is int removedTraineeId)
+            {
+                var slotOwnerText = removeTraineeAssignment.UserId is int slotOwnerId
+                    ? await AuditNameLookup.PersonAsync(_db, slotOwnerId, _logger)
+                    : "an empty slot";
+                await _auditLogService.LogUserActionAsync(currentUserId, new AuditEntry(
+                    "TraineeRemoved", "ShiftAssignment", assignmentId,
+                    $"Removed trainee {await AuditNameLookup.PersonAsync(_db, removedTraineeId, _logger)} from {slotOwnerText} on {AuditShiftText(removeTraineeAssignment.ShiftInstance)} on the Manage page",
+                    SubjectUserId: removedTraineeId));
+            }
             TempData["SuccessMessage"] = _localizer["Success_TraineeRemoved"].Value;
         }
 
         return RedirectToPage(new { date = Date, shiftTypeId = ShiftTypeId, returnUrl = ReturnUrl });
     }
+
+    /// <summary>PT-25a: "{shift name} {yyyy-MM-dd} ({id})" for an audit row, from an instance whose shift type is loaded.</summary>
+    private static string AuditShiftText(ShiftInstance instance)
+        => AuditText.Instance(instance.Id, !string.IsNullOrWhiteSpace(instance.Name) ? instance.Name : instance.ShiftType?.Name, instance.WorkDate);
 }
