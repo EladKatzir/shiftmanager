@@ -9,7 +9,7 @@ namespace ShiftManager.Services;
 public interface ICompanyLocalizationService
 {
     /// <summary>
-    /// Get all active overrides for a company and culture.
+    /// Get all active overrides for a company and culture (values are PLAIN text: encode them at the sink).
     /// Results are cached for performance.
     /// </summary>
     Task<Dictionary<string, string>> GetOverridesAsync(int companyId, string culture);
@@ -32,7 +32,8 @@ public interface ICompanyLocalizationService
 
     /// <summary>
     /// Create or update a single override.
-    /// Value will be HTML-encoded for security.
+    /// Pass the PLAIN text. It is stored HTML-encoded once (the storage format) and every read method of this service returns it
+    /// decoded (plain text again), so each display sink encodes it exactly once (Q-OWNER-2).
     /// Validates placeholder preservation for parameterized strings.
     /// </summary>
     Task UpsertOverrideAsync(int companyId, string culture, string resourceKey, string overrideValue, int userId);
