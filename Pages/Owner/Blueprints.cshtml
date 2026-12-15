@@ -581,22 +581,17 @@
 
         // Edit Name Modal
         document.querySelectorAll('.edit-name-btn').forEach(btn => {
-            btn.addEventListener('click', async function() {
+            btn.addEventListener('click', function() {
                 const shiftId = this.dataset.shiftId;
-                const nameKey = this.dataset.nameKey;
 
                 document.getElementById('editNameShiftId').value = shiftId;
 
-                // Fetch current values via localization API
-                try {
-                    const enValue = await window.Localization.get(nameKey, 'en-US');
-                    const heValue = await window.Localization.get(nameKey, 'he-IL');
-
-                    document.getElementById('editNameEn').value = enValue || '';
-                    document.getElementById('editNameHe').value = heValue || '';
-                } catch (err) {
-                    console.error('Failed to fetch localization values', err);
-                }
+                // F-3: the dialog opens with the type's CURRENT English and Hebrew names, which the server put on the button
+                // (resolved per language: company override, resx, bilingual columns). It used to ask the client localization API
+                // for the resource key, which ignores the culture and answers with the key itself. The server stores only the
+                // language the user changes, so saving the names as shown leaves a key-based name on its key.
+                document.getElementById('editNameEn').value = this.dataset.nameEn || '';
+                document.getElementById('editNameHe').value = this.dataset.nameHe || '';
 
                 var m = document.getElementById('editNameModal');
                 m.style.display = 'flex';

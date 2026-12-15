@@ -126,6 +126,12 @@ public class BlueprintsModel : PageModel
     public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
 
     /// <summary>
+    /// F-3: for every listed shift type that has an Edit name button (the viewer may edit it and it has a name key): its CURRENT name in
+    /// English and in Hebrew, the values the Edit name dialog opens with.
+    /// </summary>
+    private Dictionary<int, (string En, string He)> _currentNames = new();
+
+    /// <summary>
     /// PT-07 (R164): true when "Hide from my calendar" is available - FF_CALENDAR_ANNOTATIONS is on and the page has the visibility service.
     /// False = the rows carry no toggle and no badge and the handler answers 404.
     /// </summary>
@@ -143,6 +149,8 @@ public class BlueprintsModel : PageModel
         IsHiddenForDesk = DeskHideEnabled && HiddenShiftTypeIds.Contains(shiftType.Id),
         CanDelete = !ShiftTypeUsageService.IsSystemKey(shiftType.Key),
         LocalizedName = LocalizedShiftNames.TryGetValue(shiftType.Id, out var name) ? name : shiftType.Name,
+        CurrentNameEn = _currentNames.TryGetValue(shiftType.Id, out var current) ? current.En : string.Empty,
+        CurrentNameHe = _currentNames.TryGetValue(shiftType.Id, out var currentHe) ? currentHe.He : string.Empty,
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
         Categories = Categories
@@ -259,9 +267,36 @@ public class BlueprintsModel : PageModel
         CanEditShiftType = ShiftTypes.ToDictionary(st => st.Id, st => canEdit[st.Id]);
 
         var names = new Dictionary<int, string>();
+        var currentNames = new Dictionary<int, (string En, string He)>();
         foreach (var shiftType in ShiftTypes)
+        {
             names[shiftType.Id] = await LocalizedNameAsync(shiftType, companyId);
+            // F-3: the Edit name dialog's values, only for the rows that offer the button (the row partial's condition)
+            if (canEdit[shiftType.Id] && !string.IsNullOrWhiteSpace(shiftType.NameKey))
+                currentNames[shiftType.Id] = (await NameInAsync(shiftType, companyId, "en-US"), await NameInAsync(shiftType, companyId, "he-IL"));
+        }
         LocalizedShiftNames = names;
+        _currentNames = currentNames;
+    }
+
+    /// <summary>
+    /// F-3: the name of <paramref name="shiftType"/> in <paramref name="culture"/> whatever the viewer's language is. The resolver reads
+    /// the company overrides for the culture it is given, but looks the resx up in the current UI culture, so that is switched for the
+    /// call (and put back).
+    /// </summary>
+    private async Task<string> NameInAsync(ShiftType shiftType, int companyId, string culture)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var name = await _localizationService.ResolveShiftTypeNameAsync(shiftType, companyId, culture);
+            return string.IsNullOrWhiteSpace(name) ? shiftType.Name : name;
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     /// <summary>The name of <paramref name="shiftType"/> in the viewer's language; the computed English name when nothing resolves.</summary>
@@ -400,17 +435,32 @@ public class BlueprintsModel : PageModel
             if (!allowed)
                 return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
 
+            // F-3: a language whose text is the name the dialog opened with (the current name, as the page resolves it) is NOT changed:
+            // a type that stores a key keeps the key (no column, no override is written with a copy of the translation), and a save
+            // that changes nothing writes nothing. Only a language the user actually edited is stored.
+            var companyId = _tenantResolver.GetCurrentTenantId();
+            var previousNameEn = await NameInAsync(shiftType, companyId, "en-US");
+            var previousNameHe = await NameInAsync(shiftType, companyId, "he-IL");
+            var newNameEn = request.NameEn?.Trim() ?? string.Empty;
+            var newNameHe = request.NameHe?.Trim() ?? string.Empty;
+            var changeEn = !string.Equals(newNameEn, previousNameEn.Trim(), StringComparison.Ordinal);
+            var changeHe = !string.Equals(newNameHe, previousNameHe.Trim(), StringComparison.Ordinal);
+            if (!changeEn && !changeHe)
+                return new JsonResult(new { success = true, changed = false, message = "Shift name unchanged" });
+
             // Update names directly on ShiftType
-            var previousNameEn = shiftType.NameEn;
-            var previousNameHe = shiftType.NameHe;
-            shiftType.NameEn = request.NameEn?.Trim();
-            shiftType.NameHe = request.NameHe?.Trim();
+            if (changeEn)
+                shiftType.NameEn = newNameEn;
+            if (changeHe)
+                shiftType.NameHe = newNameHe;
 
             // Also update localization overrides if company-scoped
             if (shiftType.Scope == ShiftScope.Company && shiftType.CompanyId.HasValue && !string.IsNullOrWhiteSpace(shiftType.NameKey))
             {
-                await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "en-US", shiftType.NameKey, request.NameEn ?? "", userId);
-                await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "he-IL", shiftType.NameKey, request.NameHe ?? "", userId);
+                if (changeEn)
+                    await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "en-US", shiftType.NameKey, newNameEn, userId);
+                if (changeHe)
+                    await _localizationService.UpsertOverrideAsync(shiftType.CompanyId.Value, "he-IL", shiftType.NameKey, newNameHe, userId);
             }
 
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
@@ -420,8 +470,8 @@ public class BlueprintsModel : PageModel
 
             InvalidateCachesForShiftType(shiftType);
             await _auditLogService.LogAsync("ShiftTypeRenamed", "ShiftType", shiftType.Id,
-                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{shiftType.NameEn}', Hebrew '{previousNameHe}' -> '{shiftType.NameHe}'.");
-            return new JsonResult(new { success = true, message = "Shift name updated" });
+                $"Renamed shift type {await AuditLabelAsync(shiftType)}: English '{previousNameEn}' -> '{(changeEn ? newNameEn : previousNameEn)}', Hebrew '{previousNameHe}' -> '{(changeHe ? newNameHe : previousNameHe)}'.");
+            return new JsonResult(new { success = true, changed = true, message = "Shift name updated" });
         }
         catch (Exception ex)
         {
