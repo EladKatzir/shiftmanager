@@ -765,8 +765,9 @@ else
               rowIdx++;
               <tr class="@(isLocked ? "locked" : (string.IsNullOrEmpty(drillHref) ? "" : "drillable")) table-row-anim"
                   style="animation-delay:@animDelay;"
-                  @(string.IsNullOrEmpty(drillHref) ? "" : "tabindex=\"0\" role=\"row\"")
-                  @(string.IsNullOrEmpty(drillHref) ? "" : $"data-drill-href=\"{drillHref}\"")
+                  tabindex="@(string.IsNullOrEmpty(drillHref) ? null : "0")"
+                  role="@(string.IsNullOrEmpty(drillHref) ? null : "row")"
+                  data-drill-href="@(string.IsNullOrEmpty(drillHref) ? null : drillHref)"
                   aria-label="@row.Name">
                 <td>
                   <div class="row-name-cell">
@@ -853,13 +854,13 @@ else
                   {
                     <span class="dev-pill dev-band-@activeBand.ToString().ToLowerInvariant()"
                           aria-label="@Localizer["Justice_DevPill_Aria", FormatDeviation(activeDev), Localizer["Justice_Band_" + activeBand.ToString()]]"
-                          @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                          style="@(isLocked ? "opacity:.7;" : null)">
                       <span class="dev-icon" aria-hidden="true">@BandIcon(activeBand)</span>@FormatDeviation(activeDev)
                     </span>
                   }
                   else
                   {
-                    <span class="dev-pill dev-band-notarget" @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                    <span class="dev-pill dev-band-notarget" style="@(isLocked ? "opacity:.7;" : null)">
                       <loc key="Justice_NoTarget" />
                     </span>
                   }
@@ -873,7 +874,7 @@ else
                       var delta = row.DeltaVsCompare.Value;
                       var deltaCss = delta > 0 ? "delta-up" : (delta < 0 ? "delta-down" : "delta-flat");
                       var deltaSymbol = delta > 0 ? "▲" : (delta < 0 ? "▼" : "—");
-                      <span class="delta-badge @deltaCss" @(isLocked ? "style=\"opacity:.7;\"" : "")>
+                      <span class="delta-badge @deltaCss" style="@(isLocked ? "opacity:.7;" : null)">
                         @deltaSymbol @(delta != 0 ? Math.Abs(delta).ToString("F0") : "0")
                       </span>
                     }
@@ -906,11 +907,11 @@ else
                     var lastX = ((sparkVals.Count - 1) * spStep).ToString("F0", CultureInfo.InvariantCulture);
                     var lastY = SparkY(sparkVals[^1]);
                     <svg width="72" height="22" viewBox="0 0 72 22" aria-label="@Localizer["Justice_Trend_Aria"]" role="img"
-                         @(isLocked ? "style=\"opacity:.6;\"" : "")>
+                         style="@(isLocked ? "opacity:.6;" : null)">
                       <polyline points="@pts.ToString()"
                                 fill="none" class="dev-band-@activeBand.ToString().ToLowerInvariant()"
                                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                                @(isLocked ? "stroke-dasharray=\"4 2\"" : "") />
+                                stroke-dasharray="@(isLocked ? "4 2" : null)" />
                       <circle cx="@lastX" cy="@lastY" r="3" class="dev-band-@activeBand.ToString().ToLowerInvariant()" />
                     </svg>
                   }
