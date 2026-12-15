@@ -777,12 +777,13 @@ public partial class NotificationService : INotificationService
             // Upcoming Shifts (next 7 days)
             if (preference.IncludeUpcomingShifts)
             {
-                upcomingShifts = await _db.ShiftAssignments
+                // PT-13b (PD-1): the digest is about the PERSON - their own rows, any desk's instance. The desk the
+                // digest is sent for is not a filter (ShiftInstance.CompanyId is provenance; the tenant filter on the
+                // instance dropped every shift stamped with another desk).
+                upcomingShifts = await PersonShiftQueries.AssignmentsOf(_db, userId)
                     .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
-                    .Where(sa => sa.UserId == userId
-                              && sa.CompanyId == companyId
-                              && sa.ShiftInstance.WorkDate >= today
+                    .Where(sa => sa.ShiftInstance.WorkDate >= today
                               && sa.ShiftInstance.WorkDate <= nextWeek)
                     .OrderBy(sa => sa.ShiftInstance.WorkDate)
                     .ThenBy(sa => sa.ShiftInstance.ShiftType.Start)
@@ -1082,12 +1083,11 @@ public partial class NotificationService : INotificationService
             // 1. Upcoming Shifts
             if (prefs.RemindBeforeShifts)
             {
-                var tomorrowShifts = await _db.ShiftAssignments
+                // PT-13b (PD-1): a reminder is about the person (see the digest above).
+                var tomorrowShifts = await PersonShiftQueries.AssignmentsOf(_db, userId)
                     .Include(sa => sa.ShiftInstance)
                     .ThenInclude(si => si.ShiftType)
-                    .Where(sa => sa.UserId == userId
-                              && sa.CompanyId == companyId
-                              && sa.ShiftInstance.WorkDate == tomorrow)
+                    .Where(sa => sa.ShiftInstance.WorkDate == tomorrow)
                     .OrderBy(sa => sa.ShiftInstance.ShiftType.Start)
                     .ToListAsync();
 
