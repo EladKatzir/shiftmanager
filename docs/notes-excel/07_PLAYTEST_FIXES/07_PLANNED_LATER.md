@@ -11,3 +11,7 @@ Also carried over from the 6.2.0 wrap-up (controller list, D25/D27):
 - PT-26: full before/after change capture in the audit log.
 - Audit coverage still missing: edits to programs, master programs, home types, duty rotation, approval rules,
   distribution lists, announcements, e-mail templates; Griffin/SSO sign-ins.
+
+Found while writing the Help (not asked for, small; details in `09_TABS_RESEARCH.md`): area-wide shift types from another molecule
+cannot be put on a tab; the tab coverage warning lists HOME/OFFLINE/shared types; no reorder/deactivate for tabs; delete text does not
+mention the tab's Free Text/notes; Hebrew tab warning says "חברות" (should be דסקים); same-named desk types look alike in the tab checklist.
