@@ -34,8 +34,8 @@ public static class BackupFolderMaintenance
         return entries;
     }
 
-    /// <summary>Deletes what the policy selects (and the <c>-wal</c>/<c>-shm</c> side files of those), and sweeps scratch
-    /// files older than a day. A file named in <paramref name="protectedNames"/> is never deleted. When
+    /// <summary>Deletes what the policy selects (and the <c>-wal</c>/<c>-shm</c> side files of those), and sweeps the scratch
+    /// files this feature wrote (<see cref="BackupFileNames.IsOurScratchFile"/>) that are older than a day. A file named in <paramref name="protectedNames"/> is never deleted. When
     /// <paramref name="classes"/> is given only those kinds are looked at (each writer rotates its own kind: a manual
     /// backup never ages out a nightly one). Files dated after <paramref name="nowLocal"/> are never deleted and are
     /// reported in <see cref="BackupRetentionOutcome.FutureDated"/>.</summary>
@@ -83,7 +83,8 @@ public static class BackupFolderMaintenance
     {
         foreach (var path in Directory.EnumerateFiles(directory))
         {
-            if (!BackupFileNames.IsTemporary(Path.GetFileName(path)))
+            // Only scratch files this feature itself wrote (exact generated names); a hand-placed *.zip.tmp / *.restoretmp is never deleted.
+            if (!BackupFileNames.IsOurScratchFile(Path.GetFileName(path)))
                 continue;
             try
             {
