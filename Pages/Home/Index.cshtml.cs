@@ -116,6 +116,10 @@ namespace ShiftManager.Pages.Home
             // Common data for all users
             await LoadCommonDataAsync(userId, companyId, today, startOfWeek, endOfWeek);
 
+            // PT-15 fix (M-2): the manager card is about the VIEWED desk (the switcher-aware resolver), not the home claim desk; the
+            // employee card and the common data keep the claim desk, as before.
+            var viewedDeskId = _tenantResolver.GetCurrentTenantId();
+
             // Role-specific data
             if (!IsAdmin)
             {
@@ -123,11 +127,11 @@ namespace ShiftManager.Pages.Home
             }
             else if (IsAdmin && !IsDirector)
             {
-                await LoadManagerDataAsync(companyId, today);
+                await LoadManagerDataAsync(viewedDeskId, today);
             }
             else if (IsDirector)
             {
-                await LoadDirectorDataAsync(companyId, today, userId);
+                await LoadDirectorDataAsync(viewedDeskId, today, userId);
             }
 
             // Active company announcements (everyone) — preserved from the legacy landing.
