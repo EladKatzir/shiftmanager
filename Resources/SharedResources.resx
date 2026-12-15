@@ -18349,4 +18349,55 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
     <value>This is a built-in name from the system translation. It can't be renamed here.</value>
   </data>
+  <data name="Owner_Backup_PrepareForUpdate" xml:space="preserve">
+    <value>Prepare for Update</value>
+  </data>
+  <data name="Backup_Msg_Created" xml:space="preserve">
+    <value>Backup created successfully: {0}</value>
+  </data>
+  <data name="Backup_Msg_DbNotFound" xml:space="preserve">
+    <value>Database file not found.</value>
+  </data>
+  <data name="Backup_Msg_ExportOk" xml:space="preserve">
+    <value>Deployment export created successfully. Database: {0} KB, avatars: {1}, feedback images: {2}, data-protection keys: {3}. Export saved to {4}</value>
+  </data>
+  <data name="Backup_Msg_ExportFailed" xml:space="preserve">
+    <value>Export failed.</value>
+  </data>
+  <data name="Backup_Msg_ExportUnexpected" xml:space="preserve">
+    <value>An unexpected error occurred during export.</value>
+  </data>
+  <data name="Backup_Msg_SpecifyFile" xml:space="preserve">
+    <value>Please specify a backup file.</value>
+  </data>
+  <data name="Backup_Msg_FileNotFound" xml:space="preserve">
+    <value>Backup file not found.</value>
+  </data>
+  <data name="Backup_Msg_RestoreRefused" xml:space="preserve">
+    <value>This backup cannot be restored: {0} The database was not changed.</value>
+  </data>
+  <data name="Backup_Msg_Refused_NotASqliteDatabase" xml:space="preserve">
+    <value>The file is not a SQLite database.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnsafeZipEntry" xml:space="preserve">
+    <value>The zip contains an entry with an unsafe name.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnexpectedZipContent" xml:space="preserve">
+    <value>The zip does not hold a usable backup (it is damaged, holds the wrong content, is larger than the limit, or there is not enough free disk space to restore it).</value>
+  </data>
+  <data name="Backup_Msg_Refused_PassphraseMissing" xml:space="preserve">
+    <value>This backup is encrypted and no encryption passphrase is configured (Backup:EncryptionPassphrase).</value>
+  </data>
+  <data name="Backup_Msg_Refused_WrongPassphrase" xml:space="preserve">
+    <value>The backup could not be decrypted: the passphrase is wrong or the file is damaged.</value>
+  </data>
+  <data name="Backup_Msg_Refused_IntegrityCheckFailed" xml:space="preserve">
+    <value>The database in the backup is damaged (it failed the integrity check).</value>
+  </data>
+  <data name="Backup_Msg_Restored" xml:space="preserve">
+    <value>Database restored from backup: {0}. IMPORTANT: Restart the application now: recycle the IIS App Pool or restart the service (or stop and restart 'dotnet run' in development).</value>
+  </data>
+  <data name="Backup_Msg_Deleted" xml:space="preserve">
+    <value>Backup deleted: {0}</value>
+  </data>
 </root>

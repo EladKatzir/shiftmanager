@@ -198,7 +198,7 @@ public sealed class OwnerBackupLocalizationTests : IDisposable
         await page.OnPostRestoreBackupAsync("backup_20250101_000000.db");
 
         AssertHebrewText(Error(page));
-        Error(page).Should().NotContain("SQLite", "the English technical detail is in the log, not in the Hebrew message");
+        Error(page).Should().NotContain("The file is not", "the English technical detail is in the log, not in the Hebrew message");
         page.TempData["ErrorId"].Should().NotBeNull();
     }
 

@@ -18309,4 +18309,55 @@
   <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
     <value>זהו שם מובנה מתרגום המערכת ואי אפשר לשנות אותו כאן.</value>
   </data>
+  <data name="Owner_Backup_PrepareForUpdate" xml:space="preserve">
+    <value>הכנה לעדכון</value>
+  </data>
+  <data name="Backup_Msg_Created" xml:space="preserve">
+    <value>הגיבוי נוצר בהצלחה: {0}</value>
+  </data>
+  <data name="Backup_Msg_DbNotFound" xml:space="preserve">
+    <value>קובץ מסד הנתונים לא נמצא.</value>
+  </data>
+  <data name="Backup_Msg_ExportOk" xml:space="preserve">
+    <value>ייצוא הפריסה נוצר בהצלחה. מסד נתונים: {0} KB, תמונות פרופיל: {1}, תמונות משוב: {2}, מפתחות הגנת נתונים: {3}. הייצוא נשמר בנתיב {4}</value>
+  </data>
+  <data name="Backup_Msg_ExportFailed" xml:space="preserve">
+    <value>הייצוא נכשל.</value>
+  </data>
+  <data name="Backup_Msg_ExportUnexpected" xml:space="preserve">
+    <value>אירעה שגיאה בלתי צפויה במהלך הייצוא.</value>
+  </data>
+  <data name="Backup_Msg_SpecifyFile" xml:space="preserve">
+    <value>יש לציין קובץ גיבוי.</value>
+  </data>
+  <data name="Backup_Msg_FileNotFound" xml:space="preserve">
+    <value>קובץ הגיבוי לא נמצא.</value>
+  </data>
+  <data name="Backup_Msg_RestoreRefused" xml:space="preserve">
+    <value>לא ניתן לשחזר גיבוי זה: {0} מסד הנתונים לא שונה.</value>
+  </data>
+  <data name="Backup_Msg_Refused_NotASqliteDatabase" xml:space="preserve">
+    <value>הקובץ אינו מסד נתונים מסוג SQLite.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnsafeZipEntry" xml:space="preserve">
+    <value>קובץ ה-zip מכיל פריט עם שם לא בטוח.</value>
+  </data>
+  <data name="Backup_Msg_Refused_UnexpectedZipContent" xml:space="preserve">
+    <value>קובץ ה-zip אינו מכיל גיבוי שמיש (הוא פגום, מכיל תוכן שגוי, חורג מהגודל המותר, או שאין מספיק מקום פנוי בדיסק לשחזור).</value>
+  </data>
+  <data name="Backup_Msg_Refused_PassphraseMissing" xml:space="preserve">
+    <value>הגיבוי מוצפן ולא הוגדרה סיסמת הצפנה (Backup:EncryptionPassphrase).</value>
+  </data>
+  <data name="Backup_Msg_Refused_WrongPassphrase" xml:space="preserve">
+    <value>לא ניתן היה לפענח את הגיבוי: סיסמת ההצפנה שגויה או שהקובץ פגום.</value>
+  </data>
+  <data name="Backup_Msg_Refused_IntegrityCheckFailed" xml:space="preserve">
+    <value>מסד הנתונים שבגיבוי פגום (הוא נכשל בבדיקת התקינות).</value>
+  </data>
+  <data name="Backup_Msg_Restored" xml:space="preserve">
+    <value>מסד הנתונים שוחזר מהגיבוי: {0}. חשוב: יש להפעיל מחדש את היישום כעת: למחזר את ה-App Pool ב-IIS או להפעיל מחדש את השירות (או לעצור ולהפעיל מחדש את 'dotnet run' בסביבת פיתוח).</value>
+  </data>
+  <data name="Backup_Msg_Deleted" xml:space="preserve">
+    <value>הגיבוי נמחק: {0}</value>
+  </data>
 </root>
