@@ -19,8 +19,9 @@ namespace ShiftManager.Tests.UnitTests.Services;
 /// <summary>
 /// PT-25b (O9, sweep 8.B "data access"): reading or exporting personal data, running SQL against the database, seeding data and
 /// deleting telemetry leave ONE readable row each - who did it, and for an export whose data (the structured subject). The result of
-/// the action is unchanged (same file, same page, same message); a query row carries the query text cut to 500 characters and never a
-/// result; a refused or empty-handed attempt writes nothing, except a refused console query, which is itself worth a row.
+/// the action is unchanged (same file, same page, same message); a console query row carries the row count and NEVER the typed SQL or its
+/// result (the row is filed under the viewed desk, whose managers read it: a typed e-mail address or key would reach them); a refused
+/// or empty-handed attempt writes nothing, except a refused console query, which is itself worth a row.
 /// </summary>
 public sealed class AuditCoverageDataAccessTests : IDisposable
 {
@@ -58,6 +59,44 @@ public sealed class AuditCoverageDataAccessTests : IDisposable
         row.SubjectUserId.Should().Be(10);
         row.ActorId.Should().Be(Owner);
         row.Description.Should().Be("Exported the personal data of Dana Levi (10)");
+    }
+
+    [Fact]
+    public async Task Export_OfOnePerson_IsFiledUnderThePersonsOwnDesk_NotTheViewedDesk()
+    {
+        _kit.AddUser(Owner, "the-owner", companyId: 1);
+        _kit.AddUser(10, "Dana Levi", companyId: 2);
+
+        await ExportPage().OnGetAsync(10);
+
+        _kit.Audit.Entries.Should().ContainSingle().Which.CompanyId.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Export_OfAPersonWithNoDesk_FallsBackToTheViewedDesk_AndStillWritesTheRow()
+    {
+        _kit.AddUser(Owner, "the-owner", companyId: 1);
+        _kit.AddUser(10, "Dana Levi", companyId: 0);
+
+        await ExportPage().OnGetAsync(10);
+
+        var row = _kit.Audit.Entries.Should().ContainSingle().Subject;
+        row.CompanyId.Should().BeNull("no explicit desk: the service files the row under the viewed desk, as before");
+        row.Description.Should().Be("Exported the personal data of Dana Levi (10)");
+    }
+
+    [Fact]
+    public async Task BatchExport_FilesEachRowUnderTheExportedPersonsOwnDesk()
+    {
+        _kit.AddUser(Owner, "the-owner", companyId: 1);
+        _kit.AddUser(10, "Dana Levi", companyId: 2);
+        _kit.AddUser(11, "Eli Katz", companyId: 1);
+        var page = ExportPage();
+        page.SelectedUserIds = new List<int> { 10, 11 };
+
+        await page.OnPostExportBatchAsync();
+
+        _kit.Audit.Entries.Select(e => (e.SubjectUserId, e.CompanyId)).Should().Equal((10, 2), (11, 1));
     }
 
     [Fact]
@@ -122,7 +161,7 @@ public sealed class AuditCoverageDataAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task Console_ARunQuery_WritesOneRow_WithTheQueryAndTheRowCount_NeverTheResult()
+    public async Task Console_ARunQuery_WritesOneRow_WithTheRowCount_NeverTheQueryOrTheResult()
     {
         var (page, _) = ConsolePage();
         page.Query = "SELECT A FROM T";
@@ -135,12 +174,13 @@ public sealed class AuditCoverageDataAccessTests : IDisposable
         row.Action.Should().Be("DatabaseQueryExecuted");
         row.EntityType.Should().Be("Database");
         row.ActorId.Should().Be(Owner);
-        row.Description.Should().Be("Ran a read-only query (2 rows returned): SELECT A FROM T");
-        (row.Description + row.Details).Should().NotContain("SECRET-RESULT-VALUE");
+        row.Description.Should().Be("Ran a read-only query (2 rows returned)");
+        row.Details.Should().BeNull();
+        (row.Description + row.Details).Should().NotContain("SECRET-RESULT-VALUE").And.NotContain("SELECT A FROM T");
     }
 
     [Fact]
-    public async Task Console_ALongQuery_IsCutTo500Characters()
+    public async Task Console_ALongQuery_WritesTheSameShortRow()
     {
         var (page, _) = ConsolePage();
         page.Query = "SELECT A FROM T WHERE A <> '" + new string('x', 900) + "'";
@@ -148,8 +188,59 @@ public sealed class AuditCoverageDataAccessTests : IDisposable
         await page.OnPostAsync();
 
         var row = _kit.Audit.Entries.Should().ContainSingle().Subject;
-        var queryPart = row.Description.Substring(row.Description.IndexOf("): ", StringComparison.Ordinal) + 3);
-        queryPart.Should().StartWith("SELECT A FROM T WHERE A <> 'xxx").And.HaveLength(501).And.EndWith("…");
+        row.Description.Should().Be("Ran a read-only query (2 rows returned)");
+        row.Details.Should().BeNull();
+    }
+
+    private const string SentinelEmail = "sentinel.person@example.test";
+    private const string SentinelKey = "sk-SENTINEL-KEY-4F9A71C2";
+
+    /// <summary>
+    /// I-2 (batch 3 review): whatever the Owner typed never reaches a row that a desk manager reads - not the row's fields, not the
+    /// desk audit page, not its CSV. The row is stored under the VIEWED desk, so it is rendered here through the real desk page and CSV.
+    /// </summary>
+    private async Task AssertNeverInTheRowOrItsCsvAsync()
+    {
+        var row = _kit.Audit.Entries.Should().ContainSingle().Subject;
+        var fields = string.Join("|", row.Action, row.EntityType, row.EntityId, row.Description, row.Details, row.SubjectUserId);
+        fields.Should().NotContain(SentinelEmail).And.NotContain(SentinelKey).And.NotContain("sentinel", because: "the row carries no part of the typed SQL");
+
+        await using var world = await AuditPagesWorld.CreateAsync();
+        await world.AddAuditAsync(companyId: 1, description: row.Description, action: row.Action, entityType: row.EntityType, details: row.Details);
+        var csv = AuditPagesWorld.CsvOf(await world.AdminPage().OnGetExportCsvAsync()).Text;
+        csv.Should().Contain(row.Description, "the row did reach the file, so the check below is not vacuous");
+        csv.Should().NotContain(SentinelEmail).And.NotContain(SentinelKey);
+        var page = world.AdminPage();
+        await page.OnGetAsync();
+        page.DescriptionFor(page.AuditLogs.Single()).Should().NotContain(SentinelEmail).And.NotContain(SentinelKey);
+    }
+
+    [Fact]
+    public async Task Console_ARunQueryWithATypedEmailAndKey_NeverPutsThemInTheRowOrItsCsv()
+    {
+        var (page, _) = ConsolePage();
+        page.Query = $"SELECT A FROM T WHERE A = '{SentinelEmail}' OR A = '{SentinelKey}'";
+
+        var result = await page.OnPostAsync();
+
+        result.Should().BeOfType<PageResult>();
+        _kit.Audit.Entries.Should().ContainSingle().Which.Action.Should().Be("DatabaseQueryExecuted");
+        await AssertNeverInTheRowOrItsCsvAsync();
+    }
+
+    [Theory]
+    [InlineData("UPDATE Users SET PasswordHash = 'sk-SENTINEL-KEY-4F9A71C2' WHERE Email = 'sentinel.person@example.test'")]
+    [InlineData("SELECT A FROM T WHERE A = 'sentinel.person@example.test'; SELECT 'sk-SENTINEL-KEY-4F9A71C2'")]
+    public async Task Console_ARefusedQueryWithATypedEmailAndKey_NeverPutsThemInTheRowOrItsCsv(string query)
+    {
+        var (page, _) = ConsolePage();
+        page.Query = query;
+
+        var result = await page.OnPostAsync();
+
+        result.Should().BeOfType<PageResult>();
+        _kit.Audit.Entries.Should().ContainSingle().Which.Action.Should().Be("DatabaseQueryRefused");
+        await AssertNeverInTheRowOrItsCsvAsync();
     }
 
     [Theory]
@@ -167,7 +258,9 @@ public sealed class AuditCoverageDataAccessTests : IDisposable
         row.Action.Should().Be("DatabaseQueryRefused");
         row.EntityType.Should().Be("Database");
         row.ActorId.Should().Be(Owner);
-        row.Description.Should().Be($"Refused a query that is not a single read-only SELECT: {query}");
+        row.Description.Should().Be("Refused a query that is not a single read-only SELECT");
+        row.Details.Should().BeNull();
+        row.Description.Should().NotContain(query);
     }
 
     [Fact]
