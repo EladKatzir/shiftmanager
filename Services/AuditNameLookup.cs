@@ -41,6 +41,26 @@ public static class AuditNameLookup
         }
     }
 
+    /// <summary>Same as <see cref="PersonAsync(AppDbContext, int, ILogger?)"/> for a call site that holds no context of its own
+    /// (a handler whose constructor is pinned): it opens a short scope on the request services. No services, no context or a
+    /// failure returns the bare "#{id}"; it never throws.</summary>
+    public static async Task<string> PersonAsync(IServiceProvider? services, int userId, ILogger? logger = null)
+    {
+        try
+        {
+            if (services == null)
+                return Bare(userId);
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            return db == null ? Bare(userId) : await PersonAsync(db, userId, logger);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for user {UserId}", userId);
+            return Bare(userId);
+        }
+    }
+
     /// <summary>"{desk name} ({id})", "#{id} (deleted)" when there is no such desk, "#{id}" when the lookup failed.</summary>
     public static async Task<string> DeskAsync(AppDbContext db, int companyId, ILogger? logger = null)
     {
@@ -53,6 +73,62 @@ public static class AuditNameLookup
                 .Select(c => new { c.DisplayName, c.Name })
                 .FirstOrDefaultAsync();
             return AuditText.Desk(companyId, string.IsNullOrWhiteSpace(names?.DisplayName) ? names?.Name : names.DisplayName);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for desk {CompanyId}", companyId);
+            return Bare(companyId);
+        }
+    }
+
+    /// <summary>"{molecule name} ({id})", "#{id} (deleted)" when there is no such molecule, "#{id}" when the lookup failed.</summary>
+    public static async Task<string> MoleculeAsync(AppDbContext db, int moleculeId, ILogger? logger = null)
+    {
+        try
+        {
+            // Molecule carries no tenant query filter (it sits above the desk in the hierarchy): a primary-key lookup of the
+            // molecule NAME only, for a molecule the call site is acting on or about; the text goes into the audit row only.
+            var names = await db.Molecules.AsNoTracking()
+                .Where(m => m.Id == moleculeId)
+                .Select(m => new { m.DisplayName, m.Name })
+                .FirstOrDefaultAsync();
+            return AuditText.Molecule(moleculeId, string.IsNullOrWhiteSpace(names?.DisplayName) ? names?.Name : names.DisplayName);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for molecule {MoleculeId}", moleculeId);
+            return Bare(moleculeId);
+        }
+    }
+
+    /// <summary>Same as <see cref="MoleculeAsync(AppDbContext, int, ILogger?)"/> for a call site that holds no context of its own.</summary>
+    public static async Task<string> MoleculeAsync(IServiceProvider? services, int moleculeId, ILogger? logger = null)
+    {
+        try
+        {
+            if (services == null)
+                return Bare(moleculeId);
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            return db == null ? Bare(moleculeId) : await MoleculeAsync(db, moleculeId, logger);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for molecule {MoleculeId}", moleculeId);
+            return Bare(moleculeId);
+        }
+    }
+
+    /// <summary>Same as <see cref="DeskAsync(AppDbContext, int, ILogger?)"/> for a call site that holds no context of its own.</summary>
+    public static async Task<string> DeskAsync(IServiceProvider? services, int companyId, ILogger? logger = null)
+    {
+        try
+        {
+            if (services == null)
+                return Bare(companyId);
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            return db == null ? Bare(companyId) : await DeskAsync(db, companyId, logger);
         }
         catch (Exception ex)
         {

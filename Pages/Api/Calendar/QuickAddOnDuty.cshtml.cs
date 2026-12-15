@@ -248,12 +248,12 @@ public class QuickAddOnDutyModel : PageModel
                 onDutyDate: onDutyDate,
                 onDutyId: result.OnDuty!.Id);
 
-            await _auditLogService.LogAsync(
-                action: "OnDutyCreatedQuick",
-                entityType: "OnDuty",
-                entityId: result.OnDuty.Id,
-                description: $"Created on-duty {onDutyType} for user {data.AssigneeId} on {onDutyDate:yyyy-MM-dd} via calendar quick-add",
-                details: JsonSerializer.Serialize(new
+            await _auditLogService.LogAsync(new AuditEntry(
+                "OnDutyCreatedQuick",
+                "OnDuty",
+                result.OnDuty.Id,
+                $"Created on-duty {onDutyType} for {await AuditNameLookup.PersonAsync(HttpContext?.RequestServices, data.AssigneeId, _logger)} on {onDutyDate:yyyy-MM-dd} via calendar quick-add",
+                JsonSerializer.Serialize(new
                 {
                     OnDutyId = result.OnDuty.Id,
                     AssigneeId = data.AssigneeId,
@@ -261,7 +261,8 @@ public class QuickAddOnDutyModel : PageModel
                     OnDutyType = onDutyType,
                     OnDutyNotes = data.Notes,
                     Source = "CalendarQuickAdd"
-                }));
+                }),
+                SubjectUserId: data.AssigneeId));
 
             _logger.LogInformation("On-duty created via quick-add: OnDutyId={OnDutyId}, UserId={UserId}, AssigneeId={AssigneeId}, Type={Type}, Date={Date}",
                 result.OnDuty.Id, currentUserId, data.AssigneeId, onDutyType, onDutyDate);

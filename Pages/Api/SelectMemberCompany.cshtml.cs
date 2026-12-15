@@ -59,7 +59,7 @@ public class SelectMemberCompanyModel : PageModel
                 "MemberSelectedCompany",
                 "CompanySelection",
                 companyId,
-                $"Member selected active company ID: {companyId} (IP: {ipAddress})",
+                $"Member selected active company {await AuditNameLookup.DeskAsync(HttpContext?.RequestServices, companyId, _logger)} (IP: {ipAddress})",
                 null);
 
             _logger.LogInformation(

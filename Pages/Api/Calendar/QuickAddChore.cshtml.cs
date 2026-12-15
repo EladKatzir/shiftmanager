@@ -216,12 +216,12 @@ public class QuickAddChoreModel : PageModel
                 choreDate,
                 result.Chore!.Id);
 
-            await _auditLogService.LogAsync(
-                action: "ChoreCreatedQuick",
-                entityType: "Chore",
-                entityId: result.Chore.Id,
-                description: $"Created chore '{data.Title}' for user {data.AssigneeId} on {choreDate:yyyy-MM-dd} via calendar quick-add",
-                details: JsonSerializer.Serialize(new
+            await _auditLogService.LogAsync(new AuditEntry(
+                "ChoreCreatedQuick",
+                "Chore",
+                result.Chore.Id,
+                $"Created chore '{data.Title}' for {await AuditNameLookup.PersonAsync(HttpContext?.RequestServices, data.AssigneeId, _logger)} on {choreDate:yyyy-MM-dd} via calendar quick-add",
+                JsonSerializer.Serialize(new
                 {
                     ChoreId = result.Chore.Id,
                     AssigneeId = data.AssigneeId,
@@ -229,7 +229,8 @@ public class QuickAddChoreModel : PageModel
                     ChoreTitle = data.Title,
                     ChoreNotes = data.Notes,
                     Source = "CalendarQuickAdd"
-                }));
+                }),
+                SubjectUserId: data.AssigneeId));
 
             _logger.LogInformation("Chore created via quick-add: ChoreId={ChoreId}, UserId={UserId}, AssigneeId={AssigneeId}, Date={Date}",
                 result.Chore.Id, currentUserId, data.AssigneeId, choreDate);

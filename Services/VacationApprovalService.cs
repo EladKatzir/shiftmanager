@@ -906,8 +906,11 @@ public class VacationApprovalService : IVacationApprovalService
 
             await tx.CommitAsync();
 
-            await _auditLogService.LogAsync("TimeOffRequestDatesUpdated", "TimeOffRequest", req.Id,
-                $"Shortened from {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} to {newStart:yyyy-MM-dd}..{newEnd:yyyy-MM-dd} by user {actorUserId}");
+            // PT-23: the row names the person whose leave it is and the actor ("name (id)"); the owner is the subject.
+            await _auditLogService.LogAsync(new AuditEntry(
+                "TimeOffRequestDatesUpdated", "TimeOffRequest", req.Id,
+                $"Shortened {await AuditNameLookup.PersonAsync(_context, req.UserId, _logger)}'s time off from {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} to {newStart:yyyy-MM-dd}..{newEnd:yyyy-MM-dd} by {await AuditNameLookup.PersonAsync(_context, actorUserId, _logger)}",
+                SubjectUserId: req.UserId));
 
             // FX-2: committed - the days no longer covered are drawn normally again (best effort, never throws).
             if (_shiftBroadcaster is not null)
@@ -1215,8 +1218,11 @@ public class VacationApprovalService : IVacationApprovalService
             _logger.LogError(ex, "Materialiser failed for manual time-off {RequestId}", request.Id);
         }
 
-        await _auditLogService.LogAsync("TimeOffEnteredOnCalendar", "TimeOffRequest", request.Id,
-            $"Manual {type} for user {targetUserId} on {startDate:yyyy-MM-dd}..{endDate:yyyy-MM-dd} by user {actorUserId}");
+        // PT-23: the row names the person and the actor ("name (id)"); the person is the structured subject.
+        await _auditLogService.LogAsync(new AuditEntry(
+            "TimeOffEnteredOnCalendar", "TimeOffRequest", request.Id,
+            $"Manual {type} for {await AuditNameLookup.PersonAsync(_context, targetUserId, _logger)} on {startDate:yyyy-MM-dd}..{endDate:yyyy-MM-dd} by {await AuditNameLookup.PersonAsync(_context, actorUserId, _logger)}",
+            SubjectUserId: targetUserId));
 
         // FX-2: the leave is drawn on the person's row on the peers' open Shifts calendars (best effort).
         if (_shiftBroadcaster is not null)
@@ -1270,6 +1276,10 @@ public class VacationApprovalService : IVacationApprovalService
             return;
 
         var now = DateTime.UtcNow;
+
+        // Audit text of the acting side, looked up once for the whole cascade (PT-23), not once per sibling.
+        string? approverText = null;
+        string? actingDeskText = null;
 
         foreach (var sibling in siblings)
         {
@@ -1354,18 +1364,26 @@ public class VacationApprovalService : IVacationApprovalService
                         ?? actingRequest.FirstApprovalActorId
                         ?? actingRequest.SecondApprovalActorId
                         ?? 0;
+                    // PT-23: the row names the leave's owner, both desks and the approver ("name (id)"); the owner is the
+                    // structured subject. The acting side (approver, source desk) is looked up once for the whole cascade.
+                    approverText ??= await AuditNameLookup.PersonAsync(_context, actingApproverId, _logger);
+                    actingDeskText ??= await AuditNameLookup.DeskAsync(_context, actingRequest.CompanyId, _logger);
+                    var siblingDeskText = await AuditNameLookup.DeskAsync(_context, sibling.CompanyId, _logger);
+                    var ownerText = await AuditNameLookup.PersonAsync(_context, sibling.UserId, _logger);
                     await _auditLogService.LogUserActionAsync(
                         actingApproverId,
-                        "TimeOffCrossCompanyForceApprove",
-                        "TimeOffRequest",
-                        sibling.Id,
-                        $"Cross-company cascade force-approve: request {sibling.Id} (company {sibling.CompanyId}) " +
-                        $"approved via the group decision on source request {actingRequest.Id} " +
-                        $"(company {actingRequest.CompanyId}) by approver {actingApproverId}. " +
-                        $"LeaveGroupId {actingRequest.LeaveGroupId}.",
-                        $"sourceRequestId={actingRequest.Id};sourceCompanyId={actingRequest.CompanyId};" +
-                        $"siblingRequestId={sibling.Id};siblingCompanyId={sibling.CompanyId};" +
-                        $"approverId={actingApproverId};leaveGroupId={actingRequest.LeaveGroupId}");
+                        new AuditEntry(
+                            "TimeOffCrossCompanyForceApprove",
+                            "TimeOffRequest",
+                            sibling.Id,
+                            $"Cross-company cascade force-approve: request {sibling.Id} of {ownerText} on desk {siblingDeskText} " +
+                            $"approved via the group decision on source request {actingRequest.Id} " +
+                            $"on desk {actingDeskText} by approver {approverText}. " +
+                            $"LeaveGroupId {actingRequest.LeaveGroupId}.",
+                            $"sourceRequestId={actingRequest.Id};sourceCompanyId={actingRequest.CompanyId};" +
+                            $"siblingRequestId={sibling.Id};siblingCompanyId={sibling.CompanyId};" +
+                            $"approverId={actingApproverId};leaveGroupId={actingRequest.LeaveGroupId}",
+                            SubjectUserId: sibling.UserId));
                 }
                 catch (Exception ex)
                 {

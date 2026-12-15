@@ -593,7 +593,7 @@ public class IndexModel : LocalizedPageModel
 
         // SECURITY: never log the reason text (sensitive PII). Log only the (user, type) pair.
         await _auditLogService.LogAsync("ChoreExemptionAdded", "ChoreType", req.ChoreTypeId,
-            $"Added chore exemption: user {req.UserId} on chore type {req.ChoreTypeId}");
+            $"Added chore exemption: {await AuditNameLookup.PersonAsync(_db, req.UserId, _logger)} on chore type {AuditText.ChoreType(ct.Id, ct.DisplayName)}");
         return new JsonResult(new { success = true });
     }
 
@@ -606,7 +606,7 @@ public class IndexModel : LocalizedPageModel
         var removed = await _eligibilityAdmin.RemoveExemptionAsync(req.UserId, req.ChoreTypeId);
         if (removed)
             await _auditLogService.LogAsync("ChoreExemptionRemoved", "ChoreType", req.ChoreTypeId,
-                $"Removed chore exemption: user {req.UserId} on chore type {req.ChoreTypeId}");
+                $"Removed chore exemption: {await AuditNameLookup.PersonAsync(_db, req.UserId, _logger)} on chore type {AuditText.ChoreType(ct.Id, ct.DisplayName)}");
         return new JsonResult(new { success = removed });
     }
 

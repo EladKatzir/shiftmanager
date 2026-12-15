@@ -71,7 +71,7 @@ public class LanguageManagementService : ILanguageManagementService
             // Audit log
             await _auditLogService.LogUserActionAsync(
                 userId, "LanguageSettingsUpdated", "CompanyLanguageSettings", existing.Id,
-                $"Updated language settings for company {companyId}",
+                $"Updated language settings for company {await AuditNameLookup.DeskAsync(_db, companyId, _logger)}",
                 JsonSerializer.Serialize(new
                 {
                     companyId,
@@ -106,7 +106,7 @@ public class LanguageManagementService : ILanguageManagementService
             // Audit log
             await _auditLogService.LogUserActionAsync(
                 userId, "LanguageSettingsCreated", "CompanyLanguageSettings", newSettings.Id,
-                $"Created language settings for company {companyId}",
+                $"Created language settings for company {await AuditNameLookup.DeskAsync(_db, companyId, _logger)}",
                 JsonSerializer.Serialize(new
                 {
                     companyId,

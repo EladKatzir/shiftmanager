@@ -39,6 +39,18 @@ public static class AuditText
     /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
     public static string Desk(int id, string? name) => Named(id, name);
 
+    /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
+    public static string Molecule(int id, string? name) => Named(id, name);
+
+    /// <summary>A chore type, e.g. "Kitchen (7)".</summary>
+    public static string ChoreType(int id, string? name) => Named(id, name);
+
+    /// <summary>A role template by its key, e.g. "BRDirector (5)".</summary>
+    public static string RoleTemplate(int id, string? key) => Named(id, key);
+
+    /// <summary>A grant type by its key, e.g. "EditChoreTypes (12)".</summary>
+    public static string GrantType(int id, string? key) => Named(id, key);
+
     private static string Named(int id, string? name)
     {
         var clean = Clean(name);

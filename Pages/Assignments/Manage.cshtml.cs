@@ -301,8 +301,9 @@ public class ManageModel : LocalizedPageModel
             Type!.End
         );
 
-        await _auditLogService.LogAsync("ShiftAssignmentManaged", "ShiftAssignment", Instance.Id,
-            $"Assigned user {SelectedUserId.Value} to shift '{Type!.Key}' on {Date:yyyy-MM-dd}");
+        await _auditLogService.LogAsync(new AuditEntry("ShiftAssignmentManaged", "ShiftAssignment", Instance.Id,
+            $"Assigned {AuditText.Person(selectedUser.Id, selectedUser.DisplayName)} to shift '{Type!.Key}' on {Date:yyyy-MM-dd}",
+            SubjectUserId: selectedUser.Id));
 
         return RedirectToPage(new { date = Date, shiftTypeId = ShiftTypeId, returnUrl = ReturnUrl });
     }

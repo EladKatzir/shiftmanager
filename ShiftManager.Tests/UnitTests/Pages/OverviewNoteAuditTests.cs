@@ -44,8 +44,8 @@ public sealed class OverviewNoteAuditTests
         entry.EntityId.Should().Be(OverviewNoteSaveHarness.SavedNoteId);
         entry.Details.Should().BeNull("the text must not travel in the details column either");
         entry.Description.Should().Be(
-            $"{expectedChangeType} overview note {OverviewNoteSaveHarness.SavedNoteId} for user " +
-            $"{OverviewNoteSaveHarness.TargetUserId} on 2026-10-14 ({text.Length} characters)");
+            $"{expectedChangeType} overview note {OverviewNoteSaveHarness.SavedNoteId} for Target " +
+            $"({OverviewNoteSaveHarness.TargetUserId}) on 2026-10-14 ({text.Length} characters)");
     }
 
     [Theory]
@@ -88,6 +88,6 @@ public sealed class OverviewNoteAuditTests
         var entry = h.AuditEntries.Should().ContainSingle().Subject;
         entry.Action.Should().Be("OverviewNoteDeleted");
         entry.Description.Should().Be(
-            $"Deleted overview note for user {OverviewNoteSaveHarness.TargetUserId} on 2026-10-14");
+            $"Deleted overview note for Target ({OverviewNoteSaveHarness.TargetUserId}) on 2026-10-14");
     }
 }

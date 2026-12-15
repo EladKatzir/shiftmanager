@@ -297,10 +297,15 @@ public class UserCompanyTransferService : IUserCompanyTransferService
             // Written after the data save (the audit overload swallows its own errors so it can't break
             // the move) but before commit, so the audit rows commit atomically with the move.
             var auditDetail = $"userId={userId};from={sourceCompanyId};to={destCompanyId};by={actingAdminId}";
+            // PT-23: the rows name the person and both desks ("name (id)"); the two desks' names are loaded here (the
+            // destination is already in hand).
+            var personText = AuditText.Person(userId, user.DisplayName);
+            var destText = AuditText.Desk(destCompanyId, string.IsNullOrWhiteSpace(dest.DisplayName) ? dest.Name : dest.DisplayName);
+            var sourceText = await AuditNameLookup.DeskAsync(_db, sourceCompanyId, _logger);
             await _auditLogService.LogUserActionAsync(actingAdminId, sourceCompanyId, "UserMovedOut", "User", userId,
-                $"User {userId} moved to company {destCompanyId}", auditDetail);
+                $"User {personText} moved to company {destText}", auditDetail);
             await _auditLogService.LogUserActionAsync(actingAdminId, destCompanyId, "UserMovedIn", "User", userId,
-                $"User {userId} moved from company {sourceCompanyId}", auditDetail);
+                $"User {personText} moved from company {sourceText}", auditDetail);
 
             await tx.CommitAsync();
 

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Admin;
 
@@ -46,11 +47,13 @@ public partial class UsersModel
             }
 
             await _auditLogService.LogUserActionAsync(
-                userId: adminId,
-                action: "MembershipAdded",
-                entityType: "CompanyMembership",
-                entityId: userId,
-                description: $"Added membership for user #{userId} in company #{companyId} (roleTemplate={roleTemplateId}, jobType={jobTypeId}, doesShifts={doesShifts})");
+                adminId,
+                new AuditEntry(
+                    "MembershipAdded",
+                    "CompanyMembership",
+                    userId,
+                    $"Added membership for {await AuditNameLookup.PersonAsync(_db, userId, _logger)} in {await AuditNameLookup.DeskAsync(_db, companyId, _logger)} (roleTemplate={roleTemplateId}, jobType={jobTypeId}, doesShifts={doesShifts})",
+                    SubjectUserId: userId));
 
             TempData["SuccessMessage"] = _localizer["Users_Membership_Added"].Value;
         }
@@ -139,11 +142,13 @@ public partial class UsersModel
             }
 
             await _auditLogService.LogUserActionAsync(
-                userId: adminId,
-                action: "MembershipUpdated",
-                entityType: "CompanyMembership",
-                entityId: userId,
-                description: $"Updated membership {membershipId} for user #{userId} in company #{companyId} (roleTemplate {oldRoleTemplateId}→{roleTemplateId}, jobType={jobTypeId}, doesShifts={doesShifts})");
+                adminId,
+                new AuditEntry(
+                    "MembershipUpdated",
+                    "CompanyMembership",
+                    userId,
+                    $"Updated membership {membershipId} for {await AuditNameLookup.PersonAsync(_db, userId, _logger)} in {await AuditNameLookup.DeskAsync(_db, companyId, _logger)} (roleTemplate {oldRoleTemplateId}→{roleTemplateId}, jobType={jobTypeId}, doesShifts={doesShifts})",
+                    SubjectUserId: userId));
 
             TempData["SuccessMessage"] = _localizer["Users_Membership_Updated"].Value;
         }
@@ -203,11 +208,13 @@ public partial class UsersModel
             if (removed)
             {
                 await _auditLogService.LogUserActionAsync(
-                    userId: adminId,
-                    action: "MembershipRemoved",
-                    entityType: "CompanyMembership",
-                    entityId: userId,
-                    description: $"Removed membership for user #{userId} from company #{companyId}");
+                    adminId,
+                    new AuditEntry(
+                        "MembershipRemoved",
+                        "CompanyMembership",
+                        userId,
+                        $"Removed membership for {await AuditNameLookup.PersonAsync(_db, userId, _logger)} from {await AuditNameLookup.DeskAsync(_db, companyId, _logger)}",
+                        SubjectUserId: userId));
 
                 TempData["SuccessMessage"] = _localizer["Users_Membership_Removed"].Value;
             }
@@ -249,11 +256,13 @@ public partial class UsersModel
             await _companyMembershipService.SetPrimaryAsync(userId, companyId);
 
             await _auditLogService.LogUserActionAsync(
-                userId: adminId,
-                action: "MembershipPrimarySet",
-                entityType: "CompanyMembership",
-                entityId: userId,
-                description: $"Set company #{companyId} as primary for user #{userId}");
+                adminId,
+                new AuditEntry(
+                    "MembershipPrimarySet",
+                    "CompanyMembership",
+                    userId,
+                    $"Set {await AuditNameLookup.DeskAsync(_db, companyId, _logger)} as primary for {await AuditNameLookup.PersonAsync(_db, userId, _logger)}",
+                    SubjectUserId: userId));
 
             TempData["SuccessMessage"] = _localizer["Users_Membership_PrimarySet"].Value;
         }

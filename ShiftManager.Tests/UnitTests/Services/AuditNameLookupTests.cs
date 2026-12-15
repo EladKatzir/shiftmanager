@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
 using ShiftManager.Models;
@@ -67,6 +68,49 @@ public sealed class AuditNameLookupTests : IAsyncLifetime
         (await AuditNameLookup.InstanceAsync(_fx.Db, 100)).Should().Be("Named Shift 2026-12-15 (100)");
         (await AuditNameLookup.InstanceAsync(_fx.Db, 101)).Should().Be("Night Shift 2026-12-16 (101)");
         (await AuditNameLookup.InstanceAsync(_fx.Db, 555)).Should().Be("#555 (deleted)");
+    }
+
+    [Fact]
+    public async Task Molecule_IsItsDisplayName_FallsBackToItsName_AndIsMarkedDeletedWhenGone()
+    {
+        (await AuditNameLookup.MoleculeAsync(_fx.Db, 1)).Should().Be("M (1)");
+        (await AuditNameLookup.MoleculeAsync(_fx.Db, 88)).Should().Be("#88 (deleted)");
+    }
+
+    [Fact]
+    public async Task TheServiceProviderOverloads_OpenAScope_AndNameTheSubject()
+    {
+        var services = new ServiceCollection().AddSingleton(_fx.Db).BuildServiceProvider();
+
+        (await AuditNameLookup.PersonAsync(services, 10)).Should().Be("Alef Person (10)");
+        (await AuditNameLookup.DeskAsync(services, 1)).Should().Be("Desk One Display (1)");
+        (await AuditNameLookup.MoleculeAsync(services, 1)).Should().Be("M (1)");
+        (await AuditNameLookup.PersonAsync(services, 999)).Should().Be("#999 (deleted)");
+    }
+
+    [Fact]
+    public async Task TheServiceProviderOverloads_WithNoServicesOrNoContext_NeverThrow_AndReturnTheBareId()
+    {
+        var empty = new ServiceCollection().BuildServiceProvider();
+
+        (await AuditNameLookup.PersonAsync((IServiceProvider?)null, 10)).Should().Be("#10");
+        (await AuditNameLookup.DeskAsync((IServiceProvider?)null, 1)).Should().Be("#1");
+        (await AuditNameLookup.MoleculeAsync((IServiceProvider?)null, 1)).Should().Be("#1");
+        (await AuditNameLookup.PersonAsync(empty, 10)).Should().Be("#10");
+        (await AuditNameLookup.DeskAsync(empty, 1)).Should().Be("#1");
+        (await AuditNameLookup.MoleculeAsync(empty, 1)).Should().Be("#1");
+    }
+
+    [Fact]
+    public async Task TheServiceProviderOverloads_WhoseContextCannotBeBuilt_NeverThrow_ReturnTheBareId_AndLogAWarning()
+    {
+        var broken = new ServiceCollection()
+            .AddScoped<AppDbContext>(_ => throw new InvalidOperationException("no database"))
+            .BuildServiceProvider();
+        var log = new CapturingLogger();
+
+        (await AuditNameLookup.PersonAsync(broken, 10, log)).Should().Be("#10");
+        log.Levels.Should().Contain(LogLevel.Warning);
     }
 
     [Fact]

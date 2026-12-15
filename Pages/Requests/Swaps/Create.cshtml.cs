@@ -175,7 +175,7 @@ public class CreateModel : LocalizedPageModel
         await _db.SaveChangesAsync();
 
         await _auditLogService.LogAsync("SwapRequestCreated", "SwapRequest", swapRequest.Id,
-            $"Created swap request for assignment {SelectedAssignmentId.Value} to user {ToUserId.Value} (warnings: {busyValidation.Warnings.Count})");
+            $"Created swap request for assignment {SelectedAssignmentId.Value} to {await AuditNameLookup.PersonAsync(_db, ToUserId.Value)} (warnings: {busyValidation.Warnings.Count})");
 
         var requester = await _db.Users.IgnoreQueryFilters()
             .Where(u => u.Id == userId)
