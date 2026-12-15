@@ -17947,4 +17947,16 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Owner_Backup_TotalSize" xml:space="preserve">
     <value>Total: {0} in {1} file(s)</value>
   </data>
+  <data name="Nav2_SidebarRules" xml:space="preserve">
+    <value>Sidebar rules</value>
+  </data>
+  <data name="SidebarRules_Title" xml:space="preserve">
+    <value>Sidebar rules</value>
+  </data>
+  <data name="SidebarRules_Subtitle" xml:space="preserve">
+    <value>Hide navigation items for groups of people. Rules only hide: nobody gains or loses access, and a hidden page still opens by its link.</value>
+  </data>
+  <data name="SidebarRules_Empty" xml:space="preserve">
+    <value>No sidebar rules yet. Everyone sees the navigation their permissions allow.</value>
+  </data>
 </root>
