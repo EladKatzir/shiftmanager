@@ -126,6 +126,9 @@ public sealed class ShiftInstanceDeskReleaseService : IShiftInstanceDeskReleaseS
         return new DeskShiftRelease(deleted, keptIds.Count, ownAssignments);
     }
 
+    /// <inheritdoc/>
+    public Task<int> CountOtherDesksShiftsOnOwnShiftTypesAsync(int companyId) => Task.FromResult(0); // D3 RED stub
+
     // ---------------------------------------------------------------------------------------------
     // Which desk takes a kept instance over (R78: the rule ShiftAssignScope stamps a new instance with)
     // ---------------------------------------------------------------------------------------------

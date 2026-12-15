@@ -159,6 +159,60 @@ public sealed class DeskReleaseWorld : IDisposable
         DArea = dArea.Id; DHq = dHq.Id; DLonely = dLonely.Id;
     }
 
+    // ---- D3: a desk that owns shift types ------------------------------------------------------------------------
+
+    /// <summary>A shift type owned by a desk (<c>ShiftType.CompanyId</c>) and the instances stamped with it.</summary>
+    public sealed record DeskOwnType(int TypeId, List<int> SharedInstanceIds, List<int> OtherDeskAssignmentIds, int? OwnOnlyInstanceId);
+
+    /// <summary>
+    /// Adds a desk-owned shift type (not part of the default world, so the default totals stay as they are) with
+    /// <paramref name="sharedInstances"/> instances that carry an assignment of the owner AND of the other desk, plus one instance
+    /// that carries only the owner's own assignment.
+    /// </summary>
+    public DeskOwnType AddDeskOwnShiftType(int ownerDesk, int ownerUser, int otherDesk, int otherUser, int sharedInstances)
+    {
+        using var db = Raw();
+        var type = new ShiftType { Scope = ShiftScope.Company, Key = "OWN" + ownerDesk, CompanyId = ownerDesk, MoleculeId = M1 };
+        db.ShiftTypes.Add(type);
+        db.SaveChanges();
+
+        var day = new DateOnly(2027, 1, 10);
+        var shared = new List<ShiftInstance>();
+        for (var i = 0; i < sharedInstances; i++)
+            shared.Add(new ShiftInstance { CompanyId = ownerDesk, ShiftTypeId = type.Id, WorkDate = day.AddDays(i), Name = "own type shared " + i, StaffingRequired = 2 });
+        var ownOnly = new ShiftInstance { CompanyId = ownerDesk, ShiftTypeId = type.Id, WorkDate = day.AddDays(40), Name = "own type own only", StaffingRequired = 2 };
+        db.ShiftInstances.AddRange(shared);
+        db.ShiftInstances.Add(ownOnly);
+        db.SaveChanges();
+
+        var others = new List<ShiftAssignment>();
+        foreach (var instance in shared)
+        {
+            db.ShiftAssignments.Add(new ShiftAssignment { CompanyId = ownerDesk, ShiftInstanceId = instance.Id, UserId = ownerUser });
+            var other = new ShiftAssignment { CompanyId = otherDesk, ShiftInstanceId = instance.Id, UserId = otherUser };
+            db.ShiftAssignments.Add(other);
+            others.Add(other);
+        }
+        db.ShiftAssignments.Add(new ShiftAssignment { CompanyId = ownerDesk, ShiftInstanceId = ownOnly.Id, UserId = ownerUser });
+        db.SaveChanges();
+
+        return new DeskOwnType(type.Id, shared.Select(s => s.Id).ToList(), others.Select(o => o.Id).ToList(), ownOnly.Id);
+    }
+
+    /// <summary>Everything a refused delete or move must leave exactly as it was.</summary>
+    public sealed record Snapshot(HashSet<int> Instances, HashSet<int> Assignments, HashSet<int> Companies, HashSet<int> ShiftTypes, Dictionary<int, int?> DeskMolecules);
+
+    public Snapshot TakeSnapshot()
+    {
+        using var db = Raw();
+        return new Snapshot(
+            db.ShiftInstances.AsNoTracking().Select(i => i.Id).ToHashSet(),
+            db.ShiftAssignments.AsNoTracking().Select(a => a.Id).ToHashSet(),
+            db.Companies.AsNoTracking().Select(c => c.Id).ToHashSet(),
+            db.ShiftTypes.AsNoTracking().Select(t => t.Id).ToHashSet(),
+            db.Companies.AsNoTracking().ToDictionary(c => c.Id, c => c.MoleculeId));
+    }
+
     // ---- assertions' reads (no filters) ---------------------------------------------------------------------------
 
     public HashSet<int> InstanceIds() { using var db = Raw(); return db.ShiftInstances.AsNoTracking().Select(i => i.Id).ToHashSet(); }

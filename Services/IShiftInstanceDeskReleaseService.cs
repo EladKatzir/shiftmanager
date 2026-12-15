@@ -27,6 +27,13 @@ public interface IShiftInstanceDeskReleaseService
     /// the desk row is removed or moved.
     /// </summary>
     Task<DeskShiftRelease> ReleaseDeskShiftsAsync(int companyId);
+
+    /// <summary>
+    /// D3 (PT-16 follow-up): how many shift instances of the desk's OWN shift types (<c>ShiftType.CompanyId == companyId</c>) carry an
+    /// assignment of another desk. Deleting or moving the desk deletes those shift types, and ShiftInstance.ShiftTypeId is ON DELETE
+    /// CASCADE, so the release above cannot spare them: the delete and the move must refuse while this is above zero.
+    /// </summary>
+    Task<int> CountOtherDesksShiftsOnOwnShiftTypesAsync(int companyId);
 }
 
 /// <summary>What a desk release deletes and keeps. <paramref name="InstancesKept"/> are re-stamped, not deleted.</summary>
