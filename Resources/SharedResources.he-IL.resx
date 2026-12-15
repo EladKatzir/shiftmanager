@@ -18096,4 +18096,7 @@
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
   </data>
+  <data name="Blueprints_RenameBuiltIn" xml:space="preserve">
+    <value>זהו שם מובנה מתרגום המערכת ואי אפשר לשנות אותו כאן.</value>
+  </data>
 </root>
