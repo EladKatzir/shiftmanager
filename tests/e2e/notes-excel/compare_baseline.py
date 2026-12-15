@@ -201,7 +201,12 @@ def selftest():
             ("C:\\Temp\\sm-notes-pub-l2\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),           # HX-04: lane 2, current checkout
             ("C:/Temp/sm-notes-pub-edcbe6d-l2/Archives", f"C:/Temp/{pub}/Archives"),                          # HX-04: lane 2, forward slashes
             ("C:\\Temp\\sm-notes-pub-e02fd55-l2x\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l2x\\a"),                 # HX-04: not a lane suffix
-            ("C:\\Temp\\sm-notes-pub-e02fd55-l3\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l3\\a"),                   # HX-04: only lane 2 exists
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l3\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),   # PT-S0: lane 3's publish folder (-Build)
+            ("C:\\Temp\\sm-notes-pub-l4\\Archives\\a.zip", f"C:\\Temp\\{pub}\\Archives\\a.zip"),           # PT-S0: lane 4, current checkout
+            ("C:/Temp/sm-notes-pub-edcbe6d-l5/Archives", f"C:/Temp/{pub}/Archives"),                          # PT-S0: lane 5, forward slashes
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l6\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l6\\a"),                   # PT-S0: only lanes 1-5 exist
+            ("C:\\Temp\\sm-notes-pub-e02fd55-l1\\a", "C:\\Temp\\sm-notes-pub-e02fd55-l1\\a"),                   # PT-S0: lane 1 carries no suffix
+            ("C:\\Temp\\sm-notes-db-l3\\app.db", "C:\\Temp\\sm-notes-db-l3\\app.db"),                           # PT-S0: other lane-3 folders stay untouched
             ("C:\\Temp\\sm-notes-db-l2\\app.db", "C:\\Temp\\sm-notes-db-l2\\app.db"),                           # HX-04: other lane-2 folders stay untouched
             ("C:\\Temp\\sm-notes-evid-l2\\run1", "C:\\Temp\\sm-notes-evid-l2\\run1"),
             # NOT the publish folder: other harness folders, longer names, a non-hex suffix, no separator before the name

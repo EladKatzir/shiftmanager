@@ -544,7 +544,7 @@ def _selftest_lanes():
     secret_line = "Executed DbCommand (1ms) [Parameters=[@p0='QA-secret-parameter-value']] SELECT 1"
     saved = (common.LANE, common.other_lane_listeners, subprocess.run, globals()["start_instance"], os.environ.get("SM_LANE"))
     try:
-        for lane in (1, 2):
+        for lane in (1, 2, 3, 4, 5):                                 # PT-S0: every lane of the five passes its own number to every child
             other = 2 if lane == 1 else 1
             common.LANE = lane
             os.environ["SM_LANE"] = str(other)                       # an environment that disagrees: the explicit lane still wins in every child
