@@ -14,6 +14,12 @@ public enum HousekeepingTable
 
     /// <summary>Griffin (SSO) API log (R171).</summary>
     GriffinApiLogs = 3,
+
+    /// <summary>Revisions of a Free Text (PT-28): everything but the newest N of a note and what was edited within the last 90 days.</summary>
+    FreeTextRevisions = 4,
+
+    /// <summary>Revisions of a cell note (PT-28): same rule as <see cref="FreeTextRevisions"/>.</summary>
+    CellNoteRevisions = 5,
 }
 
 /// <summary>How a table is selected for archiving.</summary>
@@ -21,6 +27,9 @@ public enum HousekeepingTableKind
 {
     /// <summary>Whole months: everything older than the previous month.</summary>
     Log = 0,
+
+    /// <summary>Note revisions (PT-28): a month, once it lies wholly before the 90-day line, minus the newest N of each note and minus revisions of an open draft.</summary>
+    Revisions = 1,
 }
 
 /// <summary>One archived table: its SQL name, the column its month is read from, and the rows that are never archived.</summary>
@@ -50,7 +59,19 @@ public static class HousekeepingTables
         new(HousekeepingTable.ApiRequestLogs, HousekeepingTableKind.Log, "ApiRequestLogs", "Timestamp"),
         new(HousekeepingTable.EmailApiLogs, HousekeepingTableKind.Log, "EmailApiLogs", "Timestamp"),
         new(HousekeepingTable.GriffinApiLogs, HousekeepingTableKind.Log, "GriffinApiLogs", "Timestamp"),
+        new(HousekeepingTable.FreeTextRevisions, HousekeepingTableKind.Revisions, "CalendarFreeTextRevisions", "EditedAt", RevisionRule("CalendarFreeTextRevisions", "FreeTextId")),
+        new(HousekeepingTable.CellNoteRevisions, HousekeepingTableKind.Revisions, "CalendarCellNoteRevisions", "EditedAt", RevisionRule("CalendarCellNoteRevisions", "CellNoteId")),
     };
+
+    /// <summary>
+    /// The revisions that may be archived (alias <c>r</c>): edited before <c>@revCutoff</c> (90 days ago) AND not among the newest
+    /// <c>@revKeep</c> (20) versions of their note (the newest version is the current text and is always among them) AND not made in a draft
+    /// session that is still Active (<c>DraftSessionStatus.Active = 0</c>).
+    /// </summary>
+    private static string RevisionRule(string table, string noteColumn) =>
+        $"r.\"EditedAt\" < @revCutoff " +
+        $"AND (SELECT COUNT(*) FROM \"{table}\" n WHERE n.\"{noteColumn}\" = r.\"{noteColumn}\" AND n.\"Version\" > r.\"Version\") >= @revKeep " +
+        $"AND (r.\"ViaDraftSessionId\" IS NULL OR NOT EXISTS (SELECT 1 FROM \"DraftSessions\" d WHERE d.\"Id\" = r.\"ViaDraftSessionId\" AND d.\"Status\" = 0))";
 
     public static IReadOnlyList<HousekeepingTableSpec> All => Specs;
 

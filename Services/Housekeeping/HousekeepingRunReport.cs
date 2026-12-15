@@ -32,6 +32,9 @@ public sealed class HousekeepingRunReport
     /// <summary>Client telemetry removed by the 30-day cleanup (null when it did not run).</summary>
     public (int Events, int Errors, int Metrics)? Telemetry { get; set; }
 
+    /// <summary>The notification cleanup (PT-28): null when it did not run.</summary>
+    public NotificationCleanupResult? Notifications { get; set; }
+
     /// <summary>Problems that did not stop the run (a table that could not be archived, a cleanup that threw).</summary>
     public List<string> Errors { get; } = new();
 

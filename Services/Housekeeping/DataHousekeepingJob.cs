@@ -23,6 +23,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly IMonthlyArchiver _archiver;
+    private readonly INotificationCleanup _notifications;
     private readonly HousekeepingSettings _settings;
     private readonly ISystemAuditWriter _audit;
     private readonly ILogger<DataHousekeepingJob> _logger;
@@ -34,6 +35,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
     public DataHousekeepingJob(
         IServiceScopeFactory scopes,
         IMonthlyArchiver archiver,
+        INotificationCleanup notifications,
         HousekeepingSettings settings,
         ISystemAuditWriter audit,
         ILogger<DataHousekeepingJob> logger,
@@ -41,6 +43,7 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
     {
         _scopes = scopes;
         _archiver = archiver;
+        _notifications = notifications;
         _settings = settings;
         _audit = audit;
         _logger = logger;

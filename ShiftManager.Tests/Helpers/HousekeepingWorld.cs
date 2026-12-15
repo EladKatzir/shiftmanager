@@ -11,8 +11,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Models.Annotations;
 using ShiftManager.Models.Api;
 using ShiftManager.Services;
+using ShiftManager.Services.Annotations;
 using ShiftManager.Services.Housekeeping;
 
 namespace ShiftManager.Tests.Helpers;
@@ -108,8 +110,104 @@ public sealed class HousekeepingWorld : IAsyncDisposable
 
     public SystemAuditWriter NewAuditWriter() => new(Scopes, NullLogger<SystemAuditWriter>.Instance);
 
+    public NotificationCleanup NewNotificationCleanup() => new(Scopes, Settings, NullLogger<NotificationCleanup>.Instance, Time);
+
     public DataHousekeepingJob NewJob(IMonthlyArchiver? archiver = null) =>
-        new(Scopes, archiver ?? NewArchiver(), Settings, NewAuditWriter(), NullLogger<DataHousekeepingJob>.Instance, Time);
+        new(Scopes, archiver ?? NewArchiver(), NewNotificationCleanup(), Settings, NewAuditWriter(), NullLogger<DataHousekeepingJob>.Instance, Time);
+
+    /// <summary>A user who can author notes and receive notifications (desk <see cref="DeskId"/>).</summary>
+    public async Task<int> AddUserAsync(string email = "u@test")
+    {
+        await using var db = Fixture.CreateContext();
+        var user = new AppUser { Email = email, DisplayName = email, CompanyId = DeskId, IsActive = true };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    /// <summary>One notification per tuple: (is read, created, read at).</summary>
+    public async Task<List<int>> AddNotificationsAsync(int userId, params (bool IsRead, DateTime CreatedAt, DateTime? ReadAt)[] rows)
+    {
+        await using var db = Fixture.CreateContext();
+        var list = rows.Select(r => new UserNotification
+        {
+            CompanyId = DeskId, UserId = userId, Title = "t", Message = "m", IsRead = r.IsRead,
+            CreatedAt = Utc(r.CreatedAt), ReadAt = r.ReadAt.HasValue ? Utc(r.ReadAt.Value) : null,
+        }).ToList();
+        db.UserNotifications.AddRange(list);
+        await db.SaveChangesAsync();
+        return list.Select(n => n.Id).ToList();
+    }
+
+    // ---- note revisions (PT-28) ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A Free Text with <paramref name="versions"/> revisions (v1..vN, text "v{n}"); revision n is edited at <paramref name="editedAt"/>(n),
+    /// the note itself holds the last version. One note per <paramref name="date"/> (the anchor is unique).
+    /// </summary>
+    public async Task<int> AddFreeTextAsync(int versions, Func<int, DateTime> editedAt, DateOnly? date = null, Func<int, int?>? viaDraft = null)
+    {
+        await using var db = Fixture.CreateContext();
+        var note = new CalendarFreeText
+        {
+            ScopeKey = "shifts:1:1", CalendarKey = "shifts:1:1", CalendarKind = AnnotationCalendarKind.Shifts,
+            AnchorKind = AnnotationAnchorKind.DateHeader, Date = date ?? new DateOnly(2026, 12, 10), TargetId = 0,
+            Text = "v" + versions.ToString(CultureInfo.InvariantCulture), Version = versions,
+            CreatedAt = Utc(editedAt(1)), UpdatedAt = Utc(editedAt(versions)),
+        };
+        for (var n = 1; n <= versions; n++)
+            note.Revisions.Add(new CalendarFreeTextRevision
+            {
+                Version = n, Text = "v" + n.ToString(CultureInfo.InvariantCulture),
+                ChangeKind = n == 1 ? AnnotationChangeKind.Created : AnnotationChangeKind.Edited,
+                ViaDraftSessionId = viaDraft?.Invoke(n), EditedAt = Utc(editedAt(n)),
+            });
+        db.CalendarFreeTexts.Add(note);
+        await db.SaveChangesAsync();
+        return note.Id;
+    }
+
+    /// <summary>A cell note with <paramref name="versions"/> revisions, built like <see cref="AddFreeTextAsync"/>.</summary>
+    public async Task<int> AddCellNoteAsync(int versions, Func<int, DateTime> editedAt, Func<int, int?>? viaDraft = null)
+    {
+        await using var db = Fixture.CreateContext();
+        var note = new CalendarCellNote
+        {
+            ScopeKey = "shifts:1:1", CalendarKey = "shifts:1:1", CalendarKind = AnnotationCalendarKind.Shifts,
+            AnchorKind = AnnotationAnchorKind.DateHeader, Date = new DateOnly(2026, 12, 10), TargetId = 0,
+            Text = "v" + versions.ToString(CultureInfo.InvariantCulture), Version = versions,
+            CreatedAt = Utc(editedAt(1)), UpdatedAt = Utc(editedAt(versions)),
+        };
+        for (var n = 1; n <= versions; n++)
+            note.Revisions.Add(new CalendarCellNoteRevision
+            {
+                Version = n, Text = "v" + n.ToString(CultureInfo.InvariantCulture),
+                ChangeKind = n == 1 ? AnnotationChangeKind.Created : AnnotationChangeKind.Edited,
+                ViaDraftSessionId = viaDraft?.Invoke(n), EditedAt = Utc(editedAt(n)),
+            });
+        db.CalendarCellNotes.Add(note);
+        await db.SaveChangesAsync();
+        return note.Id;
+    }
+
+    /// <summary>A draft session of one user in the given state.</summary>
+    public async Task<int> AddDraftSessionAsync(int ownerUserId, DraftSessionStatus status, DateOnly? weekStart = null)
+    {
+        await using var db = Fixture.CreateContext();
+        var week = weekStart ?? new DateOnly(2026, 12, 6);
+        var session = new DraftSession
+        {
+            OwnerUserId = ownerUserId, Surface = DraftSurface.Shifts, WeekStart = week, WeekEnd = week.AddDays(6),
+            Status = status, CreatedAt = Utc(Time.GetUtcNow().UtcDateTime),
+        };
+        db.DraftSessions.Add(session);
+        await db.SaveChangesAsync();
+        return session.Id;
+    }
+
+    /// <summary>The versions a note still has in its revision table, ascending.</summary>
+    public List<int> Versions(string revisionTable, string noteColumn, int noteId) =>
+        Ids(revisionTable, $"\"{noteColumn}\" = {noteId}", "Version");
 
     /// <summary>The audit rows of one action, oldest first (read across desks).</summary>
     public async Task<List<AuditLog>> AuditRowsAsync(string action)
@@ -174,12 +272,12 @@ public sealed class HousekeepingWorld : IAsyncDisposable
         return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
-    public List<int> Ids(string sqlTable, string? where = null)
+    public List<int> Ids(string sqlTable, string? where = null, string column = "Id")
     {
         var conn = Fixture.Db.Database.GetDbConnection();
         if (conn.State != System.Data.ConnectionState.Open) conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT Id FROM \"{sqlTable}\"" + (where is null ? "" : " WHERE " + where) + " ORDER BY Id";
+        cmd.CommandText = $"SELECT \"{column}\" FROM \"{sqlTable}\"" + (where is null ? "" : " WHERE " + where) + $" ORDER BY \"{column}\"";
         using var reader = cmd.ExecuteReader();
         var ids = new List<int>();
         while (reader.Read()) ids.Add(Convert.ToInt32(reader.GetInt64(0)));
