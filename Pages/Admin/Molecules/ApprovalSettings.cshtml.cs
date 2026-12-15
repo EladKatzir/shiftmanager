@@ -6,6 +6,7 @@ using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Resources;
+using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Admin.Molecules;
 
@@ -13,10 +14,12 @@ namespace ShiftManager.Pages.Admin.Molecules;
 public class ApprovalSettingsModel : LocalizedPageModel
 {
     private readonly AppDbContext _db;
+    private readonly IAuditLogService? _auditLogService;
 
-    public ApprovalSettingsModel(IStringLocalizer<SharedResources> localizer, AppDbContext db) : base(localizer)
+    public ApprovalSettingsModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, IAuditLogService? auditLogService = null) : base(localizer)
     {
         _db = db;
+        _auditLogService = auditLogService;
     }
 
     [BindProperty(SupportsGet = true)] public int MoleculeId { get; set; }
@@ -59,6 +62,7 @@ public class ApprovalSettingsModel : LocalizedPageModel
 
         var settings = await _db.MoleculeApprovalSettings
             .FirstOrDefaultAsync(s => s.MoleculeId == MoleculeId);
+        var previousThreshold = settings?.DualApprovalDayThreshold;
         if (settings == null)
         {
             settings = new MoleculeApprovalSettings
@@ -77,6 +81,11 @@ public class ApprovalSettingsModel : LocalizedPageModel
             settings.UpdatedByUserId = userId;
         }
         await _db.SaveChangesAsync();
+
+        // PT-25b: who changed the dual-approval threshold of which molecule, from what to what.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("ApprovalSettingsChanged", "Molecule", MoleculeId,
+            $"Set the dual-approval threshold of molecule {await AuditNameLookup.MoleculeAsync(_db, MoleculeId)} to {clamped} days"
+            + (previousThreshold is int was ? $" (was {was})" : " (was the default, 7)")));
 
         TempData["StatusMessage"] = _localizer["Saved"].Value;
         return RedirectToPage(new { MoleculeId });

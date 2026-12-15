@@ -7,6 +7,7 @@ using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Resources;
+using ShiftManager.Services;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Owner;
@@ -21,12 +22,15 @@ public class AreaConfigModel : PageModel
     private readonly AppDbContext _db;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly ILogger<AreaConfigModel> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public AreaConfigModel(
         AppDbContext db,
         IStringLocalizer<SharedResources> localizer,
-        ILogger<AreaConfigModel> logger)
+        ILogger<AreaConfigModel> logger,
+        IAuditLogService? auditLogService = null)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _localizer = localizer;
         _logger = logger;
@@ -88,6 +92,8 @@ public class AreaConfigModel : PageModel
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         int.TryParse(userIdClaim, out var currentUserId);
 
+        var previousRestHours = area.Settings?.DefaultRestHours;
+        var previousWeeklyCap = area.Settings?.DefaultWeeklyCap;
         if (area.Settings == null)
         {
             // Create new settings
@@ -114,6 +120,13 @@ public class AreaConfigModel : PageModel
 
         _logger.LogInformation("Updated area settings for Area {AreaId}: RestHours={RestHours}, WeeklyCap={WeeklyCap}",
             EditAreaId, DefaultRestHours, DefaultWeeklyCap);
+
+        // PT-25b: who changed the rest-hours and weekly-cap defaults of which area, from what to what.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry("AreaSettingsChanged", "Area", EditAreaId,
+            $"Set the defaults of area {AuditText.Entity(area.Id, area.DisplayName)}: rest hours {DefaultRestHours}"
+            + (previousRestHours is int rest ? $" (was {rest})" : string.Empty)
+            + $", weekly cap {DefaultWeeklyCap}"
+            + (previousWeeklyCap is int cap ? $" (was {cap})" : string.Empty)));
 
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_AreaSettingsUpdated"], area.DisplayName);
         return RedirectToPage();

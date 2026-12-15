@@ -28,6 +28,10 @@ public sealed class AuditCoverageLabelsTests
             "UserDataExported", "DatabaseQueryExecuted", "DatabaseQueryRefused", "SeedDataApplied", "TelemetryCleanedUp",
             // PT-25b REST v1 (FeedbackCreated / FeedbackStatusUpdated / FeedbackDeleted were already written by the Feedback page, unlabelled)
             "ChoreUpdated", "OnDutyUpdated", "UserUpdated", "SwapRequestDeleted", "FeedbackCreated", "FeedbackStatusUpdated", "FeedbackDeleted",
+            // PT-25b org structure
+            "DeskCreated", "DeskRenamed", "DeskDeleted", "DepartmentCreated", "DepartmentRenamed", "DepartmentDeleted", "ApprovalSettingsChanged",
+            "AreaSettingsChanged", "AreaPaletteSaved", "AreaPaletteReset", "StoreCreated", "StoreUpdated", "StoreDeleted", "StoreHoursSet",
+            "SetupTaskCompleted", "SetupTaskSkipped", "SetupTaskStarted",
         })
             yield return new object[] { action };
     }

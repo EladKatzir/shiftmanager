@@ -18075,4 +18075,55 @@
   <data name="AuditAction_FeedbackDeleted" xml:space="preserve">
     <value>משוב נמחק</value>
   </data>
+  <data name="AuditAction_DeskCreated" xml:space="preserve">
+    <value>דסק נוצר</value>
+  </data>
+  <data name="AuditAction_DeskRenamed" xml:space="preserve">
+    <value>שם דסק שונה</value>
+  </data>
+  <data name="AuditAction_DeskDeleted" xml:space="preserve">
+    <value>דסק נמחק</value>
+  </data>
+  <data name="AuditAction_DepartmentCreated" xml:space="preserve">
+    <value>מחלקה נוצרה</value>
+  </data>
+  <data name="AuditAction_DepartmentRenamed" xml:space="preserve">
+    <value>שם מחלקה שונה</value>
+  </data>
+  <data name="AuditAction_DepartmentDeleted" xml:space="preserve">
+    <value>מחלקה נמחקה</value>
+  </data>
+  <data name="AuditAction_ApprovalSettingsChanged" xml:space="preserve">
+    <value>הגדרות אישור שונו</value>
+  </data>
+  <data name="AuditAction_AreaSettingsChanged" xml:space="preserve">
+    <value>הגדרות אזור שונו</value>
+  </data>
+  <data name="AuditAction_AreaPaletteSaved" xml:space="preserve">
+    <value>צבעי אזור נשמרו</value>
+  </data>
+  <data name="AuditAction_AreaPaletteReset" xml:space="preserve">
+    <value>צבעי אזור אופסו</value>
+  </data>
+  <data name="AuditAction_StoreCreated" xml:space="preserve">
+    <value>חנות נוצרה</value>
+  </data>
+  <data name="AuditAction_StoreUpdated" xml:space="preserve">
+    <value>חנות עודכנה</value>
+  </data>
+  <data name="AuditAction_StoreDeleted" xml:space="preserve">
+    <value>חנות נמחקה</value>
+  </data>
+  <data name="AuditAction_StoreHoursSet" xml:space="preserve">
+    <value>שעות חנות הוגדרו</value>
+  </data>
+  <data name="AuditAction_SetupTaskCompleted" xml:space="preserve">
+    <value>משימת הגדרה הושלמה</value>
+  </data>
+  <data name="AuditAction_SetupTaskSkipped" xml:space="preserve">
+    <value>משימת הגדרה דולגה</value>
+  </data>
+  <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
+    <value>משימת הגדרה התחילה</value>
+  </data>
 </root>

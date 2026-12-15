@@ -64,6 +64,9 @@ public sealed class AuditCoverageOrgStructureTests : IDisposable
         page.CompanySlug = "gamma-desk";
         page.CompanyDisplayName = "Gamma";
         page.SelectedMoleculeId = 0;
+        page.ManagerEmail = "gamma.manager@pt25b.test";
+        page.ManagerDisplayName = "Gamma Manager";
+        page.ManagerPassword = "Sentinel-Pwd-9z!";
 
         var result = await page.OnPostAddCompanyAsync();
 
@@ -72,6 +75,7 @@ public sealed class AuditCoverageOrgStructureTests : IDisposable
         var row = TheRow("DeskCreated", "Company");
         row.EntityId.Should().Be(created.Id);
         row.Description.Should().Be($"Created desk Gamma ({created.Id})");
+        (row.Description + row.Details).ToUpperInvariant().Should().NotContain("SENTINEL-PWD").And.NotContain("GAMMA.MANAGER").And.NotContain("GAMMA MANAGER");
     }
 
     [Fact]

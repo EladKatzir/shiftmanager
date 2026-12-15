@@ -40,6 +40,10 @@ public static class AuditText
     /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
     public static string Desk(int id, string? name) => Named(id, name);
 
+    /// <summary>PT-25b: any other named record (a department, a program, a store, a template, a rule): "{name} ({id})", or
+    /// "#{id} (deleted)".</summary>
+    public static string Entity(int id, string? name) => Named(id, name);
+
     /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
     public static string Molecule(int id, string? name) => Named(id, name);
 

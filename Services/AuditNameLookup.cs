@@ -101,6 +101,26 @@ public static class AuditNameLookup
         }
     }
 
+    /// <summary>PT-25b: "{area name} ({id})", "#{id} (deleted)" when there is no such area, "#{id}" when the lookup failed.</summary>
+    public static async Task<string> AreaAsync(AppDbContext db, int areaId, ILogger? logger = null)
+    {
+        try
+        {
+            // Area carries no tenant query filter (it sits above the desk in the hierarchy): a primary-key lookup of the area NAME
+            // only, for an area the call site is acting on or about; the text goes into the audit row only.
+            var names = await db.Areas.AsNoTracking()
+                .Where(a => a.Id == areaId)
+                .Select(a => new { a.DisplayName, a.Name })
+                .FirstOrDefaultAsync();
+            return AuditText.Entity(areaId, string.IsNullOrWhiteSpace(names?.DisplayName) ? names?.Name : names.DisplayName);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Audit name lookup failed for area {AreaId}", areaId);
+            return Bare(areaId);
+        }
+    }
+
     /// <summary>Same as <see cref="MoleculeAsync(AppDbContext, int, ILogger?)"/> for a call site that holds no context of its own.</summary>
     public static async Task<string> MoleculeAsync(IServiceProvider? services, int moleculeId, ILogger? logger = null)
     {
