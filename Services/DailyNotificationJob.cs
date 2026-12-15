@@ -148,7 +148,8 @@ public class DailyNotificationJob : BackgroundService
         _logger.LogInformation("Daily Notification Job stopped");
     }
 
-    private async Task ProcessDailyDigestsAsync(CancellationToken stoppingToken)
+    // internal for the tests (InternalsVisibleTo): the job is driven without the hosted-service loop.
+    internal async Task ProcessDailyDigestsAsync(CancellationToken stoppingToken)
     {
         // F-05: Generate job-execution ID for log correlation (background jobs have no HTTP context)
         var jobExecutionId = $"job-daily-{Guid.NewGuid():N}";
