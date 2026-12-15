@@ -9,6 +9,10 @@
     ViewData["Title"] = Localizer["SidebarRules_Title"].Value;
 }
 
+@section Styles {
+    <link rel="stylesheet" href="~/css/sidebar-rules.css" asp-append-version="true" />
+}
+
 @await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
 {
     new BreadcrumbItem { Label = Localizer["OwnerHub_Title"], Url = "/Owner/Hub" },
@@ -20,6 +24,7 @@
     <p class="page-subtitle"><loc key="SidebarRules_Subtitle" /></p>
 </div>
 
-<div class="empty-state">
-    <p><loc key="SidebarRules_Empty" /></p>
-</div>
+@* The editor lives in a partial so its markup can be rendered and tested without the layout. *@
+<partial name="_SidebarRulesEditor" model="Model.View" />
+
+<script src="~/js/sidebar-rules.js" asp-append-version="true"></script>

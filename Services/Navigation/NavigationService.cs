@@ -26,8 +26,19 @@ public class NavigationService : INavigationService
 
     private int? UserIdOrNull => _currentUser.IsAuthenticated ? _currentUser.UserId : null;
 
+    // PT-21: the layout asks for the visible navigation twice in one request - the sidebar (GetVisibleNavAsync) and the command
+    // palette's data block (GetVisibleLeavesAsync) - and every policy node costs a grant evaluation. This service is scoped
+    // (one per request), so the last answer is kept for the SAME caller (the same ClaimsPrincipal object) and the SAME
+    // applyHideRules value and served again; anything else is evaluated afresh. Nothing outlives the request.
+    private ClaimsPrincipal? _memoUser;
+    private bool _memoApplyHideRules;
+    private IReadOnlyList<NavNode>? _memoTree;
+
     public async Task<IReadOnlyList<NavNode>> GetVisibleNavAsync(ClaimsPrincipal user, bool applyHideRules = true)
     {
+        if (_memoTree is not null && ReferenceEquals(_memoUser, user) && _memoApplyHideRules == applyHideRules)
+            return _memoTree;
+
         // Sidebar hide rules (R167): the keys hidden for the CURRENT user (the same identity the grant handler authorizes).
         // Nobody signed in has no rules; a caller that wants the full map of what the user may reach (Help -> Navigation)
         // asks without them and no query is sent.
@@ -36,11 +47,16 @@ public class NavigationService : INavigationService
             : NoHiddenKeys;
 
         // The one filter step: flag -> hidden key -> children -> empty-hub drop -> the page's own policy.
-        return await NavTreeFilter.FilterAsync(
+        var tree = await NavTreeFilter.FilterAsync(
             NavRegistry.Root,
             node => AuthorizedAsync(user, node),
             flag => _flags.IsEnabled(flag, UserIdOrNull, _currentUser.CompanyId),
             hiddenKeys);
+
+        _memoUser = user;
+        _memoApplyHideRules = applyHideRules;
+        _memoTree = tree;
+        return tree;
     }
 
     public async Task<IReadOnlyList<NavNode>> GetVisibleLeavesAsync(ClaimsPrincipal user)

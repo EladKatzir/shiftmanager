@@ -78,7 +78,15 @@ public static class NavSidebarRenderKit
         new(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, userId.ToString(CultureInfo.InvariantCulture)) }, "TestAuth"));
 
     /// <summary>Renders <c>_NavSidebar.cshtml</c> for <paramref name="nav"/> in <paramref name="culture"/> (default en-US).</summary>
-    public static async Task<string> RenderSidebarAsync(RazorPartialRenderer renderer, INavigationService nav, CultureInfo? culture = null)
+    public static Task<string> RenderSidebarAsync(RazorPartialRenderer renderer, INavigationService nav, CultureInfo? culture = null) =>
+        RenderViewAsync(renderer, SidebarView, nav, culture);
+
+    /// <summary>
+    /// Renders any partial that injects <see cref="INavigationService"/> (the sidebar, PT-21's palette data block) for the service the
+    /// test built, signed in as <see cref="SignedIn"/> (or <paramref name="user"/>), in <paramref name="culture"/> (default en-US).
+    /// </summary>
+    public static async Task<string> RenderViewAsync(
+        RazorPartialRenderer renderer, string viewPath, INavigationService nav, CultureInfo? culture = null, ClaimsPrincipal? user = null)
     {
         culture ??= RazorPartialRenderer.DefaultCulture;
         var previousCulture = CultureInfo.CurrentCulture;
@@ -89,11 +97,11 @@ public static class NavSidebarRenderKit
         {
             using var scope = renderer.Services.CreateScope();
             var services = new NavOverridingProvider(scope.ServiceProvider, nav);
-            var httpContext = new DefaultHttpContext { RequestServices = services, User = SignedIn() };
+            var httpContext = new DefaultHttpContext { RequestServices = services, User = user ?? SignedIn() };
             var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
 
             var view = services.GetRequiredService<IRazorViewEngine>()
-                .GetView(executingFilePath: null, viewPath: SidebarView, isMainPage: false)
+                .GetView(executingFilePath: null, viewPath: viewPath, isMainPage: false)
                 .EnsureSuccessful(originalLocations: null)
                 .View!;
 

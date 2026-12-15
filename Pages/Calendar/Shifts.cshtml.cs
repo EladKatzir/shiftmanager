@@ -574,6 +574,18 @@ public class ShiftsModel : PageModel
         // Draft Mode: overlay the viewer's private staged changes onto the live assignments for rendering.
         assignments = await ApplyDraftOverlayAsync(assignments, instances, moleculeId, jobTypeId);
 
+        // "Just mine" (PT-04; the by-person view filters its people, here the unit is the chip). It runs AFTER the Draft overlay, which
+        // puts everybody staged into a touched cell back. A shift type with none of the viewer's chips this period has no row, so the
+        // rows, the category groups (built from the rows below) and their counts follow; a cell keeps its real head-count (Capacity
+        // mode counts the people on it, not the chips drawn), so that count is read from the unfiltered list.
+        var capacityAssignments = assignments;
+        if (JustMine)
+        {
+            assignments = ShiftsCalendarFilters.MineOnly(assignments, CurrentUserId).ToList();
+            var shiftTypeIdsWithMine = assignments.Select(a => a.ShiftInstance.ShiftTypeId).ToHashSet();
+            shiftTypes = shiftTypes.Where(st => shiftTypeIdsWithMine.Contains(st.Id)).ToList();
+        }
+
         // Get text entries + overview notes for overlay badges in shift-based view (cross-company via IgnoreQueryFilters)
         var assignedUserIds = assignments.Where(a => a.UserId.HasValue).Select(a => a.UserId!.Value).Distinct();
         var allEntriesWithType = await _textEntryService.GetForUsersAndDateRangeWithTypeAsync(assignedUserIds, StartDate, EndDate);
@@ -634,7 +646,7 @@ public class ShiftsModel : PageModel
             };
 
             // Build cells for each date
-            row.Cells = BuildCellsForShiftType(shiftType.Id, instances, assignments, textEntries, overviewNotes);
+            row.Cells = BuildCellsForShiftType(shiftType.Id, instances, assignments, textEntries, overviewNotes, capacityAssignments);
             rows.Add(row);
         }
         LocalizedShiftTypeNames = localizedNames;
@@ -1272,7 +1284,8 @@ public class ShiftsModel : PageModel
         List<ShiftInstance> instances,
         List<ShiftAssignment> assignments,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        List<ShiftAssignment>? capacityAssignments = null)
     {
         var cells = new Dictionary<DateOnly, ExcelCalendarCell>();
 
@@ -1314,7 +1327,10 @@ public class ShiftsModel : PageModel
 
                 if (CapacityMode)
                 {
-                    cell.Capacity = instanceAssignments.Count(a => a.UserId != null);
+                    // PT-04: with Just mine the drawn chips are the viewer's only; the head-count is the cell's (capacityAssignments, the
+                    // unfiltered list; null = the drawn ones, as before).
+                    cell.Capacity = (capacityAssignments ?? assignments)
+                        .Count(a => a.ShiftInstanceId == instance.Id && a.UserId != null);
                     cell.DefaultCapacity = instance.StaffingRequired;
                 }
 

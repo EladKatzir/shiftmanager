@@ -8,14 +8,16 @@ namespace ShiftManager.Tests.UnitTests.ViewComponents;
 /// PT-03 (playtest O2, third finding; owner answer Q13 = A): the weekly-total column's default width.
 ///
 /// Its header "סה"כ משמרות" (<c>white-space: nowrap</c>) measured 101 px wide (scrollWidth) in a 80 px column, so the text was clipped
-/// ("סה"כ משמ"). The default is 112 px: the measured need plus margin. Only the DEFAULT changes: a width the user saved still wins
-/// (the planner looks the saved width up by key), and the column count invariant of <c>CalendarColumnPlannerTests</c> is not
-/// touched.
+/// ("סה"כ משמ"). The default was raised to 112 px, then (controller decision D13, from the lane-2 browser check of batch 1) to 116 px:
+/// at 112 px the Hebrew label still spilled 1.4 px into the cell padding whenever the table was not stretched (a window narrower than
+/// about 1340 px), because the label needs 89.41 px of text plus 24 px of padding = 114 px at least, and font metrics differ by
+/// machine, hence the margin. Only the DEFAULT changes: a width the user saved still wins (the planner looks the saved width up by
+/// key), and the column count invariant of <c>CalendarColumnPlannerTests</c> is not touched.
 /// </summary>
 public sealed class CalendarColumnPlannerTotalWidthTests
 {
-    /// <summary>The width the header text needs, measured in the browser (scrollWidth of th.excel-calendar__header-total, he-IL).</summary>
-    private const int MeasuredHeaderNeedPx = 101;
+    /// <summary>The smallest column width that holds the Hebrew header text, measured in the browser (text 89.41 px + 2 x 12 px padding, rounded up; lane-2 check of batch 1).</summary>
+    private const int MeasuredHeaderNeedPx = 114;
 
     private static List<DateOnly> Days(int n) =>
         Enumerable.Range(0, n).Select(i => new DateOnly(2026, 12, 13).AddDays(i)).ToList();
@@ -25,7 +27,7 @@ public sealed class CalendarColumnPlannerTotalWidthTests
     [Fact]
     public void DefaultTotalWidth_Fits_TheHeaderText()
     {
-        CalendarColumnPlanner.DefaultTotalWidth.Should().BeGreaterThanOrEqualTo(112);
+        CalendarColumnPlanner.DefaultTotalWidth.Should().BeGreaterThanOrEqualTo(116, "D13: the measured minimum is 114 px, and font metrics differ by machine");
         CalendarColumnPlanner.DefaultTotalWidth.Should().BeGreaterThan(MeasuredHeaderNeedPx, "the header text must not be clipped at the default width");
     }
 
