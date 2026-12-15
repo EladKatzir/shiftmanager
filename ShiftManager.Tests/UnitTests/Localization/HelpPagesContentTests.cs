@@ -151,6 +151,20 @@ public sealed class HelpPagesContentTests
         section.Should().Contain("Help_FAQ_ManageTabs_Q").And.Contain("Help_FAQ_TabsCreate_Q").And.Contain("Help_FAQ_TabsShiftTypes_Q");
     }
 
+    // A Help text names a permission by its display name ("Manage On-Call"), never by its internal key (ManageOnDuty).
+    [Fact]
+    public void NoHelpText_ShowsAnInternalPermissionKey()
+    {
+        var seed = File.ReadAllText(Path.Combine(Root, "Data", "SeedData", "GrantTypeSeed.cs"));
+        var grantKeys = Regex.Matches(seed, @"Key = ""(?<k>[A-Za-z]+)""").Select(m => m.Groups["k"].Value).ToHashSet(StringComparer.Ordinal);
+        grantKeys.Should().Contain("ManageOnDuty");
+        var offenders = AllHelpKeys
+            .SelectMany(k => new[] { (k, En[k]), (k, He[k]) })
+            .Where(x => grantKeys.Any(g => Regex.IsMatch(x.Item2, @"\b" + g + @"\b")))
+            .Select(x => x.k).Distinct().ToList();
+        offenders.Should().BeEmpty("users see the permission's display name, not its key");
+    }
+
     // Hebrew "Company" is דסק: a Help text that speaks of desks / companies in English says דסק in Hebrew, never חברה / חברות.
     [Fact]
     public void NoHelpText_CallsADeskACompany_InHebrew()
