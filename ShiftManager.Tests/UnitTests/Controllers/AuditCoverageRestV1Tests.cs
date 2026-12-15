@@ -410,7 +410,7 @@ public sealed class AuditCoverageRestV1Tests : IDisposable
         var row = TheRow("TimeOffRequestApproved", "TimeOffRequest");
         row.EntityId.Should().Be(id);
         row.SubjectUserId.Should().Be(10);
-        row.Description.Should().Be($"Approved Vacation {D(Day)}..{D(Day.AddDays(2))} of Dana Levi (10) through the API");
+        row.Description.Should().Be($"Approved time off {D(Day)}..{D(Day.AddDays(2))} of Dana Levi (10) through the API");
     }
 
     [Fact]
@@ -425,7 +425,7 @@ public sealed class AuditCoverageRestV1Tests : IDisposable
         second.Should().BeOfType<BadRequestObjectResult>();
         var row = TheRow("TimeOffRequestDeclined", "TimeOffRequest");
         row.EntityId.Should().Be(id);
-        row.Description.Should().Be($"Declined Vacation {D(Day)}..{D(Day.AddDays(2))} of Dana Levi (10) through the API");
+        row.Description.Should().Be($"Declined time off {D(Day)}..{D(Day.AddDays(2))} of Dana Levi (10) through the API");
     }
 
     // ---------------------------------------------------------------- users
