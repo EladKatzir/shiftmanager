@@ -67,4 +67,8 @@ internal static partial class HousekeepingLog
     [LoggerMessage(EventId = 19714, Level = LogLevel.Error,
         Message = "Housekeeping scheduling loop error; trying again in five minutes")]
     internal static partial void SchedulingLoopError(ILogger logger, Exception ex);
+
+    [LoggerMessage(EventId = 19715, Level = LogLevel.Information,
+        Message = "Housekeeping notifications ({Mode}): {Eligible} read notification(s) are past the retention, {Deleted} deleted")]
+    internal static partial void NotificationsChecked(ILogger logger, string mode, int eligible, int deleted);
 }

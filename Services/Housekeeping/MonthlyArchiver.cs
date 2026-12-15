@@ -89,10 +89,10 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
             return Refused(table, monthId, "The month is not a valid one.");
 
         var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var now = NowUtc;
-        var previousMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1);
-        if (monthStart >= previousMonthStart)
-            return Refused(table, monthId, "The current and the previous month stay in the database.");
+        if (monthStart >= EligibleMonthsBefore(spec, NowUtc, _settings.Current))
+            return Refused(table, monthId, spec.Kind == HousekeepingTableKind.Revisions
+                ? "A month stays in the database until all of it lies before the revision retention line."
+                : "The current and the previous month stay in the database.");
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -113,6 +113,27 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// The first month that may NOT be archived yet: a log table keeps the current and the previous month; revisions keep every month that
+    /// still holds a day within the retention (a month is zipped once, whole, so it waits until it lies wholly before the line).
+    /// </summary>
+    private static DateTime EligibleMonthsBefore(HousekeepingTableSpec spec, DateTime nowUtc, HousekeepingOptions options)
+    {
+        if (spec.Kind == HousekeepingTableKind.Revisions)
+        {
+            var line = nowUtc.AddDays(-options.RevisionRetentionDays);
+            return new DateTime(line.Year, line.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        }
+
+        return new DateTime(nowUtc.Year, nowUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1);
+    }
+
+    /// <summary>The named parameters the table's <see cref="HousekeepingTableSpec.ExtraWhere"/> uses (none for a log table).</summary>
+    private static (string Name, object Value)[] RuleParameters(HousekeepingTableSpec spec, DateTime nowUtc, HousekeepingOptions options) =>
+        spec.Kind == HousekeepingTableKind.Revisions
+            ? new (string, object)[] { ("@revCutoff", DbTime(nowUtc.AddDays(-options.RevisionRetentionDays))), ("@revKeep", options.RevisionsKept) }
+            : Array.Empty<(string, object)>();
 
     private ArchiveMonthResult Refused(HousekeepingTable table, string monthId, string reason)
     {
@@ -144,7 +165,7 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
         var exportPath = Path.Combine(folder, "rows-" + RandomHex() + ".tmp");
         try
         {
-            var export = await ExportAsync(conn, spec, dateColumns, monthStart, monthStart.AddMonths(1), exportPath, ct).ConfigureAwait(false);
+            var export = await ExportAsync(conn, spec, dateColumns, monthStart, monthStart.AddMonths(1), RuleParameters(spec, NowUtc, options), exportPath, ct).ConfigureAwait(false);
             if (export.Rows == 0)
                 return new ArchiveMonthResult(spec.Table, monthId, 0, null, false, 0, null);
 
@@ -266,12 +287,12 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
 
     /// <summary>Exports the eligible rows of the month to a scratch file, one JSON object per line, ordered by id.</summary>
     private static async Task<ExportResult> ExportAsync(
-        DbConnection conn, HousekeepingTableSpec spec, HashSet<string> dateColumns, DateTime from, DateTime to, string path, CancellationToken ct)
+        DbConnection conn, HousekeepingTableSpec spec, HashSet<string> dateColumns, DateTime from, DateTime to, (string Name, object Value)[] ruleParameters, string path, CancellationToken ct)
     {
         var sql = $"SELECT r.* FROM \"{spec.SqlTable}\" r WHERE r.\"{spec.TimestampColumn}\" >= @from AND r.\"{spec.TimestampColumn}\" < @to"
                   + (spec.ExtraWhere is null ? "" : " AND " + spec.ExtraWhere)
                   + " ORDER BY r.\"Id\"";
-        await using var cmd = Command(conn, sql, ("@from", DbTime(from)), ("@to", DbTime(to)));
+        await using var cmd = Command(conn, sql, new (string, object)[] { ("@from", DbTime(from)), ("@to", DbTime(to)) }.Concat(ruleParameters).ToArray());
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var idOrdinal = reader.GetOrdinal("Id");
 
@@ -618,7 +639,8 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
     {
         var spec = HousekeepingTables.Get(table);
         var now = NowUtc;
-        var previousMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1);
+        var options = _settings.Current;
+        var before = EligibleMonthsBefore(spec, now, options);
 
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -631,7 +653,7 @@ public sealed class MonthlyArchiver : IMonthlyArchiver
             var sql = $"SELECT DISTINCT substr(r.\"{spec.TimestampColumn}\", 1, 7) FROM \"{spec.SqlTable}\" r WHERE r.\"{spec.TimestampColumn}\" < @before"
                       + (spec.ExtraWhere is null ? "" : " AND " + spec.ExtraWhere)
                       + " ORDER BY 1";
-            await using var cmd = Command(conn, sql, ("@before", DbTime(previousMonthStart)));
+            await using var cmd = Command(conn, sql, new (string, object)[] { ("@before", DbTime(before)) }.Concat(RuleParameters(spec, now, options)).ToArray());
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             var months = new List<string>();
             while (await reader.ReadAsync(ct).ConfigureAwait(false))

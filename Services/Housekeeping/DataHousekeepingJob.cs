@@ -118,6 +118,8 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             if (kind == HousekeepingRunKind.ManualDryRun || localNow.Day <= 7)
                 await ArchivePassAsync(report, mode, ct).ConfigureAwait(false);
 
+            await NotificationsAsync(report, mode, ct).ConfigureAwait(false);
+
             if (kind == HousekeepingRunKind.Scheduled)
                 await TelemetryAsync(report, options, ct).ConfigureAwait(false);
 
@@ -142,10 +144,13 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
         return report;
     }
 
-    /// <summary>Every month of every log table that is older than the previous one, oldest first. A month that fails is reported and the rest go on.</summary>
+    /// <summary>
+    /// Every archivable month of every archived table (the log tables, and the revisions of Free Texts and cell notes), oldest first.
+    /// A month that fails is reported and the rest go on.
+    /// </summary>
     private async Task ArchivePassAsync(HousekeepingRunReport report, HousekeepingMode mode, CancellationToken ct)
     {
-        foreach (var spec in HousekeepingTables.All.Where(s => s.Kind == HousekeepingTableKind.Log))
+        foreach (var spec in HousekeepingTables.All)
         {
             IReadOnlyList<string> months;
             try
@@ -173,6 +178,21 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
                     report.Errors.Add($"{spec.FolderName} {result.Month}: {result.Error}");
             }
         }
+    }
+
+    private async Task NotificationsAsync(HousekeepingRunReport report, HousekeepingMode mode, CancellationToken ct)
+    {
+        try
+        {
+            report.Notifications = await _notifications.RunAsync(mode, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HousekeepingLog.StepFailed(_logger, ex, "Notifications");
+            report.Errors.Add($"Notification cleanup failed ({ex.Message})");
+        }
+
+        ct.ThrowIfCancellationRequested();
     }
 
     private async Task TelemetryAsync(HousekeepingRunReport report, HousekeepingOptions options, CancellationToken ct)
@@ -216,6 +236,8 @@ public sealed class DataHousekeepingJob : BackgroundService, IHousekeepingRunner
             details.AppendLine();
         }
 
+        if (report.Notifications is { } n)
+            details.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Notifications: {n.Eligible} read notification(s) past the retention, {n.Deleted} deleted"));
         if (report.Telemetry is { } t)
             details.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Telemetry: {t.Events} event(s), {t.Errors} error(s), {t.Metrics} metric(s) removed"));
         foreach (var error in report.Errors)

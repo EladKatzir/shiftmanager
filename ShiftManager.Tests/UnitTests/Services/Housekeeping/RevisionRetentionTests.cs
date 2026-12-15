@@ -184,7 +184,7 @@ public sealed class RevisionRetentionTests : IAsyncLifetime
         var months = await _w.NewArchiver().GetArchivableMonthsAsync(HousekeepingTable.FreeTextRevisions);
         var result = await ArchiveAsync(HousekeepingTable.FreeTextRevisions, 2026, 8);
 
-        months.Should().Equal("2026-08", "July holds only revisions among the newest 20 of their note");
+        months.Should().Equal(new[] { "2026-08" }, "July holds only revisions among the newest 20 of their note");
         result.Rows.Should().Be(5);
     }
 
