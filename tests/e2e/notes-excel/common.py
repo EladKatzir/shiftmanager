@@ -7,10 +7,10 @@ Everything a test needs to know about the ISOLATED instance comes from here:
 * Environment variables ``SM_BASE`` / ``SM_DB`` / ``SM_EVID`` may be set, but only to confirm what the
   instance was started with - a value that differs from the recorded start-up configuration aborts the
   run (``ConfigError``) before any test touches anything.
-* LANES (HX-04): ``SM_LANE`` (or ``run_e2e.py --lane N``) picks one of two isolated instances; no lane = lane 1 = the instance on
-  127.0.0.1:5199 with the folders named above. Lane 2 (127.0.0.1:5198) has its own ``sm-notes-env-l2.json``, ``sm-notes-db-l2``,
-  ``sm-notes-evid-l2`` ... - see ``lane.py``. Every guard in this module is per lane: a lane-2 process refuses lane 1's base URL, DB,
-  evidence root, publish folder and env file, and the reverse.
+* LANES (HX-04, extended to five by PT-S0): ``SM_LANE`` (or ``run_e2e.py --lane N``) picks one of up to five isolated instances; no lane = lane 1
+  = the instance on 127.0.0.1:5199 with the folders named above. Lane 2 (127.0.0.1:5198) has its own ``sm-notes-env-l2.json``, ``sm-notes-db-l2``,
+  ``sm-notes-evid-l2`` ...; lanes 3-5 are 127.0.0.1:5197 / 5196 / 5195 with the suffix ``-l3`` / ``-l4`` / ``-l5`` - see ``lane.py``. Every guard in
+  this module is per lane: a process of lane N refuses every other lane's base URL, DB, evidence root, publish folder and env file.
 * Nothing here has import-time side effects other than switching stdout to UTF-8 and reading ``SM_LANE`` (no file or network I/O).
 
 Nothing in this harness may ever point at the developer's own app (:5000) or its ``app.db``.
@@ -46,9 +46,10 @@ class ConfigError(RuntimeError):
     """The harness configuration is missing, stale or inconsistent - abort before any test runs."""
 
 
-# HX-04 - LANES. Two isolated instances can run side by side (lane 1 = today's, 127.0.0.1:5199; lane 2 = 127.0.0.1:5198 with its own DB copy,
-# env file, evidence root ...). The lane of THIS process is fixed here, at import, from SM_LANE (run_e2e.py maps ``--lane N`` to it before
-# importing this module); no lane = lane 1 = the values this module always had. Every guard below is per lane. See lane.py.
+# HX-04 - LANES. Isolated instances can run side by side (lane 1 = today's, 127.0.0.1:5199; lane 2 = 127.0.0.1:5198 with its own DB copy,
+# env file, evidence root ...; PT-S0 added lanes 3-5 on 5197 / 5196 / 5195). The lane of THIS process is fixed here, at import, from SM_LANE
+# (run_e2e.py maps ``--lane N`` to it before importing this module); no lane = lane 1 = the values this module always had. Every guard below
+# is per lane. See lane.py.
 try:
     LANE = _lane.resolve_lane(None, os.environ.get("SM_LANE"))
 except _lane.LaneError as _ex:
@@ -202,7 +203,7 @@ def resolve_out_path(path, roots=None):
 
 
 def _run_isolated_hint(spec=None):
-    """The command that starts this lane's instance (for error messages): lane 1 = the plain script, lane 2 adds ``-Lane 2``."""
+    """The command that starts this lane's instance (for error messages): lane 1 = the plain script, lanes 2-5 add ``-Lane N``."""
     spec = spec or SPEC
     return "powershell -ExecutionPolicy Bypass -File tests\\e2e\\notes-excel\\run_isolated.ps1" + ("" if spec.lane == 1 else f" -Lane {spec.lane}")
 
@@ -226,7 +227,7 @@ def validate_env_record(raw, spec, env_file, environ=None):
     try:
         recorded_lane = int(raw.get("lane", _lane.DEFAULT_LANE))
     except (TypeError, ValueError) as ex:
-        raise ConfigError(f"{env_file}: 'lane' is {raw.get('lane')!r}, expected 1 or 2") from ex
+        raise ConfigError(f"{env_file}: 'lane' is {raw.get('lane')!r}, expected {_lane.LANE_LIST_TEXT}") from ex
     if recorded_lane != spec.lane:
         raise ConfigError(
             f"{env_file} belongs to lane {recorded_lane}, but this process is lane {spec.lane} (SM_LANE / --lane); "
@@ -346,11 +347,11 @@ def require_other_lane_idle(what, netstat_text=None, lane=None):
         detail = "; ".join(f"lane {n} is listening on port {_lane.lane_spec(n, TEMP_DIR).port} (PID {', '.join(map(str, pids))}) - "
                            f"stop it with stop_isolated.ps1 -Lane {n}" for n, pids in sorted(busy.items()))
         raise ConfigError(f"{what} needs the machine quiet, but {detail}. Run it with the other lane idle, "
-                          "and re-run a result that was taken while both lanes were busy (README, 'Two lanes').")
+                          "and re-run a result that was taken while another lane was busy (README, 'Browser lanes').")
 
 
 def verify_instance(cfg=None, timeout=20):
-    """Prove the recorded instance is the one answering on this lane's port (lane 1: :5199, lane 2: :5198). Raises ConfigError otherwise.
+    """Prove the recorded instance is the one answering on this lane's port (lane 1: :5199, lane 2: :5198, ... lane 5: :5195). Raises ConfigError otherwise.
 
     * the PID in the lane's env file is the process LISTENING on 127.0.0.1:<port>;
     * ``/Auth/Login`` answers 200.
@@ -358,7 +359,7 @@ def verify_instance(cfg=None, timeout=20):
     cfg = cfg or load_config()
     pids = listening_pids()
     if not pids:
-        # lane 1: the text it always had; lane 2 names the full command (it needs -Lane 2)
+        # lane 1: the text it always had; lanes 2-5 name the full command (it needs -Lane N)
         raise ConfigError(f"nothing is listening on {ISOLATED_HOST}:{ISOLATED_PORT}; run {'run_isolated.ps1' if LANE == 1 else _run_isolated_hint()}")
     if cfg.pid not in pids:
         raise ConfigError(
