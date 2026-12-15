@@ -97,6 +97,13 @@ public class ExcelCalendarTableViewModel
     public string? RowOrderContextKey { get; set; }
 
     /// <summary>
+    /// F-A (D23): the FULL default order of every namespace the user can reorder - group id to row ids, "" = the category order (or the
+    /// rows of a grid without groups) - set by a page whose view is narrower than its calendar (Just mine, a tab, a hidden shift type), so
+    /// the first reorder with nothing stored keeps the hidden rows in their default slots. Null on a full view: nothing is written.
+    /// </summary>
+    public Dictionary<string, List<string>>? RowOrderDefaults { get; set; }
+
+    /// <summary>
     /// Per-user column-width context key, e.g. "shifts:9:2:user". Null disables drag-to-resize for
     /// this render, and the table keeps `table-layout: auto` — which is why a calendar that has not
     /// opted in renders exactly as it did before the feature existed.
@@ -327,6 +334,18 @@ public class ExcelCalendarOverlay
     /// <see cref="TextEntryTexts"/>; a null entry (or an empty list) = the grid's scope.
     /// </summary>
     public List<string?> TextEntryScopeKeys { get; set; } = new();
+}
+
+/// <summary>F-A (D23): the default order of the namespaces a grid can reorder (RED stub: implemented in the GREEN commit).</summary>
+public static class CalendarRowOrderDefaults
+{
+    public static Dictionary<string, List<string>> From(IReadOnlyList<ExcelCalendarRow> rows, IReadOnlyList<ExcelCalendarGroup>? groups)
+        => throw new NotImplementedException();
+
+    public static Dictionary<string, List<string>>? WhenPartial(
+        IReadOnlyList<ExcelCalendarRow> allRows, IReadOnlyList<ExcelCalendarGroup>? allGroups,
+        IReadOnlyList<ExcelCalendarRow> shownRows, IReadOnlyList<ExcelCalendarGroup>? shownGroups)
+        => throw new NotImplementedException();
 }
 
 public static class CalendarOrderApplier

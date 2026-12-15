@@ -18,7 +18,8 @@ public class CalendarRowOrderService : ICalendarRowOrderService
         return rows.ToDictionary(o => (o.GroupId, o.RowId), o => o.SortOrder);
     }
 
-    public async Task SaveOrderAsync(int userId, string contextKey, string groupId, IReadOnlyList<string> itemIds)
+    public async Task SaveOrderAsync(int userId, string contextKey, string groupId, IReadOnlyList<string> itemIds,
+        IReadOnlyList<string>? defaultOrder = null)
     {
         // The namespace is rewritten (delete + insert) from the MERGE of the saved order and the sent one (D12, see MergeOrder), so a save
         // from a filtered view (Just mine, a calendar tab, a distribution-list filter) does not wipe the positions of the rows it hides.
