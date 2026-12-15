@@ -21,6 +21,7 @@ public class IndexModel : LocalizedPageModel
     private readonly ILogger<IndexModel> _logger;
     private readonly IJobTypeService _jobTypeService;
     private readonly IAuditLogService _auditLogService;
+    private readonly IGrantService _grantService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
@@ -28,13 +29,15 @@ public class IndexModel : LocalizedPageModel
         IShiftGroupingService shiftGroupingService,
         ILogger<IndexModel> logger,
         IJobTypeService jobTypeService,
-        IAuditLogService auditLogService) : base(localizer)
+        IAuditLogService auditLogService,
+        IGrantService grantService) : base(localizer)
     {
         _db = db;
         _shiftGroupingService = shiftGroupingService;
         _logger = logger;
         _jobTypeService = jobTypeService;
         _auditLogService = auditLogService;
+        _grantService = grantService;
     }
 
     // View Models

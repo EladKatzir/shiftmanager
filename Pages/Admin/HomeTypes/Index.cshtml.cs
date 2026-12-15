@@ -22,19 +22,22 @@ public class IndexModel : PageModel
     private readonly ICompanyContext _companyContext;
     private readonly ILogger<IndexModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
+    private readonly IGrantService _grantService;
 
     public IndexModel(
         AppDbContext db,
         IHomeTypeService homeTypeService,
         ICompanyContext companyContext,
         ILogger<IndexModel> logger,
-        IStringLocalizer<SharedResources> localizer)
+        IStringLocalizer<SharedResources> localizer,
+        IGrantService grantService)
     {
         _db = db;
         _homeTypeService = homeTypeService;
         _companyContext = companyContext;
         _logger = logger;
         _localizer = localizer;
+        _grantService = grantService;
     }
 
     // Data
