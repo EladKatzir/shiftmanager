@@ -798,17 +798,20 @@ public partial class TableModel : PageModel
                 }
             }
 
-            // Assign user to slot
+            // Assign user to slot. PT-18 (PD-1): the slot now belongs to the desk of the person who fills it (their home desk,
+            // the stamp the live assign service writes too), not the desk that created the empty slot; clearing a slot keeps it.
+            // SECURITY-AUDITED: SAFE — entity lookup by unique ID (the assignee); only the assignee's desk id is read, and it is
+            // written onto the slot that was authorized above by the slot's shift type.
+            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.UserId);
             assignment.UserId = request.UserId;
+            if (user != null)
+                assignment.CompanyId = user.CompanyId;
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "ShiftAssignment", request.AssignmentId);
             if (!saveResult.Success)
                 return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
 
             await transaction.CommitAsync();
-
-            // SECURITY-AUDITED: SAFE — entity lookup by unique ID
-            var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == request.UserId);
 
             await _auditLogService.LogAsync("ShiftSlotAssigned", "ShiftAssignment", request.AssignmentId,
                 FormattableString.Invariant($"Assigned user {request.UserId} ({user?.DisplayName}) to slot on {shiftDate:yyyy-MM-dd}"));
