@@ -92,6 +92,21 @@ public class BlueprintsModel : PageModel
     public bool CanCreateMoleculeScope { get; set; }
     public bool CanManageCategories { get; set; }
 
+    // PT-05 (skeleton for the RED commit): the page lists only what the viewer may edit unless asked for everything.
+    [BindProperty(SupportsGet = true)] public bool ShowAllJobTypes { get; set; }
+    public IReadOnlyDictionary<int, bool> CanEditShiftType { get; private set; } = new Dictionary<int, bool>();
+    public IReadOnlyDictionary<int, string> LocalizedShiftNames { get; private set; } = new Dictionary<int, string>();
+
+    public ShiftTypeRowViewModel RowViewModelFor(ShiftType shiftType) => new()
+    {
+        ShiftType = shiftType,
+        CanEdit = true,
+        LocalizedName = shiftType.Key,
+        SelectedMoleculeId = SelectedMoleculeId,
+        CanManageCategories = CanManageCategories,
+        Categories = Categories
+    };
+
     public async Task OnGetAsync()
     {
         var companyId = _tenantResolver.GetCurrentTenantId();
