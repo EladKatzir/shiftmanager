@@ -161,11 +161,17 @@ public class DailyNotificationJob : BackgroundService
         using var serviceScope = _serviceProvider.CreateScope();
         var db = serviceScope.ServiceProvider.GetRequiredService<AppDbContext>();
         var notificationService = serviceScope.ServiceProvider.GetRequiredService<INotificationService>();
+        var tenantResolver = serviceScope.ServiceProvider.GetRequiredService<ITenantResolver>();
 
-        // Get all companies
+        // Get all companies (in id order, so a person with a preference on several desks is served deterministically)
         var companyIds = await db.Companies
+            .OrderBy(c => c.Id)
             .Select(c => c.Id)
             .ToListAsync();
+
+        // D11: one digest (and one set of day-before reminders) per PERSON per run. A multi-desk person has one preference row
+        // per (user, desk); without this she would be mailed once per desk.
+        var servedUserIds = new HashSet<int>();
 
         _logger.LogInformation("Found {CompanyCount} companies to check", companyIds.Count);
 
@@ -179,6 +185,11 @@ public class DailyNotificationJob : BackgroundService
 
             try
             {
+                // D11: this job has no HttpContext, so the tenant resolver answers 0 and the tenant filter on
+                // DailyNotificationPreferences (and on the requests/chores the digest lists) hid every row: nobody was found.
+                // The tenant is set to the desk being processed, per loop iteration (the resolver is scoped to this job run).
+                tenantResolver.SetCurrentTenantId(companyId);
+
                 // Get users who should receive digest at this time for this company
                 var userIds = await notificationService.GetUsersForDailyDigestAsync(currentTime, companyId);
 
@@ -197,6 +208,10 @@ public class DailyNotificationJob : BackgroundService
                 {
                     if (stoppingToken.IsCancellationRequested)
                         break;
+
+                    // Already served under an earlier desk in this run (multi-desk person): skip.
+                    if (!servedUserIds.Add(userId))
+                        continue;
 
                     try
                     {
