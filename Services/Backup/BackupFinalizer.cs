@@ -31,8 +31,8 @@ public static class BackupFinalizer
         BackupRetentionOptions options,
         ILogger logger,
         IReadOnlyCollection<string>? protectedNames = null,
-        CancellationToken cancellationToken = default,
-        bool prune = true)
+        bool prune = true,
+        CancellationToken cancellationToken = default)
     {
         var finalPath = backupPath;
         var zipped = false;
@@ -53,7 +53,19 @@ public static class BackupFinalizer
         }
 
         if (zipped)
-            Prune(Path.GetDirectoryName(Path.GetFullPath(finalPath))!, options, logger, protectedNames);
+        {
+            var finalName = Path.GetFileName(finalPath);
+            if (!prune)
+            {
+                BackupLog.RetentionSkippedUnverified(logger, finalName);
+            }
+            else if (BackupFileNames.ClassOf(finalName) is { } written)
+            {
+                // The file just written is always protected, whatever the clock or the counts say.
+                var protect = new List<string>(protectedNames ?? Array.Empty<string>()) { finalName };
+                Prune(Path.GetDirectoryName(Path.GetFullPath(finalPath))!, options, logger, protect, ScopeOf(written));
+            }
+        }
 
         return new BackupFinalizeResult(finalPath, zipped);
     }
@@ -119,16 +131,27 @@ public static class BackupFinalizer
         return count;
     }
 
-    /// <summary>Applies the retention rule to a Backups folder and logs what it did. Never throws.</summary>
-    internal static void Prune(string directory, BackupRetentionOptions options, ILogger logger, IReadOnlyCollection<string>? protectedNames = null)
+    /// <summary>The kinds a writer of <paramref name="written"/> rotates: its own (a nightly writer also rotates the pre-migration copies, which no writer of its own has).</summary>
+    internal static IReadOnlyCollection<BackupClass> ScopeOf(BackupClass written) =>
+        written == BackupClass.Nightly ? new[] { BackupClass.Nightly, BackupClass.PreMigration } : new[] { written };
+
+    /// <summary>Applies the retention rule to the given kinds in a Backups folder and logs what it did. Never throws.</summary>
+    internal static void Prune(
+        string directory,
+        BackupRetentionOptions options,
+        ILogger logger,
+        IReadOnlyCollection<string>? protectedNames = null,
+        IReadOnlyCollection<BackupClass>? classes = null)
     {
         try
         {
-            var outcome = BackupFolderMaintenance.ApplyRetention(directory, options, DateTime.Now, protectedNames);
+            var outcome = BackupFolderMaintenance.ApplyRetention(directory, options, DateTime.Now, protectedNames, classes);
             foreach (var name in outcome.Deleted)
                 BackupLog.RetentionDeleted(logger, name);
             foreach (var name in outcome.Failed)
                 BackupLog.RetentionDeleteFailed(logger, name);
+            if (outcome.FutureDated.Count > 0)
+                BackupLog.FutureDatedKept(logger, outcome.FutureDated.Count, outcome.FutureDated[0]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

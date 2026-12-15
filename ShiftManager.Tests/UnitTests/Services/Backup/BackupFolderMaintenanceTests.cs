@@ -78,7 +78,8 @@ public sealed class BackupFolderMaintenanceTests : IDisposable
             Touch($"pre_purge_{night.AddHours(2):yyyyMMdd_HHmmss}.db.zip");
             Touch($"app.db.pre-migration-{night.AddHours(-1):yyyyMMdd-HHmmss}");
 
-            BackupFolderMaintenance.ApplyRetention(_f.BackupsDir, new BackupRetentionOptions(), night.AddMinutes(5));
+            // The pass runs after everything of that night was written: a file dated after "now" is future-dated and is never deleted.
+            BackupFolderMaintenance.ApplyRetention(_f.BackupsDir, new BackupRetentionOptions(), night.AddHours(2).AddMinutes(5));
         }
         Touch("notes.txt");
         Touch("app.db", Now);

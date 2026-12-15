@@ -82,7 +82,8 @@ public sealed class BackupRotationAcceptanceTests : IDisposable
                 stampOf[migrationName] = NewDatabaseCopy(_folder.InBackups(migrationName));
             }
 
-            BackupFolderMaintenance.ApplyRetention(_folder.BackupsDir, options, night.AddMinutes(5));
+            // Run after everything of that night was written (a file dated after "now" is future-dated and never deleted).
+            BackupFolderMaintenance.ApplyRetention(_folder.BackupsDir, options, night.AddHours(2).AddMinutes(5));
         }
 
         var left = BackupFolderMaintenance.Scan(_folder.BackupsDir);

@@ -54,6 +54,9 @@ public partial class DatabaseBackupService : BackgroundService
     {
         LogServiceStarted(_logger, _scheduledTime, BackupRetentionOptions.From(_configuration).Describe(), Path.GetFullPath(_backupDirectory));
 
+        // PT-29 / D7: pre-purge copies written to the old folder before PT-29 are only reported (once), never deleted.
+        BackupOrphans.ReportOldPrePurgeFolder(_logger, _backupDirectory, LegacyBackupDirectory);
+
         // Wait briefly for app to fully initialize
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
 
@@ -143,6 +146,7 @@ public partial class DatabaseBackupService : BackgroundService
             // This creates a consistent, standalone backup without WAL/SHM files.
             // Falls back to File.Copy if VACUUM INTO is not available.
             var usedVacuumInto = false;
+            var targetExistedBeforeVacuum = File.Exists(backupPath);
             try
             {
                 var connectionString = _configuration.GetConnectionString("Default") ?? $"Data Source={_dbPath}";
@@ -162,6 +166,22 @@ public partial class DatabaseBackupService : BackgroundService
 
             if (!usedVacuumInto)
             {
+                // A VACUUM INTO that failed half way (a damaged database) leaves its half-written target behind, and the copy below
+                // refuses to overwrite it, so the fallback could never run exactly when it is needed. Remove only a file this call
+                // started (a name that already existed belongs to an earlier backup and is never touched).
+                if (!targetExistedBeforeVacuum)
+                {
+                    try
+                    {
+                        if (File.Exists(backupPath))
+                            File.Delete(backupPath);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // the copy below then fails as it always did, and the backup is reported as failed
+                    }
+                }
+
                 // Fallback: Checkpoint WAL then copy files
                 try
                 {
@@ -193,9 +213,20 @@ public partial class DatabaseBackupService : BackgroundService
                 {
                     await Task.Run(() => File.Copy(shmPath, backupPath + "-shm", overwrite: false), cancellationToken);
                 }
+
+                // PT-29: the zipper keeps only the main file, so fold the copied WAL into it first and drop the side files.
+                try
+                {
+                    BackupCopyCheckpoint.MakeStandalone(backupPath);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    BackupLog.FallbackCopyCheckpointFailed(_logger, ex, backupFileName);
+                }
             }
 
             // F-03: Verify backup integrity by opening it with SQLite and running integrity_check
+            var verified = false;
             try
             {
                 // PT-29: never pooled. A pooled connection keeps the backup file open after this block, and the file can then
@@ -217,6 +248,7 @@ public partial class DatabaseBackupService : BackgroundService
                 }
                 else
                 {
+                    verified = true;
                     LogIntegrityCheckPassed(_logger, backupFileName);
                 }
             }
@@ -251,7 +283,8 @@ public partial class DatabaseBackupService : BackgroundService
             // 5 manual, 3 pre-restore, 3 pre-purge and 3 pre-migration copies; all from Backup:Retention:*).
             // BackupFinalizer never throws: if the zip fails the uncompressed backup stays and nothing is pruned.
             var retention = BackupRetentionOptions.From(_configuration);
-            var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, cancellationToken: cancellationToken);
+            // A backup that did not pass its integrity check is zipped and kept for inspection but rotates nothing (PT-29 fix round 1, I-2).
+            var finalized = await BackupFinalizer.ZipAndPruneAsync(finalPath, retention, _logger, prune: verified, cancellationToken: cancellationToken);
             finalPath = finalized.FinalPath;
             backupFileName = Path.GetFileName(finalPath);
             if (finalized.Zipped)

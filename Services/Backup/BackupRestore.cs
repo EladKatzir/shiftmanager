@@ -85,6 +85,7 @@ public static class BackupRestoreSource
     {
         var name = Path.GetFileName(backupPath);
         var scratch = new List<string>();
+        limits ??= new BackupRestoreLimits();
         try
         {
             string plain;
@@ -93,7 +94,7 @@ public static class BackupRestoreSource
 
             if (name.EndsWith(BackupFileNames.ZipExtension, StringComparison.OrdinalIgnoreCase))
             {
-                var (extracted, entryName) = await ExtractOnlyEntryAsync(backupPath, tempDirectory, scratch, cancellationToken).ConfigureAwait(false);
+                var (extracted, entryName) = await ExtractOnlyEntryAsync(backupPath, tempDirectory, limits, scratch, cancellationToken).ConfigureAwait(false);
                 if (entryName.EndsWith(".enc", StringComparison.OrdinalIgnoreCase))
                 {
                     plain = await DecryptAsync(extracted, tempDirectory, passphrase, scratch, cancellationToken).ConfigureAwait(false);
@@ -118,8 +119,7 @@ public static class BackupRestoreSource
             }
 
             CheckHeader(plain, decrypted);
-            if (temporary)
-                CheckIntegrity(plain);
+            CheckIntegrity(plain, deleteNewSideFiles: !temporary);
 
             return new PreparedRestoreSource(plain, temporary);
         }
@@ -154,7 +154,7 @@ public static class BackupRestoreSource
         Path.Combine(tempDirectory, "restore_" + Guid.NewGuid().ToString("N") + BackupFileNames.RestoreTempExtension);
 
     private static async Task<(string Path, string EntryName)> ExtractOnlyEntryAsync(
-        string zipPath, string tempDirectory, List<string> scratch, CancellationToken ct)
+        string zipPath, string tempDirectory, BackupRestoreLimits limits, List<string> scratch, CancellationToken ct)
     {
         ZipArchive zip;
         try
@@ -185,12 +185,60 @@ public static class BackupRestoreSource
                 || Path.IsPathRooted(full))
                 throw new BackupRestoreException(BackupRestoreFailure.UnsafeZipEntry, "The zip entry name is not a plain file name.");
 
+            // Size limits (PT-29 fix round 1, M-1): a planted zip must not fill the Backups volume, which may also hold the database.
+            // The copy below is bounded by the declared size as well: .NET's inflater already stops there, this keeps the bound
+            // independent of that runtime detail.
+            var declared = entry.Length;
+            if (declared > limits.MaxEntryBytes)
+                throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent,
+                    $"The backup inside the zip is {declared / (1024 * 1024)} MB, more than the {limits.MaxEntryBytes / (1024 * 1024)} MB limit.");
+            var free = FreeSpace(limits, tempDirectory);
+            if (free is long freeBytes && declared > freeBytes / 2)
+                throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent,
+                    $"There is not enough free space to restore it: the backup is {declared / (1024 * 1024)} MB and needs room for itself and for a copy of the current database, {freeBytes / (1024 * 1024)} MB is free.");
+
             var target = NewScratchPath(tempDirectory);
             scratch.Add(target);
-            await using (var input = entry.Open())
-            await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(81920);
+            try
+            {
+                await using var input = entry.Open();
+                await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                long copied = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                {
+                    copied += read;
+                    if (copied > declared)
+                        throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent, "The zip entry is larger than it declares.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new BackupRestoreException(BackupRestoreFailure.UnexpectedZipContent, "The zip entry is damaged: " + ex.Message);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+
             return (target, full);
+        }
+    }
+
+    private static long? FreeSpace(BackupRestoreLimits limits, string directory)
+    {
+        try
+        {
+            if (limits.FreeSpaceOf is { } reader)
+                return reader(directory);
+            var root = Path.GetPathRoot(Path.GetFullPath(directory));
+            return string.IsNullOrEmpty(root) ? null : new DriveInfo(root).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;   // unknown (a network share, say): the cap and the declared-size rule still apply
         }
     }
 
@@ -231,12 +279,19 @@ public static class BackupRestoreSource
             : new BackupRestoreException(BackupRestoreFailure.NotASqliteDatabase, "The file is not a SQLite database.");
     }
 
-    private static void CheckIntegrity(string path)
+    /// <summary>
+    /// <c>PRAGMA integrity_check</c> on the source, read-only so a backup file is never modified (PT-29 fix round 1, M-2: a
+    /// plain <c>.db</c> is checked too). Opening a WAL-mode file can make SQLite create <c>-wal</c>/<c>-shm</c> files next to it;
+    /// when <paramref name="deleteNewSideFiles"/> is set, the ones this check created are removed again.
+    /// </summary>
+    private static void CheckIntegrity(string path, bool deleteNewSideFiles)
     {
+        var sideFiles = new[] { path + "-wal", path + "-shm" };
+        var existedBefore = sideFiles.Select(File.Exists).ToArray();
         string? result;
         try
         {
-            var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+            var cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
             using var conn = new SqliteConnection(cs);
             conn.Open();
             using var cmd = conn.CreateCommand();
@@ -246,6 +301,24 @@ public static class BackupRestoreSource
         catch (SqliteException ex)
         {
             throw new BackupRestoreException(BackupRestoreFailure.IntegrityCheckFailed, "The database in the backup is damaged: " + ex.Message);
+        }
+        finally
+        {
+            if (deleteNewSideFiles)
+            {
+                for (var i = 0; i < sideFiles.Length; i++)
+                {
+                    try
+                    {
+                        if (!existedBefore[i] && File.Exists(sideFiles[i]))
+                            File.Delete(sideFiles[i]);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // an empty side file the check made; harmless, and never mistaken for a backup
+                    }
+                }
+            }
         }
 
         if (!string.Equals(result, "ok", StringComparison.Ordinal))
@@ -273,7 +346,7 @@ public static class DatabaseRestorer
         CancellationToken cancellationToken = default) =>
         RestoreCoreAsync(dbPath, connectionString, backupFilePath, backupsFolder, passphrase, retention, logger, copyAside: null, cancellationToken);
 
-    /// <param name="copyAside">Test seam: copies the live database to the safety-copy file (default: a plain stream copy).</param>
+    /// <summary><see cref="RestoreAsync"/> with a test seam: <c>copyAside</c> copies the live database to the safety-copy file (null = a plain stream copy).</summary>
     internal static async Task<DatabaseRestoreResult> RestoreCoreAsync(
         string dbPath,
         string connectionString,
@@ -313,12 +386,26 @@ public static class DatabaseRestorer
         if (File.Exists(dbPath))
         {
             preRestorePath = Path.Combine(backupsFolder, $"pre_restore_{DateTime.Now:yyyyMMdd_HHmmss}.db");
-            using var live = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
-            using var copy = new FileStream(preRestorePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-            if (copyAside is null)
-                await live.CopyToAsync(copy, CancellationToken.None).ConfigureAwait(false);
-            else
-                await copyAside(dbPath, copy).ConfigureAwait(false);
+            var createdCopy = false;
+            try
+            {
+                using var live = new FileStream(dbPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+                using var copy = new FileStream(preRestorePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+                createdCopy = true;
+                if (copyAside is null)
+                    await live.CopyToAsync(copy, CancellationToken.None).ConfigureAwait(false);
+                else
+                    await copyAside(dbPath, copy).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A half-written safety copy must not stay: as the newest of its kind it would be kept (and zipped) in place
+                // of a good one. Only a file this call created is deleted (CreateNew refuses to touch an existing one).
+                // The streams are closed here: the using scope above has ended.
+                if (createdCopy)
+                    BackupRestoreSource.DeleteScratch(preRestorePath, logger);
+                throw;
+            }
         }
 
         // Step 4: overwrite the live database file with the restored one.
@@ -348,7 +435,7 @@ public static class DatabaseRestorer
             return new DatabaseRestoreResult(string.Empty, false);
 
         var finalized = await BackupFinalizer.ZipAndPruneAsync(
-            preRestorePath, retention, logger, new[] { Path.GetFileName(backupFilePath) }, cancellationToken).ConfigureAwait(false);
+            preRestorePath, retention, logger, new[] { Path.GetFileName(backupFilePath) }, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new DatabaseRestoreResult(finalized.FinalPath, finalized.Zipped);
     }
 }

@@ -52,7 +52,10 @@ public static class BackupFolderMaintenance
             return new BackupRetentionOutcome(deleted, failed);
 
         var protect = new HashSet<string>(protectedNames ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-        foreach (var name in BackupRetentionPolicy.SelectForDeletion(Scan(directory), options, nowLocal))
+        var scanned = Scan(directory);
+        var inScope = classes is null ? scanned : scanned.Where(e => classes.Contains(e.Class)).ToList();
+        var future = inScope.Where(e => BackupRetentionPolicy.IsFutureDated(e, nowLocal)).Select(e => e.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        foreach (var name in BackupRetentionPolicy.SelectForDeletion(inScope, options, nowLocal))
         {
             if (protect.Contains(name))
                 continue;
@@ -73,7 +76,7 @@ public static class BackupFolderMaintenance
         }
 
         SweepStaleScratchFiles(directory, nowLocal);
-        return new BackupRetentionOutcome(deleted, failed);
+        return new BackupRetentionOutcome(deleted, failed) { FutureDated = future };
     }
 
     private static void SweepStaleScratchFiles(string directory, DateTime nowLocal)

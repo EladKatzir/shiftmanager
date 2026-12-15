@@ -41,7 +41,7 @@ in the same file don't collide with sibling files.
 | 16000–16099    | `Controllers/Api/V1/FeedbackController.cs` | ✅ In use (17 methods cover 32 call sites) |
 | 17000–17099    | `Services/GriffinService.cs`             | ✅ In use (18 methods cover 26 call sites) |
 | 18000–18099    | `Services/DatabaseBackupService.cs`      | ✅ In use (22 methods cover 22 call sites; 18040–18043 retired by PT-29, retention moved to `Services/Backup`) |
-| 18100–18199    | `Services/Backup/*` (`BackupLog.cs`)      | ✅ In use (PT-29: 10 of 100 IDs allocated, 18100–18109: zip written / zip failed, retention deleted / delete failed / retention failed, legacy file zipped, restore WAL checkpoint ok / failed, restore side file or scratch file not deleted; file names and sizes only, never a passphrase or data) |
+| 18100–18199    | `Services/Backup/*` (`BackupLog.cs`)      | ✅ In use (PT-29: 14 of 100 IDs allocated, 18100–18113: zip written / zip failed, retention deleted / delete failed / retention failed, legacy file zipped, restore WAL checkpoint ok / failed, restore side file or scratch file not deleted, 18110 future-dated backups left alone, 18111 retention skipped for a backup that failed its integrity check, 18112 old pre-purge folder reported at startup, 18113 fallback copy could not be checkpointed; file names, folders and counts only, never a passphrase or data) |
 | 19000–19099    | `Data/StartupMigrator.cs`                | ✅ In use (4 of 100 IDs allocated, P0-08) |
 | 19100–19199    | `Services/ApiKeyService.cs`              | ✅ In use (1 of 100 IDs allocated, P0-08) |
 | 19200–19299    | `Services/ImportService.cs`              | ✅ In use (1 of 100 IDs allocated, C21: 19200 a ShiftInstance record whose shift type cannot be told) |

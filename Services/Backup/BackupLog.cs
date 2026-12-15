@@ -46,4 +46,20 @@ internal static partial class BackupLog
     [LoggerMessage(EventId = 18109, Level = LogLevel.Warning,
         Message = "A scratch file of a restore could not be deleted: {FileName}")]
     internal static partial void RestoreScratchNotDeleted(ILogger logger, Exception ex, string fileName);
+
+    [LoggerMessage(EventId = 18110, Level = LogLevel.Warning,
+        Message = "{Count} backup(s) are dated after the current time (the clock of this machine was set back?), for example {FileName}: they were left alone and do not count against the retention caps")]
+    internal static partial void FutureDatedKept(ILogger logger, int count, string fileName);
+
+    [LoggerMessage(EventId = 18111, Level = LogLevel.Warning,
+        Message = "Backup retention skipped: {FileName} did not pass its integrity check, so no older backup is deleted on its account")]
+    internal static partial void RetentionSkippedUnverified(ILogger logger, string fileName);
+
+    [LoggerMessage(EventId = 18112, Level = LogLevel.Warning,
+        Message = "{Count} pre-purge backup(s) written before backups were compressed are in the old folder {OldFolder}, outside the configured backup folder {BackupFolder}: they are not listed or rotated and are never deleted automatically; move or delete them by hand when they are no longer needed")]
+    internal static partial void OrphanedPrePurgeFolder(ILogger logger, int count, string oldFolder, string backupFolder);
+
+    [LoggerMessage(EventId = 18113, Level = LogLevel.Warning,
+        Message = "Could not fold the WAL of the copied backup {FileName} into its main file; the backup may lack its newest transactions")]
+    internal static partial void FallbackCopyCheckpointFailed(ILogger logger, Exception ex, string fileName);
 }

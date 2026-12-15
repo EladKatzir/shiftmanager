@@ -391,8 +391,9 @@ public class BackupModel : PageModel
         if (string.IsNullOrWhiteSpace(backupFileName))
             return null;
 
-        // Block path traversal characters
-        if (backupFileName.Contains("..") || backupFileName.Contains('/') || backupFileName.Contains('\\'))
+        // Block path traversal characters, and ':' (a drive-relative name such as C:Backups2\x.zip resolves next to the Backups
+        // folder, and x.zip:stream names an alternate data stream of a file inside it)
+        if (backupFileName.Contains("..") || backupFileName.Contains('/') || backupFileName.Contains('\\') || backupFileName.Contains(':'))
         {
             _logger.LogWarning("Path traversal attempt in backup filename: {FileName}", backupFileName);
             return null;
@@ -401,8 +402,9 @@ public class BackupModel : PageModel
         var backupsFolder = _backupsFolder;
         var fullPath = Path.GetFullPath(Path.Combine(backupsFolder, backupFileName));
 
-        // Ensure resolved path stays within Backups folder
-        if (!fullPath.StartsWith(Path.GetFullPath(backupsFolder), StringComparison.OrdinalIgnoreCase))
+        // Ensure resolved path stays within Backups folder (compared with a trailing separator so a sibling such as Backups2 does not pass)
+        var folderPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupsFolder)) + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("Path traversal attempt resolved outside Backups folder: {FileName}", backupFileName);
             return null;

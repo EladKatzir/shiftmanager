@@ -10,10 +10,15 @@ namespace ShiftManager.Services.Backup;
 /// <item>Manual / pre-migration: the newest <c>Manual</c> / <c>PreMigration</c> files. Pre-restore and pre-purge: the
 /// newest <c>Safety</c> files of each.</item>
 /// <item>The kinds never influence each other, and the newest file of a kind is never selected.</item>
+/// <item>A file dated after "now" (the clock was set back) is never selected and does not count against any cap: with the
+/// clock wrong the rotation cannot tell which backup is the old one.</item>
 /// </list>
 /// </summary>
 public static class BackupRetentionPolicy
 {
+    /// <summary>Whether a backup is dated after "now": the host clock was set back since it was written.</summary>
+    public static bool IsFutureDated(BackupFileEntry file, DateTime nowLocal) => file.TimestampLocal > nowLocal;
+
     /// <returns>The names of the files to delete, ascending by name.</returns>
     public static IReadOnlyList<string> SelectForDeletion(
         IReadOnlyList<BackupFileEntry> files, BackupRetentionOptions options, DateTime nowLocal)
@@ -23,7 +28,8 @@ public static class BackupRetentionPolicy
         var o = options.Normalised();
         var delete = new List<string>();
 
-        foreach (var group in files.GroupBy(f => f.Class))
+        // PT-29 fix round 1 (I-1): a clock set back must not age out good backups; future-dated files are left out entirely.
+        foreach (var group in files.Where(f => !IsFutureDated(f, nowLocal)).GroupBy(f => f.Class))
         {
             // Newest first; the name breaks a tie so the outcome never depends on the order the files were listed in.
             var ordered = group

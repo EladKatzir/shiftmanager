@@ -100,7 +100,11 @@ public sealed class BackupFixRound1RestoreTests : IDisposable
 
         var refused = await Refused(() => BackupRestoreSource.PrepareAsync(zip, _f.BackupsDir, null));
 
-        refused.Reason.Should().Be(BackupRestoreFailure.UnexpectedZipContent);
+        // .NET's inflater stops at the declared size, so the entry comes out truncated (16 bytes: a valid SQLite header and nothing
+        // else) and fails the integrity check; the bounded copy in ExtractOnlyEntryAsync refuses with UnexpectedZipContent where a
+        // runtime would hand over more than declared. Either way it is refused and nothing stays on disk. (This guard cannot be
+        // RED on .NET 8: the pre-fix code was already bounded by the runtime.)
+        refused.Reason.Should().BeOneOf(BackupRestoreFailure.UnexpectedZipContent, BackupRestoreFailure.IntegrityCheckFailed);
         Scratch().Should().BeEmpty();
     }
 

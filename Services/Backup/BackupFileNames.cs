@@ -53,18 +53,56 @@ public static class BackupFileNames
     private static readonly Regex TimestampPattern = new(
         @"(?<d>\d{8})[-_](?<t>\d{6})", RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
-    /// <summary>The kind of backup a file name is, or <c>null</c> for anything the application does not write as a backup
-    /// (those files are never touched by retention). WAL/SHM side files and scratch files are not backups either.</summary>
+    // PT-29 fix round 1 (I-3): the EXACT names the application writes, anchored. A file somebody put in the folder by hand
+    // (backup_old.db, backup_notes.txt, pre_purge_x.db) is not one of ours and is never counted, zipped or deleted.
+    private const RegexOptions NamePatternOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
+    private static readonly TimeSpan NamePatternTimeout = TimeSpan.FromMilliseconds(250);
+
+    /// <summary><c>app.db.backup-{yyyyMMdd-HHmmss}-{reason}[.enc][.zip]</c>; the reason is what <c>DatabaseBackupService</c> keeps (letters, digits, hyphens).</summary>
+    private static readonly Regex NightlyPattern = new(
+        @"^app\.db\.backup-\d{8}-\d{6}-[\p{L}\p{N}-]+(\.enc)?(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+
+    /// <summary><c>app.db.pre-migration-{yyyyMMdd-HHmmss}</c>, never zipped (Q27 = B).</summary>
+    private static readonly Regex PreMigrationPattern = new(
+        @"^app\.db\.pre-migration-\d{8}-\d{6}$", NamePatternOptions, NamePatternTimeout);
+
+    /// <summary><c>backup_</c> / <c>pre_restore_</c> / <c>pre_purge_</c> + <c>{yyyyMMdd_HHmmss}.db[.zip]</c>.</summary>
+    private static readonly Regex StampedDbPattern = new(
+        @"^(?<kind>backup|pre_restore|pre_purge)_\d{8}_\d{6}\.db(\.zip)?$", NamePatternOptions, NamePatternTimeout);
+
+    /// <summary>The kind of backup a file name is, or <c>null</c> for anything that is not EXACTLY a name the application writes
+    /// (those files are never touched by retention). WAL/SHM side files and scratch files are not backups either, and neither
+    /// is a name whose date or time is not a real one.</summary>
     public static BackupClass? ClassOf(string fileName)
     {
         if (string.IsNullOrEmpty(fileName) || IsSidecar(fileName) || IsTemporary(fileName))
             return null;
-        if (fileName.StartsWith(NightlyPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.Nightly;
-        if (fileName.StartsWith(PreMigrationPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PreMigration;
-        if (fileName.StartsWith(ManualPrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.Manual;
-        if (fileName.StartsWith(PreRestorePrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PreRestore;
-        if (fileName.StartsWith(PrePurgePrefix, StringComparison.OrdinalIgnoreCase)) return BackupClass.PrePurge;
-        return null;
+
+        try
+        {
+            BackupClass? kind = null;
+            if (NightlyPattern.IsMatch(fileName))
+                kind = BackupClass.Nightly;
+            else if (PreMigrationPattern.IsMatch(fileName))
+                kind = BackupClass.PreMigration;
+            else
+            {
+                var m = StampedDbPattern.Match(fileName);
+                if (m.Success)
+                    kind = m.Groups["kind"].Value.ToLowerInvariant() switch
+                    {
+                        "backup" => BackupClass.Manual,
+                        "pre_restore" => BackupClass.PreRestore,
+                        _ => BackupClass.PrePurge,
+                    };
+            }
+
+            return kind is not null && TimestampOf(fileName) is not null ? kind : null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The local time embedded in a backup file name (<c>yyyyMMdd-HHmmss</c> or <c>yyyyMMdd_HHmmss</c>), or <c>null</c>.</summary>
