@@ -124,6 +124,14 @@ public static class BackupFileNames
         }
     }
 
+    /// <summary>A new, unused path for a backup of <paramref name="kind"/> in <paramref name="directory"/>; see the internal overload.</summary>
+    public static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason = null) =>
+        throw new NotImplementedException();
+
+    /// <summary>Test seam: <paramref name="randomHex"/> supplies the random part of the name.</summary>
+    internal static string NewPath(string directory, BackupClass kind, DateTime nowLocal, string? reason, Func<string> randomHex) =>
+        throw new NotImplementedException();
+
     /// <summary>A <c>-wal</c> / <c>-shm</c> side file written next to a copied (not <c>VACUUM INTO</c>) backup.</summary>
     public static bool IsSidecar(string fileName) =>
         fileName.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith("-shm", StringComparison.OrdinalIgnoreCase);
