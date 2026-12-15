@@ -111,6 +111,14 @@ public sealed record JusticeRow(
     /// Null for all other levels.
     /// </summary>
     public string? GroupLabel { get; init; }
+
+    // PT-12a (Q18 = A): the stable English slug of an organisation row ------------------------------------------------
+    /// <summary>
+    /// The English slug (<c>Company.Name</c> / <c>Molecule.Name</c>) of a desk or molecule row, whatever language
+    /// <see cref="Name"/> is shown in. Written to the CSV's trailing <c>Key</c> column so an export never needs the displayed
+    /// text to identify a row. Null on user rows (a person's name is the same in both languages).
+    /// </summary>
+    public string? Key { get; init; }
 }
 
 // ===================================================================================
