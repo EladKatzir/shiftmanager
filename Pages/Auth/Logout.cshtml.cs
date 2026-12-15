@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Caching.Memory;
+using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Auth;
 
@@ -15,13 +16,15 @@ public class LogoutModel : PageModel
 {
     private readonly IMemoryCache _cache;
     private readonly ILogger<LogoutModel> _logger;
+    private readonly IAuditLogService? _auditLogService;
 
     public bool LoggedOut { get; set; } = false;
 
-    public LogoutModel(IMemoryCache cache, ILogger<LogoutModel> logger)
+    public LogoutModel(IMemoryCache cache, ILogger<LogoutModel> logger, IAuditLogService? auditLogService = null)
     {
         _cache = cache;
         _logger = logger;
+        _auditLogService = auditLogService;
     }
 
     public async Task<IActionResult> OnPostAsync()

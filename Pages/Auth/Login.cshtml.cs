@@ -34,6 +34,7 @@ public partial class LoginModel : LocalizedPageModel
     private readonly IGrantService _grantService;
     private readonly IRoleService _roleService;
     private readonly ICompanyMembershipService _companyMembershipService;
+    private readonly IAuditLogService? _auditLogService;
 
     public LoginModel(
         AppDbContext db,
@@ -47,9 +48,11 @@ public partial class LoginModel : LocalizedPageModel
         IHierarchyService hierarchyService,
         IGrantService grantService,
         IRoleService roleService,
-        ICompanyMembershipService companyMembershipService)
+        ICompanyMembershipService companyMembershipService,
+        IAuditLogService? auditLogService = null)
         : base(localizer)
     {
+        _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
         _rateLimiting = rateLimiting;
