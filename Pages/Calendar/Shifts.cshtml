@@ -33,6 +33,11 @@
     // Calendar tab (לשונית) param, appended to hand-built nav links so the active tab persists across
     // week navigation / mode toggles. Tab=0 = the synthetic "All" pill; a real id = that tab.
     var tabParam = Model.AvailableTabs.Any() ? $"&Tab={Model.Tab ?? 0}" : "";
+    // Just mine / Capacity mode params (PT-04 fix round 1, M-1), appended to every hand-built nav link like dlParam: the toggles survive a
+    // week / mode / tab change and can be on together (each toggle link flips only its own value). Off writes nothing. "True" is what a
+    // C# bool writes (the toggles below), and calendar-quick-entry.js reads the value in any case.
+    var justParam = Model.JustMine ? "&JustMine=True" : "";
+    var capParam = Model.CapacityMode ? "&CapacityMode=True" : "";
     var isHeStrip = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("he");
 }
 
@@ -83,7 +88,7 @@
             </div>
 
             <div class="cal-toolbar__date-nav cal-toolbar__primary">
-                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.PreviousStart&ViewMode=@Model.ViewMode&Mode=@Model.Mode@dlParam@(tabParam)"
+                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.PreviousStart&ViewMode=@Model.ViewMode&Mode=@Model.Mode@dlParam@(tabParam)@(justParam)@(capParam)"
                    class="btn btn-ghost cal-toolbar__nav-btn"
                    data-cal-nav="prev"
                    title="@Localizer["Previous"]">
@@ -103,7 +108,7 @@
                     </span>
                 </div>
 
-                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.NextStart&ViewMode=@Model.ViewMode&Mode=@Model.Mode@dlParam@(tabParam)"
+                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.NextStart&ViewMode=@Model.ViewMode&Mode=@Model.Mode@dlParam@(tabParam)@(justParam)@(capParam)"
                    class="btn btn-ghost cal-toolbar__nav-btn"
                    data-cal-nav="next"
                    title="@Localizer["Next"]">
@@ -149,11 +154,11 @@
                    (alphanumeric@alphanumeric), so @dlParam would render literally and Mode would bind as
                    "shift@dlParam"/"user@dlParam" — matching neither branch and leaving the calendar stuck on
                    by-shift. The parenthesised form forces a code transition. (Issue 2) *@
-                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=shift@(dlParam)@(tabParam)"
+                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=shift@(dlParam)@(tabParam)@(justParam)@(capParam)"
                    class="btn @(Model.Mode == "shift" ? "btn-primary" : "btn-ghost")">
                     @Localizer["ByShift"]
                 </a>
-                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=user@(dlParam)@(tabParam)"
+                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=user@(dlParam)@(tabParam)@(justParam)@(capParam)"
                    class="btn @(Model.Mode == "user" ? "btn-primary" : "btn-ghost")">
                     @Localizer["ByUser"]
                 </a>
@@ -174,7 +179,7 @@
             @if (Model.CanEdit && Model.Mode != "user")
             {
                 <div class="cal-toolbar__toggle-group">
-                    <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&CapacityMode=@(!Model.CapacityMode)@dlParam@(tabParam)"
+                    <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&CapacityMode=@(!Model.CapacityMode)@dlParam@(tabParam)@(justParam)"
                        class="btn @(Model.CapacityMode ? "btn-primary" : "btn-ghost")">
                         @Localizer["CapacityMode"]
                     </a>
@@ -188,7 +193,7 @@
                     <span class="btn-icon"><icon name="search" /></span>
                     @Localizer["Filter"]
                 </button>
-                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&JustMine=@(!Model.JustMine)@dlParam@(tabParam)"
+                <a href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&JustMine=@(!Model.JustMine)@dlParam@(tabParam)@(capParam)"
                    class="btn @(Model.JustMine ? "btn-primary" : "btn-ghost")">
                     @Localizer["JustMine"]
                 </a>
@@ -326,7 +331,7 @@
        (if it opts in) prioritizes pickers. Hidden entirely when this (molecule, jobtype) has no tabs. *@
     @if (Model.AvailableTabs.Any())
     {
-        var tabBaseQ = $"?MoleculeId={Model.MoleculeId}&JobTypeId={Model.JobTypeId}&Start={Model.StartDate:yyyy-MM-dd}&ViewMode={Model.ViewMode}&Mode={Model.Mode}{dlParam}";
+        var tabBaseQ = $"?MoleculeId={Model.MoleculeId}&JobTypeId={Model.JobTypeId}&Start={Model.StartDate:yyyy-MM-dd}&ViewMode={Model.ViewMode}&Mode={Model.Mode}{dlParam}{justParam}{capParam}";
         <div class="cal-tabs" role="tablist" aria-label="@Localizer["ShiftsCalendar"]">
             <a href="@(tabBaseQ)&Tab=0" role="tab"
                aria-selected="@((!Model.Tab.HasValue).ToString().ToLowerInvariant())"
@@ -437,7 +442,7 @@
                    oninput="applyFilter()"
                    onkeydown="if(event.key==='Enter'){event.preventDefault(); applyFilter();}" />
             <a id="filterOnlyMeBtn"
-               href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&JustMine=@((!Model.JustMine).ToString().ToLowerInvariant())@dlParam@(tabParam)"
+               href="?MoleculeId=@Model.MoleculeId&JobTypeId=@Model.JobTypeId&Start=@Model.StartDate.ToString("yyyy-MM-dd")&ViewMode=@Model.ViewMode&Mode=@Model.Mode&JustMine=@((!Model.JustMine).ToString().ToLowerInvariant())@dlParam@(tabParam)@(capParam)"
                class="btn btn-sm @(Model.JustMine ? "btn-primary" : "btn-ghost")">
                 <span class="btn-icon"><icon name="user" /></span> @Localizer["JustMine"]
             </a>
