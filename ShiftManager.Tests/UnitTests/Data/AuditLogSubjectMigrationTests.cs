@@ -12,8 +12,9 @@ namespace ShiftManager.Tests.UnitTests.Persistence;
 
 /// <summary>
 /// PT-22 migration <c>AuditLogSubjectUser</c> against a real SQLite FILE in WAL mode, starting from the schema a site
-/// database has just before it (everything up to <c>AddCalendarAnnotations</c>), applied the way the application applies it:
-/// through <see cref="StartupMigrator"/>.
+/// database has just before it (the migration that precedes it in the assembly's order). The migration is applied on its OWN
+/// (migrated to its id), so a migration added after it does not change what this test asserts; the whole chain is applied the
+/// way the application starts (<see cref="StartupMigrator"/>) only for the "nothing left to apply" checks.
 ///
 /// The migration is additive and only that: one new nullable integer column on <c>AuditLogs</c> and two new indexes on it. No
 /// existing object other than the <c>AuditLogs</c> table itself (whose stored CREATE statement grows by the column) changes,
@@ -23,7 +24,6 @@ namespace ShiftManager.Tests.UnitTests.Persistence;
 public sealed class AuditLogSubjectMigrationTests : IDisposable
 {
     private const string MigrationSuffix = "_AuditLogSubjectUser";
-    private const string PreviousSuffix = "_AddCalendarAnnotations";
 
     private readonly ITestOutputHelper _output;
     private readonly string _dir;
@@ -47,12 +47,12 @@ public sealed class AuditLogSubjectMigrationTests : IDisposable
     [Fact]
     public async Task TheMigration_AddsOneColumnAndTwoIndexes_AndNothingElseChanges()
     {
-        await MigrateToPreviousAsync();
+        var previousId = await MigrateToPreviousAsync();
         var before = await ReadSchemaAsync();
         var historyBefore = await ReadHistoryAsync();
-        historyBefore.Last().Should().EndWith(PreviousSuffix);
+        historyBefore.Last().Should().Be(previousId);
 
-        await MigrateLikeStartupAsync();
+        var ownId = await MigrateToOwnAsync(); // this migration only: a later migration is applied further down
         var after = await ReadSchemaAsync();
         var historyAfter = await ReadHistoryAsync();
 
@@ -68,7 +68,9 @@ public sealed class AuditLogSubjectMigrationTests : IDisposable
         added.Should().OnlyContain(a => !a.Sql!.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) && !a.Sql.Contains("WHERE", StringComparison.OrdinalIgnoreCase));
 
         historyAfter.Take(historyBefore.Count).Should().Equal(historyBefore);
-        historyAfter.Skip(historyBefore.Count).Should().ContainSingle().Which.Should().EndWith(MigrationSuffix);
+        historyAfter.Skip(historyBefore.Count).Should().ContainSingle().Which.Should().Be(ownId);
+
+        await MigrateLikeStartupAsync(); // the rest of the assembly, the way the application starts
 
         await using var ctx = PreP008DatabaseTemplate.Context(_cs);
         (await ctx.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
@@ -104,7 +106,7 @@ public sealed class AuditLogSubjectMigrationTests : IDisposable
                 "VALUES (5, NULL, 'x@test', 'X', 'ShiftAssigned', 'ShiftAssignment', 126, 'Assigned user 662 to shift instance 126', NULL, '2026-12-01 08:00:00', 'ip', 'ua');");
         }
 
-        await MigrateLikeStartupAsync();
+        await MigrateToOwnAsync();
 
         await using var after = new SqliteConnection(_cs);
         await after.OpenAsync();
@@ -128,11 +130,24 @@ public sealed class AuditLogSubjectMigrationTests : IDisposable
 
     // ------------------------------------------------------------------------------------------------------------
 
-    private async Task MigrateToPreviousAsync()
+    /// <summary>Migrates to the migration just before this one in the assembly's order and returns its id.</summary>
+    private async Task<string> MigrateToPreviousAsync()
     {
         await using var ctx = PreP008DatabaseTemplate.Context(_cs);
-        var previous = ctx.Database.GetMigrations().Single(m => m.EndsWith(PreviousSuffix, StringComparison.Ordinal));
+        var all = ctx.Database.GetMigrations().ToList();
+        var own = all.Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+        var previous = all[all.IndexOf(own) - 1];
         ctx.GetService<IMigrator>().Migrate(previous);
+        return previous;
+    }
+
+    /// <summary>Migrates to this migration (and no further) and returns its id.</summary>
+    private async Task<string> MigrateToOwnAsync()
+    {
+        await using var ctx = PreP008DatabaseTemplate.Context(_cs);
+        var own = ctx.Database.GetMigrations().Single(m => m.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+        ctx.GetService<IMigrator>().Migrate(own);
+        return own;
     }
 
     private async Task MigrateLikeStartupAsync()

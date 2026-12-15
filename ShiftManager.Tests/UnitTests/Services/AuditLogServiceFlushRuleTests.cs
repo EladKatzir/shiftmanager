@@ -2,6 +2,7 @@ using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ShiftManager.Data;
 using ShiftManager.Models;
@@ -57,13 +58,13 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
 
-    private AuditLogService NewService(AppDbContext db, bool authenticated = true)
+    private AuditLogService NewService(AppDbContext db, bool authenticated = true, ILogger<AuditLogService>? logger = null)
     {
         var http = new DefaultHttpContext();
         if (authenticated)
             http.User = new ClaimsPrincipal(new ClaimsIdentity(
                 new[] { new Claim(ClaimTypes.NameIdentifier, Actor.ToString(System.Globalization.CultureInfo.InvariantCulture)) }, "test"));
-        return new AuditLogService(db, _tenant, new HttpContextAccessor { HttpContext = http }, NullLogger<AuditLogService>.Instance);
+        return new AuditLogService(db, _tenant, new HttpContextAccessor { HttpContext = http }, logger ?? NullLogger<AuditLogService>.Instance);
     }
 
     private async Task<List<AuditLog>> AuditRowsAsync()
@@ -245,8 +246,9 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
         var db = _fx.Db;
         var svc = NewService(db);
 
-        // Action is NOT NULL: this audit save fails. It must not throw into the caller (fail-open) ...
-        var call = async () => await svc.LogUserActionAsync(Actor, null!, "TestEntity", 1, "described");
+        // A desk that does not exist: the foreign key on AuditLogs.CompanyId rejects the row at the immediate save. It
+        // must not throw into the caller (fail-open) ...
+        var call = async () => await svc.LogUserActionAsync(Actor, 999, "TestAction", "TestEntity", 1, "described");
         await call.Should().NotThrowAsync();
         (await AuditRowsAsync()).Should().BeEmpty();
 
@@ -277,20 +279,137 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ActorWhoNoLongerExists_FailsOpen_AndLeavesNothingTrackedBehind()
+    public async Task ActorWhoNoLongerExists_StillGetsARow_WithNoUserLinkAndThePlaceholderName()
     {
-        // AuditLogs.UserId has a foreign key to Users: a row for an actor id that is not in the table cannot be stored.
-        // That stays fail-open (no exception into the caller) and must not poison the caller's next save.
+        // AuditLogs.UserId has a foreign key to Users, so an actor id that is not in the table cannot be linked. The row
+        // is still written (the action did happen): UserId is null, the denormalised name and e-mail carry the id.
         var db = _fx.Db;
         var svc = NewService(db);
 
-        var call = async () => await svc.LogUserActionAsync(999, DeskA, "TestAction", "TestEntity", 1, "described");
-        await call.Should().NotThrowAsync();
+        await svc.LogUserActionAsync(999, DeskA, "TestAction", "TestEntity", 1, "described");
+
+        var row = (await AuditRowsAsync()).Should().ContainSingle().Subject;
+        row.UserId.Should().BeNull("there is no Users row to link to");
+        row.UserEmail.Should().Be("deleted-user-999");
+        row.UserDisplayName.Should().Be("User #999 (deleted)");
+        row.CompanyId.Should().Be(DeskA);
+        db.ChangeTracker.Entries<AuditLog>().Should().BeEmpty("the row was saved and nothing is left pending");
 
         db.Configs.Add(Config("after-unknown-actor"));
         var next = async () => await db.SaveChangesAsync();
         await next.Should().NotThrowAsync();
         (await ConfigKeysAsync()).Should().Equal("after-unknown-actor");
+    }
+
+    // ---- 8. fail-open on the PENDING path too (review I-1): an audit row that cannot be stored never breaks the caller ----
+
+    /// <summary>Rows that can never be stored: no desk, no action. (An actor with no Users row is not here: that row IS stored.)</summary>
+    public static IEnumerable<object[]> EveryUnstorableRow()
+    {
+        // (what, tenant the request resolves to, the call)
+        yield return new object[] { "tenant 0, LogAsync", 0, (Func<IAuditLogService, Task>)(s => s.LogAsync("TestAction", "TestEntity", 1, "described")) };
+        yield return new object[] { "tenant 0, LogUserActionAsync", 0, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, "TestAction", "TestEntity", 1, "described")) };
+        yield return new object[] { "tenant 0, LogSystemActionAsync", 0, (Func<IAuditLogService, Task>)(s => s.LogSystemActionAsync("TestAction", "TestEntity", 1, "described")) };
+        yield return new object[] { "explicit desk 0", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, 0, "TestAction", "TestEntity", 1, "described")) };
+        yield return new object[] { "null action", DeskA, (Func<IAuditLogService, Task>)(s => s.LogUserActionAsync(Actor, null!, "TestEntity", 1, "described")) };
+        yield return new object[] { "blank action", DeskA, (Func<IAuditLogService, Task>)(s => s.LogSystemActionAsync("  ", "TestEntity", 1, "described")) };
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryUnstorableRow))]
+    public async Task PendingWork_AnUnstorableAuditRow_IsDropped_AndTheCallersOwnSaveStillSucceeds(string what, int tenant, Func<IAuditLogService, Task> write)
+    {
+        _tenant.Tenant = tenant;
+        var db = _fx.Db;
+        var log = new CapturingLogger<AuditLogService>();
+        var svc = NewService(db, logger: log);
+
+        db.Configs.Add(Config("k1"));
+        var call = async () => await write(svc);
+        await call.Should().NotThrowAsync();
+
+        db.ChangeTracker.Entries<AuditLog>().Should().BeEmpty($"{what}: a row that cannot be stored is not handed to the caller's save");
+        var save = async () => await db.SaveChangesAsync();
+        await save.Should().NotThrowAsync($"{what}: an audit failure must never break the business save");
+
+        (await ConfigKeysAsync()).Should().Equal("k1");
+        (await AuditRowsAsync()).Should().BeEmpty();
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Error, $"{what}: the dropped row is reported");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryUnstorableRow))]
+    public async Task NothingPending_AnUnstorableAuditRow_IsDropped_WithAnErrorLog_AndNothingStaysTracked(string what, int tenant, Func<IAuditLogService, Task> write)
+    {
+        _tenant.Tenant = tenant;
+        var db = _fx.Db;
+        var log = new CapturingLogger<AuditLogService>();
+        var svc = NewService(db, logger: log);
+
+        var call = async () => await write(svc);
+        await call.Should().NotThrowAsync();
+
+        (await AuditRowsAsync()).Should().BeEmpty();
+        db.ChangeTracker.Entries<AuditLog>().Should().BeEmpty($"{what}: nothing is left in the change tracker");
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task PendingWork_AnActorWithNoUsersRow_StillGetsItsRow_AndTheCallersSaveSucceeds()
+    {
+        // The anonymous signup and the "?? 0" fallbacks write LogUserActionAsync(0, ...). The row is real (the action
+        // happened) and must reach the audit trail: no user link, the id in the denormalised actor columns.
+        var db = _fx.Db;
+        var svc = NewService(db);
+
+        db.Configs.Add(Config("k1"));
+        await svc.LogUserActionAsync(0, DeskA, "SignupRequested", "JoinRequest", 5, "described");
+
+        var save = async () => await db.SaveChangesAsync();
+        await save.Should().NotThrowAsync("an actor id with no Users row must not make the caller's save fail");
+
+        (await ConfigKeysAsync()).Should().Equal("k1");
+        var row = (await AuditRowsAsync()).Should().ContainSingle().Subject;
+        row.UserId.Should().BeNull();
+        row.UserEmail.Should().Be("deleted-user-0");
+        row.UserDisplayName.Should().Be("User #0 (deleted)");
+        row.CompanyId.Should().Be(DeskA);
+        row.Action.Should().Be("SignupRequested");
+    }
+
+    [Fact]
+    public async Task PendingWork_OneUnstorableRow_DoesNotCostTheStorableRowsAround()
+    {
+        var db = _fx.Db;
+        var svc = NewService(db);
+
+        db.Configs.Add(Config("k1"));
+        await svc.LogUserActionAsync(Actor, "Before", "TestEntity", 1, "described");
+        await svc.LogUserActionAsync(Actor, 0, "NoDesk", "TestEntity", 2, "described");
+        await svc.LogUserActionAsync(Actor, "After", "TestEntity", 3, "described");
+        await db.SaveChangesAsync();
+
+        (await AuditRowsAsync()).Select(r => r.Action).Should().Equal("Before", "After");
+    }
+
+    // ---- 9. the deferred row is traceable ("the action happened but there is no audit row") ------------------------
+
+    [Fact]
+    public async Task PendingWork_TheDeferredRow_IsLoggedAtDebug_AndAnImmediateRowIsNot()
+    {
+        var db = _fx.Db;
+        var log = new CapturingLogger<AuditLogService>();
+        var svc = NewService(db, logger: log);
+
+        await svc.LogAsync("ImmediateAction", "TestEntity", 1, "described");
+        log.Entries.Should().NotContain(e => e.Message.Contains("deferred", StringComparison.OrdinalIgnoreCase));
+
+        db.Configs.Add(Config("k1"));
+        await svc.LogAsync("DeferredAction", "TestEntity", 2, "described");
+
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Debug
+            && e.Message.Contains("DeferredAction", StringComparison.Ordinal)
+            && e.Message.Contains("deferred", StringComparison.OrdinalIgnoreCase));
     }
 
     // ---- pins: the row shape of the existing methods is unchanged --------------------------------------------------
@@ -324,6 +443,18 @@ public sealed class AuditLogServiceFlushRuleTests : IAsyncLifetime
         await svc.LogAsync("TestAction", "TestEntity", 1, "described");
 
         (await AuditRowsAsync()).Should().BeEmpty();
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, exception, formatter(state, exception)));
     }
 
     private sealed class StubTenant : ITenantResolver
