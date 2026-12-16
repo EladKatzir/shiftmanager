@@ -1,3 +1,4 @@
+using ShiftManager.Models;
 using ShiftManager.Services;
 
 namespace ShiftManager.Tests.UnitTests.Services.Justice;
