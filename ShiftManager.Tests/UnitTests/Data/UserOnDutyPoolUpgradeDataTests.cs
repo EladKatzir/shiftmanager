@@ -143,14 +143,14 @@ public sealed class UserOnDutyPoolUpgradeDataTests : IDisposable
             });
 
         ctx.Chores.AddRange(
-            new Chore { CompanyId = desk.Id, MoleculeId = molecule.Id, UserId = dana.Id, Date = new DateOnly(2026, 12, 11), Title = "Kitchen", WeightMinutes = 480 },
-            new Chore { CompanyId = desk.Id, MoleculeId = molecule.Id, UserId = avi.Id, Date = new DateOnly(2026, 12, 13), Title = "Gate", WeightMinutes = 240 });
+            new Chore { CompanyId = desk.Id, MoleculeId = molecule.Id, UserId = dana.Id, Date = new DateOnly(2026, 12, 11), Title = "Kitchen", WeightMinutes = 480, CreatedBy = avi.Id, CreatedAt = created },
+            new Chore { CompanyId = desk.Id, MoleculeId = molecule.Id, UserId = avi.Id, Date = new DateOnly(2026, 12, 13), Title = "Gate", WeightMinutes = 240, CreatedBy = dana.Id, CreatedAt = created });
 
         // the seeded global targets (3 chores / 2 duties per user per month) already exist; an admin override sits beside them
         ctx.JusticeTargets.Add(new JusticeTarget
         {
             WorkType = JusticeWorkType.Chore, ScopeKind = JusticeScope.Molecule, ScopeId = molecule.Id, ExpectedCount = 5m,
-            PeriodKind = PeriodKind.Month, Note = "override", CreatedByUserId = dana.Id, UpdatedAt = created,
+            PeriodKind = PeriodKind.PerMonth, Note = "override", CreatedByUserId = dana.Id, UpdatedAt = created,
         });
         await ctx.SaveChangesAsync();
     }
