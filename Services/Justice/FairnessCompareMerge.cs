@@ -41,8 +41,9 @@ public static class FairnessCompareMerge
             return row with { Then = new FairnessRowThen(0m, 0m, row.Total, zeros) };
         }
 
+        // A table the "then" view lacks counts 0 there; an equal share exists only where this table has one.
         var tableThen = then is null
-            ? new FairnessTableThen(compare, 0m, 0m, null)
+            ? new FairnessTableThen(compare, 0m, 0m, now.EqualShare is null ? null : 0m)
             : new FairnessTableThen(compare, then.LevelTotal, then.Average, then.EqualShare);
 
         return now with

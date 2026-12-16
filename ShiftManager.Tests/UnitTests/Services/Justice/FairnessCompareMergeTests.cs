@@ -178,6 +178,12 @@ public class FairnessCompareMergeTests
         a.EqualShare.Should().Be(40m);
         merged.Tables[1].Then!.LevelTotal.Should().Be(2m);
         merged.Tables[1].Then!.EqualShare.Should().Be(1m);
+
+        // A table the "then" view lacks counts 0 there; an equal share exists only where the now table has one.
+        var lone = FairnessCompareMerge.Merge(
+            Now(Desks("c", 1m, 1m), PersonTable("d", FairnessUnit.Shifts, (1, "A", 1m))), Then(), Cmp);
+        lone.Tables[0].Then.Should().Be(new FairnessTableThen(Cmp, 0m, 0m, 0m));       // group table: equal share 0
+        lone.Tables[1].Then.Should().Be(new FairnessTableThen(Cmp, 0m, 0m, null));     // person table: none
     }
 
     [Fact]
