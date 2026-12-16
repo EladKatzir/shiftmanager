@@ -34,6 +34,10 @@ public class JusticeService : IJusticeService
     // PT-12b: optional so the many unit-test constructions without the localization stack keep working; null = the legacy computed label.
     private readonly ICompanyLocalizationService? _names;
     private readonly ITenantResolver? _tenantResolver;
+    // Justice redesign (B1): one builder per tab behind GetFairnessViewAsync / GetWhereToFocusAsync.
+    private readonly IFairnessBuilder _shiftsBuilder;
+    private readonly IFairnessBuilder _choresBuilder;
+    private readonly IFairnessBuilder _onCallBuilder;
 
     // Conversion factors used to scale per-user-per-PeriodKind targets to the actual page period.
     // 30.4375 = average days per month (365.25 / 12). Good enough for fairness math; we don't need
@@ -58,6 +62,25 @@ public class JusticeService : IJusticeService
         TimeProvider? time = null,
         ICompanyLocalizationService? names = null,
         ITenantResolver? tenantResolver = null)
+        : this(db, shiftAssignmentService, choreService, onDutyService, time, names, tenantResolver, null, null, null)
+    {
+    }
+
+    /// <summary>
+    /// Test seam of the redesign: the same service with its tab builders swapped for fakes. Internal on purpose, so the
+    /// DI container (which only sees public constructors) keeps using the one above; a null builder is the real one.
+    /// </summary>
+    internal JusticeService(
+        AppDbContext db,
+        IShiftAssignmentService shiftAssignmentService,
+        IChoreService choreService,
+        IOnDutyService onDutyService,
+        TimeProvider? time,
+        ICompanyLocalizationService? names,
+        ITenantResolver? tenantResolver,
+        IFairnessBuilder? shiftsBuilder,
+        IFairnessBuilder? choresBuilder,
+        IFairnessBuilder? onCallBuilder)
     {
         _db = db;
         _shiftAssignmentService = shiftAssignmentService;
@@ -66,6 +89,9 @@ public class JusticeService : IJusticeService
         _time = time ?? TimeProvider.System;
         _names = names;
         _tenantResolver = tenantResolver;
+        _shiftsBuilder = shiftsBuilder ?? new ShiftsFairnessBuilder(db, _time, names, tenantResolver);
+        _choresBuilder = choresBuilder ?? new ChoresFairnessBuilder(db, _time, names, tenantResolver);
+        _onCallBuilder = onCallBuilder ?? new OnCallFairnessBuilder(db, _time, names, tenantResolver);
     }
 
     /// <summary>PD-7: "today" is the server's LOCAL date (the same clock the calendar pages use), never the UTC date.</summary>
@@ -1219,11 +1245,7 @@ public class JusticeService : IJusticeService
     // -----------------------------------------------------------------------------------
 
     private static string? BuildAvatarThumbUrl(string? avatarFileName, int userCompanyId, int userId)
-    {
-        if (string.IsNullOrWhiteSpace(avatarFileName)) return null;
-        // Convention: /avatars/{companyId}/{userId}_thumb.jpg (per project memory).
-        return $"/avatars/{userCompanyId}/{userId}_thumb.jpg";
-    }
+        => JusticeAvatar.ThumbUrl(avatarFileName, userCompanyId, userId);
 
     // ===============================================================================
     // Phase 2 — In-context calendar drawer
@@ -1832,4 +1854,41 @@ public class JusticeService : IJusticeService
             _ => null
         };
     }
+
+    // ===============================================================================
+    // Justice redesign (B1) — the façade over the three tab builders
+    // ===============================================================================
+
+    public async Task<FairnessView> GetFairnessViewAsync(FairnessQuery query, FairnessAccess access, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(access);
+
+        var builder = BuilderFor(query.Tab);
+        var now = await builder.BuildAsync(query with { Compare = null }, access, ct);
+        if (query.Compare is not { } compare) return now;
+
+        // The second build runs strictly after the first: both use this service's one AppDbContext, which is not
+        // thread-safe. Same access instance, so both periods draw the same rows as links.
+        var thenQuery = query with
+        {
+            Period = new FairnessPeriod(FairnessPeriodKind.Custom, compare.From, compare.To, false),
+            Compare = null,
+        };
+        var then = await builder.BuildAsync(thenQuery, access, ct);
+        return FairnessCompareMerge.Merge(now, then, compare);
+    }
+
+    public Task<IReadOnlyList<FocusItem>> GetWhereToFocusAsync(FairnessQuery query, int? hostMoleculeId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return BuilderFor(query.Tab).FocusAsync(query, hostMoleculeId, ct);
+    }
+
+    private IFairnessBuilder BuilderFor(FairnessTab tab) => tab switch
+    {
+        FairnessTab.Chores => _choresBuilder,
+        FairnessTab.OnCall => _onCallBuilder,
+        _ => _shiftsBuilder,
+    };
 }
