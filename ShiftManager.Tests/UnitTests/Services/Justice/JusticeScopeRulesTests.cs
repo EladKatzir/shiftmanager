@@ -70,6 +70,7 @@ public class JusticeScopeRulesTests : IDisposable
     [InlineData(TestDataSeed.TestCompanies.MultiCompanyBSlug)]
     public void CountedDesks_ExcludesEachSeededTestSlug(string slug)
     {
+        JusticeScopeRules.TestDeskSlugs.Should().Contain(slug);     // exposed read-only
         _db.Companies.Add(Desk(98, 1, "Seeded test desk", slug: slug));
         _db.SaveChanges();
 

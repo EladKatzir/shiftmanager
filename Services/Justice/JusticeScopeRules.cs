@@ -10,8 +10,8 @@ namespace ShiftManager.Services;
 /// </summary>
 internal static class JusticeScopeRules
 {
-    /// <summary>The slugs the test-data seeder creates (<see cref="TestDataSeed.TestCompanies"/>). An array so EF translates <c>Contains</c>.</summary>
-    internal static readonly string[] TestDeskSlugs =
+    // An array, so EF translates Contains; private so nothing can mutate it.
+    private static readonly string[] TestDeskSlugArray =
     {
         TestDataSeed.TestCompanies.EmptyCalendarCompanySlug,
         TestDataSeed.TestCompanies.FullCalendarCompanySlug,
@@ -19,9 +19,12 @@ internal static class JusticeScopeRules
         TestDataSeed.TestCompanies.MultiCompanyBSlug,
     };
 
+    /// <summary>The slugs the test-data seeder creates (<see cref="TestDataSeed.TestCompanies"/>), read-only.</summary>
+    internal static IReadOnlyList<string> TestDeskSlugs => TestDeskSlugArray;
+
     /// <summary>Desks that count: not headquarters, not a seeded test desk.</summary>
     internal static IQueryable<Company> CountedDesks(IQueryable<Company> companies)
-        => companies.Where(c => !c.IsHeadquarters && (c.Slug == null || !TestDeskSlugs.Contains(c.Slug)));
+        => companies.Where(c => !c.IsHeadquarters && (c.Slug == null || !TestDeskSlugArray.Contains(c.Slug)));
 
     /// <summary>The counted desks of one molecule.</summary>
     internal static IQueryable<Company> DesksOfMolecule(IQueryable<Company> companies, int moleculeId)
