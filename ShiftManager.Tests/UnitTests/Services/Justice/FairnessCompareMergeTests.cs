@@ -15,6 +15,8 @@ public class FairnessCompareMergeTests
     private static readonly FairnessCompare Cmp =
         new(FairnessCompareKind.Previous, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), false);
 
+    private static readonly string[] PersonIds = { "p1", "p2", "p3", "p4" };
+
     private static FairnessView Now(params FairnessTable[] tables) => View(Query(), tables);
 
     private static FairnessView Then(params FairnessTable[] tables)
@@ -206,7 +208,7 @@ public class FairnessCompareMergeTests
 
         var people = FairnessCompareMerge.Merge(Now(nowPeople), Then(thenPeople), Cmp);
 
-        new[] { "p1", "p2", "p3", "p4" }.Select(id => (Row(people, id).Then!.Total, Row(people, id).Then!.Change))
+        PersonIds.Select(id => (Row(people, id).Then!.Total, Row(people, id).Then!.Change))
             .Should().Equal((7m, 3m), (6m, 0m), (5m, -1m), (0m, 4m));
         people.Tables.Single().Then!.Average.Should().Be(4.5m);       // "Average then 4.5 -> now 6.0"
         people.Tables.Single().Average.Should().Be(6.0m);

@@ -30,12 +30,13 @@ public class ShiftsBuilderStubTests : IDisposable
     {
         _db.Dispose();
         _connection.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     [Fact]
     public async Task ShiftsTab_ReturnsAnEmptyView_AndAnEmptyFocusList()
     {
-        IJusticeService service = new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(),
+        var service = new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(),
             Mock.Of<IOnDutyService>(), FixedClock.OnLocalDate(new DateOnly(2026, 12, 16)));
         var period = new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), false);
         var q = new FairnessQuery(FairnessTab.Shifts, period, MoleculeId: 1, JobTypeId: null, AreaId: 1, Chores: null);

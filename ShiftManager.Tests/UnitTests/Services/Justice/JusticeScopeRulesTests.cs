@@ -15,6 +15,8 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// </summary>
 public class JusticeScopeRulesTests : IDisposable
 {
+    private static readonly int[] OneAndThree = { 1, 3 };
+
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
 
@@ -41,12 +43,13 @@ public class JusticeScopeRulesTests : IDisposable
     {
         _db.Dispose();
         _connection.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private static Company Desk(int id, int moleculeId, string name, string? slug = null, bool hq = false)
         => new() { Id = id, MoleculeId = moleculeId, Name = name, DisplayName = name, Slug = slug, IsHeadquarters = hq };
 
-    private List<int> Ids(IQueryable<Company> q) => q.OrderBy(c => c.Id).Select(c => c.Id).ToList();
+    private static List<int> Ids(IQueryable<Company> q) => q.OrderBy(c => c.Id).Select(c => c.Id).ToList();
 
     [Fact]
     public void CountedDesks_ExcludesHeadquarters()
@@ -57,7 +60,7 @@ public class JusticeScopeRulesTests : IDisposable
         var ids = Ids(JusticeScopeRules.CountedDesks(_db.Companies));
 
         ids.Should().NotContain(99);
-        ids.Should().Contain(new[] { 10, 11, 20, 30 });
+        ids.Should().Contain(10).And.Contain(11).And.Contain(20).And.Contain(30);
     }
 
     [Theory]
@@ -83,7 +86,7 @@ public class JusticeScopeRulesTests : IDisposable
 
         var ids = Ids(JusticeScopeRules.CountedDesks(_db.Companies));
 
-        ids.Should().Contain(new[] { 10, 11, 97 });
+        ids.Should().Contain(10).And.Contain(11).And.Contain(97);
     }
 
     [Fact]
@@ -92,7 +95,7 @@ public class JusticeScopeRulesTests : IDisposable
         Ids(JusticeScopeRules.DesksOfMolecule(_db.Companies, 1)).Should().Equal(10, 11);
         Ids(JusticeScopeRules.DesksOfMolecule(_db.Companies, 2)).Should().Equal(20);
         Ids(JusticeScopeRules.DesksOfMolecule(_db.Companies, 404)).Should().BeEmpty();
-        Ids(JusticeScopeRules.DesksOfMolecules(_db.Companies, new[] { 1, 3 })).Should().Equal(10, 11, 30);
+        Ids(JusticeScopeRules.DesksOfMolecules(_db.Companies, OneAndThree)).Should().Equal(10, 11, 30);
         Ids(JusticeScopeRules.DesksOfMolecules(_db.Companies, Array.Empty<int>())).Should().BeEmpty();
     }
 

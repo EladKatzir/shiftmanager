@@ -28,13 +28,17 @@ public class FairnessFacadeTests : IDisposable
         _db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite("DataSource=:memory:").Options);
     }
 
-    public void Dispose() => _db.Dispose();
+    public void Dispose()
+    {
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
-    private IJusticeService Service()
+    private JusticeService Service()
         => new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>(),
             Clock(), names: null, tenantResolver: null, _builder, _builder, _builder);
 
-    private static TimeProvider Clock()
+    private static FixedClock Clock()
         => new FixedClock(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero), TimeSpan.Zero);
 
     /// <summary>Overlap detector: marks itself busy for 25 ms; a second concurrent call raises <see cref="MaxActive"/>.</summary>
