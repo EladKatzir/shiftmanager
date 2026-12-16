@@ -34,9 +34,11 @@ public class FairnessFacadeTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private JusticeService Service()
+    private JusticeService Service() => Service(_builder, _builder, _builder);
+
+    private JusticeService Service(IFairnessBuilder shifts, IFairnessBuilder chores, IFairnessBuilder onCall)
         => new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>(),
-            Clock(), names: null, tenantResolver: null, _builder, _builder, _builder);
+            Clock(), names: null, tenantResolver: null, shifts, chores, onCall);
 
     private static FixedClock Clock()
         => new FixedClock(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero), TimeSpan.Zero);
@@ -48,6 +50,7 @@ public class FairnessFacadeTests : IDisposable
         public int MaxActive { get; private set; }
         public List<FairnessQuery> Queries { get; } = [];
         public List<FairnessAccess> Accesses { get; } = [];
+        public List<(FairnessQuery Query, int? HostMoleculeId)> FocusCalls { get; } = [];
 
         public async Task<FairnessView> BuildAsync(FairnessQuery q, FairnessAccess access, CancellationToken ct)
         {
@@ -64,7 +67,10 @@ public class FairnessFacadeTests : IDisposable
         }
 
         public Task<IReadOnlyList<FocusItem>> FocusAsync(FairnessQuery q, int? hostMoleculeId, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<FocusItem>>([]);
+        {
+            FocusCalls.Add((q, hostMoleculeId));
+            return Task.FromResult<IReadOnlyList<FocusItem>>([]);
+        }
     }
 
     [Fact]
@@ -78,6 +84,24 @@ public class FairnessFacadeTests : IDisposable
         _builder.Queries[0].Should().Be(q);
         view.Tables.Single().Then.Should().BeNull();
         view.Tables.Single().Rows.Should().OnlyContain(r => r.Then == null);
+
+        // Three DISTINCT builders: each tab reaches only its own, for the view and for where-to-focus.
+        var shifts = new RecordingBuilder();
+        var chores = new RecordingBuilder();
+        var onCall = new RecordingBuilder();
+        var routed = Service(shifts, chores, onCall);
+        var tabs = new[] { FairnessTab.Shifts, FairnessTab.Chores, FairnessTab.OnCall };
+        var builders = new[] { shifts, chores, onCall };
+        for (var i = 0; i < tabs.Length; i++)
+        {
+            await routed.GetFairnessViewAsync(Query(tab: tabs[i]), FairnessAccess.None);
+            await routed.GetWhereToFocusAsync(Query(tab: tabs[i]), hostMoleculeId: 40 + i);
+        }
+        for (var i = 0; i < tabs.Length; i++)
+        {
+            builders[i].Queries.Select(x => x.Tab).Should().Equal(tabs[i]);
+            builders[i].FocusCalls.Select(x => (x.Query.Tab, x.HostMoleculeId)).Should().Equal((tabs[i], (int?)(40 + i)));
+        }
     }
 
     [Fact]
