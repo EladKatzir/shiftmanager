@@ -123,7 +123,10 @@ public static class FairnessPeriods
             {
                 try
                 {
-                    return new FairnessCompare(FairnessCompareKind.MonthEarlier, now.From.AddMonths(-1), now.To.AddMonths(-1), false);
+                    // Months differ in length, so the shifted range can be longer than the original: hold it to the same
+                    // 92-day cap as every other comparison range (plan 6.2 / 6.5) and say so.
+                    var (end, capped) = CapRange(now.From.AddMonths(-1), now.To.AddMonths(-1));
+                    return new FairnessCompare(FairnessCompareKind.MonthEarlier, now.From.AddMonths(-1), end, capped);
                 }
                 catch (ArgumentOutOfRangeException)
                 {

@@ -217,6 +217,13 @@ public class FairnessPeriodsTests
         FairnessPeriods.ResolveCompare(FairnessCompareKind.MonthEarlier, null, null,
                 P(FairnessPeriodKind.Week, "2026-12-13", "2026-12-19"))
             .Should().Be(new FairnessCompare(FairnessCompareKind.MonthEarlier, D("2026-11-13"), D("2026-11-19"), false));
+
+        // Months differ in length: Dec 14 - Mar 15 (92 days) shifted back is Nov 14 - Feb 15 (94 days), so it is held to the 92-day cap.
+        var long92 = P(FairnessPeriodKind.Custom, "2026-12-14", "2027-03-15");
+        var capped = FairnessPeriods.ResolveCompare(FairnessCompareKind.MonthEarlier, null, null, long92);
+        FairnessPeriods.LengthDays(long92.From, long92.To).Should().Be(92);
+        capped.Should().Be(new FairnessCompare(FairnessCompareKind.MonthEarlier, D("2026-11-14"), D("2027-02-13"), true));
+        FairnessPeriods.LengthDays(capped!.From, capped.To).Should().Be(92);
     }
 
     [Fact]
