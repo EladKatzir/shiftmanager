@@ -127,4 +127,25 @@ public class JobTypesOfMoleculeTests : IDisposable
 
         (await IdsAsync(1)).Should().Equal(4, 1, 3, 2);
     }
+
+    [Fact]
+    public async Task TheExtractedPredicate_GivesTheSameJobTypes_AsGetJobTypesForMoleculeAsync()
+    {
+        AddJobType(1, "Area wide", sortOrder: 2);
+        AddJobType(2, "This molecule", moleculeId: 1, sortOrder: 1);
+        AddJobType(3, "Workforce only", workforceOnly: true, sortOrder: 3);
+        AddJobType(4, "Retired", active: false);
+        AddJobType(5, "Other area", areaId: 2);
+        AddJobType(6, "Helper molecule", moleculeId: 3, sortOrder: 0);
+
+        foreach (var moleculeId in new[] { 1, 2, 3, 4, 5 })
+        {
+            var molecule = await _db.Molecules.AsNoTracking().FirstAsync(m => m.Id == moleculeId);
+            var viaPredicate = await JobTypeService.JobTypesOfMolecule(_db.JobTypes.IgnoreQueryFilters(), molecule)
+                .OrderBy(jt => jt.SortOrder).ThenBy(jt => jt.Name)
+                .Select(jt => jt.Id).ToListAsync();
+
+            viaPredicate.Should().Equal(await IdsAsync(moleculeId), $"molecule {moleculeId}");
+        }
+    }
 }
