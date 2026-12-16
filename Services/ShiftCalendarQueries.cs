@@ -80,6 +80,29 @@ public static class ShiftCalendarQueries
     }
 
     /// <summary>
+    /// The chores that belong to any of several molecules: the set form of <see cref="ChoresOfMolecule"/> (the same rule per
+    /// molecule, one query for the whole set). An empty set belongs to no chore.
+    /// </summary>
+    /// <param name="chores">The source. Chores span every desk of the molecules, so callers pass it with the tenant
+    /// query filters ignored.</param>
+    /// <param name="companies">The desks (Company has no tenant query filter).</param>
+    /// <param name="moleculeIds">The molecules.</param>
+    public static IQueryable<Chore> ChoresOfMolecules(
+        IQueryable<Chore> chores, IQueryable<Company> companies, IReadOnlyCollection<int> moleculeIds)
+    {
+        ArgumentNullException.ThrowIfNull(chores);
+        ArgumentNullException.ThrowIfNull(companies);
+        ArgumentNullException.ThrowIfNull(moleculeIds);
+
+        // An array of nullable ids, so EF translates Contains against the nullable MoleculeId columns.
+        var ids = moleculeIds.Select(id => (int?)id).ToArray();
+
+        return chores.Where(c => ids.Contains(c.MoleculeId)
+            || (c.MoleculeId == null
+                && companies.Any(desk => desk.Id == c.CompanyId && ids.Contains(desk.MoleculeId))));
+    }
+
+    /// <summary>
     /// The shift-type ids a tab shows: those whose entry in <paramref name="tabMap"/> (the map of
     /// <see cref="IShiftTabService.GetShiftTypeTabMapAsync"/> for the tab's own molecule and job type) contains
     /// <paramref name="tabId"/> — the tab's selection (an empty selection = every shift type of the calendar), plus the
