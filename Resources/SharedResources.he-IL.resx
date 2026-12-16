@@ -15611,7 +15611,7 @@
   <data name="Grant_EditJusticeTargets" xml:space="preserve"><value>עריכת יעדי צדק</value></data>
   <data name="Grant_EditJusticeTargets_Desc" xml:space="preserve"><value>מאפשר עריכת יעדי הציפייה לפי (סוג עבודה, היקף) שמזינים את חישוב הסטייה.</value></data>
   <data name="Justice_PageTitle" xml:space="preserve"><value>צדק — חלוקת עומס</value></data>
-  <data name="Justice_Subtitle" xml:space="preserve"><value>תמיכה בקבלת החלטות לשיבוץ הוגן יותר בין משתמשים, דסקים ומולקולות.</value></data>
+  <data name="Justice_Subtitle" xml:space="preserve"><value>מי מעל או מתחת לממוצע של מי שיכלו לבצע את העבודה.</value></data>
   <data name="Justice_Targets" xml:space="preserve"><value>יעדים</value></data>
   <data name="Justice_Targets_ComingPhase2" xml:space="preserve"><value>חלון ההגדרות מגיע בשלב 2</value></data>
   <data name="Justice_ExportCsv" xml:space="preserve"><value>ייצוא CSV</value></data>
@@ -15666,8 +15666,8 @@
   <data name="Justice_Panel_WhereToFocus" xml:space="preserve"><value>היכן להתמקד</value></data>
   <data name="Justice_Panel_OpenFullView" xml:space="preserve"><value>פתח תצוגת צדק מלאה</value></data>
   <data name="Justice_Panel_NoHoles" xml:space="preserve"><value>הכול מאויש — אין חורים לטיפול.</value></data>
-  <data name="Justice_Panel_NoHolesChores" xml:space="preserve"><value>למטלות אין חורים לאיוש — הן משובצות או טרם נוצרו.</value></data>
-  <data name="Justice_Panel_NoHolesOnDuty" xml:space="preserve"><value>לתורנויות אין חורים לאיוש — הן נוצרות עם משתמש או טרם תוכננו.</value></data>
+  <data name="Justice_Panel_NoHolesChores" xml:space="preserve"><value>אין בתקופה זו מישהו מתחת לממוצע עם יום פנוי.</value></data>
+  <data name="Justice_Panel_NoHolesOnDuty" xml:space="preserve"><value>כל ימי הכוננות בתקופה זו מאוישים.</value></data>
   <data name="Justice_Panel_Retry" xml:space="preserve"><value>נסה שוב</value></data>
   <data name="Justice_Eligibility_VacationOverlap" xml:space="preserve"><value>חופפת לחופשה</value></data>
   <!-- Phase 2b/2c — eligibility ranking + what-if preview (added 2026-05-05) -->
@@ -15695,7 +15695,7 @@
   <data name="Justice_CappedRole_Banner" xml:space="preserve"><value>חלק מהמולקולות גלויות ברמת המרחב בלבד — פירוט ברמת משתמש אינו זמין לשורות נעולות.</value></data>
   <data name="Justice_CappedRole_Aria" xml:space="preserve"><value>הודעה: חלק מהשורות נעולות לתצוגת מולקולה בלבד.</value></data>
   <data name="Justice_FairnessBasis" xml:space="preserve"><value>בסיס הוגנות</value></data>
-  <data name="Justice_Basis_BySize" xml:space="preserve"><value>לפי גודל צוות</value></data>
+  <data name="Justice_Basis_BySize" xml:space="preserve"><value>לפי גודל</value></data>
   <data name="Justice_Basis_EqualShare" xml:space="preserve"><value>חלק שווה</value></data>
   <data name="Justice_Period" xml:space="preserve"><value>תקופה</value></data>
   <data name="Justice_PeriodPresets_Aria" xml:space="preserve"><value>קיצורי תקופה מהירים</value></data>
@@ -15750,7 +15750,7 @@
   <data name="Justice_DrillArrow_Title" xml:space="preserve"><value>התעמק ב-{0}</value></data>
   <data name="Justice_DrillArrow_Label" xml:space="preserve"><value>כניסה</value></data>
   <data name="Justice_LockBadge" xml:space="preserve"><value>נעול</value></data>
-  <data name="Justice_LockBadge_Title" xml:space="preserve"><value>שורה זו נעולה לרמת מולקולה — פירוט משתמשים אינו זמין.</value></data>
+  <data name="Justice_LockBadge_Title" xml:space="preserve"><value>אין לך גישה לפתוח מולקולה או דסק זה.</value></data>
   <data name="Justice_LockBadge_Aria" xml:space="preserve"><value>שורה נעולה — פירוט ברמת משתמש אינו זמין</value></data>
   <data name="Justice_DevPill_Aria" xml:space="preserve"><value>סטייה: {0}, פס: {1}</value></data>
   <data name="Justice_Trend_Aria" xml:space="preserve"><value>גרף מגמה</value></data>
@@ -17913,6 +17913,104 @@
   <data name="Justice_Planned" xml:space="preserve">
     <value>מתוכנן</value>
   </data>
+  <data name="Justice_NoScope" xml:space="preserve"><value>אין לך מולקולה או אזור לצפייה כאן.</value></data>
+  <data name="Justice_Tab_Shifts" xml:space="preserve"><value>משמרות</value></data>
+  <data name="Justice_Tab_Chores" xml:space="preserve"><value>תורנויות</value></data>
+  <data name="Justice_Tab_OnCall" xml:space="preserve"><value>כוננויות</value></data>
+  <data name="Justice_Tabs_Aria" xml:space="preserve"><value>תצוגות צדק</value></data>
+  <data name="Justice_Period_TwoWeeks" xml:space="preserve"><value>שבועיים</value></data>
+  <data name="Justice_Period_Capped" xml:space="preserve"><value>הטווח קוצר ל־{0} ימים.</value></data>
+  <data name="Justice_Bucket_Other" xml:space="preserve"><value>אחר</value></data>
+  <data name="Justice_Col_Hours" xml:space="preserve"><value>שעות</value></data>
+  <data name="Justice_Col_Days" xml:space="preserve"><value>ימים</value></data>
+  <data name="Justice_Col_PerPerson" xml:space="preserve"><value>שעות לאדם</value></data>
+  <data name="Justice_Average" xml:space="preserve"><value>ממוצע</value></data>
+  <data name="Justice_Col_AverageDays" xml:space="preserve"><value>ממוצע (ימים)</value></data>
+  <data name="Justice_TotalCell_Aria" xml:space="preserve"><value>סה״כ {0}: {1} בוצעו, {2} מתוכננים</value></data>
+  <data name="Justice_Chip_Over_Aria" xml:space="preserve"><value>{0} מעל הממוצע</value></data>
+  <data name="Justice_Chip_Under_Aria" xml:space="preserve"><value>{0} מתחת לממוצע</value></data>
+  <data name="Justice_Chip_Over_Group_Aria" xml:space="preserve"><value>{0} מעל החלק ההוגן</value></data>
+  <data name="Justice_Chip_Under_Group_Aria" xml:space="preserve"><value>{0} מתחת לחלק ההוגן</value></data>
+  <data name="Justice_Summary_NoPeople" xml:space="preserve"><value>אין את מי להשוות בתצוגה זו.</value></data>
+  <data name="Justice_Summary_TooFew" xml:space="preserve"><value>מעט מדי אנשים להשוואה ({0}).</value></data>
+  <data name="Justice_Summary_Even" xml:space="preserve"><value>כולם קרובים לממוצע ({0}).</value></data>
+  <data name="Justice_Summary_Over" xml:space="preserve"><value>מעל הממוצע ({0}): {1}.</value></data>
+  <data name="Justice_Summary_Under" xml:space="preserve"><value>מתחת לממוצע ({0}): {1}.</value></data>
+  <data name="Justice_Summary_AndMore" xml:space="preserve"><value>ועוד {0}</value></data>
+  <data name="Justice_Row_Expand_Aria" xml:space="preserve"><value>הצגת פירוט עבור {0}</value></data>
+  <data name="Justice_Row_ShiftTypes" xml:space="preserve"><value>סוגי משמרות</value></data>
+  <data name="Justice_NoJobType" xml:space="preserve"><value>ללא סוג עבודה</value></data>
+  <data name="Justice_NotDoingChores" xml:space="preserve"><value>לא משתתפים בתורנויות ({0}) · לא נכללים בממוצע</value></data>
+  <data name="Justice_NotDoingChores_Label" xml:space="preserve"><value>לא משתתף/ת בתורנויות</value></data>
+  <data name="Justice_NoChoreDoers" xml:space="preserve"><value>אף אחד כאן לא משתתף בתורנויות</value></data>
+  <data name="Justice_NotCounted" xml:space="preserve"><value>לא נספרים ({0}) · הוצאו מהמאגר של כוננות זו</value></data>
+  <data name="Justice_NotCounted_Label" xml:space="preserve"><value>הוצא/ה מהמאגר</value></data>
+  <data name="Justice_OnCall_EmptyPool" xml:space="preserve"><value>עדיין אין אף אחד במאגר של {0}. שיבוץ של מישהו, או סימון בדף המשתמשים, מוסיף אותו.</value></data>
+  <data name="Justice_Level_JobTypes" xml:space="preserve"><value>סוגי עבודה</value></data>
+  <data name="Justice_Level_Molecules" xml:space="preserve"><value>מולקולות</value></data>
+  <data name="Justice_Level_Desks" xml:space="preserve"><value>דסקים</value></data>
+  <data name="Justice_Breadcrumb_Aria" xml:space="preserve"><value>מיקום נוכחי</value></data>
+  <data name="Justice_Breadcrumb_All" xml:space="preserve"><value>כל סוגי העבודה</value></data>
+  <data name="Justice_Panel_FewestFirst" xml:space="preserve"><value>הכי מעט ביחס לממוצע — ראשונים</value></data>
+  <data name="Justice_Panel_OutsideAverage" xml:space="preserve"><value>לא נכללים בממוצע הזה</value></data>
+  <data name="Justice_Panel_AverageNow" xml:space="preserve"><value>ממוצע {0} ← {1}</value></data>
+  <data name="Justice_Panel_TotalNow" xml:space="preserve"><value>סה״כ {0} ← {1}</value></data>
+  <data name="Justice_Panel_AfterThis" xml:space="preserve"><value>אחרי השיבוץ</value></data>
+  <data name="Justice_Panel_FocusOwnArea" xml:space="preserve"><value>פערים מוצגים רק עבור האזור שלך.</value></data>
+  <data name="Justice_LockedGroup_Label" xml:space="preserve"><value>{0} אנשים · אין לך גישה לפתוח מולקולה זו</value></data>
+  <data name="Justice_Rows_Label" xml:space="preserve"><value>הצגה</value></data>
+  <data name="Justice_Rows_People" xml:space="preserve"><value>אנשים</value></data>
+  <data name="Justice_Rows_Desks" xml:space="preserve"><value>דסקים</value></data>
+  <data name="Justice_Rows_AllDesks" xml:space="preserve"><value>כל הדסקים</value></data>
+  <data name="Justice_Rows_DeskCaption" xml:space="preserve"><value>אנשי {0}, בהשוואה למולקולה כולה</value></data>
+  <data name="Justice_NoShiftDoers" xml:space="preserve"><value>אף אחד כאן לא משובץ למשמרות אלה</value></data>
+  <data name="Justice_Basis_BySize_Help" xml:space="preserve"><value>החלק ההוגן של כל קבוצה נקבע לפי מספר האנשים שיכולים לבצע את העבודה בה.</value></data>
+  <data name="Justice_Basis_EqualShare_Help" xml:space="preserve"><value>כל קבוצה צפויה לשאת אותו סך, בלי קשר לגודלה.</value></data>
+  <data name="Justice_Basis_PersonNote" xml:space="preserve"><value>כל שורה היא אדם אחד, ולכן כולם מושווים לאותו ממוצע.</value></data>
+  <data name="Justice_Col_Eligible" xml:space="preserve"><value>משתתפים</value></data>
+  <data name="Justice_Col_ChoreDoers" xml:space="preserve"><value>משתתפים בתורנויות</value></data>
+  <data name="Justice_Col_ChoreCount" xml:space="preserve"><value>מספר תורנויות</value></data>
+  <data name="Justice_Col_PerPersonCount" xml:space="preserve"><value>לאדם</value></data>
+  <data name="Justice_Col_FairShare" xml:space="preserve"><value>חלק הוגן</value></data>
+  <data name="Justice_Col_Difference" xml:space="preserve"><value>הפרש</value></data>
+  <data name="Justice_Col_Percent" xml:space="preserve"><value>%</value></data>
+  <data name="Justice_Col_Then" xml:space="preserve"><value>קודם</value></data>
+  <data name="Justice_Col_Change" xml:space="preserve"><value>שינוי</value></data>
+  <data name="Justice_Col_ThenPerPerson" xml:space="preserve"><value>קודם לאדם</value></data>
+  <data name="Justice_SortBy" xml:space="preserve"><value>מיון לפי</value></data>
+  <data name="Justice_Compare_Label" xml:space="preserve"><value>השוואה עם</value></data>
+  <data name="Justice_Compare_None" xml:space="preserve"><value>ללא השוואה</value></data>
+  <data name="Justice_Compare_Previous" xml:space="preserve"><value>התקופה הקודמת</value></data>
+  <data name="Justice_Compare_MonthEarlier" xml:space="preserve"><value>אותם תאריכים חודש קודם</value></data>
+  <data name="Justice_Compare_Custom" xml:space="preserve"><value>תאריכים לבחירה</value></data>
+  <data name="Justice_Compare_Active" xml:space="preserve"><value>בהשוואה ל־{0}–{1}</value></data>
+  <data name="Justice_Compare_Clear" xml:space="preserve"><value>ביטול ההשוואה</value></data>
+  <data name="Justice_Compare_AverageCaption" xml:space="preserve"><value>ממוצע קודם {0} ← עכשיו {1}</value></data>
+  <data name="Justice_Compare_FairShareCaption" xml:space="preserve"><value>חלק הוגן קודם {0} ← עכשיו {1}</value></data>
+  <data name="Justice_Compare_PerPersonCaption" xml:space="preserve"><value>לאדם קודם {0} ← עכשיו {1}</value></data>
+  <data name="Justice_Compare_Line" xml:space="preserve"><value>קודם {0} ← עכשיו {1} ({2})</value></data>
+  <data name="Justice_Compare_LengthNote" xml:space="preserve"><value>התקופות שונות באורכן ({0} לעומת {1} ימים); הסכומים אינם מותאמים.</value></data>
+  <data name="Justice_Compare_SameGroup" xml:space="preserve"><value>שתי התקופות סופרות את מי שזמין היום.</value></data>
+  <data name="Justice_Summary_Even_Group" xml:space="preserve"><value>כל הקבוצות קרובות לחלק ההוגן שלהן.</value></data>
+  <data name="Justice_Summary_NoWork" xml:space="preserve"><value>לא בוצעה ולא תוכננה עבודה בתקופה זו.</value></data>
+  <data name="Justice_Summary_OneGroup" xml:space="preserve"><value>יש כאן קבוצה אחת בלבד, ולכן אין למה להשוות אותה.</value></data>
+  <data name="Justice_Summary_Over_Group" xml:space="preserve"><value>מעל החלק ההוגן: {0}.</value></data>
+  <data name="Justice_Summary_Under_Group" xml:space="preserve"><value>מתחת לחלק ההוגן: {0}.</value></data>
+  <data name="Justice_Short_Avg" xml:space="preserve"><value>ממוצע {0}</value></data>
+  <data name="Justice_Short_FairShare" xml:space="preserve"><value>חלק הוגן {0}</value></data>
+  <data name="Justice_Short_Each" xml:space="preserve"><value>{0} לאדם</value></data>
+  <data name="Justice_Short_People" xml:space="preserve"><value>{0} אנשים</value></data>
+  <data name="Justice_Short_Days" xml:space="preserve"><value>{0} ימים</value></data>
+  <data name="Justice_Short_Chores" xml:space="preserve"><value>({0} תורנויות)</value></data>
+  <data name="Users_OnCallPool" xml:space="preserve"><value>מאגר כוננות</value></data>
+  <data name="Users_OnCallPool_Hint" xml:space="preserve"><value>מי נספר בכל סוג כוננות. שיבוץ לכוננות מוסיף את האדם אוטומטית.</value></data>
+  <data name="Users_OnCallPool_Title" xml:space="preserve"><value>מאגר כוננות עבור {0}</value></data>
+  <data name="Users_OnCallPool_None" xml:space="preserve"><value>לא בשום מאגר</value></data>
+  <data name="Users_OnCallPool_OfficerOnly" xml:space="preserve"><value>לקצינים בלבד</value></data>
+  <data name="Users_OnCallPool_Saved" xml:space="preserve"><value>מאגר הכוננות עודכן עבור {0}</value></data>
+  <data name="Error_OnCallPool_OfficerOnly" xml:space="preserve"><value>{0} מיועד לקצינים בלבד.</value></data>
+  <data name="Error_OnCallPool_UnknownType" xml:space="preserve"><value>סוג כוננות לא מוכר.</value></data>
+  <data name="AuditAction_OnCallPoolChanged" xml:space="preserve"><value>מאגר הכוננות שונה</value></data>
   <data name="Error_DeskShiftTypesCarryOtherDesksShifts" xml:space="preserve">
     <value>לדסק יש סוגי משמרות משלו, ו-{0} משמרות מסוגים אלה כוללות שיבוצים של דסקים אחרים. מחיקה או העברה של הדסק ימחקו את השיבוצים האלה, ולכן לא בוצע שום שינוי. יש להסיר או לשבץ מחדש את המשמרות האלה קודם.</value>
   </data>
