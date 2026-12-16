@@ -108,13 +108,17 @@ public interface IJusticeService
     /// <see cref="FairnessQuery.Compare"/> set the same builder runs a second time for the comparison period, one build
     /// after the other (they share one DbContext), under the same <paramref name="access"/>, and the two views are merged:
     /// every row and table then carries its "then" figures. The caller has already gated the scope; <paramref name="access"/>
-    /// only decides which rows are links.
+    /// decides which rows are links (its drillable sets) and, on On-call, whether every pool member may be named
+    /// (<see cref="FairnessAccess.AllPeopleVisible"/>).
     /// </summary>
     Task<FairnessView> GetFairnessViewAsync(FairnessQuery query, FairnessAccess access, CancellationToken ct = default);
 
     /// <summary>
-    /// The "where to focus" items for the scope of <paramref name="query"/>: upcoming unfilled holes, biggest first.
-    /// <paramref name="hostMoleculeId"/> is the molecule of the calendar page that hosts the drawer, or null on the Justice page.
+    /// The "where to focus" items for the scope of <paramref name="query"/> (at most five), in the tab's own order (plan 4.8):
+    /// Shifts by date, then the larger deficit first; Chores by difference from the group average, the most below first;
+    /// On-call by date, then duty-type value. <paramref name="hostMoleculeId"/> is the molecule the drawer helper ranks
+    /// candidates in: the calendar's molecule on Shifts and Chores, the caller's active-desk molecule on On-call (null when
+    /// there is none, and then the On-call list is empty).
     /// </summary>
     Task<IReadOnlyList<FocusItem>> GetWhereToFocusAsync(FairnessQuery query, int? hostMoleculeId, CancellationToken ct = default);
 }

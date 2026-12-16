@@ -12,6 +12,11 @@ internal interface IFairnessBuilder
     /// <summary>Builds one view for the query's own period. The façade handles a comparison by building twice and merging.</summary>
     Task<FairnessView> BuildAsync(FairnessQuery query, FairnessAccess access, CancellationToken ct);
 
-    /// <summary>The unfilled holes of the query's scope worth showing in the drawer, biggest first.</summary>
+    /// <summary>
+    /// The items worth showing in the drawer's "where to focus" list (at most five), in the tab's own order (plan 4.8): Shifts
+    /// by date, then the larger deficit first; Chores by difference from the group average, the most below first; On-call by
+    /// date, then duty-type value. <paramref name="hostMoleculeId"/> is the molecule the drawer helper ranks candidates in
+    /// (see <see cref="IJusticeService.GetWhereToFocusAsync"/>).
+    /// </summary>
     Task<IReadOnlyList<FocusItem>> FocusAsync(FairnessQuery query, int? hostMoleculeId, CancellationToken ct);
 }
