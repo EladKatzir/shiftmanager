@@ -12,7 +12,7 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// amount of data, and a comparison is exactly two builds. Measured on real SQLite with <see cref="AnnotationQueryCounter"/>
 /// attached to the context under test; the figures are pinned to what the builders send today (a query added later fails here
 /// and must be argued for). The builders run without a localization service, as in every unit test: the name resolver of
-/// production adds one read per shift type on top (see the report).
+/// production adds at most ONE cached company-override read per (desk, culture) on top, never one per shift type (see the report).
 /// </summary>
 public class ShiftsChoresQueryBudgetTests
 {
