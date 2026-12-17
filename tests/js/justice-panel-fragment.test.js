@@ -652,3 +652,167 @@ test('opening the drawer again after a SUCCESSFUL load does not fetch again (the
     assert.equal(s.calls.length, 1);
     assert.equal(s.content.hasAttribute('hidden'), false);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1 (M7): the keyboard focus survives the drawer replacing its own content, and Esc respects who handled it.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+const TAB_HREF = '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=chores&period=week&from=2026-12-13';
+
+/**
+ * The fake DOM has no HTML parser: this makes `[data-justice-content].innerHTML = text` behave like the browser, REPLACING the children with
+ * what `build()` returns (so the focused element is really removed, and the fake document forgets its focus, as a browser does).
+ */
+function parsingContent(s, build) {
+    let html = '';
+    Object.defineProperty(s.content, 'innerHTML', {
+        configurable: true,
+        get: () => html,
+        set: (value) => {
+            html = value;
+            s.content.children.slice().forEach((c) => s.content.removeChild(c));
+            build().forEach((c) => s.content.appendChild(c));
+        }
+    });
+}
+
+/** A fragment as the browser would parse it: the root with a tab link, a Where-to-focus item and a plain button. */
+function parsedFragment(s) {
+    return () => [s.n('div', {
+        class: 'justice-tabs', 'data-justice-fragment-root': '', 'data-fair-from': '2026-12-13', 'data-fair-to': '2026-12-19', 'data-fair-jt': '3'
+    }, [
+        s.n('a', { 'data-justice-fragment-link': '', href: TAB_HREF }),
+        s.n('button', Object.assign({ type: 'button', class: 'justice-focus-list__item' }, FOCUS_SHIFT)),
+        s.n('button', { type: 'button', class: 'fair-toggle' })
+    ])];
+}
+
+const q = (s, selector) => s.content.querySelector(selector);
+
+test('focus: after a tab navigation the focus stays in the drawer, on the new link with the same address', async () => {
+    const s = setup();
+    parsingContent(s, parsedFragment(s));
+    click(s, s.trigger);
+    await settle();
+    const oldLink = q(s, 'a[data-justice-fragment-link]');
+    oldLink.focus();
+    assert.equal(s.doc.activeElement, oldLink);
+
+    click(s, oldLink);
+    await settle();
+
+    const newLink = q(s, 'a[data-justice-fragment-link]');
+    assert.notEqual(newLink, oldLink, 'the content was replaced');
+    assert.equal(s.doc.activeElement, newLink, 'the keyboard focus is on the link that replaced the one that had it');
+});
+
+test('focus: an element with no counterpart in the new fragment hands the focus to the fragment root (tabindex -1)', async () => {
+    const s = setup();
+    parsingContent(s, parsedFragment(s));
+    click(s, s.trigger);
+    await settle();
+    q(s, 'button.fair-toggle').focus();
+
+    click(s, q(s, 'a[data-justice-fragment-link]'));
+    await settle();
+
+    const root = q(s, '[data-justice-fragment-root]');
+    assert.equal(s.doc.activeElement, root, 'the focus did not fall to the page body');
+    assert.equal(root.getAttribute('tabindex'), '-1', 'focusable by script, not a new tab stop');
+});
+
+test('focus: a focus outside the drawer is never taken when the drawer loads or replaces its content', async () => {
+    const s = setup();
+    parsingContent(s, parsedFragment(s));
+    const outside = s.n('button', { type: 'button', id: 'calendar-outside' });
+    s.doc.body.appendChild(outside);
+    outside.focus();
+
+    click(s, s.trigger);
+    await settle();
+    assert.equal(s.doc.activeElement, outside, 'opening the drawer leaves the focus where it was');
+
+    click(s, q(s, 'a[data-justice-fragment-link]'));
+    await settle();
+    assert.equal(s.doc.activeElement, outside, 'a navigation inside the drawer does not pull the focus in');
+    assert.equal(q(s, '[data-justice-fragment-root]').hasAttribute('tabindex'), false);
+});
+
+test('focus: a Where-to-focus item opens the candidates with the focus on Back, and Back returns the focus to that item', async () => {
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(HOLE_SHIFT) : ok(FRAGMENT_HTML)) });
+    parsingContent(s, parsedFragment(s));
+    click(s, s.trigger);
+    await settle();
+    const item = q(s, '.justice-focus-list__item');
+    item.focus();
+
+    click(s, item);
+    await settle();
+    assert.equal(s.candidates.hasAttribute('hidden'), false);
+    assert.equal(s.doc.activeElement, s.back, 'the focus follows into the candidates view');
+
+    click(s, s.back);
+    assert.equal(s.content.hasAttribute('hidden'), false);
+    assert.equal(s.doc.activeElement, item, 'Back returns to the item that was opened');
+});
+
+test('focus: Esc in the candidates view returns to the main view, the focus on the item, the drawer still open', async () => {
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(HOLE_SHIFT) : ok(FRAGMENT_HTML)) });
+    parsingContent(s, parsedFragment(s));
+    click(s, s.trigger);
+    await settle();
+    const item = q(s, '.justice-focus-list__item');
+    item.focus();
+    click(s, item);
+    await settle();
+    assert.equal(s.doc.activeElement, s.back);
+
+    s.doc.dispatch('keydown', s.back, { key: 'Escape' });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), true, 'the first Esc only leaves the candidates');
+    assert.equal(s.content.hasAttribute('hidden'), false);
+    assert.equal(s.doc.activeElement, item);
+});
+
+test('focus: a grid cell hole does not take the focus from the grid; Back then lands on the fragment root', async () => {
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(HOLE_SHIFT) : ok(FRAGMENT_HTML)) });
+    parsingContent(s, parsedFragment(s));
+    const cell = s.n('td', { 'data-justice-hole': '1', 'data-row-id': 'shiftinstance-7', 'data-date': '2026-12-15', tabindex: '0' });
+    s.doc.body.appendChild(cell);
+    cell.focus();
+
+    click(s, cell);
+    await settle();
+    assert.equal(s.candidates.hasAttribute('hidden'), false);
+    assert.equal(s.doc.activeElement, cell, 'the person is working in the grid: the focus stays there');
+
+    s.back.focus();
+    click(s, s.back);
+    assert.equal(s.doc.activeElement, q(s, '[data-justice-fragment-root]'), 'no item to return to: the fragment root');
+});
+
+test('Esc with the focus OUTSIDE the drawer closes it without pulling the focus to the trigger', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const outside = s.n('button', { type: 'button' });
+    s.doc.body.appendChild(outside);
+    outside.focus();
+
+    s.doc.dispatch('keydown', outside, { key: 'Escape' });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), false);
+    assert.equal(s.doc.activeElement, outside, 'the focus stays where the person had it');
+});
+
+test('Esc that something else already handled (defaultPrevented) does not close the drawer', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    s.closeBtn.focus();
+
+    s.doc.dispatch('keydown', s.closeBtn, { key: 'Escape', defaultPrevented: true });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), true);
+    assert.equal(s.trigger.getAttribute('aria-expanded'), 'true');
+});
