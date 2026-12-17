@@ -93,7 +93,7 @@ public partial class UsersModel : LocalizedPageModel
         _choreCategoryService = choreCategoryService;
     }
 
-    public record UserVM(int Id, string DisplayName, string Email, string CompanyName, string Role, bool IsActive, bool IsLocked, DateTime? LockoutEnd, int? JobTypeId, string? JobTypeName, string? JobTypeKey, string? DepartmentName, int GrantsCount, int? RoleTemplateId, bool DoesShifts, string? ShiftCategoryNames, List<int> ShiftCategoryIds, int? MoleculeId, int CompanyId = 0, IReadOnlyList<UserMembershipVM>? Memberships = null, AccountType AccountType = AccountType.Standard, bool DoesChores = false, string? ChoreCategoryNames = null, List<int>? ChoreCategoryIds = null, Gender Gender = Gender.Unspecified);
+    public record UserVM(int Id, string DisplayName, string Email, string CompanyName, string Role, bool IsActive, bool IsLocked, DateTime? LockoutEnd, int? JobTypeId, string? JobTypeName, string? JobTypeKey, string? DepartmentName, int GrantsCount, int? RoleTemplateId, bool DoesShifts, string? ShiftCategoryNames, List<int> ShiftCategoryIds, int? MoleculeId, int CompanyId = 0, IReadOnlyList<UserMembershipVM>? Memberships = null, AccountType AccountType = AccountType.Standard, bool DoesChores = false, string? ChoreCategoryNames = null, List<int>? ChoreCategoryIds = null, Gender Gender = Gender.Unspecified, bool IsOfficer = false, IReadOnlyList<int>? OnCallPoolTypes = null);
     public record UserMembershipVM(int MembershipId, int CompanyId, string CompanyName, bool IsPrimary, string? RoleName, string? JobTypeName, bool DoesShifts, int? RoleTemplateId = null, int? JobTypeId = null);
     public record JoinRequestVM(int Id, string Email, string DisplayName, string CompanyName, string RequestedRole, string? JobTypeName, string? JobTypeKey, DateTime CreatedAt, JoinRequestStatus Status, int? RequestedRoleTemplateId, string? AuthMethod);
     public record MoleculeOption(int Id, string Name, string AreaName);
@@ -124,6 +124,18 @@ public partial class UsersModel : LocalizedPageModel
     // 3-state gender options for the gender editable cell.
     public record GenderOption(int Value, string Label);
     public List<GenderOption> AvailableGenders { get; set; } = new();
+
+    /// <summary>The duty types the "On-call pool" column keeps a tick box for: Hakam, Lead and the active custom types (Justice on-call tab).</summary>
+    public IReadOnlyList<DutyTypeRef> KnownDutyTypes { get; private set; } = [];
+
+    /// <summary>A duty type's display name: the resource key for the built-ins, else the Hebrew name under a Hebrew UI culture, else the English one.</summary>
+    public string DutyTypeLabel(DutyTypeRef type)
+    {
+        if (!string.IsNullOrEmpty(type.Name.ResourceKey)) return _localizer[type.Name.ResourceKey].Value;
+        var hebrew = CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.OrdinalIgnoreCase);
+        if (hebrew && !string.IsNullOrWhiteSpace(type.Name.TextHe)) return type.Name.TextHe!;
+        return type.Name.Text ?? type.Name.TextHe ?? string.Empty;
+    }
     public Dictionary<int, string> MoleculeNames { get; set; } = new();
 
     /// <summary>Maps companyId → list of valid jobTypeIds, for client-side filtering in the add-user form.</summary>
@@ -817,7 +829,8 @@ public partial class UsersModel : LocalizedPageModel
                     u.DoesChores,
                     userChoreCategoryMap.TryGetValue(u.Id, out var dirChore) ? dirChore.Names : null,
                     userChoreCategoryMap.TryGetValue(u.Id, out var dirChore2) ? dirChore2.Ids : new List<int>(),
-                    u.Gender
+                    u.Gender,
+                    u.Rank.IsOfficer()
                 ));
             }
             else
@@ -856,7 +869,8 @@ public partial class UsersModel : LocalizedPageModel
                         u.DoesChores,
                         userChoreCategoryMap.TryGetValue(u.Id, out var ndChore) ? ndChore.Names : null,
                         userChoreCategoryMap.TryGetValue(u.Id, out var ndChore2) ? ndChore2.Ids : new List<int>(),
-                        u.Gender
+                        u.Gender,
+                        u.Rank.IsOfficer()
                     ));
                 }
             }
@@ -872,6 +886,21 @@ public partial class UsersModel : LocalizedPageModel
             .Skip((CurrentPage - 1) * PageSize)
             .Take(PageSize)
             .ToList();
+
+        // On-call pool column: two reads for the (at most PageSize) people of this page, whatever the number of duty types.
+        KnownDutyTypes = await OnCallPool.KnownTypesAsync(_db);
+        if (Users.Count > 0 && KnownDutyTypes.Count > 0)
+        {
+            var pageUserIds = Users.Select(u => u.Id).ToList();
+            var typeValues = KnownDutyTypes.Select(t => t.TypeValue).ToList();
+            var poolStates = await OnCallPool.GetStatesAsync(_db, pageUserIds, typeValues);
+            Users = Users
+                .Select(u => u with
+                {
+                    OnCallPoolTypes = typeValues.Where(t => poolStates[(u.Id, t)].InPool).ToList(),
+                })
+                .ToList();
+        }
     }
 
     public async Task<IActionResult> OnPostAddAsync()
@@ -2124,6 +2153,86 @@ public partial class UsersModel : LocalizedPageModel
     }
 
     /// <summary>
+    /// Sets which on-call pools a user is in (AJAX; the "On-call pool" column). <see cref="UserOnCallPoolRequest.TypeValues"/> is the
+    /// complete wished-for membership of the KNOWN duty types; an officer-only type (Lead, or a custom type that requires an officer
+    /// rank) keeps its current state for a person below officer rank, and asking to add it is refused. Rides
+    /// <see cref="AuthorizeUserEditAsync"/> (no dedicated grant). Only the types whose state really changes are written, and a refused
+    /// request writes and audits nothing.
+    /// </summary>
+    public async Task<IActionResult> OnPostUserOnCallPoolAsync([FromBody] UserOnCallPoolRequest? request)
+    {
+        if (request == null || request.UserId <= 0)
+            return new JsonResult(new { success = false, error = _localizer["Error_InvalidUserId"].Value }) { StatusCode = 400 };
+
+        var (ok, u, currentUserId, error) = await AuthorizeUserEditAsync(request.UserId);
+        if (!ok)
+            return new JsonResult(new { success = false, error }) { StatusCode = 403 };
+
+        var known = await OnCallPool.KnownTypesAsync(_db);
+        var requested = (request.TypeValues ?? new List<int>()).Distinct().ToList();
+        if (requested.Any(t => known.All(k => k.TypeValue != t)))
+            return new JsonResult(new { success = false, error = _localizer["Error_OnCallPool_UnknownType"].Value }) { StatusCode = 400 };
+
+        var knownValues = known.Select(k => k.TypeValue).ToList();
+        var current = await OnCallPool.GetStatesAsync(_db, new[] { u!.Id }, knownValues);
+        var isOfficer = u.Rank.IsOfficer();
+
+        var desired = new Dictionary<int, bool>();
+        foreach (var type in known)
+        {
+            var wanted = requested.Contains(type.TypeValue);
+            if (type.OfficerOnly && !isOfficer)
+            {
+                // For a person below officer rank an officer-only type keeps its current state (a past assignment may have put them in),
+                // and asking to ADD it is refused.
+                var inPool = current[(u.Id, type.TypeValue)].InPool;
+                if (wanted && !inPool)
+                    return new JsonResult(new { success = false, error = _localizer["Error_OnCallPool_OfficerOnly", DutyTypeLabel(type)].Value }) { StatusCode = 400 };
+                wanted = inPool;
+            }
+            desired[type.TypeValue] = wanted;
+        }
+
+        IReadOnlyList<int> changed;
+        try
+        {
+            changed = await OnCallPool.SetAsync(_db, u.Id, desired, currentUserId, DateTime.UtcNow);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Two admins ticked the same person at once and the unique (user, type) index refused the second row: nothing was written.
+            LogOnCallPoolConflict(_logger, ex, u.Id);
+            return new JsonResult(new { success = false, error = _localizer["Error_ConcurrencyConflict"].Value }) { StatusCode = 409 };
+        }
+
+        if (changed.Count > 0)
+        {
+            var summary = string.Join(", ", changed.Select(t =>
+                EnglishDutyName(known.First(k => k.TypeValue == t)) + ":" + (desired[t] ? "On" : "Off")));
+            await _auditLogService.LogUserActionAsync(
+                userId: currentUserId,
+                action: "OnCallPoolChanged",
+                entityType: "User",
+                entityId: u.Id,
+                description: $"Set on-call pool for {u.DisplayName}: {summary}");
+        }
+
+        var states = await OnCallPool.GetStatesAsync(_db, new[] { u.Id }, knownValues);
+        var types = knownValues.Where(t => states[(u.Id, t)].InPool).ToArray();
+        return new JsonResult(new { success = true, types });
+    }
+
+    public class UserOnCallPoolRequest
+    {
+        public int UserId { get; set; }
+        public List<int>? TypeValues { get; set; }
+    }
+
+    /// <summary>The English name of a duty type for the audit text: the built-in's key ("Hakam" / "Lead") or the custom type's English name.</summary>
+    private static string EnglishDutyName(DutyTypeRef type)
+        => type.Name.ResourceKey ?? type.Name.Text ?? type.Name.TextHe ?? type.TypeValue.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// Sets a user's <see cref="AppUser.Gender"/> (3-state). Rides the existing user-edit authz
     /// (<see cref="AuthorizeUserEditAsync"/>) — NO dedicated grant (decided 2026-06-14). Value change is audited.
     /// </summary>
@@ -2565,6 +2674,15 @@ public partial class UsersModel : LocalizedPageModel
             // SECURITY-AUDITED: scoped by userId
             await _db.UserShiftCategories.IgnoreQueryFilters()
                 .Where(usc => usc.UserId == id).ExecuteDeleteAsync();
+
+            // 3j2. Delete the user's on-call pool switches (Cascade FK, but explicit for safety) and clear the audit stamp on the
+            // switches this user set for others (SetNull FK, explicit so the delete never depends on the provider's FK enforcement).
+            // SECURITY-AUDITED: scoped by userId
+            await _db.UserOnDutyPools
+                .Where(p => p.UserId == id).ExecuteDeleteAsync();
+            await _db.UserOnDutyPools
+                .Where(p => p.SetByUserId == id)
+                .ExecuteUpdateAsync(p => p.SetProperty(x => x.SetByUserId, (int?)null));
 
             // 3k. Delete SetupTask rows referencing this user in any capacity (all Restrict FKs)
             // SECURITY-AUDITED: scoped by userId

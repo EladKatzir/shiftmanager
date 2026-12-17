@@ -231,4 +231,10 @@ public partial class UsersModel
         Message = "Bulk import completed: {Created} created, {Skipped} skipped, {Errors} errors for company {CompanyId}")]
     private static partial void LogBulkImportCompleted(
         ILogger logger, int created, int skipped, int errors, int companyId);
+
+    // ── 12095: on-call pool (Justice redesign B4) ──────────────────────────
+
+    [LoggerMessage(EventId = 12095, Level = LogLevel.Warning,
+        Message = "On-call pool write for user {UserId} lost a race on the unique (user, type) index")]
+    private static partial void LogOnCallPoolConflict(ILogger logger, System.Exception ex, int userId);
 }
