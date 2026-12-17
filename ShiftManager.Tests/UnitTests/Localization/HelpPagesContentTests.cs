@@ -94,12 +94,13 @@ public sealed class HelpPagesContentTests
         [
             "Justice_Panel_Button", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Justice_Rows_People", "Justice_Rows_Desks",
             "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label", "Justice_Panel_WhereToFocus", "Justice_Panel_MakeItReal",
-            "Justice_Panel_OpenFullView",
+            "Justice_Panel_OpenFullView", "Week", "Justice_Period_TwoWeeks", "Month", "Custom",
         ],
         ["Help_Admin_Justice"] =
         [
-            "Nav2_Insights", "Analytics", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Justice_Period_TwoWeeks", "Justice_Rows_People",
-            "Justice_Rows_Desks", "Justice_FairnessBasis", "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label", "Justice_ExportCsv",
+            "Nav2_Insights", "Analytics", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Week", "Justice_Period_TwoWeeks", "Month", "Custom",
+            "Justice_Rows_People", "Justice_Rows_Desks", "Justice_FairnessBasis", "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label",
+            "Justice_ExportCsv",
         ],
         ["Help_Admin_OnCallPool"] =
         [
@@ -134,6 +135,17 @@ public sealed class HelpPagesContentTests
             En[answer].Should().Contain(En[label].Trim(), $"{answer} EN quotes the {label} label");
             He[answer].Should().Contain(He[label].Trim(), $"{answer} HE quotes the {label} label");
         }
+    }
+
+    // Review of B6 (fix round 1): the Help states what the table really does, in both languages. The calendar drawer's "tag" floor names all three units
+    // (on-call as well as shifts and chores); the full page's tick sits at the fair share on a group row and at the average on a people row.
+    [Theory]
+    [InlineData("Help_Cal_Justice", "2 days of on-call", "יומיים של כוננויות")]
+    [InlineData("Help_Admin_Justice", "a tick at the fair share on group rows and at the average on people rows", "בחלק ההוגן בשורות של קבוצות ובממוצע בשורות של אנשים")]
+    public void A630Justice_StatesTheFloorAndTheTick_AsTheTableShipsThem(string stem, string en, string he)
+    {
+        En[stem + "_A"].Should().Contain(en, $"{stem}_A EN");
+        He[stem + "_A"].Should().Contain(he, $"{stem}_A HE");
     }
 
     [Fact]
