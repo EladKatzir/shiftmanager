@@ -6,6 +6,7 @@ Hebrew version: `RELEASE_NOTES.he.md` (needs native-speaker review). In the Hebr
 - Release package / version: **6.2.1** (FinalProductPublish regenerated with `scripts/Update-FinalProductPublish.ps1 -Version 6.2.1`). Playtest fixes: see `RELEASE_NOTES_PLAYTEST.en.md`.
 - Release date: 2026-12-15 (branch `excel-notes`; not yet merged into `dev`/`release`)
 - Audience: **every user, every desk, at once.** There is no pilot desk and no per-calendar switch (owner decision 2026-10-15).
+- Also in this file: the **Justice redesign** (the "planned later" batch, built after 6.2.1) is section 9. It is independent of the Notes & Excel feature and of its switch.
 
 ---
 
@@ -190,3 +191,31 @@ Archive file names now use **UTC** instead of local time. Archive creation and d
 - If a start is killed during `ApiKeyVacuum`, the next start re-runs only that migration.
 - **Each site must set its own `ApiKeyHmacSecret`** in its production configuration (`appsettings.Production.json`; the application refuses to start without it outside Development). It hashes the API keys and also signs the one-time preview tokens of "Notify relevant people" and the busy-override tokens, so a value copied from another site would make that site's tokens valid here. Use a new random value per site and do not change it after API keys were issued (their stored hashes depend on it). The shipped template has no value on purpose.
 - The full go-live runbook, on-site staging checklist, first-week monitoring plan and rollback paths are in `RUNBOOK.md`.
+
+## 9. Justice redesign (the "planned later" batch)
+
+Status: built on branch `notes-excel` after 6.2.1; not pushed and not merged. The package version and the date are set by the release owner. What was decided and why: `docs/notes-excel/07_PLAYTEST_FIXES/10_PLAN_JUSTICE_REDESIGN.md`. This section is not covered by the `FF_CALENDAR_ANNOTATIONS` switch.
+
+### 9.1 What changes for users
+
+- **The numbers changed.** People are now compared with the **average of the people who could do the work**; groups (desks, molecules, job types) are compared with their **fair share**. Every row shows **exact figures**: the total as "9 = 6 + 3" (9 in total, 6 done and 3 planned), the average or fair share, the difference and its percentage. A ▲ / ▼ tag appears only when at least 4 people are compared and the gap is at least a quarter of the average and at least 2 shifts (1 hour of chores, 2 days of on-call). Figures differ from the old page on purpose; that is not an error.
+- **Three tabs: Shifts, Chores, On-call**, on the Justice page (Insights ▸ Analytics) and in the calendar drawer (the Justice button). Both draw the same tables. Periods are Week, Two weeks, Month and Custom. People who are not counted (switched off for a duty, or not doing chores) are listed apart and are in no average.
+- **Comparing two periods is still there** ("Compare with"), now with presets (previous period, the same dates a month earlier, custom dates) and **both numbers** (then, now and the change). Both periods count today's eligible people.
+- **"By size / Equal share" is still there** and now means eligible headcount: By size makes a group's fair share follow its number of eligible people (a desk with 7 eligible people next to a desk with 20 should carry 7 of the 27 parts of the work); Equal share expects every group to carry the same total. The old targets and slot counts are **no longer used**.
+- **New:** Shifts **by desk** (People | Desks); the **on-call pool** on the Users page (People ▸ People, column "On-call pool"): who is counted for each duty type, filled in automatically when a duty is assigned and editable by hand.
+- **Fixed:** the drawer's dates now match the calendar's period; test desks no longer appear in the figures.
+- **Help:** three new answers in English and Hebrew (the calendar drawer, the Justice page, the on-call pool).
+
+### 9.2 For administrators
+
+- **Database: one new table**, `UserOnDutyPools` (migration `AddUserOnDutyPool`). It is **additive**: nothing is changed or dropped. It runs at start-up; the app takes a pre-migration copy of the database first, as for every migration.
+- No new permission. The pages stay behind the existing `ViewJusticeTable` grant (and the drawer's assign button behind the existing assign permissions); the pool column on the Users page rides the page's existing edit authorization.
+- The `JusticeTargets` table and the "edit Justice targets" permission stay in place but are dormant: nothing reads the targets any more and no data is deleted.
+- **Removed (no behaviour for users):** the old stylesheet `justice.css`, the old Justice service members and view models, the Chores page's chore-category filter (its only reader was the old drawer), and about 120 unused Justice texts from both language files.
+- **Reload browser tabs** that were open during the update (the drawer's scripts changed).
+- Rollback: the batches are separate merge commits; the last one (the removal of the old code, which also adds the new Help answers, their tests and these notes) can be reverted alone. A revert brings the old, unused code and texts back and removes the new Help answers. After a revert of the pool batch the new table stays harmlessly.
+
+### 9.3 Known limitations
+
+- Old desk figures change, by design: a Shifts desk is measured by its share of the molecule's real work (before: against the slots of the shifts created on that desk); chore and on-call groups are compared with each other (before: against a fixed quota). A shortfall that affects everybody equally is therefore no longer visible; the dormant targets table could bring a quota back if wanted.
+- A comparison of two periods of different length is not scaled; the page says so next to the comparison.

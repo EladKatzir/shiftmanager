@@ -20,6 +20,7 @@ public class ShiftsFairnessBuilderTests
 {
     private static readonly int[] RowIds1To4 = [1, 2, 3, 4];
     private static readonly int[] RowIds31And32 = [31, 32];
+    private static readonly int[] RosterOfTwoDesks = [1, 2, 3, 4, 21, 22];
 
     private static async Task<FairnessTable> TableAsync(JusticeB3World world, FairnessQuery? query = null, TimeProvider? clock = null)
     {
@@ -456,7 +457,9 @@ public class ShiftsFairnessBuilderTests
     [Fact]
     public async Task People_SameRosterAsUsersInMolecule()
     {
-        // One job type, no test desk: the new pool IS the old UsersInMolecule roster.
+        // One job type, no test desk: the pool is exactly the roster of the retired UsersInMolecule view. B6 pinned it to explicit ids:
+        // the old and the new view were run side by side once on this fixture (the old one: 1, 2, 3, 4, 21, 22) and the id lists
+        // below are what that comparison proved, so the old service could be deleted without loosening the assertion.
         using var world = new JusticeB3World();
         world.Basic();
         world.Desk(11, "Beta");
@@ -470,16 +473,13 @@ public class ShiftsFairnessBuilderTests
         world.Save();
         using var db = world.NewDb();
         var service = world.Service(db);
-        var old = await service.GetJusticeViewAsync(new JusticeQuery(
-            JusticeScope.Molecule, JusticeB3World.MoleculeId, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
-            JusticeWorkType.Shift, ExcludeExemptShifts: false, Level: JusticeLevel.UsersInMolecule));
 
         var table = (await service.GetFairnessViewAsync(JusticeB3World.ShiftsQuery(), FairnessAccess.None)).Tables.Single();
 
-        old.Rows.Select(r => r.Id).Should().NotBeEmpty();
-        RowIds(table).Should().Equal(old.Rows.Select(r => r.Id).OrderBy(i => i));
+        RowIds(table).Should().Equal(RosterOfTwoDesks, "Alpha's four and Beta's two; not the non-shifter 91, the group account 92, the inactive 93 or the headquarters person 95");
 
-        // A mixed fixture: a second job type and a seeded test desk. The new roster is a subset of the old one.
+        // A mixed fixture: a second job type and a seeded test desk. The retired view listed 1, 2, 3, 4, 21, 22, 31, 32 here (it ignored
+        // job types and seeded test desks); the new roster is the same list without 31 and 32.
         world.JobType(2, "Other");
         world.User(31, 10, "Other job type", jobTypeId: 2);
         world.Desk(98, "Seeded", slug: "test-company-empty");
@@ -487,13 +487,9 @@ public class ShiftsFairnessBuilderTests
         world.Save();
         using var db2 = world.NewDb();
         var service2 = world.Service(db2);
-        var oldMixed = await service2.GetJusticeViewAsync(new JusticeQuery(
-            JusticeScope.Molecule, JusticeB3World.MoleculeId, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
-            JusticeWorkType.Shift, ExcludeExemptShifts: false, Level: JusticeLevel.UsersInMolecule));
         var newMixed = (await service2.GetFairnessViewAsync(JusticeB3World.ShiftsQuery(), FairnessAccess.None)).Tables.Single();
 
-        oldMixed.Rows.Select(r => r.Id).Should().Contain(RowIds31And32, "the old roster ignores job types and seeded test desks");
-        RowIds(newMixed).Should().BeSubsetOf(oldMixed.Rows.Select(r => r.Id));
+        RowIds(newMixed).Should().Equal(RosterOfTwoDesks);
         RowIds(newMixed).Should().NotContain(RowIds31And32);
     }
 }

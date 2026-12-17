@@ -27,17 +27,18 @@ public enum JusticeLevel
     MoleculesInArea = 2,
     /// <summary>
     /// All active users pooled across every company in a molecule.
-    /// Each row carries a <see cref="ShiftManager.Services.JusticeRow.GroupLabel"/> tagging
+    /// Each row carries a <c>GroupLabel</c> tagging
     /// which company the user belongs to.
-    /// Precondition: JusticeQuery.Scope == Molecule &amp;&amp; ScopeId != null.
+    /// Precondition: the query scope is a molecule (<c>Scope == Molecule</c>) and the scope id is set.
     /// </summary>
     UsersInMolecule = 3
 }
 
 /// <summary>
-/// Work item category being measured.
-/// Shifts are capacity-driven (expected = sum of StaffingRequired).
-/// Chore + OnDuty are target-driven (expected = per-user target * headcount, with optional override).
+/// Work item category of a <c>JusticeTarget</c> row (a per-person quota). The targets table is dormant since the Justice redesign
+/// (plan 10): nothing reads it and no data is deleted. The Justice page no longer measures work against a capacity or a quota; it
+/// compares each group with its fair share by eligible headcount (see <see cref="FairnessBasis"/>), and the three tabs
+/// (Shifts, Chores, On-call) are <c>FairnessTab</c> values.
 /// </summary>
 public enum JusticeWorkType
 {
@@ -59,10 +60,11 @@ public enum PeriodKind
 }
 
 /// <summary>
-/// How "Expected" is derived for each row in the Justice table.
-/// BySize = capacity/target-weighted (default, today's behavior).
-/// EqualShare = the actual total split evenly across rows
-/// (everyone expected to carry the same — distance-from-mean semantics,
-/// matching the UI's "≈ equal = total ÷ N").
+/// How the expected figure (the "fair share") of a GROUP row of the Justice table is derived (plan 10, section 4.4). A person row is
+/// always compared with the average of the eligible people at its level, whatever the basis.
+/// BySize (default) = the level's total split by headcount: a group's fair share is the level total times its share of the level's
+/// eligible people, so a desk with 7 of 27 eligible people should carry 7/27 of the work.
+/// EqualShare = the level total split evenly across the groups that have eligible people: every such group is expected to carry the
+/// same total, whatever its size. A group with no eligible people is left out of the division.
 /// </summary>
 public enum FairnessBasis { BySize = 0, EqualShare = 1 }

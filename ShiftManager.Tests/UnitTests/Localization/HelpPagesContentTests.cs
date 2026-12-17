@@ -77,6 +77,89 @@ public sealed class HelpPagesContentTests
         }
     }
 
+    // Justice redesign B6 (plan 9.4): the Justice Help. Beyond "a Help page shows it, in both languages" each answer must say what it is about
+    // (the Justice answers name the two ideas the redesign is built on: comparing two periods and a group's fair share) and must quote the labels
+    // the user really sees (the same resx values, in each language), so a renamed control fails here instead of leaving the Help describing a
+    // button that is gone.
+    private static readonly Dictionary<string, (string En, string He)[]> JusticeAnswerWords = new(StringComparer.Ordinal)
+    {
+        ["Help_Cal_Justice"] = [("compare", "השוואה"), ("fair share", "חלק הוגן")],
+        ["Help_Admin_Justice"] = [("compare", "השוואה"), ("fair share", "חלק הוגן")],
+        ["Help_Admin_OnCallPool"] = [("pool", "מאגר")],
+    };
+
+    private static readonly Dictionary<string, string[]> JusticeAnswerLabels = new(StringComparer.Ordinal)
+    {
+        ["Help_Cal_Justice"] =
+        [
+            "Justice_Panel_Button", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Justice_Rows_People", "Justice_Rows_Desks",
+            "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label", "Justice_Panel_WhereToFocus", "Justice_Panel_MakeItReal",
+            "Justice_Panel_OpenFullView", "Week", "Justice_Period_TwoWeeks", "Month", "Custom",
+        ],
+        ["Help_Admin_Justice"] =
+        [
+            "Nav2_Insights", "Analytics", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Week", "Justice_Period_TwoWeeks", "Month", "Custom",
+            "Justice_Rows_People", "Justice_Rows_Desks", "Justice_FairnessBasis", "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label",
+            "Justice_ExportCsv",
+        ],
+        ["Help_Admin_OnCallPool"] =
+        [
+            "Nav2_People", "Users_OnCallPool", "Edit", "Button_Save", "Justice_NotCounted_Label", "Users_OnCallPool_OfficerOnly", "Nav2_Insights",
+        ],
+    };
+
+    [Theory]
+    [InlineData("Help_Cal_Justice")]
+    [InlineData("Help_Admin_Justice")]
+    [InlineData("Help_Admin_OnCallPool")]
+    public void A630Topic_IsAnsweredOnAHelpPage_InBothLanguages(string stem)
+    {
+        foreach (var key in new[] { stem + "_Q", stem + "_A" })
+        {
+            AllHelpKeys.Should().Contain(key, $"{key} must be shown by a Help page");
+            En.Should().ContainKey(key);
+            He.Should().ContainKey(key);
+            He[key].Should().NotBe(En[key], $"{key} must be translated");
+            Regex.IsMatch(He[key], @"[֐-׿]").Should().BeTrue($"{key} HE must be Hebrew");
+        }
+
+        var answer = stem + "_A";
+        foreach (var (en, he) in JusticeAnswerWords[stem])
+        {
+            En[answer].Should().ContainEquivalentOf(en, $"{answer} EN must speak of \"{en}\"");
+            He[answer].Should().Contain(he, $"{answer} HE must speak of \"{he}\"");
+        }
+
+        foreach (var label in JusticeAnswerLabels[stem])
+        {
+            En[answer].Should().Contain(En[label].Trim(), $"{answer} EN quotes the {label} label");
+            He[answer].Should().Contain(He[label].Trim(), $"{answer} HE quotes the {label} label");
+        }
+    }
+
+    // Review of B6 (fix round 1): the Help states what the table really does, in both languages. The calendar drawer's "tag" floor names all three units
+    // (on-call as well as shifts and chores); the full page's tick sits at the fair share on a group row and at the average on a people row.
+    [Theory]
+    [InlineData("Help_Cal_Justice", "2 days of on-call", "יומיים של כוננויות")]
+    [InlineData("Help_Admin_Justice", "a tick at the fair share on group rows and at the average on people rows", "בחלק ההוגן בשורות של קבוצות ובממוצע בשורות של אנשים")]
+    public void A630Justice_StatesTheFloorAndTheTick_AsTheTableShipsThem(string stem, string en, string he)
+    {
+        En[stem + "_A"].Should().Contain(en, $"{stem}_A EN");
+        He[stem + "_A"].Should().Contain(he, $"{stem}_A HE");
+    }
+
+    // Review of B6 (fix round 1): three Hebrew sentences of the Justice Help read as translations of the English. Each row names the calque that must
+    // be gone and the natural wording that replaces it.
+    [Theory]
+    [InlineData("Help_Cal_Justice", "ביצע או תוכנן לו", "למי יש יותר, או פחות, עבודה שבוצעה או מתוכננת")]
+    [InlineData("Help_Admin_Justice", "גורם לו לעקוב אחר", "קובע אותו לפי מספר האנשים")]
+    [InlineData("Help_Admin_Justice", "פתחו את תובנות ▸ אנליטיקה לדף", "כדי להגיע לדף צדק המלא פתחו את")]
+    public void A630Justice_HebrewReadsAsHebrew_NotAsATranslation(string stem, string calque, string natural)
+    {
+        He[stem + "_A"].Should().NotContain(calque, $"{stem}_A HE is a calque of the English");
+        He[stem + "_A"].Should().Contain(natural, $"{stem}_A HE");
+    }
+
     [Fact]
     public void TheNotesSection_IsOnTheHelpHub()
     {
