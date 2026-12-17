@@ -55,6 +55,8 @@
     /** Chore-only form state, captured in the candidates view's chore form. */
     var choreTitle = '';
     var choreTypeId = null;
+    /** The Where-to-focus item (inside the drawer) that opened the candidates, or null for a grid cell: Back returns the keyboard focus to it. */
+    var holeOrigin = null;
 
     function $(sel, root) {
         return (root || document).querySelector(sel);
@@ -83,6 +85,69 @@
 
     function isOpen() {
         return !!drawer && drawer.classList.contains('justice-drawer--open');
+    }
+
+    // -----------------------------------------------------------------
+    // Keyboard focus: a view switch or a content replacement must not drop it onto <body> while the person is working in the drawer
+    // -----------------------------------------------------------------
+
+    function focusIsInDrawer() {
+        return !!drawer && !!document.activeElement && drawer.contains(document.activeElement);
+    }
+
+    /** True when `el` sits inside a section of the drawer that is hidden (the loading, error, candidates or content view). */
+    function insideHidden(el) {
+        for (var n = el; n && n !== drawer; n = n.parentNode) {
+            if (n.nodeType === 1 && n.hasAttribute('hidden')) return true;
+        }
+        return false;
+    }
+
+    /** The focus is gone: on the page body, outside the drawer, or on something the drawer has hidden or removed. */
+    function focusLost() {
+        var active = document.activeElement;
+        return !active || active === document.body || !drawer.contains(active) || insideHidden(active);
+    }
+
+    function focusElement(el) {
+        if (!el || typeof el.focus !== 'function') return;
+        try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+    }
+
+    /** The fragment root takes the focus: tabindex -1 makes it focusable by script without adding a tab stop. */
+    function focusFragmentRoot() {
+        var root = fragmentRoot();
+        if (!root) return;
+        if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+        focusElement(root);
+    }
+
+    /** What has the focus inside the drawer, kept in a form that outlives the element: its address or its id. Null when the focus is elsewhere. */
+    function rememberFocus() {
+        if (!focusIsInDrawer()) return null;
+        var el = document.activeElement;
+        return {
+            href: typeof el.getAttribute === 'function' ? el.getAttribute('href') : null,
+            id: typeof el.getAttribute === 'function' ? el.getAttribute('id') : null
+        };
+    }
+
+    /** After the content was replaced: when the focus was lost, the element with the same address or id gets it, else the fragment root. */
+    function restoreFocus(memo) {
+        if (!memo || !focusLost()) return;
+        var content = $('[data-justice-content]', drawer);
+        var same = null;
+        if (content && memo.href) {
+            $all('[data-justice-fragment-link]', content).forEach(function (a) {
+                if (!same && a.getAttribute('href') === memo.href) same = a;
+            });
+        }
+        if (!same && content && memo.id) {
+            var byId = document.getElementById(memo.id);
+            if (byId && content.contains(byId)) same = byId;
+        }
+        if (same) focusElement(same);
+        else focusFragmentRoot();
     }
 
     // -----------------------------------------------------------------
@@ -201,13 +266,17 @@
             }
             var content = $('[data-justice-content]', drawer);
             if (!content) throw new Error('No fragment target');
+            var focusMemo = rememberFocus();
             content.innerHTML = text;
             lastGoodUrl = url;
             hasContent = true;
             isLoading = false;
             loadFailed = false;
             if (isOpen()) activateChoreHoles();
-            if (!candidatesActive && !holeLoading) showMainView();
+            if (!candidatesActive && !holeLoading) {
+                showMainView();
+                restoreFocus(focusMemo);
+            }
         }).catch(function (err) {
             if (seq !== loadSeq) return;
             isLoading = false;
@@ -314,11 +383,12 @@
      * Open the candidates view for a hole. `hole` is {rowId, date} (a grid cell, or a chore / on-duty focus item: the raw data-row-id
      * with its prefix, such as "user-42" or "dutytype-0") or {shiftInstanceId, date} (a shift focus item).
      */
-    function openHole(hole) {
+    function openHole(hole, origin) {
         if (!drawer) return;
         // Reset the chore-form state so a stale title from a previous hole can't slip through.
         choreTitle = '';
         choreTypeId = null;
+        holeOrigin = origin && inDrawer(origin) ? origin : null;
         if (!isOpen()) open();
 
         // Highlight the originating cell so the user can correlate drawer and calendar.
@@ -364,6 +434,8 @@
             renderCandidates(data);
             showCandidatesView();
             showChoreFormIfNeeded();
+            // The item that was clicked is hidden now: the person who was working in the drawer continues in the candidates view.
+            if (holeOrigin) focusElement($('[data-justice-candidates-back]', drawer));
         }).catch(function (err) {
             if (seq !== holeSeq) return;
             holeLoading = false;
@@ -826,10 +898,7 @@
         var back = closestOf(target, '[data-justice-candidates-back]');
         if (back && inDrawer(back)) {
             e.preventDefault();
-            holeSeq++;
-            holeLoading = false;
-            showMainView();
-            clearActiveHoleHighlight();
+            leaveCandidates();
             return;
         }
 
@@ -864,10 +933,10 @@
             if (!focusDate) return;
             if (focusKind === 'shift') {
                 var shiftInstanceId = focusItem.getAttribute('data-justice-hole-shift-instance');
-                if (shiftInstanceId) openHole({ shiftInstanceId: shiftInstanceId, date: focusDate });
+                if (shiftInstanceId) openHole({ shiftInstanceId: shiftInstanceId, date: focusDate }, focusItem);
             } else {
                 var focusRowId = focusItem.getAttribute('data-justice-hole-rowid');
-                if (focusRowId) openHole({ rowId: focusRowId, date: focusDate });
+                if (focusRowId) openHole({ rowId: focusRowId, date: focusDate }, focusItem);
             }
             return;
         }
@@ -927,16 +996,31 @@
         submitFragmentForm(form, e.submitter || document.activeElement);
     }
 
+    /**
+     * Back and Esc in the candidates view: the main view again. A late candidate answer is dropped, the cell highlight goes, and the focus
+     * (when it was in the drawer) returns to the item that was opened, or to the fragment root when there is none.
+     */
+    function leaveCandidates() {
+        var hadFocus = focusIsInDrawer();
+        holeSeq++;
+        holeLoading = false;
+        showMainView();
+        clearActiveHoleHighlight();
+        if (!hadFocus) return;
+        if (holeOrigin && drawer.contains(holeOrigin) && !insideHidden(holeOrigin)) focusElement(holeOrigin);
+        else focusFragmentRoot();
+    }
+
     function onKeydown(e) {
-        if (e.key !== 'Escape' || !drawer) return;
+        // An Esc that something else already handled (a date picker, a dialog) is theirs: it does not also close the drawer.
+        if (e.key !== 'Escape' || !drawer || e.defaultPrevented || !isOpen()) return;
         var candidatesEl = $('[data-justice-candidates-view]', drawer);
         if (candidatesEl && !candidatesEl.hasAttribute('hidden')) {
-            holeSeq++;
-            holeLoading = false;
-            showMainView();
+            leaveCandidates();
             return;
         }
-        if (isOpen()) close(true);
+        // The focus goes back to the trigger only when it was inside the drawer (otherwise the person is working elsewhere).
+        close(focusIsInDrawer());
     }
 
     function init() {
