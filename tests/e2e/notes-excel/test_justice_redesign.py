@@ -371,6 +371,11 @@ def chrome(sess, m, flow, problems, ev):
         if check(problems, link, f"{flow}/all-desks: no 'all desks' link on a desk page"):
             check(problems, "rows=desks" in link["href"] and "desk=" not in link["href"], f"{flow}/all-desks: href {link['href']}")
             check(problems, "←" in link["text"], f"{flow}/all-desks: the link text {link['text']!r} has no arrow")
+            # the arrow is literal (plan 5.1) and is mirrored in he-IL so it points the reading direction, like the period arrows
+            if rtl:
+                check(problems, link["tr"] not in ("none", ""), f"he/all-desks: the 'all desks' arrow is not mirrored ({link['tr']!r})")
+            else:
+                check(problems, link["tr"] in ("none", ""), f"en/all-desks: the 'all desks' arrow must not be flipped ({link['tr']!r})")
         ui.shot(page, f"justice_{flow}_one_desk")
         # the desk page: 7 people and the caption
         ts = tables(page)
