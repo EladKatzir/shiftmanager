@@ -493,3 +493,86 @@ test('Retry after a failed first load asks for the fragment again and shows it',
     assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is shown');
     assert.equal(s.error.hasAttribute('hidden'), true);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1 (I3): the custom compare period inside the drawer.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The compare form of the drawer (_JusticeTabs.cshtml, drawer mode): the list, and the custom dates with their Apply inside a <details>. */
+function compareForm(s, selectValue, dates) {
+    const root = fragmentRoot(s);
+    const select = s.n('select', { name: 'cmp', 'data-justice-fragment-select': '' });
+    select.value = selectValue;
+    const from = s.n('input', { type: 'date', name: 'cmpFrom', value: dates.from });
+    const to = s.n('input', { type: 'date', name: 'cmpTo', value: dates.to });
+    const apply = s.n('button', { type: 'submit', class: 'btn btn-ghost btn-sm justice-form__apply' });
+    const details = s.n('details', { class: 'justice-compare__custom' }, [s.n('summary'), from, to, apply]);
+    const form = s.n('form', { method: 'get', action: '/Admin/Analytics', class: 'justice-form justice-form--compare', 'data-justice-fragment-form': '' }, [
+        s.n('input', { type: 'hidden', name: 'handler', value: 'Fragment' }),
+        s.n('input', { type: 'hidden', name: 'host', value: 'shifts' }),
+        s.n('input', { type: 'hidden', name: 'basis', value: 'equalshare' }),
+        select, details
+    ]);
+    root.appendChild(form);
+    return { form, select, details, from, to, apply };
+}
+
+test('choosing "Custom" in the drawer compare list fetches nothing: it opens the dates and puts the cursor in the first one', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const c = compareForm(s, 'custom', { from: '', to: '' });
+    assert.equal(c.details.hasAttribute('open'), false, 'the dates start closed');
+    const before = s.calls.length;
+
+    s.doc.dispatch('change', c.select);
+    await settle();
+
+    assert.equal(s.calls.length, before, 'nothing is fetched until the dates are applied (a request with cmp=custom and no dates would read as "no comparison")');
+    assert.equal(c.details.hasAttribute('open'), true, 'the dates are opened');
+    assert.equal(s.doc.activeElement, c.from, 'the first date input has the focus');
+});
+
+test('Apply inside the custom dates sends cmp=custom with both dates, even when the list still says "No comparison"', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const c = compareForm(s, '', { from: '2026-11-01', to: '2026-11-07' });
+
+    const event = s.doc.dispatch('submit', c.form, { submitter: c.apply });
+    await settle();
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=custom&cmpFrom=2026-11-01&cmpTo=2026-11-07');
+});
+
+test('Apply inside the custom dates after "Custom" was chosen in the list keeps cmp=custom, and Enter in a date (no submitter, focus in the dates) does the same', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const c = compareForm(s, 'custom', { from: '2026-11-01', to: '2026-11-07' });
+
+    s.doc.dispatch('submit', c.form, { submitter: c.apply });
+    await settle();
+    const expected = '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=custom&cmpFrom=2026-11-01&cmpTo=2026-11-07';
+    assert.equal(s.calls[s.calls.length - 1].url, expected);
+
+    const d = compareForm(s, 'prev', { from: '2026-11-01', to: '2026-11-07' });
+    d.to.focus();
+    s.doc.dispatch('submit', d.form);                     // a browser without event.submitter: the focused control tells where it came from
+    await settle();
+    assert.equal(s.calls[s.calls.length - 1].url, expected, 'cmp=custom wins over a preset still selected in the list');
+});
+
+test('Apply inside the custom dates with a date missing does not turn the comparison into a custom one', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const c = compareForm(s, 'prev', { from: '', to: '2026-11-07' });
+
+    s.doc.dispatch('submit', c.form, { submitter: c.apply });
+    await settle();
+
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=prev&cmpFrom=&cmpTo=2026-11-07',
+        'the form is sent as it stands: the server reads the list');
+});
