@@ -33,7 +33,9 @@ public sealed class AnalyticsPeriodPresetsMarkupTests
 
         page.Should().NotContain("DateTime.UtcNow", "PD-7: the page reads the model's server-local date");
         page.Should().Contain("_JusticeTabs.cshtml").And.Contain("Model.Tabs");
-        page.Should().Contain("justice-tabs.css").And.NotContain("justice.css\"", "the old stylesheet is no longer linked");
+        page.Should().Contain("justice-tabs.css");
+        // the only Justice stylesheet the page links is the shared renderer's (the pre-redesign one is deleted; JusticeRetiredCodeTests pins that too)
+        System.Text.RegularExpressions.Regex.Matches(page, "href=\"~/css/(justice[^\"?]*)").Select(m => m.Groups[1].Value).Should().Equal("justice-tabs.css");
     }
 
     [Fact]
