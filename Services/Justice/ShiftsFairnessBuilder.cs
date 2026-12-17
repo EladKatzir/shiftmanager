@@ -77,7 +77,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
         var deskById = deskRows.ToDictionary(d => d.Id);
 
         var table = query.Rows == FairnessRowsMode.Desks
-            ? BuildDesksTable(query, access, deskRows, persons)
+            ? BuildDesksTable(query, access, deskRows, persons, usage.Types)
             : BuildPeopleTable(query, deskById, persons);
 
         var options = isTech
@@ -177,7 +177,11 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
         public required int[] BucketDone { get; init; }
         public required int[] BucketPlanned { get; init; }
         public required List<FairnessDetail> Details { get; init; }
+        /// <summary>Shift type id to (done, planned): what a desk row merges, by type and never by display name.</summary>
+        public required IReadOnlyDictionary<int, (int Done, int Planned)> Counts { get; init; }
     }
+
+    private static readonly IReadOnlyDictionary<int, (int Done, int Planned)> NoCounts = new Dictionary<int, (int Done, int Planned)>();
 
     private static List<Person> BuildPersons(IReadOnlyList<PoolPerson> pool, LoadedUsage usage)
     {
@@ -186,11 +190,12 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
         {
             var bucketDone = new int[Buckets.Length];
             var bucketPlanned = new int[Buckets.Length];
-            var details = new List<FairnessDetail>();
             var done = 0;
             var planned = 0;
+            IReadOnlyDictionary<int, (int Done, int Planned)> byType = NoCounts;
             if (usage.ByUser.TryGetValue(member.Id, out var own))
             {
+                byType = own.ByType;
                 foreach (var (typeId, counts) in own.ByType)
                 {
                     var type = usage.Types[typeId];
@@ -198,20 +203,26 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
                     bucketPlanned[(int)type.Bucket] += counts.Planned;
                     done += counts.Done;
                     planned += counts.Planned;
-                    details.Add(new FairnessDetail(type.Bucket, type.Name, counts.Done, counts.Planned));
                 }
             }
-            details.Sort(CompareDetails);
-            persons.Add(new Person { Pool = member, Done = done, Planned = planned, BucketDone = bucketDone, BucketPlanned = bucketPlanned, Details = details });
+            persons.Add(new Person
+            {
+                Pool = member, Done = done, Planned = planned, BucketDone = bucketDone, BucketPlanned = bucketPlanned,
+                Details = DetailsOf(byType, usage.Types), Counts = byType,
+            });
         }
         return persons;
     }
 
-    private static int CompareDetails(FairnessDetail a, FairnessDetail b)
-    {
-        var byBucket = a.Bucket.CompareTo(b.Bucket);
-        return byBucket != 0 ? byBucket : string.Compare(a.Name, b.Name, StringComparison.Ordinal);
-    }
+    /// <summary>Details ordered by bucket, then name, then type id (so two types of one name keep a fixed order).</summary>
+    private static List<FairnessDetail> DetailsOf(
+        IEnumerable<KeyValuePair<int, (int Done, int Planned)>> counts, IReadOnlyDictionary<int, TypeInfo> types)
+        => counts.Select(kv => (Type: types[kv.Key], kv.Value.Done, kv.Value.Planned))
+            .OrderBy(x => x.Type.Bucket)
+            .ThenBy(x => x.Type.Name, StringComparer.Ordinal)
+            .ThenBy(x => x.Type.Id)
+            .Select(x => new FairnessDetail(x.Type.Bucket, x.Type.Name, x.Done, x.Planned))
+            .ToList();
 
     private static string PersonName(PoolPerson person)
         => string.IsNullOrWhiteSpace(person.DisplayName) ? $"#{person.Id}" : person.DisplayName;
@@ -299,7 +310,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
     // ---------------------------------------------------------------- Desks mode
 
     private static FairnessTable BuildDesksTable(
-        FairnessQuery query, FairnessAccess access, List<DeskInfo> deskRows, List<Person> persons)
+        FairnessQuery query, FairnessAccess access, List<DeskInfo> deskRows, List<Person> persons, IReadOnlyDictionary<int, TypeInfo> types)
     {
         var n = persons.Count;
         var byDesk = persons.GroupBy(p => p.Pool.DeskId).ToDictionary(g => g.Key, g => g.ToList());
@@ -340,7 +351,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
                 DifferencePercent: FairnessMath.Percent(total, expected),
                 Flag: FairnessMath.GroupFlag(total, expected, FairnessUnit.Shifts, flagsEnabled, people),
                 Breakdown: cells,
-                Details: DeskDetails(members),
+                Details: DeskDetails(members, types),
                 IsDrillable: drillable,
                 IsLocked: people > 0 && !drillable,
                 AvatarUrl: null,
@@ -372,19 +383,19 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
             Then: null);
     }
 
-    /// <summary>A desk's details: the same shape as a person's, summed over the desk's people.</summary>
-    private static List<FairnessDetail> DeskDetails(List<Person> members)
+    /// <summary>
+    /// A desk's details: the same shape as a person's, one entry per shift TYPE (plan 4.7 step 7b), summed over the desk's people.
+    /// Merged by type id, never by display name: two types that share a name stay two details.
+    /// </summary>
+    private static List<FairnessDetail> DeskDetails(List<Person> members, IReadOnlyDictionary<int, TypeInfo> types)
     {
-        var merged = new Dictionary<(ShiftBucket Bucket, string Name), (int Done, int Planned)>();
-        foreach (var detail in members.SelectMany(m => m.Details))
+        var merged = new Dictionary<int, (int Done, int Planned)>();
+        foreach (var (typeId, counts) in members.SelectMany(m => m.Counts))
         {
-            var key = (detail.Bucket, detail.Name);
-            var (done, planned) = merged.GetValueOrDefault(key);
-            merged[key] = (done + detail.Done, planned + detail.Planned);
+            var (done, planned) = merged.GetValueOrDefault(typeId);
+            merged[typeId] = (done + counts.Done, planned + counts.Planned);
         }
-        var details = merged.Select(kv => new FairnessDetail(kv.Key.Bucket, kv.Key.Name, kv.Value.Done, kv.Value.Planned)).ToList();
-        details.Sort(CompareDetails);
-        return details;
+        return DetailsOf(merged, types);
     }
 
     // ---------------------------------------------------------------- job-type options

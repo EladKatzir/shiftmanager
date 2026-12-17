@@ -308,5 +308,19 @@ public class ShiftsDesksModeTests
         s.Details.Select(d => (d.Bucket, d.Name, d.Done, d.Planned)).Should().Equal(
             (ShiftBucket.Morning, "MORNING", 17, 3),
             (ShiftBucket.Night, "NIGHT", 13, 2));
+
+        // One detail per shift TYPE (plan 4.7 step 7b), merged by type id and never by display name: two types that share a name
+        // in one bucket stay two details, each with its own counts, in a fixed order (type id breaks the tie).
+        using var twins = new JusticeB3World();
+        twins.Basic(people: 2);
+        twins.ShiftType(105, "MORNING_B", 8, 16, nameEn: "MORNING");
+        twins.Shift(1, JusticeB3World.MorningType, new DateOnly(2026, 12, 3), 10);
+        twins.Shift(2, 105, new DateOnly(2026, 12, 4), 10);
+        twins.Shift(2, 105, new DateOnly(2026, 12, 5), 10);
+        twins.Save();
+
+        Desk(await DesksAsync(twins), 10).Details.Select(d => (d.Bucket, d.Name, d.Done, d.Planned)).Should().Equal(
+            (ShiftBucket.Morning, "MORNING", 1, 0),
+            (ShiftBucket.Morning, "MORNING", 2, 0));
     }
 }
