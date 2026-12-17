@@ -1768,6 +1768,7 @@ public class ShiftsModel : PageModel
         var molecule = await _db.Molecules.AsNoTracking().FirstOrDefaultAsync(m => m.Id == moleculeId, ct);
 
         // The calendar's job type only names the comparison group of an untyped shift type, and only when the molecule offers it.
+        // SECURITY-AUDITED: SAFE — the job types the page's own (already authorized) molecule offers; only a membership test on the calendar's job type id.
         int? groupJobTypeId = shiftTypeJobTypeId;
         if (groupJobTypeId is null && JobTypeId is int calendarJobTypeId && molecule is not null && molecule.Type != MoleculeType.Tech
             && await JobTypeService.JobTypesOfMolecule(_db.JobTypes.IgnoreQueryFilters(), molecule).AnyAsync(jt => jt.Id == calendarJobTypeId, ct))
