@@ -54,11 +54,12 @@ public sealed class OnCallSwitchOffPinTests
     //   body:    the trigger's data-justice-endpoint is replaced by data-justice-fragment-url and data-justice-helper-url (the server-rendered fragment and
     //            the candidate helper; the OnCall host adds fmol / period / from to the first); the drawer's scope chip (justice-drawer__scope) is gone;
     //            the drawer's content block lost its verdict strip, "Where to focus" list, equity ribbon (and so the ribbon aria label) and footer link,
-    //            and is now an empty target for the server-rendered Analytics fragment.
+    //            and is now an empty target for the server-rendered Analytics fragment; the candidate view's Back button is named with the Back key
+    //            (review round 1, M10: its aria-label was the drawer's close label), which changes the two BODY pins once more (the scripts pins did not move).
     //   scripts: the <link> of justice-tabs.css and the <script> of justice.js (the shared tabs renderer's styles and delegated code), before
     //            justice-panel.css / justice-panel.js.
     // Nothing else of the page changed (the Razor comments around the drawer were reworded; they render nothing).
-    internal const string PinEmptyBody = "5E7AA09A730860B15CCF922755B91986ADEBB0031EDAD5AB336B5978B30D3F5F";
+    internal const string PinEmptyBody = "ABEA864692D9E5D020E660228CE190B4724A6CC2F2F07798F35D73E23F4F4172";
     // The scripts section is the BASE bytes except one block: the On-Call search filter (C17, always on, OD-01). These two pins
     // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
     // hold the section as it is now.
@@ -66,7 +67,7 @@ public sealed class OnCallSwitchOffPinTests
     // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
     // D17 (PT-04 follow-up): the rich model has Just mine on, and the previous / next links now keep it, so the only byte difference to the pin before is
     // two additions in the toolbar: `&amp;JustMine=True` after `DutyTypeFilter=0` in the previous and in the next href (always-on fix; Just mine off renders the base bytes).
-    internal const string PinRichBody = "2972F83A01A47834EDCCF536F185B1549352507DEAB52786B64A1E308D7C5989";
+    internal const string PinRichBody = "75C9AE834EE9AF71F214C213B017AD7A08819165FCE861721CBA3585383A94EA";
     internal const string PinRichScriptsWithoutC17 = "B2FB53666B711AC47307456A0BF761D1ED7B55792DCB1C08FE410F0920745971";
     internal const string PinEmptyScripts = "77DA9860E592F76AA3EFADEE4CD154BA2F555F6F1907599B6B80D7C3C9B7F2B5";
     internal const string PinRichScripts = "B6189F83EB90700ED8AF30F92389765EC3185317E24ABBFD75C8BCE6A4CC4E38";
