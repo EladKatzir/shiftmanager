@@ -164,7 +164,8 @@
     // Open / close and the four views (loading, error, main, candidates)
     // -----------------------------------------------------------------
 
-    function open() {
+    /** `focusIn`: opened from the toolbar button, so the keyboard focus moves into the drawer (a grid cell that opens it keeps the focus in the grid). */
+    function open(focusIn) {
         if (!drawer) return;
         if (closeTimer) { window.clearTimeout(closeTimer); closeTimer = null; }
         drawer.removeAttribute('hidden');
@@ -172,6 +173,7 @@
         drawer.classList.add('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'false');
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
+        if (focusIn) focusElement($('[data-justice-close]', drawer));
 
         if (!hasContent && !isLoading) {
             loadFragment(fragmentUrl);
@@ -903,7 +905,7 @@
         if (trig) {
             e.preventDefault();
             if (isOpen()) close(true);
-            else open();
+            else open(true);
             return;
         }
 

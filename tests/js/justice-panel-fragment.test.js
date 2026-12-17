@@ -730,7 +730,9 @@ test('focus: a focus outside the drawer is never taken when the drawer loads or 
 
     click(s, s.trigger);
     await settle();
-    assert.equal(s.doc.activeElement, outside, 'opening the drawer leaves the focus where it was');
+    // Final fix wave (M3), a deliberate change of this pin: the toolbar button moves the focus into the drawer (its Close button); a grid cell that opens it does not (the hole tests).
+    assert.equal(s.doc.activeElement, s.closeBtn, 'opening from the toolbar button moves the focus to Close');
+    outside.focus();
 
     click(s, q(s, 'a[data-justice-fragment-link]'));
     await settle();
