@@ -39,4 +39,29 @@ public class JusticeFormControlsCssTests
         colours.Should().NotBeEmpty("a <button> with no colour rule is black on the dark theme's surface");
         colours.Should().OnlyContain(c => c.StartsWith("var(--", StringComparison.Ordinal), "the colour comes from the theme, not from a literal");
     }
+
+    /// <summary>
+    /// The desk / molecule name links of the rows. The dark theme paints every anchor with <c>:root[data-theme="dark"] a { color: var(--primary) }</c>
+    /// (specificity 0,2,1), which is 4.28:1 on a dark row surface (found by the B5 e2e probe), so these three selectors keep the text colour with
+    /// <c>!important</c>: nothing weaker than that can beat the anchor rule.
+    /// </summary>
+    [Fact]
+    public void TheNameLinksOfTheRows_KeepTheTextColour_WithImportant_AgainstTheDarkThemesAnchorRule()
+    {
+        var css = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "justice-tabs.css"), "");
+        var wanted = new[] { ".fair-name a", ".fair-crow__name a", ".fair-crow__l1 a" };
+
+        var found = new Dictionary<string, string>();
+        foreach (Match rule in Regex.Matches(css, @"(?<sel>[^{};]+?)\s*\{(?<body>[^{}]*)\}"))
+        {
+            var selectors = rule.Groups["sel"].Value.Split(',').Select(s => Regex.Replace(s.Trim(), @"\s+", " ")).ToList();
+            var colour = Regex.Match(rule.Groups["body"].Value, @"(?<![\w-])color\s*:\s*(?<v>[^;]+)");
+            if (!colour.Success) continue;
+            foreach (var selector in wanted.Where(selectors.Contains))
+                found[selector] = Regex.Replace(colour.Groups["v"].Value.Trim(), @"\s+", " ");
+        }
+
+        found.Keys.Should().BeEquivalentTo(wanted, "each name link selector must carry a colour rule");
+        found.Values.Should().OnlyContain(v => v == "var(--text) !important");
+    }
 }

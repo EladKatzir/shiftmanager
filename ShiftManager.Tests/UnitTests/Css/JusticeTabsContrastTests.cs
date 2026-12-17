@@ -98,6 +98,8 @@ public class JusticeTabsContrastTests
     }
 
     // ---- the nine pairs ---------------------------------------------------------------------------------------------------------
+    // Review round 1 (M9): pair 1 also carries the Apply buttons of the page's forms (.justice-form__apply, found black on the dark surface by the B5 e2e probe):
+    // body text and the Apply button text both sit on the page / table surface, so one row serves both and the nine-pair count is unchanged.
 
     /// <summary>One pair: the foreground (selector, property) against the background (selector, property), at least <paramref name="Minimum"/>:1.</summary>
     private sealed record Pair(string Name, (string Selector, string Property)[] Foregrounds, (string Selector, string Property) Background, double Minimum);
@@ -106,7 +108,7 @@ public class JusticeTabsContrastTests
 
     private static readonly Pair[] Pairs =
     [
-        new("1 body text on the table", [(".fair-table td", "color"), (".fair-table th", "color")], (Row, "background"), 4.5),
+        new("1 body text on the table", [(".fair-table td", "color"), (".fair-table th", "color"), (".justice-form__apply", "color")], (Row, "background"), 4.5),
         new("2 muted text (grey rows, dashes)", [(".fair-table .fair-row--muted td", "color"), (".fair-table .fair-row--muted th", "color"), (".fair-notcounted-caption", "color")], (Row, "background"), 4.5),
         new("3 locked-row text", [(".fair-table .fair-row--locked td", "color"), (".fair-table .fair-row--locked th", "color")], (Row, "background"), 4.5),
         new("4 over chip", [(".fair-chip--over", "color")], (".fair-chip--over", "background"), 4.5),
