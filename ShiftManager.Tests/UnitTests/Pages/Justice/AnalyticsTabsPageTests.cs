@@ -320,6 +320,25 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 
     // ---- the fragment and its focus list ----------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Review round 1 (M4): when the service throws, the fragment used to answer 200 with an empty view, so the drawer drew an empty table and never
+    /// reached its <c>[data-justice-error]</c> state (which only a non-2xx answer triggers). The full page keeps its inline error.
+    /// </summary>
+    [Fact]
+    public async Task Fragment_WhenTheViewCannotBeBuilt_AnswersAServerError_AndThePageKeepsItsInlineError()
+    {
+        _kit.Allow([1], AllDesks);
+        _kit.Fake.Setup(s => s.GetFairnessViewAsync(It.IsAny<FairnessQuery>(), It.IsAny<FairnessAccess>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("the builder broke"));
+
+        var fragment = await _kit.FakeModel("handler=Fragment&host=shifts&tab=shifts&mol=1").OnGetFragmentAsync(CancellationToken.None);
+        fragment.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().BeGreaterThanOrEqualTo(500);
+
+        var page = _kit.FakeModel("tab=shifts&mol=1");
+        (await page.OnGetAsync(CancellationToken.None)).Should().BeOfType<PageResult>();
+        page.Error.Should().NotBeNullOrEmpty();
+    }
+
     [Fact]
     public async Task Fragment_ReturnsTheSharedPartialForTheDrawer()
     {
