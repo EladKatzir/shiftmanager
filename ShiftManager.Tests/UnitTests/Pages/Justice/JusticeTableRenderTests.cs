@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using ShiftManager.Models;
 using ShiftManager.Services;
@@ -112,6 +113,16 @@ public sealed class JusticeTableRenderTests
         (C(page, "d2", "b-morning"), C(page, "d2", "b-night")).Should().Be(("50", "23"));
         page.Row("d1").Single("td[data-fair-col=\"total\"]").Select(".fair-chip--over").Should().HaveCount(1);
         page.Row("d2").Single("td[data-fair-col=\"total\"]").Select(".fair-chip").Should().BeEmpty("7 is under 25% of 80");
+
+        // G3 Night cells (plan 7.4): S 15 against a fair share of 9.9 is +5.1, +52% -> tinted over; L 23 against 28.1 is -5.1, -18% -> not tinted
+        // (under 25% of the share); Morning S is only +10% and Morning L -4%, so neither of those is tinted either
+        Cols(page, "d1", "b-night").Should().Equal("15");
+        page.Row("d1").Single("td[data-fair-col=\"b-night\"]").HasClass("fair-cell--over").Should().BeTrue("Night S is +52% and +5.1 over its fair share");
+        page.Row("d1").Single("td[data-fair-col=\"b-night\"]").HasClass("fair-cell--under").Should().BeFalse();
+        page.Row("d2").Single("td[data-fair-col=\"b-night\"]").HasClass("fair-cell--over").Should().BeFalse();
+        page.Row("d2").Single("td[data-fair-col=\"b-night\"]").HasClass("fair-cell--under").Should().BeFalse("Night L is -18%, under the 25% flag");
+        page.Row("d1").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--over").Should().BeFalse("Morning S is only +10%");
+        page.Row("d2").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--under").Should().BeFalse("Morning L is only -4%");
     }
 
     [Fact]
@@ -616,13 +627,30 @@ public sealed class JusticeTableRenderTests
         {
             var domId = row.Attr("data-fair-row")!;
             var text = compact.Row(domId).InnerText();
+            var compactTokens = NumberTokens(text);
             foreach (var cell in row.Select("td[data-fair-col]"))
             {
                 var col = cell.Attr("data-fair-col")!;
                 var value = (cell.First(".fair-num") ?? cell).InnerText();
                 if (value is "" or "—") continue;
-                text.Should().Contain(value, "the {0} figure of row {1} on the {2} table must reach the drawer (compare: {3})", col, domId, tableName, compare);
+
+                // token level: "5.0" is not found inside "15.0", "+7" not inside "+70"; a value with no number in it (a word) falls back to its text
+                var tokens = NumberTokens(value);
+                if (tokens.Count == 0)
+                {
+                    text.Should().Contain(value, "the {0} figure of row {1} on the {2} table must reach the drawer (compare: {3})", col, domId, tableName, compare);
+                    continue;
+                }
+                foreach (var token in tokens)
+                    compactTokens.Should().Contain(token, "the {0} figure '{1}' of row {2} on the {3} table must reach the drawer as its own number (compare: {4})", col, value, domId, tableName, compare);
             }
         }
     }
+
+    /// <summary>
+    /// The numbers of a text as whole tokens: an optional sign (+, - or the minus sign U+2212) and digits with one decimal part, then an optional %.
+    /// A trailing hours unit (h) is not part of the number (the drawer prints "0.0h" where the full page's column header says hours).
+    /// </summary>
+    private static List<string> NumberTokens(string text)
+        => Regex.Matches(text, @"(?<![\d.,])[+\u2212-]?\d+(?:[.,]\d+)?%?").Select(m => m.Value).ToList();
 }
