@@ -148,6 +148,18 @@ public sealed class HelpPagesContentTests
         He[stem + "_A"].Should().Contain(he, $"{stem}_A HE");
     }
 
+    // Review of B6 (fix round 1): three Hebrew sentences of the Justice Help read as translations of the English. Each row names the calque that must
+    // be gone and the natural wording that replaces it.
+    [Theory]
+    [InlineData("Help_Cal_Justice", "ביצע או תוכנן לו", "למי יש יותר, או פחות, עבודה שבוצעה או מתוכננת")]
+    [InlineData("Help_Admin_Justice", "גורם לו לעקוב אחר", "קובע אותו לפי מספר האנשים")]
+    [InlineData("Help_Admin_Justice", "פתחו את תובנות ▸ אנליטיקה לדף", "כדי להגיע לדף צדק המלא פתחו את")]
+    public void A630Justice_HebrewReadsAsHebrew_NotAsATranslation(string stem, string calque, string natural)
+    {
+        He[stem + "_A"].Should().NotContain(calque, $"{stem}_A HE is a calque of the English");
+        He[stem + "_A"].Should().Contain(natural, $"{stem}_A HE");
+    }
+
     [Fact]
     public void TheNotesSection_IsOnTheHelpHub()
     {
