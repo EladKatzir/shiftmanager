@@ -287,8 +287,12 @@ describe('Justice table: the full page versus the drawer', () => {
             const select = node(doc, 'select', { name: 'cmp' });
             select.value = kind;
             const apply = node(doc, 'button', { type: 'submit', class: 'btn btn-ghost btn-sm justice-form__apply' });
+            const fromInput = node(doc, 'input', { type: 'date', name: 'cmpFrom' });
+            const toInput = node(doc, 'input', { type: 'date', name: 'cmpTo' });
+            fromInput.value = from;      // the fake DOM keeps a control's value as a property, not from its attribute
+            toInput.value = to;
             const f = node(doc, 'form', Object.assign({ method: 'get', class: 'justice-form justice-form--compare', 'data-fair-autosubmit': '' }, attrs), [
-                select, node(doc, 'input', { type: 'date', name: 'cmpFrom', value: from }), node(doc, 'input', { type: 'date', name: 'cmpTo', value: to }), apply]);
+                select, fromInput, toInput, apply]);
             return { form: f, select, apply };
         };
         const none = build({}, '', '2026-11-01', '2026-11-07');

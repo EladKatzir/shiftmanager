@@ -249,4 +249,22 @@
         else if (typeof form.submit === 'function') form.submit();
     });
 
+    /**
+     * Full page, compare form: Apply with BOTH custom dates filled means a custom comparison, even when "Custom dates" was never picked in the list
+     * (the list still shows "None" or a preset). Without this the form went out with cmp= and the dates were ignored: Apply did nothing.
+     * Only the Apply button (or Enter in a date, which the browser sends through that button) counts: the list's own auto-submit has no submitter
+     * and keeps the person's choice. The drawer's forms are the panel's business (justice-panel.js).
+     */
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || typeof form.closest !== 'function' || form.closest('.justice-drawer')) return;
+        var submitter = e.submitter;
+        if (!submitter || !submitter.classList || !submitter.classList.contains('justice-form__apply')) return;
+        var select = form.querySelector('select[name="cmp"]');
+        var from = form.querySelector('input[name="cmpFrom"]');
+        var to = form.querySelector('input[name="cmpTo"]');
+        if (!select || !from || !to || !from.value || !to.value) return;
+        select.value = 'custom';
+    });
+
 })();
