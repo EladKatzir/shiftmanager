@@ -63,6 +63,10 @@
      * Kept across loads (a second load starts when the focus is already gone) until the latest one ends.
      */
     var pendingFocus = null;
+    /** The timer that hides a closed drawer when its slide-out has ended (open() cancels it). */
+    var closeTimer = null;
+    /** The slide-out of the drawer lasts 220 ms (justice-panel.css); the hide waits a little longer. */
+    var SLIDE_OUT_MS = 240;
 
     function $(sel, root) {
         return (root || document).querySelector(sel);
@@ -162,8 +166,10 @@
 
     function open() {
         if (!drawer) return;
-        drawer.classList.add('justice-drawer--open');
+        if (closeTimer) { window.clearTimeout(closeTimer); closeTimer = null; }
         drawer.removeAttribute('hidden');
+        drawer.removeAttribute('inert');
+        drawer.classList.add('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'false');
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
 
@@ -181,6 +187,13 @@
         if (!drawer) return;
         drawer.classList.remove('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'true');
+        // A closed drawer must not stay in the tab order: inert at once, hidden for good when the slide-out has ended.
+        drawer.setAttribute('inert', '');
+        if (closeTimer) window.clearTimeout(closeTimer);
+        closeTimer = window.setTimeout(function () {
+            closeTimer = null;
+            if (!isOpen()) drawer.setAttribute('hidden', '');
+        }, SLIDE_OUT_MS);
         if (trigger) {
             trigger.setAttribute('aria-expanded', 'false');
             if (returnFocus && typeof trigger.focus === 'function') trigger.focus();
