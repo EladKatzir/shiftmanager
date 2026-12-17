@@ -82,5 +82,5 @@ The "planned later" Justice work from the owner's playtest (O8) is built. The fu
 - **Still there:** comparing two periods ("Compare with": previous period, the same dates a month earlier, custom dates; now with both numbers) and "By size / Equal share" (now by eligible headcount; the old targets and slot counts are no longer used).
 - **New:** Shifts by desk; the on-call pool on the Users page (People ▸ People).
 - **Fixed:** the drawer's dates match the calendar; test desks no longer appear.
-- **Database:** one new table, `UserOnDutyPools` (migration `AddUserOnDutyPool`), additive. Total migrations since 6.2.0: 4.
+- **Database:** one new table, `UserOnDutyPools` (migration `AddUserOnDutyPool`), additive. Migrations since 6.2.0 (and 6.2.1): 1; 8 since 6.1.0.
 - **Help:** three new answers, English and Hebrew.
