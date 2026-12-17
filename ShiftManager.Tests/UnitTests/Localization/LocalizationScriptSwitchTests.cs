@@ -30,6 +30,9 @@ public sealed class LocalizationScriptSwitchTests
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
 
+    // Final fix wave (M5): both pins re-captured again. The only byte difference to the B6 pins is three new Justice panel entries, in both languages:
+    // Justice_Panel_Err_NoScope, _NoInstance and _OutOfArea (the sentences the preview shows for the helper's no_scope / no_instance / no_molecule / other_area codes),
+    // written right after Justice_Panel_CandidatesLoadFailed.
     // Justice redesign B6 (plan 5.6 "resx cleanup"): both pins re-captured again. The only byte difference to the B5 pins is that the four Justice panel
     // entries no script reads are no longer written: Justice_Panel_Actual, _OpenOnCalendar (nothing reads them) and _ChoreTypeLabel, _ChoreTitlePlaceholder
     // (the panel markup renders them server-side), in both languages.
@@ -39,10 +42,10 @@ public sealed class LocalizationScriptSwitchTests
     // above them changed from "// Justice Panel (justice-panel.js) — Phase 2b/2c eligibility + preview labels" to
     // "// Justice Panel (justice-panel.js): fragment load, eligibility + preview labels" (the partial writes that comment into the page's script).
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), en-US.</summary>
-    internal const string PinEnglish = "B2F13C5BBF8AD9E81A8A4AC6B6A78DD1C762D4149AAE49519AA89B77779B4369";
+    internal const string PinEnglish = "9E10256B7A7E6DD1A59BD1891ACF99D91B9A523DE60D92F8E9E4B34DAF433790";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "BB413326A295A328F1C6DF1966853BA904C587B12B0F5CD328AD62771695412F";
+    internal const string PinHebrew = "7D8B572104CAF255BF27080BD1F4EEB9D736BAD7E4486C86E1E14DE2643D1580";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =
