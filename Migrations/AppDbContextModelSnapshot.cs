@@ -4866,6 +4866,37 @@ namespace ShiftManager.Migrations
                     b.ToTable("UserNotifications");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.UserOnDutyPool", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("SetAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SetByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TypeValue")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SetByUserId");
+
+                    b.HasIndex("UserId", "TypeValue")
+                        .IsUnique();
+
+                    b.ToTable("UserOnDutyPools");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.UserRoleAssignment", b =>
                 {
                     b.Property<int>("Id")
@@ -7043,6 +7074,22 @@ namespace ShiftManager.Migrations
 
             modelBuilder.Entity("ShiftManager.Models.UserNotification", b =>
                 {
+                    b.HasOne("ShiftManager.Models.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.UserOnDutyPool", b =>
+                {
+                    b.HasOne("ShiftManager.Models.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("SetByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ShiftManager.Models.AppUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
