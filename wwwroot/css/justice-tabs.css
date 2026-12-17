@@ -91,6 +91,11 @@
     min-inline-size: 0;
 }
 
+.justice-form__apply {
+    /* a <button class="btn btn-ghost">: the global .btn states no text colour, so the browser's black ButtonText would show on the dark surface */
+    color: var(--text);
+}
+
 .justice-compare__custom {
     display: inline-flex;
     flex-wrap: wrap;
