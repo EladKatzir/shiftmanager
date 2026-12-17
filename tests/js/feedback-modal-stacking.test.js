@@ -45,6 +45,7 @@ function world() {
     doc.documentElement = element('html');
     doc.documentElement.lang = 'en';
     doc.body = element('body');
+    doc.body.style.overflow = '';
     doc.body.appendChild = (child) => { if (child.id) byId.set(child.id, child); return child; };
     doc.getElementById = (id) => byId.get(id) || null;
     const win = { document: doc, navigator: {}, setTimeout, clearTimeout, console, Promise, AppLocalizer: {} };

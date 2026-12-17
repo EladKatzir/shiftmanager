@@ -75,6 +75,14 @@
     transform: translateX(-100%);
 }
 
+/* While a FeedbackModal is open (feedback-modal.js marks the root; the override-warning confirm of "Make it real", every error dialog) the drawer steps
+   BELOW the dialog's backdrop (--z-modal + 1), so the dialog is on top and the backdrop dims the drawer too. At 640px and below the drawer is the whole
+   screen, and a dialog at 1052 under a drawer at 1100 was invisible. The toast layer (--z-toast, 1080) stays above the dialogs, which is why the dialogs
+   are not raised above the drawer instead. */
+html.feedback-modal-open .justice-drawer {
+    z-index: calc(var(--z-modal, 1050) - 1);
+}
+
 .justice-drawer[hidden] {
     /* keep CSS transitions working — visibility-only hide */
     display: flex !important;
