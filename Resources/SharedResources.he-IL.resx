@@ -17888,6 +17888,7 @@
   <data name="Users_OnCallPool_None" xml:space="preserve"><value>לא בשום מאגר</value></data>
   <data name="Users_OnCallPool_OfficerOnly" xml:space="preserve"><value>לקצינים בלבד</value></data>
   <data name="Users_OnCallPool_Saved" xml:space="preserve"><value>מאגר הכוננות עודכן עבור {0}</value></data>
+  <data name="Users_OnCallPool_EditFor" xml:space="preserve"><value>עריכת מאגר הכוננות עבור {0}</value></data>
   <data name="Error_OnCallPool_OfficerOnly" xml:space="preserve"><value>{0} מיועד לקצינים בלבד.</value></data>
   <data name="Error_OnCallPool_UnknownType" xml:space="preserve"><value>סוג כוננות לא מוכר.</value></data>
   <data name="AuditAction_OnCallPoolChanged" xml:space="preserve"><value>מאגר הכוננות שונה</value></data>

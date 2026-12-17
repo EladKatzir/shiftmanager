@@ -17928,6 +17928,7 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Users_OnCallPool_None" xml:space="preserve"><value>Not in any pool</value></data>
   <data name="Users_OnCallPool_OfficerOnly" xml:space="preserve"><value>Officers only</value></data>
   <data name="Users_OnCallPool_Saved" xml:space="preserve"><value>On-call pool updated for {0}</value></data>
+  <data name="Users_OnCallPool_EditFor" xml:space="preserve"><value>Edit on-call pool for {0}</value></data>
   <data name="Error_OnCallPool_OfficerOnly" xml:space="preserve"><value>{0} is for officers only.</value></data>
   <data name="Error_OnCallPool_UnknownType" xml:space="preserve"><value>Unknown duty type.</value></data>
   <data name="AuditAction_OnCallPoolChanged" xml:space="preserve"><value>On-call pool changed</value></data>
