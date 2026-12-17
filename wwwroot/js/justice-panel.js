@@ -302,9 +302,14 @@
             if (srcCell) srcCell.classList.add('js-hole-active');
         }
 
+        // The Shifts handler binds rowId as the ShiftType id (an int) while the grid names its rows "shift-<id>": send the bare id.
+        // The Chores and On-call handlers read their own "user-N" / "dutytype-N" ids, so those stay as they are.
+        var rowParam = String(hole.rowId);
+        var shiftRow = calendarKind === 'shifts' ? /^shift-(\d+)$/.exec(rowParam) : null;
+        if (shiftRow) rowParam = shiftRow[1];
         var extra = hole.shiftInstanceId
             ? '&shiftInstanceId=' + encodeURIComponent(String(hole.shiftInstanceId)) + '&date=' + encodeURIComponent(String(hole.date))
-            : '&rowId=' + encodeURIComponent(String(hole.rowId)) + '&date=' + encodeURIComponent(String(hole.date));
+            : '&rowId=' + encodeURIComponent(rowParam) + '&date=' + encodeURIComponent(String(hole.date));
         var url = buildHelperUrl('JusticeEligibility', extra);
         if (!url) {
             showError('No eligibility endpoint');
