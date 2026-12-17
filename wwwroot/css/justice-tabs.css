@@ -280,6 +280,8 @@
     margin: 0;
     font-size: 13px;
     color: var(--text);
+    /* a long unbroken name (no spaces) wraps instead of widening the drawer or the page */
+    overflow-wrap: anywhere;
 }
 
 .fair-notcounted-caption {
@@ -295,6 +297,8 @@
 .fair-scroll {
     overflow-x: auto;
     max-inline-size: 100%;
+    /* the table holds absolutely positioned visually-hidden spans: without a positioned scroll box they escape its clip and widen the page */
+    position: relative;
 }
 
 .fair-table {
@@ -658,6 +662,12 @@
     align-items: center;
     gap: var(--space-1);
     font-weight: 600;
+}
+
+.fair-crow__l1 .fair-name__text {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
 }
 
 .fair-crow__l2,
