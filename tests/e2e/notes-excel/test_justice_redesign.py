@@ -15,6 +15,7 @@ Sections (a failing or crashing section is RECORDED as a problem and the run con
   interact             sort by keyboard, Desks mode (open a desk, back), basis (By size to Equal share changes the fair-share columns, never the Total, and
                        is absent on a person table), compare (Previous period: the Then column equals the Previous arrow, clear), the capped notes, the CSV
   drawer/<calendar>    the drawer of each calendar: the right tab, the period and the job type carried, "Open full view" keeps basis / rows / compare
+                       (drawer/<calendar>/custom-compare: choosing Custom in the compare list fetches nothing and opens its dates; Apply sends cmp=custom)
   drawer/narrow        380 px compact layout and 375 px full screen without horizontal scroll (also with the 120-character name)
   drawer/serialize     changing the job-type select and then the compare select fetches the fragment with every field (real browser)
   drawer/hole          a grid hole cell clicked BEFORE any fragment arrived loads the candidates for the calendar's own dates
@@ -574,6 +575,36 @@ def drawers(sess, m, flow, problems, ev):
         expected = "קודם 28 ← עכשיו 35 (+7)" if rtl else "then 28 → now 35 (+7)"
         check(problems, expected in norm(line), f"{flow}/compare-line: the compact desk S line reads {norm(line)!r}, expected it to contain {expected!r}")
         ui.shot(page, f"justice_{flow}_drawer_compare")
+        page.keyboard.press("Escape")
+
+    # I3: "Custom" in the drawer's compare list opens its dates and asks for nothing; Apply inside them sends cmp=custom
+    with Section(problems, f"drawer/{flow}/custom-compare"):
+        page.set_viewport_size({"width": 1400, "height": 900})
+        go(page, cases[0][1])
+        open_drawer(page)
+        seen = []
+        on_request = lambda r: seen.append(r.url) if "handler=Fragment" in r.url else None
+        page.on("request", on_request)
+        try:
+            page.locator("[data-justice-drawer] #justice-cmp").select_option("custom")
+            page.wait_for_timeout(700)
+            st = page.evaluate("() => { const d = document.querySelector('[data-justice-drawer] details.justice-compare__custom'); const a = document.activeElement;"
+                               " return { open: !!d && d.open, focus: a ? a.getAttribute('name') : null }; }")
+            out["customCompareChoose"] = {"requests": len(seen), "state": st}
+            check(problems, len(seen) == 0, f"{flow}/custom-compare: choosing Custom fetched {seen}")
+            check(problems, st["open"] and st["focus"] == "cmpFrom", f"{flow}/custom-compare: the dates are open={st['open']}, the focus is on {st['focus']!r}")
+            cmp_from = (datetime.date.fromisoformat(start) - datetime.timedelta(days=21)).isoformat()
+            cmp_to = (datetime.date.fromisoformat(start) - datetime.timedelta(days=15)).isoformat()
+            page.fill("[data-justice-drawer] input[name='cmpFrom']", cmp_from)
+            page.fill("[data-justice-drawer] input[name='cmpTo']", cmp_to)
+            page.locator("[data-justice-drawer] details.justice-compare__custom .justice-form__apply").click()
+            ui.wait_fn(page, "() => !!document.querySelector('[data-justice-drawer] .justice-compare-active')", timeout=20000)
+            out["customCompareApply"] = seen[-1] if seen else None
+            check(problems, seen and "cmp=custom" in seen[-1] and f"cmpFrom={cmp_from}" in seen[-1] and f"cmpTo={cmp_to}" in seen[-1],
+                  f"{flow}/custom-compare: Apply asked for {seen[-1:] }")
+            ui.shot(page, f"justice_{flow}_drawer_custom_compare")
+        finally:
+            page.remove_listener("request", on_request)
         page.keyboard.press("Escape")
 
     if flow != "en":
