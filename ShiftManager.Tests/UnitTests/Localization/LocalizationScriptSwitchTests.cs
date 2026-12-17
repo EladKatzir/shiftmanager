@@ -30,11 +30,14 @@ public sealed class LocalizationScriptSwitchTests
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
 
+    // Justice redesign B5 (plan 5.1 / 4.5): both pins re-captured. The only byte differences to the pins before are the Justice panel's keys: the four
+    // Justice_Panel_Spread / _Better / _Worse / _Unchanged entries (their last reader, the old drawer script, is gone) are dropped and
+    // Justice_Panel_FewestFirst / _OutsideAverage / _AfterThis (the re-based helper's labels) are added, in both languages.
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), en-US.</summary>
-    internal const string PinEnglish = "0447090539AEC5B6EB2D57ADBF986EA0B5F4EA5CC682D28347D09C69A7588EE1";
+    internal const string PinEnglish = "2944786D737A5E08CACCC4589B1CC2BAC88D0BB89FC9BFB1441276264EDB5A7C";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "07E884D87DC29C7C30443650866188B50FFD99969298FEF70C70A9A0AA62A468";
+    internal const string PinHebrew = "7EE70D743FDA32B1E7E0122A0ED8A103CBF848D5467A68001A3022EA341DBEE4";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =

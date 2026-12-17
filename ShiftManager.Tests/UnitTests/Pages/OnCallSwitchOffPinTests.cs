@@ -50,18 +50,21 @@ public sealed class OnCallSwitchOffPinTests
 
     // ---- the pins (captured at BASE f44e733: that commit's OnCall.cshtml, everything else as on this branch) ------------
 
-    internal const string PinEmptyBody = "12750B96FA1AD5FE27D16DF52B35D091F082F5A32BE88CBC571E0D7A77F9896E";
+    // Justice redesign B5 (plan 4.5 / 5.1): re-captured. The only byte differences to the pins before are the Justice drawer's own: the panel's two
+    // data-justice-* URLs (the server-rendered fragment and the candidate helper replace the old data endpoint and the ribbon aria label), and, in the
+    // scripts section, the <link> of justice-tabs.css and the <script> of justice.js (the shared tabs renderer's styles and delegated code).
+    internal const string PinEmptyBody = "5E7AA09A730860B15CCF922755B91986ADEBB0031EDAD5AB336B5978B30D3F5F";
     // The scripts section is the BASE bytes except one block: the On-Call search filter (C17, always on, OD-01). These two pins
     // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
     // hold the section as it is now.
-    internal const string PinEmptyScriptsWithoutC17 = "CF942A2BE2712B5DA62C04C3A13B6BE0A835F8704285CACFB5235021C345F2E2";
+    internal const string PinEmptyScriptsWithoutC17 = "907EFC3A390E995AC59952781A32D5B655DA65EE547F3190A99239377673080F";
     // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
     // D17 (PT-04 follow-up): the rich model has Just mine on, and the previous / next links now keep it, so the only byte difference to the pin before is
     // two additions in the toolbar: `&amp;JustMine=True` after `DutyTypeFilter=0` in the previous and in the next href (always-on fix; Just mine off renders the base bytes).
-    internal const string PinRichBody = "FC48E5C419AB6AEDBB776E86C177A9E0E065F29035A5DF51236F9FF8D7607CA5";
-    internal const string PinRichScriptsWithoutC17 = "47642F7D4FBE6E0AF9C07F8D2D0F402557A637289CFDB5C2A641042B0874736C";
-    internal const string PinEmptyScripts = "74B30DB80142B55A2B264C0486BC8A8A6669A9AE720408126F1360CBAFEF0E09";
-    internal const string PinRichScripts = "A6D0A4301A081922F077223DC0A7116257D45E56D4A388576ADCD35591D0D1E7";
+    internal const string PinRichBody = "2972F83A01A47834EDCCF536F185B1549352507DEAB52786B64A1E308D7C5989";
+    internal const string PinRichScriptsWithoutC17 = "B2FB53666B711AC47307456A0BF761D1ED7B55792DCB1C08FE410F0920745971";
+    internal const string PinEmptyScripts = "77DA9860E592F76AA3EFADEE4CD154BA2F555F6F1907599B6B80D7C3C9B7F2B5";
+    internal const string PinRichScripts = "B6189F83EB90700ED8AF30F92389765EC3185317E24ABBFD75C8BCE6A4CC4E38";
 
     private sealed record Output(string Body, string? Styles, string? Scripts);
 
