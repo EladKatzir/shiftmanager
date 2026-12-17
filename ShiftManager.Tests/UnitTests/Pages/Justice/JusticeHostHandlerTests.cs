@@ -351,6 +351,64 @@ public sealed class JusticeHostHandlerTests
         (await page.OnGetJusticePreviewAsync(21, "2026-12-20", null, null, null, default)).Should().BeOfType<ForbidResult>();
     }
 
+    /// <summary>
+    /// Review round 1 (I1): the preview takes the candidate's <c>userId</c> from the query string. A viewer who may read Justice for ONE molecule must not read
+    /// the figures of a person the helper would never list for that hole (the on-call day count reads the global duty table): the user has to be inside the
+    /// hole's reach, the same people the eligibility list offers, and a person outside it is a 403 before the service is asked anything.
+    /// </summary>
+    [Theory]
+    [InlineData(21, "a person of a desk of another molecule")]
+    [InlineData(999, "nobody")]
+    public async Task Shifts_Preview_AUserOutsideTheInstancesReach_IsForbidden(int userId, string why)
+    {
+        using var w = World(out var instance, out _);
+        using var db = w.NewDb();
+
+        (await ShiftsPage(db, [Molecule, OtherMolecule]).OnGetJusticePreviewAsync(userId, instance, null, null, default))
+            .Should().BeOfType<ForbidResult>(why);
+    }
+
+    [Fact]
+    public async Task Shifts_Preview_AReachableCandidate_StillAnswers200_WithTheContractedKeys()
+    {
+        using var w = World(out var instance, out _);
+        using var db = w.NewDb();
+        var page = ShiftsPage(db, [Molecule]);
+
+        var listed = Json(await page.OnGetJusticeEligibilityAsync(null, instance, "2026-12-20", null, null, default)).GetProperty("candidates").EnumerateArray()
+            .Select(c => c.GetProperty("userId").GetInt32()).ToList();
+        listed.Should().NotBeEmpty();
+
+        foreach (var userId in listed)
+            Keys(Json(await ShiftsPage(db, [Molecule]).OnGetJusticePreviewAsync(userId, instance, null, null, default))).Should().Equal(PreviewKeys, "user {0} is a listed candidate", userId);
+    }
+
+    [Theory]
+    [InlineData(21, "a person of a desk of another molecule")]
+    [InlineData(999, "nobody")]
+    public async Task OnCall_Preview_AUserOutsideTheMoleculesDesks_IsForbidden(int userId, string why)
+    {
+        using var w = World(out _, out _);
+        using var db = w.NewDb();
+
+        (await OnCallPage(db, [Molecule, OtherMolecule]).OnGetJusticePreviewAsync(userId, 0, "2026-12-20", null, null, default))
+            .Should().BeOfType<ForbidResult>(why);
+    }
+
+    [Fact]
+    public async Task OnCall_Preview_AReachableCandidate_StillAnswers200_WithTheContractedKeys()
+    {
+        using var w = World(out _, out _);
+        using var db = w.NewDb();
+
+        var listed = Json(await OnCallPage(db, [Molecule]).OnGetJusticeEligibilityAsync("dutytype-0", "2026-12-20", null, null, default)).GetProperty("candidates").EnumerateArray()
+            .Select(c => c.GetProperty("userId").GetInt32()).ToList();
+        listed.Should().NotBeEmpty();
+
+        foreach (var userId in listed)
+            Keys(Json(await OnCallPage(db, [Molecule]).OnGetJusticePreviewAsync(userId, 0, "2026-12-20", null, null, default))).Should().Equal(PreviewKeys, "user {0} is a listed candidate", userId);
+    }
+
     [Fact]
     public async Task GarbageRowIds_AreABadRequest_NeverAnException()
     {
