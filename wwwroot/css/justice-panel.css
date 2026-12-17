@@ -117,6 +117,8 @@
 }
 
 .justice-drawer__close {
+    /* a <button class="btn btn-ghost">: the global .btn states no text colour, so the browser's black ButtonText would show on the dark header (1.66:1) */
+    color: var(--text);
     line-height: 1;
     padding: 0.35rem 0.55rem;
     font-size: 1rem;
