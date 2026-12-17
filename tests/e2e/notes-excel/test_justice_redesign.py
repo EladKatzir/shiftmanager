@@ -733,6 +733,38 @@ def page375(sess, m, flow, problems, ev):
     page.set_viewport_size({"width": 1600, "height": 1000})
 
 
+CONTRAST_JS = r"""(rootSel) => {
+  const root = document.querySelector(rootSel);
+  if (!root) return { missing: true, low: [], checked: 0 };
+  const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
+    const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+  const over = (t, b) => ({ r: t.r * t.a + b.r * (1 - t.a), g: t.g * t.a + b.g * (1 - t.a), b: t.b * t.a + b.b * (1 - t.a), a: 1 });
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  const backdrop = (el) => { const chain = []; for (let e = el; e; e = e.parentElement) chain.push(e);
+    let bg = { r: 255, g: 255, b: 255, a: 1 }, image = false;
+    for (let i = chain.length - 1; i >= 0; i--) { const cs = getComputedStyle(chain[i]); const c = parse(cs.backgroundColor);
+      if (c && c.a > 0) bg = over(c, bg); if (cs.backgroundImage && cs.backgroundImage !== 'none') image = true; }
+    return { bg: bg, image: image }; };
+  const low = []; let checked = 0;
+  root.querySelectorAll('*').forEach((el) => {
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(' ');
+    if (!own || el.disabled) return;
+    const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none') return;
+    const r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return;
+    const fg0 = parse(cs.color); if (!fg0) return;
+    const b = backdrop(el); if (b.image) return;
+    const fg = over(fg0, b.bg); const l1 = lum(fg), l2 = lum(b.bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const px = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    const need = (px >= 24 || (px >= 18.66 && bold)) ? 3 : 4.5;
+    checked++;
+    if (ratio < need) low.push({ tag: el.tagName.toLowerCase() + '.' + String(el.className).split(' ').slice(0, 2).join('.'), text: own.slice(0, 30), ratio: Math.round(ratio * 100) / 100 });
+  });
+  return { missing: false, low: low.slice(0, 12), checked: checked };
+}"""
+
+
 def themes(sess, m, problems, ev):
     page = sess.page(VIEWER, "en")
     w = WINDOW_PARAMS.format(from_=m["window"]["from"], to=m["window"]["to"])
@@ -750,6 +782,23 @@ def themes(sess, m, problems, ev):
                 ok = page.evaluate("(t) => document.documentElement.getAttribute('data-theme') === t", theme)
                 check(problems, ok, f"themes/{theme}: data-theme did not take")
                 shots[f"{theme}_{name}"] = ui.shot(page, f"justice_theme_{theme}_{name}", full=True)
+                res = page.evaluate(CONTRAST_JS, ".justice-tabs")
+                ev.setdefault("contrast", {})[f"{theme}_{name}"] = res
+                check(problems, not res["missing"] and res["checked"] > 20, f"themes/{theme}/{name}: the contrast probe saw {res['checked']} text elements")
+                check(problems, not res["low"], f"themes/{theme}/{name}: text below the WCAG ratio: {res['low']}")
+    with Section(problems, "themes/dark/drawer"):
+        page = sess.page(VIEWER, "en")
+        page.set_viewport_size({"width": 1400, "height": 900})
+        go(page, f"/Calendar/Shifts?Start={m['today']}&Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Tab=0")
+        page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", "dark")
+        page.emulate_media(color_scheme="dark")
+        open_drawer(page)
+        res = page.evaluate(CONTRAST_JS, "[data-justice-drawer] .justice-tabs")
+        ev.setdefault("contrast", {})["dark_drawer"] = res
+        shots["dark_drawer"] = ui.shot(page, "justice_theme_dark_drawer")
+        check(problems, not res["missing"] and res["checked"] > 20, f"themes/dark/drawer: the contrast probe saw {res['checked']} text elements")
+        check(problems, not res["low"], f"themes/dark/drawer: text below the WCAG ratio: {res['low']}")
+    page.emulate_media(color_scheme="light")
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
     ev["themeShots"] = shots
 
