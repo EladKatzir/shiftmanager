@@ -276,6 +276,9 @@ public sealed class AnalyticsAuthorizationNegativeTests : IDisposable
         var ben = world.User("Ben Hidden", OnCallPoolTestWorld.DeskB1);   // molecule B
         var cara = world.User("Cara Hidden", OnCallPoolTestWorld.DeskB1);
         foreach (var person in new[] { anna, ben, cara }) world.Duty(person, new DateOnly(2026, 12, 2), OnCallPoolTestWorld.Utc(2026, 11, 20));
+        // the viewer is a real user whose home desk is in ANOTHER area (the On-call calendar offers a user their home area and their granted areas only)
+        world.Db.Users.Add(new AppUser { Id = AnalyticsPageKit.ViewerId, CompanyId = OnCallPoolTestWorld.DeskC1, Email = "viewer@test.local", DisplayName = "Viewer", IsActive = true });
+        world.Db.SaveChanges();
         _kit.Allow([OnCallPoolTestWorld.MoleculeA], [OnCallPoolTestWorld.DeskA1, OnCallPoolTestWorld.DeskA2]);
 
         var hidden = _kit.RealModelOn(world.Db, $"tab=oncall&area={OnCallPoolTestWorld.AreaId}");
