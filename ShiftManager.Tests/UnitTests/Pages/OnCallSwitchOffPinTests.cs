@@ -59,7 +59,9 @@ public sealed class OnCallSwitchOffPinTests
     //   scripts: the <link> of justice-tabs.css and the <script> of justice.js (the shared tabs renderer's styles and delegated code), before
     //            justice-panel.css / justice-panel.js.
     // Nothing else of the page changed (the Razor comments around the drawer were reworded; they render nothing).
-    internal const string PinEmptyBody = "ABEA864692D9E5D020E660228CE190B4724A6CC2F2F07798F35D73E23F4F4172";
+    // Final fix wave (M2): re-captured. The only byte differences to the pins before are two attributes of the drawer's shell (_JusticePanel): the loading skeleton
+    // is aria-busy="true" and the error block is role="alert"; they change the two BODY pins (the scripts pins did not move).
+    internal const string PinEmptyBody = "AAE573E558EFDB022584106B8520D01DF483FC94C3F6578BBE91709A9B4FEDBE";
     // The scripts section is the BASE bytes except one block: the On-Call search filter (C17, always on, OD-01). These two pins
     // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
     // hold the section as it is now.
@@ -67,7 +69,7 @@ public sealed class OnCallSwitchOffPinTests
     // PT-03 / D13: re-captured at the total-column default width 116 (Q13 = A, then D13: 112 did not hold the Hebrew header at its real size); the only byte difference to the pin before is the total <col>: data-default-width and style width 112 -> 116.
     // D17 (PT-04 follow-up): the rich model has Just mine on, and the previous / next links now keep it, so the only byte difference to the pin before is
     // two additions in the toolbar: `&amp;JustMine=True` after `DutyTypeFilter=0` in the previous and in the next href (always-on fix; Just mine off renders the base bytes).
-    internal const string PinRichBody = "75C9AE834EE9AF71F214C213B017AD7A08819165FCE861721CBA3585383A94EA";
+    internal const string PinRichBody = "A48BB3FC473C66A7CE70CA489064949078B6850ED4BFEAAE029CF3BA480872A2";
     internal const string PinRichScriptsWithoutC17 = "B2FB53666B711AC47307456A0BF761D1ED7B55792DCB1C08FE410F0920745971";
     internal const string PinEmptyScripts = "77DA9860E592F76AA3EFADEE4CD154BA2F555F6F1907599B6B80D7C3C9B7F2B5";
     internal const string PinRichScripts = "B6189F83EB90700ED8AF30F92389765EC3185317E24ABBFD75C8BCE6A4CC4E38";
