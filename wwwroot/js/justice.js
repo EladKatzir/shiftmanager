@@ -619,6 +619,18 @@
         }
     }
 
+    /** The page language for the name sort, or undefined (the browser default) when the page has none or the browser rejects it. */
+    function fairLocale() {
+        var lang = document.documentElement && document.documentElement.lang;
+        if (!lang) return undefined;
+        try {
+            'a'.localeCompare('b', lang);
+            return lang;
+        } catch (e) {
+            return undefined;
+        }
+    }
+
     function fairSortValue(element, key, asNumber) {
         var raw = element.getAttribute('data-sort-' + key);
         if (asNumber) {
@@ -632,6 +644,7 @@
     function fairSortElements(elements, key, asNumber, direction) {
         var list = Array.prototype.slice.call(elements);
         var sign = direction === 'ascending' ? 1 : -1;
+        var locale = asNumber ? undefined : fairLocale();
         fairRememberOrder(list);
         list.sort(function (a, b) {
             var va = fairSortValue(a, key, asNumber);
@@ -645,7 +658,7 @@
                 if (bBlank) return -1;
                 result = va < vb ? -1 : (va > vb ? 1 : 0);
             } else {
-                result = String(va).localeCompare(String(vb), undefined, { sensitivity: 'base', numeric: true });
+                result = String(va).localeCompare(String(vb), locale, { sensitivity: 'base', numeric: true });
             }
             if (result !== 0) return result * sign;
             return a.fairOrder - b.fairOrder;
