@@ -179,6 +179,27 @@ test('a grid cell [data-justice-hole="1"] outside the drawer opens the candidate
     assert.equal(s.calls[0].url, FRAGMENT, 'opening the drawer also starts the fragment load');
 });
 
+test('a Shifts grid cell of row "shift-60" asks JusticeEligibility for the ShiftType id (the handler binds rowId as an int); the other calendars keep the raw row id' , async () => {
+    const hole = { kind: 'shift', shiftInstanceId: 9, shiftTypeId: 60, date: '2026-12-19', moleculeId: 1, candidates: [], hardBlocked: [] };
+    const shifts = setup({ respond: (url) => url.indexOf('handler=JusticeEligibility') >= 0 ? Promise.resolve(ok(hole)) : Promise.resolve(ok(FRAGMENT_HTML)) });
+    const cell = shifts.n('td', { 'data-justice-hole': '1', 'data-row-id': 'shift-60', 'data-date': '2026-12-19' });
+    shifts.doc.body.appendChild(cell);
+    click(shifts, cell);
+    await settle();
+    const shiftUrls = shifts.calls.filter((c) => c.url.indexOf('handler=JusticeEligibility') >= 0).map((c) => c.url);
+    assert.equal(shiftUrls.length, 1);
+    assert.ok(/[?&]rowId=60&date=2026-12-19(&|$)/.test(shiftUrls[0]), 'the Shifts cell sends the bare ShiftType id: ' + shiftUrls[0]);
+    assert.equal(cell.classList.contains('js-hole-active'), true, 'the originating cell is still found by its raw row id');
+
+    const chores = setup({ kind: 'chores', respond: (url) => url.indexOf('handler=JusticeEligibility') >= 0 ? Promise.resolve(ok(hole)) : Promise.resolve(ok(FRAGMENT_HTML)) });
+    const choreCell = chores.n('td', { 'data-justice-hole': '1', 'data-row-id': 'user-5', 'data-date': '2026-12-19' });
+    chores.doc.body.appendChild(choreCell);
+    click(chores, choreCell);
+    await settle();
+    const choreUrls = chores.calls.filter((c) => c.url.indexOf('handler=JusticeEligibility') >= 0).map((c) => c.url);
+    assert.ok(choreUrls[0].indexOf('&rowId=user-5&date=2026-12-19') > 0, 'the Chores handler keeps its user-N row id: ' + choreUrls[0]);
+});
+
 test('activateChoreHoles promotes the grid cells that match the rendered chore focus items and resets them when the drawer closes', async () => {
     const s = setup({ kind: 'chores' });
     const cellA = s.n('td', { 'data-justice-row-kind': 'chore', 'data-justice-hole': '0', 'data-justice-cell-eligible': '1', 'data-row-id': 'user-5', 'data-date': '2026-12-15' });
