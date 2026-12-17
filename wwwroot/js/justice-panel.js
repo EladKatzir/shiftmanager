@@ -216,8 +216,18 @@
         loadFragment(currentFragmentUrl || fragmentUrl);
     }
 
-    /** The "name=value" pairs of every named, enabled field of a form (hidden ones too; an empty value is sent as "name="). */
-    function serializeForm(form) {
+    /** The value of a field: its property, else its attribute, else the empty string. */
+    function fieldValue(field) {
+        var value = field.value;
+        if (value === undefined || value === null) value = field.getAttribute('value');
+        return value === undefined || value === null ? '' : String(value);
+    }
+
+    /**
+     * The "name=value" pairs of every named, enabled field of a form (hidden ones too; an empty value is sent as "name=").
+     * `overrides` ({name: value}) replaces the value of a field of that name.
+     */
+    function serializeForm(form, overrides) {
         var pairs = [];
         $all('input[name], select[name]', form).forEach(function (field) {
             var name = field.getAttribute('name');
@@ -225,19 +235,29 @@
             var type = String(field.type || field.getAttribute('type') || '').toLowerCase();
             if (type === 'submit' || type === 'button' || type === 'image' || type === 'reset' || type === 'file') return;
             if ((type === 'checkbox' || type === 'radio') && !field.checked) return;
-            var value = field.value;
-            if (value === undefined || value === null) value = field.getAttribute('value');
-            if (value === undefined || value === null) value = '';
+            var value = fieldValue(field);
+            if (overrides && Object.prototype.hasOwnProperty.call(overrides, name)) value = overrides[name];
             pairs.push(encodeURIComponent(name) + '=' + encodeURIComponent(String(value)));
         });
         return pairs.join('&');
     }
 
-    /** Load the form's answer into the drawer: the form's own action, then its fields (a GET form sends them in the query). */
-    function submitFragmentForm(form) {
+    /**
+     * Load the form's answer into the drawer: the form's own action, then its fields (a GET form sends them in the query).
+     * `from` is the control the submit came from: an Apply inside the custom compare dates sends cmp=custom, whatever the list says
+     * (the dates were typed there, so the person means them), but only when both dates are filled.
+     */
+    function submitFragmentForm(form, from) {
         var action = form.getAttribute('action') || (currentFragmentUrl || fragmentUrl).split('?')[0];
         if (!isSitePath(action)) return;
-        var query = serializeForm(form);
+        var overrides = null;
+        var custom = from ? closestOf(from, 'details.justice-compare__custom') : null;
+        if (custom && form.contains(custom)) {
+            var cmpFrom = $('input[name="cmpFrom"]', custom);
+            var cmpTo = $('input[name="cmpTo"]', custom);
+            if (cmpFrom && cmpTo && fieldValue(cmpFrom) && fieldValue(cmpTo)) overrides = { cmp: 'custom' };
+        }
+        var query = serializeForm(form, overrides);
         var url = action + (query ? (action.indexOf('?') >= 0 ? '&' : '?') + query : '');
         loadFragment(url);
     }
@@ -873,7 +893,18 @@
         var select = closestOf(e.target, '[data-justice-fragment-select]');
         if (!select || !inDrawer(select)) return;
         var form = closestOf(select, 'form');
-        if (form) submitFragmentForm(form);
+        if (!form) return;
+        if (select.value === 'custom') {
+            // "Custom" has no answer until the dates are given: the full page waits for Apply too (justice.js). Show the dates, ask for nothing.
+            var custom = $('details.justice-compare__custom', form);
+            if (custom) {
+                custom.setAttribute('open', '');
+                var firstDate = $('input[type="date"]', custom);
+                if (firstDate && typeof firstDate.focus === 'function') firstDate.focus();
+            }
+            return;
+        }
+        submitFragmentForm(form);
     }
 
     /** Apply on the custom period, Enter in a date: the form does not navigate the calendar away, the drawer loads its answer. */
@@ -881,7 +912,8 @@
         var form = closestOf(e.target, 'form[data-justice-fragment-form]');
         if (!form || !inDrawer(form)) return;
         e.preventDefault();
-        submitFragmentForm(form);
+        // event.submitter is the Apply button (also for Enter in a date); a browser without it is read from the focused control.
+        submitFragmentForm(form, e.submitter || document.activeElement);
     }
 
     function onKeydown(e) {
