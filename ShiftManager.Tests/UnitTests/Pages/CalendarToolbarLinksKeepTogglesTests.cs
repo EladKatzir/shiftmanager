@@ -141,8 +141,10 @@ public sealed class CalendarToolbarLinksKeepTogglesTests
         page.Should().Contain("var justParam", "Chores carries Just mine through one justParam string, as the Shifts toolbar does");
         // The category filter was only ever the Justice drawer's (B6 of the Justice redesign removed the page property and its link string).
         page.Should().NotContain("catParam").And.NotContain("ChoreCategoryFilter", "the page-level chore-category filter is gone");
-        CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Chores.cshtml.cs").Should()
-            .NotContain("ChoreCategoryFilter").And.NotContain("ChoreCategories", "the model neither binds the filter nor loads the category list for it");
+        // whole words: the model still reads UserChoreCategories (the roster) and the category service for the grouped rows
+        var model = CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Chores.cshtml.cs");
+        Regex.IsMatch(model, @"\bChoreCategoryFilter\b").Should().BeFalse("the model no longer binds the filter");
+        Regex.IsMatch(model, @"\bChoreCategories\b").Should().BeFalse("and no longer loads a category list for the page");
     }
 
     [Theory]

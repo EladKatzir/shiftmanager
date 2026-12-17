@@ -87,10 +87,6 @@ public class ChoresModel : PageModel
     [BindProperty(SupportsGet = true)]
     public int? ChoreTypeFilter { get; set; }
 
-    // Phase 5: optional ChoreCategory narrowing for the in-context Justice drawer (null = all categories).
-    [BindProperty(SupportsGet = true)]
-    public int? ChoreCategoryFilter { get; set; }
-
     [BindProperty(SupportsGet = true)]
     public bool JustMine { get; set; }
 
@@ -115,8 +111,6 @@ public class ChoresModel : PageModel
     public List<Molecule> AvailableMolecules { get; set; } = new();
     public Molecule? SelectedMolecule { get; set; }
     public List<ChoreType> ChoreTypes { get; set; } = new();
-    // Phase 5: active chore categories for the Justice-drawer category selector (empty when none).
-    public List<ChoreCategory> ChoreCategories { get; set; } = new();
     public int CurrentUserId { get; set; }
     public List<AppUser> Users { get; set; } = new();
 
@@ -191,8 +185,6 @@ public class ChoresModel : PageModel
         if (MoleculeId.HasValue)
         {
             ChoreTypes = await _choreTypeService.GetChoreTypesForMoleculeAsync(MoleculeId.Value);
-            // Phase 5: active chore categories drive the Justice-drawer category selector.
-            ChoreCategories = await _choreCategoryService.GetCategoriesForMoleculeAsync(MoleculeId.Value);
         }
 
         // Calculate date range
