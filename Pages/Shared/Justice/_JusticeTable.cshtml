@@ -1,0 +1,371 @@
+@*
+    Justice redesign (plan 10, section 5.2 / 5.3): the ONE table renderer. It draws one FairnessTable, for the full page as a wide table
+    (ForDrawer = false) and for the 380 px drawer as the same figures in two or three compact lines (ForDrawer = true).
+
+    - Every number is the exact invariant text of FairnessFormat (JusticeCells), in its own dir="ltr" element, so a Hebrew line never
+      reorders digits, signs or parentheses. Every name is inside <bdi>. Nothing here uses Html.Raw on text a user could type.
+    - Colour never carries the meaning: a chip is a glyph + a number + hidden words; the bar is aria-hidden and repeated in words.
+    - Grey rows ("not counted", a group without people) are dimmed by COLOUR in justice-tabs.css, never by opacity.
+    - No grant tag helper here: the same partial serves the page and the drawer; the page model decides who may see it.
+*@
+@using Microsoft.AspNetCore.Html
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Models
+@using ShiftManager.Pages.Shared.Justice
+@using ShiftManager.Resources
+@using ShiftManager.Services
+@inject IStringLocalizer<SharedResources> Localizer
+@model JusticeTableModel
+@{
+    var table = Model.Table;
+    var tab = Model.View.Query.Tab;
+    var urls = Model.Urls;
+    var drawer = Model.ForDrawer;
+    var t = new JusticeText(Localizer);
+    var unit = table.Unit;
+    var group = table.RowKind != FairnessRowKind.Person;
+    var title = t.Name(table.Title);
+    var titleId = "fair-title-" + table.Id;
+    var cols = JusticeColumns.Build(table, tab, t);
+    var expectedHeader = cols.First(c => c.Key == "expected").Header;
+    var rows = table.Rows.OrderByDescending(r => r.Total).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    var hasRows = rows.Count + table.NotCounted.Count > 0;
+    var compareCaption = t.CompareCaption(table);
+    var toggleKey = tab == FairnessTab.Chores ? "Justice_NotDoingChores" : "Justice_NotCounted";
+    var mutedLabelKey = tab == FairnessTab.Chores ? "Justice_NotDoingChores_Label" : "Justice_NotCounted_Label";
+    var emptyGroupKey = tab == FairnessTab.Chores ? "Justice_NoChoreDoers" : tab == FairnessTab.Shifts ? "Justice_NoShiftDoers" : "Justice_NotCounted_Label";
+    var fragmentAttr = JusticeText.Flag("data-justice-fragment-link", drawer);
+
+    string AriaKey(FlagDirection flag, bool groupRow)
+        => flag == FlagDirection.Over
+            ? (groupRow ? "Justice_Chip_Over_Group_Aria" : "Justice_Chip_Over_Aria")
+            : (groupRow ? "Justice_Chip_Under_Group_Aria" : "Justice_Chip_Under_Aria");
+
+    string RowClass(FairnessRow row, bool muted, bool drillRow)
+    {
+        var css = "fair-row";
+        if (muted) css += " fair-row--muted";
+        if (row.IsLocked) css += " fair-row--locked";
+        if (drillRow) css += " drillable";
+        return css;
+    }
+
+    string CrowClass(FairnessRow row, bool muted)
+        => "fair-crow" + (muted ? " fair-row--muted" : string.Empty) + (row.IsLocked ? " fair-row--locked" : string.Empty);
+
+    string CellClass(FlagDirection flag, string baseClass)
+        => flag == FlagDirection.Over ? baseClass + " fair-cell--over" : flag == FlagDirection.Under ? baseClass + " fair-cell--under" : baseClass;
+
+    // a chip: glyph + number + words, never colour alone (the group form compares with a fair share, the person form with the average)
+    void Chip(FairnessRow row)
+    {
+        if (row.Flag == FlagDirection.None)
+        {
+            return;
+        }
+        var over = row.Flag == FlagDirection.Over;
+        var chip = FairnessMath.ChipText(row.Difference, unit);
+        var words = t.Plain(AriaKey(row.Flag, row.Kind != FairnessRowKind.Person), chip);
+        <span class="fair-chip @(over ? "fair-chip--over" : "fair-chip--under")"><span aria-hidden="true">@(over ? "▲" : "▼")</span> <span dir="ltr">@chip</span><span class="visually-hidden">@words</span></span>
+    }
+
+    // the lock glyph and its words; an on-call group row (no people column) also says how many people it holds
+    void LockAndGroupNote(FairnessRow row)
+    {
+        if (row.IsLocked)
+        {
+            <span class="fair-lock" aria-hidden="true">🔒</span><span class="visually-hidden">@t.T("Justice_LockBadge_Aria")</span>
+        }
+        if (tab == FairnessTab.OnCall && row.Kind != FairnessRowKind.Person)
+        {
+            <span class="fair-sub">@(row.IsLocked ? t.Fmt("Justice_LockedGroup_Label", JusticeText.Ltr(JusticeCells.People(row))) : t.Fmt("Justice_Short_People", JusticeText.Ltr(JusticeCells.People(row))))</span>
+            if (row.People > 0)
+            {
+                <span class="fair-sub">@t.Fmt("Justice_Short_Each", JusticeText.Ltr(FairnessFormat.Average(row.PerPerson, unit)))</span>
+            }
+        }
+    }
+
+    void TagAndLabel(FairnessRow row, bool muted, bool inNotCounted)
+    {
+        if (row.Tag is not null)
+        {
+            <span class="fair-tag">@t.Name(row.Tag)</span>
+        }
+        if (muted)
+        {
+            <span class="fair-muted-label">@t.T(inNotCounted ? mutedLabelKey : emptyGroupKey)</span>
+        }
+    }
+
+    // the breakdown of one Shifts row: the five time-range counts with their tints, the then-counts, and the shift-type names
+    void DetailBody(FairnessRow row)
+    {
+        var groupRow = row.Kind != FairnessRowKind.Person;
+        <div class="fair-detail__body">
+            @if (row.Breakdown.Count > 0)
+            {
+                <ul class="fair-detail__ranges">
+                    @foreach (var cell in row.Breakdown)
+                    {
+                        var thenCell = row.Then?.Breakdown.FirstOrDefault(b => b.Bucket == cell.Bucket);
+                        <li class="@CellClass(cell.Flag, "fair-range")">
+                            <span class="fair-range__label">@t.BucketLabel(cell.Bucket)</span>
+                            <span class="fair-num" dir="ltr">@FairnessFormat.Count(cell.Total)</span>
+                            @if (cell.Flag != FlagDirection.None)
+                            {
+                                <span aria-hidden="true">@(cell.Flag == FlagDirection.Over ? "▲" : "▼")</span>
+                                <span class="visually-hidden">@t.Plain(AriaKey(cell.Flag, groupRow), FairnessMath.ChipText(cell.Difference, FairnessUnit.Shifts))</span>
+                            }
+                            @if (thenCell is not null)
+                            {
+                                <span class="fair-range__then">@t.T("Justice_Col_Then") <span dir="ltr">@FairnessFormat.Count(thenCell.Total)</span></span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            @if (row.Details.Count > 0)
+            {
+                <p class="fair-detail__title">@t.T("Justice_Row_ShiftTypes")</p>
+                <ul class="fair-detail__types">
+                    @foreach (var d in row.Details)
+                    {
+                        <li><bdi>@d.Name</bdi> <span class="fair-num" dir="ltr">@FairnessFormat.TotalCell(d.Done, d.Planned, FairnessUnit.Shifts)</span></li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    // the name inside a name cell / a compact line: expand button (person rows with a breakdown), drill link, or plain text
+    void NameLabel(FairnessRow row, string? drill, bool personExpand, string detailId)
+    {
+        if (personExpand)
+        {
+            <button type="button" class="fair-expand" aria-expanded="false" aria-controls="@detailId"><bdi>@row.Name</bdi></button>
+        }
+        else if (drill is not null)
+        {
+            <a href="@drill" @(fragmentAttr)><bdi>@row.Name</bdi></a>
+        }
+        else
+        {
+            <span class="fair-name__text"><bdi>@row.Name</bdi></span>
+        }
+    }
+
+    // a group row's expand button: it sits at the end of compact line 1, or in the Total cell of the full page, never beside the drill link
+    void ExpandIcon(FairnessRow row, string detailId)
+    {
+        <button type="button" class="fair-expand fair-expand--icon" aria-expanded="false" aria-controls="@detailId" aria-label="@t.Plain("Justice_Row_Expand_Aria", row.Name)"><span aria-hidden="true">▾</span></button>
+    }
+
+    IHtmlContent SortAttrs(FairnessRow row, bool muted) => JusticeText.SortAttrs(cols.Select(c => c.Key), key => JusticeCells.SortValue(key, row, muted));
+
+    string BarStyle(FairnessRow row)
+        => "--done:" + JusticeCells.BarPercent(row.Done, table.ScaleMax) + ";--plan:" + JusticeCells.BarPercent(row.Planned, table.ScaleMax) + ";--avg:" + JusticeCells.BarPercent(row.Expected, table.ScaleMax);
+
+    // one numeric cell of the full-page table
+    void BodyCell(JusticeCol col, FairnessRow row, bool muted, string? detailId, bool groupExpand)
+    {
+        if (col.Key == "total")
+        {
+            <td class="fair-total" data-fair-col="total">
+                @if (!muted)
+                {
+                    <span class="fair-bar" aria-hidden="true" style="@BarStyle(row)"><span class="fair-bar__done"></span><span class="fair-bar__plan"></span><span class="fair-bar__avg"></span></span>
+                }
+                <span class="fair-num" dir="ltr" aria-hidden="true">@JusticeCells.Total(row, unit)</span>
+                <span class="visually-hidden">@t.Plain("Justice_TotalCell_Aria", FairnessFormat.Number(row.Total, unit), FairnessFormat.Number(row.Done, unit), FairnessFormat.Number(row.Planned, unit))</span>
+                @{ Chip(row); }
+                @if (groupExpand && detailId is not null)
+                {
+                    ExpandIcon(row, detailId);
+                }
+            </td>
+        }
+        else if (col.IsBreakdown)
+        {
+            var cell = JusticeCells.BucketCell(row, col.Bucket!.Value);
+            var flag = muted ? FlagDirection.None : cell?.Flag ?? FlagDirection.None;
+            <td class="@CellClass(flag, "fair-col--breakdown fair-cell")" data-fair-col="@col.Key">
+                <span class="fair-num" dir="ltr">@JusticeCells.Text(col.Key, row, unit, muted)</span>
+                @if (flag != FlagDirection.None && cell is not null)
+                {
+                    <span aria-hidden="true">@(flag == FlagDirection.Over ? "▲" : "▼")</span>
+                    <span class="visually-hidden">@t.Plain(AriaKey(flag, row.Kind != FairnessRowKind.Person), FairnessMath.ChipText(cell.Difference, FairnessUnit.Shifts))</span>
+                }
+            </td>
+        }
+        else
+        {
+            <td class="fair-@col.Key" dir="ltr" data-fair-col="@col.Key">@JusticeCells.Text(col.Key, row, unit, muted)</td>
+        }
+    }
+
+    void FullRowCells(FairnessRow row, bool muted, bool inNotCounted, string? drill, bool drillRow, string detailId, bool hasDetail)
+    {
+        foreach (var col in cols)
+        {
+            if (col.Key == "name")
+            {
+                <th scope="row" class="fair-name">
+                    @if (muted)
+                    {
+                        <span class="fair-muted-glyph" aria-hidden="true">⊘</span>
+                    }
+                    @{ NameLabel(row, drill, hasDetail && !group, detailId); }
+                    @{ TagAndLabel(row, muted, inNotCounted); }
+                    @{ LockAndGroupNote(row); }
+                </th>
+            }
+            else
+            {
+                BodyCell(col, row, muted, detailId, hasDetail && group);
+            }
+        }
+    }
+}
+<section class="fair-block" aria-labelledby="@titleId" data-fair-table="@table.Id">
+    <h3 id="@titleId" class="fair-block__title"><bdi>@title</bdi></h3>
+    @foreach (var sentence in t.Sentences(table, tab))
+    {
+        <p class="fair-summary">@sentence</p>
+    }
+    @if (compareCaption is not null)
+    {
+        <p class="fair-compare-caption">@compareCaption</p>
+    }
+    @if (hasRows && !drawer)
+    {
+        <div class="fair-scroll">
+            <table class="fair-table jt" data-fair-unit="@JusticeCells.UnitName(unit)">
+                <caption class="visually-hidden">
+                    <bdi>@title</bdi> — @expectedHeader
+                    @if (compareCaption is not null)
+                    {
+                        <text> · @compareCaption</text>
+                    }
+                </caption>
+                <thead>
+                    <tr>
+                        @foreach (var col in cols)
+                        {
+                            <th scope="col" class="@(col.IsBreakdown ? "fair-col--breakdown" : null)" data-fair-col="@col.Key" aria-sort="@(col.Key == "total" ? "descending" : "none")"><button type="button" class="fair-sort" data-sort-key="@col.Key">@col.Header</button></th>
+                        }
+                    </tr>
+                </thead>
+                @foreach (var row in rows)
+                {
+                    var muted = JusticeCells.IsMuted(row, false);
+                    var drill = row.IsDrillable && !row.IsLocked ? urls.Drill(row) : null;
+                    var drillRow = drill is not null;
+                    var detailId = "fair-detail-" + table.Id + "-" + row.DomId;
+                    var hasDetail = tab == FairnessTab.Shifts && (row.Details.Count > 0 || row.Breakdown.Count > 0);
+                    <tbody class="fair-item" data-fair-row="@row.DomId" @(SortAttrs(row, muted))>
+                        <tr class="@RowClass(row, muted, drillRow)" @(JusticeText.Drill(drillRow ? drill : null))>
+                            @{ FullRowCells(row, muted, false, drill, drillRow, detailId, hasDetail); }
+                        </tr>
+                        @if (hasDetail)
+                        {
+                            <tr id="@detailId" class="fair-detail" hidden="hidden"><td colspan="@cols.Count">@{ DetailBody(row); }</td></tr>
+                        }
+                    </tbody>
+                }
+                @if (table.NotCounted.Count > 0)
+                {
+                    var collapsed = table.NotCountedCollapsed;
+                    var notCountedId = "fair-notcounted-" + table.Id;
+                    <tbody class="fair-notcounted" id="@notCountedId" data-collapsed="@(collapsed ? "true" : "false")">
+                        <tr class="fair-divider">
+                            <th colspan="@cols.Count" scope="rowgroup"><button type="button" class="fair-toggle" aria-expanded="@(collapsed ? "false" : "true")" aria-controls="@notCountedId"><span aria-hidden="true">⊘</span> @t.Plain(toggleKey, FairnessFormat.Count(table.NotCounted.Count))</button></th>
+                        </tr>
+                        @foreach (var row in table.NotCounted)
+                        {
+                            <tr class="@RowClass(row, true, false) fair-muted-item" data-fair-row="@row.DomId" hidden="@(collapsed ? "hidden" : null)">
+                                @{ FullRowCells(row, true, true, null, false, string.Empty, false); }
+                            </tr>
+                        }
+                    </tbody>
+                }
+            </table>
+        </div>
+    }
+    else if (hasRows)
+    {
+        <div class="fair-clist-tools">
+            <label class="fair-clist-tools__label" for="fair-sort-@table.Id">@t.T("Justice_SortBy")</label>
+            <select id="fair-sort-@table.Id" class="fair-clist-tools__select" data-fair-sort-select>
+                <option value="total" selected="selected">@t.T("Total")</option>
+                <option value="name">@t.T("Name")</option>
+                <option value="diff">@t.T("Justice_Col_Difference")</option>
+            </select>
+        </div>
+        <ol class="fair-clist" data-fair-sortable>
+            @foreach (var row in rows)
+            {
+                var muted = JusticeCells.IsMuted(row, false);
+                var drill = row.IsDrillable && !row.IsLocked ? urls.Drill(row) : null;
+                var detailId = "fair-detail-" + table.Id + "-" + row.DomId;
+                var hasDetail = tab == FairnessTab.Shifts && (row.Details.Count > 0 || row.Breakdown.Count > 0);
+                var l3 = t.CompareLine(row, table, tab);
+                <li class="@CrowClass(row, muted)" data-fair-row="@row.DomId" data-sort-name="@JusticeCells.SortValue("name", row, muted)" data-sort-total="@JusticeCells.SortValue("total", row, muted)" data-sort-diff="@JusticeCells.SortValue("diff", row, muted)">
+                    <div class="fair-crow__l1">
+                        @if (muted)
+                        {
+                            <span class="fair-muted-glyph" aria-hidden="true">⊘</span>
+                        }
+                        @{ NameLabel(row, drill, false, detailId); }
+                        @{ TagAndLabel(row, muted, false); }
+                        @{ LockAndGroupNote(row); }
+                        @{ Chip(row); }
+                        @if (hasDetail)
+                        {
+                            ExpandIcon(row, detailId);
+                        }
+                    </div>
+                    <div class="fair-crow__l2">@t.CompactNumbers(row, table, tab, muted)</div>
+                    @if (l3 is not null)
+                    {
+                        <div class="fair-crow__l3">@l3</div>
+                    }
+                    @if (hasDetail)
+                    {
+                        <div id="@detailId" class="fair-crow__detail" hidden="hidden">@{ DetailBody(row); }</div>
+                    }
+                </li>
+            }
+        </ol>
+        @if (table.NotCounted.Count > 0)
+        {
+            var collapsed = table.NotCountedCollapsed;
+            var notCountedId = "fair-notcounted-" + table.Id;
+            <div class="fair-notcounted" id="@notCountedId" data-collapsed="@(collapsed ? "true" : "false")">
+                <div class="fair-divider"><button type="button" class="fair-toggle" aria-expanded="@(collapsed ? "false" : "true")" aria-controls="@notCountedId"><span aria-hidden="true">⊘</span> @t.Plain(toggleKey, FairnessFormat.Count(table.NotCounted.Count))</button></div>
+                <ol class="fair-clist fair-clist--muted">
+                    @foreach (var row in table.NotCounted)
+                    {
+                        var l3 = t.CompareLine(row, table, tab);
+                        <li class="fair-crow fair-row--muted fair-muted-item" data-fair-row="@row.DomId" hidden="@(collapsed ? "hidden" : null)">
+                            <div class="fair-crow__l1">
+                                <span class="fair-muted-glyph" aria-hidden="true">⊘</span>
+                                @{ NameLabel(row, null, false, string.Empty); }
+                                @{ TagAndLabel(row, true, true); }
+                            </div>
+                            <div class="fair-crow__l2">@t.CompactNumbers(row, table, tab, true)</div>
+                            @if (l3 is not null)
+                            {
+                                <div class="fair-crow__l3">@l3</div>
+                            }
+                        </li>
+                    }
+                </ol>
+            </div>
+        }
+    }
+    @if (group && table.NotCountedPeople > 0)
+    {
+        <p class="fair-notcounted-caption" data-fair-notcounted-caption><span aria-hidden="true">⊘</span> @t.Plain(toggleKey, FairnessFormat.Count(table.NotCountedPeople))</p>
+    }
+</section>

@@ -1,0 +1,300 @@
+@*
+    Justice redesign (plan 10, section 5.1 - 5.3): the shell around the tables, shared by the full page (ForDrawer = false) and the 380 px
+    drawer fragment (ForDrawer = true). It draws the tab nav, the period / scope / rows / basis / compare controls, the Chores breadcrumb,
+    the tables (one _JusticeTable per FairnessTable), the drawer's where-to-focus list and the footer link.
+
+    - Every control is a plain GET link or form, so the full page works without JS. The one address builder is JusticeUrls.
+    - Full page: forms carry data-fair-autosubmit (justice.js submits them on change, the custom dates wait for Apply).
+    - Drawer: no data-fair-autosubmit (it would navigate the calendar away); links carry data-justice-fragment-link and selects
+      data-justice-fragment-select, which justice-panel.js turns into a fragment reload.
+    - No grant tag helper here: the page model decides who may see anything here.
+*@
+@using System.Globalization
+@using Microsoft.AspNetCore.Html
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Models
+@using ShiftManager.Pages.Shared.Justice
+@using ShiftManager.Resources
+@using ShiftManager.Services
+@inject IStringLocalizer<SharedResources> Localizer
+@model JusticeTabsViewModel
+@{
+    var view = Model.View;
+    var q = view.Query;
+    var tab = q.Tab;
+    var urls = Model.Urls;
+    var drawer = Model.ForDrawer;
+    var t = new JusticeText(Localizer);
+    var linkAttr = JusticeText.Flag("data-justice-fragment-link", drawer);      // drawer links
+    var selectAttr = JusticeText.Flag("data-justice-fragment-select", drawer);  // drawer selects
+    var formAttr = JusticeText.Flag("data-justice-fragment-form", drawer);      // drawer forms
+    var autoAttr = JusticeText.Flag("data-fair-autosubmit", !drawer);           // full-page forms
+    var groupTable = view.Tables.Any(x => x.BasisApplies);
+    var activeRows = q.DeskId.HasValue ? FairnessRowsMode.People : q.Rows;
+    var compare = q.Compare;
+    var jobTypeAttr = tab == FairnessTab.Shifts ? (q.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty) : null;
+
+    string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    string Range(DateOnly from, DateOnly to) => JusticeText.Date(from) + "–" + JusticeText.Date(to);
+
+    // the current state as hidden inputs, minus what the form's own controls carry
+    void HiddenFields(params string[] without)
+    {
+        foreach (var field in urls.FormFields(without))
+        {
+            <input type="hidden" name="@field.Key" value="@field.Value" />
+        }
+    }
+
+    // the compare form's <select> options: none, the presets worth offering for this period, and custom dates
+    var compareKinds = FairnessPeriods.CompareOptions(q.Period).ToList();
+    if (compare is not null && compare.Kind != FairnessCompareKind.Custom && !compareKinds.Contains(compare.Kind))
+    {
+        compareKinds.Add(compare.Kind);
+    }
+    compareKinds.Add(FairnessCompareKind.Custom);
+
+    string CompareLabel(FairnessCompareKind kind) => kind switch
+    {
+        FairnessCompareKind.Previous => t.T("Justice_Compare_Previous"),
+        FairnessCompareKind.MonthEarlier => t.T("Justice_Compare_MonthEarlier"),
+        _ => t.T("Justice_Compare_Custom"),
+    };
+
+    var tabs = new[]
+    {
+        (Tab: FairnessTab.Shifts, Key: "Justice_Tab_Shifts"),
+        (Tab: FairnessTab.Chores, Key: "Justice_Tab_Chores"),
+        (Tab: FairnessTab.OnCall, Key: "Justice_Tab_OnCall"),
+    };
+}
+<div class="justice-tabs @(drawer ? "justice-tabs--drawer" : "justice-tabs--page")" data-justice-fragment-root data-fair-tab="@FairnessTokens.Token(tab)" data-fair-from="@Iso(q.Period.From)" data-fair-to="@Iso(q.Period.To)" @(JusticeText.Attr("data-fair-jt", jobTypeAttr))>
+    <nav class="justice-tabs__nav" aria-label="@t.T("Justice_Tabs_Aria")">
+        @foreach (var entry in tabs)
+        {
+            <a class="justice-tabs__link" href="@urls.Tab(entry.Tab)" aria-current="@(entry.Tab == tab ? "page" : null)" @(linkAttr)>@t.T(entry.Key)</a>
+        }
+    </nav>
+
+    @if (Model.NoScope)
+    {
+        <p class="justice-noscope">@t.T("Justice_NoScope")</p>
+    }
+    else
+    {
+        <div class="justice-tabs__body">
+        @if (!drawer && tab == FairnessTab.Shifts && Model.MoleculeOptions.Count > 0)
+        {
+            <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--scope" @(autoAttr)>
+                @{ HiddenFields("mol", "jt", "desk"); }   @* a desk belongs to the old molecule *@
+                <label class="justice-form__label" for="justice-mol">@t.T("Justice_Pick_Molecule")</label>
+                <select id="justice-mol" name="mol">
+                    @foreach (var option in Model.MoleculeOptions)
+                    {
+                        <option value="@option.Id" selected="@(option.Selected ? "selected" : null)">@option.Name</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+            </!form>
+        }
+        @if (!drawer && tab != FairnessTab.Shifts && Model.AreaOptions.Count > 0)
+        {
+            <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--scope" @(autoAttr)>
+                @{ HiddenFields("area", "cjt", "cmol", "cdesk"); }
+                <label class="justice-form__label" for="justice-area">@t.T("Justice_Pick_Area")</label>
+                <select id="justice-area" name="area">
+                    @foreach (var option in Model.AreaOptions)
+                    {
+                        <option value="@option.Id" selected="@(option.Selected ? "selected" : null)">@option.Name</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+            </!form>
+        }
+        @if (tab == FairnessTab.Shifts && view.JobTypeOptions.Count > 0)
+        {
+            <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--jt" @(autoAttr) @(formAttr)>
+                @{ HiddenFields("jt"); }
+                <label class="justice-form__label" for="justice-jt">@t.T("JobType")</label>
+                <select id="justice-jt" name="jt" @(selectAttr)>
+                    @foreach (var option in view.JobTypeOptions)
+                    {
+                        <option value="@option.Id" selected="@(q.JobTypeId == option.Id ? "selected" : null)">@option.Name</option>
+                    }
+                </select>
+                @if (!drawer)
+                {
+                    <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+                }
+            </!form>
+        }
+
+        @if (tab == FairnessTab.Chores && view.Breadcrumb.Count > 0)
+        {
+            <nav class="justice-breadcrumb" aria-label="@t.T("Justice_Breadcrumb_Aria")">
+                <ol class="justice-breadcrumb__list">
+                    @for (var i = 0; i < view.Breadcrumb.Count; i++)
+                    {
+                        var crumb = view.Breadcrumb[i];
+                        var last = i == view.Breadcrumb.Count - 1;
+                        if (last)
+                        {
+                            <li aria-current="page"><bdi>@t.Name(crumb.Name)</bdi></li>
+                        }
+                        else if (crumb.AutoSkipped)
+                        {
+                            <li data-fair-autoskipped><bdi>@t.Name(crumb.Name)</bdi></li>
+                        }
+                        else
+                        {
+                            <li><a href="@urls.Crumb(crumb)" @(linkAttr)><bdi>@t.Name(crumb.Name)</bdi></a></li>
+                        }
+                    }
+                </ol>
+            </nav>
+        }
+
+        <div class="justice-period">
+            @{
+                var prev = urls.Prev();
+                var next = urls.Next();
+            }
+            <div class="justice-period__steps">
+                @if (prev is not null)
+                {
+                    <a class="justice-period__step" data-step="prev" href="@prev" aria-label="@t.T("Previous")" @(linkAttr)><span aria-hidden="true">‹</span></a>
+                }
+                else
+                {
+                    <span class="justice-period__step justice-period__step--off" aria-hidden="true">‹</span>
+                }
+                <span class="justice-period__range">@JusticeText.Ltr(Range(q.Period.From, q.Period.To))</span>
+                @if (next is not null)
+                {
+                    <a class="justice-period__step" data-step="next" href="@next" aria-label="@t.T("Next")" @(linkAttr)><span aria-hidden="true">›</span></a>
+                }
+                else
+                {
+                    <span class="justice-period__step justice-period__step--off" aria-hidden="true">›</span>
+                }
+            </div>
+            <div class="justice-period__kinds" role="group" aria-label="@t.T("Justice_Period")">
+                <a class="justice-period__kind" href="@urls.Period(FairnessPeriodKind.Week)" aria-current="@(q.Period.Kind == FairnessPeriodKind.Week ? "true" : null)" @(linkAttr)>@t.T("Week")</a>
+                <a class="justice-period__kind" href="@urls.Period(FairnessPeriodKind.TwoWeeks)" aria-current="@(q.Period.Kind == FairnessPeriodKind.TwoWeeks ? "true" : null)" @(linkAttr)>@t.T("Justice_Period_TwoWeeks")</a>
+                <a class="justice-period__kind" href="@urls.Period(FairnessPeriodKind.Month)" aria-current="@(q.Period.Kind == FairnessPeriodKind.Month ? "true" : null)" @(linkAttr)>@t.T("Month")</a>
+                <a class="justice-period__kind" href="@urls.Period(FairnessPeriodKind.Custom)" aria-current="@(q.Period.Kind == FairnessPeriodKind.Custom ? "true" : null)" @(linkAttr)>@t.T("Custom")</a>
+            </div>
+        </div>
+        @if (q.Period.Kind == FairnessPeriodKind.Custom)
+        {
+            <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--period" @(formAttr)>
+                @{ HiddenFields("period", "from", "to"); }
+                <input type="hidden" name="period" value="custom" />
+                <label class="justice-form__label" for="justice-from">@t.T("Justice_From")</label>
+                <input id="justice-from" type="date" name="from" value="@Iso(q.Period.From)" />
+                <label class="justice-form__label" for="justice-to">@t.T("Justice_To")</label>
+                <input id="justice-to" type="date" name="to" value="@Iso(q.Period.To)" />
+                <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+            </!form>
+        }
+        @if (q.Period.WasCapped)
+        {
+            <p class="justice-note" data-fair-capped="main">@t.Fmt("Justice_Period_Capped", JusticeText.Ltr(FairnessFormat.Count(FairnessPeriods.LengthDays(q.Period.From, q.Period.To))))</p>
+        }
+        @if (compare is not null && compare.WasCapped)
+        {
+            <p class="justice-note" data-fair-capped="compare">@t.Fmt("Justice_Period_Capped", JusticeText.Ltr(FairnessFormat.Count(FairnessPeriods.LengthDays(compare.From, compare.To))))</p>
+        }
+
+        @if (tab == FairnessTab.Shifts)
+        {
+            <nav class="justice-segmented justice-rows" data-justice-rows aria-label="@t.T("Justice_Rows_Label")">
+                <a href="@urls.Rows(FairnessRowsMode.People)" aria-current="@(activeRows == FairnessRowsMode.People ? "true" : null)" @(linkAttr)>@t.T("Justice_Rows_People")</a>
+                <a href="@urls.Rows(FairnessRowsMode.Desks)" aria-current="@(activeRows == FairnessRowsMode.Desks ? "true" : null)" @(linkAttr)>@t.T("Justice_Rows_Desks")</a>
+            </nav>
+            @if (q.DeskId.HasValue)
+            {
+                <a class="justice-desk-back" data-justice-all-desks href="@urls.Rows(FairnessRowsMode.Desks)" @(linkAttr)><span aria-hidden="true">←</span> @t.T("Justice_Rows_AllDesks")</a>
+                <p class="justice-desk-caption">@t.Fmt("Justice_Rows_DeskCaption", JusticeText.Bdi(view.Tables.Count > 0 ? t.Name(view.Tables[0].Title) : string.Empty))</p>
+            }
+        }
+
+        @if (groupTable)
+        {
+            <nav class="justice-segmented justice-basis" data-justice-basis aria-label="@t.T("Justice_FairnessBasis")">
+                <a href="@urls.Basis(FairnessBasis.BySize)" aria-current="@(q.Basis == FairnessBasis.BySize ? "true" : null)" @(linkAttr)>@t.T("Justice_Basis_BySize")</a>
+                <a href="@urls.Basis(FairnessBasis.EqualShare)" aria-current="@(q.Basis == FairnessBasis.EqualShare ? "true" : null)" @(linkAttr)>@t.T("Justice_Basis_EqualShare")</a>
+            </nav>
+            <p class="justice-basis-help">@t.T(q.Basis == FairnessBasis.EqualShare ? "Justice_Basis_EqualShare_Help" : "Justice_Basis_BySize_Help")</p>
+        }
+        else if (urls.BasisInQuery)
+        {
+            <p class="justice-basis-note">@t.T("Justice_Basis_PersonNote")</p>
+        }
+
+        <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--compare" @(autoAttr) @(formAttr)>
+            @{ HiddenFields("cmp", "cmpFrom", "cmpTo"); }
+            <label class="justice-form__label" for="justice-cmp">@t.T("Justice_Compare_Label")</label>
+            <select id="justice-cmp" name="cmp" @(selectAttr)>
+                <option value="" selected="@(compare is null ? "selected" : null)">@t.T("Justice_Compare_None")</option>
+                @foreach (var kind in compareKinds)
+                {
+                    <option value="@FairnessTokens.Token(kind)" selected="@(compare?.Kind == kind ? "selected" : null)">@CompareLabel(kind)</option>
+                }
+            </select>
+            @if (drawer)
+            {
+                <details class="justice-compare__custom" open="@(compare?.Kind == FairnessCompareKind.Custom ? "open" : null)">
+                    <summary>@t.T("Justice_Compare_Custom")…</summary>
+                    <input type="date" name="cmpFrom" aria-label="@t.T("Justice_From")" value="@(compare?.Kind == FairnessCompareKind.Custom ? Iso(compare.From) : null)" />
+                    <input type="date" name="cmpTo" aria-label="@t.T("Justice_To")" value="@(compare?.Kind == FairnessCompareKind.Custom ? Iso(compare.To) : null)" />
+                    <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+                </details>
+            }
+            else
+            {
+                <span class="justice-compare__custom">
+                    <input type="date" name="cmpFrom" aria-label="@t.T("Justice_From")" value="@(compare?.Kind == FairnessCompareKind.Custom ? Iso(compare.From) : null)" />
+                    <input type="date" name="cmpTo" aria-label="@t.T("Justice_To")" value="@(compare?.Kind == FairnessCompareKind.Custom ? Iso(compare.To) : null)" />
+                </span>
+                <button type="submit" class="btn btn-ghost btn-sm justice-form__apply">@t.T("Justice_Apply")</button>
+            }
+        </!form>
+        @if (compare is not null)
+        {
+            var nowDays = FairnessPeriods.LengthDays(q.Period.From, q.Period.To);
+            var thenDays = FairnessPeriods.LengthDays(compare.From, compare.To);
+            <div class="justice-compare-active">
+                <span class="justice-compare-active__text">@t.Fmt("Justice_Compare_Active", JusticeText.Ltr(JusticeText.Date(compare.From)), JusticeText.Ltr(JusticeText.Date(compare.To)))</span>
+                <a class="justice-compare-active__clear" data-justice-compare-clear href="@urls.Compare(null)" @(linkAttr)>@t.T("Justice_Compare_Clear")</a>
+            </div>
+            <p class="justice-compare-note">@t.T("Justice_Compare_SameGroup")</p>
+            @if (nowDays != thenDays)
+            {
+                <p class="justice-compare-length" data-fair-length-note>@t.Fmt("Justice_Compare_LengthNote", JusticeText.Ltr(FairnessFormat.Count(nowDays)), JusticeText.Ltr(FairnessFormat.Count(thenDays)))</p>
+            }
+        }
+
+        @foreach (var table in view.Tables)
+        {
+            <partial name="~/Pages/Shared/Justice/_JusticeTable.cshtml" model="@(new JusticeTableModel(view, table, drawer, urls))" />
+        }
+
+        @if (drawer && Model.HostKind is not null && JusticeUrls.TabOfHost(Model.HostKind) == tab)
+        {
+            <partial name="~/Pages/Shared/Justice/_JusticeFocusList.cshtml" model="@Model" />
+        }
+
+        <div class="justice-tabs__footer">
+            @if (drawer)
+            {
+                <a class="btn btn-ghost" data-justice-open-full href="@urls.FullView()">@t.T("Justice_Panel_OpenFullView")</a>
+            }
+            else
+            {
+                <a class="btn btn-ghost" data-justice-csv href="@urls.Csv()">@t.T("Justice_ExportCsv")</a>
+            }
+        </div>
+        </div>
+    }
+</div>

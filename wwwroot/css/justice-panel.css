@@ -676,3 +676,10 @@
 .excel-calendar__cell[data-justice-cell-eligible="1"]:hover {
     background: var(--accent-soft);
 }
+
+/* ---- [hidden] must win inside the drawer (plan 10 finding F4) ----------- */
+/* The Justice fragment hides detail rows and collapsed grey rows with the hidden attribute; an author rule such as
+   display: flex on a row must not show them again. (The full page has the same rule in justice-tabs.css.) */
+.justice-drawer [hidden] {
+    display: none !important;
+}
