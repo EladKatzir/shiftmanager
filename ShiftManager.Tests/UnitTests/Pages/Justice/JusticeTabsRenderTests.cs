@@ -458,7 +458,8 @@ public sealed class JusticeTabsRenderTests
 
         var drawer = await Tabs(view, drawer: true, host: "shifts");
         drawer.Root.Select("[data-fair-autosubmit]").Should().BeEmpty("an autosubmitting form would navigate the calendar away");
-        var selects = drawer.Root.Select("select");
+        // the drawer's "Sort by" select reorders the rows in place (justice.js); it never reloads the fragment, so it is not a fragment select
+        var selects = drawer.Root.Select("select").Where(s => !s.Has("data-fair-sort-select")).ToList();
         selects.Should().NotBeEmpty();
         selects.Should().OnlyContain(s => s.Has("data-justice-fragment-select"));
         drawer.Root.Select("nav.justice-tabs__nav a").Should().OnlyContain(a => a.Has("data-justice-fragment-link"));
