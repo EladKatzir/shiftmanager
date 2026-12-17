@@ -30,16 +30,19 @@ public sealed class LocalizationScriptSwitchTests
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
 
+    // Justice redesign B6 (plan 5.6 "resx cleanup"): both pins re-captured again. The only byte difference to the B5 pins is that the four Justice panel
+    // entries no script reads are no longer written: Justice_Panel_Actual, _OpenOnCalendar (nothing reads them) and _ChoreTypeLabel, _ChoreTitlePlaceholder
+    // (the panel markup renders them server-side), in both languages.
     // Justice redesign B5 (plan 5.1 / 4.5): both pins re-captured. The only byte differences to the pins before are the Justice panel's: the four
     // Justice_Panel_Spread / _Better / _Worse / _Unchanged entries (their last reader, the old drawer script, is gone) are dropped,
     // Justice_Panel_FewestFirst / _OutsideAverage / _AfterThis (the re-based helper's labels) are added, in both languages, and the one JS comment line
     // above them changed from "// Justice Panel (justice-panel.js) — Phase 2b/2c eligibility + preview labels" to
     // "// Justice Panel (justice-panel.js): fragment load, eligibility + preview labels" (the partial writes that comment into the page's script).
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), en-US.</summary>
-    internal const string PinEnglish = "2944786D737A5E08CACCC4589B1CC2BAC88D0BB89FC9BFB1441276264EDB5A7C";
+    internal const string PinEnglish = "B2F13C5BBF8AD9E81A8A4AC6B6A78DD1C762D4149AAE49519AA89B77779B4369";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "7EE70D743FDA32B1E7E0122A0ED8A103CBF848D5467A68001A3022EA341DBEE4";
+    internal const string PinHebrew = "BB413326A295A328F1C6DF1966853BA904C587B12B0F5CD328AD62771695412F";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =
