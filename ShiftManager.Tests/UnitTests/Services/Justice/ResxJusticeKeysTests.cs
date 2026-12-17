@@ -104,12 +104,6 @@ public class ResxJusticeKeysTests
         ("Justice_Short_People", "{0} people", "{0} אנשים"),
         ("Justice_Short_Days", "{0} days", "{0} ימים"),
         ("Justice_Short_Chores", "({0} chores)", "({0} תורנויות)"),
-        // Final fix wave (M5): the sentences the preview shows for the codes of the helper's 200-JSON errors (never the code itself).
-        ("Justice_Panel_Err_NoScope", "You don't have access to this part of the data.", "אין לך גישה לחלק הזה של הנתונים."),
-        ("Justice_Panel_Err_NoInstance", "This shift no longer exists. Refresh the calendar and try again.", "המשמרת הזו כבר לא קיימת. רעננו את היומן ונסו שוב."),
-        ("Justice_Panel_Err_OutOfArea", "This is outside the area you can see.", "זה מחוץ לאזור שאתם יכולים לראות."),
-        // Final fix wave (M4): the accessible name of a row's pool Edit button.
-        ("Users_OnCallPool_EditFor", "Edit on-call pool for {0}", "עריכת מאגר הכוננות עבור {0}"),
         ("Users_OnCallPool", "On-call pool", "מאגר כוננות"),
         ("Users_OnCallPool_Hint", "Who is counted for each duty type. Assigning a duty adds the person automatically.", "מי נספר בכל סוג כוננות. שיבוץ לכוננות מוסיף את האדם אוטומטית."),
         ("Users_OnCallPool_Title", "On-call pool for {0}", "מאגר כוננות עבור {0}"),
@@ -119,6 +113,18 @@ public class ResxJusticeKeysTests
         ("Error_OnCallPool_OfficerOnly", "{0} is for officers only.", "{0} מיועד לקצינים בלבד."),
         ("Error_OnCallPool_UnknownType", "Unknown duty type.", "סוג כוננות לא מוכר."),
         ("AuditAction_OnCallPoolChanged", "On-call pool changed", "מאגר הכוננות שונה")
+    };
+
+    /// <summary>
+    /// Final fix wave (the whole-branch review): keys added after the plan table, so the plan-table count above stays what the plan says.
+    /// M5: the sentences the preview shows for the codes of the helper's 200-JSON errors (never the code itself). M4: the accessible name of a row's pool Edit button.
+    /// </summary>
+    private static readonly (string Key, string En, string He)[] FinalFixKeys =
+    {
+        ("Justice_Panel_Err_NoScope", "You don't have access to this part of the data.", "אין לך גישה לחלק הזה של הנתונים."),
+        ("Justice_Panel_Err_NoInstance", "This shift no longer exists. Refresh the calendar and try again.", "המשמרת הזו כבר לא קיימת. רעננו את היומן ונסו שוב."),
+        ("Justice_Panel_Err_OutOfArea", "This is outside the area you can see.", "זה מחוץ לאזור שאתם יכולים לראות."),
+        ("Users_OnCallPool_EditFor", "Edit on-call pool for {0}", "עריכת מאגר הכוננות עבור {0}")
     };
 
     /// <summary>Existing keys whose value changes in B1 (plan sections 4.8 and 5.6).</summary>
@@ -186,6 +192,21 @@ public class ResxJusticeKeysTests
         He.Value["Justice_Basis_BySize"].Should().Be("\u05DC\u05E4\u05D9 \u05D2\u05D5\u05D3\u05DC");
         // The old Hebrew of the on-call empty text said "chores" (\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA); it must not any more.
         He.Value["Justice_Panel_NoHolesOnDuty"].Should().NotContain("\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA");
+    }
+
+    [Fact]
+    public void TheFinalFixKeys_AreInBothFiles_WithTheAgreedText_AndTheSamePlaceholders()
+    {
+        foreach (var (key, en, he) in FinalFixKeys)
+        {
+            En.Value.Should().ContainKey(key);
+            He.Value.Should().ContainKey(key);
+            En.Value[key].Should().Be(en, $"EN {key}");
+            He.Value[key].Should().Be(he, $"HE {key}");
+            System.Text.RegularExpressions.Regex.Matches(En.Value[key], @"\{\d+\}").Count
+                .Should().Be(System.Text.RegularExpressions.Regex.Matches(He.Value[key], @"\{\d+\}").Count, $"{key} has the same placeholders in both languages");
+            He.Value[key].Should().NotContain("\u05D7\u05D1\u05E8\u05D4", "Hebrew 'Company' is desk, never the word for company");
+        }
     }
 
     [Fact]
