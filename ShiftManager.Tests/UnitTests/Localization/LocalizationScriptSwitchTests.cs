@@ -30,9 +30,11 @@ public sealed class LocalizationScriptSwitchTests
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
 
-    // Justice redesign B5 (plan 5.1 / 4.5): both pins re-captured. The only byte differences to the pins before are the Justice panel's keys: the four
-    // Justice_Panel_Spread / _Better / _Worse / _Unchanged entries (their last reader, the old drawer script, is gone) are dropped and
-    // Justice_Panel_FewestFirst / _OutsideAverage / _AfterThis (the re-based helper's labels) are added, in both languages.
+    // Justice redesign B5 (plan 5.1 / 4.5): both pins re-captured. The only byte differences to the pins before are the Justice panel's: the four
+    // Justice_Panel_Spread / _Better / _Worse / _Unchanged entries (their last reader, the old drawer script, is gone) are dropped,
+    // Justice_Panel_FewestFirst / _OutsideAverage / _AfterThis (the re-based helper's labels) are added, in both languages, and the one JS comment line
+    // above them changed from "// Justice Panel (justice-panel.js) — Phase 2b/2c eligibility + preview labels" to
+    // "// Justice Panel (justice-panel.js): fragment load, eligibility + preview labels" (the partial writes that comment into the page's script).
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), en-US.</summary>
     internal const string PinEnglish = "2944786D737A5E08CACCC4589B1CC2BAC88D0BB89FC9BFB1441276264EDB5A7C";
 

@@ -50,9 +50,14 @@ public sealed class OnCallSwitchOffPinTests
 
     // ---- the pins (captured at BASE f44e733: that commit's OnCall.cshtml, everything else as on this branch) ------------
 
-    // Justice redesign B5 (plan 4.5 / 5.1): re-captured. The only byte differences to the pins before are the Justice drawer's own: the panel's two
-    // data-justice-* URLs (the server-rendered fragment and the candidate helper replace the old data endpoint and the ribbon aria label), and, in the
-    // scripts section, the <link> of justice-tabs.css and the <script> of justice.js (the shared tabs renderer's styles and delegated code).
+    // Justice redesign B5 (plan 4.5 / 5.1): re-captured. The only byte differences to the pins before are the Justice drawer's own (_JusticePanel):
+    //   body:    the trigger's data-justice-endpoint is replaced by data-justice-fragment-url and data-justice-helper-url (the server-rendered fragment and
+    //            the candidate helper; the OnCall host adds fmol / period / from to the first); the drawer's scope chip (justice-drawer__scope) is gone;
+    //            the drawer's content block lost its verdict strip, "Where to focus" list, equity ribbon (and so the ribbon aria label) and footer link,
+    //            and is now an empty target for the server-rendered Analytics fragment.
+    //   scripts: the <link> of justice-tabs.css and the <script> of justice.js (the shared tabs renderer's styles and delegated code), before
+    //            justice-panel.css / justice-panel.js.
+    // Nothing else of the page changed (the Razor comments around the drawer were reworded; they render nothing).
     internal const string PinEmptyBody = "5E7AA09A730860B15CCF922755B91986ADEBB0031EDAD5AB336B5978B30D3F5F";
     // The scripts section is the BASE bytes except one block: the On-Call search filter (C17, always on, OD-01). These two pins
     // hold the base bytes of everything else (the section with the C17 block put back to the base block); the two below them
