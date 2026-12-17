@@ -24,6 +24,8 @@
 
 /* ---- Toolbar button ---------------------------------------------------- */
 .cal-toolbar__justice-trigger {
+    /* a <button class="btn btn-ghost">: no global text colour, so the browser's black ButtonText would show on the dark toolbar (1.33:1) */
+    color: var(--text);
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
