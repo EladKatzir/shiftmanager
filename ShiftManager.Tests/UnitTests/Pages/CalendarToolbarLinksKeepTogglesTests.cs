@@ -12,7 +12,8 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 ///
 /// Before: the Chores and On-Call previous / next links carried the type filter but dropped Just mine (press "next week" with Just mine
 /// on and everybody is back), and the Chores previous / next / Just mine links dropped the page-level chore-category filter (set by a
-/// script that edits the URL, which the links then discarded). Overview already carried everything its toolbar offers (type of users
+/// script that edits the URL, which the links then discarded; that filter belonged to the retired Justice drawer and is gone since B6, so
+/// the Chores cases now pin Just mine and the type filter). Overview already carried everything its toolbar offers (type of users
 /// filter and Just mine on previous / next / toggle) and is pinned here so it stays that way. Only what each page has is carried:
 /// no toggle is added to a page that has none (Draft Mode is a separate mode of its own and is not touched).
 ///
@@ -133,12 +134,15 @@ public sealed class CalendarToolbarLinksKeepTogglesTests
     // ---- Chores ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Chores_HasItsThreeLinks_AndDefinesTheTwoParamsNextToEachOther()
+    public void Chores_HasItsThreeLinks_AndDefinesJustParam_AndNoLongerTheCategoryFilter()
     {
         Links("Chores").Should().HaveCount(3, "previous, next and Just mine");
         var page = PageText("Chores");
         page.Should().Contain("var justParam", "Chores carries Just mine through one justParam string, as the Shifts toolbar does");
-        page.Should().Contain("var catParam", "and the chore-category filter through one catParam string");
+        // The category filter was only ever the Justice drawer's (B6 of the Justice redesign removed the page property and its link string).
+        page.Should().NotContain("catParam").And.NotContain("ChoreCategoryFilter", "the page-level chore-category filter is gone");
+        CssTestHelpers.ReadRepoFile("Pages", "Calendar", "Chores.cshtml.cs").Should()
+            .NotContain("ChoreCategoryFilter").And.NotContain("ChoreCategories", "the model neither binds the filter nor loads the category list for it");
     }
 
     [Theory]
@@ -146,18 +150,15 @@ public sealed class CalendarToolbarLinksKeepTogglesTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Chores_EveryLink_KeepsJustMineTheTypeFilterAndTheCategoryFilter(bool justMine, bool category)
+    public void Chores_EveryLink_KeepsJustMineAndTheTypeFilter(bool justMine, bool typeFilter)
     {
         var just = Definition("Chores", "justParam", "Model.JustMine", justMine, null);
-        var cat = Definition("Chores", "catParam", "Model.ChoreCategoryFilter.HasValue", category, "7");
         var values = CommonValues(justMine, just);
         values["@Model.MoleculeId"] = "1";
-        values["@Model.ChoreTypeFilter"] = "3";
-        values["@catParam"] = cat;
-        values["@(catParam)"] = cat;
-        var filters = new Dictionary<string, string> { ["MoleculeId"] = "1", ["ChoreTypeFilter"] = "3", ["ChoreCategoryFilter"] = category ? "7" : "" };
+        values["@Model.ChoreTypeFilter"] = typeFilter ? "3" : "";
+        var filters = new Dictionary<string, string> { ["MoleculeId"] = "1", ["ChoreTypeFilter"] = typeFilter ? "3" : "" };
 
-        Check("Chores", values, justMine, filters).Should().BeEmpty("every Chores link must keep what the page has (JustMine=" + justMine + ", category filter=" + category + ")");
+        Check("Chores", values, justMine, filters).Should().BeEmpty("every Chores link must keep what the page has (JustMine=" + justMine + ", type filter=" + typeFilter + ")");
     }
 
     // ---- On-Call --------------------------------------------------------------------------------------------------------------
