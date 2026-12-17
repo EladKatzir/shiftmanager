@@ -70,7 +70,7 @@ public sealed class AnalyticsExportGuardsTests : IDisposable
         _connection.Dispose();
     }
 
-    private AnalyticsModel BuildModel(JusticeLevel level = JusticeLevel.CompaniesInMolecule, int? scopeId = MoleculeId)
+    private AnalyticsModel BuildModel(string tab = "shifts", string? rows = null)
     {
         var grants = new Mock<IGrantService>();
         grants.Setup(g => g.GetAccessibleCompanyIdsForGrantAsync(UserId, "ViewJusticeTable")).ReturnsAsync(new List<int> { FormulaDeskId, BlankDisplayNameDeskId });
@@ -80,9 +80,9 @@ public sealed class AnalyticsExportGuardsTests : IDisposable
         var justice = new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>());
         var model = new AnalyticsModel(Mock.Of<IStringLocalizer<SharedResources>>(), justice, grants.Object, _db, NullLogger<AnalyticsModel>.Instance)
         {
-            Level = level,
-            ScopeId = scopeId,
-            WorkType = JusticeWorkType.Chore,
+            Tab = tab,
+            Mol = MoleculeId,
+            Rows = rows,
             PeriodStart = new DateOnly(2026, 5, 1),
             PeriodEnd = new DateOnly(2026, 5, 31),
         };
@@ -115,45 +115,49 @@ public sealed class AnalyticsExportGuardsTests : IDisposable
     }
 
     [Fact]
-    public async Task Export_GuardsBothTheNameCellAndTheKeyCell_OfAFormulaNamedDesk()
+    public async Task Export_GuardsTheNameTheDeskAndTheKeyCells_OfAFormulaNamedDesk()
     {
         using var _ = new CultureScope("en-US");
-        var model = BuildModel();
+        var desks = BuildModel(rows: "desks");
+        var people = BuildModel();
 
-        var result = await model.OnGetExportCsvAsync(CancellationToken.None);
-
-        var file = result.Should().BeOfType<FileContentResult>().Subject;
-        var text = Encoding.UTF8.GetString(file.FileContents).TrimStart('﻿');
-        var lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        var headerIndex = Array.FindIndex(lines, l => l.StartsWith("Name,", StringComparison.Ordinal));
-        var formulaRow = lines.Skip(headerIndex + 1).Single(l => l.Contains("HYPERLINK", StringComparison.Ordinal));
+        var desksText = Encoding.UTF8.GetString(((FileContentResult)await desks.OnGetExportCsvAsync(CancellationToken.None)).FileContents).TrimStart('\uFEFF');
+        var peopleText = Encoding.UTF8.GetString(((FileContentResult)await people.OnGetExportCsvAsync(CancellationToken.None)).FileContents).TrimStart('\uFEFF');
 
         const string guarded = "\"'=HYPERLINK(\"\"http://example.test\"\")\"";
-        formulaRow.Should().StartWith(guarded + ",", "the Name cell starts with a quote prefix, not with '='");
-        formulaRow.Should().Contain("," + guarded + ",", "the Key cell (the English slug) is guarded the same way");
-        lines.Skip(headerIndex + 1).Should().NotContain(l => l.StartsWith("\"=", StringComparison.Ordinal) || l.Contains(",\"=", StringComparison.Ordinal),
-            "no cell of the export starts with an unguarded formula character");
+        var deskRow = desksText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Single(l => l.Contains("HYPERLINK", StringComparison.Ordinal));
+        deskRow.Should().StartWith(guarded + ",", "the Desk cell starts with a quote prefix, not with '='");
+        deskRow.Should().EndWith("," + guarded, "the Key cell (the English slug) is guarded the same way");
+        var personRow = peopleText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Single(l => l.StartsWith("\"Talia\"", StringComparison.Ordinal));
+        personRow.Should().StartWith("\"Talia\"," + guarded + ",", "the Desk tag of a person is guarded too");
+        foreach (var text in new[] { desksText, peopleText })
+        {
+            text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+                .Should().NotContain(l => l.StartsWith("\"=", StringComparison.Ordinal) || l.Contains(",\"=", StringComparison.Ordinal),
+                    "no cell of the export starts with an unguarded formula character");
+        }
     }
 
     // ----- M-5: a blank DisplayName falls back to the desk's Name -------------------------------------
 
     private JusticeService Service() => new(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>());
 
-    private static JusticeQuery Query(JusticeLevel level, JusticeScope scope, int scopeId) => new(
-        Scope: scope, ScopeId: scopeId, PeriodStart: new DateOnly(2026, 5, 1), PeriodEnd: new DateOnly(2026, 5, 31),
-        WorkType: JusticeWorkType.Chore, ExcludeExemptShifts: false, Level: level);
+    private static FairnessQuery ChoresDeskLevel() => new(
+        FairnessTab.Chores, new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), false),
+        null, null, 1, new ChoresPath(0, MoleculeId, null));
 
     [Theory]
     [InlineData("en-US")]
     [InlineData("he-IL")]
-    public async Task JusticeRow_OfADeskWithABlankDisplayName_IsLabelledByItsName(string culture)
+    public async Task ChoresDeskRow_OfADeskWithABlankDisplayName_IsLabelledByItsName(string culture)
     {
         using var _ = new CultureScope(culture);
 
-        var view = await Service().GetJusticeViewAsync(Query(JusticeLevel.CompaniesInMolecule, JusticeScope.Molecule, MoleculeId));
+        var view = await Service().GetFairnessViewAsync(ChoresDeskLevel(), FairnessAccess.None);
 
-        view.Rows.Select(r => r.Name).Should().Contain("Beta", "a blank DisplayName is not a label; the desk's Name is");
-        view.Rows.Select(r => r.Name).Should().NotContain(n => n.StartsWith("Company #", StringComparison.Ordinal));
+        var names = view.Tables.Single().Rows.Select(r => r.Name).ToList();
+        names.Should().Contain("Beta", "a blank DisplayName is not a label; the desk's Name is");
+        names.Should().NotContain(n => n.StartsWith("Company #", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -170,12 +174,16 @@ public sealed class AnalyticsExportGuardsTests : IDisposable
     }
 
     [Fact]
-    public async Task UsersInMolecule_GroupTag_OfADeskWithABlankDisplayName_IsItsName()
+    public async Task ShiftsPersonTag_OfADeskWithABlankDisplayName_IsItsName()
     {
         using var _ = new CultureScope("en-US");
+        var query = new FairnessQuery(FairnessTab.Shifts, new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), false),
+            MoleculeId, null, 1, null);
 
-        var view = await Service().GetJusticeViewAsync(Query(JusticeLevel.UsersInMolecule, JusticeScope.Molecule, MoleculeId));
+        var view = await Service().GetFairnessViewAsync(query, FairnessAccess.None);
 
-        view.Rows.Single(r => r.Name == "Noa").GroupLabel.Should().Be("Beta");
+        var tag = view.Tables.Single().Rows.Single(r => r.Name == "Noa").Tag;
+        tag.Should().NotBeNull();
+        tag!.Text.Should().Be("Beta");
     }
 }

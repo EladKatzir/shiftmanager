@@ -1,45 +1,78 @@
-using System.Text.RegularExpressions;
 using FluentAssertions;
+using ShiftManager.Models;
+using ShiftManager.Services;
 using ShiftManager.Tests.Helpers;
 using Xunit;
+using K = ShiftManager.Tests.Helpers.JusticeRenderKit;
 
 namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
-/// PT-14 fix round 1 (I-1): the period preset buttons of <c>/Admin/Analytics</c> take "today" from the model's server-local clock
-/// (<c>Model.LocalToday</c>, PD-7), never <c>DateTime.UtcNow</c>, and "This month" spans the WHOLE month (first to last day), so clicking
-/// it opens the same view the page opens on and the planned part (R166) does not disappear. A source scan, like
-/// <see cref="AnalyticsActualSplitMarkupTests"/> (the page cannot be rendered in a unit test); the clock itself is pinned on the model
-/// in <see cref="AnalyticsDefaultPeriodTests"/>.
+/// The period controls of <c>/Admin/Analytics</c> after the redesign (plan 10, section 7.7, rewritten from the PT-14 preset tests): the page
+/// takes "today" from the model's server-local clock, never <c>DateTime.UtcNow</c>; the period kinds are Week / Two weeks / Month / Custom
+/// (no "Last 3 months", no "This month" button); and the compare select offers only comparisons that differ (a Month from the 1st has one
+/// "previous" option, a Month from the 31st also "a month earlier"). The controls are rendered by the shared tabs partial, so the markup is
+/// rendered for real; the page source is scanned for the clock only.
 /// </summary>
+[Collection(RazorPartialRenderer.CollectionName)]
 public sealed class AnalyticsPeriodPresetsMarkupTests
 {
+    private readonly RazorPartialRenderer _renderer;
+
+    public AnalyticsPeriodPresetsMarkupTests(RazorPartialRenderer renderer) => _renderer = renderer;
+
     private static string PageSource() => CssTestHelpers.ReadRepoFile("Pages", "Admin", "Analytics.cshtml").Replace("\r\n", "\n");
 
-    [Fact]
-    public void Page_NeverReadsTheUtcDate()
-    {
-        PageSource().Should().NotContain("DateTime.UtcNow", "PD-7: the page reads the model's server-local date");
-    }
+    private async Task<Rendered> TabsAsync(FairnessPeriod period)
+        => await K.RenderTabsAsync(_renderer, K.TabsModel(K.ViewOf(FairnessTab.Shifts, K.ShiftsPeople(), period: period)));
 
     [Fact]
-    public void Presets_UseTheModelsLocalDateAndMonthBounds()
+    public void Page_NeverReadsTheUtcDate_AndRendersTheSharedTabsPartial()
     {
         var page = PageSource();
 
-        page.Should().Contain("var today = Model.LocalToday;");
-        page.Should().Contain("var thisMonthStart = Model.ThisMonthStart;");
-        page.Should().Contain("var thisMonthEnd = Model.ThisMonthEnd;");
+        page.Should().NotContain("DateTime.UtcNow", "PD-7: the page reads the model's server-local date");
+        page.Should().Contain("_JusticeTabs.cshtml").And.Contain("Model.Tabs");
+        page.Should().Contain("justice-tabs.css").And.NotContain("justice.css\"", "the old stylesheet is no longer linked");
     }
 
     [Fact]
-    public void ThisMonth_EndsOnTheLastDayOfTheMonth_AndIsActiveOnExactlyThatPeriod()
+    public async Task PeriodKinds_AreWeekTwoWeeksMonthAndCustom_AndThereIsNoLastThreeMonths()
     {
-        var page = PageSource();
+        var period = new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), false);
 
-        Regex.IsMatch(page, @"from = thisMonthStart\.ToString\(""yyyy-MM-dd""\), to = thisMonthEnd\.ToString\(""yyyy-MM-dd""\)")
-            .Should().BeTrue("the 'This month' link carries the whole month, planned days included");
-        Regex.IsMatch(page, @"isThisMonth\s*=\s*Model\.EffectivePeriodStart == thisMonthStart && Model\.EffectivePeriodEnd == thisMonthEnd")
-            .Should().BeTrue("the button is active for the whole month the page opens on");
+        var page = await TabsAsync(period);
+
+        page.Root.Select("div.justice-period__kinds a.justice-period__kind").Select(a => a.InnerText()).Should().Equal("Week", "Two weeks", "Month", "Custom");
+        page.Html.Should().NotContain("Last 3 months").And.NotContain("This month");
+        PageSource().Should().NotContain("Last3").And.NotContain("Justice_Preset");
+    }
+
+    [Fact]
+    public async Task TheActiveKind_IsMarked_AndACustomRangeShowsItsDateInputs()
+    {
+        var week = await TabsAsync(new FairnessPeriod(FairnessPeriodKind.Week, new DateOnly(2026, 12, 13), new DateOnly(2026, 12, 19), false));
+        var custom = await TabsAsync(new FairnessPeriod(FairnessPeriodKind.Custom, new DateOnly(2026, 12, 3), new DateOnly(2026, 12, 9), false));
+
+        week.Root.Select("div.justice-period__kinds a.justice-period__kind").Select(a => a.Attr("aria-current")).Should().Equal("true", null, null, null);
+        week.Root.Exists("form.justice-form--period").Should().BeFalse();
+        custom.Root.Select("div.justice-period__kinds a.justice-period__kind").Select(a => a.Attr("aria-current")).Should().Equal(null, null, null, "true");
+        custom.Root.Single("form.justice-form--period input[name=\"from\"]").Attr("value").Should().Be("2026-12-03");
+    }
+
+    [Fact]
+    public async Task AMonthFromTheFirst_OffersOnlyThePreviousComparison_BecauseAMonthEarlierIsTheSameRange()
+    {
+        var page = await TabsAsync(new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), false));
+
+        page.Root.Select("select[name=cmp] option").Select(o => o.Attr("value")).Should().Equal("", "prev", "custom");
+    }
+
+    [Fact]
+    public async Task AMonthFromThe31st_AlsoOffersAMonthEarlier()
+    {
+        var page = await TabsAsync(new FairnessPeriod(FairnessPeriodKind.Month, new DateOnly(2027, 1, 31), new DateOnly(2027, 3, 2), false));
+
+        page.Root.Select("select[name=cmp] option").Select(o => o.Attr("value")).Should().Equal("", "prev", "month", "custom");
     }
 }

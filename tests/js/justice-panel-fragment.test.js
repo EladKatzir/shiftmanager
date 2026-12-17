@@ -1,0 +1,377 @@
+'use strict';
+/**
+ * Batch B5 (plan 10, sections 5.1 / 5.2 / 7.7): the REAL wwwroot/js/justice-panel.js on the fake page of helpers/page_dom.js.
+ *
+ * The fake DOM has no HTML parser: `innerHTML` is a plain property. So the tests do two things:
+ *   (a) assert what the script FETCHED and that `[data-justice-content].innerHTML` equals the response text (what the browser parses);
+ *   (b) for behaviour AFTER the insertion they build the fragment's nodes by hand (a fragment root with data-fair-from / -to / -jt, a tab
+ *       link, focus items, a form) and dispatch the clicks, exactly what the real fragment's markup would give the script.
+ * The default `fetch` of createPage never answers, so every test replaces `page.win.fetch` (the script reads `window.fetch` at call time).
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createPage, loadScripts, domContentLoaded, node } = require('./helpers/page_dom.js');
+
+const FRAGMENT = '/Admin/Analytics?handler=Fragment&host=shifts&tab=shifts&period=week&from=2026-12-13&fmol=1';
+const HELPER = '/Calendar/Shifts?MoleculeId=1&Start=2026-12-13&ViewMode=week';
+const FRAGMENT_HTML = '<div class="justice-tabs" data-justice-fragment-root data-fair-tab="shifts" data-fair-from="2026-12-13" data-fair-to="2026-12-19" data-fair-jt="3"></div>';
+
+const LOCALIZER = {
+    Justice_Panel_LoadFailed: 'Could not load Justice data.',
+    Justice_Panel_FewestFirst: 'Fewest first',
+    Justice_Panel_OutsideAverage: 'Outside the average',
+    Justice_Panel_AfterThis: 'after this',
+    Justice_Panel_MakeItReal: 'Make it real',
+    Justice_Panel_Blocked: 'Blocked',
+    Justice_Panel_NoCandidates: 'No eligible candidates.'
+};
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+async function settle() { for (let i = 0; i < 4; i++) await tick(); }
+
+/** A response the script accepts as a real fragment (or JSON). */
+function ok(body, extra) {
+    return Object.assign({
+        ok: true, redirected: false, status: 200,
+        text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)),
+        json: () => Promise.resolve(typeof body === 'string' ? JSON.parse(body) : body)
+    }, extra || {});
+}
+
+/** The drawer shell of _JusticePanel.cshtml (just the hooks the script binds to) inside a page, the script loaded and initialised. */
+function setup(options) {
+    const o = Object.assign({ kind: 'shifts', respond: null, localizer: LOCALIZER }, options || {});
+    const page = createPage({ touch: false, pathname: '/Calendar/Shifts', localizer: o.localizer });
+    const doc = page.doc;
+    const n = (tag, attrs, children) => node(doc, tag, attrs, children);
+
+    const trigger = n('button', {
+        'data-justice-trigger': '', 'data-justice-kind': o.kind, 'aria-expanded': 'false',
+        'data-justice-fragment-url': FRAGMENT, 'data-justice-helper-url': HELPER
+    });
+    const loading = n('div', { 'data-justice-loading': '' });
+    const errorMsg = n('p', { 'data-justice-error-msg': '' });
+    const retry = n('button', { 'data-justice-retry': '' });
+    const error = n('div', { 'data-justice-error': '', hidden: '' }, [errorMsg, retry]);
+    const content = n('div', { 'data-justice-content': '', hidden: '' });
+    const headerLabel = n('span', { 'data-justice-candidates-header-label': '' });
+    const back = n('button', { 'data-justice-candidates-back': '' });
+    const list = n('ul', { 'data-justice-candidates-list': '', class: 'justice-candidates' });
+    const choreForm = n('div', { 'data-justice-chore-form': '', hidden: '' });
+    const candidates = n('div', { 'data-justice-candidates-view': '', hidden: '' }, [n('header', {}, [back, headerLabel]), choreForm, list]);
+    const closeBtn = n('button', { 'data-justice-close': '' });
+    const body = n('div', { 'data-justice-body': '' }, [loading, error, candidates, content]);
+    const drawer = n('aside', { id: 'justice-panel-drawer', class: 'justice-drawer', 'data-justice-drawer': '', hidden: '' }, [closeBtn, body]);
+    doc.body.appendChild(trigger);
+    doc.body.appendChild(drawer);
+
+    const calls = [];
+    page.win.fetch = function (url, init) {
+        calls.push({ url: String(url), init: init || {} });
+        return o.respond ? o.respond(String(url), init || {}) : Promise.resolve(ok(FRAGMENT_HTML));
+    };
+    loadScripts(page, ['justice-panel.js']);
+    domContentLoaded(page);
+    return { page, doc, n, trigger, drawer, content, error, errorMsg, loading, candidates, list, headerLabel, choreForm, calls, win: page.win };
+}
+
+/** What the fragment's markup gives the script after the browser parsed it, built by hand: a root with the period and the job type. */
+function fragmentRoot(s, children) {
+    const root = s.n('div', {
+        class: 'justice-tabs', 'data-justice-fragment-root': '', 'data-fair-tab': 'shifts',
+        'data-fair-from': '2026-12-13', 'data-fair-to': '2026-12-19', 'data-fair-jt': '3'
+    }, children || []);
+    s.content.appendChild(root);
+    return root;
+}
+
+function focusItem(s, parent, attrs) {
+    const item = s.n('button', Object.assign({ type: 'button', class: 'justice-focus-list__item' }, attrs));
+    parent.appendChild(item);
+    return item;
+}
+
+function click(s, target) { return s.doc.dispatch('click', target); }
+
+test('the trigger click fetches the FragmentUrl as text/html and puts the response text into [data-justice-content]', async () => {
+    const s = setup();
+
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.calls[0].url, FRAGMENT);
+    assert.equal(s.calls[0].init.headers.Accept, 'text/html');
+    assert.equal(s.calls[0].init.credentials, 'same-origin');
+    assert.equal(s.content.innerHTML, FRAGMENT_HTML, 'the content is exactly what the server rendered');
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is shown');
+    assert.equal(s.error.hasAttribute('hidden'), true);
+    assert.equal(s.trigger.getAttribute('aria-expanded'), 'true');
+});
+
+test('a [data-justice-fragment-link] click refetches its href and does not navigate', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const tab = s.n('a', { 'data-justice-fragment-link': '', href: '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=chores&period=week&from=2026-12-13' });
+    root.appendChild(tab);
+
+    const event = click(s, tab);
+    await settle();
+
+    assert.equal(event.defaultPrevented, true, 'the link stays inside the drawer');
+    assert.equal(s.calls.length, 2);
+    assert.equal(s.calls[1].url, '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=chores&period=week&from=2026-12-13');
+});
+
+test('a shift focus item asks JusticeEligibility with the shift instance, the fragment period and the job type', async () => {
+    const hole = { kind: 'shift', shiftInstanceId: 7, shiftTypeId: 3, date: '2026-12-15', moleculeId: 1, candidates: [], hardBlocked: [] };
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(hole) : ok(FRAGMENT_HTML)) });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const item = focusItem(s, root, { 'data-justice-hole-kind': 'shift', 'data-justice-hole-date': '2026-12-15', 'data-justice-hole-shift-instance': '7', 'data-justice-hole-rowid': '' });
+
+    click(s, item);
+    await settle();
+
+    const url = s.calls[s.calls.length - 1].url;
+    assert.equal(url, HELPER + '&handler=JusticeEligibility&shiftInstanceId=7&date=2026-12-15&from=2026-12-13&to=2026-12-19&JobTypeId=3');
+    assert.equal(s.candidates.hasAttribute('hidden'), false, 'the candidates view is shown');
+    assert.match(s.headerLabel.innerHTML, /2026-12-15/);
+});
+
+test('an on-call focus item asks JusticeEligibility with rowId=dutytype-0', async () => {
+    const hole = { kind: 'onduty', shiftInstanceId: 0, shiftTypeId: 0, date: '2026-12-16', moleculeId: 1, dutyTypeValue: 0, candidates: [], hardBlocked: [] };
+    const s = setup({ kind: 'onduty', respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(hole) : ok(FRAGMENT_HTML)) });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const item = focusItem(s, root, { 'data-justice-hole-kind': 'onduty', 'data-justice-hole-date': '2026-12-16', 'data-justice-hole-rowid': 'dutytype-0', 'data-justice-hole-duty-type': '0' });
+
+    click(s, item);
+    await settle();
+
+    const url = s.calls[s.calls.length - 1].url;
+    assert.ok(url.indexOf(HELPER + '&handler=JusticeEligibility') === 0, url);
+    assert.ok(url.indexOf('&rowId=dutytype-0&date=2026-12-16') > 0, url);
+    assert.ok(url.indexOf('&from=2026-12-13&to=2026-12-19') > 0, url);
+    assert.ok(url.indexOf('undefined') < 0, 'never "undefined" in a URL');
+});
+
+test('a grid cell [data-justice-hole="1"] outside the drawer opens the candidates even before any fragment has loaded', async () => {
+    const hole = { kind: 'shift', shiftInstanceId: 9, shiftTypeId: 3, date: '2026-12-14', moleculeId: 1, candidates: [], hardBlocked: [] };
+    const s = setup({
+        respond: (url) => url.indexOf('handler=JusticeEligibility') >= 0 ? Promise.resolve(ok(hole)) : new Promise(function () { })      // the fragment never answers
+    });
+    const cell = s.n('td', { 'data-justice-hole': '1', 'data-row-id': 'shiftinstance-9', 'data-date': '2026-12-14' });
+    s.doc.body.appendChild(cell);
+
+    click(s, cell);
+    await settle();
+
+    const eligibility = s.calls.filter((c) => c.url.indexOf('handler=JusticeEligibility') >= 0);
+    assert.equal(eligibility.length, 1);
+    assert.equal(eligibility[0].url, HELPER + '&handler=JusticeEligibility&rowId=shiftinstance-9&date=2026-12-14',
+        'no fragment root yet: no from / to / JobTypeId, and never "undefined"');
+    assert.equal(s.candidates.hasAttribute('hidden'), false);
+    assert.equal(s.calls[0].url, FRAGMENT, 'opening the drawer also starts the fragment load');
+});
+
+test('activateChoreHoles promotes the grid cells that match the rendered chore focus items and resets them when the drawer closes', async () => {
+    const s = setup({ kind: 'chores' });
+    const cellA = s.n('td', { 'data-justice-row-kind': 'chore', 'data-justice-hole': '0', 'data-justice-cell-eligible': '1', 'data-row-id': 'user-5', 'data-date': '2026-12-15' });
+    const cellB = s.n('td', { 'data-justice-row-kind': 'chore', 'data-justice-hole': '0', 'data-justice-cell-eligible': '1', 'data-row-id': 'user-6', 'data-date': '2026-12-15' });
+    const stale = s.n('td', { 'data-justice-row-kind': 'chore', 'data-justice-hole': '1', 'data-justice-cell-eligible': '1', 'data-row-id': 'user-9', 'data-date': '2026-12-20' });
+    [cellA, cellB, stale].forEach((c) => s.doc.body.appendChild(c));
+    // The fake DOM has no parser, so the focus item the fragment would contain is built by hand BEFORE the "response" is inserted;
+    // setContent then runs activateChoreHoles over it, as it does in the browser after the parsed insert.
+    const root = fragmentRoot(s);
+    const list = s.n('ul', { 'data-justice-focus-list': '' });
+    root.appendChild(list);
+    focusItem(s, list, { 'data-justice-hole-kind': 'chore', 'data-justice-hole-date': '2026-12-15', 'data-justice-hole-rowid': 'user-5' });
+
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(cellA.getAttribute('data-justice-hole'), '1', 'the cell of the ranked chore hole is promoted');
+    assert.equal(cellB.getAttribute('data-justice-hole'), '0', 'a cell with no focus item stays plain');
+    assert.equal(stale.getAttribute('data-justice-hole'), '0', 'a stale marker is reset first');
+
+    click(s, s.drawer.querySelector('[data-justice-close]'));
+
+    assert.equal(cellA.getAttribute('data-justice-hole'), '0', 'closing the drawer resets the markers');
+});
+
+test('the inPool:false divider renders before the first non-member, after the members', async () => {
+    const hole = {
+        kind: 'shift', shiftInstanceId: 7, shiftTypeId: 3, date: '2026-12-15', moleculeId: 1,
+        candidates: [
+            { userId: 11, displayName: 'Ann Lee', avatarUrl: null, totalLabel: '4', differenceLabel: '−2.0', averageLabel: '6.0', flag: 'under', inPool: true, warnings: [] },
+            { userId: 12, displayName: 'Bo Ray', avatarUrl: null, totalLabel: '9', differenceLabel: '+3.0', averageLabel: '6.0', flag: 'over', inPool: false, warnings: [] }
+        ],
+        hardBlocked: []
+    };
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(hole) : ok(FRAGMENT_HTML)) });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    click(s, focusItem(s, root, { 'data-justice-hole-kind': 'shift', 'data-justice-hole-date': '2026-12-15', 'data-justice-hole-shift-instance': '7' }));
+    await settle();
+
+    const html = s.list.innerHTML;
+    assert.ok(html.indexOf('Fewest first') >= 0, 'a heading above the list');
+    assert.ok(html.indexOf('data-justice-candidate-user="11"') >= 0 && html.indexOf('justice-candidate__row') >= 0);
+    const member = html.indexOf('Ann Lee');
+    const divider = html.indexOf('Outside the average');
+    const outsider = html.indexOf('Bo Ray');
+    assert.ok(member >= 0 && divider > member && outsider > divider, 'member, then the divider, then the non-member');
+    assert.ok(html.indexOf('4') >= 0 && html.indexOf('−2.0') >= 0, 'the total and the difference of the candidate are printed');
+});
+
+test('the preview renders totalText, averageText and chipAfter with the "after this" label', async () => {
+    const hole = {
+        kind: 'shift', shiftInstanceId: 7, shiftTypeId: 3, date: '2026-12-15', moleculeId: 1,
+        candidates: [{ userId: 11, displayName: 'Ann Lee', avatarUrl: null, totalLabel: '4', differenceLabel: '−2.0', averageLabel: '6.0', flag: 'under', inPool: true, warnings: [] }],
+        hardBlocked: []
+    };
+    const preview = { totalText: 'Total 4 → 5', averageText: 'Average 6.0 → 6.2', chipAfter: '+1', flagAfter: 'over', inPool: true };
+    const s = setup({
+        respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(hole)
+            : url.indexOf('handler=JusticePreview') >= 0 ? ok(preview) : ok(FRAGMENT_HTML))
+    });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    click(s, focusItem(s, root, { 'data-justice-hole-kind': 'shift', 'data-justice-hole-date': '2026-12-15', 'data-justice-hole-shift-instance': '7' }));
+    await settle();
+    const pane = s.n('div', { 'data-justice-preview': '', hidden: '' });
+    const row = s.n('button', { type: 'button', class: 'justice-candidate__row' });
+    const li = s.n('li', { class: 'justice-candidate', 'data-justice-candidate-user': '11', 'data-justice-candidate-blocked': '0' }, [row, pane]);
+    s.list.appendChild(li);
+
+    click(s, row);
+    await settle();
+
+    const url = s.calls[s.calls.length - 1].url;
+    assert.equal(url, HELPER + '&handler=JusticePreview&userId=11&date=2026-12-15&shiftInstanceId=7&from=2026-12-13&to=2026-12-19&JobTypeId=3');
+    assert.ok(pane.innerHTML.indexOf('Total 4 → 5') >= 0, pane.innerHTML);
+    assert.ok(pane.innerHTML.indexOf('Average 6.0 → 6.2') >= 0);
+    assert.ok(pane.innerHTML.indexOf('+1') >= 0 && pane.innerHTML.indexOf('after this') >= 0, 'the chip and its label');
+    assert.ok(pane.innerHTML.indexOf('data-justice-make-real') >= 0 && pane.innerHTML.indexOf('data-justice-user="11"') >= 0);
+});
+
+test('Esc closes the drawer and the focus returns to the trigger', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), true);
+
+    s.doc.dispatch('keydown', s.doc.body, { key: 'Escape' });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), false);
+    assert.equal(s.doc.activeElement, s.trigger, 'the focus is back on the trigger');
+    assert.equal(s.trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('the drawer compare <select data-justice-fragment-select> refetches with cmp=prev and keeps the basis; an empty cmp is sent as cmp=', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const select = s.n('select', { name: 'cmp', 'data-justice-fragment-select': '' });
+    select.value = 'prev';
+    const form = s.n('form', { method: 'get', action: '/Admin/Analytics', class: 'justice-form justice-form--compare', 'data-justice-fragment-form': '' }, [
+        s.n('input', { type: 'hidden', name: 'handler', value: 'Fragment' }),
+        s.n('input', { type: 'hidden', name: 'host', value: 'shifts' }),
+        s.n('input', { type: 'hidden', name: 'basis', value: 'equalshare' }),
+        select,
+        s.n('input', { type: 'date', name: 'cmpFrom', value: '' }),
+        s.n('input', { type: 'date', name: 'cmpTo', value: '2026-11-30' })
+    ]);
+    root.appendChild(form);
+
+    s.doc.dispatch('change', select);
+    await settle();
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=prev&cmpFrom=&cmpTo=2026-11-30');
+
+    select.value = '';      // "No comparison": an explicit empty cmp, which the server reads as "none" even with dates present
+    s.doc.dispatch('change', select);
+    await settle();
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=&cmpFrom=&cmpTo=2026-11-30');
+});
+
+test('a basis link inside the drawer refetches its href (it carries data-justice-fragment-link)', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const basis = s.n('a', { 'data-justice-fragment-link': '', href: '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=shifts&rows=desks&basis=equalshare' });
+    root.appendChild(basis);
+
+    click(s, basis);
+    await settle();
+
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=shifts&rows=desks&basis=equalshare');
+});
+
+test('submitting a [data-justice-fragment-form] (custom period Apply, Enter in a date) serializes every named input, hidden ones included', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    const form = s.n('form', { method: 'get', action: '/Admin/Analytics', class: 'justice-form justice-form--period', 'data-justice-fragment-form': '' }, [
+        s.n('input', { type: 'hidden', name: 'handler', value: 'Fragment' }),
+        s.n('input', { type: 'hidden', name: 'host', value: 'shifts' }),
+        s.n('input', { type: 'hidden', name: 'fmol', value: '1' }),
+        s.n('input', { type: 'hidden', name: 'tab', value: 'shifts' }),
+        s.n('input', { type: 'hidden', name: 'period', value: 'custom' }),
+        s.n('input', { type: 'date', name: 'from', value: '2026-12-03' }),
+        s.n('input', { type: 'date', name: 'to', value: '2026-12-09' }),
+        s.n('input', { type: 'text', value: 'ignored: no name' })
+    ]);
+    root.appendChild(form);
+
+    const event = s.doc.dispatch('submit', form);
+    await settle();
+
+    assert.equal(event.defaultPrevented, true, 'the form does not navigate the calendar away');
+    assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=shifts&period=custom&from=2026-12-03&to=2026-12-09');
+});
+
+test('never insert a non-fragment: a redirect to the login page leaves the content untouched and shows the error', async () => {
+    const s = setup({
+        respond: () => Promise.resolve(ok('<html><body>Sign in</body></html>', { redirected: true, url: '/Auth/Login?ReturnUrl=%2FAdmin%2FAnalytics' }))
+    });
+    s.content.innerHTML = 'BEFORE';
+
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.content.innerHTML, 'BEFORE');
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the error state is shown');
+    assert.equal(s.errorMsg.textContent, 'Could not load Justice data.');
+});
+
+test('never insert a non-fragment: a 200 body without data-justice-fragment-root leaves the content untouched and shows the error', async () => {
+    const s = setup({ respond: () => Promise.resolve(ok('<div>Access denied page</div>')) });
+    s.content.innerHTML = 'BEFORE';
+
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.content.innerHTML, 'BEFORE');
+    assert.equal(s.error.hasAttribute('hidden'), false);
+});
+
+test('never insert a non-fragment: a 403 leaves the content untouched and shows the error', async () => {
+    const s = setup({ respond: () => Promise.resolve({ ok: false, status: 403, redirected: false, text: () => Promise.resolve('Forbidden') }) });
+    s.content.innerHTML = 'BEFORE';
+
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.content.innerHTML, 'BEFORE');
+    assert.equal(s.error.hasAttribute('hidden'), false);
+});
