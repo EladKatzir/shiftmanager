@@ -321,6 +321,37 @@ internal sealed class JusticeB3World : IDisposable
         Save();
     }
 
+    /// <summary>
+    /// The multi-level Chores world: area 1, molecules 1 and 2, job types 1 "Alhut" (sort 0) and 2 "Lead" (sort 1), desks 10 and 11
+    /// (molecule 1) and 20 (molecule 2), seven doers, every chore 480 min and dated before today except P7's second one.
+    /// <code>
+    /// P1 desk 10 jt 1: 2 chores   P2 desk 10 jt 1: 1   P3 desk 11 jt 1: 0   P4 desk 11 jt 2: 1
+    /// P5 desk 20 jt 1: 3          P6 desk 20 jt 2: 0   P7 desk 20 jt 2: 2 (one done, one planned Dec 20)
+    /// </code>
+    /// Job type 1 = 4 people, 2880 min, 6 chores; job type 2 = 3 people, 1440 min (960 done + 480 planned), 3 chores.
+    /// Molecule 1 holds P1-P4, molecule 2 holds P5-P7.
+    /// </summary>
+    public void Multi()
+    {
+        Hierarchy(1, MoleculeType.Workforce, "Alpha M");
+        Hierarchy(2, MoleculeType.Workforce, "Beta M");
+        JobType(1, "Alhut", sortOrder: 0);
+        JobType(2, "Lead", sortOrder: 1);
+        Desk(10, "D10", moleculeId: 1);
+        Desk(11, "D11", moleculeId: 1);
+        Desk(20, "D20", moleculeId: 2);
+        User(1, 10, "P1", jobTypeId: 1); User(2, 10, "P2", jobTypeId: 1);
+        User(3, 11, "P3", jobTypeId: 1); User(4, 11, "P4", jobTypeId: 2);
+        User(5, 20, "P5", jobTypeId: 1); User(6, 20, "P6", jobTypeId: 2); User(7, 20, "P7", jobTypeId: 2);
+        Chore(1, 10, new DateOnly(2026, 12, 3)); Chore(1, 10, new DateOnly(2026, 12, 4));
+        Chore(2, 10, new DateOnly(2026, 12, 5));
+        Chore(4, 11, new DateOnly(2026, 12, 6));
+        Chore(5, 20, new DateOnly(2026, 12, 7), moleculeId: 2); Chore(5, 20, new DateOnly(2026, 12, 8), moleculeId: 2);
+        Chore(5, 20, new DateOnly(2026, 12, 9), moleculeId: 2);
+        Chore(7, 20, new DateOnly(2026, 12, 10), moleculeId: 2); Chore(7, 20, new DateOnly(2026, 12, 20), moleculeId: 2);
+        Save();
+    }
+
     /// <summary>G5c: only A held one chore in November.</summary>
     public void Golden5Then()
     {
