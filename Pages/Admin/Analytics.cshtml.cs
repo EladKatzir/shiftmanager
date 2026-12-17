@@ -353,12 +353,14 @@ public class AnalyticsModel : LocalizedPageModel
         if (c.Tab == FairnessTab.OnCall)
         {
             var viewable = await OnCallCalendarAccess.GetViewableAreaIdsAsync(_db, _grantService, c.UserId);
+            // Plan 4.8: the helper's molecule is the caller's active-desk molecule; without a readable one, or one outside the viewed area, the list is
+            // empty and the drawer says it is for the viewer's own area only (never "every day is covered").
             int? focusHost = null;
-            var ownAreaOnly = false;
-            if (fmolReadable is int fmol)
+            var ownAreaOnly = true;
+            if (fmolReadable is int fmol && drillableMolecules.Contains(fmol))
             {
-                if (drillableMolecules.Contains(fmol)) focusHost = fmol;
-                else ownAreaOnly = true;
+                focusHost = fmol;
+                ownAreaOnly = false;
             }
 
             var onCall = new FairnessQuery(

@@ -110,7 +110,7 @@ public class OnCallModel : PageModel
     /// The molecule of the caller's active desk (the same lookup the candidate helper uses), or null when the desk has none.
     /// The page hands it to the Justice drawer as <c>fmol</c>: it is the molecule the drawer helper ranks candidates in, so the
     /// "where to focus" list is built for it (plan 4.8). It is only a hint: the Analytics fragment runs the molecule read gate on it
-    /// and shows "own area only" when it is unreadable or belongs to another area than the one on screen.
+    /// and shows "own area only" when it is missing (null), unreadable or belongs to another area than the one on screen.
     /// </summary>
     public int? JusticeHelperMoleculeId { get; private set; }
     public List<DutyTypeInfo> DutyTypes { get; set; } = new();
