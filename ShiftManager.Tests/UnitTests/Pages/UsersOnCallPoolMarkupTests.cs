@@ -57,6 +57,49 @@ public sealed class UsersOnCallPoolMarkupTests
         script.Should().Contain("dataset.officer", "the officer flag decides which officer-only boxes are disabled");
     }
 
+    /// <summary>Final fix wave (M4): every row's Edit button says WHOSE pool it opens (a screen reader reads a column of identical "Edit" buttons otherwise).</summary>
+    [Fact]
+    public void TheEditButtonOfARow_IsNamedAfterThePerson()
+    {
+        var button = Regex.Match(Page, "<button[^>]*js-edit-oncall-pool[^>]*>", RegexOptions.Singleline);
+
+        button.Success.Should().BeTrue();
+        button.Value.Should().Contain("aria-label=\"@Localizer[\"Users_OnCallPool_EditFor\", u.DisplayName]\"");
+    }
+
+    /// <summary>
+    /// Final fix wave (M4): the pool dialog is a native &lt;dialog&gt; opened with showModal(), which lives in the browser's top layer ABOVE every z-index. A failed
+    /// save showed its FeedbackModal (a div at z-index 1052) UNDER the open dialog: the error was invisible and the Save button looked stuck. The dialog is closed
+    /// first, in the failed-answer branch and in the network-error branch.
+    /// </summary>
+    [Fact]
+    public void AFailedSave_ClosesTheNativeDialog_BeforeTheErrorModalIsShown()
+    {
+        var script = Page[Page.IndexOf("js-edit-oncall-pool')", StringComparison.Ordinal)..];
+        var shows = Regex.Matches(script, "window\\.FeedbackModal\\.show\\('error'");
+
+        shows.Count.Should().Be(2, "the failed answer and the network error");
+        foreach (Match show in shows)
+        {
+            var before = script.Substring(Math.Max(0, show.Index - 40), Math.Min(40, show.Index));
+            before.Should().Contain("dlg.close();", "the dialog goes first, or the error modal opens under it");
+        }
+    }
+
+    /// <summary>
+    /// Final fix wave (M4): a person's name goes into a sentence through <c>String.replace</c>; a string replacement reads <c>$&amp;</c>, <c>$'</c> and <c>$1</c> as
+    /// patterns, so a name that contains one would be mangled. A function replacer returns the name as it is.
+    /// </summary>
+    [Fact]
+    public void TheNameIsPutIntoTheSentences_WithAFunctionReplacer_NeverAsAReplacementString()
+    {
+        var script = Page[Page.IndexOf("js-edit-oncall-pool')", StringComparison.Ordinal)..];
+
+        script.Should().NotContain("titleFormat.replace('{0}', btn.dataset.userName", "the title");
+        script.Should().NotContain("savedFormat.replace('{0}', userName)", "the saved toast");
+        Regex.Matches(script, "(?:titleFormat|savedFormat)\\.replace\\('\\{0\\}', function \\(\\) \\{ return ").Count.Should().Be(2);
+    }
+
     [Fact]
     public void TheNumberOfHeaderCells_EqualsTheExpanderRowColSpan_Fifteen()
     {

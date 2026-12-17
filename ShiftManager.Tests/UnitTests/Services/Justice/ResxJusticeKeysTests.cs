@@ -108,6 +108,8 @@ public class ResxJusticeKeysTests
         ("Justice_Panel_Err_NoScope", "You don't have access to this part of the data.", "אין לך גישה לחלק הזה של הנתונים."),
         ("Justice_Panel_Err_NoInstance", "This shift no longer exists. Refresh the calendar and try again.", "המשמרת הזו כבר לא קיימת. רעננו את היומן ונסו שוב."),
         ("Justice_Panel_Err_OutOfArea", "This is outside the area you can see.", "זה מחוץ לאזור שאתם יכולים לראות."),
+        // Final fix wave (M4): the accessible name of a row's pool Edit button.
+        ("Users_OnCallPool_EditFor", "Edit on-call pool for {0}", "עריכת מאגר הכוננות עבור {0}"),
         ("Users_OnCallPool", "On-call pool", "מאגר כוננות"),
         ("Users_OnCallPool_Hint", "Who is counted for each duty type. Assigning a duty adds the person automatically.", "מי נספר בכל סוג כוננות. שיבוץ לכוננות מוסיף את האדם אוטומטית."),
         ("Users_OnCallPool_Title", "On-call pool for {0}", "מאגר כוננות עבור {0}"),
