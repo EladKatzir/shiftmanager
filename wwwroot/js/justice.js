@@ -83,12 +83,6 @@
     });
 
     /* ─────────────────────────────────────────────────────────────
-       5. GROUP-BY TOGGLE — NOT PRESENT
-       The cshtml does not emit [data-groupby-toggle] for any level.
-       Feature skipped. See report.
-    ───────────────────────────────────────────────────────────── */
-
-    /* ─────────────────────────────────────────────────────────────
        6. THE SHARED FAIRNESS TABLE (plan 10 section 5.3, batch B2)
        The server draws the table (Pages/Shared/Justice/_JusticeTable.cshtml); this section adds its behaviour. Every handler is
        delegated on the document, because the drawer's fragment arrives after load and the fake DOM of the Node tests dispatches

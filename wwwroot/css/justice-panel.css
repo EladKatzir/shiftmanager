@@ -14,7 +14,7 @@
    property). The internal borders also use logical properties.
 
    Bidi isolation: the totals, differences and chips stay LTR even in Hebrew
-   (math semantics, not language semantics): the JS render path wraps them in
+   (math semantics, not language semantics): the server-rendered markup wraps them in
    dir="ltr".
 
    Colour: only theme tokens, no opacity on text (the one exception is the
@@ -236,7 +236,8 @@ html.feedback-modal-open .justice-drawer {
     color: var(--text-muted);
     font-size: 0.875rem;
 }
-.justice-focus-list__empty .icon {
+.justice-focus-list__empty > [aria-hidden="true"] {
+    /* the check mark above the sentence (a plain aria-hidden div in _JusticeFocusList.cshtml, not an .icon) */
     color: var(--success);
     margin-bottom: 0.5rem;
 }
@@ -531,7 +532,7 @@ html.feedback-modal-open .justice-drawer {
 
 /* Chore-eligible marker — softer than shift/onduty hole outline so a chore calendar with
    30+ empty cells doesn't look like a forest of warning indicators. The full
-   data-justice-hole="1" promotion is JS-applied to the 5 cells in whereToFocus. */
+   data-justice-hole="1" promotion is JS-applied to the cells of the drawer's "Where to focus" list. */
 .excel-calendar__cell[data-justice-cell-eligible="1"] {
     cursor: pointer;
 }

@@ -702,7 +702,10 @@
      * the rest of the calendar UI exactly: Justice never becomes a parallel write path.
      *
      * Double-submit protection: disable all "Make it real" buttons for the same user before
-     * dispatching; re-enable on .catch() since the success path triggers a full page reload.
+     * dispatching. The quick-add helpers catch their own errors and never reject: a success refreshes the grid in
+     * place (no page reload), and a failed or cancelled assignment (an error toast, a declined override or
+     * capacity confirm) resolves as well. Every outcome therefore lands in the .then below, which reloads the
+     * payload and drops back to the main view; the .catch re-enable is a safety net for a helper that does reject.
      */
     function makeItReal(userId) {
         if (!holeContext) return;

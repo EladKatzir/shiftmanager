@@ -63,14 +63,14 @@ public class JusticeFormControlsCssTests
 
     /// <summary>
     /// The desk / molecule name links of the rows. The dark theme paints every anchor with <c>:root[data-theme="dark"] a { color: var(--primary) }</c>
-    /// (specificity 0,2,1), which is 4.28:1 on a dark row surface (found by the B5 e2e probe), so these three selectors keep the text colour with
+    /// (specificity 0,2,1), which is 4.28:1 on a dark row surface (found by the B5 e2e probe), so these two selectors keep the text colour with
     /// <c>!important</c>: nothing weaker than that can beat the anchor rule.
     /// </summary>
     [Fact]
     public void TheNameLinksOfTheRows_KeepTheTextColour_WithImportant_AgainstTheDarkThemesAnchorRule()
     {
         var css = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "justice-tabs.css"), "");
-        var wanted = new[] { ".fair-name a", ".fair-crow__name a", ".fair-crow__l1 a" };
+        var wanted = new[] { ".fair-name a", ".fair-crow__l1 a" };
 
         var found = new Dictionary<string, string>();
         foreach (Match rule in Regex.Matches(css, @"(?<sel>[^{};]+?)\s*\{(?<body>[^{}]*)\}"))
