@@ -812,6 +812,15 @@ def probe_ok(problems, label, res, min_checked):
     check(problems, not res["low"], f"{label}: text below the WCAG ratio: {res['low']}")
 
 
+def set_theme(page, theme):
+    """Switch the page to a theme and wait for the colour transitions that starts to END, so a probe never reads a half-way colour (a light-to-dark
+    transition passes through two nearly equal greys: a contrast ratio of about 1). Returns True when data-theme took."""
+    page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", theme)
+    page.emulate_media(color_scheme=theme)
+    ui.wait_fn(page, "() => document.getAnimations().filter((a) => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition && a.playState === 'running').length === 0", timeout=5000)
+    return page.evaluate("(t) => document.documentElement.getAttribute('data-theme') === t", theme)
+
+
 def themes(sess, m, problems, ev):
     page = sess.page(VIEWER, "en")
     w = WINDOW_PARAMS.format(from_=m["window"]["from"], to=m["window"]["to"])
@@ -824,9 +833,7 @@ def themes(sess, m, problems, ev):
         with Section(problems, f"themes/{theme}"):
             for name, url in pages.items():
                 go(page, url)
-                page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", theme)
-                page.emulate_media(color_scheme=theme)
-                ok = page.evaluate("(t) => document.documentElement.getAttribute('data-theme') === t", theme)
+                ok = set_theme(page, theme)
                 check(problems, ok, f"themes/{theme}: data-theme did not take")
                 shots[f"{theme}_{name}"] = ui.shot(page, f"justice_theme_{theme}_{name}", full=True)
                 res = page.evaluate(CONTRAST_JS, ".justice-tabs")
@@ -838,8 +845,7 @@ def themes(sess, m, problems, ev):
             page = sess.page(VIEWER, "en")
             page.set_viewport_size({"width": 1400, "height": 900})
             go(page, f"/Calendar/Shifts?Start={m['today']}&Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Tab=0")
-            page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", theme)
-            page.emulate_media(color_scheme=theme)
+            check(problems, set_theme(page, theme), f"themes/{theme}/drawer: data-theme did not take")
             trig = page.evaluate(CONTRAST_JS, "[data-justice-trigger]")
             ev.setdefault("contrast", {})[f"{theme}_trigger"] = trig
             probe_ok(problems, f"themes/{theme}/trigger", trig, 1)
