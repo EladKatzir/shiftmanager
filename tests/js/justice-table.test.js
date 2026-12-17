@@ -280,4 +280,37 @@ describe('Justice table: the full page versus the drawer', () => {
         assert.deepEqual(e.errors, []);
         assert.deepEqual(submitted, ['full-page'], 'inside .justice-drawer nothing submits: the calendar would navigate away');
     });
+    it('M7 (final fix): Apply with both compare dates filled means a custom comparison on the full page, without choosing "Custom dates" first', () => {
+        const page = createPage({ touch: false, pathname: '/Admin/Analytics' });
+        const doc = page.doc;
+        const build = (attrs, kind, from, to) => {
+            const select = node(doc, 'select', { name: 'cmp' });
+            select.value = kind;
+            const apply = node(doc, 'button', { type: 'submit', class: 'btn btn-ghost btn-sm justice-form__apply' });
+            const f = node(doc, 'form', Object.assign({ method: 'get', class: 'justice-form justice-form--compare', 'data-fair-autosubmit': '' }, attrs), [
+                select, node(doc, 'input', { type: 'date', name: 'cmpFrom', value: from }), node(doc, 'input', { type: 'date', name: 'cmpTo', value: to }), apply]);
+            return { form: f, select, apply };
+        };
+        const none = build({}, '', '2026-11-01', '2026-11-07');
+        const preset = build({}, 'prev', '2026-11-01', '2026-11-07');
+        const half = build({}, '', '', '2026-11-07');
+        const viaList = build({}, 'prev', '2026-11-01', '2026-11-07');
+        const inDrawer = build({ 'data-justice-fragment-form': '' }, '', '2026-11-01', '2026-11-07');
+        [none, preset, half, viaList].forEach((x) => doc.body.appendChild(x.form));
+        doc.body.appendChild(node(doc, 'div', { class: 'justice-drawer' }, [inDrawer.form]));
+        loadScripts(page, ['justice.js']);
+        domContentLoaded(page);
+
+        const e1 = doc.dispatch('submit', none.form, { submitter: none.apply });
+        assert.deepEqual(e1.errors, []);
+        assert.equal(none.select.value, 'custom', 'no kind chosen, both dates filled: the dates are what the person means');
+        doc.dispatch('submit', preset.form, { submitter: preset.apply });
+        assert.equal(preset.select.value, 'custom', 'typed dates win over a preset still shown in the list');
+        doc.dispatch('submit', half.form, { submitter: half.apply });
+        assert.equal(half.select.value, '', 'one date only: the form goes as it stands');
+        doc.dispatch('submit', viaList.form);
+        assert.equal(viaList.select.value, 'prev', 'a submit that did not come from Apply (the list auto-submits) keeps the list\'s choice');
+        doc.dispatch('submit', inDrawer.form, { submitter: inDrawer.apply });
+        assert.equal(inDrawer.select.value, '', 'the drawer\'s forms are the panel\'s business');
+    });
 });
