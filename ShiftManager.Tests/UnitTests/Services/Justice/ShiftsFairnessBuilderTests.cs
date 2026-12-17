@@ -45,7 +45,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(91, 2);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(92, 2);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(93, 2);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(94, 2);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(95, 2, instanceDesk: 99);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class ShiftsFairnessBuilderTests
         world.Morning(96, 2, instanceDesk: 98);
         world.Save();
 
-        (await TableAsync(world)).Let(RowIds).Should().Equal(1, 2, 3, 4);
+        RowIds(await TableAsync(world)).Should().Equal(1, 2, 3, 4);
     }
 
     [Fact]
@@ -496,10 +496,4 @@ public class ShiftsFairnessBuilderTests
         RowIds(newMixed).Should().BeSubsetOf(oldMixed.Rows.Select(r => r.Id));
         RowIds(newMixed).Should().NotContain(RowIds31And32);
     }
-}
-
-internal static class ShiftsFairnessBuilderTestExtensions
-{
-    /// <summary>Reads left to right: <c>(await TableAsync(world)).Let(RowIds)</c>.</summary>
-    public static TResult Let<T, TResult>(this T value, Func<T, TResult> selector) => selector(value);
 }
