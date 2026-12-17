@@ -651,10 +651,15 @@
     font-size: 12px;
 }
 
-.fair-notcounted {
+/* the drawer's grey section is a div; on the full page the same class sits on a tbody, which must stay a table-row-group */
+div.fair-notcounted {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+}
+
+tbody.fair-notcounted {
+    display: table-row-group;
 }
 
 div.fair-notcounted > .fair-divider {
