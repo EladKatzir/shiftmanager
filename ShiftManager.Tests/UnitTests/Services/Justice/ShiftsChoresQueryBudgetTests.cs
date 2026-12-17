@@ -142,9 +142,13 @@ public class ShiftsChoresQueryBudgetTests
     [Fact]
     public async Task TheChoresCommandCount_DoesNotGrowWithTheData()
     {
+        // 6 people, one molecule, one job type, one desk ...
         using var small = new JusticeB3World();
-        small.Golden5();
+        small.Basic(people: 6);
+        for (var i = 1; i <= 6; i++) small.Chore(i, 10, new DateOnly(2026, 12, i));
+        small.Save();
 
+        // ... against 60 people over 4 molecules, 5 job types and 4 desks.
         using var large = new JusticeB3World();
         large.Hierarchy(1, MoleculeType.Workforce, "M1");
         for (var m = 2; m <= 4; m++) large.Hierarchy(m, MoleculeType.Workforce, $"M{m}");
@@ -155,15 +159,20 @@ public class ShiftsChoresQueryBudgetTests
             large.Desk(10 * m, $"Desk {m}", moleculeId: m);
             for (var j = 1; j <= 5; j++)
             {
-                large.User(++userId, 10 * m, $"U{userId}", jobTypeId: j);
-                large.Chore(userId, 10 * m, new DateOnly(2026, 12, 1 + j), moleculeId: m);
+                for (var p = 0; p < 3; p++)
+                {
+                    large.User(++userId, 10 * m, $"U{userId}", jobTypeId: j);
+                    large.Chore(userId, 10 * m, new DateOnly(2026, 12, 1 + j + p), moleculeId: m);
+                }
             }
         }
         large.Save();
+        userId.Should().Be(60, "the large world is the 60 people of plan 7.7");
 
         var smallRoot = await ChoresAsync(small);
         (await ChoresAsync(large)).Should().Be(smallRoot);
-        (await ChoresAsync(large, new ChoresPath(3, 2, null))).Should().Be(smallRoot);
+        (await ChoresAsync(large, new ChoresPath(3, 2, null))).Should().Be(await ChoresAsync(small, new ChoresPath(1, 1, null)));
+        (await ChoresAsync(large, new ChoresPath(3, 2, 20))).Should().Be(await ChoresAsync(small, new ChoresPath(1, 1, 10)));
         smallRoot.Should().Be(ChoresBuildCommands);
     }
 }
