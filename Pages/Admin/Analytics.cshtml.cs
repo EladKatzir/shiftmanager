@@ -153,6 +153,11 @@ public class AnalyticsModel : LocalizedPageModel
         if (resolved.Refusal is not null) return resolved.Refusal;
 
         Tabs = await BuildTabsAsync(resolved, fragment: true, ct);
+
+        // A view that could not be built is a failed request, not an empty table: the drawer's script only reaches its error state on a non-2xx answer.
+        if (!string.IsNullOrEmpty(Error))
+            return StatusCode(StatusCodes.Status500InternalServerError);
+
         return new PartialViewResult
         {
             ViewName = "/Pages/Shared/Justice/_JusticeTabs.cshtml",
