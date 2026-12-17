@@ -7,7 +7,7 @@ namespace ShiftManager.Tests.UnitTests.Css;
 
 /// <summary>
 /// Batch B5 (found by the dark-theme screenshots and the e2e WCAG probe of the real-browser check): the Apply buttons of the Justice period, custom-range,
-/// compare and scope forms (<c>justice-tabs.css</c>) and the drawer's close button (<c>justice-panel.css</c>) are
+/// compare and scope forms (<c>justice-tabs.css</c>) the drawer's close button and the candidate view's back button (<c>justice-panel.css</c>) are
 /// <c>&lt;button class="... btn btn-ghost ..."&gt;</c>. The global <c>.btn</c> / <c>.btn-ghost</c> rules set no text colour, so a <c>&lt;button&gt;</c> takes the
 /// browser's black <c>ButtonText</c>: black on the dark surface (the close glyph measured 1.66:1). Each of them has to state its own theme-token text colour
 /// (the css text-contrast rule: every coloured control states its text colour).
@@ -19,6 +19,7 @@ public class JusticeFormControlsCssTests
     [Theory]
     [InlineData("justice-tabs.css", ".justice-form__apply")]
     [InlineData("justice-panel.css", ".justice-drawer__close")]
+    [InlineData("justice-panel.css", ".justice-candidates__back")]
     public void TheButtons_StateTheirOwnTextColour_FromAThemeToken(string file, string selector)
     {
         var css = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", file), "");

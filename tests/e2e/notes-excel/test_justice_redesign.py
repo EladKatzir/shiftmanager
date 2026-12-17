@@ -792,6 +792,9 @@ def themes(sess, m, problems, ev):
         go(page, f"/Calendar/Shifts?Start={m['today']}&Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Tab=0")
         page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", "dark")
         page.emulate_media(color_scheme="dark")
+        trig = page.evaluate(CONTRAST_JS, "[data-justice-trigger]")
+        ev.setdefault("contrast", {})["dark_trigger"] = trig
+        check(problems, trig["checked"] >= 1 and not trig["low"], f"themes/dark/trigger: the toolbar button reads {trig}")
         open_drawer(page)
         res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
         ev.setdefault("contrast", {})["dark_drawer"] = res
