@@ -105,6 +105,14 @@ public class OnCallModel : PageModel
     public bool CanWriteNote { get; set; }
     public List<Area> AvailableAreas { get; set; } = new();
     public Area? SelectedArea { get; set; }
+
+    /// <summary>
+    /// The molecule of the caller's active desk (the same lookup the candidate helper uses), or null when the desk has none.
+    /// The page hands it to the Justice drawer as <c>fmol</c>: it is the molecule the drawer helper ranks candidates in, so the
+    /// "where to focus" list is built for it (plan 4.8). It is only a hint: the Analytics fragment runs the molecule read gate on it
+    /// and shows "own area only" when it is unreadable or belongs to another area than the one on screen.
+    /// </summary>
+    public int? JusticeHelperMoleculeId { get; private set; }
     public List<DutyTypeInfo> DutyTypes { get; set; } = new();
     public int CurrentUserId { get; set; }
     public List<AppUser> Users { get; set; } = new();
@@ -161,6 +169,7 @@ public class OnCallModel : PageModel
 
         // Get user's area through the hierarchy: Company -> Molecule -> Area
         var userAreaId = userCompany?.Molecule?.AreaId;
+        JusticeHelperMoleculeId = userCompany?.MoleculeId;
 
         // Load available areas (for filtering, On-Duty is global but we can filter view by area)
         await LoadAvailableAreasAsync(currentUserId);

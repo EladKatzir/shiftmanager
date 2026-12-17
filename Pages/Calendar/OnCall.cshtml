@@ -117,14 +117,28 @@
                 <span class="btn-text">@Localizer["Print"]</span>
             </button>
 
-            @* Justice — in-context drawer (Phase 2). Area-scoped for OnCall. *@
+            @* Justice — in-context drawer. Area-scoped for OnCall; fmol is the caller's active-desk molecule (the one the helper
+               ranks in), which the Analytics page checks before it builds the "where to focus" list. *@
             @{
                 var justicePanelModel = new ShiftManager.Pages.Shared.JusticePanelModel
                 {
                     CalendarKind = "onduty",
-                    DataEndpoint = $"/Calendar/OnCall?handler=Justice&AreaId={Model.AreaId}&Start={Model.StartDate:yyyy-MM-dd}",
+                    FragmentUrl = Url.Page("/Admin/Analytics", "Fragment", new
+                    {
+                        host = "onduty",
+                        tab = "oncall",
+                        area = Model.AreaId,
+                        fmol = Model.JusticeHelperMoleculeId,
+                        period = JusticePanelPeriod.Token(Model.ViewMode),
+                        from = Model.StartDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                    }) ?? string.Empty,
+                    HelperUrl = Url.Page(null, new
+                    {
+                        AreaId = Model.AreaId,
+                        ViewMode = Model.ViewMode,
+                        Start = Model.StartDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                    }) ?? string.Empty,
                     ButtonTitle = Localizer["Justice_Panel_Button"].Value,
-                    RibbonAria = Localizer["Justice_EquityRibbon_Aria"].Value,
                     CloseLabel = Localizer["Justice_Panel_Close"].Value
                 };
             }
@@ -314,8 +328,10 @@
     <script src="~/js/calendar-column-resize.js" asp-append-version="true"></script>
     <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 
-    @* Justice in-context drawer (Phase 2) *@
+    @* Justice in-context drawer: the panel shell and script, plus the shared tabs renderer's styles and the delegated sort / expand / drill code *@
+    <link rel="stylesheet" href="~/css/justice-tabs.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/justice-panel.css" asp-append-version="true" />
+    <script src="~/js/justice.js" asp-append-version="true" defer></script>
     <script src="~/js/justice-panel.js" asp-append-version="true" defer></script>
     <script src="~/js/calendar-realtime.js" asp-append-version="true"></script>
     <script>

@@ -1,17 +1,25 @@
 /* =====================================================================
-   Justice Panel — slide-in drawer for the calendar pages (Phase 2).
+   Justice Panel - slide-in drawer for the calendar pages.
 
    Loaded only on Calendar/Shifts, Calendar/Chores, Calendar/OnCall via the
    _JusticePanel.cshtml partial. Reuses tokens from tokens.css. No new
    color tokens introduced.
 
-   RTL: drawer flips edge automatically via `inset-inline-end` (logical
-   property). The internal callouts also use logical borders.
+   The drawer's CONTENT is the server-rendered Justice fragment (tabs, compact
+   rows, "where to focus"): its tables are styled by justice-tabs.css, which the
+   three calendar pages link as well. This file styles the shell (header, body,
+   skeleton, error), the "where to focus" list and the candidate list.
 
-   Bidi isolation: the spread-index number, deviation %, and the
-   centered deviation bars stay LTR even in Hebrew — that's the math
-   semantics, not language semantics. Use dir="ltr" wrappers in the JS
-   render path.
+   RTL: drawer flips edge automatically via `inset-inline-end` (logical
+   property). The internal borders also use logical properties.
+
+   Bidi isolation: the totals, differences and chips stay LTR even in Hebrew
+   (math semantics, not language semantics): the JS render path wraps them in
+   dir="ltr".
+
+   Colour: only theme tokens, no opacity on text (the one exception is the
+   disabled "Make it real" button, which keeps its established look). Muted
+   text is not put on --surface-soft.
    ===================================================================== */
 
 /* ---- Toolbar button ---------------------------------------------------- */
@@ -114,25 +122,6 @@
     font-size: 1rem;
 }
 
-.justice-drawer__scope {
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
-    font-size: 0.8125rem;
-    color: var(--text-muted);
-    flex-shrink: 0;
-}
-
-.justice-drawer__scope .scope-chip {
-    display: inline-block;
-    padding: 0.125rem 0.5rem;
-    border-radius: 999px;
-    background: var(--surface-soft);
-    color: var(--text);
-    margin-inline-end: 0.25rem;
-    font-weight: 500;
-}
-
 /* ---- Body / scroll region --------------------------------------------- */
 .justice-drawer__body {
     flex: 1 1 auto;
@@ -151,7 +140,6 @@
     border-radius: 6px;
     display: block;
 }
-.justice-skeleton--chip { height: 1.25rem; width: 60%; }
 .justice-skeleton--strip { height: 3.5rem; width: 100%; }
 .justice-skeleton--list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .justice-skeleton__line { height: 2.25rem; border-radius: 6px;
@@ -175,87 +163,6 @@
     color: var(--text);
 }
 
-/* ---- Verdict ---------------------------------------------------------- */
-.justice-drawer__verdict {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.75rem;
-    border-radius: 8px;
-    background: var(--surface-soft);
-}
-
-.justice-drawer__spread {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-}
-
-.justice-drawer__spread-num {
-    font-size: 1.25rem;
-    font-weight: 700;
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-}
-
-.justice-drawer__spread-glyph {
-    display: inline-flex;
-    gap: 0.2rem;
-}
-
-.justice-drawer__spread-glyph .dot {
-    width: 0.45rem;
-    height: 0.45rem;
-    border-radius: 50%;
-    background: transparent;
-    border: 1.5px solid var(--text-muted);
-    box-sizing: border-box;
-}
-
-.justice-drawer__spread-glyph[data-severity="0"] .dot--filled,
-.justice-drawer__spread-glyph[data-severity="1"] .dot--filled { background: var(--success); border-color: var(--success); }
-.justice-drawer__spread-glyph[data-severity="2"] .dot--filled,
-.justice-drawer__spread-glyph[data-severity="3"] .dot--filled { background: var(--warning); border-color: var(--warning); }
-.justice-drawer__spread-glyph[data-severity="4"] .dot--filled { background: var(--danger); border-color: var(--danger); }
-
-.justice-drawer__spread-label {
-    font-size: 0.8125rem;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.justice-drawer__callouts {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-}
-
-.justice-drawer__callouts .callout {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.5rem 0.6rem;
-    border-radius: 6px;
-    background: var(--surface);
-    border-inline-start: 3px solid var(--border);
-    font-size: 0.8125rem;
-}
-.justice-drawer__callouts .callout--over { border-inline-start-color: var(--danger); }
-.justice-drawer__callouts .callout--under { border-inline-start-color: var(--info); }
-.justice-drawer__callouts .callout-label {
-    font-size: 0.6875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: var(--text-muted);
-    font-weight: 600;
-}
-.justice-drawer__callouts .callout-value {
-    font-weight: 600;
-    color: var(--text);
-}
-
 /* ---- Section titles inside drawer ------------------------------------- */
 .justice-drawer__section-title {
     display: flex;
@@ -265,16 +172,6 @@
     font-weight: 600;
     margin: 0 0 0.5rem 0;
     color: var(--text);
-}
-
-.justice-drawer__count {
-    display: inline-block;
-    background: var(--surface-soft);
-    color: var(--text-muted);
-    padding: 0 0.45rem;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 600;
 }
 
 /* ---- Where-to-focus list --------------------------------------------- */
@@ -330,57 +227,12 @@
     margin-bottom: 0.5rem;
 }
 
-/* ---- Equity ribbon (compact) ----------------------------------------- */
-.justice-drawer__details {
-    border-top: 1px solid var(--border);
-    padding-top: 0.5rem;
-}
-.justice-drawer__details > summary {
-    cursor: pointer;
+/* The one-line caption under the Chores title ("fewest first") and the on-call note ("own area only"). */
+.justice-focus-caption,
+.justice-focus-note {
+    margin: 0 0 0.5rem 0;
     font-size: 0.8125rem;
-    font-weight: 600;
-    color: var(--text);
-    list-style: none;
-    padding: 0.25rem 0;
-}
-.justice-drawer__details > summary::-webkit-details-marker { display: none; }
-.justice-drawer__details > summary::before {
-    content: "▸";
-    margin-inline-end: 0.4rem;
     color: var(--text-muted);
-    transition: transform 120ms;
-    display: inline-block;
-}
-.justice-drawer__details[open] > summary::before { transform: rotate(90deg); }
-
-.justice-drawer__details .equity-ribbon {
-    display: flex;
-    width: 100%;
-    height: 1rem;
-    margin-top: 0.5rem;
-    border-radius: 6px;
-    overflow: hidden;
-    background: var(--surface-soft);
-    gap: 1px;
-}
-.justice-drawer__details .equity-ribbon > .equity-segment {
-    display: block;
-    height: 100%;
-    min-width: 3px;
-}
-.equity-segment.dev-band-under         { background: var(--info); }
-.equity-segment.dev-band-softunder     { background: var(--accent); }
-.equity-segment.dev-band-balanced      { background: var(--success); }
-.equity-segment.dev-band-softover      { background: var(--warning); }
-.equity-segment.dev-band-over          { background: var(--danger); }
-.equity-segment.dev-band-notarget      { background: var(--border); }
-
-/* ---- Footer ---------------------------------------------------------- */
-.justice-drawer__footer {
-    border-top: 1px solid var(--border);
-    padding-top: 0.75rem;
-    display: flex;
-    justify-content: center;
 }
 
 /* =====================================================================
@@ -447,8 +299,11 @@
     display: flex;
     flex-direction: column;
 }
-.justice-candidate--blocked {
-    opacity: 0.55;
+/* A blocked person is shown plainly muted on the drawer surface, not dimmed with opacity (which would also fade the reason chips). */
+.justice-candidate--blocked .justice-candidate__row {
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    color: var(--text-muted);
 }
 
 .justice-candidate__row {
@@ -514,20 +369,17 @@
     gap: 0.4rem;
 }
 
-/* Deviation pill — same colors as the equity ribbon for consistency */
-.justice-candidate__pill {
-    font-size: 0.6875rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
+/* The figures of a ranked person: the total, then the difference from the group's average (a .fair-chip from justice-tabs.css when it is flagged).
+   They sit on --surface-soft, so they use --text, never --text-muted. */
+.justice-candidate__total {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    color: var(--text);
 }
-.justice-candidate__pill.dev-band-under         { background: var(--info); color: var(--primary-contrast) !important; }
-.justice-candidate__pill.dev-band-softunder     { background: var(--accent); color: var(--primary-contrast) !important; }
-.justice-candidate__pill.dev-band-balanced      { background: var(--success); color: var(--primary-contrast) !important; }
-.justice-candidate__pill.dev-band-softover      { background: var(--warning); color: var(--primary-contrast) !important; }
-.justice-candidate__pill.dev-band-over          { background: var(--danger); color: var(--primary-contrast) !important; }
-.justice-candidate__pill.dev-band-notarget      { background: var(--surface); color: var(--text-muted); border: 1px dashed var(--border); }
+.justice-candidate__diff {
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+}
 
 .justice-candidate__status {
     font-size: 0.875rem;
@@ -537,6 +389,14 @@
 .justice-candidate__status--ok { color: var(--success); }
 .justice-candidate__status--warn { color: var(--warning); }
 .justice-candidate__status--blocked { color: var(--danger); }
+
+.justice-candidates__heading {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    letter-spacing: 0.03em;
+    padding: 0 0 0.25rem 0;
+    list-style: none;
+}
 
 .justice-candidates__divider {
     text-align: center;
@@ -601,20 +461,6 @@
     font-variant-numeric: tabular-nums;
     color: var(--text);
 }
-.justice-preview__diff--down { color: var(--success); font-weight: 600; }
-.justice-preview__diff--up { color: var(--danger); font-weight: 600; }
-.justice-preview__diff--flat { color: var(--text-muted); }
-
-.justice-preview__pill {
-    margin-inline-start: 0.4rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    background: var(--surface-soft);
-    color: var(--text);
-    font-size: 0.6875rem;
-    font-weight: 600;
-}
-
 .justice-preview__cta {
     margin-top: 0.25rem;
     display: flex;

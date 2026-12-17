@@ -1,14 +1,19 @@
 // =====================================================================
-// Justice Panel — slide-in drawer for the calendar pages (Phase 2).
+// Justice Panel: slide-in drawer for the calendar pages.
 //
-// Vanilla JS. No framework. Lazy-loads the drawer payload on first open.
+// Vanilla JS (ES5, no framework). The drawer's CONTENT is rendered by the server:
+//   - the trigger carries data-justice-fragment-url (the Analytics page's Fragment handler for this
+//     calendar); the script fetches it as text/html and puts the answer into [data-justice-content];
+//   - the trigger also carries data-justice-helper-url (the calendar page itself), the base of the
+//     candidate helper: handler=JusticeEligibility ranks the people for a hole, handler=JusticePreview
+//     shows what one assignment would do, and "Make it real" calls the calendar's own quick-add helpers.
 //
-// Phase 2a: drawer open / close / fetch verdict + holes + ribbon.
-// Phase 2b: hole-click → fetch ranked candidates from `?handler=JusticeEligibility`.
-// Phase 2c: candidate-click → fetch impact preview from `?handler=JusticePreview`,
-//           then "Make it real" routes to the existing assign endpoints.
-// Phase 2d: branches "Make it real" by data-justice-kind so chore/onduty calendars
-//           reuse the same flow when they expose holes.
+// Everything is handled by ONE set of delegated listeners on the document (the fragment is replaced
+// as a whole, and a grid cell outside the drawer opens the candidates too):
+//   click:  trigger / close / retry / back / [data-justice-fragment-link] / grid hole / focus item /
+//           candidate row / make it real
+//   change: [data-justice-fragment-select]   submit: form[data-justice-fragment-form]
+//   keydown: Escape
 // =====================================================================
 
 (function () {
@@ -16,27 +21,35 @@
 
     /** @type {HTMLElement|null} */
     var drawer = null;
-    /** @type {string|null} */
-    var endpoint = null;
+    /** @type {HTMLElement|null} */
+    var trigger = null;
+    /** The Analytics Fragment address of this calendar (the first load) and the calendar page's own address (the helper base). */
+    var fragmentUrl = '';
+    var helperUrl = '';
     /** @type {string|null} */
     var calendarKind = null;
-    /** @type {boolean} */
-    var hasLoaded = false;
-    /** @type {boolean} */
+
+    /** The address the main view was last loaded from (a tab link, a form): Retry and "Make it real" reload it. */
+    var currentFragmentUrl = '';
+    /** Sequence numbers: an older answer never overwrites a newer one. */
+    var loadSeq = 0;
+    var holeSeq = 0;
     var isLoading = false;
+    var hasContent = false;
+    var loadFailed = false;
+    /** True while the candidates view is shown or being fetched: a late fragment must not switch the view away from it. */
+    var candidatesActive = false;
+    var holeLoading = false;
+
     /**
-     * Candidate fetch state — populated by openForHole. Drives previewImpact + makeItReal.
-     * Phase 2d: extended with `moleculeId` (required for chore eligibility + onduty token canonical)
-     * and `dutyTypeValue` (required for onduty preview + Make it real).
+     * Candidate fetch state, set by openHole. Drives previewImpact and makeItReal.
      * @type {{shiftInstanceId:number, shiftTypeId:number, date:string, kind:string, moleculeId:number|null, dutyTypeValue:number|null}|null}
      */
     var holeContext = null;
-    /**
-     * Currently-expanded candidate row inside the candidate list — at most one open at a time.
-     * @type {HTMLElement|null}
-     */
+    /** The candidate row whose preview is open: at most one at a time. */
     var expandedRow = null;
-    /** Phase 2d: chore-only form state. Captured in the candidates view's chore form. */
+    var previewSeq = 0;
+    /** Chore-only form state, captured in the candidates view's chore form. */
     var choreTitle = '';
     var choreTypeId = null;
 
@@ -50,9 +63,7 @@
     /**
      * Look up a localized string from the page's window.AppLocalizer dictionary
      * (populated by _LocalizationScript.cshtml). Falls back to the supplied default
-     * when the page didn't include that script or the key is missing — this keeps
-     * the drawer usable on stripped-down preview pages while still routing through
-     * the canonical resx files in production.
+     * when the page didn't include that script or the key is missing.
      */
     function loc(key, fallback) {
         if (window.AppLocalizer && typeof window.AppLocalizer[key] === 'string') {
@@ -67,30 +78,42 @@
         else el.removeAttribute('hidden');
     }
 
+    function isOpen() {
+        return !!drawer && drawer.classList.contains('justice-drawer--open');
+    }
+
+    // -----------------------------------------------------------------
+    // Open / close and the four views (loading, error, main, candidates)
+    // -----------------------------------------------------------------
+
     function open() {
         if (!drawer) return;
         drawer.classList.add('justice-drawer--open');
         drawer.removeAttribute('hidden');
         drawer.setAttribute('aria-hidden', 'false');
-        var trigger = $('[data-justice-trigger]');
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
 
-        if (!hasLoaded && !isLoading) {
-            fetchPayload();
+        if (!hasContent && !isLoading) {
+            loadFragment(fragmentUrl);
+        } else if (hasContent) {
+            activateChoreHoles();
         }
     }
 
-    function close() {
+    function close(returnFocus) {
         if (!drawer) return;
         drawer.classList.remove('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'true');
-        var trigger = $('[data-justice-trigger]');
-        if (trigger) trigger.setAttribute('aria-expanded', 'false');
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (returnFocus && typeof trigger.focus === 'function') trigger.focus();
+        }
         clearActiveHoleHighlight();
-        // Phase 2d: clear chore-hole markers when drawer closes — they only make sense while
-        // the drawer's focus list is visible, since they reflect that ranking.
-        activateChoreHoles([]);
-        // Always return to main view when closing — next open shouldn't surprise with stale candidates.
+        // The chore-hole markers on the grid reflect the drawer's ranked list: they only make sense while it is open.
+        resetChoreHoles();
+        // A late candidate answer must not pop the view back open, and the next open should not surprise with stale candidates.
+        holeSeq++;
+        holeLoading = false;
         showMainView();
     }
 
@@ -110,212 +133,192 @@
         setHidden(errEl, false);
     }
     function showMainView() {
+        candidatesActive = false;
+        if (loadFailed) {
+            showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+            return;
+        }
+        if (isLoading && !hasContent) {
+            showLoading();
+            return;
+        }
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), false);
         setHidden($('[data-justice-candidates-view]', drawer), true);
     }
     function showCandidatesView() {
+        candidatesActive = true;
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), false);
     }
 
-    function fetchPayload() {
-        if (!endpoint) {
-            showError('No data endpoint configured');
+    // -----------------------------------------------------------------
+    // The fragment: server-rendered tabs, fetched as text/html
+    // -----------------------------------------------------------------
+
+    /** A same-site path: one leading slash and a letter ("/Admin/Analytics?..."), no control character or space anywhere. */
+    function isSitePath(url) {
+        return typeof url === 'string' && /^\/[A-Za-z]/.test(url) && !/[\u0000- \u007f]/.test(url);
+    }
+
+    /**
+     * Fetch a fragment and put it into [data-justice-content]. Only a REAL fragment is inserted: a redirect (the sign-in page),
+     * an error status or a body without the fragment root leaves the content as it was and shows the error state instead.
+     */
+    function loadFragment(url) {
+        if (!drawer) return;
+        if (!isSitePath(url)) {
+            isLoading = false;
+            loadFailed = true;
+            if (!candidatesActive) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
             return;
         }
+        var seq = ++loadSeq;
+        currentFragmentUrl = url;
         isLoading = true;
-        showLoading();
-        fetch(endpoint, {
+        loadFailed = false;
+        if (!candidatesActive) showLoading();
+
+        window.fetch(url, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'text/html' }
+        }).then(function (resp) {
+            if (!resp || !resp.ok || resp.redirected) throw new Error('HTTP ' + (resp ? resp.status : 0));
+            return resp.text();
+        }).then(function (text) {
+            if (seq !== loadSeq) return;
+            if (typeof text !== 'string' || text.indexOf('data-justice-fragment-root') < 0) {
+                throw new Error('Not a Justice fragment');
+            }
+            var content = $('[data-justice-content]', drawer);
+            if (!content) throw new Error('No fragment target');
+            content.innerHTML = text;
+            hasContent = true;
+            isLoading = false;
+            loadFailed = false;
+            if (isOpen()) activateChoreHoles();
+            if (!candidatesActive && !holeLoading) showMainView();
+        }).catch(function (err) {
+            if (seq !== loadSeq) return;
+            isLoading = false;
+            loadFailed = true;
+            console.error('[Justice] fragment load failed', err);
+            if (!candidatesActive && !holeLoading) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+        });
+    }
+
+    /** Reload the main view: Retry, and after "Make it real" succeeds, so the numbers reflect the new assignment. */
+    function refreshPayload() {
+        loadFragment(currentFragmentUrl || fragmentUrl);
+    }
+
+    /** The "name=value" pairs of every named, enabled field of a form (hidden ones too; an empty value is sent as "name="). */
+    function serializeForm(form) {
+        var pairs = [];
+        $all('input[name], select[name]', form).forEach(function (field) {
+            var name = field.getAttribute('name');
+            if (!name || field.disabled) return;
+            var type = String(field.type || field.getAttribute('type') || '').toLowerCase();
+            if (type === 'submit' || type === 'button' || type === 'image' || type === 'reset' || type === 'file') return;
+            if ((type === 'checkbox' || type === 'radio') && !field.checked) return;
+            var value = field.value;
+            if (value === undefined || value === null) value = field.getAttribute('value');
+            if (value === undefined || value === null) value = '';
+            pairs.push(encodeURIComponent(name) + '=' + encodeURIComponent(String(value)));
+        });
+        return pairs.join('&');
+    }
+
+    /** Load the form's answer into the drawer: the form's own action, then its fields (a GET form sends them in the query). */
+    function submitFragmentForm(form) {
+        var action = form.getAttribute('action') || (currentFragmentUrl || fragmentUrl).split('?')[0];
+        if (!isSitePath(action)) return;
+        var query = serializeForm(form);
+        var url = action + (query ? (action.indexOf('?') >= 0 ? '&' : '?') + query : '');
+        loadFragment(url);
+    }
+
+    // -----------------------------------------------------------------
+    // The candidate helper: the calendar page's own handlers
+    // -----------------------------------------------------------------
+
+    /** The fragment root now in the drawer, or null before the first fragment has arrived. */
+    function fragmentRoot() {
+        return drawer ? $('[data-justice-fragment-root]', drawer) : null;
+    }
+
+    /**
+     * helperUrl + handler + the extra query + the period of the fragment (from / to) and, on the Shifts calendar, its job type.
+     * Without a fragment (a grid cell clicked before it arrived) the period and the job type are left out: the calendar's own days apply.
+     */
+    function buildHelperUrl(handler, extra) {
+        if (!helperUrl) return null;
+        var url = helperUrl + (helperUrl.indexOf('?') >= 0 ? '&' : '?') + 'handler=' + handler + extra;
+        var root = fragmentRoot();
+        if (root) {
+            var from = root.getAttribute('data-fair-from');
+            var to = root.getAttribute('data-fair-to');
+            if (from && to) {
+                url += '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
+            }
+            var jt = root.getAttribute('data-fair-jt');
+            if (calendarKind === 'shifts' && jt) {
+                url += '&JobTypeId=' + encodeURIComponent(jt);
+            }
+        }
+        return url;
+    }
+
+    function getJson(url) {
+        return window.fetch(url, {
             method: 'GET',
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json' }
         }).then(function (resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            if (!resp || !resp.ok || resp.redirected) throw new Error('HTTP ' + (resp ? resp.status : 0));
             return resp.json();
-        }).then(function (data) {
-            renderPayload(data);
-            hasLoaded = true;
-            isLoading = false;
-            showMainView();
-        }).catch(function (err) {
-            isLoading = false;
-            console.error('[Justice] fetch failed', err);
-            showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
         });
     }
 
-    /** Refresh the main payload — used after "Make it real" succeeds so verdict reflects the new state. */
-    function refreshPayload() {
-        hasLoaded = false;
-        fetchPayload();
-    }
-
-    function renderPayload(data) {
-        if (!data) return;
-        renderScopeChip(data);
-        renderVerdict(data);
-        renderCallouts(data);
-        renderEquityRibbon(data);
-        renderFocusList(data);
-        renderFullViewLink(data);
-    }
-
-    function renderScopeChip(data) {
-        var el = $('[data-justice-scope-chip]', drawer);
-        if (!el) return;
-        var chips = [];
-        var q = data.query || {};
-        if (q.scope) chips.push('<span class="scope-chip">' + escape(q.scope) + '</span>');
-        if (q.workType) chips.push('<span class="scope-chip">' + escape(q.workType) + '</span>');
-        if (q.periodStart && q.periodEnd) {
-            chips.push('<span class="scope-chip" dir="ltr">' + escape(q.periodStart) + ' — ' + escape(q.periodEnd) + '</span>');
-        }
-        el.innerHTML = chips.join(' ');
-    }
-
-    function renderVerdict(data) {
-        var num = $('[data-justice-spread-num]', drawer);
-        if (num) num.textContent = (data.spreadIndex != null) ? Number(data.spreadIndex).toFixed(2) : '—';
-
-        var glyph = $('[data-justice-spread-glyph]', drawer);
-        if (glyph) {
-            var sev = Number(data.spreadSeverity || 0);
-            glyph.setAttribute('data-severity', String(sev));
-            var dots = glyph.querySelectorAll('.dot');
-            dots.forEach(function (d, i) {
-                if (i <= sev) d.classList.add('dot--filled');
-                else d.classList.remove('dot--filled');
-            });
-        }
-
-        var label = $('[data-justice-spread-label]', drawer);
-        if (label) label.textContent = data.spreadLabel || '';
-    }
-
-    function renderCallouts(data) {
-        var over = $('[data-justice-most-over]', drawer);
-        var under = $('[data-justice-most-under]', drawer);
-        if (over) over.innerHTML = data.mostOver
-            ? escape(data.mostOver.name) + ' <span dir="ltr">(' + formatDeviation(data.mostOver.deviationPercent) + ')</span>'
-            : '<span class="text-subtle">' + escape(data.noneLabel || 'None') + '</span>';
-        if (under) under.innerHTML = data.mostUnder
-            ? escape(data.mostUnder.name) + ' <span dir="ltr">(' + formatDeviation(data.mostUnder.deviationPercent) + ')</span>'
-            : '<span class="text-subtle">' + escape(data.noneLabel || 'None') + '</span>';
-    }
-
-    function renderEquityRibbon(data) {
-        var el = $('[data-justice-equity-ribbon]', drawer);
-        if (!el) return;
-        var rows = data.rows || [];
-        if (rows.length === 0) { el.innerHTML = ''; return; }
-        var max = Number(data.maxRibbonValue || 1);
-        var isChore = isChoreWorkType(data);
-        var html = rows.map(function (r) {
-            var weight = Math.max(1, Number(r.actual) || 0);
-            var band = (r.band || 'NoTarget').toLowerCase().replace(/_/g, '');
-            // Phase 5: chore absolute load is weighted minutes — show it as hours in the hover title.
-            var actualLabel = isChore ? formatHoursFromMinutes(r.actual) : (r.actual || 0);
-            var name = (r.name || '') + ' ' + actualLabel;
-            return '<span class="equity-segment dev-band-' + escape(band) +
-                   '" style="flex: ' + weight + '" title="' + escape(name) + '"></span>';
-        }).join('');
-        el.innerHTML = html;
-        void max;
-    }
-
-    function renderFocusList(data) {
-        var holes = data.whereToFocus || [];
-        var list = $('[data-justice-focus-list]', drawer);
-        var count = $('[data-justice-focus-count]', drawer);
-        if (count) count.textContent = String(holes.length);
-        if (!list) return;
-
-        if (holes.length === 0) {
-            list.innerHTML = '<li class="justice-focus-list__empty">' +
-                '<div>✓</div>' +
-                '<div>' + escape(data.noHolesLabel || 'No holes in this scope.') + '</div>' +
-                '</li>';
-            return;
-        }
-
-        list.innerHTML = holes.map(function (h) {
-            // Phase 2d: each focus item carries enough info to drive openForHole() directly.
-            // For shift kind, shiftInstanceId is sufficient (existing path). For chore/onduty,
-            // we construct a rowId in the same prefix format the calendar grid uses so the
-            // server's TryParseRowId helper accepts it.
-            var rowId = h.kind === 'onduty' ? 'dutytype-' + h.dutyTypeValue
-                      : h.kind === 'chore'  ? 'user-' + h.userId
-                      : '';
-            return '<li>' +
-                '<button type="button" class="justice-focus-list__item" ' +
-                'data-justice-hole-shift-instance="' + escape(String(h.shiftInstanceId || '')) + '" ' +
-                'data-justice-hole-date="' + escape(String(h.date || '')) + '" ' +
-                'data-justice-hole-kind="' + escape(h.kind) + '" ' +
-                'data-justice-hole-rowid="' + escape(rowId) + '" ' +
-                'data-justice-hole-molecule-id="' + escape(String(h.moleculeId != null ? h.moleculeId : '')) + '" ' +
-                'data-justice-hole-duty-type="' + escape(String(h.dutyTypeValue != null ? h.dutyTypeValue : '')) + '">' +
-                '<span class="justice-focus-list__label">' + escape(h.label) + '</span>' +
-                '<span class="justice-focus-list__deficit" dir="ltr">' + escape(String(h.deficit)) + '</span>' +
-                '</button>' +
-                '</li>';
-        }).join('');
-        // Phase 2d: activate chore-hole markers on the calendar grid for cells that match
-        // ranked focus items. This replaces the noisy "every empty cell is a hole" approach.
-        activateChoreHoles(holes);
-    }
-
-    function renderFullViewLink(data) {
-        var link = $('[data-justice-full-view]', drawer);
-        if (!link) return;
-        if (data.fullViewUrl) {
-            link.setAttribute('href', data.fullViewUrl);
-            setHidden(link, false);
-        } else {
-            setHidden(link, true);
-        }
-    }
-
-    // -----------------------------------------------------------------
-    // Phase 2b — eligibility ranking
-    // -----------------------------------------------------------------
-
     /**
-     * Open the candidates view for the given hole. `rowId` is the data-row-id from the
-     * calendar cell (raw value, including any prefix like "user-42" or "dutytype-0").
-     * The backend strips the prefix and resolves the appropriate entity.
+     * Open the candidates view for a hole. `hole` is {rowId, date} (a grid cell, or a chore / on-duty focus item: the raw data-row-id
+     * with its prefix, such as "user-42" or "dutytype-0") or {shiftInstanceId, date} (a shift focus item).
      */
-    function openForHole(rowId, date) {
+    function openHole(hole) {
         if (!drawer) return;
-        // Phase 2d: reset chore-form state so a stale title from a previous hole can't slip through.
+        // Reset the chore-form state so a stale title from a previous hole can't slip through.
         choreTitle = '';
         choreTypeId = null;
-        if (!drawer.classList.contains('justice-drawer--open')) open();
+        if (!isOpen()) open();
 
-        // Highlight the originating cell so the user can correlate drawer ↔ calendar.
+        // Highlight the originating cell so the user can correlate drawer and calendar.
         clearActiveHoleHighlight();
-        var srcCell = document.querySelector('[data-row-id="' + cssEscape(String(rowId)) + '"][data-date="' + cssEscape(String(date)) + '"]');
-        if (srcCell) srcCell.classList.add('js-hole-active');
+        if (hole.rowId) {
+            var srcCell = document.querySelector('[data-row-id="' + cssEscape(String(hole.rowId)) + '"][data-date="' + cssEscape(String(hole.date)) + '"]');
+            if (srcCell) srcCell.classList.add('js-hole-active');
+        }
 
-        var url = buildEligibilityUrl(rowId, date);
+        var extra = hole.shiftInstanceId
+            ? '&shiftInstanceId=' + encodeURIComponent(String(hole.shiftInstanceId)) + '&date=' + encodeURIComponent(String(hole.date))
+            : '&rowId=' + encodeURIComponent(String(hole.rowId)) + '&date=' + encodeURIComponent(String(hole.date));
+        var url = buildHelperUrl('JusticeEligibility', extra);
         if (!url) {
             showError('No eligibility endpoint');
             return;
         }
+        var seq = ++holeSeq;
+        holeLoading = true;
+        candidatesActive = true;
         showLoading();
-        fetch(url, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' }
-        }).then(function (resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            return resp.json();
-        }).then(function (data) {
+        getJson(url).then(function (data) {
+            if (seq !== holeSeq) return;
+            holeLoading = false;
             if (data && data.error) {
-                // No instance / no scope → fall back to main view with a banner.
+                // No instance / no scope: fall back to the main view.
                 showMainView();
                 return;
             }
@@ -331,38 +334,37 @@
             showCandidatesView();
             showChoreFormIfNeeded();
         }).catch(function (err) {
+            if (seq !== holeSeq) return;
+            holeLoading = false;
             console.error('[Justice] eligibility fetch failed', err);
             showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
         });
     }
 
-    function buildEligibilityUrl(rowId, date) {
-        if (!endpoint) return null;
-        // Replace handler=Justice → handler=JusticeEligibility, preserve the rest.
-        var base = endpoint.replace(/handler=Justice(?!Eligibility|Preview)/, 'handler=JusticeEligibility');
-        if (base === endpoint) base += (base.indexOf('?') >= 0 ? '&' : '?') + 'handler=JusticeEligibility';
-        return base + '&rowId=' + encodeURIComponent(String(rowId)) + '&date=' + encodeURIComponent(String(date));
-    }
-
     /**
-     * Phase 2d: builds the JusticePreview URL with kind-specific parameters.
-     * - shift:  ?userId=&date=&shiftInstanceId=
-     * - chore:  ?userId=&date=             (server derives moleculeId from page binding)
-     * - onduty: ?userId=&date=&dutyTypeValue=
+     * The JusticePreview URL with the kind-specific parameters:
+     *   shift:  userId, date, shiftInstanceId
+     *   chore:  userId, date, choreTypeId (when one is picked)
+     *   onduty: userId, date, dutyTypeValue
      */
     function buildPreviewUrl(userId, ctx) {
-        if (!endpoint || !ctx) return null;
-        var base = endpoint.replace(/handler=Justice(?!Eligibility|Preview)/, 'handler=JusticePreview');
-        if (base === endpoint) base += (base.indexOf('?') >= 0 ? '&' : '?') + 'handler=JusticePreview';
-        var qp = '&userId=' + encodeURIComponent(String(userId)) + '&date=' + encodeURIComponent(String(ctx.date));
+        if (!ctx) return null;
+        var extra = '&userId=' + encodeURIComponent(String(userId)) + '&date=' + encodeURIComponent(String(ctx.date));
         if (ctx.kind === 'shift' && ctx.shiftInstanceId) {
-            qp += '&shiftInstanceId=' + encodeURIComponent(String(ctx.shiftInstanceId));
+            extra += '&shiftInstanceId=' + encodeURIComponent(String(ctx.shiftInstanceId));
         }
         if (ctx.kind === 'onduty' && ctx.dutyTypeValue != null) {
-            qp += '&dutyTypeValue=' + encodeURIComponent(String(ctx.dutyTypeValue));
+            extra += '&dutyTypeValue=' + encodeURIComponent(String(ctx.dutyTypeValue));
         }
-        return base + qp;
+        if (ctx.kind === 'chore' && choreTypeId) {
+            extra += '&choreTypeId=' + encodeURIComponent(String(choreTypeId));
+        }
+        return buildHelperUrl('JusticePreview', extra);
     }
+
+    // -----------------------------------------------------------------
+    // The candidate list
+    // -----------------------------------------------------------------
 
     function renderCandidates(data) {
         var view = $('[data-justice-candidates-view]', drawer);
@@ -376,6 +378,7 @@
 
         var list = $('[data-justice-candidates-list]', view);
         if (!list) return;
+        expandedRow = null;
 
         var candidates = data.candidates || [];
         var blocked = data.hardBlocked || [];
@@ -386,18 +389,35 @@
             return;
         }
 
-        var html = candidates.map(function (c) { return candidateRowHtml(c, false); }).join('');
+        var html = '';
+        if (candidates.length > 0) {
+            // The people are listed fewest-first against the average of their own group; the ones outside that group follow a divider.
+            html += '<li class="justice-candidates__heading">' + escape(loc('Justice_Panel_FewestFirst', 'Fewest vs the average first')) + '</li>';
+        }
+        var dividerShown = false;
+        candidates.forEach(function (c) {
+            if (c.inPool === false && !dividerShown) {
+                dividerShown = true;
+                html += '<li class="justice-candidates__divider">' + escape(loc('Justice_Panel_OutsideAverage', 'Not counted in this average')) + '</li>';
+            }
+            html += candidateRowHtml(c, false);
+        });
         if (blocked.length > 0) {
-            html += '<li class="justice-candidates__divider">— ' +
-                escape(loc('Justice_Panel_Blocked', 'Blocked')) + ' —</li>';
+            html += '<li class="justice-candidates__divider">' +
+                escape(loc('Justice_Panel_Blocked', 'Blocked')) + '</li>';
             html += blocked.map(function (c) { return candidateRowHtml(c, true); }).join('');
         }
         list.innerHTML = html;
     }
 
+    /** The flag chip of a figure ("▲ +3.0" / "▼ −2.0"): the shared fair-chip look of the tables; nothing when there is no flag. */
+    function flagChipHtml(flag, text) {
+        if (flag !== 'over' && flag !== 'under') return '';
+        return '<span class="fair-chip fair-chip--' + flag + '"><span aria-hidden="true">' + (flag === 'over' ? '▲' : '▼') +
+            '</span> <span dir="ltr">' + escape(text) + '</span></span>';
+    }
+
     function candidateRowHtml(c, isBlocked) {
-        var dev = formatDeviation(c.deviationPercent);
-        var band = (c.band || 'NoTarget').toLowerCase().replace(/_/g, '');
         var avatarHtml = c.avatarUrl
             ? '<img class="justice-candidate__avatar" src="' + escape(c.avatarUrl) + '" alt="" />'
             : '<span class="justice-candidate__avatar justice-candidate__avatar--initials">' + escape(initialsOf(c.displayName)) + '</span>';
@@ -408,15 +428,22 @@
                 ? '<span class="justice-candidate__status justice-candidate__status--warn" title="' + escape((c.warnings || []).join(', ')) + '">⚠</span>'
                 : '<span class="justice-candidate__status justice-candidate__status--ok">✓</span>');
 
-        // Visible reason chips (chore parity Phase 4) — additive to the existing status glyph + title.
-        // Delegated to the shared EligibilityChip helper for DRY with the chore bottom-sheet; guarded so the
-        // drawer still renders if the helper failed to load.
+        // Visible reason chips: delegated to the shared EligibilityChip helper (DRY with the chore bottom sheet);
+        // guarded so the drawer still renders if the helper failed to load.
         var eligChips = (window.EligibilityChip)
             ? window.EligibilityChip.renderChips({
                 hardReasons: c.hardBlockReason ? [c.hardBlockReason] : [],
                 warnings: c.warnings || []
-              })
+            })
             : '';
+
+        // The figures of a ranked person: the total, then the difference from the group's average (a chip when it is flagged).
+        var figures = '';
+        if (!isBlocked && c.totalLabel != null) {
+            figures = '<span class="justice-candidate__total" dir="ltr">' + escape(c.totalLabel) + '</span>';
+            var chip = flagChipHtml(c.flag, c.differenceLabel || '');
+            figures += chip || (c.differenceLabel ? '<span class="justice-candidate__diff" dir="ltr">' + escape(c.differenceLabel) + '</span>' : '');
+        }
 
         return '<li class="justice-candidate ' + (isBlocked ? 'justice-candidate--blocked' : '') + '" ' +
                'data-justice-candidate-user="' + escape(String(c.userId)) + '" ' +
@@ -427,7 +454,7 @@
                 '<span class="justice-candidate__main">' +
                     '<span class="justice-candidate__name">' + escape(c.displayName || '') + '</span>' +
                     '<span class="justice-candidate__meta">' +
-                        '<span class="justice-candidate__pill dev-band-' + escape(band) + '" dir="ltr">' + dev + '</span>' +
+                        figures +
                         statusGlyph +
                         eligChips +
                     '</span>' +
@@ -438,7 +465,7 @@
     }
 
     // -----------------------------------------------------------------
-    // Phase 2c — what-if preview + Make it real
+    // What-if preview + Make it real
     // -----------------------------------------------------------------
 
     function previewImpact(userId, rowEl) {
@@ -457,16 +484,12 @@
         var url = buildPreviewUrl(userId, holeContext);
         if (!url) { pane.innerHTML = '<div class="justice-preview__error">No preview endpoint</div>'; return; }
 
-        fetch(url, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' }
-        }).then(function (resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            return resp.json();
-        }).then(function (data) {
+        var seq = ++previewSeq;
+        getJson(url).then(function (data) {
+            if (seq !== previewSeq) return;
             renderPreview(pane, userId, data);
         }).catch(function (err) {
+            if (seq !== previewSeq) return;
             console.error('[Justice] preview fetch failed', err);
             pane.innerHTML = '<div class="justice-preview__error">' +
                 escape(loc('Justice_Panel_PreviewLoadFailed', 'Couldn’t compute preview.')) + '</div>';
@@ -479,60 +502,36 @@
         if (expandedRow === rowEl) expandedRow = null;
     }
 
+    /**
+     * The preview shows the server's own sentences (totalText, averageText), exactly as the tables print the figures, and the
+     * candidate's chip after the assignment with its "after this" label.
+     */
     function renderPreview(pane, userId, data) {
         if (!data || data.error) {
             pane.innerHTML = '<div class="justice-preview__error">' +
                 escape((data && data.error) || loc('Justice_Panel_PreviewLoadFailed', 'Preview unavailable')) + '</div>';
             return;
         }
-        var sBefore = Number(data.spreadIndexBefore || 0);
-        var sAfter = Number(data.spreadIndexAfter || 0);
-        var diff = sAfter - sBefore;
-        var diffSign = diff < 0 ? 'down' : (diff > 0 ? 'up' : 'flat');
-        var diffLabel = diff < 0 ? '↓ ' : (diff > 0 ? '↑ ' : '');
-        var diffWord = diff < 0
-            ? loc('Justice_Panel_Better', 'better')
-            : (diff > 0
-                ? loc('Justice_Panel_Worse', 'worse')
-                : loc('Justice_Panel_Unchanged', 'unchanged'));
 
-        var actualBefore = Number(data.candidateActualBefore || 0);
-        var actualAfter = Number(data.candidateActualAfter || 0);
-        var devBefore = formatDeviation(data.candidateDeviationBefore);
-        var devAfter = formatDeviation(data.candidateDeviationAfter);
-
-        // Phase 5 follow-up: for the CHORE work-type the actual is weighted MINUTES, so the server's
-        // +1 "after" is meaningless. Show the prospective chore weight added instead (480 = the
-        // documented per-chore default; there's no per-candidate type at preview time), and render
-        // both numbers as hours. Shift/on-duty keep the raw server before→after (count of items).
-        var actualBeforeLabel = actualBefore;
-        var actualAfterLabel = actualAfter;
-        if (holeContext && holeContext.kind === 'chore' && typeof formatHoursFromMinutes === 'function') {
-            var DEFAULT_CHORE_WEIGHT_MINUTES = 480;
-            var prospectiveAfter = actualBefore + DEFAULT_CHORE_WEIGHT_MINUTES;
-            actualBeforeLabel = formatHoursFromMinutes(actualBefore);
-            actualAfterLabel = formatHoursFromMinutes(prospectiveAfter);
-        }
-
-        // Phase 2d: chore CTA is disabled until the title input has a non-empty value.
+        // Chore CTA is disabled until the title input has a non-empty value.
         // Shifts/onduty have no such gate (they don't need a user-supplied title).
         var choreBlocked = holeContext && holeContext.kind === 'chore' && !choreTitle.trim();
         var disabledAttrs = choreBlocked ? ' disabled aria-disabled="true"' : '';
 
+        var chip = flagChipHtml(data.flagAfter, data.chipAfter || '');
+
         pane.innerHTML =
             '<div class="justice-preview">' +
                 '<div class="justice-preview__row">' +
-                    '<span class="justice-preview__label">' + escape(loc('Justice_Panel_Spread', 'Spread')) + '</span>' +
-                    '<span class="justice-preview__value" dir="ltr">' +
-                        sBefore.toFixed(2) + ' → ' + sAfter.toFixed(2) +
-                        ' <span class="justice-preview__diff justice-preview__diff--' + diffSign + '">' + diffLabel + escape(diffWord) + '</span>' +
-                    '</span>' +
+                    '<span class="justice-preview__value" dir="auto">' + escape(data.totalText || '') + '</span>' +
                 '</div>' +
                 '<div class="justice-preview__row">' +
-                    '<span class="justice-preview__label">' + escape(loc('Justice_Panel_Actual', 'Actual')) + '</span>' +
-                    '<span class="justice-preview__value" dir="ltr">' + escape(String(actualBeforeLabel)) + ' → ' + escape(String(actualAfterLabel)) +
-                    ' <span class="justice-preview__pill" dir="ltr">' + devBefore + ' → ' + devAfter + '</span></span>' +
+                    '<span class="justice-preview__value" dir="auto">' + escape(data.averageText || '') + '</span>' +
                 '</div>' +
+                (chip
+                    ? '<div class="justice-preview__row">' + chip +
+                      ' <span class="justice-preview__label">' + escape(loc('Justice_Panel_AfterThis', 'after this')) + '</span></div>'
+                    : '') +
                 '<div class="justice-preview__cta">' +
                     '<button type="button" class="btn btn-primary"' + disabledAttrs +
                     ' data-justice-make-real data-justice-user="' + escape(String(userId)) + '">' +
@@ -543,9 +542,9 @@
     }
 
     /**
-     * Phase 2d: Branch by calendarKind. All three kinds delegate to existing global quick-add
+     * Branch by calendarKind. All three kinds delegate to the existing global quick-add
      * helpers (calendar-inline-edit.js) so notifications, override flow, and audit logs match
-     * the rest of the calendar UI exactly — Justice never becomes a parallel write path.
+     * the rest of the calendar UI exactly: Justice never becomes a parallel write path.
      *
      * Double-submit protection: disable all "Make it real" buttons for the same user before
      * dispatching; re-enable on .catch() since the success path triggers a full page reload.
@@ -591,7 +590,7 @@
         if (calendarKind === 'chores' && typeof window.quickAddChore === 'function') {
             var title = choreTitle.trim();
             if (!title) {
-                // Defense-in-depth — the button should be disabled when title is empty.
+                // Defense-in-depth: the button should be disabled when title is empty.
                 reEnableMakeBtns();
                 return;
             }
@@ -601,15 +600,15 @@
             return;
         }
 
-        // Unknown calendar kind — re-enable so the user can retry.
+        // Unknown calendar kind: re-enable so the user can retry.
         reEnableMakeBtns();
     }
 
     // -----------------------------------------------------------------
-    // Phase 2d — chore form (type select + title input)
+    // Chore form (type select + title input)
     // -----------------------------------------------------------------
 
-    /** Show the chore form when current hole is a chore; otherwise hide it. */
+    /** Show the chore form when the current hole is a chore; otherwise hide it. */
     function showChoreFormIfNeeded() {
         var form = $('[data-justice-chore-form]', drawer);
         if (!form) return;
@@ -618,8 +617,8 @@
             return;
         }
 
-        // Populate chore-type <select> by cloning options from the page's hidden quickentry select.
-        // The quickentry select carries molecule-scoped chore types — the same set users see in the
+        // Populate the chore-type <select> by cloning options from the page's hidden quickentry select.
+        // The quickentry select carries molecule-scoped chore types: the same set users see in the
         // bottom-sheet chore creation flow. Idempotent: only populate once per drawer lifetime.
         var typeSelect = $('[data-justice-chore-type-select]', form);
         if (typeSelect && typeSelect.options.length <= 1) {
@@ -635,7 +634,7 @@
             }
         }
 
-        // Wire change/input handlers idempotently — flag instances to avoid duplicate listeners.
+        // Wire change/input handlers idempotently: flag instances to avoid duplicate listeners.
         if (typeSelect && !typeSelect._justiceWired) {
             typeSelect._justiceWired = true;
             typeSelect.addEventListener('change', function () {
@@ -644,10 +643,15 @@
                 if (ti) {
                     var selectedText = typeSelect.options[typeSelect.selectedIndex]
                         ? typeSelect.options[typeSelect.selectedIndex].textContent.trim() : '';
-                    // Auto-fill title from selected type — same pattern the bottom sheet uses.
+                    // Auto-fill title from selected type: same pattern the bottom sheet uses.
                     ti.value = selectedText;
                     choreTitle = selectedText;
                     syncMakeRealButtonState();
+                }
+                // The chore's weight depends on its type: an open preview is computed again with the type that was just picked.
+                if (expandedRow) {
+                    var pickedUser = parseInt(expandedRow.getAttribute('data-justice-candidate-user'), 10);
+                    if (!isNaN(pickedUser)) previewImpact(pickedUser, expandedRow);
                 }
             });
         }
@@ -682,23 +686,31 @@
         });
     }
 
-    /**
-     * Phase 2d: promote chore-eligible cells to active "hole" state for the cells matching
-     * the backend's whereToFocus list. Called after every `renderFocusList` to keep the
-     * calendar's chore markers consistent with the drawer's ranked suggestions. This is the
-     * fix for the visual-noise problem (every empty cell would otherwise be marked).
-     */
-    function activateChoreHoles(holes) {
-        // Reset any previously-active chore hole markers.
+    // -----------------------------------------------------------------
+    // The calendar grid's markers
+    // -----------------------------------------------------------------
+
+    /** Reset every chore-hole marker on the grid. */
+    function resetChoreHoles() {
         $all('[data-justice-row-kind="chore"][data-justice-hole="1"]').forEach(function (el) {
             el.setAttribute('data-justice-hole', '0');
         });
-        if (!holes || holes.length === 0) return;
-        holes.forEach(function (h) {
-            if (h.kind !== 'chore' || h.userId == null) return;
-            var rowId = 'user-' + h.userId;
+    }
+
+    /**
+     * Promote the chore-eligible grid cells that match the "Where to focus" items now in the drawer to active holes, so the
+     * calendar's chore markers stay consistent with the drawer's ranked suggestions (and not every empty cell is a hole).
+     * Called after each fragment is inserted and when the drawer is opened again.
+     */
+    function activateChoreHoles() {
+        resetChoreHoles();
+        if (!drawer) return;
+        $all('.justice-focus-list__item[data-justice-hole-kind="chore"]', drawer).forEach(function (item) {
+            var rowId = item.getAttribute('data-justice-hole-rowid');
+            var date = item.getAttribute('data-justice-hole-date');
+            if (!rowId || !date) return;
             var cell = document.querySelector(
-                '[data-row-id="' + cssEscape(rowId) + '"][data-date="' + cssEscape(h.date) + '"][data-justice-cell-eligible="1"]'
+                '[data-row-id="' + cssEscape(rowId) + '"][data-date="' + cssEscape(date) + '"][data-justice-cell-eligible="1"]'
             );
             if (cell) cell.setAttribute('data-justice-hole', '1');
         });
@@ -711,31 +723,6 @@
     // -----------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------
-
-    function formatDeviation(pct) {
-        if (pct == null) return '—';
-        var n = Number(pct);
-        if (!isFinite(n)) return '—';
-        var sign = n > 0 ? '+' : '';
-        return sign + Math.round(n) + '%';
-    }
-
-    /** Phase 5: chore work-type queries; absolute load is weighted minutes shown as hours. */
-    function isChoreWorkType(data) {
-        return !!(data && data.query && data.query.workType === 'Chore');
-    }
-
-    /**
-     * Phase 5: format weighted minutes as hours for chore work-type rows. e.g. 960 → "16h".
-     * Numeric mirror of the server-side ShiftManager.Services.DurationFormat.FormatHours (minutes/60,
-     * 1 decimal, trailing ".0" trimmed). Kept locale-neutral ('h') in the drawer.
-     */
-    function formatHoursFromMinutes(minutes) {
-        var m = Number(minutes) || 0;
-        var h = m / 60;
-        var s = (Math.round(h * 10) / 10).toString();
-        return s + 'h';
-    }
 
     function initialsOf(name) {
         if (!name) return '?';
@@ -753,7 +740,7 @@
     }
 
     /**
-     * CSS.escape polyfill subset — handles digits / dots / hyphens common in our row ids
+     * CSS.escape polyfill subset: handles digits / dots / hyphens common in our row ids
      * and dates. Falls back to native CSS.escape when available.
      */
     function cssEscape(s) {
@@ -763,13 +750,154 @@
         return String(s).replace(/([\\#.\[\]()*+?,'":!=<>|/])/g, '\\$1');
     }
 
+    function closestOf(target, selector) {
+        return target && typeof target.closest === 'function' ? target.closest(selector) : null;
+    }
+
+    function inDrawer(el) {
+        return !!(drawer && el && drawer.contains(el));
+    }
+
+    // -----------------------------------------------------------------
+    // Events (all delegated on the document)
+    // -----------------------------------------------------------------
+
+    function onClick(e) {
+        var target = e.target;
+
+        // The toolbar button toggles the drawer.
+        var trig = closestOf(target, '[data-justice-trigger]');
+        if (trig) {
+            e.preventDefault();
+            if (isOpen()) close(true);
+            else open();
+            return;
+        }
+
+        // Close and Retry.
+        if (closestOf(target, '[data-justice-close]') && inDrawer(target)) {
+            e.preventDefault();
+            close(true);
+            return;
+        }
+        if (closestOf(target, '[data-justice-retry]') && inDrawer(target)) {
+            e.preventDefault();
+            refreshPayload();
+            return;
+        }
+
+        // Back arrow inside the candidates view.
+        var back = closestOf(target, '[data-justice-candidates-back]');
+        if (back && inDrawer(back)) {
+            e.preventDefault();
+            holeSeq++;
+            holeLoading = false;
+            showMainView();
+            clearActiveHoleHighlight();
+            return;
+        }
+
+        // A tab, basis, row-mode or drill link inside the fragment: the drawer loads it, the calendar does not navigate.
+        var link = closestOf(target, '[data-justice-fragment-link]');
+        if (link && inDrawer(link)) {
+            var href = link.getAttribute('href');
+            e.preventDefault();
+            if (isSitePath(href)) loadFragment(href);
+            return;
+        }
+
+        // A calendar cell marked as a hole (outside the drawer): open the candidates for it.
+        var cell = closestOf(target, '[data-justice-hole="1"]');
+        if (cell && !closestOf(target, '[data-justice-drawer]')) {
+            var rowId = cell.getAttribute('data-row-id');
+            var date = cell.getAttribute('data-date');
+            if (rowId && date) {
+                e.preventDefault();
+                openHole({ rowId: rowId, date: date });
+                return;
+            }
+        }
+
+        // A "Where to focus" item (rendered by the server inside the fragment): shift items name the instance,
+        // chore and on-duty items carry the row id with its "user-N" / "dutytype-N" prefix.
+        var focusItem = closestOf(target, '.justice-focus-list__item');
+        if (focusItem && inDrawer(focusItem)) {
+            e.preventDefault();
+            var focusDate = focusItem.getAttribute('data-justice-hole-date');
+            var focusKind = focusItem.getAttribute('data-justice-hole-kind') || 'shift';
+            if (!focusDate) return;
+            if (focusKind === 'shift') {
+                var shiftInstanceId = focusItem.getAttribute('data-justice-hole-shift-instance');
+                if (shiftInstanceId) openHole({ shiftInstanceId: shiftInstanceId, date: focusDate });
+            } else {
+                var focusRowId = focusItem.getAttribute('data-justice-hole-rowid');
+                if (focusRowId) openHole({ rowId: focusRowId, date: focusDate });
+            }
+            return;
+        }
+
+        // Candidate row click: preview the impact.
+        var candRow = closestOf(target, '.justice-candidate__row');
+        if (candRow && inDrawer(candRow)) {
+            if (candRow.disabled || candRow.getAttribute('aria-disabled') === 'true') return;
+            e.preventDefault();
+            var liEl = closestOf(candRow, '.justice-candidate');
+            if (!liEl) return;
+            if (expandedRow === liEl) {
+                // Toggle off if already expanded.
+                collapsePreview(liEl);
+                return;
+            }
+            var userId = parseInt(liEl.getAttribute('data-justice-candidate-user'), 10);
+            if (!isNaN(userId)) previewImpact(userId, liEl);
+            return;
+        }
+
+        // Make-it-real button: enforce the disabled state to prevent double-submit and honour the chore-title guard.
+        var makeBtn = closestOf(target, '[data-justice-make-real]');
+        if (makeBtn) {
+            e.preventDefault();
+            if (makeBtn.disabled || makeBtn.getAttribute('aria-disabled') === 'true') return;
+            var makeUser = parseInt(makeBtn.getAttribute('data-justice-user'), 10);
+            if (!isNaN(makeUser)) makeItReal(makeUser);
+        }
+    }
+
+    /** A control of the fragment with data-justice-fragment-select (the compare list, the desk-mode list): its form is sent as it stands. */
+    function onChange(e) {
+        var select = closestOf(e.target, '[data-justice-fragment-select]');
+        if (!select || !inDrawer(select)) return;
+        var form = closestOf(select, 'form');
+        if (form) submitFragmentForm(form);
+    }
+
+    /** Apply on the custom period, Enter in a date: the form does not navigate the calendar away, the drawer loads its answer. */
+    function onSubmit(e) {
+        var form = closestOf(e.target, 'form[data-justice-fragment-form]');
+        if (!form || !inDrawer(form)) return;
+        e.preventDefault();
+        submitFragmentForm(form);
+    }
+
+    function onKeydown(e) {
+        if (e.key !== 'Escape' || !drawer) return;
+        var candidatesEl = $('[data-justice-candidates-view]', drawer);
+        if (candidatesEl && !candidatesEl.hasAttribute('hidden')) {
+            holeSeq++;
+            holeLoading = false;
+            showMainView();
+            return;
+        }
+        if (isOpen()) close(true);
+    }
+
     function init() {
-        var trigger = document.querySelector('[data-justice-trigger]');
+        trigger = document.querySelector('[data-justice-trigger]');
         drawer = document.querySelector('[data-justice-drawer]');
         if (!trigger || !drawer) return;
 
         // Portal the drawer to <body>. The partial renders it inside .cal-toolbar, which is
-        // position:sticky with z-index:var(--z-sticky) (1020) — a stacking context. A position:fixed
+        // position:sticky with z-index:var(--z-sticky) (1020), a stacking context. A position:fixed
         // descendant has its z-index resolved WITHIN that context, so the drawer's z-index:1100 was
         // capped at the toolbar's 1020 slot and the sticky calendar header (1022, in the sibling
         // .excel-calendar context) painted over it. Re-parenting to <body> puts the drawer in the
@@ -779,138 +907,18 @@
             document.body.appendChild(drawer);
         }
 
-        endpoint = trigger.getAttribute('data-justice-endpoint');
+        fragmentUrl = trigger.getAttribute('data-justice-fragment-url') || '';
+        helperUrl = trigger.getAttribute('data-justice-helper-url') || '';
         calendarKind = trigger.getAttribute('data-justice-kind');
 
-        trigger.addEventListener('click', function (e) {
-            e.preventDefault();
-            if (drawer.classList.contains('justice-drawer--open')) close();
-            else open();
+        document.addEventListener('click', onClick);
+        document.addEventListener('change', onChange);
+        document.addEventListener('submit', onSubmit);
+        document.addEventListener('keydown', onKeydown);
+        // The calendar redraws its grid in place: the chore-hole markers are put on the new cells again.
+        document.addEventListener('calendar:grid-refreshed', function () {
+            if (hasContent && isOpen()) activateChoreHoles();
         });
-
-        var closeBtn = drawer.querySelector('[data-justice-close]');
-        if (closeBtn) closeBtn.addEventListener('click', close);
-
-        var retryBtn = drawer.querySelector('[data-justice-retry]');
-        if (retryBtn) retryBtn.addEventListener('click', refreshPayload);
-
-        // Esc closes the drawer (or returns from candidates view if open).
-        document.addEventListener('keydown', function (e) {
-            if (e.key !== 'Escape') return;
-            var candidatesEl = $('[data-justice-candidates-view]', drawer);
-            if (candidatesEl && !candidatesEl.hasAttribute('hidden')) {
-                showMainView();
-                return;
-            }
-            if (drawer.classList.contains('justice-drawer--open')) close();
-        });
-
-        // Phase 2b — focus list items + calendar holes both route through openForHole.
-        // Delegated click handlers; keep them on document so newly-rendered candidate rows work.
-        document.addEventListener('click', function (e) {
-            // Calendar cell hole click — only when the drawer is at-rest on its main view.
-            var cell = e.target.closest && e.target.closest('[data-justice-hole="1"]');
-            if (cell && !e.target.closest('[data-justice-drawer]')) {
-                var rowId = cell.getAttribute('data-row-id');
-                var date = cell.getAttribute('data-date');
-                if (rowId && date) {
-                    e.preventDefault();
-                    openForHole(rowId, date);
-                    return;
-                }
-            }
-
-            // Focus-list item click (rendered inside the drawer). Phase 2d branches by kind.
-            var focusItem = e.target.closest && e.target.closest('.justice-focus-list__item');
-            if (focusItem) {
-                e.preventDefault();
-                var date2 = focusItem.getAttribute('data-justice-hole-date');
-                var kind2 = focusItem.getAttribute('data-justice-hole-kind') || 'shift';
-                if (!date2) return;
-                if (kind2 === 'shift') {
-                    var shiftInstanceId = focusItem.getAttribute('data-justice-hole-shift-instance');
-                    if (shiftInstanceId) openForHoleByInstance(shiftInstanceId, date2);
-                } else {
-                    // chore + onduty: rowId stored explicitly with proper "user-N" / "dutytype-N" prefix.
-                    var rowId3 = focusItem.getAttribute('data-justice-hole-rowid');
-                    if (rowId3) openForHole(rowId3, date2);
-                }
-                return;
-            }
-
-            // Candidate row click → preview impact.
-            var candRow = e.target.closest && e.target.closest('.justice-candidate__row');
-            if (candRow && candRow.closest('[data-justice-drawer]')) {
-                if (candRow.disabled || candRow.getAttribute('aria-disabled') === 'true') return;
-                e.preventDefault();
-                var liEl = candRow.closest('.justice-candidate');
-                if (!liEl) return;
-                if (expandedRow === liEl) {
-                    // Toggle off if already expanded.
-                    collapsePreview(liEl);
-                    return;
-                }
-                var userId = parseInt(liEl.getAttribute('data-justice-candidate-user'), 10);
-                if (!isNaN(userId)) previewImpact(userId, liEl);
-                return;
-            }
-
-            // Make-it-real button click. Phase 2d: enforce disabled state to prevent double-submit
-            // and to honor the chore-title "must be non-empty" guard.
-            var makeBtn = e.target.closest && e.target.closest('[data-justice-make-real]');
-            if (makeBtn) {
-                e.preventDefault();
-                if (makeBtn.disabled || makeBtn.getAttribute('aria-disabled') === 'true') return;
-                var userId2 = parseInt(makeBtn.getAttribute('data-justice-user'), 10);
-                if (!isNaN(userId2)) makeItReal(userId2);
-                return;
-            }
-
-            // Back arrow inside candidates view.
-            var back = e.target.closest && e.target.closest('[data-justice-candidates-back]');
-            if (back) {
-                e.preventDefault();
-                showMainView();
-                clearActiveHoleHighlight();
-            }
-        });
-    }
-
-    /**
-     * Variant of openForHole that takes a ShiftInstanceId directly (shift focus list path).
-     * Phase 2d: resets chore form state for parity with openForHole; extends holeContext shape.
-     */
-    function openForHoleByInstance(shiftInstanceId, date) {
-        if (!drawer) return;
-        choreTitle = '';
-        choreTypeId = null;
-        showLoading();
-        var url = endpoint
-            ? endpoint.replace(/handler=Justice(?!Eligibility|Preview)/, 'handler=JusticeEligibility')
-            : null;
-        if (!url || url === endpoint) url = (endpoint || '') + (((endpoint || '').indexOf('?') >= 0) ? '&' : '?') + 'handler=JusticeEligibility';
-        url += '&shiftInstanceId=' + encodeURIComponent(String(shiftInstanceId)) + '&date=' + encodeURIComponent(String(date));
-
-        fetch(url, { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-            .then(function (resp) { if (!resp.ok) throw new Error('HTTP ' + resp.status); return resp.json(); })
-            .then(function (data) {
-                if (data && data.error) { showMainView(); return; }
-                holeContext = {
-                    shiftInstanceId: Number(data.shiftInstanceId || 0),
-                    shiftTypeId: Number(data.shiftTypeId || 0),
-                    date: data.date,
-                    kind: data.kind || 'shift',
-                    moleculeId: data.moleculeId != null ? Number(data.moleculeId) : null,
-                    dutyTypeValue: data.dutyTypeValue != null ? Number(data.dutyTypeValue) : null
-                };
-                renderCandidates(data);
-                showCandidatesView();
-                showChoreFormIfNeeded();
-            })
-            .catch(function (err) {
-                console.error('[Justice] eligibility-by-instance fetch failed', err);
-                showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
-            });
     }
 
     if (document.readyState === 'loading') {
