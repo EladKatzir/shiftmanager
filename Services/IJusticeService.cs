@@ -1,101 +1,24 @@
-using ShiftManager.Models;
 
 namespace ShiftManager.Services;
 
 /// <summary>
-/// Decision-support analytics for the Justice page. Read-only in Phase 1; settings upserts
-/// land in Phase 2 along with the simulator endpoints.
+/// Decision-support analytics for the Justice page and the calendar drawers (plan 10): one query in, one view out for each of the
+/// three tabs, plus the helper that ranks who could fill an unfilled hole. Read-only; nothing here writes.
 /// </summary>
 public interface IJusticeService
 {
     /// <summary>
-    /// Build the full Justice view: rows at the requested level, spread index, most-over/most-under.
-    /// Equivalent to calling the comparison-tier overload with <c>drillableChildIds: null</c>
-    /// (every row drillable — backward compatible).
-    /// </summary>
-    Task<JusticeViewModel> GetJusticeViewAsync(JusticeQuery query, CancellationToken ct = default);
-
-    /// <summary>
-    /// A5 comparison-tier overload. Builds the same view as <see cref="GetJusticeViewAsync(JusticeQuery, CancellationToken)"/>
-    /// but marks each row's <see cref="JusticeRow.IsDrillable"/> based on <paramref name="drillableChildIds"/>:
-    /// a row is drillable iff <paramref name="drillableChildIds"/> is null OR contains the row's Id.
-    /// ALL rows are still returned (the comparison tier is intact — capped users can READ siblings
-    /// to rank them, but may only DRILL into their own subtree). Passing null reproduces the legacy
-    /// behavior exactly (every row drillable).
-    /// </summary>
-    Task<JusticeViewModel> GetJusticeViewAsync(JusticeQuery query, IReadOnlyCollection<int>? drillableChildIds, CancellationToken ct = default);
-
-    /// <summary>
-    /// A6 sparkline overload. Same as the A5 overload but also populates <see cref="JusticeRow.Sparkline"/>
-    /// on each row when <paramref name="includeSparklines"/> is <c>true</c>.
-    /// When false the sparkline is omitted (null), incurring no extra DB cost — use this in
-    /// the fast-path callers (calendar drawer, eligibility ranking, what-if preview).
-    /// </summary>
-    Task<JusticeViewModel> GetJusticeViewAsync(JusticeQuery query, IReadOnlyCollection<int>? drillableChildIds, bool includeSparklines, CancellationToken ct = default);
-
-    /// <summary>
-    /// A7: A/B period comparison. Runs BOTH views sequentially (never concurrently — the
-    /// underlying <see cref="AppDbContext"/> is not thread-safe), then computes per-row deltas.
-    ///
-    /// The returned <see cref="JusticeComparisonViewModel.Primary"/> carries sparklines
-    /// (<c>includeSparklines: true</c>) and has every row's
-    /// <see cref="JusticeRow.DeltaVsCompare"/> populated.
-    /// The <see cref="JusticeComparisonViewModel.Compare"/> view is returned as-is
-    /// (no sparklines, DeltaVsCompare == null on every row).
-    ///
-    /// <paramref name="drillableChildIds"/> is forwarded to BOTH calls so drill-capping
-    /// is consistent across the comparison.
-    /// </summary>
-    Task<JusticeComparisonViewModel> GetComparisonViewAsync(
-        JusticeQuery periodA,
-        JusticeQuery periodB,
-        IReadOnlyCollection<int>? drillableChildIds,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// A6: Computes <paramref name="buckets"/> consecutive calendar-month work-item counts,
-    /// ending at the month that contains <paramref name="baseQuery"/>.PeriodEnd.
-    /// Honoring the same work-type filter and exclusions as <see cref="GetJusticeViewAsync"/>.
-    ///
-    /// Return value: rowId → List&lt;decimal&gt; of length <paramref name="buckets"/>, ordered
-    /// oldest → newest. Rows that had zero work in the entire span are included with all-zeros
-    /// only if they appear in the scope; rows outside the scope are absent.
-    ///
-    /// IMPORTANT: does NOT issue per-month DB round-trips. Pulls the full (rowKey, Date) set
-    /// for the span in one query per work-type and buckets in memory.
-    /// </summary>
-    Task<Dictionary<int, List<decimal>>> GetSparklineSeriesAsync(JusticeQuery baseQuery, int buckets, CancellationToken ct = default);
-
-    /// <summary>
-    /// Returns all configured targets (defaults + overrides) visible to the current tenant.
-    /// Phase 1 callers use this only to display the read-only "current targets" summary;
-    /// the editable settings modal lands in Phase 2.
-    /// </summary>
-    Task<List<JusticeTarget>> GetTargetsAsync(CancellationToken ct = default);
-
-    // ===============================================================================
-    // Phase 2 — in-context Justice for calendar pages.
-    // ===============================================================================
-
-    /// <summary>
-    /// Builds the calendar-drawer payload: same Justice math as <see cref="GetJusticeViewAsync"/>
-    /// plus a top-N "where to focus" list of upcoming unfilled holes in scope. Caller is
-    /// responsible for scope-gating (ensuring the user has ViewJusticeTable for the requested scope).
-    /// </summary>
-    Task<InContextJusticeViewModel> GetInContextViewAsync(JusticeQuery query, CancellationToken ct = default);
-
-    /// <summary>
-    /// Phase 2b: eligibility ranking for one unfilled hole.
-    /// Shifts use the existing <see cref="IShiftAssignmentService.ValidateShiftAssignmentAsync"/>.
-    /// Chore + OnDuty use a degraded check (vacation overlap + scope membership only — Path C from the plan).
-    /// Candidates are returned least-loaded-first based on the current Justice deviation %.
+    /// The helper of the calendar drawer: the people who could fill one unfilled hole, with their figures in the group their own work
+    /// counts in (plan 4.9). Each candidate is validated by the service that owns the write: shifts by
+    /// <see cref="IShiftAssignmentService.ValidateShiftAssignmentAsync"/>, chores and on-call duty by their own validators, so the
+    /// warnings are the ones "Make it real" will show. Candidates are ranked people-the-average-is-about first, then the fewest
+    /// against that average; the hard-blocked ones come back in a separate list.
     /// </summary>
     Task<EligibleCandidatesViewModel> GetEligibleCandidatesAsync(HoleSelector hole, CancellationToken ct = default);
 
     /// <summary>
-    /// Phase 2c: in-memory what-if. Recomputes the spread index assuming the candidate were
-    /// assigned to the hole. Does NOT write to the database. The drawer's "Make it real" CTA
-    /// performs the actual write by deep-linking into the existing calendar POST handler.
+    /// In-memory what-if: the candidate's total, the group's average and the tag before and after the hole were theirs. Does NOT
+    /// write to the database. The drawer's "Make it real" CTA performs the actual write through the existing calendar POST handler.
     /// </summary>
     Task<ImpactPreviewViewModel> PreviewImpactAsync(SimulatedAssignment sim, CancellationToken ct = default);
 

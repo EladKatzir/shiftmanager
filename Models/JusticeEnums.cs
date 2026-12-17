@@ -27,9 +27,9 @@ public enum JusticeLevel
     MoleculesInArea = 2,
     /// <summary>
     /// All active users pooled across every company in a molecule.
-    /// Each row carries a <see cref="ShiftManager.Services.JusticeRow.GroupLabel"/> tagging
+    /// Each row carries a <c>GroupLabel</c> tagging
     /// which company the user belongs to.
-    /// Precondition: JusticeQuery.Scope == Molecule &amp;&amp; ScopeId != null.
+    /// Precondition: the query scope is a molecule (<c>Scope == Molecule</c>) and the scope id is set.
     /// </summary>
     UsersInMolecule = 3
 }
