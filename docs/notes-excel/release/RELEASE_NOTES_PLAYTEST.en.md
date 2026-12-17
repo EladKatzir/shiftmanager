@@ -67,8 +67,20 @@ Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx 
 ## 4. Known limitations / later
 - Fixed in 6.2.1: a desk's own label containing `&` or `<` showed garbled (`&amp;amp;`); it now shows as typed everywhere (Q-OWNER-2).
 - **Planned for later** (`docs/notes-excel/07_PLAYTEST_FIXES/07_PLANNED_LATER.md`): Justice table simplification (O8), colours for custom shift types like the Area palette, PT-26 (full before/after change capture in the audit log) and the remaining audit coverage listed above.
+  - Update after 6.2.1: the Justice table simplification (O8) is built; see section 5 below.
 - Program "overwrite" that skips another desk's shift says so only in the result data, not yet on screen.
 - The daily digest could, rarely, be sent twice if the mail queue is delayed more than 15 minutes.
 - Row orders saved during the playtest by the old partial save keep hidden rows without a fixed place.
 - A swap approved through the REST API does not re-file the shift under the receiver's desk (REST contract unchanged).
 - Draft Mode is dropped when changing weeks (a draft belongs to its week).
+
+## 5. After 6.2.1: Justice redesign (O8, built on `notes-excel`, not pushed)
+
+The "planned later" Justice work from the owner's playtest (O8) is built. The full user and administrator description is section 9 of `RELEASE_NOTES.en.md`; the short version:
+
+- **The numbers changed:** people are compared with the average of the people who could do the work; groups with their fair share; every row shows exact figures ("9 = 6 + 3").
+- **Still there:** comparing two periods ("Compare with": previous period, the same dates a month earlier, custom dates; now with both numbers) and "By size / Equal share" (now by eligible headcount; the old targets and slot counts are no longer used).
+- **New:** Shifts by desk; the on-call pool on the Users page (People ▸ People).
+- **Fixed:** the drawer's dates match the calendar; test desks no longer appear.
+- **Database:** one new table, `UserOnDutyPools` (migration `AddUserOnDutyPool`), additive. Total migrations since 6.2.0: 4.
+- **Help:** three new answers, English and Hebrew.
