@@ -338,6 +338,22 @@ public sealed class AnalyticsTabsPageTests : IDisposable
     }
 
     [Fact]
+    public async Task Fragment_ChoresDrawer_KeepsFmolInEveryLinkAndForm_EvenAfterTheRequestNamesItsPath()
+    {
+        // found by the real-browser check: the Custom period link carries cjt / cmol, and the answer to it (and so its Apply form) lost fmol, so the
+        // chore focus list of the drawer vanished after the first period change
+        _kit.Allow([1, 2], AllDesks);
+
+        var result = await _kit.FakeModel("handler=Fragment&host=chores&tab=chores&area=1&fmol=2&cjt=1&cmol=2&period=custom&from=2026-12-01&to=2026-12-07")
+            .OnGetFragmentAsync(CancellationToken.None);
+
+        var vm = result.Should().BeOfType<PartialViewResult>().Subject.ViewData.Model.Should().BeOfType<JusticeTabsViewModel>().Subject;
+        vm.Urls.FormFields().Should().Contain(new KeyValuePair<string, string>("fmol", "2"), "the period form is submitted by the drawer script");
+        vm.Urls.Period(FairnessPeriodKind.Week).Should().Contain("fmol=2");
+        _kit.FocusCalls.Single().HostMolecule.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Focus_OnTheHostsOwnTab_UsesTheHostMolecule_AndNeverOnAnotherTab()
     {
         _kit.Allow([1, 2], AllDesks);
