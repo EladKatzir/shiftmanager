@@ -87,6 +87,17 @@
         return fallback;
     }
 
+    /**
+     * The codes the helper handlers answer with (HTTP 200, JSON { error }): shown as a sentence in the person's language, never as the code.
+     * Anything else (a code a newer server adds) is the general failure sentence.
+     */
+    function serverErrorSentence(code) {
+        if (code === 'no_scope') return loc('Justice_Panel_Err_NoScope', 'You don’t have access to this part of the data.');
+        if (code === 'no_instance') return loc('Justice_Panel_Err_NoInstance', 'This shift no longer exists. Refresh the calendar and try again.');
+        if (code === 'no_molecule' || code === 'other_area') return loc('Justice_Panel_Err_OutOfArea', 'This is outside the area you can see.');
+        return loc('Justice_Panel_PreviewLoadFailed', 'Couldn’t compute preview.');
+    }
+
     function setHidden(el, hidden) {
         if (!el) return;
         if (hidden) el.setAttribute('hidden', '');
@@ -209,32 +220,32 @@
         showMainView();
     }
 
-    function showLoading() {
-        setHidden($('[data-justice-loading]', drawer), false);
-        setHidden($('[data-justice-error]', drawer), true);
-        setHidden($('[data-justice-content]', drawer), true);
-        setHidden($('[data-justice-candidates-view]', drawer), true);
-    }
-    function showError(msg) {
-        setHidden($('[data-justice-loading]', drawer), true);
-        setHidden($('[data-justice-content]', drawer), true);
-        setHidden($('[data-justice-candidates-view]', drawer), true);
-        var errEl = $('[data-justice-error]', drawer);
     /** The content container announces itself as busy while a fragment is on its way (a screen reader is told, nothing new is shown). */
     function setBusy(busy) {
         var content = $('[data-justice-content]', drawer);
         if (content) content.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
 
-        var msgEl = $('[data-justice-error-msg]', drawer);
+    function showLoading() {
         setBusy(true);
-        if (msgEl) msgEl.textContent = msg || 'Error';
+        setHidden($('[data-justice-loading]', drawer), false);
+        setHidden($('[data-justice-error]', drawer), true);
+        setHidden($('[data-justice-content]', drawer), true);
+        setHidden($('[data-justice-candidates-view]', drawer), true);
+    }
+    function showError(msg) {
+        setBusy(false);
+        setHidden($('[data-justice-loading]', drawer), true);
+        setHidden($('[data-justice-content]', drawer), true);
+        setHidden($('[data-justice-candidates-view]', drawer), true);
+        var errEl = $('[data-justice-error]', drawer);
+        var msgEl = $('[data-justice-error-msg]', drawer);
+        if (msgEl) msgEl.textContent = msg || loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.');
         setHidden(errEl, false);
     }
     function showMainView() {
         candidatesActive = false;
         if (loadFailed) {
-        setBusy(false);
             showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
             return;
         }
@@ -242,6 +253,7 @@
             showLoading();
             return;
         }
+        setBusy(false);
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), false);
@@ -249,11 +261,11 @@
     }
     function showCandidatesView() {
         candidatesActive = true;
+        setBusy(false);
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), false);
-        setBusy(false);
     }
 
     // -----------------------------------------------------------------
@@ -261,7 +273,6 @@
     // -----------------------------------------------------------------
 
     /** A same-site path: one leading slash and a letter ("/Admin/Analytics?..."), no control character or space anywhere. */
-        setBusy(false);
     function isSitePath(url) {
         return typeof url === 'string' && /^\/[A-Za-z]/.test(url) && !/[\u0000- \u007f]/.test(url);
     }
@@ -450,7 +461,7 @@
             : '&rowId=' + encodeURIComponent(rowParam) + '&date=' + encodeURIComponent(String(hole.date));
         var url = buildHelperUrl('JusticeEligibility', extra);
         if (!url) {
-            showError('No eligibility endpoint');
+            showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
             return;
         }
         var seq = ++holeSeq;
@@ -627,7 +638,7 @@
         pane.innerHTML = '<div class="justice-preview__loading">…</div>';
 
         var url = buildPreviewUrl(userId, holeContext);
-        if (!url) { pane.innerHTML = '<div class="justice-preview__error">No preview endpoint</div>'; return; }
+        if (!url) { pane.innerHTML = '<div class="justice-preview__error">' + escape(loc('Justice_Panel_PreviewLoadFailed', 'Couldn’t compute preview.')) + '</div>'; return; }
 
         var seq = ++previewSeq;
         getJson(url).then(function (data) {
@@ -653,8 +664,7 @@
      */
     function renderPreview(pane, userId, data) {
         if (!data || data.error) {
-            pane.innerHTML = '<div class="justice-preview__error">' +
-                escape((data && data.error) || loc('Justice_Panel_PreviewLoadFailed', 'Preview unavailable')) + '</div>';
+            pane.innerHTML = '<div class="justice-preview__error">' + escape(serverErrorSentence(data && data.error)) + '</div>';
             return;
         }
 
