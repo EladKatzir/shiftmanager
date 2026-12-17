@@ -268,6 +268,23 @@ internal sealed class JusticeB3World : IDisposable
         Save();
     }
 
+    /// <summary>The smallest Shifts world: molecule 1, job type 1, desk 10 "Alpha", <paramref name="people"/> eligible people (ids 1..n), a Morning type (100).</summary>
+    public void Basic(int people = 4)
+    {
+        Hierarchy(MoleculeId, MoleculeType.Workforce, "Golden A");
+        JobType(JobTypeId, "Alhut");
+        Desk(10, "Alpha");
+        ShiftType(MorningType, "MORNING", 8, 16);
+        for (var i = 1; i <= people; i++) User(i, 10, $"U{i}");
+        Save();
+    }
+
+    /// <summary>Queues <paramref name="count"/> Morning shifts for a user on the given desk, one per day from Dec 1.</summary>
+    public void Morning(int userId, int count, int instanceDesk = 10, int firstDay = 1, int typeId = MorningType)
+    {
+        for (var i = 0; i < count; i++) Shift(userId, typeId, new DateOnly(2026, 12, firstDay + i), instanceDesk);
+    }
+
     // ----- the G5 data of plan 7.4 (Chores, one desk, one molecule, one job type; every chore 480 min) -----
 
     public const int ChoreDesk = 10;
