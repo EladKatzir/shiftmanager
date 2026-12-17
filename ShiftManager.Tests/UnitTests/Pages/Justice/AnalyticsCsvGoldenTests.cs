@@ -200,6 +200,74 @@ public sealed class AnalyticsCsvGoldenTests : IDisposable
         Line(lines, "Desk,Eligible,").Split(',').Should().NotContain("Then").And.NotContain("Change");
     }
 
+    // ---- plan 9.2 where the first version of the file differed (review round 1, M3) -------------------------------------------------------------
+
+    [Fact]
+    public async Task HeaderBlock_CarriesTheLevelsAverageLine_ForShiftsAndChoresToo_NotOnlyOnCall()
+    {
+        using var _ = new CultureScope("en-US");
+        G2a();
+        var (_, people) = await CsvAsync("tab=shifts&mol=1&jt=1");
+        people.Should().Contain("Average,6.0", "G2a: 24 shifts over 4 people");
+
+        using var desks = new AnalyticsPageKit();
+        desks.World.Golden3();
+        desks.Allow([1], [10, 20, 30]);
+        var deskLines = AnalyticsPageKit.CsvLines(await desks.RealModel("tab=shifts&mol=1&jt=1&rows=desks").OnGetExportCsvAsync(CancellationToken.None));
+        deskLines.Should().Contain("Average,4.0", "G3: 108 shifts over 27 eligible people (the level's per-person average, the fair share of one person)");
+
+        using var chores = new AnalyticsPageKit();
+        chores.World.Golden5(secondJobType: true);
+        chores.Allow([1], [10]);
+        var groups = AnalyticsPageKit.CsvLines(await chores.RealModel("tab=chores&area=1").OnGetExportCsvAsync(CancellationToken.None));
+        var personLevel = AnalyticsPageKit.CsvLines(await chores.RealModel("tab=chores&area=1&cjt=1&cmol=1&cdesk=10").OnGetExportCsvAsync(CancellationToken.None));
+        groups.Should().Contain(l => l.StartsWith("Average,", StringComparison.Ordinal), "the group level has its per-person average in the header block");
+        personLevel.Should().Contain("Average,8.0", "G5: 32 hours over 4 chore-doers");
+        personLevel.TakeWhile(l => l.Length > 0).Should().Contain(l => l.StartsWith("Average,", StringComparison.Ordinal), "it sits in the header block, above the blank line");
+    }
+
+    [Fact]
+    public async Task Chores_CompareColumns_AreNamedThenChangeAndThenPerPerson()
+    {
+        using var _ = new CultureScope("en-US");
+        _kit.World.Golden5(secondJobType: true);
+        _kit.Allow([1], [10]);
+
+        var (_, groups) = await CsvAsync("tab=chores&area=1&cmp=prev");
+        var (_, people) = await CsvAsync("tab=chores&area=1&cjt=1&cmol=1&cdesk=10&cmp=prev");
+
+        Line(groups, "Name,Kind,").Should().Be("Name,Kind,People,Hours,Done hours,Planned hours,Then,Change,Then per person,Chores,Per person hours,Basis,Expected hours,Difference hours,Percent,Flag,Counted,Key");
+        Line(people, "Name,Kind,").Should().Be("Name,Kind,People,Hours,Done hours,Planned hours,Then,Change,Chores,Per person hours,Basis,Expected hours,Difference hours,Percent,Flag,Counted,Key",
+            "a person row has no per-person figure, so no Then per person either");
+    }
+
+    [Fact]
+    public async Task OnCall_CompareColumns_AddThenPerPerson_FilledOnALockedMoleculeRow_AndEmptyOnAPersonRow()
+    {
+        using var _ = new CultureScope("en-US");
+        using var world = new OnCallPoolTestWorld();
+        var anna = world.User("Anna Visible");
+        var ben = world.User("Ben Hidden", OnCallPoolTestWorld.DeskB1);
+        var cara = world.User("Cara Hidden", OnCallPoolTestWorld.DeskB1);
+        foreach (var person in new[] { anna, ben, cara }) world.Duty(person, new DateOnly(2026, 12, 2), OnCallPoolTestWorld.Utc(2026, 11, 20));
+        world.Db.Users.Add(new AppUser { Id = AnalyticsPageKit.ViewerId, CompanyId = OnCallPoolTestWorld.DeskC1, Email = "viewer@test.local", DisplayName = "Viewer", IsActive = true });
+        world.Db.SaveChanges();
+        _kit.Allow([OnCallPoolTestWorld.MoleculeA], [OnCallPoolTestWorld.DeskA1, OnCallPoolTestWorld.DeskA2]);
+
+        var lines = AnalyticsPageKit.CsvLines(await _kit.RealModelOn(world.Db, $"tab=oncall&area={OnCallPoolTestWorld.AreaId}&cmp=prev").OnGetExportCsvAsync(CancellationToken.None));
+
+        var header = Line(lines, "Duty type,Name,");
+        header.Should().Be("Duty type,Name,Desk,People,Days,Done,Planned,Then,Change,Then per person,Per person,Expected,Difference,Percent,Flag,In pool,Locked,Key");
+        var columns = header.Split(',');
+        var thenPerPerson = Array.IndexOf(columns, "Then per person");
+        var annaRow = lines.Single(l => l.Contains("Anna Visible", StringComparison.Ordinal)).Split(',');
+        var lockedRow = lines.Single(l => l.Contains("Mol B", StringComparison.Ordinal)).Split(',');
+        annaRow.Should().HaveCount(columns.Length);
+        lockedRow.Should().HaveCount(columns.Length);
+        annaRow[thenPerPerson].Should().BeEmpty("a person row has no per-person figure");
+        lockedRow[thenPerPerson].Should().NotBeEmpty("the locked molecule row is a group row: its people (2) had no duty in the compared month, 0.0 each");
+    }
+
     // ---- file name, BOM ------------------------------------------------------------------------------------------------------
 
     [Fact]
