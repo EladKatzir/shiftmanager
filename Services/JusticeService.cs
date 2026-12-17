@@ -1670,6 +1670,13 @@ public class JusticeService : IJusticeService
 
     private sealed record ReachUser(int Id, string? DisplayName, string? AvatarFileName, int CompanyId, int? JobTypeId);
 
+    public async Task<bool> IsWithinReachAsync(HoleSelector hole, int userId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(hole);
+        var reach = await ResolveReachAsync(hole, ct);
+        return reach.Any(u => u.Id == userId);
+    }
+
     /// <summary>
     /// The people the helper may offer, today's rule kept as it was (plan 10, 4.9): shift = the active non-group shift-doers of the
     /// instance's desk, chore = the active non-group people of the target's desk; a desk with nobody falls back to every active user
@@ -1680,7 +1687,7 @@ public class JusticeService : IJusticeService
     {
         // SECURITY-AUDITED: SAFE — the candidates are people of ONE desk (shift, chore) or of the desks of ONE molecule (on-duty), which the
         // host page already authorized for this viewer before it built the selector (molecule gate, instance / target re-verification);
-        // only ids, names, the avatar file, the desk and the job type are read.
+        // only ids, names, the avatar file, the desk and the job type are read. The same reach is what IsWithinReachAsync answers for a preview.
         var users = _db.Users.IgnoreQueryFilters().Where(u => u.IsActive);
 
         List<ReachUser> rows;
@@ -1952,8 +1959,9 @@ public class JusticeService : IJusticeService
         var hole = sim.Hole;
         var unit = UnitOf(hole.Kind);
 
-        // SECURITY-AUDITED: SAFE — one person looked up by id to find their desk and job type; the host handler gated the molecule and
-        // nothing of the row but the figures computed from it leaves the service.
+        // SECURITY-AUDITED: SAFE — one person looked up by id to find their desk and job type; the host handler gated the molecule and checked
+        // the person is inside the hole's reach (IsWithinReachAsync, a Chores preview by the target's molecule) before asking, and nothing of
+        // the row but the figures computed from it leaves the service.
         var user = await _db.Users.IgnoreQueryFilters().AsNoTracking()
             .Where(u => u.Id == sim.UserId)
             .Select(u => new ReachUser(u.Id, u.DisplayName, u.AvatarFileName, u.CompanyId, u.JobTypeId))

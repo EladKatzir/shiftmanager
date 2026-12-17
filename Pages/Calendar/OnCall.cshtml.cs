@@ -750,7 +750,10 @@ public class OnCallModel : PageModel
         return new JsonResult(BuildOnDutyEligibilityJson(result, workDate, dutyTypeValue, scope.MoleculeId));
     }
 
-    /// <summary>JSON endpoint previewing the candidate's figures in the duty's pool before and after a hypothetical duty.</summary>
+    /// <summary>
+    /// JSON endpoint previewing the candidate's figures in the duty's pool before and after a hypothetical duty.
+    /// SECURITY-AUDITED: <c>userId</c> is re-verified against the hole's reach (the people the eligibility list offers) before the service is asked.
+    /// </summary>
     public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, int? dutyTypeValue, string? date, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -767,6 +770,12 @@ public class OnCallModel : PageModel
         if (scope.Result is not null) return scope.Result;
 
         var hole = JusticeHole(workDate, dutyTypeValue.Value, scope.MoleculeId, scope.AreaId, from, to);
+
+        // The candidate's id comes from the query string: it has to be one of the people the helper would list for this hole (the active people of the
+        // non-headquarters desks of the host molecule). Anyone else is refused before the service reads a figure (the day count reads the global duty table).
+        if (!await _justiceService.IsWithinReachAsync(hole, userId, ct))
+            return Forbid();
+
         var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole, null), ct);
         return new JsonResult(JusticeHelperJson.Preview(preview, "onduty", key => _localizer[key].Value));
     }

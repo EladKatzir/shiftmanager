@@ -99,6 +99,13 @@ public interface IJusticeService
     /// </summary>
     Task<ImpactPreviewViewModel> PreviewImpactAsync(SimulatedAssignment sim, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether <paramref name="userId"/> is one of the people the helper would list for <paramref name="hole"/> (the same reach as
+    /// <see cref="GetEligibleCandidatesAsync"/>, hard-blocked people included). The host pages ask it before a preview, because the preview
+    /// takes the candidate's id from the query string and must not become a way to read the figures of anyone else.
+    /// </summary>
+    Task<bool> IsWithinReachAsync(HoleSelector hole, int userId, CancellationToken ct = default);
+
     // ===============================================================================
     // Justice redesign (B1): one query in, one view out, for all three tabs.
     // ===============================================================================

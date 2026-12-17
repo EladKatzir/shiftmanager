@@ -1705,6 +1705,7 @@ public class ShiftsModel : PageModel
     /// <summary>
     /// JSON endpoint that previews the candidate's figures in their group before and after the assignment.
     /// Pure in-memory recompute; never writes to the DB. The hole is filled exactly like eligibility fills it.
+    /// SECURITY-AUDITED: <c>userId</c> is re-verified against the hole's reach (the people the eligibility list offers) before the service is asked.
     /// </summary>
     public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, int shiftInstanceId, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
@@ -1739,6 +1740,12 @@ public class ShiftsModel : PageModel
             return Forbid();
 
         var hole = await BuildJusticeHoleAsync(instance.Id, instance.WorkDate, instance.CompanyId, instance.ShiftTypeId, from, to, ct);
+
+        // The candidate's id comes from the query string: it has to be one of the people the helper would list for this instance (its desk's reach,
+        // the job-type cut included). Anyone else is refused before the service reads a figure.
+        if (!await _justiceService.IsWithinReachAsync(hole, userId, ct))
+            return Forbid();
+
         var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole, null), ct);
         return new JsonResult(JusticeHelperJson.Preview(preview, "shift", key => _localizer[key].Value));
     }
