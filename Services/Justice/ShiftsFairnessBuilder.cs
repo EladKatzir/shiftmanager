@@ -408,7 +408,8 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var scope = query.MoleculeId ?? hostMoleculeId;
+        // The host tab's molecule wins: the items echo it, so the holes must be the ones of that same molecule.
+        var scope = hostMoleculeId ?? query.MoleculeId;
         if (scope is not int moleculeId) return [];
 
         var molecule = await _db.Molecules.AsNoTracking().FirstOrDefaultAsync(m => m.Id == moleculeId, ct);

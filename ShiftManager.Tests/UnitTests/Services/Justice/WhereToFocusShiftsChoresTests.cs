@@ -136,6 +136,10 @@ public class WhereToFocusShiftsChoresTests
         world.Basic();
         world.Seed.ShiftTypes.Find(JusticeB3World.MorningType)!.NameHe = "בוקר";
         world.EmptyInstance(JusticeB3World.MorningType, Dec(17), instanceDesk: 10, staffing: 1);
+        world.Hierarchy(2, MoleculeType.Workforce, "Beta M");
+        world.Desk(20, "Beta desk", moleculeId: 2);
+        world.ShiftType(110, "BETAMORN", 8, 16, moleculeId: 2);
+        world.EmptyInstance(110, Dec(18), instanceDesk: 20, staffing: 1);
         world.Save();
         var resolver = new ShiftNameResolverDouble();
 
@@ -152,7 +156,15 @@ public class WhereToFocusShiftsChoresTests
         english.Single().What.Text.Should().Be("MORNING");
         resolver.Calls.Should().Contain(c => c.CompanyId == 10 && c.Culture == "he-IL", "the VIEWED desk and the UI culture");
 
-        (await ShiftFocusAsync(world, host: 7)).Single().MoleculeId.Should().Be(7, "the host molecule is echoed back for the helper");
+        // The host tab's molecule wins over the query's own (the query says molecule 1): the items echo the host, so the holes
+        // must be the host molecule's, never the query molecule's.
+        var beta = (await ShiftFocusAsync(world, host: 2)).Should().ContainSingle().Subject;
+        beta.MoleculeId.Should().Be(2, "the host molecule is echoed back for the helper");
+        beta.Hole.CompanyId.Should().Be(20, "the hole is the host molecule's own, not molecule 1's");
+        beta.Hole.Date.Should().Be(Dec(18));
+        (await ShiftFocusAsync(world, host: 7)).Should().BeEmpty("a host molecule that does not exist has no holes");
+        (await ShiftFocusAsync(world, host: null)).Should().ContainSingle().Which.Hole.CompanyId
+            .Should().Be(10, "with no host, the query's own molecule scopes the list");
     }
 
     [Fact]
