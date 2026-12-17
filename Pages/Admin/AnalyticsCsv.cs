@@ -72,10 +72,16 @@ internal static class AnalyticsCsv
         if (basisTable is not null) csv.Append("Basis,").Append(BasisText(basisTable.Basis)).Append(Nl);
         if (query.Compare is { } compare) csv.Append("Compare,").Append(Date(compare.From)).Append(',').Append(Date(compare.To)).Append(Nl);
 
-        if (query.Tab == FairnessTab.OnCall)
+        // The level's per-person average (plan 9.2), the figure the table's Average / Expected columns are about. One table: "Average,<value>";
+        // On-call (one table per duty type) and a Chores level with several tables name the table: "Average,<title>,<value>".
+        if (query.Tab == FairnessTab.OnCall || view.Tables.Count > 1)
         {
             foreach (var table in view.Tables)
                 csv.Append("Average,").Append(AnalyticsModel.CsvText(name(table.Title))).Append(',').Append(FairnessFormat.Average(table.Average, table.Unit)).Append(Nl);
+        }
+        else if (view.Tables.Count == 1)
+        {
+            csv.Append("Average,").Append(FairnessFormat.Average(view.Tables[0].Average, view.Tables[0].Unit)).Append(Nl);
         }
 
         csv.Append(Nl);
@@ -159,8 +165,8 @@ internal static class AnalyticsCsv
         var header = new List<string> { "Name", "Kind", "People", "Hours", "Done hours", "Planned hours" };
         if (compare)
         {
-            header.AddRange(["Then hours", "Change hours"]);
-            if (group) header.Add("Then per person hours");
+            header.AddRange(["Then", "Change"]);
+            if (group) header.Add("Then per person");
         }
         header.AddRange(["Chores", "Per person hours", "Basis", "Expected hours", "Difference hours", "Percent", "Flag", "Counted", "Key"]);
         Line(csv, header);
@@ -203,7 +209,7 @@ internal static class AnalyticsCsv
     {
         var compare = tables.Any(t => t.Then is not null);
         var header = new List<string> { "Duty type", "Name", "Desk", "People", "Days", "Done", "Planned" };
-        if (compare) header.AddRange(["Then", "Change"]);
+        if (compare) header.AddRange(["Then", "Change", "Then per person"]);
         header.AddRange(["Per person", "Expected", "Difference", "Percent", "Flag", "In pool", "Locked", "Key"]);
         Line(csv, header);
 
@@ -229,6 +235,7 @@ internal static class AnalyticsCsv
                 {
                     cells.Add(ThenTotal(row, unit));
                     cells.Add(Change(row, unit));
+                    cells.Add(person ? string.Empty : ThenPerPerson(row, unit));
                 }
                 cells.Add(person ? string.Empty : PerPerson(row, unit, muted));
                 cells.Add(Expected(row, unit, muted));
