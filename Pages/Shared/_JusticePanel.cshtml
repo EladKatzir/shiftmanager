@@ -65,7 +65,7 @@
 
     <div class="justice-drawer__body" data-justice-body>
         @* Skeleton: shown until the fragment arrives. *@
-        <div class="justice-drawer__skeleton" data-justice-loading>
+        <div class="justice-drawer__skeleton" data-justice-loading aria-busy="true">
             <div class="justice-skeleton justice-skeleton--strip"></div>
             <div class="justice-skeleton justice-skeleton--list">
                 <div class="justice-skeleton__line"></div>
@@ -74,7 +74,7 @@
             </div>
         </div>
 
-        <div class="justice-drawer__error" data-justice-error hidden>
+        <div class="justice-drawer__error" data-justice-error role="alert" hidden>
             <icon name="alert-triangle" size="md" />
             <p data-justice-error-msg></p>
             <button type="button" class="btn btn--secondary" data-justice-retry>

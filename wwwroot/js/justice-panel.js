@@ -220,13 +220,21 @@
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), true);
         var errEl = $('[data-justice-error]', drawer);
+    /** The content container announces itself as busy while a fragment is on its way (a screen reader is told, nothing new is shown). */
+    function setBusy(busy) {
+        var content = $('[data-justice-content]', drawer);
+        if (content) content.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
         var msgEl = $('[data-justice-error-msg]', drawer);
+        setBusy(true);
         if (msgEl) msgEl.textContent = msg || 'Error';
         setHidden(errEl, false);
     }
     function showMainView() {
         candidatesActive = false;
         if (loadFailed) {
+        setBusy(false);
             showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
             return;
         }
@@ -245,6 +253,7 @@
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), false);
+        setBusy(false);
     }
 
     // -----------------------------------------------------------------
@@ -252,6 +261,7 @@
     // -----------------------------------------------------------------
 
     /** A same-site path: one leading slash and a letter ("/Admin/Analytics?..."), no control character or space anywhere. */
+        setBusy(false);
     function isSitePath(url) {
         return typeof url === 'string' && /^\/[A-Za-z]/.test(url) && !/[\u0000- \u007f]/.test(url);
     }
