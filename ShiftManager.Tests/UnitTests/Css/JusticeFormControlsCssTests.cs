@@ -6,25 +6,28 @@ using Xunit;
 namespace ShiftManager.Tests.UnitTests.Css;
 
 /// <summary>
-/// Batch B5 (found by the dark-theme screenshots of the real-browser check): the Apply buttons of the Justice period, custom-range, compare and
-/// scope forms are <c>&lt;button class="btn btn-ghost btn-sm justice-form__apply"&gt;</c>. The global <c>.btn</c> / <c>.btn-ghost</c> rules set no
-/// text colour, so a <c>&lt;button&gt;</c> takes the browser's black <c>ButtonText</c>: black on the dark surface. <c>justice-tabs.css</c> has to give the
-/// button its own theme-token text colour (the css text-contrast rule: every coloured control states its text colour).
+/// Batch B5 (found by the dark-theme screenshots and the e2e WCAG probe of the real-browser check): the Apply buttons of the Justice period, custom-range,
+/// compare and scope forms (<c>justice-tabs.css</c>) and the drawer's close button (<c>justice-panel.css</c>) are
+/// <c>&lt;button class="... btn btn-ghost ..."&gt;</c>. The global <c>.btn</c> / <c>.btn-ghost</c> rules set no text colour, so a <c>&lt;button&gt;</c> takes the
+/// browser's black <c>ButtonText</c>: black on the dark surface (the close glyph measured 1.66:1). Each of them has to state its own theme-token text colour
+/// (the css text-contrast rule: every coloured control states its text colour).
 /// </summary>
 public class JusticeFormControlsCssTests
 {
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
-    [Fact]
-    public void TheApplyButtons_StateTheirOwnTextColour_FromAThemeToken()
+    [Theory]
+    [InlineData("justice-tabs.css", ".justice-form__apply")]
+    [InlineData("justice-panel.css", ".justice-drawer__close")]
+    public void TheButtons_StateTheirOwnTextColour_FromAThemeToken(string file, string selector)
     {
-        var css = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "justice-tabs.css"), "");
+        var css = CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", file), "");
 
         var colours = new List<string>();
         foreach (Match rule in Regex.Matches(css, @"(?<sel>[^{};]+?)\s*\{(?<body>[^{}]*)\}"))
         {
             var selectors = rule.Groups["sel"].Value.Split(',').Select(s => Regex.Replace(s.Trim(), @"\s+", " "));
-            if (!selectors.Any(s => s.EndsWith(".justice-form__apply", StringComparison.Ordinal)))
+            if (!selectors.Any(s => s.EndsWith(selector, StringComparison.Ordinal)))
                 continue;
             var colour = Regex.Match(rule.Groups["body"].Value, @"(?<![\w-])color\s*:\s*(?<v>[^;]+)");
             if (colour.Success)

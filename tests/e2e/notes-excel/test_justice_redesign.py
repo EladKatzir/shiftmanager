@@ -793,7 +793,7 @@ def themes(sess, m, problems, ev):
         page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", "dark")
         page.emulate_media(color_scheme="dark")
         open_drawer(page)
-        res = page.evaluate(CONTRAST_JS, "[data-justice-drawer] .justice-tabs")
+        res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
         ev.setdefault("contrast", {})["dark_drawer"] = res
         shots["dark_drawer"] = ui.shot(page, "justice_theme_dark_drawer")
         check(problems, not res["missing"] and res["checked"] > 20, f"themes/dark/drawer: the contrast probe saw {res['checked']} text elements")
