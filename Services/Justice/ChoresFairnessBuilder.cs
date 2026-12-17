@@ -186,7 +186,10 @@ internal sealed class ChoresFairnessBuilder : IFairnessBuilder
         var data = await LoadAsync(areaId, query.Period, ct);
         if (data is null) return FairnessView.Empty(query);
 
-        var path = Normalize(query.Chores) ?? StartPath(data, query) ?? new ChoresPath(null, null, null);
+        // Step 0: the start path is only for a first load (no path asked for); a half-filled path is normalised, never replaced.
+        var requested = query.Chores;
+        var noPathAsked = requested is null || (requested.JobType is null && requested.MoleculeId is null && requested.CompanyId is null);
+        var path = Normalize(requested) ?? (noPathAsked ? StartPath(data, query) : null) ?? new ChoresPath(null, null, null);
         var crumbs = CrumbsFor(data, path);
         var table = BuildTable(data, path, query, access);
 
