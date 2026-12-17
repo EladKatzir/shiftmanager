@@ -80,10 +80,10 @@ public sealed record RankedCandidate(
     CandidateEligibility Eligibility);
 
 /// <summary>
-/// Per-candidate validation result. For shifts, comes from
-/// <see cref="IShiftAssignmentService.ValidateShiftAssignmentAsync"/>.
-/// For chores and on-duty (Phase 2d), comes from a degraded check that only verifies
-/// vacation overlap and scope membership — the existing POST handlers re-validate the rest.
+/// Per-candidate validation result, from the service that owns the write. For shifts it comes from
+/// <see cref="IShiftAssignmentService.ValidateShiftAssignmentAsync"/>; for chores and on-call duty from their own validators
+/// (<c>IChoreService.ValidateChoreAssignmentAsync</c>, <c>IOnDutyService.ValidateOnDutyAssignmentAsync</c>), which route through
+/// BusyService like the real POST handlers, so the warnings are the ones "Make it real" will show.
 /// </summary>
 public sealed record CandidateEligibility(
     bool IsHardBlocked,
