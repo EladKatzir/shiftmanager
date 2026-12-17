@@ -32,6 +32,8 @@ public sealed class AuditCoverageLabelsTests
             "DeskCreated", "DeskRenamed", "DeskDeleted", "DepartmentCreated", "DepartmentRenamed", "DepartmentDeleted", "ApprovalSettingsChanged",
             "AreaSettingsChanged", "AreaPaletteSaved", "AreaPaletteReset", "StoreCreated", "StoreUpdated", "StoreDeleted", "StoreHoursSet",
             "SetupTaskCompleted", "SetupTaskSkipped", "SetupTaskStarted",
+            // Justice redesign B4: the Users-page write of the on-call pool
+            "OnCallPoolChanged",
         })
             yield return new object[] { action };
     }
