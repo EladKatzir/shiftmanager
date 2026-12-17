@@ -495,7 +495,11 @@ public class AnalyticsModel : LocalizedPageModel
         {
             View = view,
             ForDrawer = fragment,
-            Urls = new JusticeUrls(view.Query, fragment, host, view.Breadcrumb, r.BasisInQuery),
+            // The Chores drawer's host molecule lives as long as the drawer. A request that names its path carries no start molecule (PreferredMoleculeId is null),
+            // yet every link and form of its answer must keep fmol, or the focus list vanishes after the first period / basis change.
+            Urls = new JusticeUrls(fragment && view.Query.Tab == FairnessTab.Chores && r.FocusHostMolecule is int hostFmol && view.Query.PreferredMoleculeId is null
+                ? view.Query with { PreferredMoleculeId = hostFmol }
+                : view.Query, fragment, host, view.Breadcrumb, r.BasisInQuery),
             Focus = focus,
             FocusOwnAreaOnly = ownAreaOnly,
             HostKind = host,
