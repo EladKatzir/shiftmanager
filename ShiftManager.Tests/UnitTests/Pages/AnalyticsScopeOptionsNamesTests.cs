@@ -69,7 +69,7 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
         _connection.Dispose();
     }
 
-    private AnalyticsModel BuildModel(JusticeLevel level, int? scopeId)
+    private AnalyticsModel BuildModel(string tab, int? molecule, int? area = null, int? cjt = null, int? cmol = null)
     {
         var grants = new Mock<IGrantService>();
         grants.Setup(g => g.GetAccessibleCompanyIdsForGrantAsync(UserId, "ViewJusticeTable")).ReturnsAsync(new List<int> { AlphaId, BetaId });
@@ -79,9 +79,11 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
         var justice = new JusticeService(_db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>());
         var model = new AnalyticsModel(Mock.Of<IStringLocalizer<SharedResources>>(), justice, grants.Object, _db, NullLogger<AnalyticsModel>.Instance)
         {
-            Level = level,
-            ScopeId = scopeId,
-            WorkType = JusticeWorkType.Chore,
+            Tab = tab,
+            Mol = molecule,
+            Area = area,
+            Cjt = cjt,
+            Cmol = cmol,
             PeriodStart = new DateOnly(2026, 5, 1),
             PeriodEnd = new DateOnly(2026, 5, 31),
         };
@@ -99,7 +101,7 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
     public async Task ScopeOptions_AreTheDisplayedNames_SortedByThem_InHebrewUi()
     {
         using var _ = new CultureScope("he-IL");
-        var model = BuildModel(JusticeLevel.CompaniesInMolecule, MoleculeA);
+        var model = BuildModel("shifts", MoleculeA);
 
         var result = await model.OnGetAsync(CancellationToken.None);
 
@@ -113,7 +115,7 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
     public async Task ScopeOptions_FollowTheDisplayNameRule_InEnglishUi()
     {
         using var _ = new CultureScope("en-US");
-        var model = BuildModel(JusticeLevel.CompaniesInMolecule, MoleculeA);
+        var model = BuildModel("shifts", MoleculeA);
 
         await model.OnGetAsync(CancellationToken.None);
 
@@ -122,23 +124,24 @@ public sealed class AnalyticsScopeOptionsNamesTests : IDisposable
     }
 
     [Fact]
-    public async Task Csv_NameColumnIsTheDisplayedName_AndTheLastColumnIsTheEnglishKey()
+    public async Task Csv_NameColumnIsTheDisplayedName_AndTheLastColumnIsTheEnglishKey_OfTheChoresDeskRows()
     {
         using var _ = new CultureScope("he-IL");
-        var model = BuildModel(JusticeLevel.CompaniesInMolecule, MoleculeA);
+        // the two desks of molecule A, both with people of no job type (key 0): the Chores desk level of the molecule
+        var model = BuildModel("chores", null, area: AreaId, cjt: 0, cmol: MoleculeA);
 
         var result = await model.OnGetExportCsvAsync(CancellationToken.None);
 
         var file = result.Should().BeOfType<FileContentResult>().Subject;
-        var text = Encoding.UTF8.GetString(file.FileContents).TrimStart('﻿');
+        var text = Encoding.UTF8.GetString(file.FileContents).TrimStart('\uFEFF');
         var lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         var headerIndex = Array.FindIndex(lines, l => l.StartsWith("Name,", StringComparison.Ordinal));
         headerIndex.Should().BeGreaterThanOrEqualTo(0);
 
-        lines[headerIndex].Should().Contain(",Basis,Key", "a trailing Key column follows the existing columns, which do not move");
+        lines[headerIndex].Should().EndWith(",Counted,Key", "the English Key is the last column");
         var rows = lines.Skip(headerIndex + 1).Select(l => l.Split(',')).ToList();
         rows.Should().HaveCount(2);
         rows.Select(r => r[0].Trim('"')).Should().BeEquivalentTo(new[] { "תל", "אב" }, "Name is what the screen shows");
-        rows.Select(r => r[8].Trim('"')).Should().BeEquivalentTo(new[] { "Alpha", "Beta" }, "Key is the English slug, quoted like Name");
+        rows.Select(r => r[^1].Trim('"')).Should().BeEquivalentTo(new[] { "Alpha", "Beta" }, "Key is the English Company.Name, quoted like Name");
     }
 }

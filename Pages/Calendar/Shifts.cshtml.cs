@@ -1639,101 +1639,19 @@ public class ShiftsModel : PageModel
     }
 
     // ===============================================================================
-    // Justice analytics — in-context drawer (Phase 2)
+    // Justice analytics — the drawer's candidate helper (plan 10, 4.9 / 6.3)
     // ===============================================================================
+    // The drawer's own content is the Analytics fragment (/Admin/Analytics?handler=Fragment). The two JSON handlers below only rank the
+    // people a hole may be given to and preview one assignment; both gate on the viewer's ViewJusticeTable molecules first.
 
     /// <summary>
-    /// JSON endpoint feeding the slide-in Justice drawer on this calendar.
-    /// Auto-derives scope from the page's MoleculeId / JobTypeId / Start state.
-    /// Authorization: requires ViewJusticeTable grant in the requested molecule scope.
-    /// </summary>
-    public async Task<IActionResult> OnGetJusticeAsync(CancellationToken ct)
-    {
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdClaim, out var currentUserId))
-        {
-            return Forbid();
-        }
-
-        if (!MoleculeId.HasValue)
-        {
-            return new JsonResult(new { error = "no_scope" });
-        }
-
-        // Scope-gating: confirm the user has Justice access in this molecule.
-        var allowedMoleculeIds = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(currentUserId, "ViewJusticeTable");
-        if (!allowedMoleculeIds.Contains(MoleculeId.Value))
-        {
-            return Forbid();
-        }
-
-        // Period: align with the calendar's current view window (Start / End already computed in OnGetAsync,
-        // but this handler runs independently. Recompute here from the same Start binding.)
-        DateOnly periodStart, periodEnd;
-        ResolveJusticePeriod(out periodStart, out periodEnd);
-
-        var query = new JusticeQuery(
-            Scope: JusticeScope.Molecule,
-            ScopeId: MoleculeId,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Shift,
-            ExcludeExemptShifts: true,
-            Level: JusticeLevel.CompaniesInMolecule);
-
-        var view = await _justiceService.GetInContextViewAsync(query, ct);
-        return new JsonResult(BuildJusticeJson(view));
-    }
-
-    private void ResolveJusticePeriod(out DateOnly start, out DateOnly end)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var anchor = today;
-        if (!string.IsNullOrEmpty(Start) && DateOnly.TryParse(Start, out var parsed))
-        {
-            anchor = parsed;
-        }
-        // Use a 30-day window centered on the calendar's anchor for fairness math.
-        // Keeps the drawer's "Where to focus" within a meaningful planning horizon.
-        start = anchor.AddDays(-15);
-        end = anchor.AddDays(15);
-    }
-
-    private object BuildJusticeJson(InContextJusticeViewModel view)
-    {
-        return new
-        {
-            query = new
-            {
-                scope = view.Query.Scope.ToString(),
-                scopeId = view.Query.ScopeId,
-                level = view.Query.Level.ToString(),
-                workType = view.Query.WorkType.ToString(),
-                periodStart = view.Query.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                periodEnd = view.Query.PeriodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            },
-            spreadIndex = view.SpreadIndex,
-            spreadSeverity = view.SpreadSeverity,
-            spreadLabel = _localizer[view.SpreadLabelKey].Value,
-            mostOver = view.MostOver is null ? null : new { name = view.MostOver.Name, deviationPercent = view.MostOver.DeviationPercent },
-            mostUnder = view.MostUnder is null ? null : new { name = view.MostUnder.Name, deviationPercent = view.MostUnder.DeviationPercent },
-            rows = view.Rows.Select(r => new { id = r.Id, name = r.Name, actual = r.Actual, expected = r.Expected, deviationPercent = r.DeviationPercent, band = r.Band.ToString() }),
-            maxRibbonValue = view.MaxRibbonValue,
-            whereToFocus = view.WhereToFocus.Select(h => new { kind = h.Kind, shiftInstanceId = h.ShiftInstanceId, date = h.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), label = h.Label, deficit = h.Deficit, companyId = h.CompanyId, jobTypeId = h.JobTypeId, dutyTypeValue = h.DutyTypeValue, userId = h.UserId, moleculeId = MoleculeId }),
-            fullViewUrl = view.FullViewUrl,
-            noneLabel = _localizer["Justice_None"].Value,
-            noHolesLabel = _localizer["Justice_Panel_NoHoles"].Value
-        };
-    }
-
-    /// <summary>
-    /// Phase 2b — JSON endpoint that ranks candidate users to fill a specific shift hole.
+    /// JSON endpoint that ranks candidate users to fill a specific shift hole.
     /// Accepts either:
-    ///   - <c>rowId</c> + <c>date</c> (cell click — rowId is the ShiftType id), or
-    ///   - <c>shiftInstanceId</c> + <c>date</c> (focus-list click — instance already known).
-    /// Returns ranked candidates least-loaded-first, with hard-blocked candidates collapsed.
+    ///   - <c>rowId</c> + <c>date</c> (cell click: rowId is the ShiftType id), or
+    ///   - <c>shiftInstanceId</c> + <c>date</c> (focus-list click: instance already known).
+    /// <c>from</c> / <c>to</c> (optional, both or neither) are the drawer's period; without them the calendar's own visible range is used.
     /// </summary>
-    public async Task<IActionResult> OnGetJusticeEligibilityAsync(int? rowId, int? shiftInstanceId, string? date, CancellationToken ct)
+    public async Task<IActionResult> OnGetJusticeEligibilityAsync(int? rowId, int? shiftInstanceId, string? date, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdClaim, out var currentUserId))
@@ -1779,48 +1697,17 @@ public class ShiftsModel : PageModel
         if (instanceMoleculeId != MoleculeId.Value)
             return Forbid();
 
-        // SECURITY-AUDITED: SAFE — ShiftType lookup by unique id; only its JobTypeId is read for filtering.
-        var shiftType = await _db.ShiftTypes
-            .IgnoreQueryFilters()
-            .Where(st => st.Id == instance.ShiftTypeId)
-            .Select(st => new { st.JobTypeId })
-            .FirstOrDefaultAsync(ct);
-
-        DateOnly periodStart, periodEnd;
-        ResolveJusticePeriod(out periodStart, out periodEnd);
-
-        // Eligibility ranking uses Company-scoped UsersInCompany rows so each candidate carries a
-        // per-user deviation %. Drawer's verdict view uses CompaniesInMolecule for aggregates;
-        // these are different scopes on purpose — verdict is "how is the molecule doing?" while
-        // ranking is "how loaded is each candidate?".
-        var parentScope = new JusticeQuery(
-            Scope: JusticeScope.Company,
-            ScopeId: instance.CompanyId,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Shift,
-            ExcludeExemptShifts: true,
-            Level: JusticeLevel.UsersInCompany);
-
-        var hole = new HoleSelector(
-            Kind: "shift",
-            ShiftInstanceId: instance.Id,
-            Date: workDate,
-            CompanyId: instance.CompanyId,
-            JobTypeId: shiftType?.JobTypeId,
-            DutyTypeValue: null,
-            MoleculeId: null,                    // shifts resolve molecule via Company join in BusyService
-            ParentScope: parentScope);
-
+        var hole = await BuildJusticeHoleAsync(instance.Id, workDate, instance.CompanyId, instance.ShiftTypeId, from, to, ct);
         var result = await _justiceService.GetEligibleCandidatesAsync(hole, ct);
         return new JsonResult(BuildEligibilityJson(result, instance.Id, instance.ShiftTypeId, workDate));
     }
 
     /// <summary>
-    /// Phase 2c — JSON endpoint that previews the spread-index impact of assigning a user to a hole.
-    /// Pure in-memory recompute; never writes to the DB.
+    /// JSON endpoint that previews the candidate's figures in their group before and after the assignment.
+    /// Pure in-memory recompute; never writes to the DB. The hole is filled exactly like eligibility fills it.
+    /// SECURITY-AUDITED: <c>userId</c> is re-verified against the hole's reach (the people the eligibility list offers) before the service is asked.
     /// </summary>
-    public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, int shiftInstanceId, CancellationToken ct)
+    public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, int shiftInstanceId, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdClaim, out var currentUserId))
@@ -1852,30 +1739,57 @@ public class ShiftsModel : PageModel
         if (instanceMoleculeId != MoleculeId.Value)
             return Forbid();
 
-        DateOnly periodStart, periodEnd;
-        ResolveJusticePeriod(out periodStart, out periodEnd);
+        var hole = await BuildJusticeHoleAsync(instance.Id, instance.WorkDate, instance.CompanyId, instance.ShiftTypeId, from, to, ct);
 
-        var parentScope = new JusticeQuery(
-            Scope: JusticeScope.Company,
-            ScopeId: instance.CompanyId,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Shift,
-            ExcludeExemptShifts: true,
-            Level: JusticeLevel.UsersInCompany);
+        // The candidate's id comes from the query string: it has to be one of the people the helper would list for this instance (its desk's reach,
+        // the job-type cut included). Anyone else is refused before the service reads a figure.
+        if (!await _justiceService.IsWithinReachAsync(hole, userId, ct))
+            return Forbid();
 
-        var hole = new HoleSelector(
+        var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole, null), ct);
+        return new JsonResult(JusticeHelperJson.Preview(preview, "shift", key => _localizer[key].Value));
+    }
+
+    /// <summary>
+    /// The hole both handlers hand the service: the reach desk and job type of the instance (the shift type's own job type, exactly as
+    /// eligibility always did), and the comparison group (the shift type's job type, else the calendar's own when this molecule offers it).
+    /// </summary>
+    private async Task<HoleSelector> BuildJusticeHoleAsync(int instanceId, DateOnly workDate, int instanceDeskId, int shiftTypeId, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var moleculeId = MoleculeId!.Value;
+
+        // SECURITY-AUDITED: SAFE — ShiftType lookup by unique id; only its JobTypeId is read for filtering.
+        var shiftTypeJobTypeId = await _db.ShiftTypes
+            .IgnoreQueryFilters()
+            .Where(st => st.Id == shiftTypeId)
+            .Select(st => st.JobTypeId)
+            .FirstOrDefaultAsync(ct);
+
+        var molecule = await _db.Molecules.AsNoTracking().FirstOrDefaultAsync(m => m.Id == moleculeId, ct);
+
+        // The calendar's job type only names the comparison group of an untyped shift type, and only when the molecule offers it.
+        // SECURITY-AUDITED: SAFE — the job types the page's own (already authorized) molecule offers; only a membership test on the calendar's job type id.
+        int? groupJobTypeId = shiftTypeJobTypeId;
+        if (groupJobTypeId is null && JobTypeId is int calendarJobTypeId && molecule is not null && molecule.Type != MoleculeType.Tech
+            && await JobTypeService.JobTypesOfMolecule(_db.JobTypes.IgnoreQueryFilters(), molecule).AnyAsync(jt => jt.Id == calendarJobTypeId, ct))
+        {
+            groupJobTypeId = calendarJobTypeId;
+        }
+
+        CalculateDateRange();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        return new HoleSelector(
             Kind: "shift",
-            ShiftInstanceId: instance.Id,
-            Date: instance.WorkDate,
-            CompanyId: instance.CompanyId,
-            JobTypeId: null,
+            ShiftInstanceId: instanceId,
+            Date: workDate,
+            CompanyId: instanceDeskId,
+            JobTypeId: shiftTypeJobTypeId,
+            GroupJobTypeId: groupJobTypeId,
             DutyTypeValue: null,
-            MoleculeId: null,
-            ParentScope: parentScope);
-
-        var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole), ct);
-        return new JsonResult(BuildPreviewJson(preview));
+            MoleculeId: moleculeId,
+            AreaId: molecule?.AreaId,
+            TargetUserId: null,
+            Period: JusticeHelperJson.Period(from, to, StartDate, EndDate, today));
     }
 
     private object BuildEligibilityJson(EligibleCandidatesViewModel result, int shiftInstanceId, int shiftTypeId, DateOnly date)
@@ -1886,38 +1800,8 @@ public class ShiftsModel : PageModel
             shiftTypeId,
             date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             kind = "shift",
-            candidates = result.Candidates.Select(c => new
-            {
-                userId = c.UserId,
-                displayName = c.DisplayName,
-                avatarUrl = c.AvatarUrl,
-                actual = c.Actual,
-                expected = c.Expected,
-                deviationPercent = c.DeviationPercent,
-                band = c.Band.ToString(),
-                isHardBlocked = c.Eligibility.IsHardBlocked,
-                warnings = c.Eligibility.WarningKeys.Select(k => _localizer[k].Value).ToList()
-            }),
-            hardBlocked = result.HardBlocked.Select(c => new
-            {
-                userId = c.UserId,
-                displayName = c.DisplayName,
-                avatarUrl = c.AvatarUrl,
-                band = c.Band.ToString(),
-                hardBlockReason = c.Eligibility.HardBlockReason
-            })
+            candidates = result.Candidates.Select(c => JusticeHelperJson.Candidate(c, c.Eligibility.WarningKeys.Select(k => _localizer[k].Value))),
+            hardBlocked = result.HardBlocked.Select(JusticeHelperJson.Blocked)
         };
     }
-
-    private static object BuildPreviewJson(ImpactPreviewViewModel p) => new
-    {
-        spreadIndexBefore = p.SpreadIndexBefore,
-        spreadSeverityBefore = p.SpreadSeverityBefore,
-        spreadIndexAfter = p.SpreadIndexAfter,
-        spreadSeverityAfter = p.SpreadSeverityAfter,
-        candidateActualBefore = p.CandidateActualBefore,
-        candidateActualAfter = p.CandidateActualAfter,
-        candidateDeviationBefore = p.CandidateDeviationBefore,
-        candidateDeviationAfter = p.CandidateDeviationAfter
-    };
 }

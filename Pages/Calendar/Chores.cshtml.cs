@@ -824,70 +824,10 @@ public class ChoresModel : PageModel
         isHebrew && !string.IsNullOrWhiteSpace(ct.NameHe) ? ct.NameHe : ct.NameEn ?? ct.DisplayName;
 
     // ===============================================================================
-    // Justice analytics — in-context drawer (Phase 2)
+    // Justice analytics — the drawer's candidate helper (plan 10, 4.9 / 6.3)
     // ===============================================================================
-
-    public async Task<IActionResult> OnGetJusticeAsync(CancellationToken ct)
-    {
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdClaim, out var currentUserId))
-            return Forbid();
-
-        if (!MoleculeId.HasValue)
-            return new JsonResult(new { error = "no_scope" });
-
-        var allowedMoleculeIds = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(currentUserId, "ViewJusticeTable");
-        if (!allowedMoleculeIds.Contains(MoleculeId.Value))
-            return Forbid();
-
-        // Period: 30-day window centered on the calendar's anchor.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var anchor = today;
-        if (!string.IsNullOrEmpty(Start) && DateOnly.TryParse(Start, out var parsed)) anchor = parsed;
-        var periodStart = anchor.AddDays(-15);
-        var periodEnd = anchor.AddDays(15);
-
-        var query = new JusticeQuery(
-            Scope: JusticeScope.Molecule,
-            ScopeId: MoleculeId,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Chore,
-            ExcludeExemptShifts: false,                  // chores have no exempt analogue
-            Level: JusticeLevel.CompaniesInMolecule,
-            ChoreCategoryId: ChoreCategoryFilter);       // Phase 5: optional chore-category narrowing
-
-        var view = await _justiceService.GetInContextViewAsync(query, ct);
-        return new JsonResult(BuildJusticeJson(view));
-    }
-
-    private object BuildJusticeJson(InContextJusticeViewModel view)
-    {
-        return new
-        {
-            query = new
-            {
-                scope = view.Query.Scope.ToString(),
-                scopeId = view.Query.ScopeId,
-                level = view.Query.Level.ToString(),
-                workType = view.Query.WorkType.ToString(),
-                choreCategoryId = view.Query.ChoreCategoryId,
-                periodStart = view.Query.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                periodEnd = view.Query.PeriodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            },
-            spreadIndex = view.SpreadIndex,
-            spreadSeverity = view.SpreadSeverity,
-            spreadLabel = _localizer[view.SpreadLabelKey].Value,
-            mostOver = view.MostOver is null ? null : new { name = view.MostOver.Name, deviationPercent = view.MostOver.DeviationPercent },
-            mostUnder = view.MostUnder is null ? null : new { name = view.MostUnder.Name, deviationPercent = view.MostUnder.DeviationPercent },
-            rows = view.Rows.Select(r => new { id = r.Id, name = r.Name, actual = r.Actual, expected = r.Expected, deviationPercent = r.DeviationPercent, band = r.Band.ToString() }),
-            maxRibbonValue = view.MaxRibbonValue,
-            whereToFocus = view.WhereToFocus.Select(h => new { kind = h.Kind, shiftInstanceId = h.ShiftInstanceId, date = h.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), label = h.Label, deficit = h.Deficit, companyId = h.CompanyId, jobTypeId = h.JobTypeId, dutyTypeValue = h.DutyTypeValue, userId = h.UserId, moleculeId = MoleculeId }),
-            fullViewUrl = view.FullViewUrl,
-            noneLabel = _localizer["Justice_None"].Value,
-            noHolesLabel = _localizer["Justice_Panel_NoHolesChores"].Value
-        };
-    }
+    // The drawer's own content is the Analytics fragment (/Admin/Analytics?handler=Fragment). The two JSON handlers below only rank the
+    // people a chore may be given to and preview one assignment; both gate on the viewer's ViewJusticeTable molecules first.
 
     // Phase 2d helper: row IDs on chore/onduty calendars are prefixed strings ("user-42", "dutytype-0").
     // The eligibility handler accepts the raw value to keep frontend semantics simple; this helper
@@ -902,13 +842,13 @@ public class ChoresModel : PageModel
     }
 
     /// <summary>
-    /// Phase 2d — JSON endpoint that ranks candidate users to fill a specific chore hole.
+    /// JSON endpoint that ranks candidate users to fill a specific chore hole.
     /// Inputs: <paramref name="rowId"/> is the Chore-calendar row identifier ("user-{userId}"),
-    /// <paramref name="date"/> is the target date.
+    /// <paramref name="date"/> is the target date; <paramref name="from"/> / <paramref name="to"/> (optional, both or neither) are the drawer's period.
     /// SECURITY-AUDITED: MoleculeId is page-model-only — never accepted from query string here
     /// because that would be an IDOR vector (caller could probe unauthorized molecules).
     /// </summary>
-    public async Task<IActionResult> OnGetJusticeEligibilityAsync(string? rowId, string? date, CancellationToken ct)
+    public async Task<IActionResult> OnGetJusticeEligibilityAsync(string? rowId, string? date, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdClaim, out var currentUserId))
@@ -946,36 +886,16 @@ public class ChoresModel : PageModel
         if (targetMoleculeId != MoleculeId.Value)
             return Forbid();
 
-        DateOnly periodStart, periodEnd;
-        ResolveJusticePeriod(out periodStart, out periodEnd);
-
-        var parentScope = new JusticeQuery(
-            Scope: JusticeScope.Company,
-            ScopeId: targetCompanyId.Value,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Chore,
-            ExcludeExemptShifts: false,
-            Level: JusticeLevel.UsersInCompany);
-
-        var hole = new HoleSelector(
-            Kind: "chore",
-            ShiftInstanceId: null,
-            Date: workDate,
-            CompanyId: targetCompanyId.Value,
-            JobTypeId: null,
-            DutyTypeValue: null,
-            MoleculeId: MoleculeId.Value,
-            ParentScope: parentScope);
-
+        var hole = await BuildJusticeHoleAsync(workDate, targetCompanyId.Value, targetUserId, from, to, ct);
         var result = await _justiceService.GetEligibleCandidatesAsync(hole, ct);
         return new JsonResult(BuildChoreEligibilityJson(result, workDate, targetUserId));
     }
 
     /// <summary>
-    /// Phase 2d — JSON endpoint previewing impact of a hypothetical chore assignment.
+    /// JSON endpoint previewing the candidate's figures in their group before and after a hypothetical chore.
+    /// <paramref name="choreTypeId"/> (optional) sets the chore's weight; a type of another molecule is ignored and the default weight is used.
     /// </summary>
-    public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, string? date, CancellationToken ct)
+    public async Task<IActionResult> OnGetJusticePreviewAsync(int userId, string? date, int? choreTypeId, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdClaim, out var currentUserId))
@@ -1006,39 +926,39 @@ public class ChoresModel : PageModel
         if (targetMoleculeId != MoleculeId.Value)
             return Forbid();
 
-        DateOnly periodStart, periodEnd;
-        ResolveJusticePeriod(out periodStart, out periodEnd);
+        // A chore type of another molecule must not set the weight (the service ignores it too; this keeps the id from travelling).
+        // SECURITY-AUDITED: SAFE — one chore type by id, kept only when it belongs to the page's own molecule.
+        int? ownChoreTypeId = null;
+        if (choreTypeId is int requested
+            && await _db.ChoreTypes.IgnoreQueryFilters().AnyAsync(t => t.Id == requested && t.MoleculeId == MoleculeId.Value, ct))
+            ownChoreTypeId = requested;
 
-        var parentScope = new JusticeQuery(
-            Scope: JusticeScope.Company,
-            ScopeId: targetCompanyId.Value,
-            PeriodStart: periodStart,
-            PeriodEnd: periodEnd,
-            WorkType: JusticeWorkType.Chore,
-            ExcludeExemptShifts: false,
-            Level: JusticeLevel.UsersInCompany);
+        var hole = await BuildJusticeHoleAsync(workDate, null, null, from, to, ct);
+        var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole, ownChoreTypeId), ct);
+        return new JsonResult(JusticeHelperJson.Preview(preview, "chore", key => _localizer[key].Value));
+    }
 
-        var hole = new HoleSelector(
+    /// <summary>The hole both handlers hand the service: the target's desk (eligibility only) as the reach, the page's molecule and its area for the group.</summary>
+    private async Task<HoleSelector> BuildJusticeHoleAsync(DateOnly workDate, int? targetDeskId, int? targetUserId, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var moleculeId = MoleculeId!.Value;
+        var areaId = await _db.Molecules.AsNoTracking()
+            .Where(m => m.Id == moleculeId).Select(m => (int?)m.AreaId).FirstOrDefaultAsync(ct);
+
+        CalculateDateRange();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        return new HoleSelector(
             Kind: "chore",
             ShiftInstanceId: null,
             Date: workDate,
-            CompanyId: targetCompanyId.Value,
+            CompanyId: targetDeskId,
             JobTypeId: null,
+            GroupJobTypeId: null,
             DutyTypeValue: null,
-            MoleculeId: MoleculeId.Value,
-            ParentScope: parentScope);
-
-        var preview = await _justiceService.PreviewImpactAsync(new SimulatedAssignment(userId, hole), ct);
-        return new JsonResult(BuildPreviewJson(preview));
-    }
-
-    private void ResolveJusticePeriod(out DateOnly start, out DateOnly end)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var anchor = today;
-        if (!string.IsNullOrEmpty(Start) && DateOnly.TryParse(Start, out var parsed)) anchor = parsed;
-        start = anchor.AddDays(-15);
-        end = anchor.AddDays(15);
+            MoleculeId: moleculeId,
+            AreaId: areaId,
+            TargetUserId: targetUserId,
+            Period: JusticeHelperJson.Period(from, to, StartDate, EndDate, today));
     }
 
     private object BuildChoreEligibilityJson(EligibleCandidatesViewModel result, DateOnly date, int targetUserId)
@@ -1049,40 +969,10 @@ public class ChoresModel : PageModel
             date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             moleculeId = MoleculeId,
             targetUserId,
-            candidates = result.Candidates.Select(c => new
-            {
-                userId = c.UserId,
-                displayName = c.DisplayName,
-                avatarUrl = c.AvatarUrl,
-                actual = c.Actual,
-                expected = c.Expected,
-                deviationPercent = c.DeviationPercent,
-                band = c.Band.ToString(),
-                isHardBlocked = c.Eligibility.IsHardBlocked,
-                warnings = c.Eligibility.WarningKeys
-            }),
-            hardBlocked = result.HardBlocked.Select(c => new
-            {
-                userId = c.UserId,
-                displayName = c.DisplayName,
-                avatarUrl = c.AvatarUrl,
-                band = c.Band.ToString(),
-                hardBlockReason = c.Eligibility.HardBlockReason
-            })
+            candidates = result.Candidates.Select(c => JusticeHelperJson.Candidate(c, c.Eligibility.WarningKeys)),
+            hardBlocked = result.HardBlocked.Select(JusticeHelperJson.Blocked)
         };
     }
-
-    private static object BuildPreviewJson(ImpactPreviewViewModel p) => new
-    {
-        spreadIndexBefore = p.SpreadIndexBefore,
-        spreadSeverityBefore = p.SpreadSeverityBefore,
-        spreadIndexAfter = p.SpreadIndexAfter,
-        spreadSeverityAfter = p.SpreadSeverityAfter,
-        candidateActualBefore = p.CandidateActualBefore,
-        candidateActualAfter = p.CandidateActualAfter,
-        candidateDeviationBefore = p.CandidateDeviationBefore,
-        candidateDeviationAfter = p.CandidateDeviationAfter
-    };
 
     // ===================== Draft Mode (Spec C) — chores draft handlers =====================
     // These mirror the shifts draft handlers on Table.cshtml.cs but are keyed by (userId, date) coordinates and

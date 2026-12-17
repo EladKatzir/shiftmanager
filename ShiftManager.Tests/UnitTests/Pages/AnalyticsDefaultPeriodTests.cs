@@ -138,32 +138,39 @@ public sealed class AnalyticsDefaultPeriodTests : IDisposable
     }
 
     [Fact]
-    public async Task Csv_EndsWithDoneAndPlanned_AfterKey_AndTheRowsSplitLikeTheTable()
+    public async Task Csv_EndsWithNightOtherKey_AndTheDoneAndPlannedColumnsSplitLikeTheTable()
     {
-        // Mid-March 2027: one chore of 480 minutes yesterday (done), one of 240 minutes tomorrow (planned).
-        _db.Chores.AddRange(
-            new Chore { Id = 1, CompanyId = CompanyId, MoleculeId = MoleculeId, UserId = 101, Date = new DateOnly(2027, 3, 14), Title = "a", WeightMinutes = 480, CreatedAt = DateTime.UtcNow },
-            new Chore { Id = 2, CompanyId = CompanyId, MoleculeId = MoleculeId, UserId = 101, Date = new DateOnly(2027, 3, 16), Title = "b", WeightMinutes = 240, CreatedAt = DateTime.UtcNow });
+        // Mid-March 2027: one morning shift yesterday (done), one tomorrow (planned), of the molecule's own shift type with no job type.
+        _db.ShiftTypes.Add(new ShiftType
+        {
+            Id = 1, Key = "MORNING", Scope = ShiftScope.Molecule, MoleculeId = MoleculeId, JobTypeId = null, NameEn = "Morning",
+            Start = new TimeOnly(8, 0), End = new TimeOnly(16, 0)
+        });
+        _db.ShiftInstances.AddRange(
+            new ShiftInstance { Id = 1, CompanyId = CompanyId, ShiftTypeId = 1, WorkDate = new DateOnly(2027, 3, 14), StaffingRequired = 1 },
+            new ShiftInstance { Id = 2, CompanyId = CompanyId, ShiftTypeId = 1, WorkDate = new DateOnly(2027, 3, 16), StaffingRequired = 1 });
+        _db.ShiftAssignments.AddRange(
+            new ShiftAssignment { Id = 1, CompanyId = CompanyId, ShiftInstanceId = 1, UserId = 101 },
+            new ShiftAssignment { Id = 2, CompanyId = CompanyId, ShiftInstanceId = 2, UserId = 101 });
         _db.SaveChanges();
         var model = BuildModel(new FixedClock(new DateTimeOffset(2027, 3, 15, 12, 0, 0, TimeSpan.Zero), TimeSpan.Zero));
-        model.Level = JusticeLevel.CompaniesInMolecule;
-        model.ScopeId = MoleculeId;
-        model.WorkType = JusticeWorkType.Chore;
+        model.Tab = "shifts";
+        model.Mol = MoleculeId;
         model.PeriodStart = new DateOnly(2027, 3, 1);
         model.PeriodEnd = new DateOnly(2027, 3, 31);
 
         var result = await model.OnGetExportCsvAsync(CancellationToken.None);
 
         var file = result.Should().BeOfType<FileContentResult>().Subject;
-        var text = Encoding.UTF8.GetString(file.FileContents).TrimStart('﻿');
+        var text = Encoding.UTF8.GetString(file.FileContents).TrimStart('\uFEFF');
         var lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         var headerIndex = Array.FindIndex(lines, l => l.StartsWith("Name,", StringComparison.Ordinal));
         headerIndex.Should().BeGreaterThanOrEqualTo(0);
 
-        lines[headerIndex].Should().EndWith(",Basis,Key,Done,Planned", "Done and Planned are appended after the existing columns and Key");
+        lines[headerIndex].Should().EndWith(",Night,Other,Key", "the breakdown columns end the row and the English Key is last");
         var row = lines.Skip(headerIndex + 1).Single().Split(',');
-        row[1].Should().Be("720", "Actual is the whole period");
-        row[9].Should().Be("480", "Done");
-        row[10].Should().Be("240", "Planned");
+        row[2].Should().Be("2", "Total is the whole period");
+        row[3].Should().Be("1", "Done (work dated up to today)");
+        row[4].Should().Be("1", "Planned (after today)");
     }
 }

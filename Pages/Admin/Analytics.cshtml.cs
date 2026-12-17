@@ -3,33 +3,48 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Models;
+using ShiftManager.Models.Support;
+using ShiftManager.Pages.Shared.Justice;
 using ShiftManager.Resources;
 using ShiftManager.Services;
 
 namespace ShiftManager.Pages.Admin;
 
 /// <summary>
-/// Justice — workload distribution analytics page (rewritten 2026-05-03).
-///
-/// Replaces the legacy retrospective dashboard that mixed HR process metrics with assignment
-/// decision support. Now focused exclusively on the latter: who is over/under-loaded across
-/// users, companies, and molecules; and what targets we expect each scope to deliver.
-///
-/// Phase 1 ships read-only views (Justice Table + verdict strip + equity ribbon + CSV export).
-/// Phase 2 adds the What-If simulator, settings modal, and decision-support widgets.
+/// Justice: the fairness page (rewritten for the 2026-12 redesign, plan 10 sections 5.1 / 6.2). One page model, three handlers, ONE request
+/// resolver: <see cref="OnGetAsync"/> (the full page), <see cref="OnGetFragmentAsync"/> (the calendar drawer's markup) and
+/// <see cref="OnGetExportCsvAsync"/> (the file) read the same query string, apply the same read and drill gates, and hand the same
+/// <see cref="FairnessQuery"/> to <see cref="IJusticeService.GetFairnessViewAsync"/>. The page draws nothing itself: it renders
+/// <c>_JusticeTabs.cshtml</c> with <see cref="Tabs"/>.
 /// </summary>
+/// <remarks>
+/// <para>Gates (every refusal is a 403 before a single figure is read): the molecule (Shifts) or the area (Chores / On-call) must be one the viewer
+/// may read for <c>ViewJusticeTable</c>; a Shifts desk drill and a Chores path must stay inside what the viewer may DRILL
+/// (<see cref="FairnessAccess"/>), which is also what decides which rows are links and which are locked.</para>
+/// <para>The success path never dereferences the localizer (the page tests run with a mock whose indexer answers null): every lookup goes
+/// through the null-safe <see cref="Loc"/>.</para>
+/// </remarks>
 [Authorize(Policy = "Grant:ViewJusticeTable")]
 public class AnalyticsModel : LocalizedPageModel
 {
+    private const string GrantName = "ViewJusticeTable";
+    private const string NoJobTypeLiteral = "No job type";
+
     private readonly IJusticeService _justiceService;
     private readonly IGrantService _grantService;
     private readonly AppDbContext _db;
     private readonly ILogger<AnalyticsModel> _logger;
     private readonly TimeProvider _time;
+
+    // what the viewer may read, loaded once per request by PopulateScopeOptionsAsync
+    private HashSet<int> _companyIds = new();
+    private Dictionary<int, MoleculeInfo> _molecules = new();
+    private List<MoleculeInfo> _moleculeOrder = new();
 
     public AnalyticsModel(
         IStringLocalizer<SharedResources> localizer,
@@ -47,280 +62,131 @@ public class AnalyticsModel : LocalizedPageModel
         _logger = logger;
     }
 
-    // ----- query parameters (bound from query string) ------------------------------------
+    // ----- query parameters (bound from the query string; every unknown token falls back to its default) -----------------
 
-    [BindProperty(SupportsGet = true, Name = "scope")] public JusticeScope Scope { get; set; } = JusticeScope.Molecule;
-    [BindProperty(SupportsGet = true, Name = "scopeId")] public int? ScopeId { get; set; }
-    [BindProperty(SupportsGet = true, Name = "level")] public JusticeLevel Level { get; set; } = JusticeLevel.CompaniesInMolecule;
-    [BindProperty(SupportsGet = true, Name = "workType")] public JusticeWorkType WorkType { get; set; } = JusticeWorkType.All;
-    [BindProperty(SupportsGet = true, Name = "excludeExempt")] public bool ExcludeExemptShifts { get; set; } = true;
+    /// <summary><c>shifts|chores|oncall</c>.</summary>
+    [BindProperty(SupportsGet = true, Name = "tab")] public string? Tab { get; set; }
+
+    /// <summary><c>week|2weeks|month|custom</c>.</summary>
+    [BindProperty(SupportsGet = true, Name = "period")] public string? PeriodKind { get; set; }
+
     [BindProperty(SupportsGet = true, Name = "from")] public DateOnly? PeriodStart { get; set; }
     [BindProperty(SupportsGet = true, Name = "to")] public DateOnly? PeriodEnd { get; set; }
 
-    // ----- new query parameters (B3a) -------------------------------------------------------
+    /// <summary>Shifts: the molecule.</summary>
+    [BindProperty(SupportsGet = true, Name = "mol")] public int? Mol { get; set; }
 
-    /// <summary>
-    /// Fairness basis: BySize (capacity/target-weighted, default) or EqualShare (total ÷ N).
-    /// Carried through to <see cref="JusticeQuery.Basis"/>.
-    /// </summary>
-    [BindProperty(SupportsGet = true, Name = "basis")] public FairnessBasis Basis { get; set; } = FairnessBasis.BySize;
+    /// <summary>Shifts: the job type (an unoffered one falls back to the viewer's own).</summary>
+    [BindProperty(SupportsGet = true, Name = "jt")] public int? Jt { get; set; }
 
-    /// <summary>
-    /// Optional ShiftCategory filter. When set, only users who belong to this category
-    /// (via UserShiftCategory) are shown, and only shifts of that category are counted.
-    /// Only meaningful for WorkType=Shift or All at user levels.
-    /// </summary>
-    [BindProperty(SupportsGet = true, Name = "shiftCategoryId")] public int? ShiftCategoryId { get; set; }
+    /// <summary>Chores / On-call: the area. On Shifts it only carries a tab switch from another tab.</summary>
+    [BindProperty(SupportsGet = true, Name = "area")] public int? Area { get; set; }
 
-    /// <summary>
-    /// Optional ChoreCategory filter. Meaningful only for WorkType=Chore. When set, chore actuals
-    /// and the chore sparkline are restricted to chores whose type belongs to this category.
-    /// </summary>
-    [BindProperty(SupportsGet = true, Name = "choreCategoryId")] public int? ChoreCategoryId { get; set; }
+    /// <summary>Chores path: the job type (0 = "No job type", a real value; a negative one is absent).</summary>
+    [BindProperty(SupportsGet = true, Name = "cjt")] public int? Cjt { get; set; }
 
-    /// <summary>
-    /// A/B comparison: start of the compare period (period B). When both CompareFrom and
-    /// CompareTo are provided the service computes per-row deltas between the primary and compare periods.
-    /// </summary>
+    /// <summary>Chores path: the molecule.</summary>
+    [BindProperty(SupportsGet = true, Name = "cmol")] public int? Cmol { get; set; }
+
+    /// <summary>Chores path: the desk.</summary>
+    [BindProperty(SupportsGet = true, Name = "cdesk")] public int? Cdesk { get; set; }
+
+    /// <summary>The drawer's host calendar (<c>shifts|chores|onduty</c>).</summary>
+    [BindProperty(SupportsGet = true, Name = "host")] public string? Host { get; set; }
+
+    /// <summary>The drawer's host molecule (a start state and the focus list's molecule; never trusted before its own gate).</summary>
+    [BindProperty(SupportsGet = true, Name = "fmol")] public int? Fmol { get; set; }
+
+    /// <summary>Shifts: <c>people|desks</c>.</summary>
+    [BindProperty(SupportsGet = true, Name = "rows")] public string? Rows { get; set; }
+
+    /// <summary>Shifts: a Desks-mode drill, the people of one desk.</summary>
+    [BindProperty(SupportsGet = true, Name = "desk")] public int? Desk { get; set; }
+
+    /// <summary><c>bysize|equalshare</c> (either casing).</summary>
+    [BindProperty(SupportsGet = true, Name = "basis")] public string? Basis { get; set; }
+
+    /// <summary><c>prev|month|custom</c>; an explicit empty value means no comparison.</summary>
+    [BindProperty(SupportsGet = true, Name = "cmp")] public string? Cmp { get; set; }
+
     [BindProperty(SupportsGet = true, Name = "cmpFrom")] public DateOnly? CompareFrom { get; set; }
-
-    /// <summary>
-    /// A/B comparison: end of the compare period (period B).
-    /// </summary>
     [BindProperty(SupportsGet = true, Name = "cmpTo")] public DateOnly? CompareTo { get; set; }
 
-    // ----- view model surface --------------------------------------------------------------
+    // ----- what the view draws -------------------------------------------------------------------------------------
 
-    public JusticeViewModel? View { get; private set; }
+    /// <summary>The model of <c>_JusticeTabs.cshtml</c>; set by the page and fragment handlers.</summary>
+    public JusticeTabsViewModel Tabs { get; private set; } = null!;
 
-    /// <summary>
-    /// Populated when both <see cref="CompareFrom"/> and <see cref="CompareTo"/> are provided
-    /// and form a valid range. When set, <see cref="View"/> is reassigned to
-    /// <see cref="JusticeComparisonViewModel.Primary"/> so row-level <c>DeltaVsCompare</c>
-    /// values are available to the view.
-    /// </summary>
-    public JusticeComparisonViewModel? Comparison { get; private set; }
-
-    /// <summary>
-    /// Companies the current user can pick as the scope target. Populated for all levels but
-    /// only meaningful for UsersInCompany.
-    /// </summary>
+    /// <summary>The desks the viewer may read (a desk the viewer cannot drill is still listed as a locked row, by the view).</summary>
     public List<ScopeOption> CompanyOptions { get; private set; } = new();
 
-    /// <summary>
-    /// Molecules the current user can pick. Filled for Molecule and Area levels.
-    /// </summary>
+    /// <summary>The molecules the viewer may read.</summary>
     public List<ScopeOption> MoleculeOptions { get; private set; } = new();
 
-    /// <summary>
-    /// Areas the current user can pick (drilled from molecules they can access).
-    /// </summary>
+    /// <summary>The areas that contain a readable molecule.</summary>
     public List<ScopeOption> AreaOptions { get; private set; } = new();
 
+    /// <summary>The first and last day the request resolved to (set before any scope check, so a refused request still reports its period).</summary>
     public DateOnly EffectivePeriodStart { get; private set; }
     public DateOnly EffectivePeriodEnd { get; private set; }
 
-    /// <summary>
-    /// Shift categories available for filtering. Populated when a molecule scope is resolved
-    /// (either directly for UsersInMolecule, or via company → molecule for UsersInCompany).
-    /// Empty when no molecule can be determined (e.g. CompaniesInMolecule, MoleculesInArea levels).
-    /// </summary>
-    public List<ScopeOption> CategoryOptions { get; private set; } = new();
-
-    /// <summary>
-    /// Chore categories available for filtering when WorkType=Chore. Populated from the active
-    /// molecule's ChoreCategories. Empty when no molecule can be determined or WorkType != Chore.
-    /// </summary>
-    public List<ScopeOption> ChoreCategoryOptions { get; private set; } = new();
-
     public sealed record ScopeOption(int Id, string Name);
 
-    // ----- handlers ------------------------------------------------------------------------
+    private sealed record MoleculeInfo(int Id, int AreaId, MoleculeType Type, string Label);
 
+    // ----- handlers ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The full page.</summary>
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Forbid();
-        }
+        var resolved = await ResolveRequestAsync(ct);
+        if (resolved.Refusal is not null) return resolved.Refusal;
 
-        await PopulateScopeOptionsAsync(userId, ct);
-
-        // Period defaults: the WHOLE current calendar month (PT-14, Q17 (b)) of the server's local date (PD-7); planned work counts too.
-        var (monthStart, monthEnd) = CurrentMonth();
-        EffectivePeriodStart = PeriodStart ?? monthStart;
-        EffectivePeriodEnd = PeriodEnd ?? monthEnd;
-        if (EffectivePeriodEnd < EffectivePeriodStart)
-        {
-            EffectivePeriodEnd = EffectivePeriodStart;
-        }
-
-        // Normalize Scope <-> Level coupling. The page picker pairs each Level with one Scope kind;
-        // if the user landed without parameters or with a mismatched pair, snap to a sensible default.
-        NormalizeScopeAndLevelDefaults();
-
-        if (ScopeId is null)
-        {
-            View = null;
-            return Page();
-        }
-
-        // Authorization (READ / comparison tier): confirm the requested ScopeId is within what the
-        // user can SEE. A capped user may read a scope to rank its sibling children even when they
-        // can only drill into their own subtree.
-        if (!await UserCanAccessScopeAsync(userId, Scope, ScopeId.Value, ct))
-        {
-            _logger.LogWarning("Justice access denied for user {UserId} on scope {Scope} id {ScopeId}", userId, Scope, ScopeId);
-            return Forbid();
-        }
-
-        // Authorization (DRILL): a request that navigates INTO a scope must target the user's own
-        // subtree. This is the security core of A5 — a sibling scope is visible as a comparison row
-        // but drilling into it (?scopeId=<sibling>) must be rejected even though it is readable.
-        // The read check above can be (and is, for Area top-level) deliberately broader; this check
-        // is the strict gate that prevents cross-scope drill-through.
-        if (!await CanDrillScopeAsync(userId, Scope, ScopeId.Value, ct))
-        {
-            _logger.LogWarning("Justice drill denied for user {UserId} on scope {Scope} id {ScopeId} (readable-not-drillable)", userId, Scope, ScopeId);
-            return Forbid();
-        }
-
-        // Compute which child rows the user may drill into at the CURRENT level. Sibling rows the
-        // user can only read (not drill) are still returned for comparison, but flagged
-        // IsDrillable=false so the front-end disables their drill affordance.
-        var drillableChildIds = await ComputeDrillableChildIdsAsync(userId, Scope, ScopeId.Value, Level, ct);
-
-        // Populate ShiftCategory options — only meaningful at user-level views where a molecule
-        // can be determined. Guard: skip if ScopeId is null (already handled above).
-        await PopulateCategoryOptionsAsync(ct);
-        await PopulateChoreCategoryOptionsAsync(ct);
-
-        var query = new JusticeQuery(
-            Scope: Scope,
-            ScopeId: ScopeId,
-            PeriodStart: EffectivePeriodStart,
-            PeriodEnd: EffectivePeriodEnd,
-            WorkType: WorkType,
-            ExcludeExemptShifts: ExcludeExemptShifts,
-            Level: Level,
-            Basis: Basis,
-            ShiftCategoryId: ShiftCategoryId,
-            ChoreCategoryId: ChoreCategoryId);
-
-        try
-        {
-            // A/B comparison: run when both compare bounds are provided and form a valid range.
-            bool hasCompare = CompareFrom.HasValue && CompareTo.HasValue && CompareTo.Value >= CompareFrom.Value;
-            if (hasCompare)
-            {
-                var compareQuery = query with
-                {
-                    PeriodStart = CompareFrom!.Value,
-                    PeriodEnd = CompareTo!.Value
-                };
-
-                // GetComparisonViewAsync populates Primary rows with DeltaVsCompare and includes sparklines.
-                Comparison = await _justiceService.GetComparisonViewAsync(query, compareQuery, drillableChildIds, ct);
-
-                // Assign Primary as the surface View so the existing template can render rows with
-                // DeltaVsCompare populated.
-                View = Comparison.Primary;
-            }
-            else
-            {
-                // Standard (non-comparison) path with sparklines enabled.
-                View = await _justiceService.GetJusticeViewAsync(query, drillableChildIds, includeSparklines: true, ct);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Justice query failed for user {UserId}", userId);
-            Error = _localizer["Justice_Error_LoadFailed"].Value;
-        }
-
+        Tabs = await BuildTabsAsync(resolved, fragment: false, ct);
         return Page();
     }
 
+    /// <summary>The drawer's markup: the same partial, compact, with fragment links and (on the host's own tab) the where-to-focus list.</summary>
+    public async Task<IActionResult> OnGetFragmentAsync(CancellationToken ct)
+    {
+        var resolved = await ResolveRequestAsync(ct);
+        if (resolved.Refusal is not null) return resolved.Refusal;
+
+        Tabs = await BuildTabsAsync(resolved, fragment: true, ct);
+
+        // A view that could not be built is a failed request, not an empty table: the drawer's script only reaches its error state on a non-2xx answer.
+        if (!string.IsNullOrEmpty(Error))
+            return StatusCode(StatusCodes.Status500InternalServerError);
+
+        return new PartialViewResult
+        {
+            ViewName = "/Pages/Shared/Justice/_JusticeTabs.cshtml",
+            ViewData = new ViewDataDictionary<JusticeTabsViewModel>(ViewData, Tabs),
+        };
+    }
+
+    /// <summary>The CSV of the view the page shows (plan 10, section 9.2).</summary>
     public async Task<IActionResult> OnGetExportCsvAsync(CancellationToken ct)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Forbid();
-        }
+        var resolved = await ResolveRequestAsync(ct);
+        if (resolved.Refusal is not null) return resolved.Refusal;
+        if (resolved.NoScope) return Redirect(JusticeUrls.PagePath);
 
-        // Re-run the same query the page is rendering. Keeps the export aligned with what the
-        // user sees on screen (same scope, same period, same toggle state).
-        await PopulateScopeOptionsAsync(userId, ct);
-        var (monthStart, monthEnd) = CurrentMonth();
-        var start = PeriodStart ?? monthStart;
-        var end = PeriodEnd ?? monthEnd;
-        NormalizeScopeAndLevelDefaults();
-        if (ScopeId is null)
-        {
-            return RedirectToPage();
-        }
-        if (!await UserCanAccessScopeAsync(userId, Scope, ScopeId.Value, ct))
-        {
-            return Forbid();
-        }
+        var view = LocalizeNoJobType(await _justiceService.GetFairnessViewAsync(resolved.Query, resolved.Access, ct));
+        var csv = AnalyticsCsv.Build(view, NameText, _time.GetUtcNow());
 
-        // Include Basis in the export query so the Expected / share columns match the active basis.
-        // Phase 5: carry the chore-category filter too so the CSV matches the on-screen narrowing.
-        var query = new JusticeQuery(Scope, ScopeId, start, end, WorkType, ExcludeExemptShifts, Level, Basis, ShiftCategoryId, ChoreCategoryId);
-        var view = await _justiceService.GetJusticeViewAsync(query, ct);
-
-        // Helper: pick the Expected and ExpectedShare values that match the active Basis so
-        // the CSV columns are consistent with what the user sees on the page.
-        decimal GetActiveExpected(JusticeRow r) => Basis == FairnessBasis.EqualShare ? r.ExpectedEqual : r.ExpectedBySize;
-        decimal? GetActiveExpectedShare(JusticeRow r) => Basis == FairnessBasis.EqualShare ? r.ExpectedShareEqual : r.ExpectedShareBySize;
-        decimal? GetActiveDeviationPercent(JusticeRow r) => Basis == FairnessBasis.EqualShare ? r.DeviationPercentEqual : r.DeviationPercent;
-        string GetActiveBand(JusticeRow r) => (Basis == FairnessBasis.EqualShare ? r.BandEqual : r.Band).ToString();
-
-        var csv = new StringBuilder();
-        csv.AppendLine($"Justice Report");
-        csv.AppendLine($"Generated,{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-        csv.AppendLine($"Scope,{Scope}/{ScopeId}");
-        csv.AppendLine($"Level,{Level}");
-        csv.AppendLine($"Work Type,{WorkType}");
-        csv.AppendLine($"Period,{start:yyyy-MM-dd},{end:yyyy-MM-dd}");
-        csv.AppendLine($"Exclude Exempt Shifts,{ExcludeExemptShifts}");
-        csv.AppendLine($"Basis,{Basis}");
-        csv.AppendLine($"Spread Index,{view.SpreadIndex:F2}");
-        csv.AppendLine();
-        // Columns: Name | Actual | % of total (ActualShare) | Expected | Expected % of total (ExpectedShare) | Deviation % | Band | Basis | Key | Done | Planned
-        // PT-14 (R166): Actual is the whole period; Done (work dated up to today) + Planned (after today) = Actual, same units. They are
-        // appended last so no existing column moves.
-        // PT-12a (Q18 = A): Name is what the screen shows (the viewer's language); Key, last, is the English slug of a desk or
-        // molecule row (empty on a person row), so the export never has to identify a row by its displayed text.
-        csv.AppendLine("Name,Actual,% of total,Expected,Expected % of total,Deviation %,Band,Basis,Key,Done,Planned");
-        foreach (var row in view.Rows)
-        {
-            var actualShare = row.ActualShare.HasValue ? $"{row.ActualShare.Value * 100m:F1}%" : "";
-            var expected = GetActiveExpected(row);
-            var expectedShare = GetActiveExpectedShare(row);
-            var expectedShareStr = expectedShare.HasValue ? $"{expectedShare.Value * 100m:F1}%" : "";
-            var devPct = GetActiveDeviationPercent(row);
-            var dev = devPct.HasValue ? $"{devPct.Value:F1}" : "";
-            var band = GetActiveBand(row);
-            var safeName = CsvText(row.Name);
-            var safeKey = string.IsNullOrEmpty(row.Key) ? "" : CsvText(row.Key);
-            csv.AppendLine($"{safeName},{row.Actual:F0},{actualShare},{expected:F2},{expectedShareStr},{dev},{band},{Basis},{safeKey},{row.ActualDone:F0},{row.ActualPlanned:F0}");
-        }
-
-        var fileName = $"Justice_{Level}_{Basis}_{start:yyyyMMdd}_{end:yyyyMMdd}.csv";
-        // UTF-8 BOM for Hebrew Excel compatibility — same trick the legacy page used.
+        // UTF-8 BOM for Hebrew Excel compatibility (the legacy page did the same).
         var preamble = Encoding.UTF8.GetPreamble();
-        var bytes = Encoding.UTF8.GetBytes(csv.ToString());
+        var bytes = Encoding.UTF8.GetBytes(csv);
         var output = new byte[preamble.Length + bytes.Length];
         preamble.CopyTo(output, 0);
         bytes.CopyTo(output, preamble.Length);
-        return File(output, "text/csv", fileName);
+        return File(output, "text/csv", AnalyticsCsv.FileName(view));
     }
 
-    /// <summary>
-    /// The server's LOCAL date (PD-7), the one clock the page uses: the default period and the period presets in the view
-    /// ("This month", "Last 3 months") read it, never <c>DateTime.UtcNow</c>.
-    /// </summary>
+    // ----- clock helpers (the page's one clock) ------------------------------------------------------------------------
+
+    /// <summary>The server's LOCAL date (PD-7), the one clock the page uses; never <c>DateTime.UtcNow</c>.</summary>
     public DateOnly LocalToday => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 
     /// <summary>First day of the month that contains <see cref="LocalToday"/>.</summary>
@@ -329,28 +195,382 @@ public class AnalyticsModel : LocalizedPageModel
     /// <summary>Last day of the month that contains <see cref="LocalToday"/>.</summary>
     public DateOnly ThisMonthEnd => new(LocalToday.Year, LocalToday.Month, DateTime.DaysInMonth(LocalToday.Year, LocalToday.Month));
 
-    private (DateOnly Start, DateOnly End) CurrentMonth() => (ThisMonthStart, ThisMonthEnd);
-
     /// <summary>
     /// A CSV text field: quoted, quotes doubled, and a leading formula character (= + - @ tab CR) neutralised with a
     /// quote prefix (OWASP CSV injection). PT-24: the guard itself is the shared <see cref="CsvSafe"/>.
     /// </summary>
     internal static string CsvText(string raw) => CsvSafe.Field(raw);
 
-    // ----- scope option / authorization helpers --------------------------------------------
+    // ----- the request resolver ---------------------------------------------------------------------------------------
+
+    private sealed class Resolution
+    {
+        public IActionResult? Refusal { get; init; }
+        public FairnessQuery Query { get; init; } = null!;
+        public FairnessAccess Access { get; init; } = FairnessAccess.None;
+        public bool NoScope { get; init; }
+        public bool BasisInQuery { get; init; }
+
+        /// <summary>The molecule the where-to-focus list is about (null: no list), and whether the viewer's own molecule is in another area (On-call).</summary>
+        public int? FocusHostMolecule { get; init; }
+        public bool FocusOwnAreaOnly { get; init; }
+
+        public static Resolution Refused(IActionResult refusal) => new() { Refusal = refusal };
+    }
+
+    /// <summary>What the viewer's own record says: the home desk's molecule and the job type used for defaults.</summary>
+    private sealed record ViewerInfo(int? JobTypeId, int? HomeMoleculeId);
+
+    private async Task<Resolution> ResolveRequestAsync(CancellationToken ct)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), NumberStyles.Integer, CultureInfo.InvariantCulture, out var userId))
+            return Resolution.Refused(Forbid());
+
+        // The period first: a refused request still reports it (EffectivePeriodStart / End), and the CSV, the fragment and the page share it.
+        var period = FairnessPeriods.Resolve(FairnessTokens.ParsePeriod(PeriodKind), PeriodStart, PeriodEnd, LocalToday);
+        EffectivePeriodStart = period.From;
+        EffectivePeriodEnd = period.To;
+        var compare = ResolveCompare(period);
+        var tab = FairnessTokens.ParseTab(Tab);
+        var basis = FairnessTokens.ParseBasis(Basis);
+        var basisInQuery = Basis is not null || Request.Query.ContainsKey("basis");
+
+        await PopulateScopeOptionsAsync(userId, ct);
+        var viewer = await LoadViewerAsync(userId, ct);
+
+        var common = new Common(userId, tab, period, compare, basis, basisInQuery, viewer);
+        return tab switch
+        {
+            FairnessTab.Chores => await ResolveAreaTabAsync(common, ct),
+            FairnessTab.OnCall => await ResolveAreaTabAsync(common, ct),
+            _ => await ResolveShiftsAsync(common, ct),
+        };
+    }
+
+    private sealed record Common(int UserId, FairnessTab Tab, FairnessPeriod Period, FairnessCompare? Compare, FairnessBasis Basis, bool BasisInQuery, ViewerInfo Viewer);
+
+    /// <summary>
+    /// The second period. An EXPLICIT <c>cmp</c> (even an empty one) decides alone: <c>prev|month</c> ignore the dates, <c>custom</c> needs both, anything else
+    /// is no comparison. Only an ABSENT <c>cmp</c> with both dates is an old link's custom comparison.
+    /// </summary>
+    private FairnessCompare? ResolveCompare(FairnessPeriod period)
+    {
+        var explicitCmp = Cmp is not null || Request.Query.ContainsKey("cmp");
+        if (!explicitCmp) return FairnessPeriods.ResolveCompare(null, CompareFrom, CompareTo, period);
+
+        var kind = FairnessTokens.ParseCompare(Cmp);
+        return kind is null ? null : FairnessPeriods.ResolveCompare(kind, CompareFrom, CompareTo, period);
+    }
+
+    // ---- Shifts
+
+    private async Task<Resolution> ResolveShiftsAsync(Common c, CancellationToken ct)
+    {
+        int molecule;
+        if (Mol is int requested)
+        {
+            if (!_molecules.ContainsKey(requested)) return Refuse(c.UserId, $"molecule {requested} is not readable");
+            molecule = requested;
+        }
+        else
+        {
+            // no molecule named: the drawer's host molecule, the first readable molecule of the carried area, the viewer's home molecule, the first option
+            int? pick = null;
+            if (Fmol is int host && _molecules.ContainsKey(host)) pick = host;
+            if (pick is null && Area is int area) pick = _moleculeOrder.FirstOrDefault(m => m.AreaId == area)?.Id;
+            if (pick is null && c.Viewer.HomeMoleculeId is int home && _molecules.ContainsKey(home)) pick = home;
+            pick ??= _moleculeOrder.FirstOrDefault()?.Id;
+            if (pick is null) return NoScope(c);
+            molecule = pick.Value;
+        }
+
+        var info = _molecules[molecule];
+        int? jobType = null;
+        if (info.Type != MoleculeType.Tech)
+        {
+            // SECURITY-AUDITED: SAFE — JobType is area configuration, not tenant data; the list is the one molecule the caller already passed the read gate for.
+            var offered = await JobTypeService
+                .JobTypesOfMolecule(_db.JobTypes.IgnoreQueryFilters(), new Molecule { Id = info.Id, AreaId = info.AreaId, Type = info.Type })
+                .OrderBy(j => j.SortOrder).ThenBy(j => j.Name)
+                .Select(j => j.Id)
+                .ToListAsync(ct);
+            if (Jt is int requestedJobType && offered.Contains(requestedJobType)) jobType = requestedJobType;
+            else if (c.Viewer.JobTypeId is int own && offered.Contains(own)) jobType = own;
+            else jobType = offered.Count > 0 ? offered[0] : null;
+        }
+
+        // SECURITY-AUDITED: SAFE — the counted desks of ONE molecule the caller passed the read gate for; only ids, intersected with the viewer's granted desks below.
+        var desksOfMolecule = await JusticeScopeRules.DesksOfMolecule(_db.Companies.IgnoreQueryFilters(), molecule).Select(d => d.Id).ToListAsync(ct);
+        var drillableDesks = desksOfMolecule.Where(_companyIds.Contains).ToHashSet();
+        if (Desk is int desk && !drillableDesks.Contains(desk))
+            return Refuse(c.UserId, $"desk {desk} is not a drillable desk of molecule {molecule}");
+
+        var rows = Desk is not null ? FairnessRowsMode.People : FairnessTokens.ParseRows(Rows);
+        var query = new FairnessQuery(
+            FairnessTab.Shifts, c.Period, molecule, jobType, info.AreaId, Chores: null,
+            PreferredMoleculeId: null, ViewerJobTypeId: c.Viewer.JobTypeId, Basis: c.Basis, Rows: rows, DeskId: Desk, Compare: c.Compare);
+        return new Resolution
+        {
+            Query = query,
+            Access = new FairnessAccess(new HashSet<int> { molecule }, drillableDesks, AllPeopleVisible: false),
+            BasisInQuery = c.BasisInQuery,
+            // the calendar's own molecule; an fmol that names another molecule is not the host
+            FocusHostMolecule = Fmol is null || Fmol == molecule ? molecule : null,
+        };
+    }
+
+    // ---- Chores and On-call (both scoped to an area)
+
+    private async Task<Resolution> ResolveAreaTabAsync(Common c, CancellationToken ct)
+    {
+        var readableAreas = AreaOptions.Select(a => a.Id).ToHashSet();
+        var fmolReadable = Fmol is int host && _molecules.ContainsKey(host) ? Fmol : null;
+
+        int area;
+        if (Area is int requested)
+        {
+            if (!readableAreas.Contains(requested)) return Refuse(c.UserId, $"area {requested} is not readable");
+            area = requested;
+        }
+        else
+        {
+            int? pick = null;
+            if (fmolReadable is int fmol) pick = _molecules[fmol].AreaId;
+            if (pick is null && c.Viewer.HomeMoleculeId is int home)
+            {
+                if (_molecules.TryGetValue(home, out var homeInfo)) pick = homeInfo.AreaId;
+                else
+                {
+                    // SECURITY-AUDITED: SAFE — reads one molecule's area id (the viewer's own home); the area must still be readable below.
+                    pick = await _db.Molecules.IgnoreQueryFilters().Where(m => m.Id == home).Select(m => (int?)m.AreaId).FirstOrDefaultAsync(ct);
+                }
+                if (pick is int homeArea && !readableAreas.Contains(homeArea)) pick = null;
+            }
+            pick ??= AreaOptions.Count > 0 ? AreaOptions[0].Id : null;
+            if (pick is null) return NoScope(c);
+            area = pick.Value;
+        }
+
+        // SECURITY-AUDITED: SAFE — the molecule ids of ONE area the caller passed the read gate for; only ids, intersected with the viewer's readable molecules below.
+        var areaMolecules = await _db.Molecules.IgnoreQueryFilters().Where(m => m.AreaId == area).Select(m => m.Id).ToListAsync(ct);
+        var drillableMolecules = areaMolecules.Where(_molecules.ContainsKey).ToHashSet();
+
+        if (c.Tab == FairnessTab.OnCall)
+        {
+            var viewable = await OnCallCalendarAccess.GetViewableAreaIdsAsync(_db, _grantService, c.UserId);
+            // Plan 4.8: the helper's molecule is the caller's active-desk molecule; without a readable one, or one outside the viewed area, the list is
+            // empty and the drawer says it is for the viewer's own area only (never "every day is covered").
+            int? focusHost = null;
+            var ownAreaOnly = true;
+            if (fmolReadable is int fmol && drillableMolecules.Contains(fmol))
+            {
+                focusHost = fmol;
+                ownAreaOnly = false;
+            }
+
+            var onCall = new FairnessQuery(
+                FairnessTab.OnCall, c.Period, MoleculeId: null, JobTypeId: null, AreaId: area, Chores: null,
+                PreferredMoleculeId: fmolReadable, ViewerJobTypeId: c.Viewer.JobTypeId, Basis: c.Basis, Rows: FairnessRowsMode.People, DeskId: null, Compare: c.Compare);
+            return new Resolution
+            {
+                Query = onCall,
+                Access = new FairnessAccess(drillableMolecules, new HashSet<int>(), viewable.Contains(area)),
+                BasisInQuery = c.BasisInQuery,
+                FocusHostMolecule = focusHost,
+                FocusOwnAreaOnly = ownAreaOnly,
+            };
+        }
+
+        // SECURITY-AUDITED: SAFE — the counted desks of the area's molecules; only ids, intersected with the viewer's granted desks.
+        var desksOfArea = await JusticeScopeRules.DesksOfMolecules(_db.Companies.IgnoreQueryFilters(), areaMolecules).Select(d => d.Id).ToListAsync(ct);
+        var drillableDesks = desksOfArea.Where(_companyIds.Contains).ToHashSet();
+
+        int? jobType = Cjt is >= 0 ? Cjt : null;
+        if (Cmol is int cmol && !drillableMolecules.Contains(cmol))
+            return Refuse(c.UserId, $"molecule {cmol} is not drillable in area {area}");
+        if (Cdesk is int cdesk)
+        {
+            if (Cmol is not int pathMolecule || !drillableDesks.Contains(cdesk))
+                return Refuse(c.UserId, $"desk {cdesk} is not drillable in area {area}");
+
+            // SECURITY-AUDITED: SAFE — a yes/no answer about one desk id against ONE molecule that already passed the drill gate.
+            var inMolecule = await JusticeScopeRules.DesksOfMolecule(_db.Companies.IgnoreQueryFilters(), pathMolecule).AnyAsync(d => d.Id == cdesk, ct);
+            if (!inMolecule)
+                return Refuse(c.UserId, $"desk {cdesk} is not in molecule {pathMolecule}");
+        }
+
+        var path = jobType is null && Cmol is null && Cdesk is null ? null : new ChoresPath(jobType, Cmol, Cdesk);
+        // The start molecule is a first-load / tab-switch state: a request that names its path is not one, and the molecule must be drillable here.
+        int? preferred = path is null && fmolReadable is int start && drillableMolecules.Contains(start) ? start : null;
+        var chores = new FairnessQuery(
+            FairnessTab.Chores, c.Period, MoleculeId: null, JobTypeId: null, AreaId: area, Chores: path,
+            PreferredMoleculeId: preferred, ViewerJobTypeId: c.Viewer.JobTypeId, Basis: c.Basis, Rows: FairnessRowsMode.People, DeskId: null, Compare: c.Compare);
+        return new Resolution
+        {
+            Query = chores,
+            Access = new FairnessAccess(drillableMolecules, drillableDesks, AllPeopleVisible: false),
+            BasisInQuery = c.BasisInQuery,
+            FocusHostMolecule = Fmol is int focus && drillableMolecules.Contains(focus) ? focus : null,
+        };
+    }
+
+    /// <summary>A 403 for a request that names a scope the viewer may not read or drill; nothing has been read yet.</summary>
+    private Resolution Refuse(int userId, string reason)
+    {
+        _logger.LogWarning("Justice access denied for user {UserId}: {Reason}", userId, reason);
+        return Resolution.Refused(Forbid());
+    }
+
+    /// <summary>The viewer reads nothing here: the shell says so and draws nothing else (not a 403: a viewer with no molecule is a normal state).</summary>
+    private static Resolution NoScope(Common c) => new()
+    {
+        NoScope = true,
+        BasisInQuery = c.BasisInQuery,
+        Query = new FairnessQuery(c.Tab, c.Period, MoleculeId: null, JobTypeId: null, AreaId: null, Chores: null, Basis: c.Basis, Compare: c.Compare),
+    };
+
+    private async Task<ViewerInfo> LoadViewerAsync(int userId, CancellationToken ct)
+    {
+        // SECURITY-AUDITED: SAFE — the caller's OWN record (userId is the authenticated claim): the job type for defaults and the home desk's molecule.
+        var user = await _db.Users.IgnoreQueryFilters().Where(u => u.Id == userId).Select(u => new { u.JobTypeId, u.CompanyId }).FirstOrDefaultAsync(ct);
+        if (user is null) return new ViewerInfo(null, null);
+
+        // SECURITY-AUDITED: SAFE — the caller's own home desk, one scalar.
+        var homeMolecule = await _db.Companies.IgnoreQueryFilters().Where(d => d.Id == user.CompanyId).Select(d => d.MoleculeId).FirstOrDefaultAsync(ct);
+        return new ViewerInfo(user.JobTypeId, homeMolecule);
+    }
+
+    // ----- building the model of the partial -------------------------------------------------------------------------
+
+    private async Task<JusticeTabsViewModel> BuildTabsAsync(Resolution r, bool fragment, CancellationToken ct)
+    {
+        var host = fragment && JusticeUrls.IsKnownHost(Host) ? Host!.Trim().ToLowerInvariant() : null;
+
+        if (r.NoScope)
+        {
+            var emptyView = FairnessView.Empty(r.Query);
+            return new JusticeTabsViewModel
+            {
+                View = emptyView,
+                ForDrawer = fragment,
+                HostKind = host,
+                NoScope = true,
+                Urls = new JusticeUrls(r.Query, fragment, host, emptyView.Breadcrumb, r.BasisInQuery),
+            };
+        }
+
+        FairnessView view;
+        try
+        {
+            view = await _justiceService.GetFairnessViewAsync(r.Query, r.Access, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Justice view failed for tab {Tab}", r.Query.Tab);
+            Error = Loc("Justice_Error_LoadFailed", "Couldn't load Justice data - please try again or contact an administrator.");
+            view = FairnessView.Empty(r.Query);
+        }
+        view = LocalizeNoJobType(view);
+
+        IReadOnlyList<FocusItem> focus = [];
+        var ownAreaOnly = false;
+        if (fragment && host is not null && JusticeUrls.TabOfHost(host) == r.Query.Tab && Error is null)
+        {
+            ownAreaOnly = r.FocusOwnAreaOnly;
+            if (r.FocusHostMolecule is int hostMolecule)
+            {
+                try
+                {
+                    focus = await _justiceService.GetWhereToFocusAsync(view.Query, hostMolecule, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Justice where-to-focus failed for tab {Tab}", r.Query.Tab);
+                }
+            }
+        }
+
+        return new JusticeTabsViewModel
+        {
+            View = view,
+            ForDrawer = fragment,
+            // The Chores drawer's host molecule lives as long as the drawer. A request that names its path carries no start molecule (PreferredMoleculeId is null),
+            // yet every link and form of its answer must keep fmol, or the focus list vanishes after the first period / basis change.
+            Urls = new JusticeUrls(fragment && view.Query.Tab == FairnessTab.Chores && r.FocusHostMolecule is int hostFmol && view.Query.PreferredMoleculeId is null
+                ? view.Query with { PreferredMoleculeId = hostFmol }
+                : view.Query, fragment, host, view.Breadcrumb, r.BasisInQuery),
+            Focus = focus,
+            FocusOwnAreaOnly = ownAreaOnly,
+            HostKind = host,
+            MoleculeOptions = fragment ? [] : MoleculeOptions.Select(o => new JusticeScopeOption(o.Id, o.Name, o.Id == r.Query.MoleculeId)).ToList(),
+            AreaOptions = fragment ? [] : AreaOptions.Select(o => new JusticeScopeOption(o.Id, o.Name, o.Id == r.Query.AreaId)).ToList(),
+        };
+    }
+
+    // ----- text -------------------------------------------------------------------------------------------------------
+
+    /// <summary>A localized string, or <paramref name="fallback"/> when the localizer has none (or is a test double that answers null).</summary>
+    private string Loc(string key, string fallback)
+    {
+        var text = _localizer[key];
+        return text is null || text.ResourceNotFound || string.IsNullOrEmpty(text.Value) ? fallback : text.Value;
+    }
+
+    private static bool IsHebrew => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("he", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The display text of a <see cref="FairnessName"/>: the resource key wins; else the Hebrew text under a Hebrew UI; else the text.</summary>
+    private string NameText(FairnessName? name)
+    {
+        if (name is null) return string.Empty;
+        if (!string.IsNullOrEmpty(name.ResourceKey)) return Loc(name.ResourceKey, name.Text ?? name.ResourceKey);
+        if (IsHebrew && !string.IsNullOrEmpty(name.TextHe)) return name.TextHe;
+        return name.Text ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The Chores "No job type" row is named by an English literal in the data (the shared table partial prints a row name as it is), so the
+    /// localized text is put in here: into the row, and into a summary sentence that mentions it. Nothing changes when the text is the literal.
+    /// </summary>
+    private FairnessView LocalizeNoJobType(FairnessView view)
+    {
+        var text = Loc("Justice_NoJobType", NoJobTypeLiteral);
+        if (string.Equals(text, NoJobTypeLiteral, StringComparison.Ordinal) || view.Tables.Count == 0) return view;
+
+        FairnessRow Row(FairnessRow row) => row.Kind == FairnessRowKind.JobType && row.Id == 0 ? row with { Name = text } : row;
+        IReadOnlyList<FairnessMention> Mentions(IReadOnlyList<FairnessMention> list)
+            => list.Select(m => string.Equals(m.Name, NoJobTypeLiteral, StringComparison.Ordinal) ? m with { Name = text } : m).ToList();
+
+        var tables = view.Tables.Select(t => t with
+        {
+            Rows = t.Rows.Select(Row).ToList(),
+            NotCounted = t.NotCounted.Select(Row).ToList(),
+            Summary = t.Summary with { Over = Mentions(t.Summary.Over), Under = Mentions(t.Summary.Under) },
+        }).ToList();
+        return view with { Tables = tables };
+    }
+
+    // ----- scope options and the readable sets --------------------------------------------------------------------------
 
     private async Task PopulateScopeOptionsAsync(int userId, CancellationToken ct)
     {
         // Pull the IDs the user can read for the Justice grant. Cascade: companies > molecules > areas.
-        var companyIds = await _grantService.GetAccessibleCompanyIdsForGrantAsync(userId, "ViewJusticeTable");
-        var moleculeIds = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewJusticeTable");
+        var companyIds = await _grantService.GetAccessibleCompanyIdsForGrantAsync(userId, GrantName);
+        var moleculeIds = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, GrantName);
+        _companyIds = companyIds.ToHashSet();
 
-        // SECURITY: IgnoreQueryFilters is required because Owner / AreaAdmin may have
-        // accessible companies/molecules outside their own tenant. The grant lookups above
-        // already gate which IDs the user is authorized to see.
-        // PT-12a: the option label is the name in the viewer's language (a desk: NameHe in Hebrew, else DisplayName ?? Name;
-        // a molecule / area: DisplayName else Name) and the list is sorted by that label in the viewer's culture. The
-        // projection keeps the raw columns and the label is resolved after materialising (the resolvers are not translatable).
+        // SECURITY-AUDITED: SAFE — IgnoreQueryFilters is required because Owner / AreaAdmin may have accessible companies / molecules outside
+        // their own tenant; the grant lookups above already gate which ids the user is authorized to see.
+        // PT-12a: the option label is the name in the viewer's language (a desk: NameHe in Hebrew, else DisplayName ?? Name; a molecule / area:
+        // DisplayName else Name) and the list is sorted by that label in the viewer's culture. The projection keeps the raw columns and the
+        // label is resolved after materialising (the resolvers are not translatable).
         if (companyIds.Count > 0)
         {
             var companies = await _db.Companies
@@ -362,33 +582,34 @@ public class AnalyticsModel : LocalizedPageModel
                 new ScopeOption(c.Id, LabelOr(OrgNames.Desk(c.Name, c.DisplayName, c.NameHe), c.Id))));
         }
 
-        if (moleculeIds.Count > 0)
-        {
-            var molecules = await _db.Molecules
-                .IgnoreQueryFilters()
-                .Where(m => moleculeIds.Contains(m.Id))
-                .Select(m => new { m.Id, m.Name, m.DisplayName })
-                .ToListAsync(ct);
-            MoleculeOptions = SortedByLabel(molecules.Select(m =>
-                new ScopeOption(m.Id, LabelOr(OrgNames.Display(m.Name, m.DisplayName), m.Id))));
+        _molecules = new Dictionary<int, MoleculeInfo>();
+        _moleculeOrder = new List<MoleculeInfo>();
+        if (moleculeIds.Count == 0) return;
 
-            // Areas reachable via the user's accessible molecules.
-            var areaIds = await _db.Molecules
+        // SECURITY-AUDITED: SAFE — see above: the ids come from the grant lookup.
+        var molecules = await _db.Molecules
+            .IgnoreQueryFilters()
+            .Where(m => moleculeIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.AreaId, m.Type, m.Name, m.DisplayName })
+            .ToListAsync(ct);
+        MoleculeOptions = SortedByLabel(molecules.Select(m =>
+            new ScopeOption(m.Id, LabelOr(OrgNames.Display(m.Name, m.DisplayName), m.Id))));
+        var typeOf = molecules.ToDictionary(m => m.Id);
+        _moleculeOrder = MoleculeOptions.Select(o => new MoleculeInfo(o.Id, typeOf[o.Id].AreaId, typeOf[o.Id].Type, o.Name)).ToList();
+        _molecules = _moleculeOrder.ToDictionary(m => m.Id);
+
+        // Areas reachable via the user's readable molecules.
+        var areaIds = molecules.Select(m => m.AreaId).Distinct().ToList();
+        if (areaIds.Count > 0)
+        {
+            // SECURITY-AUDITED: SAFE — only the areas of molecules the viewer may read.
+            var areas = await _db.Areas
                 .IgnoreQueryFilters()
-                .Where(m => moleculeIds.Contains(m.Id))
-                .Select(m => m.AreaId)
-                .Distinct()
+                .Where(a => areaIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.Name, a.DisplayName })
                 .ToListAsync(ct);
-            if (areaIds.Count > 0)
-            {
-                var areas = await _db.Areas
-                    .IgnoreQueryFilters()
-                    .Where(a => areaIds.Contains(a.Id))
-                    .Select(a => new { a.Id, a.Name, a.DisplayName })
-                    .ToListAsync(ct);
-                AreaOptions = SortedByLabel(areas.Select(a =>
-                    new ScopeOption(a.Id, LabelOr(OrgNames.Display(a.Name, a.DisplayName), a.Id))));
-            }
+            AreaOptions = SortedByLabel(areas.Select(a =>
+                new ScopeOption(a.Id, LabelOr(OrgNames.Display(a.Name, a.DisplayName), a.Id))));
         }
     }
 
@@ -400,237 +621,4 @@ public class AnalyticsModel : LocalizedPageModel
             .OrderBy(o => o.Name, StringComparer.Create(CultureInfo.CurrentUICulture, ignoreCase: true))
             .ThenBy(o => o.Id)
             .ToList();
-
-    /// <summary>
-    /// Populates <see cref="CategoryOptions"/> from the active molecule's ShiftCategories.
-    /// Resolves the molecule ID from the current Level/ScopeId:
-    ///   • UsersInMolecule  → ScopeId IS the molecule ID.
-    ///   • UsersInCompany   → look up Company.MoleculeId for the current ScopeId.
-    ///   • Other levels     → leave empty (category filter not applicable).
-    /// Must be called AFTER NormalizeScopeAndLevelDefaults so ScopeId is resolved.
-    /// </summary>
-    private async Task PopulateCategoryOptionsAsync(CancellationToken ct)
-    {
-        if (ScopeId is null) return;
-
-        int? moleculeId = null;
-        if (Level == JusticeLevel.UsersInMolecule)
-        {
-            moleculeId = ScopeId;
-        }
-        else if (Level == JusticeLevel.UsersInCompany)
-        {
-            // SECURITY: IgnoreQueryFilters required — the Justice viewer may be an owner or
-            // area admin whose tenant differs from the requested company.
-            moleculeId = await _db.Companies
-                .IgnoreQueryFilters()
-                .Where(c => c.Id == ScopeId.Value)
-                .Select(c => c.MoleculeId)
-                .FirstOrDefaultAsync(ct);
-        }
-
-        if (moleculeId is null) return;
-
-        // SECURITY: ShiftCategory is not tenant-filtered (no IBelongsToCompany); molecule-scoped.
-        CategoryOptions = await _db.ShiftCategories
-            .Where(sc => sc.MoleculeId == moleculeId.Value && sc.IsActive)
-            .OrderBy(sc => sc.SortOrder)
-            .Select(sc => new ScopeOption(sc.Id, sc.DisplayName))
-            .ToListAsync(ct);
-    }
-
-    /// <summary>
-    /// Phase 5: populate the chore-category filter options. Mirrors PopulateCategoryOptionsAsync
-    /// but reads ChoreCategories and is gated on WorkType=Chore (the selector is chore-only).
-    /// Molecule resolution: UsersInMolecule/CompaniesInMolecule → ScopeId IS the molecule;
-    /// UsersInCompany → Company.MoleculeId. Other levels leave the list empty.
-    /// Must be called AFTER NormalizeScopeAndLevelDefaults so ScopeId is resolved.
-    /// </summary>
-    private async Task PopulateChoreCategoryOptionsAsync(CancellationToken ct)
-    {
-        if (ScopeId is null || WorkType != JusticeWorkType.Chore) return;
-
-        int? moleculeId = null;
-        if (Level == JusticeLevel.UsersInMolecule || Level == JusticeLevel.CompaniesInMolecule)
-        {
-            moleculeId = ScopeId;
-        }
-        else if (Level == JusticeLevel.UsersInCompany)
-        {
-            // SECURITY: IgnoreQueryFilters required — Justice viewer may span tenants.
-            moleculeId = await _db.Companies
-                .IgnoreQueryFilters()
-                .Where(c => c.Id == ScopeId.Value)
-                .Select(c => c.MoleculeId)
-                .FirstOrDefaultAsync(ct);
-        }
-
-        if (moleculeId is null) return;
-
-        // SECURITY: ChoreCategory is molecule-scoped (no IBelongsToCompany); no tenant filter to bypass.
-        ChoreCategoryOptions = await _db.ChoreCategories
-            .Where(cc => cc.MoleculeId == moleculeId.Value && cc.IsActive)
-            .OrderBy(cc => cc.SortOrder)
-            .Select(cc => new ScopeOption(cc.Id, cc.DisplayName))
-            .ToListAsync(ct);
-    }
-
-    private void NormalizeScopeAndLevelDefaults()
-    {
-        // Each level is paired with exactly one scope kind. If they conflict, prefer the level.
-        // UsersInMolecule uses Molecule scope (same as CompaniesInMolecule — filter to one molecule,
-        // show one row per pooled user across all companies in that molecule).
-        Scope = Level switch
-        {
-            JusticeLevel.UsersInCompany => JusticeScope.Company,
-            JusticeLevel.CompaniesInMolecule => JusticeScope.Molecule,
-            JusticeLevel.MoleculesInArea => JusticeScope.Area,
-            JusticeLevel.UsersInMolecule => JusticeScope.Molecule,
-            _ => Scope
-        };
-
-        // If no ScopeId set yet, pick the first accessible option for the chosen level.
-        // UsersInMolecule shares the Molecule options list (same scope kind as CompaniesInMolecule).
-        if (ScopeId is null)
-        {
-            ScopeId = Level switch
-            {
-                JusticeLevel.UsersInCompany => CompanyOptions.FirstOrDefault()?.Id,
-                JusticeLevel.CompaniesInMolecule => MoleculeOptions.FirstOrDefault()?.Id,
-                JusticeLevel.MoleculesInArea => AreaOptions.FirstOrDefault()?.Id,
-                JusticeLevel.UsersInMolecule => MoleculeOptions.FirstOrDefault()?.Id,
-                _ => null
-            };
-        }
-        else
-        {
-            // Validate the chosen ScopeId is in the accessible options for this level.
-            // If not, drop it and force the user back to the picker.
-            bool inOptions = Level switch
-            {
-                JusticeLevel.UsersInCompany => CompanyOptions.Any(o => o.Id == ScopeId),
-                JusticeLevel.CompaniesInMolecule => MoleculeOptions.Any(o => o.Id == ScopeId),
-                JusticeLevel.MoleculesInArea => AreaOptions.Any(o => o.Id == ScopeId),
-                JusticeLevel.UsersInMolecule => MoleculeOptions.Any(o => o.Id == ScopeId),
-                _ => false
-            };
-            if (!inOptions) ScopeId = null;
-        }
-    }
-
-    private async Task<bool> UserCanAccessScopeAsync(int userId, JusticeScope scope, int scopeId, CancellationToken ct)
-    {
-        switch (scope)
-        {
-            case JusticeScope.Company:
-                {
-                    var ids = await _grantService.GetAccessibleCompanyIdsForGrantAsync(userId, "ViewJusticeTable");
-                    return ids.Contains(scopeId);
-                }
-            case JusticeScope.Molecule:
-                {
-                    var ids = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewJusticeTable");
-                    return ids.Contains(scopeId);
-                }
-            case JusticeScope.Area:
-                {
-                    // Reachable area = an area that contains at least one accessible molecule.
-                    var moleculeIds = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewJusticeTable");
-                    if (moleculeIds.Count == 0) return false;
-                    return await _db.Molecules
-                        .IgnoreQueryFilters()
-                        .AnyAsync(m => moleculeIds.Contains(m.Id) && m.AreaId == scopeId, ct);
-                }
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// DRILL authorization (A5) — distinct from <see cref="UserCanAccessScopeAsync"/>.
-    ///
-    /// Returns true only when the requested scope is genuinely within the user's OWN subtree, i.e.
-    /// a scope they may navigate INTO (not merely read as a sibling for comparison). This is the
-    /// strict gate that blocks cross-scope drill-through: a sibling molecule/company is rendered as
-    /// a readable comparison row, but a request that drills into its scopeId must be forbidden.
-    ///
-    /// Rules:
-    ///   • Company scope → companyId must be in GetAccessibleCompanyIdsForGrantAsync.
-    ///   • Molecule scope → moleculeId must be in GetAccessibleMoleculeIdsForGrantAsync.
-    ///   • Area scope → areaId must be in GetAccessibleAreaIdsForGrantAsync (area contains an
-    ///     accessible molecule OR is covered by an area/project grant). The area is the top of the
-    ///     comparison tier; an accessible area is drillable.
-    /// </summary>
-    private async Task<bool> CanDrillScopeAsync(int userId, JusticeScope scope, int scopeId, CancellationToken ct)
-    {
-        switch (scope)
-        {
-            case JusticeScope.Company:
-                {
-                    var ids = await _grantService.GetAccessibleCompanyIdsForGrantAsync(userId, "ViewJusticeTable");
-                    return ids.Contains(scopeId);
-                }
-            case JusticeScope.Molecule:
-                {
-                    var ids = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewJusticeTable");
-                    return ids.Contains(scopeId);
-                }
-            case JusticeScope.Area:
-                {
-                    var ids = await _grantService.GetAccessibleAreaIdsForGrantAsync(userId, "ViewJusticeTable");
-                    return ids.Contains(scopeId);
-                }
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Computes the set of CHILD-row ids at the current <paramref name="level"/> that the user may
-    /// DRILL into. Sibling rows the user can only read are excluded from this set (so the service
-    /// flags them IsDrillable=false) but are still returned for comparison. Returns null at user
-    /// levels (terminal rows — no drill-down).
-    /// </summary>
-    private async Task<IReadOnlyCollection<int>?> ComputeDrillableChildIdsAsync(int userId, JusticeScope scope, int scopeId, JusticeLevel level, CancellationToken ct)
-    {
-        switch (level)
-        {
-            case JusticeLevel.MoleculesInArea:
-                {
-                    // drillable child molecules = accessible molecules ∩ molecules-in-this-area.
-                    var accessible = await _grantService.GetAccessibleMoleculeIdsForGrantAsync(userId, "ViewJusticeTable");
-                    if (accessible.Count == 0) return Array.Empty<int>();
-                    var accessibleSet = accessible.ToHashSet();
-                    // SECURITY: IgnoreQueryFilters — molecules in the viewed area may span tenants;
-                    // the result is intersected with the grant-authorized accessible set below.
-                    var moleculesInArea = await _db.Molecules
-                        .IgnoreQueryFilters()
-                        .Where(m => m.AreaId == scopeId)
-                        .Select(m => m.Id)
-                        .ToListAsync(ct);
-                    return moleculesInArea.Where(accessibleSet.Contains).ToList();
-                }
-            case JusticeLevel.CompaniesInMolecule:
-                {
-                    // drillable child companies = accessible companies ∩ companies-in-this-molecule.
-                    var accessible = await _grantService.GetAccessibleCompanyIdsForGrantAsync(userId, "ViewJusticeTable");
-                    if (accessible.Count == 0) return Array.Empty<int>();
-                    var accessibleSet = accessible.ToHashSet();
-                    // SECURITY: IgnoreQueryFilters — companies in the viewed molecule may span tenants;
-                    // the result is intersected with the grant-authorized accessible set below.
-                    var companiesInMolecule = await _db.Companies
-                        .IgnoreQueryFilters()
-                        .Where(c => c.MoleculeId == scopeId)
-                        .Select(c => c.Id)
-                        .ToListAsync(ct);
-                    return companiesInMolecule.Where(accessibleSet.Contains).ToList();
-                }
-            case JusticeLevel.UsersInMolecule:
-                // Pooled users across all companies in the molecule — rows are terminal (no drill-down).
-                return null;
-            default:
-                // UsersInCompany — rows are terminal; no drill-down, leave uncapped (all drillable).
-                return null;
-        }
-    }
 }

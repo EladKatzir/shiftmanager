@@ -91,6 +91,11 @@
     min-inline-size: 0;
 }
 
+.justice-form__apply {
+    /* a <button class="btn btn-ghost">: the global .btn states no text colour, so the browser's black ButtonText would show on the dark surface */
+    color: var(--text);
+}
+
 .justice-compare__custom {
     display: inline-flex;
     flex-wrap: wrap;
@@ -241,6 +246,12 @@
     margin-inline-end: var(--space-1);
 }
 
+/* the "All desks" link carries a literal arrow (plan 5.1): pointing the reading direction means flipping it in Hebrew, like the period arrows above */
+[dir="rtl"] .justice-desk-back > span[aria-hidden="true"] {
+    display: inline-block;
+    transform: scaleX(-1);
+}
+
 [dir="rtl"] .justice-breadcrumb__list li + li::before {
     content: "\2039";
 }
@@ -280,6 +291,8 @@
     margin: 0;
     font-size: 13px;
     color: var(--text);
+    /* a long unbroken name (no spaces) wraps instead of widening the drawer or the page */
+    overflow-wrap: anywhere;
 }
 
 .fair-notcounted-caption {
@@ -295,6 +308,8 @@
 .fair-scroll {
     overflow-x: auto;
     max-inline-size: 100%;
+    /* the table holds absolutely positioned visually-hidden spans: without a positioned scroll box they escape its clip and widen the page */
+    position: relative;
 }
 
 .fair-table {
@@ -380,7 +395,8 @@
 .fair-name a,
 .fair-crow__name a,
 .fair-crow__l1 a {
-    color: var(--text);
+    /* !important: the dark theme's anchor rule (:root[data-theme="dark"] a, 0,2,1) would make the name --primary, 4.28:1 on a row surface */
+    color: var(--text) !important;
     text-decoration: underline;
     text-underline-offset: 2px;
 }
@@ -658,6 +674,12 @@
     align-items: center;
     gap: var(--space-1);
     font-weight: 600;
+}
+
+.fair-crow__l1 .fair-name__text {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
 }
 
 .fair-crow__l2,
