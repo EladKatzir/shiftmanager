@@ -29,8 +29,11 @@
     /** @type {string|null} */
     var calendarKind = null;
 
-    /** The address the main view was last loaded from (a tab link, a form): Retry and "Make it real" reload it. */
-    var currentFragmentUrl = '';
+    /**
+     * The address the main view was last loaded from SUCCESSFULLY (a tab link, a form): Retry, reopening after a failure and
+     * "Make it real" reload it. A failed load never replaces it, so a retry always returns to a view that worked.
+     */
+    var lastGoodUrl = '';
     /** Sequence numbers: an older answer never overwrites a newer one. */
     var loadSeq = 0;
     var holeSeq = 0;
@@ -95,6 +98,9 @@
 
         if (!hasContent && !isLoading) {
             loadFragment(fragmentUrl);
+        } else if (loadFailed && !isLoading) {
+            // The last load (a tab, a form) failed: opening again goes back to the last view that worked, not to the error.
+            loadFragment(lastGoodUrl || fragmentUrl);
         } else if (hasContent) {
             activateChoreHoles();
         }
@@ -177,7 +183,6 @@
             return;
         }
         var seq = ++loadSeq;
-        currentFragmentUrl = url;
         isLoading = true;
         loadFailed = false;
         if (!candidatesActive) showLoading();
@@ -197,6 +202,7 @@
             var content = $('[data-justice-content]', drawer);
             if (!content) throw new Error('No fragment target');
             content.innerHTML = text;
+            lastGoodUrl = url;
             hasContent = true;
             isLoading = false;
             loadFailed = false;
@@ -213,7 +219,7 @@
 
     /** Reload the main view: Retry, and after "Make it real" succeeds, so the numbers reflect the new assignment. */
     function refreshPayload() {
-        loadFragment(currentFragmentUrl || fragmentUrl);
+        loadFragment(lastGoodUrl || fragmentUrl);
     }
 
     /** The value of a field: its property, else its attribute, else the empty string. */
@@ -248,7 +254,7 @@
      * (the dates were typed there, so the person means them), but only when both dates are filled.
      */
     function submitFragmentForm(form, from) {
-        var action = form.getAttribute('action') || (currentFragmentUrl || fragmentUrl).split('?')[0];
+        var action = form.getAttribute('action') || (lastGoodUrl || fragmentUrl).split('?')[0];
         if (!isSitePath(action)) return;
         var overrides = null;
         var custom = from ? closestOf(from, 'details.justice-compare__custom') : null;
@@ -807,6 +813,11 @@
         }
         if (closestOf(target, '[data-justice-retry]') && inDrawer(target)) {
             e.preventDefault();
+            // The candidate list may be what failed: its flag would keep the fragment's answer from switching the view back.
+            candidatesActive = false;
+            holeSeq++;
+            holeLoading = false;
+            clearActiveHoleHighlight();
             refreshPayload();
             return;
         }
