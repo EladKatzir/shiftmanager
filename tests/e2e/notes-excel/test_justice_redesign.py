@@ -21,7 +21,8 @@ Sections (a failing or crashing section is RECORDED as a problem and the run con
   drawer/hole          a grid hole cell clicked BEFORE any fragment arrived loads the candidates for the calendar's own dates
   drawer/chore-focus   the Chores focus items light up their grid cells; closing the drawer clears them
   page375              ``scrollWidth <= innerWidth`` on every tab at 375 px
-  themes               light and dark screenshots of tags, bars, greyed and locked rows (saved in the evidence folder)
+  themes               light and dark screenshots of tags, bars, greyed and locked rows (saved in the evidence folder); a WCAG probe (CSS opacity multiplied
+                       down the tree, skipped background-image elements counted) over the four pages, the toolbar button, the drawer and its candidates view, BOTH themes
   viewer-b             a viewer whose ViewJusticeTable reaches an area the on-call calendar does not show: locked rows without names, 403 on a drill
   oncall-pool          tick / untick on the Users page moves a person into / out of the not-counted rows
 Every state the run changes is put back (the pool row, the preferred language); the run fails when something is left.  Evidence:
@@ -771,34 +772,44 @@ def page375(sess, m, flow, problems, ev):
 
 CONTRAST_JS = r"""(rootSel) => {
   const root = document.querySelector(rootSel);
-  if (!root) return { missing: true, low: [], checked: 0 };
+  if (!root) return { missing: true, low: [], checked: 0, skipped: 0 };
   const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null;
     const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
   const over = (t, b) => ({ r: t.r * t.a + b.r * (1 - t.a), g: t.g * t.a + b.g * (1 - t.a), b: t.b * t.a + b.b * (1 - t.a), a: 1 });
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  // CSS opacity multiplies down the tree: an element's own opacity and every ancestor's fade its text AND the backgrounds painted by it and
+  // its descendants, so each background and the text colour are weighted by the product of the opacities from the document to that element.
+  const opac = (cs) => { const o = parseFloat(cs.opacity); return Number.isNaN(o) ? 1 : o; };
   const backdrop = (el) => { const chain = []; for (let e = el; e; e = e.parentElement) chain.push(e);
-    let bg = { r: 255, g: 255, b: 255, a: 1 }, image = false;
-    for (let i = chain.length - 1; i >= 0; i--) { const cs = getComputedStyle(chain[i]); const c = parse(cs.backgroundColor);
-      if (c && c.a > 0) bg = over(c, bg); if (cs.backgroundImage && cs.backgroundImage !== 'none') image = true; }
-    return { bg: bg, image: image }; };
-  const low = []; let checked = 0;
+    let bg = { r: 255, g: 255, b: 255, a: 1 }, image = false, op = 1;
+    for (let i = chain.length - 1; i >= 0; i--) { const cs = getComputedStyle(chain[i]); op *= opac(cs); const c = parse(cs.backgroundColor);
+      if (c && c.a > 0) bg = over({ r: c.r, g: c.g, b: c.b, a: c.a * op }, bg); if (cs.backgroundImage && cs.backgroundImage !== 'none') image = true; }
+    return { bg: bg, image: image, opacity: op }; };
+  const low = []; let checked = 0, skipped = 0;
   root.querySelectorAll('*').forEach((el) => {
     const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()).join(' ');
     if (!own || el.disabled) return;
     const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none') return;
     const r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return;
     const fg0 = parse(cs.color); if (!fg0) return;
-    const b = backdrop(el); if (b.image) return;
-    const fg = over(fg0, b.bg); const l1 = lum(fg), l2 = lum(b.bg);
+    const b = backdrop(el); if (b.image) { skipped++; return; }
+    const fg = over({ r: fg0.r, g: fg0.g, b: fg0.b, a: fg0.a * b.opacity }, b.bg); const l1 = lum(fg), l2 = lum(b.bg);
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     const px = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
     const need = (px >= 24 || (px >= 18.66 && bold)) ? 3 : 4.5;
     checked++;
-    if (ratio < need) low.push({ tag: el.tagName.toLowerCase() + '.' + String(el.className).split(' ').slice(0, 2).join('.'), text: own.slice(0, 30), ratio: Math.round(ratio * 100) / 100 });
+    if (ratio < need) low.push({ tag: el.tagName.toLowerCase() + '.' + String(el.className).split(' ').slice(0, 2).join('.'), text: own.slice(0, 30), ratio: Math.round(ratio * 100) / 100, opacity: b.opacity });
   });
-  return { missing: false, low: low.slice(0, 12), checked: checked };
+  return { missing: false, low: low.slice(0, 12), checked: checked, skipped: skipped };
 }"""
+
+
+def probe_ok(problems, label, res, min_checked):
+    """The three things every contrast probe must show: it saw enough text, it did not skip most of it (a background image), nothing is below the ratio."""
+    check(problems, not res["missing"] and res["checked"] >= min_checked, f"{label}: the contrast probe saw {res['checked']} text elements (at least {min_checked}; {res['skipped']} skipped for a background image)")
+    check(problems, res["skipped"] <= res["checked"], f"{label}: the contrast probe skipped {res['skipped']} text elements for a background image and checked only {res['checked']}")
+    check(problems, not res["low"], f"{label}: text below the WCAG ratio: {res['low']}")
 
 
 def themes(sess, m, problems, ev):
@@ -820,32 +831,31 @@ def themes(sess, m, problems, ev):
                 shots[f"{theme}_{name}"] = ui.shot(page, f"justice_theme_{theme}_{name}", full=True)
                 res = page.evaluate(CONTRAST_JS, ".justice-tabs")
                 ev.setdefault("contrast", {})[f"{theme}_{name}"] = res
-                check(problems, not res["missing"] and res["checked"] > 20, f"themes/{theme}/{name}: the contrast probe saw {res['checked']} text elements")
-                check(problems, not res["low"], f"themes/{theme}/{name}: text below the WCAG ratio: {res['low']}")
-    with Section(problems, "themes/dark/drawer"):
-        page = sess.page(VIEWER, "en")
-        page.set_viewport_size({"width": 1400, "height": 900})
-        go(page, f"/Calendar/Shifts?Start={m['today']}&Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Tab=0")
-        page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", "dark")
-        page.emulate_media(color_scheme="dark")
-        trig = page.evaluate(CONTRAST_JS, "[data-justice-trigger]")
-        ev.setdefault("contrast", {})["dark_trigger"] = trig
-        check(problems, trig["checked"] >= 1 and not trig["low"], f"themes/dark/trigger: the toolbar button reads {trig}")
-        open_drawer(page)
-        res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
-        ev.setdefault("contrast", {})["dark_drawer"] = res
-        shots["dark_drawer"] = ui.shot(page, "justice_theme_dark_drawer")
-        check(problems, not res["missing"] and res["checked"] > 20, f"themes/dark/drawer: the contrast probe saw {res['checked']} text elements")
-        check(problems, not res["low"], f"themes/dark/drawer: text below the WCAG ratio: {res['low']}")
-        # the candidate helper view of the same drawer (a focus item opens it)
-        if check(problems, page.locator(".justice-focus-list__item").count() > 0, "themes/dark/drawer: no focus item to open the candidates with"):
-            page.locator(".justice-focus-list__item").first.click()
-            ui.wait_fn(page, "() => { const v = document.querySelector('[data-justice-candidates-view]'); return v && !v.hidden && document.querySelectorAll('.justice-candidate').length > 0; }", timeout=30000)
+                probe_ok(problems, f"themes/{theme}/{name}", res, 21)
+    # the drawer (its toolbar button, the fragment, the candidates view) in BOTH themes
+    for theme in ("light", "dark"):
+        with Section(problems, f"themes/{theme}/drawer"):
+            page = sess.page(VIEWER, "en")
+            page.set_viewport_size({"width": 1400, "height": 900})
+            go(page, f"/Calendar/Shifts?Start={m['today']}&Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Tab=0")
+            page.evaluate("(t) => document.documentElement.setAttribute('data-theme', t)", theme)
+            page.emulate_media(color_scheme=theme)
+            trig = page.evaluate(CONTRAST_JS, "[data-justice-trigger]")
+            ev.setdefault("contrast", {})[f"{theme}_trigger"] = trig
+            probe_ok(problems, f"themes/{theme}/trigger", trig, 1)
+            open_drawer(page)
             res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
-            ev["contrast"]["dark_candidates"] = res
-            shots["dark_candidates"] = ui.shot(page, "justice_theme_dark_candidates")
-            check(problems, res["checked"] > 10, f"themes/dark/candidates: the contrast probe saw {res['checked']} text elements")
-            check(problems, not res["low"], f"themes/dark/candidates: text below the WCAG ratio: {res['low']}")
+            ev["contrast"][f"{theme}_drawer"] = res
+            shots[f"{theme}_drawer"] = ui.shot(page, f"justice_theme_{theme}_drawer")
+            probe_ok(problems, f"themes/{theme}/drawer", res, 21)
+            # the candidate helper view of the same drawer (a focus item opens it)
+            if check(problems, page.locator(".justice-focus-list__item").count() > 0, f"themes/{theme}/drawer: no focus item to open the candidates with"):
+                page.locator(".justice-focus-list__item").first.click()
+                ui.wait_fn(page, "() => { const v = document.querySelector('[data-justice-candidates-view]'); return v && !v.hidden && document.querySelectorAll('.justice-candidate').length > 0; }", timeout=30000)
+                res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
+                ev["contrast"][f"{theme}_candidates"] = res
+                shots[f"{theme}_candidates"] = ui.shot(page, f"justice_theme_{theme}_candidates")
+                probe_ok(problems, f"themes/{theme}/candidates", res, 11)
     page.emulate_media(color_scheme="light")
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
     ev["themeShots"] = shots
@@ -894,12 +904,6 @@ def viewer_b(sess, m, problems, ev):
         drillable = page.evaluate("(id) => !!document.querySelector('[data-fair-table=\"shifts-desks\"] [data-fair-row=\"d' + id + '\"] a')", m["desks"]["S2"])
         check(problems, drillable, "viewer-b: the readable molecule B's desk rows are not drillable")
         ui.shot(page, "justice_en_viewer_b_shifts_b")
-
-
-POOL_JS = r"""async (args) => { const t = document.querySelector('input[name="__RequestVerificationToken"]');
-  const r = await fetch('?handler=UserOnCallPool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': t ? t.value : '' },
-                                                      body: JSON.stringify({ userId: args.uid, typeValues: args.types }) });
-  return { status: r.status, body: (await r.text()).slice(0, 200) }; }"""
 
 
 def oncall_pool(sess, m, problems, ev, pool_before):
@@ -972,6 +976,8 @@ def db_restore_pool(uid, rows):
 
 # ---------------------------------------------------------------------------------------------------------------- run
 def run(ctx):
+    import pt_kit
+    pt_kit.lane_of_db(db.db_path())        # lane 2-5 only (ConfigError for lane 1 and any other file), BEFORE anything reads or writes the database
     m = load_manifest()
     problems, page_errors, dialogs = [], [], []
     sha = (ctx.cfg.build_sha or "unknown")[:7]
