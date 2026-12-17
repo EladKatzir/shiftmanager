@@ -72,7 +72,7 @@ function setup(options) {
     };
     loadScripts(page, ['justice-panel.js']);
     domContentLoaded(page);
-    return { page, doc, n, trigger, drawer, content, error, errorMsg, loading, candidates, list, headerLabel, choreForm, calls, win: page.win };
+    return { page, doc, n, trigger, drawer, content, error, errorMsg, retry, closeBtn, back, loading, candidates, list, headerLabel, choreForm, calls, win: page.win };
 }
 
 /** What the fragment's markup gives the script after the browser parsed it, built by hand: a root with the period and the job type. */
@@ -248,7 +248,8 @@ test('the inPool:false divider renders before the first non-member, after the me
     const divider = html.indexOf('Outside the average');
     const outsider = html.indexOf('Bo Ray');
     assert.ok(member >= 0 && divider > member && outsider > divider, 'member, then the divider, then the non-member');
-    assert.ok(html.indexOf('4') >= 0 && html.indexOf('−2.0') >= 0, 'the total and the difference of the candidate are printed');
+    assert.ok(html.indexOf('<span class="justice-candidate__total" dir="ltr">4</span>') >= 0, 'the total of the member is printed as its own figure');
+    assert.ok(html.indexOf('<span class="fair-chip fair-chip--under"><span aria-hidden="true">▼</span> <span dir="ltr">−2.0</span></span>') >= 0, 'the flagged difference is the shared chip');
 });
 
 test('the preview renders totalText, averageText and chipAfter with the "after this" label', async () => {
@@ -283,11 +284,13 @@ test('the preview renders totalText, averageText and chipAfter with the "after t
     assert.ok(pane.innerHTML.indexOf('data-justice-make-real') >= 0 && pane.innerHTML.indexOf('data-justice-user="11"') >= 0);
 });
 
-test('Esc closes the drawer and the focus returns to the trigger', async () => {
+test('Esc closes the drawer and, when the focus was inside it, the focus returns to the trigger', async () => {
     const s = setup();
     click(s, s.trigger);
     await settle();
     assert.equal(s.drawer.classList.contains('justice-drawer--open'), true);
+    s.closeBtn.focus();
+    assert.equal(s.doc.activeElement, s.closeBtn);
 
     s.doc.dispatch('keydown', s.doc.body, { key: 'Escape' });
 
@@ -363,7 +366,8 @@ test('submitting a [data-justice-fragment-form] (custom period Apply, Enter in a
 
 test('never insert a non-fragment: a redirect to the login page leaves the content untouched and shows the error', async () => {
     const s = setup({
-        respond: () => Promise.resolve(ok('<html><body>Sign in</body></html>', { redirected: true, url: '/Auth/Login?ReturnUrl=%2FAdmin%2FAnalytics' }))
+        // the body IS a valid fragment: only the redirect flag can stop it (deleting the `resp.redirected` guard turns this test red)
+        respond: () => Promise.resolve(ok(FRAGMENT_HTML, { redirected: true, url: '/Auth/Login?ReturnUrl=%2FAdmin%2FAnalytics' }))
     });
     s.content.innerHTML = 'BEFORE';
 
@@ -387,7 +391,8 @@ test('never insert a non-fragment: a 200 body without data-justice-fragment-root
 });
 
 test('never insert a non-fragment: a 403 leaves the content untouched and shows the error', async () => {
-    const s = setup({ respond: () => Promise.resolve({ ok: false, status: 403, redirected: false, text: () => Promise.resolve('Forbidden') }) });
+    // the body IS a valid fragment: only the status can stop it (deleting the `!resp.ok` guard turns this test red)
+    const s = setup({ respond: () => Promise.resolve({ ok: false, status: 403, redirected: false, text: () => Promise.resolve(FRAGMENT_HTML) }) });
     s.content.innerHTML = 'BEFORE';
 
     click(s, s.trigger);
@@ -395,4 +400,96 @@ test('never insert a non-fragment: a 403 leaves the content untouched and shows 
 
     assert.equal(s.content.innerHTML, 'BEFORE');
     assert.equal(s.error.hasAttribute('hidden'), false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1 (M6): the guards above pin THEMSELVES (their bodies are real fragments); the sequence guard, Back and Retry are pinned here.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** A response with a distinguishing marker inside a valid fragment root. */
+function marked(marker) { return FRAGMENT_HTML.replace('data-fair-tab="shifts"', 'data-fair-tab="shifts" data-marker="' + marker + '"'); }
+const failing = () => Promise.resolve({ ok: false, status: 500, redirected: false, text: () => Promise.resolve('Server error'), json: () => Promise.reject(new Error('no json')) });
+const HOLE_SHIFT = { kind: 'shift', shiftInstanceId: 7, shiftTypeId: 3, date: '2026-12-15', moleculeId: 1, candidates: [], hardBlocked: [] };
+const FOCUS_SHIFT = { 'data-justice-hole-kind': 'shift', 'data-justice-hole-date': '2026-12-15', 'data-justice-hole-shift-instance': '7', 'data-justice-hole-rowid': '' };
+
+test('a late answer of an older load never overwrites a newer one (the first fetch resolves after the second)', async () => {
+    const pending = [];
+    const s = setup({ respond: (url) => new Promise((resolve) => pending.push({ url, resolve })) });
+    click(s, s.trigger);                                    // load 1: the drawer opens and asks for the fragment
+    const tab = s.n('a', { 'data-justice-fragment-link': '', href: '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=chores' });
+    s.content.appendChild(tab);
+    click(s, tab);                                          // load 2 starts while load 1 is still open
+    await settle();
+    assert.equal(pending.length, 2, 'two loads are in flight');
+
+    pending[1].resolve(ok(marked('second')));
+    await settle();
+    assert.equal(s.content.innerHTML, marked('second'));
+    pending[0].resolve(ok(marked('first')));
+    await settle();
+
+    assert.equal(s.content.innerHTML, marked('second'), 'the older answer arrived last and is dropped (deleting the `seq !== loadSeq` guard turns this red)');
+});
+
+test('Back in the candidates view shows the main view again, and a candidate answer that arrives later does not bring the list back', async () => {
+    const pending = [];
+    const s = setup({
+        respond: (url) => url.indexOf('handler=JusticeEligibility') >= 0 ? new Promise((resolve) => pending.push({ resolve })) : Promise.resolve(ok(FRAGMENT_HTML))
+    });
+    const cell = s.n('td', { 'data-justice-hole': '1', 'data-row-id': 'shiftinstance-7', 'data-date': '2026-12-15' });
+    s.doc.body.appendChild(cell);
+    click(s, cell);
+    await settle();
+    assert.equal(pending.length, 1, 'the eligibility answer is still open');
+
+    const event = click(s, s.back);
+    await settle();
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is back');
+    assert.equal(s.candidates.hasAttribute('hidden'), true);
+    assert.equal(s.loading.hasAttribute('hidden'), true);
+    assert.equal(cell.classList.contains('js-hole-active'), false, 'the highlight of the cell is gone');
+
+    pending[0].resolve(ok(HOLE_SHIFT));
+    await settle();
+
+    assert.equal(s.candidates.hasAttribute('hidden'), true, 'the late answer does not pop the candidates back open (deleting the `holeSeq++` of Back turns this red)');
+    assert.equal(s.content.hasAttribute('hidden'), false);
+});
+
+test('Back from a listed candidates view returns to the main view', async () => {
+    const s = setup({ respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(HOLE_SHIFT) : ok(FRAGMENT_HTML)) });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    click(s, focusItem(s, root, FOCUS_SHIFT));
+    await settle();
+    assert.equal(s.candidates.hasAttribute('hidden'), false, 'the list is shown');
+    assert.equal(s.content.hasAttribute('hidden'), true);
+
+    click(s, s.back);
+
+    assert.equal(s.candidates.hasAttribute('hidden'), true);
+    assert.equal(s.content.hasAttribute('hidden'), false);
+    assert.equal(s.error.hasAttribute('hidden'), true);
+});
+
+test('Retry after a failed first load asks for the fragment again and shows it', async () => {
+    let n = 0;
+    const s = setup({ respond: () => (++n === 1 ? failing() : Promise.resolve(ok(FRAGMENT_HTML))) });
+    click(s, s.trigger);
+    await settle();
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the first load failed: the error state is shown');
+    assert.equal(s.errorMsg.textContent, 'Could not load Justice data.');
+
+    const event = click(s, s.retry);
+    await settle();
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(s.calls.length, 2);
+    assert.equal(s.calls[1].url, FRAGMENT);
+    assert.equal(s.content.innerHTML, FRAGMENT_HTML);
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is shown');
+    assert.equal(s.error.hasAttribute('hidden'), true);
 });
