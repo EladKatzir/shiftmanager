@@ -57,6 +57,12 @@
     var choreTypeId = null;
     /** The Where-to-focus item (inside the drawer) that opened the candidates, or null for a grid cell: Back returns the keyboard focus to it. */
     var holeOrigin = null;
+    /**
+     * What had the keyboard focus inside the drawer when the current load STARTED. It has to be taken before the loading swap hides the content:
+     * a browser blurs a focused element whose container stops being rendered, so by the time the answer arrives the focus is on <body>.
+     * Kept across loads (a second load starts when the focus is already gone) until the latest one ends.
+     */
+    var pendingFocus = null;
 
     function $(sel, root) {
         return (root || document).querySelector(sel);
@@ -103,10 +109,10 @@
         return false;
     }
 
-    /** The focus is gone: on the page body, outside the drawer, or on something the drawer has hidden or removed. */
+    /** The focus is gone: on the page body, or on something of the drawer that is hidden or removed. A focus the person put elsewhere is not "lost". */
     function focusLost() {
         var active = document.activeElement;
-        return !active || active === document.body || !drawer.contains(active) || insideHidden(active);
+        return !active || active === document.body || (drawer.contains(active) && insideHidden(active));
     }
 
     function focusElement(el) {
@@ -241,10 +247,14 @@
      */
     function loadFragment(url) {
         if (!drawer) return;
+        // BEFORE anything is hidden: the focus is still where the person left it (see pendingFocus).
+        var memo = rememberFocus();
+        if (memo) pendingFocus = memo;
         if (!isSitePath(url)) {
             isLoading = false;
             loadFailed = true;
-            if (!candidatesActive) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+            if (!candidatesActive) showLoadError();
+            pendingFocus = null;
             return;
         }
         var seq = ++loadSeq;
@@ -266,7 +276,6 @@
             }
             var content = $('[data-justice-content]', drawer);
             if (!content) throw new Error('No fragment target');
-            var focusMemo = rememberFocus();
             content.innerHTML = text;
             lastGoodUrl = url;
             hasContent = true;
@@ -275,15 +284,23 @@
             if (isOpen()) activateChoreHoles();
             if (!candidatesActive && !holeLoading) {
                 showMainView();
-                restoreFocus(focusMemo);
+                restoreFocus(pendingFocus);
             }
+            pendingFocus = null;
         }).catch(function (err) {
             if (seq !== loadSeq) return;
             isLoading = false;
             loadFailed = true;
             console.error('[Justice] fragment load failed', err);
-            if (!candidatesActive && !holeLoading) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+            if (!candidatesActive && !holeLoading) showLoadError();
+            pendingFocus = null;
         });
+    }
+
+    /** The error state for a failed load; a person who was working in the drawer lands on Retry instead of <body>. */
+    function showLoadError() {
+        showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+        if (pendingFocus) focusElement($('[data-justice-retry]', drawer));
     }
 
     /** Reload the main view: Retry, and after "Make it real" succeeds, so the numbers reflect the new assignment. */
