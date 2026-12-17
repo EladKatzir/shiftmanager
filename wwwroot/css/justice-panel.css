@@ -274,6 +274,8 @@
     margin-bottom: 0.25rem;
 }
 .justice-candidates__back {
+    /* a <button class="btn btn-ghost">: no global text colour, so the browser's black ButtonText would show on the dark drawer (1.33:1) */
+    color: var(--text);
     padding: 0.2rem 0.5rem;
     line-height: 1;
 }
