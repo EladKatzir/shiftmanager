@@ -1,0 +1,670 @@
+/* =====================================================================
+   Justice tabs - the shared renderer (plan 10, batch B2).
+
+   Styles Pages/Shared/Justice/_JusticeTabs.cshtml and _JusticeTable.cshtml:
+   the full page's wide table and the 380 px drawer's compact rows. Linked
+   directly by the pages that render them (not @imported by site.css).
+
+   Rules this file keeps (each one is pinned by a test):
+   - Only theme tokens (var(--...)) carry a colour, never a per-theme
+     override, so one rule serves the light and the dark theme
+     (JusticeTabsContrastTests: nine pairs x two themes).
+   - No opacity anywhere: grey rows and locked rows are dimmed by COLOUR
+     (--text-muted), because an opacity multiplies into the lock badge, the
+     chips and the tags (JusticeTabsCssSourceTests, finding F-4).
+   - Logical properties only (inset-inline-*, margin-inline-*, padding-inline-*,
+     border-inline-*, text-align: start): the page is RTL in Hebrew.
+   - Muted text (--text-muted) is never put on --surface-soft (about 4.3:1):
+     grey and locked rows get no hover tint.
+   - The [hidden] attribute always wins (a detail row, a collapsed grey row).
+   ===================================================================== */
+
+.justice-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+}
+
+.justice-tabs__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+}
+
+/* [hidden] must win: the detail rows and the collapsed grey rows live outside .justice-drawer on the full page. */
+.justice-tabs [hidden] {
+    display: none !important;
+}
+
+/* ---- tab nav ------------------------------------------------------------ */
+.justice-tabs__nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    border-block-end: 1px solid var(--border);
+}
+
+.justice-tabs__link {
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+    color: var(--text);
+    text-decoration: none;
+    border-block-end: 2px solid transparent;
+    margin-block-end: -1px;
+}
+
+.justice-tabs__link:hover {
+    background: var(--surface-soft);
+}
+
+.justice-tabs__link[aria-current="page"] {
+    font-weight: 700;
+    border-block-end-color: var(--primary);
+}
+
+/* ---- controls ----------------------------------------------------------- */
+.justice-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.justice-form__label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.justice-form select,
+.justice-form input[type="date"] {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    font: inherit;
+    font-size: 13px;
+    min-inline-size: 0;
+}
+
+.justice-compare__custom {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.justice-compare__custom summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.justice-period {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.justice-period__steps {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.justice-period__step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.75rem;
+    min-block-size: 1.75rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+}
+
+.justice-period__step--off {
+    background: var(--surface-soft);
+    color: var(--text);
+    border-color: var(--border);
+}
+
+/* the arrows point the reading direction: flip them in Hebrew */
+[dir="rtl"] .justice-period__step > span {
+    display: inline-block;
+    transform: scaleX(-1);
+}
+
+.justice-period__range {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.justice-period__kinds,
+.justice-segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--surface);
+    align-self: flex-start;
+}
+
+.justice-period__kind,
+.justice-segmented a {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px;
+    background: var(--surface);
+}
+
+.justice-period__kind + .justice-period__kind,
+.justice-segmented a + a {
+    border-inline-start: 1px solid var(--border);
+}
+
+.justice-period__kind[aria-current="true"],
+.justice-segmented a[aria-current="true"] {
+    background: var(--info-soft);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.justice-note,
+.justice-basis-help,
+.justice-basis-note,
+.justice-compare-note,
+.justice-compare-length,
+.justice-desk-caption,
+.justice-noscope {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text);
+}
+
+.justice-compare-active {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    align-self: flex-start;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    background: var(--info-soft);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    font-size: 12.5px;
+}
+
+.justice-compare-active__clear,
+.justice-desk-back {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.justice-breadcrumb__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+}
+
+.justice-breadcrumb__list li + li::before {
+    content: "\203A";
+    margin-inline-end: var(--space-1);
+}
+
+[dir="rtl"] .justice-breadcrumb__list li + li::before {
+    content: "\2039";
+}
+
+.justice-breadcrumb__list a {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.justice-breadcrumb__list [aria-current="page"] {
+    font-weight: 700;
+}
+
+.justice-tabs__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* ---- a block: title, sentences, the compare caption ---------------------- */
+.fair-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+}
+
+.fair-block__title {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text);
+}
+
+.fair-summary,
+.fair-compare-caption {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.fair-notcounted-caption {
+    margin: 0;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    font-size: 12.5px;
+    background: var(--surface);
+    color: var(--text-muted);
+}
+
+/* ---- the full page's table ------------------------------------------------ */
+.fair-scroll {
+    overflow-x: auto;
+    max-inline-size: 100%;
+}
+
+.fair-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    background: var(--surface);
+}
+
+.fair-table td,
+.fair-table th,
+.fair-table.jt td,
+.fair-table.jt th {
+    color: var(--text);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+    border-block-end: 1px solid var(--border);
+    text-align: start;
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 13px;
+    vertical-align: middle;
+}
+
+.fair-table thead th,
+.fair-table.jt thead th {
+    background: var(--surface-soft);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* numbers are dir="ltr": centre them (and their headers), so a header sits over its figures in both directions */
+.fair-table td[dir="ltr"],
+.fair-table td.fair-total,
+.fair-table td.fair-col--breakdown,
+.fair-table th.fair-col--breakdown,
+.fair-table th[data-fair-col="total"],
+.fair-table th[data-fair-col="then"],
+.fair-table th[data-fair-col="change"],
+.fair-table th[data-fair-col="people"],
+.fair-table th[data-fair-col="perperson"],
+.fair-table th[data-fair-col="thenperperson"],
+.fair-table th[data-fair-col="count"],
+.fair-table th[data-fair-col="expected"],
+.fair-table th[data-fair-col="diff"],
+.fair-table th[data-fair-col="pct"] {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.fair-sort,
+.fair-expand,
+.fair-toggle {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-align: start;
+}
+
+.fair-sort:hover {
+    text-decoration: underline;
+}
+
+.fair-table th[aria-sort="ascending"] .fair-sort::after {
+    content: " \25B2";
+    font-size: 9px;
+}
+
+.fair-table th[aria-sort="descending"] .fair-sort::after {
+    content: " \25BC";
+    font-size: 9px;
+}
+
+.fair-name {
+    min-inline-size: 9rem;
+}
+
+.fair-name a,
+.fair-crow__name a,
+.fair-crow__l1 a {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.fair-expand:hover .fair-name__text,
+.fair-expand:hover bdi {
+    text-decoration: underline;
+}
+
+.fair-expand--icon {
+    margin-inline-start: var(--space-2);
+    padding-inline: var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.fair-expand[aria-expanded="true"] > span[aria-hidden="true"] {
+    display: inline-block;
+    transform: rotate(180deg);
+}
+
+.fair-tag {
+    margin-inline-start: var(--space-2);
+    padding-inline: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+}
+
+.fair-muted-label {
+    margin-inline-start: var(--space-2);
+    font-size: 11px;
+    font-style: italic;
+}
+
+.fair-muted-glyph,
+.fair-lock {
+    margin-inline-end: var(--space-1);
+}
+
+.fair-lock {
+    margin-inline-start: var(--space-1);
+}
+
+.fair-sub {
+    display: block;
+    font-size: 11px;
+}
+
+/* total cell: bar over the exact figure, chip after it */
+.fair-total {
+    min-inline-size: 7rem;
+}
+
+.fair-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.fair-bar {
+    position: relative;
+    display: flex;
+    inline-size: 100%;
+    block-size: 6px;
+    margin-block-end: 3px;
+    background: var(--surface-soft);
+    border-radius: 3px;
+}
+
+.fair-bar__done {
+    inline-size: calc(var(--done) * 1%);
+    block-size: 100%;
+    background: var(--info);
+    border-radius: 3px;
+}
+
+.fair-bar__plan {
+    box-sizing: border-box;
+    inline-size: calc(var(--plan) * 1%);
+    block-size: 100%;
+    border: 1px dashed var(--info);
+    background: transparent;
+}
+
+.fair-bar__avg {
+    position: absolute;
+    inset-block: -2px;
+    inset-inline-start: calc(var(--avg) * 1%);
+    inline-size: 2px;
+    background: var(--text);
+}
+
+.fair-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-inline-start: var(--space-2);
+    padding-block: 1px;
+    padding-inline: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.fair-chip--over {
+    background: var(--warning-soft);
+    color: var(--text);
+}
+
+.fair-chip--under {
+    background: var(--info-soft);
+    color: var(--text);
+}
+
+.fair-cell--over,
+.fair-table td.fair-cell--over {
+    background: var(--warning-soft);
+    color: var(--text);
+}
+
+.fair-cell--under,
+.fair-table td.fair-cell--under {
+    background: var(--info-soft);
+    color: var(--text);
+}
+
+.fair-table .fair-then,
+.fair-table .fair-change {
+    color: var(--text);
+}
+
+.fair-table .fair-change {
+    font-weight: 600;
+}
+
+.fair-table tr.drillable {
+    cursor: pointer;
+}
+
+.fair-table tr.drillable:not(.fair-row--muted):hover {
+    background: var(--surface-soft);
+}
+
+.fair-divider th,
+.fair-divider {
+    font-size: 12px;
+}
+
+.fair-divider .fair-toggle {
+    font-weight: 600;
+}
+
+/* grey rows ("not counted", a group without people) and locked rows: dimmed by colour, never by opacity.
+   Declared after the base cell rule on purpose (same specificity as .fair-table.jt td). */
+.fair-table .fair-row--muted td,
+.fair-table .fair-row--muted th {
+    color: var(--text-muted);
+}
+
+.fair-table .fair-row--locked td,
+.fair-table .fair-row--locked th {
+    color: var(--text-muted);
+}
+
+/* the expanded detail of a row */
+.fair-detail td {
+    background: var(--surface-soft);
+}
+
+.fair-detail__body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+}
+
+.fair-detail__ranges,
+.fair-detail__types {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.fair-detail__title {
+    margin: 0;
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.fair-range {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: baseline;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+}
+
+.fair-range__label {
+    min-inline-size: 5rem;
+}
+
+.fair-range__then {
+    font-size: 12px;
+}
+
+/* ---- the drawer's compact rows ------------------------------------------- */
+.fair-clist-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.fair-clist-tools__label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.fair-clist-tools__select {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    font: inherit;
+    font-size: 13px;
+}
+
+.fair-clist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.fair-crow {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-3);
+}
+
+.fair-crow.fair-row--muted,
+.fair-crow.fair-row--locked {
+    color: var(--text-muted);
+}
+
+.fair-crow__l1 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    font-weight: 600;
+}
+
+.fair-crow__l2,
+.fair-crow__l3 {
+    margin-block-start: 2px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+}
+
+.fair-crow__detail {
+    margin-block-start: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px dashed var(--border-strong);
+    font-size: 12px;
+}
+
+.fair-notcounted {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+div.fair-notcounted > .fair-divider {
+    font-size: 12px;
+}
+
+/* ---- narrow screens: the full page's table scrolls inside .fair-scroll, never the page ---- */
+@media (max-width: 560px) {
+    .justice-period {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
