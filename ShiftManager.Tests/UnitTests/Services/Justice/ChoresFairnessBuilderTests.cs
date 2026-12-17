@@ -534,6 +534,35 @@ public class ChoresFairnessBuilderTests
     }
 
     [Fact]
+    public async Task StartPath_IsNotUsed_WhenAPartialPathIsAsked()
+    {
+        using var world = new JusticeB3World();
+        world.Multi();
+
+        // Plan step 0: the start path is only for a first load (no path asked for). A half-filled path is normalised, never
+        // replaced. The viewer job type 2 would send a start path to desk 11 (see the first start-path fact); it must not.
+
+        // A molecule without a job type above it is dropped: the area level (job types), the root crumb only.
+        var moleculeOnly = await ViewAsync(world,
+            JusticeB3World.ChoresQuery(new ChoresPath(null, 1, null), preferredMoleculeId: 1, viewerJobTypeId: 2));
+
+        var jobTypes = moleculeOnly.Tables.Single();
+        jobTypes.RowKind.Should().Be(FairnessRowKind.JobType);
+        jobTypes.Rows.Select(r => r.DomId).Should().BeEquivalentTo("j1", "j2");
+        moleculeOnly.Breadcrumb.Should().ContainSingle().Which.Id.Should().BeNull();
+
+        // A desk without a molecule above it is dropped: the molecule level of job type 1, not the start path's job type 2.
+        var deskWithoutMolecule = await ViewAsync(world,
+            JusticeB3World.ChoresQuery(new ChoresPath(1, null, 10), preferredMoleculeId: 1, viewerJobTypeId: 2));
+
+        var molecules = deskWithoutMolecule.Tables.Single();
+        molecules.RowKind.Should().Be(FairnessRowKind.Molecule);
+        molecules.Rows.Select(r => r.DomId).Should().BeEquivalentTo("m1", "m2");
+        deskWithoutMolecule.Breadcrumb.Select(c => (c.Level, c.Id, c.AutoSkipped)).Should().Equal(
+            (FairnessRowKind.JobType, (int?)null, false), (FairnessRowKind.JobType, 1, false));
+    }
+
+    [Fact]
     public async Task Breadcrumb_ChosenLevelsAreNotAutoSkipped_ButSkippedOnesAre()
     {
         using var world = new JusticeB3World();
