@@ -576,3 +576,79 @@ test('Apply inside the custom dates with a date missing does not turn the compar
     assert.equal(s.calls[s.calls.length - 1].url, '/Admin/Analytics?handler=Fragment&host=shifts&basis=equalshare&cmp=prev&cmpFrom=&cmpTo=2026-11-07',
         'the form is sent as it stands: the server reads the list');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Fix round 1 (I4): error recovery of the drawer.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+const BAD_TAB = '/Admin/Analytics?handler=Fragment&host=shifts&fmol=1&tab=chores&period=week&from=2026-12-13';
+
+test('after the candidate list failed to load, Retry brings the main view back (the candidates flag no longer holds the fragment back)', async () => {
+    const s = setup({ respond: (url) => (url.indexOf('handler=JusticeEligibility') >= 0 ? failing() : Promise.resolve(ok(FRAGMENT_HTML))) });
+    click(s, s.trigger);
+    await settle();
+    const root = fragmentRoot(s);
+    click(s, focusItem(s, root, FOCUS_SHIFT));
+    await settle();
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the candidates failed: the error state is shown');
+    assert.equal(s.errorMsg.textContent, 'Couldn’t load candidates.');
+
+    click(s, s.retry);
+    await settle();
+
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is shown again');
+    assert.equal(s.error.hasAttribute('hidden'), true, 'the error is gone');
+    assert.equal(s.loading.hasAttribute('hidden'), true);
+    assert.equal(s.candidates.hasAttribute('hidden'), true);
+});
+
+test('a failed in-drawer navigation: Retry asks for the last GOOD view, not for the address that failed', async () => {
+    const s = setup({ respond: (url) => (url === BAD_TAB ? failing() : Promise.resolve(ok(FRAGMENT_HTML))) });
+    click(s, s.trigger);
+    await settle();
+    const tab = s.n('a', { 'data-justice-fragment-link': '', href: BAD_TAB });
+    s.content.appendChild(tab);
+    click(s, tab);
+    await settle();
+    assert.equal(s.calls[s.calls.length - 1].url, BAD_TAB);
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the tab did not load: the error state is shown');
+
+    click(s, s.retry);
+    await settle();
+
+    assert.equal(s.calls[s.calls.length - 1].url, FRAGMENT, 'Retry goes back to the last good address');
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is shown');
+    assert.equal(s.error.hasAttribute('hidden'), true);
+    assert.equal(s.content.innerHTML, FRAGMENT_HTML);
+});
+
+test('a failed in-drawer navigation: closing and opening the drawer again returns to the last good view', async () => {
+    const s = setup({ respond: (url) => (url === BAD_TAB ? failing() : Promise.resolve(ok(FRAGMENT_HTML))) });
+    click(s, s.trigger);
+    await settle();
+    const tab = s.n('a', { 'data-justice-fragment-link': '', href: BAD_TAB });
+    s.content.appendChild(tab);
+    click(s, tab);
+    await settle();
+    assert.equal(s.error.hasAttribute('hidden'), false);
+
+    click(s, s.closeBtn);
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.calls[s.calls.length - 1].url, FRAGMENT, 'opening again reloads the last good view');
+    assert.equal(s.content.hasAttribute('hidden'), false);
+    assert.equal(s.error.hasAttribute('hidden'), true);
+});
+
+test('opening the drawer again after a SUCCESSFUL load does not fetch again (the failure path is the only one that reloads)', async () => {
+    const s = setup();
+    click(s, s.trigger);
+    await settle();
+    click(s, s.closeBtn);
+    click(s, s.trigger);
+    await settle();
+
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.content.hasAttribute('hidden'), false);
+});
