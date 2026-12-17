@@ -111,7 +111,7 @@ public class JusticeTabsContrastTests
         new("3 locked-row text", [(".fair-table .fair-row--locked td", "color"), (".fair-table .fair-row--locked th", "color")], (Row, "background"), 4.5),
         new("4 over chip", [(".fair-chip--over", "color")], (".fair-chip--over", "background"), 4.5),
         new("5 under chip", [(".fair-chip--under", "color")], (".fair-chip--under", "background"), 4.5),
-        new("6 flagged breakdown cell", [(".fair-cell--over", "color"), (".fair-cell--under", "color")], (".fair-cell--over", "background"), 4.5),
+        new("6 flagged breakdown cell", [(".fair-cell--over", "color"), (".fair-cell--under", "color"), (".fair-table .fair-row--locked td.fair-cell--over", "color"), (".fair-table .fair-row--locked td.fair-cell--under", "color")], (".fair-cell--over", "background"), 4.5),
         new("7 compare change", [(".fair-table .fair-change", "color"), (".fair-table .fair-then", "color")], (Row, "background"), 4.5),
         new("8 bar fill (non-text)", [(".fair-bar__done", "background")], (Row, "background"), 3.0),
         new("9 average tick (non-text)", [(".fair-bar__avg", "background")], (Row, "background"), 3.0),
@@ -139,7 +139,8 @@ public class JusticeTabsContrastTests
         var all = new List<string>();
         foreach (var (selector, property) in pair.Foregrounds)
         {
-            // pair 6: the tinted cell is checked on BOTH of its tints (over on warning-soft, under on info-soft)
+            // pair 6: the tinted cell is checked on BOTH of its tints (over on warning-soft, under on info-soft); the locked row's tinted
+            // cell (its own foreground rule, declared after the muted locked-row colour) is one of the foregrounds, so the later rule cannot win back a failing colour
             var backgrounds = pair.Name.StartsWith("6 ", StringComparison.Ordinal)
                 ? new[] { Resolve(theme, pair.Name, ".fair-cell--over", "background"), Resolve(theme, pair.Name, ".fair-cell--under", "background") }
                 : new[] { background };

@@ -554,6 +554,13 @@
     margin: 0;
     padding: 0;
     display: flex;
+/* a locked row can still carry a flagged (tinted) cell: the muted text on a warning-soft / info-soft tint fails AA in the light theme,
+   so the tint keeps the body text colour. After the locked rule on purpose (same specificity). */
+.fair-table .fair-row--locked td.fair-cell--over,
+.fair-table .fair-row--locked td.fair-cell--under {
+    color: var(--text);
+}
+
     flex-direction: column;
     gap: var(--space-1);
 }
