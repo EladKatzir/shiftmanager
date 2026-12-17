@@ -11,9 +11,10 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// dark theme. Nine foreground / background pairs, each in both themes (18 cases): seven TEXT pairs at 4.5:1 (body text on the
 /// table, the muted text of grey rows, the locked-row text, the over chip, the under chip, a tinted breakdown cell, the compare
 /// change) and two NON-TEXT pairs at 3:1 (the bar fill and the average tick against the row background).
-/// B6 (plan 7.7) adds two TEXT pairs from the drawer's stylesheet (<c>justice-panel.css</c>), the two colours the B5 e2e probe found wrong on the
-/// dark surface and B5 fixed: the "where to focus" deficit pill against its own soft background, and the drawer's close and back buttons
-/// against the drawer surface. Eleven pairs, 22 cases; each pair names the stylesheet its selectors live in.
+/// B6 (plan 7.7) adds three TEXT pairs from the drawer's stylesheet (<c>justice-panel.css</c>), the colours the B5 e2e probe found wrong on the
+/// dark surface and B5 fixed: the "where to focus" deficit pill against its own soft background, the drawer's close button against the
+/// surface it sits on (the header's soft surface, and the drawer surface behind it), and the candidates view's back button against the
+/// drawer surface. Twelve pairs, 24 cases; each pair names the stylesheet its selectors live in.
 ///
 /// Built with the same AA helpers as <c>JusticeLockedRowDimTests</c> (copied, not shared: that test file is not touched): the
 /// declarations of a rule are read from the stylesheet text, every <c>var(--token)</c> is resolved from tokens.css for the theme, and the
@@ -104,15 +105,16 @@ public class JusticeTabsContrastTests
         return (hi + 0.05) / (lo + 0.05);
     }
 
-    // ---- the eleven pairs --------------------------------------------------------------------------------------------------------
+    // ---- the twelve pairs --------------------------------------------------------------------------------------------------------
     // Review round 1 (M9): pair 1 also carries the Apply buttons of the page's forms (.justice-form__apply, found black on the dark surface by the B5 e2e probe):
     // body text and the Apply button text both sit on the page / table surface, so one row serves both and the nine-pair count is unchanged.
 
     /// <summary>
     /// One pair: the foreground (selector, property) against the background (selector, property), at least <paramref name="Minimum"/>:1; both
-    /// are read from <paramref name="Stylesheet"/> (the shared renderer's stylesheet unless the pair says the drawer's).
+    /// are read from <paramref name="Stylesheet"/> (the shared renderer's stylesheet unless the pair says the drawer's). A pair whose
+    /// foreground can sit on more than one surface lists the others in <paramref name="AlsoOn"/>; every foreground is checked on each.
     /// </summary>
-    private sealed record Pair(string Name, (string Selector, string Property)[] Foregrounds, (string Selector, string Property) Background, double Minimum, string Stylesheet = TabsSheet);
+    private sealed record Pair(string Name, (string Selector, string Property)[] Foregrounds, (string Selector, string Property) Background, double Minimum, string Stylesheet = TabsSheet, (string Selector, string Property)[]? AlsoOn = null);
 
     private const string Row = ".fair-table";
 
@@ -128,7 +130,8 @@ public class JusticeTabsContrastTests
         new("8 bar fill (non-text)", [(".fair-bar__done", "background")], (Row, "background"), 3.0),
         new("9 average tick (non-text)", [(".fair-bar__avg", "background")], (Row, "background"), 3.0),
         new("10 focus deficit pill", [(".justice-focus-list__deficit", "color")], (".justice-focus-list__deficit", "background"), 4.5, PanelSheet),
-        new("11 drawer controls (close, back)", [(".justice-drawer__close", "color"), (".justice-candidates__back", "color")], (".justice-drawer", "background"), 4.5, PanelSheet),
+        new("11 drawer close button (header, drawer)", [(".justice-drawer__close", "color")], (".justice-drawer__header", "background"), 4.5, PanelSheet, [(".justice-drawer", "background")]),
+        new("12 candidates back button (drawer)", [(".justice-candidates__back", "color")], (".justice-drawer", "background"), 4.5, PanelSheet),
     ];
 
     public static TheoryData<int, string> Cases()
@@ -146,7 +149,7 @@ public class JusticeTabsContrastTests
     [MemberData(nameof(Cases))]
     public void Pair_MeetsItsMinimumContrast_InTheTheme(int index, string theme)
     {
-        Pairs.Should().HaveCount(11, "plan 10 section 5.4 names nine pairs and B6 adds two (the drawer's deficit pill and controls), each in two themes");
+        Pairs.Should().HaveCount(12, "plan 10 section 5.4 names nine pairs and B6 adds three (the drawer's deficit pill, close button and back button), each in two themes");
         var pair = Pairs[index];
         var background = Resolve(theme, pair.Name, pair.Stylesheet, pair.Background.Selector, pair.Background.Property);
         var report = new List<string>();
@@ -157,7 +160,7 @@ public class JusticeTabsContrastTests
             // cell (its own foreground rule, declared after the muted locked-row colour) is one of the foregrounds, so the later rule cannot win back a failing colour
             var backgrounds = pair.Name.StartsWith("6 ", StringComparison.Ordinal)
                 ? new[] { Resolve(theme, pair.Name, pair.Stylesheet, ".fair-cell--over", "background"), Resolve(theme, pair.Name, pair.Stylesheet, ".fair-cell--under", "background") }
-                : new[] { background };
+                : new[] { background }.Concat((pair.AlsoOn ?? []).Select(o => Resolve(theme, pair.Name, pair.Stylesheet, o.Selector, o.Property))).ToArray();
             var foreground = Resolve(theme, pair.Name, pair.Stylesheet, selector, property);
             foreach (var bg in backgrounds)
             {
