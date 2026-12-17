@@ -47,17 +47,32 @@ public class JobTypeService : IJobTypeService
         var molecule = await _db.Molecules.FirstOrDefaultAsync(m => m.Id == moleculeId);
         if (molecule == null) return new List<JobType>();
 
-        var isWorkforce = molecule.Type == Models.Support.MoleculeType.Workforce
-                        || molecule.Type == Models.Support.MoleculeType.Helper;
-
-        return await _db.JobTypes.IgnoreQueryFilters()
-            .Where(jt => jt.IsActive
-                && jt.AreaId == molecule.AreaId
-                && (jt.MoleculeId == null || jt.MoleculeId == moleculeId)
-                && (isWorkforce || !jt.IsWorkforceOnly))
+        return await JobTypesOfMolecule(_db.JobTypes.IgnoreQueryFilters(), molecule)
             .OrderBy(jt => jt.SortOrder)
             .ThenBy(jt => jt.Name)
             .ToListAsync();
+    }
+
+    /// <summary>
+    /// The job types a molecule offers: active, of the molecule's own area, of no molecule or of this one, and (a workforce-only
+    /// type) only on a Workforce or Helper molecule. The one rule behind <see cref="GetJobTypesForMoleculeAsync"/> and the Justice
+    /// Shifts tab's job-type picker (plan 4.7 Shifts step 8); the caller picks the source (JobType has no tenant filter, but
+    /// callers read it with the filters ignored) and the order (<c>SortOrder</c>, then <c>Name</c>).
+    /// </summary>
+    internal static IQueryable<JobType> JobTypesOfMolecule(IQueryable<JobType> jobTypes, Molecule molecule)
+    {
+        ArgumentNullException.ThrowIfNull(jobTypes);
+        ArgumentNullException.ThrowIfNull(molecule);
+
+        var moleculeId = molecule.Id;
+        var areaId = molecule.AreaId;
+        var isWorkforce = molecule.Type == Models.Support.MoleculeType.Workforce
+                        || molecule.Type == Models.Support.MoleculeType.Helper;
+
+        return jobTypes.Where(jt => jt.IsActive
+            && jt.AreaId == areaId
+            && (jt.MoleculeId == null || jt.MoleculeId == moleculeId)
+            && (isWorkforce || !jt.IsWorkforceOnly));
     }
 
     public async Task<List<JobType>> GetAllJobTypesAsync()
