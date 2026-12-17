@@ -206,22 +206,36 @@ public sealed record UnfilledHole(
 // ===================================================================================
 
 /// <summary>
-/// Identifies which hole the user wants to fill, plus the parent calendar's scope so the service
-/// can rank candidates correctly.
+/// Identifies which hole the user wants to fill (plan 10, section 4.9). The host handler fills it, the service reads WHO may be
+/// offered from the reach fields and WHICH average each candidate is measured against from the group fields.
 /// </summary>
+/// <param name="Kind">"shift" | "chore" | "onduty".</param>
+/// <param name="ShiftInstanceId">Shift holes: the instance that is short.</param>
+/// <param name="Date">The hole's day.</param>
+/// <param name="CompanyId">The REACH desk: shift = the instance's desk; chore = the target's desk; null on-call.</param>
+/// <param name="JobTypeId">The REACH filter (shift only): <c>ShiftType.JobTypeId</c>; a candidate with no job type always passes.</param>
+/// <param name="GroupJobTypeId">The COMPARISON-GROUP job type (shift only): the shift type's own, else the calendar's validated one, else null.</param>
+/// <param name="DutyTypeValue">On-call holes: the duty type.</param>
+/// <param name="MoleculeId">The host molecule (chore / on-call validation and the shift group); the molecule the page is on.</param>
+/// <param name="AreaId">The molecule's area (the on-call pool is area-wide).</param>
+/// <param name="TargetUserId">Chore holes: the person whose row the hole is.</param>
+/// <param name="Period">The period the numbers are measured over (the drawer's, capped at 92 days).</param>
 public sealed record HoleSelector(
-    string Kind,                        // "shift" | "chore" | "onduty"
+    string Kind,
     int? ShiftInstanceId,
     DateOnly Date,
     int? CompanyId,
     int? JobTypeId,
+    int? GroupJobTypeId,
     int? DutyTypeValue,
-    int? MoleculeId,                    // required for chore/onduty BusyService validation; null for shifts (resolved via company join)
-    JusticeQuery ParentScope);          // used to compute current Actual / Expected / spread
+    int? MoleculeId,
+    int? AreaId,
+    int? TargetUserId,
+    FairnessPeriod Period);
 
 /// <summary>
 /// Ranked candidate list returned by GetEligibleCandidatesAsync.
-/// Candidates are ordered least-loaded-first (most negative deviation %).
+/// Candidates are ordered in-group first, then fewest-vs-the-average first (plan 10, section 4.9).
 /// HardBlocked candidates are returned in a separate list so the drawer can collapse them.
 /// </summary>
 public sealed record EligibleCandidatesViewModel(
@@ -229,14 +243,21 @@ public sealed record EligibleCandidatesViewModel(
     List<RankedCandidate> Candidates,           // visible, ranked best-fit first
     List<RankedCandidate> HardBlocked);         // collapsed at bottom; included for transparency
 
+/// <summary>
+/// One person the helper may offer, with their figures in the group they are measured against. <see cref="Total"/>,
+/// <see cref="Average"/> and <see cref="Difference"/> are RAW base units (shifts, chore minutes, days); <see cref="InPool"/> = the
+/// person counts in that group (a non-member is listed after the divider).
+/// </summary>
 public sealed record RankedCandidate(
     int UserId,
     string DisplayName,
     string? AvatarUrl,
-    decimal Actual,
-    decimal Expected,
-    decimal? DeviationPercent,
-    DeviationBand Band,
+    decimal Total,
+    decimal Average,
+    decimal Difference,
+    FlagDirection Flag,
+    FairnessUnit Unit,
+    bool InPool,
     CandidateEligibility Eligibility);
 
 /// <summary>
@@ -255,14 +276,20 @@ public sealed record CandidateEligibility(
 /// </summary>
 public sealed record SimulatedAssignment(
     int UserId,
-    HoleSelector Hole);
+    HoleSelector Hole,
+    int? ChoreTypeId);
 
+/// <summary>
+/// The candidate's figures in their own comparison group before and after the hypothetical assignment (plan 10, section 4.9).
+/// Raw base units, like <see cref="RankedCandidate"/>; the host handler formats them.
+/// </summary>
 public sealed record ImpactPreviewViewModel(
-    decimal SpreadIndexBefore,
-    int SpreadSeverityBefore,
-    decimal SpreadIndexAfter,
-    int SpreadSeverityAfter,
-    decimal CandidateActualBefore,
-    decimal CandidateActualAfter,
-    decimal? CandidateDeviationBefore,
-    decimal? CandidateDeviationAfter);
+    decimal TotalBefore,
+    decimal TotalAfter,
+    decimal AverageBefore,
+    decimal AverageAfter,
+    FlagDirection FlagBefore,
+    FlagDirection FlagAfter,
+    decimal DifferenceAfter,
+    FairnessUnit Unit,
+    bool InPool);
