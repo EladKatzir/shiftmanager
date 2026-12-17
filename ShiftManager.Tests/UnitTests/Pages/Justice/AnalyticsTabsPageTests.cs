@@ -388,6 +388,25 @@ public sealed class AnalyticsTabsPageTests : IDisposable
         model.Tabs.FocusOwnAreaOnly.Should().BeTrue();
     }
 
+    /// <summary>
+    /// Review round 1 (I2), plan 4.8: "when the host molecule is null or its area differs from the viewed area, the on-call list is empty and the partial
+    /// shows Justice_Panel_FocusOwnArea". Without a readable <c>fmol</c> the drawer used to render "every on-call day is covered" instead.
+    /// </summary>
+    [Theory]
+    [InlineData("handler=Fragment&host=onduty&tab=oncall&area=1", "no fmol at all")]
+    [InlineData("handler=Fragment&host=onduty&tab=oncall&area=1&fmol=9", "an fmol the viewer may not read")]
+    public async Task Focus_OnCall_WithoutAReadableHostMolecule_SaysTheListIsForTheOwnAreaOnly_NotThatEveryDayIsCovered(string query, string why)
+    {
+        _kit.Allow([1, 3], AllDesks, [1, 2]);
+        var model = _kit.FakeModel(query);
+
+        await model.OnGetFragmentAsync(CancellationToken.None);
+
+        _kit.FocusCalls.Should().BeEmpty(why);
+        model.Tabs.Focus.Should().BeEmpty(why);
+        model.Tabs.FocusOwnAreaOnly.Should().BeTrue(why);
+    }
+
     [Fact]
     public async Task Focus_Chores_AnFmolOutsideTheViewedArea_IsNotUsed()
     {
