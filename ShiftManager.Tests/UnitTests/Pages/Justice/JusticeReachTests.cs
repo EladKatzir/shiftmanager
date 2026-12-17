@@ -169,15 +169,17 @@ public sealed class JusticeReachTests : IDisposable
 
     // ---- how a HoleSelector is built (the only lines the re-base touches) -------------------------------------------------
 
+    private static readonly FairnessPeriod Period = new(FairnessPeriodKind.Custom, Day.AddDays(-15), Day.AddDays(15), false);
+
     private static HoleSelector ShiftHole(int desk, int? jobType) => new(
-        Kind: "shift", ShiftInstanceId: 500, Date: Day, CompanyId: desk, JobTypeId: jobType, DutyTypeValue: null, MoleculeId: null,
-        ParentScope: new JusticeQuery(JusticeScope.Company, desk, Day.AddDays(-15), Day.AddDays(15), JusticeWorkType.Shift, true, JusticeLevel.UsersInCompany));
+        Kind: "shift", ShiftInstanceId: 500, Date: Day, CompanyId: desk, JobTypeId: jobType, GroupJobTypeId: jobType, DutyTypeValue: null,
+        MoleculeId: MoleculeId, AreaId: 1, TargetUserId: null, Period: Period);
 
     private static HoleSelector ChoreHole(int desk) => new(
-        Kind: "chore", ShiftInstanceId: null, Date: Day, CompanyId: desk, JobTypeId: null, DutyTypeValue: null, MoleculeId: MoleculeId,
-        ParentScope: new JusticeQuery(JusticeScope.Company, desk, Day.AddDays(-15), Day.AddDays(15), JusticeWorkType.Chore, false, JusticeLevel.UsersInCompany));
+        Kind: "chore", ShiftInstanceId: null, Date: Day, CompanyId: desk, JobTypeId: null, GroupJobTypeId: null, DutyTypeValue: null,
+        MoleculeId: MoleculeId, AreaId: 1, TargetUserId: null, Period: Period);
 
     private static HoleSelector OnDutyHole(int molecule) => new(
-        Kind: "onduty", ShiftInstanceId: null, Date: Day, CompanyId: null, JobTypeId: null, DutyTypeValue: (int)OnDutyType.Hakam, MoleculeId: molecule,
-        ParentScope: new JusticeQuery(JusticeScope.Molecule, molecule, Day.AddDays(-15), Day.AddDays(15), JusticeWorkType.OnDuty, false, JusticeLevel.UsersInCompany));
+        Kind: "onduty", ShiftInstanceId: null, Date: Day, CompanyId: null, JobTypeId: null, GroupJobTypeId: null, DutyTypeValue: (int)OnDutyType.Hakam,
+        MoleculeId: molecule, AreaId: 1, TargetUserId: null, Period: Period);
 }
