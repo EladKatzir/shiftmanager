@@ -25,6 +25,11 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 {
     private const int Viewer = AnalyticsPageKit.ViewerId;
     private static readonly int[] AllDesks = [10, 20, 50, 70, 98, 99];
+    private static readonly int[] Ids10To50 = [10, 20, 50];
+    private static readonly int[] Ids10And20 = [10, 20];
+    private static readonly int[] Ids1And2 = [1, 2];
+    private static readonly int[] Ids1 = [1];
+    private static readonly int[] Ids3 = [3];
 
     private readonly AnalyticsPageKit _kit = new();
 
@@ -125,8 +130,8 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 
         var access = await AccessOfAsync("tab=shifts&mol=1&rows=desks");
 
-        access.DrillableCompanyIds.Should().BeEquivalentTo(new[] { 10, 20 }, "granted desks minus another molecule's desk, the HQ desk and the seeded test desk");
-        access.DrillableMoleculeIds.Should().BeEquivalentTo(new[] { 1 });
+        access.DrillableCompanyIds.Should().BeEquivalentTo(Ids10And20, "granted desks minus another molecule's desk, the HQ desk and the seeded test desk");
+        access.DrillableMoleculeIds.Should().BeEquivalentTo(Ids1);
         access.AllPeopleVisible.Should().BeFalse();
     }
 
@@ -276,8 +281,8 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 
         var access = await AccessOfAsync("tab=chores&area=1");
 
-        access.DrillableMoleculeIds.Should().BeEquivalentTo(new[] { 1 }, "molecule 3 belongs to another area");
-        access.DrillableCompanyIds.Should().BeEquivalentTo(new[] { 10, 20, 50 }, "the granted desks of the area's molecules, minus the HQ and the seeded test desk");
+        access.DrillableMoleculeIds.Should().BeEquivalentTo(Ids1, "molecule 3 belongs to another area");
+        access.DrillableCompanyIds.Should().BeEquivalentTo(Ids10To50, "the granted desks of the area's molecules, minus the HQ and the seeded test desk");
         access.AllPeopleVisible.Should().BeFalse();
     }
 
@@ -300,13 +305,13 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 
         var home = await AccessOfAsync("tab=oncall&area=1");
         home.AllPeopleVisible.Should().BeTrue("the On-call calendar shows the viewer their home area (molecule 1, area 1)");
-        home.DrillableMoleculeIds.Should().BeEquivalentTo(new[] { 1 });
+        home.DrillableMoleculeIds.Should().BeEquivalentTo(Ids1);
         home.DrillableCompanyIds.Should().BeEmpty();
 
         _kit.Calls.Clear();
         var other = await AccessOfAsync("tab=oncall&area=2");
         other.AllPeopleVisible.Should().BeFalse("area 2 is neither the home area nor granted to the On-call calendar");
-        other.DrillableMoleculeIds.Should().BeEquivalentTo(new[] { 3 });
+        other.DrillableMoleculeIds.Should().BeEquivalentTo(Ids3);
 
         _kit.Calls.Clear();
         _kit.Grants.Setup(g => g.HasGrantAsync(Viewer, "ViewAllAreas")).ReturnsAsync(true);
@@ -404,7 +409,7 @@ public sealed class AnalyticsTabsPageTests : IDisposable
 
         shifts.Tabs.MoleculeOptions.Where(o => o.Selected).Select(o => o.Id).Should().Equal(3);
         chores.Tabs.AreaOptions.Where(o => o.Selected).Select(o => o.Id).Should().Equal(2);
-        chores.Tabs.AreaOptions.Select(o => o.Id).Should().BeEquivalentTo(new[] { 1, 2 });
+        chores.Tabs.AreaOptions.Select(o => o.Id).Should().BeEquivalentTo(Ids1And2);
     }
 
     // ---- empty states and the localizer ------------------------------------------------------------------------------------

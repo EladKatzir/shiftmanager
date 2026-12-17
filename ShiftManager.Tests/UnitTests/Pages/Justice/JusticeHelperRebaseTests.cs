@@ -26,6 +26,11 @@ public sealed class JusticeHelperRebaseTests
 {
     private static readonly DateOnly Today = JusticeB3World.Today;                       // 2026-12-16
     private static readonly FairnessPeriod December = JusticeB3World.December;           // 1 Dec .. 31 Dec
+    private static readonly int[] Ids1To5 = [1, 2, 3, 4, 5];
+    private static readonly int[] Ids1And2And5 = [1, 2, 5];
+    private static readonly int[] Ids3And4 = [3, 4];
+    private static readonly int[] Ids1And2 = [1, 2];
+    private static readonly int[] Ids1 = [1];
 
     private static HoleSelector Hole(string kind, int? desk = null, int? reachJobType = null, int? groupJobType = null, int? dutyType = null,
         int? molecule = JusticeB3World.MoleculeId, int? area = JusticeB3World.AreaId, int? shiftInstance = null, DateOnly? date = null,
@@ -194,7 +199,7 @@ public sealed class JusticeHelperRebaseTests
 
         var result = await world.Service.GetEligibleCandidatesAsync(Hole("chore", desk: RealWorld.CompanyId, molecule: RealWorld.MoleculeId, area: null, date: new DateOnly(2026, 7, 10)));
 
-        result.Candidates.Concat(result.HardBlocked).Select(c => c.UserId).Should().Equal(new[] { 1 }, "a person of another molecule's desk is not on the target's desk");
+        result.Candidates.Concat(result.HardBlocked).Select(c => c.UserId).Should().Equal(Ids1, "a person of another molecule's desk is not on the target's desk");
         result.Candidates.Single().Eligibility.IsHardBlocked.Should().BeFalse();
     }
 
@@ -242,15 +247,15 @@ public sealed class JusticeHelperRebaseTests
 
         // An untyped shift type (no reach cut) on a calendar that shows job type B: everyone is measured against pool B (average 1.0).
         var untyped = await service.GetEligibleCandidatesAsync(Hole("shift", desk: 10, reachJobType: null, groupJobType: 2, shiftInstance: 900));
-        untyped.Candidates.Select(c => c.UserId).Should().BeEquivalentTo(new[] { 1, 2, 3, 4, 5 });
+        untyped.Candidates.Select(c => c.UserId).Should().BeEquivalentTo(Ids1To5);
         untyped.Candidates.Should().OnlyContain(c => c.Average == 1m);
-        untyped.Candidates.Where(c => c.InPool).Select(c => c.UserId).Should().BeEquivalentTo(new[] { 3, 4 }, "only job type B people are in pool B");
+        untyped.Candidates.Where(c => c.InPool).Select(c => c.UserId).Should().BeEquivalentTo(Ids3And4, "only job type B people are in pool B");
 
         // A typed shift type (job type A: reach cut to A and untyped people) is measured against pool A (average 3.0).
         var typed = await service.GetEligibleCandidatesAsync(Hole("shift", desk: 10, reachJobType: 1, groupJobType: 1, shiftInstance: 900));
-        typed.Candidates.Select(c => c.UserId).Should().BeEquivalentTo(new[] { 1, 2, 5 });
+        typed.Candidates.Select(c => c.UserId).Should().BeEquivalentTo(Ids1And2And5);
         typed.Candidates.Should().OnlyContain(c => c.Average == 3m);
-        typed.Candidates.Where(c => c.InPool).Select(c => c.UserId).Should().BeEquivalentTo(new[] { 1, 2 });
+        typed.Candidates.Where(c => c.InPool).Select(c => c.UserId).Should().BeEquivalentTo(Ids1And2);
     }
 
     [Fact]

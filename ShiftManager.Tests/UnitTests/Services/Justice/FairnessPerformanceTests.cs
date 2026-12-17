@@ -115,7 +115,7 @@ public sealed class FairnessPerformanceTests : IDisposable
         db.SaveChanges();
     }
 
-    private JusticeService NewService(AppDbContext db)
+    private static JusticeService NewService(AppDbContext db)
         => new(db, Mock.Of<IShiftAssignmentService>(), Mock.Of<IChoreService>(), Mock.Of<IOnDutyService>(), FixedClock.OnLocalDate(new DateOnly(2026, 12, 16)));
 
     private static FairnessAccess Access

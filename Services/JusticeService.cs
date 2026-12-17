@@ -1760,7 +1760,7 @@ public class JusticeService : IJusticeService
                     var view = await GetFairnessViewAsync(
                         new FairnessQuery(FairnessTab.Shifts, hole.Period, molecule, hole.GroupJobTypeId, hole.AreaId, null),
                         FairnessAccess.Unrestricted, ct);
-                    table = view.Tables.FirstOrDefault();
+                    table = view.Tables.Count > 0 ? view.Tables[0] : null;
                 }
                 var members = MembersOf(table);
                 var outsiders = ids.Where(id => !members.ContainsKey(id)).ToList();
@@ -1779,7 +1779,7 @@ public class JusticeService : IJusticeService
                         var view = await GetFairnessViewAsync(
                             new FairnessQuery(FairnessTab.Chores, hole.Period, null, null, area, new ChoresPath(group.Key.Jt, molecule, group.Key.Desk)),
                             FairnessAccess.Unrestricted, ct);
-                        table = view.Tables.FirstOrDefault();
+                        table = view.Tables.Count > 0 ? view.Tables[0] : null;
                     }
                     var members = MembersOf(table);
                     var inTable = table is null ? new Dictionary<int, decimal>() : table.NotCounted.ToDictionary(r => r.Id, r => r.Total);
@@ -1817,7 +1817,7 @@ public class JusticeService : IJusticeService
             : table.Rows.Where(r => r.Kind == FairnessRowKind.Person).ToDictionary(r => r.Id, r => r.Total);
 
     private static void Fill(GroupMeasure measure, IReadOnlyList<int> ids, FairnessTable? table,
-        IReadOnlyDictionary<int, decimal> members, IReadOnlyDictionary<int, decimal> own)
+        Dictionary<int, decimal> members, IReadOnlyDictionary<int, decimal> own)
     {
         var sum = table?.LevelTotal ?? 0m;
         var people = table?.CountedPeople ?? 0;

@@ -125,14 +125,14 @@ public sealed class AnalyticsExportGuardsTests : IDisposable
         var peopleText = Encoding.UTF8.GetString(((FileContentResult)await people.OnGetExportCsvAsync(CancellationToken.None)).FileContents).TrimStart('\uFEFF');
 
         const string guarded = "\"'=HYPERLINK(\"\"http://example.test\"\")\"";
-        var deskRow = desksText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Single(l => l.Contains("HYPERLINK", StringComparison.Ordinal));
+        var deskRow = desksText.Split(Justice.AnalyticsPageKit.LineBreaks, StringSplitOptions.RemoveEmptyEntries).Single(l => l.Contains("HYPERLINK", StringComparison.Ordinal));
         deskRow.Should().StartWith(guarded + ",", "the Desk cell starts with a quote prefix, not with '='");
         deskRow.Should().EndWith("," + guarded, "the Key cell (the English slug) is guarded the same way");
-        var personRow = peopleText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).Single(l => l.StartsWith("\"Talia\"", StringComparison.Ordinal));
+        var personRow = peopleText.Split(Justice.AnalyticsPageKit.LineBreaks, StringSplitOptions.RemoveEmptyEntries).Single(l => l.StartsWith("\"Talia\"", StringComparison.Ordinal));
         personRow.Should().StartWith("\"Talia\"," + guarded + ",", "the Desk tag of a person is guarded too");
         foreach (var text in new[] { desksText, peopleText })
         {
-            text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+            text.Split(Justice.AnalyticsPageKit.LineBreaks, StringSplitOptions.RemoveEmptyEntries)
                 .Should().NotContain(l => l.StartsWith("\"=", StringComparison.Ordinal) || l.Contains(",\"=", StringComparison.Ordinal),
                     "no cell of the export starts with an unguarded formula character");
         }

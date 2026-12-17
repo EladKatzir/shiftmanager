@@ -155,7 +155,10 @@ internal sealed class AnalyticsPageKit : IDisposable
     public static string CsvOf(IActionResult result)
         => Encoding.UTF8.GetString(((FileContentResult)result).FileContents).TrimStart('﻿');
 
-    public static string[] CsvLines(IActionResult result) => CsvOf(result).Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+    /// <summary>The two line endings a CSV may carry (the builder writes CRLF).</summary>
+    public static readonly string[] LineBreaks = { "\r\n", "\n" };
+
+    public static string[] CsvLines(IActionResult result) => CsvOf(result).Split(LineBreaks, StringSplitOptions.None);
 
     /// <summary>The model of the page after its handler ran (<c>Tabs</c>), for the HTML assertions.</summary>
     public static ShiftManager.Pages.Shared.Justice.JusticeTabsViewModel TabsOf(AnalyticsModel model) => model.Tabs;

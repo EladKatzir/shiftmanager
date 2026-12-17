@@ -199,7 +199,7 @@ public sealed class AnalyticsAuthorizationNegativeTests : IDisposable
         html.Html.Should().NotContain("L1<").And.NotContain("L20<").And.NotContain(">L7<", "no person of the locked desk is named in Desks mode");
 
         var csv = AnalyticsPageKit.CsvOf(await _kit.RealModel($"tab=shifts&mol={Molecule}&rows=desks").OnGetExportCsvAsync(CancellationToken.None));
-        var lines = csv.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+        var lines = csv.Split(AnalyticsPageKit.LineBreaks, StringSplitOptions.None);
         var header = lines.Single(l => l.StartsWith("Desk,Eligible,", StringComparison.Ordinal));
         header.Should().EndWith(",Locked,Key");
         var locked = lines.Single(l => l.StartsWith("\"L\",", StringComparison.Ordinal));

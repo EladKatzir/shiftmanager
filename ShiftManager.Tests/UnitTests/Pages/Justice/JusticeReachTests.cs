@@ -29,6 +29,7 @@ public sealed class JusticeReachTests : IDisposable
     private const int JobB = 12;
 
     private static readonly DateOnly Day = new(2026, 12, 16);
+    private static readonly int[] Ids1And2 = [1, 2];
 
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
@@ -98,7 +99,7 @@ public sealed class JusticeReachTests : IDisposable
         await _db.SaveChangesAsync();
 
         (await ReachAsync(ShiftHole(DeskA, jobType: null))).Should().Equal(1, 2, 3);
-        (await ReachAsync(ShiftHole(DeskA, jobType: JobA))).Should().Equal(new[] { 1, 2 }, "job type A keeps untyped and A people, cuts B");
+        (await ReachAsync(ShiftHole(DeskA, jobType: JobA))).Should().Equal(Ids1And2, "job type A keeps untyped and A people, cuts B");
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class JusticeReachTests : IDisposable
         User(4, DeskB);
         await _db.SaveChangesAsync();
 
-        (await ReachAsync(ShiftHole(DeskA, jobType: null))).Should().Equal(new[] { 1, 2 },
+        (await ReachAsync(ShiftHole(DeskA, jobType: null))).Should().Equal(Ids1And2,
             "no DoesShifts non-group user: today's fallback lists every ACTIVE user of the desk, group users and non-shift-doers included");
     }
 
