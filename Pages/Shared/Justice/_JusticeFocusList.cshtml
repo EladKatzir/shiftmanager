@@ -1,0 +1,61 @@
+@*
+    Justice redesign (plan 10, section 5.1 / 4.8): the drawer's "where to focus" list, drawn on the server so the fragment arrives complete.
+    It keeps the classes and data-justice-hole-* attributes the calendar side (justice-panel.js) already reads: a click on an item is handled
+    there, so nothing here navigates. Only the host's own tab shows a list (the shell checks JusticeUrls.TabOfHost), and an On-call viewer who
+    looks at an area other than their own sees a note instead of an empty state.
+
+    No grant tag helper here: the page model decides who may see the fragment.
+*@
+@using System.Globalization
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Pages.Shared.Justice
+@using ShiftManager.Resources
+@using ShiftManager.Services
+@inject IStringLocalizer<SharedResources> Localizer
+@model JusticeTabsViewModel
+@{
+    var t = new JusticeText(Localizer);
+    var tab = Model.View.Query.Tab;
+    var emptyKey = tab == FairnessTab.Chores ? "Justice_Panel_NoHolesChores" : tab == FairnessTab.OnCall ? "Justice_Panel_NoHolesOnDuty" : "Justice_Panel_NoHoles";
+
+    // the row id the calendar grid uses for a hole of this kind (the same prefixes justice-panel.js builds)
+    string RowId(FocusItem item)
+        => item.Hole.Kind == "onduty" ? "dutytype-" + item.Hole.DutyTypeValue?.ToString(CultureInfo.InvariantCulture)
+         : item.Hole.Kind == "chore" ? "user-" + item.Hole.UserId?.ToString(CultureInfo.InvariantCulture)
+         : string.Empty;
+}
+<section class="justice-drawer__focus justice-focus">
+    <h3 class="justice-drawer__section-title">@t.T("Justice_Panel_WhereToFocus")</h3>
+    @if (tab == FairnessTab.Chores)
+    {
+        <p class="justice-focus-caption">@t.T("Justice_Panel_FewestFirst")</p>
+    }
+    @if (Model.FocusOwnAreaOnly)
+    {
+        <p class="justice-focus-note">@t.T("Justice_Panel_FocusOwnArea")</p>
+    }
+    @if (Model.Focus.Count > 0 || !Model.FocusOwnAreaOnly)
+    {
+        <ul class="justice-focus-list" data-justice-focus-list>
+            @if (Model.Focus.Count == 0)
+            {
+                <li class="justice-focus-list__empty"><div aria-hidden="true">✓</div><div>@t.T(emptyKey)</div></li>
+            }
+            @foreach (var item in Model.Focus)
+            {
+                <li>
+                    <button type="button" class="justice-focus-list__item"
+                            data-justice-hole-shift-instance="@(item.Hole.ShiftInstanceId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)"
+                            data-justice-hole-date="@item.Hole.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                            data-justice-hole-kind="@item.Hole.Kind"
+                            data-justice-hole-rowid="@RowId(item)"
+                            data-justice-hole-molecule-id="@(item.MoleculeId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)"
+                            data-justice-hole-duty-type="@(item.Hole.DutyTypeValue?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)">
+                        <span class="justice-focus-list__label">@item.Hole.Date.ToString("ddd d MMM", CultureInfo.CurrentCulture) — @t.Name(item.What)</span>
+                        <span class="justice-focus-list__deficit" dir="ltr">@item.Hole.Deficit.ToString(CultureInfo.InvariantCulture)</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+</section>
