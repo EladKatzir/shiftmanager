@@ -77,6 +77,65 @@ public sealed class HelpPagesContentTests
         }
     }
 
+    // Justice redesign B6 (plan 9.4): the Justice Help. Beyond "a Help page shows it, in both languages" each answer must say what it is about
+    // (the Justice answers name the two ideas the redesign is built on: comparing two periods and a group's fair share) and must quote the labels
+    // the user really sees (the same resx values, in each language), so a renamed control fails here instead of leaving the Help describing a
+    // button that is gone.
+    private static readonly Dictionary<string, (string En, string He)[]> JusticeAnswerWords = new(StringComparer.Ordinal)
+    {
+        ["Help_Cal_Justice"] = [("compare", "השוואה"), ("fair share", "חלק הוגן")],
+        ["Help_Admin_Justice"] = [("compare", "השוואה"), ("fair share", "חלק הוגן")],
+        ["Help_Admin_OnCallPool"] = [("pool", "מאגר")],
+    };
+
+    private static readonly Dictionary<string, string[]> JusticeAnswerLabels = new(StringComparer.Ordinal)
+    {
+        ["Help_Cal_Justice"] =
+        [
+            "Justice_Panel_Button", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Justice_Rows_People", "Justice_Rows_Desks",
+            "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label", "Justice_Panel_WhereToFocus", "Justice_Panel_MakeItReal",
+            "Justice_Panel_OpenFullView",
+        ],
+        ["Help_Admin_Justice"] =
+        [
+            "Nav2_Insights", "Analytics", "Justice_Tab_Shifts", "Justice_Tab_Chores", "Justice_Tab_OnCall", "Justice_Period_TwoWeeks", "Justice_Rows_People",
+            "Justice_Rows_Desks", "Justice_FairnessBasis", "Justice_Basis_BySize", "Justice_Basis_EqualShare", "Justice_Compare_Label", "Justice_ExportCsv",
+        ],
+        ["Help_Admin_OnCallPool"] =
+        [
+            "Nav2_People", "Users_OnCallPool", "Edit", "Button_Save", "Justice_NotCounted_Label", "Users_OnCallPool_OfficerOnly", "Nav2_Insights",
+        ],
+    };
+
+    [Theory]
+    [InlineData("Help_Cal_Justice")]
+    [InlineData("Help_Admin_Justice")]
+    [InlineData("Help_Admin_OnCallPool")]
+    public void A630Topic_IsAnsweredOnAHelpPage_InBothLanguages(string stem)
+    {
+        foreach (var key in new[] { stem + "_Q", stem + "_A" })
+        {
+            AllHelpKeys.Should().Contain(key, $"{key} must be shown by a Help page");
+            En.Should().ContainKey(key);
+            He.Should().ContainKey(key);
+            He[key].Should().NotBe(En[key], $"{key} must be translated");
+            Regex.IsMatch(He[key], @"[֐-׿]").Should().BeTrue($"{key} HE must be Hebrew");
+        }
+
+        var answer = stem + "_A";
+        foreach (var (en, he) in JusticeAnswerWords[stem])
+        {
+            En[answer].Should().ContainEquivalentOf(en, $"{answer} EN must speak of \"{en}\"");
+            He[answer].Should().Contain(he, $"{answer} HE must speak of \"{he}\"");
+        }
+
+        foreach (var label in JusticeAnswerLabels[stem])
+        {
+            En[answer].Should().Contain(En[label].Trim(), $"{answer} EN quotes the {label} label");
+            He[answer].Should().Contain(He[label].Trim(), $"{answer} HE quotes the {label} label");
+        }
+    }
+
     [Fact]
     public void TheNotesSection_IsOnTheHelpHub()
     {
