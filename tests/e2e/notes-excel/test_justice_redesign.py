@@ -858,6 +858,16 @@ def drawer_keyboard(sess, m, problems, ev):
             after = page.evaluate("() => ({ z: getComputedStyle(document.querySelector('[data-justice-drawer]')).zIndex, open: document.querySelector('[data-justice-drawer]').classList.contains('justice-drawer--open') })")
             out[f"modalClosed_{label}"] = after
             check(problems, after["z"] == "1100" and after["open"], f"modal-over-drawer/{label}: after the dialog closed the drawer is {after} (expected z-index 1100, still open)")
+            if label == "desktop":
+                # Esc on the dialog closes the dialog and nothing else: the drawer behind it stays open (the key event bubbles to the document, where the drawer listens)
+                page.evaluate("() => { window.__fmDone = false; window.FeedbackModal.confirm('warning', { title: 'Esc check', message: 'x' }).then(() => { window.__fmDone = true; }); }")
+                ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=10000)
+                page.keyboard.press("Escape")
+                ui.wait_fn(page, "() => window.__fmDone === true", timeout=8000)
+                page.wait_for_timeout(300)
+                still = page.evaluate("() => document.querySelector('[data-justice-drawer]').classList.contains('justice-drawer--open')")
+                out["drawerOpenAfterModalEsc"] = still
+                check(problems, still, "modal-over-drawer/desktop: Esc on the dialog also closed the drawer behind it")
             page.keyboard.press("Escape")
             page.wait_for_timeout(300)
     page.set_viewport_size({"width": 1600, "height": 1000})
