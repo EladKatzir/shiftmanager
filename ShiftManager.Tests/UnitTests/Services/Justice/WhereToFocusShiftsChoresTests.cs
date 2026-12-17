@@ -96,7 +96,7 @@ public class WhereToFocusShiftsChoresTests
 
         one.Select(i => i.Hole.Date).Should().Equal(Dec(17), Dec(19));
         two.Select(i => i.Hole.Date).Should().Equal(Dec(18), Dec(19));
-        two.First().Hole.JobTypeId.Should().Be(2);
+        two[0].Hole.JobTypeId.Should().Be(2);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public class WhereToFocusShiftsChoresTests
         world.Save();
         using var db = world.NewDb();
 
-        var items = await world.ChoresBuilder(db).FocusAsync(JusticeB3World.ChoresQuery(), JusticeB3World.MoleculeId, default);
+        var items = await JusticeB3World.ChoresBuilder(db).FocusAsync(JusticeB3World.ChoresQuery(), JusticeB3World.MoleculeId, default);
 
         items.Select(i => i.Hole.UserId).Should().Equal(new int?[] { 3, 4, 2 }, "the most below the average first; ties by name");
         items.Select(i => i.Hole.Date).Should().Equal(new[] { Dec(16), Dec(16), Dec(17) }, "B's next free day is tomorrow");

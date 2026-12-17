@@ -67,7 +67,7 @@ internal sealed class JusticeB3World : IDisposable
         => new(db, clock ?? FixedClock.OnLocalDate(Today), names,
             withTenant ? new PersonShiftWorld.PinnedDeskTenant(ViewedDesk) : null);
 
-    public ChoresFairnessBuilder ChoresBuilder(AppDbContext db, TimeProvider? clock = null)
+    public static ChoresFairnessBuilder ChoresBuilder(AppDbContext db, TimeProvider? clock = null)
         => new(db, clock ?? FixedClock.OnLocalDate(Today), null, null);
 
     /// <summary>The façade over real builders, for compare (it builds twice and merges).</summary>
@@ -175,8 +175,8 @@ internal sealed class JusticeB3World : IDisposable
     public static int LNights(int index) => index > 18 ? 0 : index <= 5 ? 2 : 1;
     public static int LPlanned(int index) => index <= 13 ? 1 : 0;
 
-    private DateOnly DoneDate(int n) => new(2026, 12, 1 + (n % 16));          // Dec 1 .. Dec 16
-    private DateOnly PlannedDate(int n) => new(2026, 12, 17 + (n % 15));      // Dec 17 .. Dec 31
+    private static DateOnly DoneDate(int n) => new(2026, 12, 1 + (n % 16));          // Dec 1 .. Dec 16
+    private static DateOnly PlannedDate(int n) => new(2026, 12, 17 + (n % 15));      // Dec 17 .. Dec 31
 
     /// <summary>
     /// Desks S (7 eligible, 35 = 30 + 5) and L (20 eligible, 73 = 60 + 13), plus a Z desk whose two people do not do shifts, an

@@ -21,6 +21,10 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// </summary>
 public class JobTypesOfMoleculeTests : IDisposable
 {
+    private static readonly int[] Only2 = [2];
+    private static readonly int[] Ids1And2 = [1, 2];
+    private static readonly int[] Ids1And3 = [1, 3];
+
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
     private readonly JobTypeService _service;
@@ -82,7 +86,7 @@ public class JobTypesOfMoleculeTests : IDisposable
         AddJobType(2, "Other area", areaId: 2);
 
         (await IdsAsync(1)).Should().Equal(1);
-        (await IdsAsync(5)).Should().BeEquivalentTo(new[] { 2 }, "molecule 5 belongs to area 2");
+        (await IdsAsync(5)).Should().BeEquivalentTo(Only2, "molecule 5 belongs to area 2");
         (await IdsAsync(999)).Should().BeEmpty("a molecule that does not exist offers nothing, without throwing");
     }
 
@@ -93,8 +97,8 @@ public class JobTypesOfMoleculeTests : IDisposable
         AddJobType(2, "This molecule", moleculeId: 1);
         AddJobType(3, "Another molecule", moleculeId: 3);
 
-        (await IdsAsync(1)).Should().BeEquivalentTo(new[] { 1, 2 });
-        (await IdsAsync(3)).Should().BeEquivalentTo(new[] { 1, 3 });
+        (await IdsAsync(1)).Should().BeEquivalentTo(Ids1And2);
+        (await IdsAsync(3)).Should().BeEquivalentTo(Ids1And3);
     }
 
     [Fact]
@@ -103,8 +107,8 @@ public class JobTypesOfMoleculeTests : IDisposable
         AddJobType(1, "Everyone");
         AddJobType(2, "Workforce only", workforceOnly: true);
 
-        (await IdsAsync(1)).Should().BeEquivalentTo(new[] { 1, 2 }, "a Workforce molecule sees workforce-only types");
-        (await IdsAsync(3)).Should().BeEquivalentTo(new[] { 1, 2 }, "a Helper molecule is workforce too");
+        (await IdsAsync(1)).Should().BeEquivalentTo(Ids1And2, "a Workforce molecule sees workforce-only types");
+        (await IdsAsync(3)).Should().BeEquivalentTo(Ids1And2, "a Helper molecule is workforce too");
     }
 
     [Fact]

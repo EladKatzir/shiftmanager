@@ -18,6 +18,9 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// </summary>
 public class ShiftsFairnessBuilderTests
 {
+    private static readonly int[] RowIds1To4 = [1, 2, 3, 4];
+    private static readonly int[] RowIds31And32 = [31, 32];
+
     private static async Task<FairnessTable> TableAsync(JusticeB3World world, FairnessQuery? query = null, TimeProvider? clock = null)
     {
         using var db = world.NewDb();
@@ -131,7 +134,7 @@ public class ShiftsFairnessBuilderTests
         view.IsTech.Should().BeTrue();
         view.JobTypeOptions.Should().BeEmpty();
         var table = view.Tables.Single();
-        table.Rows.Select(r => r.Id).Should().BeEquivalentTo(new[] { 1, 2, 3, 4 }, "every job type is in a Tech pool");
+        table.Rows.Select(r => r.Id).Should().BeEquivalentTo(RowIds1To4, "every job type is in a Tech pool");
         table.Rows.Should().OnlyContain(r => r.Total == 1m);
     }
 
@@ -342,7 +345,7 @@ public class ShiftsFairnessBuilderTests
         Person(table, 1).Expected.Should().Be(5m);
         Person(table, 1).Difference.Should().Be(5m);
         table.Summary.Kind.Should().Be(FairnessSummaryKind.Outliers);
-        table.Rows.Select(r => r.Id).Should().Equal(new[] { 1, 2, 3, 4 }, "ordered by total, then name");
+        table.Rows.Select(r => r.Id).Should().Equal(RowIds1To4, "ordered by total, then name");
     }
 
     [Fact]
@@ -489,9 +492,9 @@ public class ShiftsFairnessBuilderTests
             JusticeWorkType.Shift, ExcludeExemptShifts: false, Level: JusticeLevel.UsersInMolecule));
         var newMixed = (await service2.GetFairnessViewAsync(JusticeB3World.ShiftsQuery(), FairnessAccess.None)).Tables.Single();
 
-        oldMixed.Rows.Select(r => r.Id).Should().Contain(new[] { 31, 32 }, "the old roster ignores job types and seeded test desks");
+        oldMixed.Rows.Select(r => r.Id).Should().Contain(RowIds31And32, "the old roster ignores job types and seeded test desks");
         RowIds(newMixed).Should().BeSubsetOf(oldMixed.Rows.Select(r => r.Id));
-        RowIds(newMixed).Should().NotContain(new[] { 31, 32 });
+        RowIds(newMixed).Should().NotContain(RowIds31And32);
     }
 }
 

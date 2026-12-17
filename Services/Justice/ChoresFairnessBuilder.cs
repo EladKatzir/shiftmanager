@@ -48,7 +48,7 @@ internal sealed class ChoresFairnessBuilder : IFairnessBuilder
 
     private sealed record MoleculeInfo(int Id, string Name, string DisplayName);
 
-    private sealed record DeskInfo(int Id, int MoleculeId, string Name, string DisplayName, string? NameHe);
+    private sealed record DeskInfo(int Id, int MoleculeId, string Name, string? DisplayName, string? NameHe);
 
     private sealed record JobTypeInfo(int Id, string Name, string DisplayName, int SortOrder);
 
@@ -340,7 +340,7 @@ internal sealed class ChoresFairnessBuilder : IFairnessBuilder
 
     private static IEnumerable<PersonInfo> Ordered(IEnumerable<PersonInfo> people)
         => people.OrderByDescending(p => p.Total)
-            .ThenBy(p => p.Name, StringComparer.CurrentCulture)
+            .ThenBy(p => p.Name, StringComparer.Ordinal)
             .ThenBy(p => p.Id);
 
     private static FairnessTable GroupTable(AreaData data, ChoresPath path, FairnessQuery query, FairnessAccess access, List<PersonInfo> people)
@@ -375,7 +375,7 @@ internal sealed class ChoresFairnessBuilder : IFairnessBuilder
         {
             var byTotal = b.Total.CompareTo(a.Total);
             if (byTotal != 0) return byTotal;
-            var byName = string.Compare(a.Name, b.Name, StringComparison.CurrentCulture);
+            var byName = string.Compare(a.Name, b.Name, StringComparison.Ordinal);
             return byName != 0 ? byName : a.Id.CompareTo(b.Id);
         });
 
@@ -500,7 +500,7 @@ internal sealed class ChoresFairnessBuilder : IFairnessBuilder
         var items = new List<FocusItem>();
         var below = doers.Where(p => p.MoleculeId == moleculeId && p.Total < groupAverage[(p.JobTypeKey, p.DeskId)])
             .OrderBy(p => p.Total - groupAverage[(p.JobTypeKey, p.DeskId)])
-            .ThenBy(p => p.Name, StringComparer.CurrentCulture)
+            .ThenBy(p => p.Name, StringComparer.Ordinal)
             .ThenBy(p => p.Id);
 
         foreach (var person in below)

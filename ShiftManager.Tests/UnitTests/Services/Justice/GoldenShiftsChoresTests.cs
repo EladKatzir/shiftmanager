@@ -234,7 +234,7 @@ public class GoldenShiftsChoresTests
         world.Golden5();
         using var db = world.NewDb();
 
-        var view = await world.ChoresBuilder(db).BuildAsync(
+        var view = await JusticeB3World.ChoresBuilder(db).BuildAsync(
             JusticeB3World.ChoresQuery(new ChoresPath(1, 1, JusticeB3World.ChoreDesk)), FairnessAccess.None, default);
 
         var table = view.Tables.Should().ContainSingle().Subject;
@@ -294,7 +294,7 @@ public class GoldenShiftsChoresTests
         world.Golden5();
         using var db = world.NewDb();
 
-        var view = await world.ChoresBuilder(db).BuildAsync(
+        var view = await JusticeB3World.ChoresBuilder(db).BuildAsync(
             JusticeB3World.ChoresQuery(new ChoresPath(1, 1, null)), FairnessAccess.None, default);
 
         var table = view.Tables.Should().ContainSingle().Subject;
@@ -321,7 +321,7 @@ public class GoldenShiftsChoresTests
         using var world = new JusticeB3World();
         world.Golden5(secondJobType: true);
         using var db = world.NewDb();
-        var builder = world.ChoresBuilder(db);
+        var builder = JusticeB3World.ChoresBuilder(db);
 
         // Job-type level: Alhut = the golden group; "Second" has one doer with no chores (keeps the level from collapsing).
         var jobTypes = (await builder.BuildAsync(JusticeB3World.ChoresQuery(), FairnessAccess.None, default)).Tables.Single();

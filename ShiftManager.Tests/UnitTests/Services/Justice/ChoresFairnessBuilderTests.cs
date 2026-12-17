@@ -13,10 +13,13 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// </summary>
 public class ChoresFairnessBuilderTests
 {
+    private static readonly int[] PersonIds1And2 = [1, 2];
+    private static readonly string[] DeskDomIds10And11 = ["d10", "d11"];
+
     private static async Task<FairnessView> ViewAsync(JusticeB3World world, FairnessQuery query, FairnessAccess? access = null)
     {
         using var db = world.NewDb();
-        return await world.ChoresBuilder(db).BuildAsync(query, access ?? FairnessAccess.None, default);
+        return await JusticeB3World.ChoresBuilder(db).BuildAsync(query, access ?? FairnessAccess.None, default);
     }
 
     private static async Task<FairnessTable> TableAsync(JusticeB3World world, FairnessQuery query, FairnessAccess? access = null)
@@ -298,7 +301,7 @@ public class ChoresFairnessBuilderTests
 
         var people = await TableAsync(world, Path(1, 1, 10));
         people.CountedPeople.Should().Be(2);
-        people.Rows.Select(r => r.Id).Should().BeEquivalentTo(new[] { 1, 2 });
+        people.Rows.Select(r => r.Id).Should().BeEquivalentTo(PersonIds1And2);
         var greyed = people.NotCounted.Should().ContainSingle().Subject;
         greyed.Id.Should().Be(8);
         (greyed.People, greyed.Total, greyed.Expected, greyed.Flag).Should().Be((0, 480m, 0m, FlagDirection.None));
@@ -388,12 +391,12 @@ public class ChoresFairnessBuilderTests
         using var world = new JusticeB3World();
         world.Multi();
 
-        var molecules = await TableAsync(world, Path(1), JusticeB3World.Access(molecules: new[] { 1 }));
+        var molecules = await TableAsync(world, Path(1), JusticeB3World.Access(molecules: [1]));
         (Row(molecules, "m1").IsDrillable, Row(molecules, "m1").IsLocked).Should().Be((true, false));
         (Row(molecules, "m2").IsDrillable, Row(molecules, "m2").IsLocked).Should().Be((false, true));
         Row(molecules, "m2").Total.Should().Be(1440m, "a locked row still shows its numbers");
 
-        var desks = await TableAsync(world, Path(1, 1), JusticeB3World.Access(desks: new[] { 10 }));
+        var desks = await TableAsync(world, Path(1, 1), JusticeB3World.Access(desks: [10]));
         (Row(desks, "d10").IsDrillable, Row(desks, "d10").IsLocked).Should().Be((true, false));
         (Row(desks, "d11").IsDrillable, Row(desks, "d11").IsLocked).Should().Be((false, true));
 
@@ -414,13 +417,13 @@ public class ChoresFairnessBuilderTests
             (FairnessRowKind.JobType, (int?)null, false), (FairnessRowKind.JobType, 1, true));
 
         // The molecule is drillable too: down to the desk level, whose one row is locked.
-        var molecule = await ViewAsync(world, JusticeB3World.ChoresQuery(), JusticeB3World.Access(molecules: new[] { 1 }));
+        var molecule = await ViewAsync(world, JusticeB3World.ChoresQuery(), JusticeB3World.Access(molecules: [1]));
         molecule.Tables.Single().RowKind.Should().Be(FairnessRowKind.Desk);
         molecule.Breadcrumb.Select(c => c.AutoSkipped).Should().Equal(false, true, true);
 
         // Everything drillable: all the way to the people.
         var all = await ViewAsync(world, JusticeB3World.ChoresQuery(),
-            JusticeB3World.Access(molecules: new[] { 1 }, desks: new[] { JusticeB3World.ChoreDesk }));
+            JusticeB3World.Access(molecules: [1], desks: [JusticeB3World.ChoreDesk]));
         all.Tables.Single().RowKind.Should().Be(FairnessRowKind.Person);
         all.Breadcrumb.Select(c => (c.Level, c.Id, c.AutoSkipped)).Should().Equal(
             (FairnessRowKind.JobType, (int?)null, false), (FairnessRowKind.JobType, 1, true),
@@ -479,7 +482,7 @@ public class ChoresFairnessBuilderTests
         {
             var view = await ViewAsync(world, JusticeB3World.ChoresQuery(preferredMoleculeId: 1, viewerJobTypeId: viewerJobType));
 
-            view.Tables.Single().Rows.Select(r => r.DomId).Should().BeEquivalentTo(new[] { "d10", "d11" }, $"viewer job type {viewerJobType}");
+            view.Tables.Single().Rows.Select(r => r.DomId).Should().BeEquivalentTo(DeskDomIds10And11, $"viewer job type {viewerJobType}");
             view.Breadcrumb.Select(c => c.Id).Should().Equal(new int?[] { null, 1, 1 }, "job type 1 has three doers in molecule 1, job type 2 has one");
         }
     }
@@ -538,7 +541,7 @@ public class ChoresFairnessBuilderTests
 
         // Start path (viewer job type 2, molecule 1) lands on the desk level, whose only row (desk 11) is drillable.
         var view = await ViewAsync(world, JusticeB3World.ChoresQuery(preferredMoleculeId: 1, viewerJobTypeId: 2),
-            JusticeB3World.Access(desks: new[] { 11 }));
+            JusticeB3World.Access(desks: [11]));
 
         view.Tables.Single().RowKind.Should().Be(FairnessRowKind.Person);
         view.Tables.Single().Rows.Select(r => r.Id).Should().Equal(4);

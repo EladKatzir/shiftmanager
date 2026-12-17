@@ -161,7 +161,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
 
     // ---------------------------------------------------------------- persons
 
-    private sealed record DeskInfo(int Id, string Name, string DisplayName, string? NameHe);
+    private sealed record DeskInfo(int Id, string Name, string? DisplayName, string? NameHe);
 
     private sealed record PoolPerson(int Id, string DisplayName, int DeskId, string? AvatarFileName);
 
@@ -210,7 +210,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
     private static int CompareDetails(FairnessDetail a, FairnessDetail b)
     {
         var byBucket = a.Bucket.CompareTo(b.Bucket);
-        return byBucket != 0 ? byBucket : string.Compare(a.Name, b.Name, StringComparison.CurrentCulture);
+        return byBucket != 0 ? byBucket : string.Compare(a.Name, b.Name, StringComparison.Ordinal);
     }
 
     private static string PersonName(PoolPerson person)
@@ -220,7 +220,7 @@ internal sealed class ShiftsFairnessBuilder : IFairnessBuilder
     {
         var byTotal = totalB.CompareTo(totalA);
         if (byTotal != 0) return byTotal;
-        var byName = string.Compare(nameA, nameB, StringComparison.CurrentCulture);
+        var byName = string.Compare(nameA, nameB, StringComparison.Ordinal);
         return byName != 0 ? byName : idA.CompareTo(idB);
     }
 

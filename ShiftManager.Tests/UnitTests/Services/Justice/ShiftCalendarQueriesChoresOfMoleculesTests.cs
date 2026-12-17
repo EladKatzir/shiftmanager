@@ -14,6 +14,8 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 /// </summary>
 public class ShiftCalendarQueriesChoresOfMoleculesTests : IDisposable
 {
+    private static readonly int[] MoleculeIds1And2 = [1, 2];
+
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
 
@@ -50,20 +52,20 @@ public class ShiftCalendarQueriesChoresOfMoleculesTests : IDisposable
     private static Chore Chore(int id, int companyId, int? moleculeId)
         => new() { Id = id, CompanyId = companyId, MoleculeId = moleculeId, UserId = 1, Date = new DateOnly(2026, 12, 10), WeightMinutes = 480 };
 
-    private List<int> Ids(IQueryable<Chore> q) => q.OrderBy(c => c.Id).Select(c => c.Id).ToList();
+    private static List<int> Ids(IQueryable<Chore> q) => q.OrderBy(c => c.Id).Select(c => c.Id).ToList();
 
     [Fact]
     public void ChoresOfMolecules_EqualsTheUnionOfChoresOfMolecule_ForEachId()
     {
-        var union = new[] { 1, 2 }
+        var union = MoleculeIds1And2
             .SelectMany(m => Ids(ShiftCalendarQueries.ChoresOfMolecule(_db.Chores, _db.Companies, m)))
             .Distinct().OrderBy(id => id).ToList();
 
-        var set = Ids(ShiftCalendarQueries.ChoresOfMolecules(_db.Chores, _db.Companies, new[] { 1, 2 }));
+        var set = Ids(ShiftCalendarQueries.ChoresOfMolecules(_db.Chores, _db.Companies, [1, 2]));
 
         set.Should().Equal(union);
         set.Should().Equal(1, 2, 3, 4);
-        Ids(ShiftCalendarQueries.ChoresOfMolecules(_db.Chores, _db.Companies, new[] { 3 }))
+        Ids(ShiftCalendarQueries.ChoresOfMolecules(_db.Chores, _db.Companies, [3]))
             .Should().Equal(Ids(ShiftCalendarQueries.ChoresOfMolecule(_db.Chores, _db.Companies, 3)));
     }
 

@@ -91,7 +91,7 @@ public class ShiftsDesksModeTests
         world.User(22, 11, "Z2", doesShifts: false);
         world.Save();
 
-        var table = await DesksAsync(world, FairnessBasis.EqualShare, JusticeB3World.Access(desks: new[] { 10, 11 }));
+        var table = await DesksAsync(world, FairnessBasis.EqualShare, JusticeB3World.Access(desks: [10, 11]));
 
         var empty = Desk(table, 11);
         empty.People.Should().Be(0);
@@ -162,7 +162,7 @@ public class ShiftsDesksModeTests
         world.Golden3();
 
         var locked = await DesksAsync(world, access: FairnessAccess.None);
-        var open = await DesksAsync(world, access: JusticeB3World.Access(desks: new[] { 10 }));
+        var open = await DesksAsync(world, access: JusticeB3World.Access(desks: [10]));
 
         var lockedS = Desk(locked, 10);
         lockedS.IsDrillable.Should().BeFalse();
@@ -208,7 +208,7 @@ public class ShiftsDesksModeTests
     {
         using var world = new JusticeB3World();
         world.Golden3();
-        var access = JusticeB3World.Access(desks: new[] { 10, 20, 30 });
+        var access = JusticeB3World.Access(desks: [10, 20, 30]);
 
         var equal = await DesksAsync(world, FairnessBasis.EqualShare, access);
 
@@ -238,7 +238,7 @@ public class ShiftsDesksModeTests
         world.Golden3();
         world.AddDeskT();
 
-        var table = await DesksAsync(world, FairnessBasis.BySize, JusticeB3World.Access(desks: new[] { 10, 20, 30, 40 }));
+        var table = await DesksAsync(world, FairnessBasis.BySize, JusticeB3World.Access(desks: [10, 20, 30, 40]));
 
         table.LevelTotal.Should().Be(129m);
         table.CountedPeople.Should().Be(30);
@@ -266,7 +266,7 @@ public class ShiftsDesksModeTests
 
         var table = (await world.Service(db).GetFairnessViewAsync(
             JusticeB3World.ShiftsQuery(rows: FairnessRowsMode.Desks, compare: JusticeB3World.November),
-            JusticeB3World.Access(desks: new[] { 10, 20, 30 }))).Tables.Single();
+            JusticeB3World.Access(desks: [10, 20, 30]))).Tables.Single();
 
         var s = Desk(table, 10);
         s.Then!.Total.Should().Be(28m);

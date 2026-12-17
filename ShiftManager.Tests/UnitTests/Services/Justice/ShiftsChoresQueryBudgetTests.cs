@@ -42,7 +42,7 @@ public class ShiftsChoresQueryBudgetTests
             JusticeB3World.ShiftsQuery(period, FairnessRowsMode.Desks), FairnessAccess.None, default));
 
     private static Task<int> ChoresAsync(JusticeB3World world, ChoresPath? path = null)
-        => CountAsync(world, (w, db) => w.ChoresBuilder(db).BuildAsync(
+        => CountAsync(world, (_, db) => JusticeB3World.ChoresBuilder(db).BuildAsync(
             JusticeB3World.ChoresQuery(path), FairnessAccess.None, default));
 
     [Fact]
