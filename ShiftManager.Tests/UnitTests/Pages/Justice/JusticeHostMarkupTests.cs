@@ -99,6 +99,20 @@ public sealed class JusticeHostMarkupTests
         model.Should().NotContain("DataEndpoint").And.NotContain("RibbonAria");
     }
 
+    /// <summary>
+    /// Review round 1 (M10): the candidate view's Back button used the drawer's CLOSE label as its aria-label (a screen reader announced "Close" for
+    /// "Back"). The existing resx key <c>Justice_Panel_BackToOverview</c> ("Back" / the Hebrew one) is the button's visible text and now its accessible name too.
+    /// </summary>
+    [Fact]
+    public void ThePanelPartial_TheCandidatesBackButton_IsNamedBack_NotClose()
+    {
+        var source = Source("Pages/Shared/_JusticePanel.cshtml");
+        var tag = System.Text.RegularExpressions.Regex.Match(source, @"<button[^>]*data-justice-candidates-back[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        tag.Success.Should().BeTrue("the candidate view has a Back button");
+        tag.Value.Should().Contain("Justice_Panel_BackToOverview").And.NotContain("CloseLabel");
+    }
+
     [Fact]
     public void JusticePanelJs_StillEmitsTheCandidateHooksTheE2eTestsClick()
     {
