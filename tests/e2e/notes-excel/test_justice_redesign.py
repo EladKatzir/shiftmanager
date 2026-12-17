@@ -798,6 +798,15 @@ def themes(sess, m, problems, ev):
         shots["dark_drawer"] = ui.shot(page, "justice_theme_dark_drawer")
         check(problems, not res["missing"] and res["checked"] > 20, f"themes/dark/drawer: the contrast probe saw {res['checked']} text elements")
         check(problems, not res["low"], f"themes/dark/drawer: text below the WCAG ratio: {res['low']}")
+        # the candidate helper view of the same drawer (a focus item opens it)
+        if check(problems, page.locator(".justice-focus-list__item").count() > 0, "themes/dark/drawer: no focus item to open the candidates with"):
+            page.locator(".justice-focus-list__item").first.click()
+            ui.wait_fn(page, "() => { const v = document.querySelector('[data-justice-candidates-view]'); return v && !v.hidden && document.querySelectorAll('.justice-candidate').length > 0; }", timeout=30000)
+            res = page.evaluate(CONTRAST_JS, "[data-justice-drawer]")
+            ev["contrast"]["dark_candidates"] = res
+            shots["dark_candidates"] = ui.shot(page, "justice_theme_dark_candidates")
+            check(problems, res["checked"] > 10, f"themes/dark/candidates: the contrast probe saw {res['checked']} text elements")
+            check(problems, not res["low"], f"themes/dark/candidates: text below the WCAG ratio: {res['low']}")
     page.emulate_media(color_scheme="light")
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
     ev["themeShots"] = shots
