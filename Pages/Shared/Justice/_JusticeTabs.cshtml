@@ -86,7 +86,7 @@
         @if (!drawer && tab == FairnessTab.Shifts && Model.MoleculeOptions.Count > 0)
         {
             <!form method="get" action="@urls.FormAction()" class="justice-form justice-form--scope" @(autoAttr)>
-                @{ HiddenFields("mol", "jt"); }
+                @{ HiddenFields("mol", "jt", "desk"); }   @* a desk belongs to the old molecule *@
                 <label class="justice-form__label" for="justice-mol">@t.T("Justice_Pick_Molecule")</label>
                 <select id="justice-mol" name="mol">
                     @foreach (var option in Model.MoleculeOptions)
