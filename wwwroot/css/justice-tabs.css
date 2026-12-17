@@ -153,7 +153,7 @@
     flex-wrap: wrap;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    overflow: hidden;
+    /* no overflow:hidden: it would clip the focus ring of the first / last link; the end items are rounded instead (below) */
     background: var(--surface);
     align-self: flex-start;
 }
@@ -171,6 +171,18 @@
 .justice-period__kind + .justice-period__kind,
 .justice-segmented a + a {
     border-inline-start: 1px solid var(--border);
+}
+
+.justice-period__kind:first-child,
+.justice-segmented a:first-child {
+    border-start-start-radius: var(--radius-md);
+    border-end-start-radius: var(--radius-md);
+}
+
+.justice-period__kind:last-child,
+.justice-segmented a:last-child {
+    border-start-end-radius: var(--radius-md);
+    border-end-end-radius: var(--radius-md);
 }
 
 .justice-period__kind[aria-current="true"],
@@ -379,6 +391,11 @@
 }
 
 .fair-expand--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.5rem;   /* WCAG 2.2 target size (2.5.8): at least 24 x 24 CSS px */
+    min-block-size: 1.5rem;
     margin-inline-start: var(--space-2);
     padding-inline: var(--space-1);
     border: 1px solid var(--border-strong);
@@ -537,6 +554,13 @@
     color: var(--text-muted);
 }
 
+/* a locked row can still carry a flagged (tinted) cell: the muted text on a warning-soft / info-soft tint fails AA in the light theme,
+   so the tint keeps the body text colour. After the locked rule on purpose (same specificity). */
+.fair-table .fair-row--locked td.fair-cell--over,
+.fair-table .fair-row--locked td.fair-cell--under {
+    color: var(--text);
+}
+
 /* the expanded detail of a row */
 .fair-detail td {
     background: var(--surface-soft);
@@ -554,13 +578,6 @@
     margin: 0;
     padding: 0;
     display: flex;
-/* a locked row can still carry a flagged (tinted) cell: the muted text on a warning-soft / info-soft tint fails AA in the light theme,
-   so the tint keeps the body text colour. After the locked rule on purpose (same specificity). */
-.fair-table .fair-row--locked td.fair-cell--over,
-.fair-table .fair-row--locked td.fair-cell--under {
-    color: var(--text);
-}
-
     flex-direction: column;
     gap: var(--space-1);
 }
