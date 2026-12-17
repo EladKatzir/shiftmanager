@@ -31,6 +31,11 @@ public sealed class JusticeTableRenderTests
 
     private static string C(Rendered r, string domId, string col) => Rendered.Cell(r.Row(domId), col);
 
+    // one row, several columns / several rows, one column: params, so no constant-array argument (CA1861) is built at each call site
+    private static List<string> Cols(Rendered r, string domId, params string[] cols) => cols.Select(c => C(r, domId, c)).ToList();
+
+    private static List<string> Rows(Rendered r, string col, params string[] domIds) => domIds.Select(id => C(r, id, col)).ToList();
+
     private static string[] Header(Rendered r) => r.Root.Select("thead th[data-fair-col]").Select(t => t.Attr("data-fair-col")!).ToArray();
 
     private static string HeaderText(Rendered r, string col) => r.Root.Single($"thead th[data-fair-col=\"{col}\"]").InnerText();
@@ -73,13 +78,13 @@ public sealed class JusticeTableRenderTests
         var page = await Render(Shifts(K.ShiftsPeople()));
 
         // G2e: Morning 6, 3, 1, 2 against a cell average of 3.0 -> Dana over, the third person under, the others untagged
-        new[] { "p1", "p2", "p3", "p4" }.Select(id => C(page, id, "b-morning")).Should().Equal("6", "3", "1", "2");
+        Rows(page, "b-morning", "p1", "p2", "p3", "p4").Should().Equal("6", "3", "1", "2");
         page.Row("p1").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--over").Should().BeTrue();
         page.Row("p3").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--under").Should().BeTrue();
         page.Row("p2").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--over").Should().BeFalse();
         page.Row("p4").Single("td[data-fair-col=\"b-morning\"]").HasClass("fair-cell--under").Should().BeFalse("1 shift is under the 2-shift floor");
         page.Row("p1").Single("td[data-fair-col=\"b-morning\"]").InnerText().Should().Contain("+3 above the average", "a tinted cell also says it in words");
-        new[] { "p1", "p2", "p3", "p4" }.Select(id => C(page, id, "b-afternoon")).Should().OnlyContain(v => v == "0");
+        Rows(page, "b-afternoon", "p1", "p2", "p3", "p4").Should().OnlyContain(v => v == "0");
     }
 
     // ---- G3 / G3c: Shifts, desks ------------------------------------------------------------------------------------
@@ -101,8 +106,8 @@ public sealed class JusticeTableRenderTests
         var page = await Render(Shifts(K.ShiftsDesks(FairnessBasis.BySize), basis: FairnessBasis.BySize, rows: FairnessRowsMode.Desks));
 
         // G3: S 35 = 30 + 5, 5.0 each, fair share 28.0, +7.0, +25%; L 73 = 60 + 13, 3.7 each (3.65 rounds away from zero), 80.0, -7.0, -9% (8.75)
-        new[] { "people", "total", "perperson", "expected", "diff", "pct" }.Select(c => C(page, "d1", c)).Should().Equal("7", "35 = 30 + 5", "5.0", "28.0", "+7.0", "+25%");
-        new[] { "people", "total", "perperson", "expected", "diff", "pct" }.Select(c => C(page, "d2", c)).Should().Equal("20", "73 = 60 + 13", "3.7", "80.0", $"{Minus}7.0", $"{Minus}9%");
+        Cols(page, "d1", "people", "total", "perperson", "expected", "diff", "pct").Should().Equal("7", "35 = 30 + 5", "5.0", "28.0", "+7.0", "+25%");
+        Cols(page, "d2", "people", "total", "perperson", "expected", "diff", "pct").Should().Equal("20", "73 = 60 + 13", "3.7", "80.0", $"{Minus}7.0", $"{Minus}9%");
         (C(page, "d1", "b-morning"), C(page, "d1", "b-night")).Should().Be(("20", "15"));
         (C(page, "d2", "b-morning"), C(page, "d2", "b-night")).Should().Be(("50", "23"));
         page.Row("d1").Single("td[data-fair-col=\"total\"]").Select(".fair-chip--over").Should().HaveCount(1);
@@ -114,8 +119,8 @@ public sealed class JusticeTableRenderTests
     {
         var page = await Render(Shifts(K.ShiftsDesks(FairnessBasis.EqualShare), basis: FairnessBasis.EqualShare, rows: FairnessRowsMode.Desks));
 
-        new[] { "expected", "diff", "pct" }.Select(c => C(page, "d1", c)).Should().Equal("54.0", $"{Minus}19.0", $"{Minus}35%");
-        new[] { "expected", "diff", "pct" }.Select(c => C(page, "d2", c)).Should().Equal("54.0", "+19.0", "+35%");
+        Cols(page, "d1", "expected", "diff", "pct").Should().Equal("54.0", $"{Minus}19.0", $"{Minus}35%");
+        Cols(page, "d2", "expected", "diff", "pct").Should().Equal("54.0", "+19.0", "+35%");
         page.Row("d1").Select(".fair-chip--under").Should().HaveCount(1);
         page.Row("d2").Select(".fair-chip--over").Should().HaveCount(1);
     }
@@ -130,7 +135,7 @@ public sealed class JusticeTableRenderTests
         z.InnerText().Should().Contain("⊘").And.Contain("No one here does these shifts");
         C(page, "d3", "people").Should().Be("0");
         C(page, "d3", "total").Should().Be("0 = 0 + 0", "the real numbers are printed where there are any");
-        new[] { "perperson", "expected", "diff", "pct", "b-morning" }.Select(c => C(page, "d3", c)).Should().OnlyContain(v => v == "—");
+        Cols(page, "d3", "perperson", "expected", "diff", "pct", "b-morning").Should().OnlyContain(v => v == "—");
         z.Select(".fair-chip").Should().BeEmpty();
     }
 
@@ -147,9 +152,9 @@ public sealed class JusticeTableRenderTests
         HeaderText(page, "count").Should().Be("Chores");
         HeaderText(page, "expected").Should().Be("Average");
         page.Root.Single("table.fair-table").Attr("data-fair-unit").Should().Be("hours");
-        new[] { "total", "count", "expected", "diff", "pct" }.Select(c => C(page, "p1", c)).Should().Equal("16.0 = 16.0 + 0.0", "2", "8.0", "+8.0", "+100%");
-        new[] { "total", "count", "diff", "pct" }.Select(c => C(page, "p4", c)).Should().Equal("0.0 = 0.0 + 0.0", "0", $"{Minus}8.0", $"{Minus}100%");
-        new[] { "total", "diff", "pct" }.Select(c => C(page, "p2", c)).Should().Equal("8.0 = 8.0 + 0.0", "0.0", "0%");
+        Cols(page, "p1", "total", "count", "expected", "diff", "pct").Should().Equal("16.0 = 16.0 + 0.0", "2", "8.0", "+8.0", "+100%");
+        Cols(page, "p4", "total", "count", "diff", "pct").Should().Equal("0.0 = 0.0 + 0.0", "0", $"{Minus}8.0", $"{Minus}100%");
+        Cols(page, "p2", "total", "diff", "pct").Should().Equal("8.0 = 8.0 + 0.0", "0.0", "0%");
         page.Row("p1").Select(".fair-chip--over").Single().InnerText().Should().Contain("+8h", "the chip keeps the short hours form");
     }
 
@@ -167,7 +172,7 @@ public sealed class JusticeTableRenderTests
         e.Single("th").InnerText().Should().Contain("⊘").And.Contain("E").And.Contain("Not doing chores");
         C(page, "p5", "total").Should().Be("8.0 = 8.0 + 0.0");
         C(page, "p5", "count").Should().Be("1");
-        new[] { "expected", "diff", "pct" }.Select(c => C(page, "p5", c)).Should().OnlyContain(v => v == "—");
+        Cols(page, "p5", "expected", "diff", "pct").Should().OnlyContain(v => v == "—");
         section.Select(".fair-chip").Should().BeEmpty();
     }
 
@@ -180,9 +185,9 @@ public sealed class JusticeTableRenderTests
         HeaderText(page, "people").Should().Be("Chore-doers");
         HeaderText(page, "perperson").Should().Be("Hours per person");
         HeaderText(page, "expected").Should().Be("Fair share");
-        new[] { "people", "total", "count", "perperson", "expected", "diff", "pct" }.Select(c => C(page, "d1", c))
+        Cols(page, "d1", "people", "total", "count", "perperson", "expected", "diff", "pct")
             .Should().Equal("5", "40.0 = 40.0 + 0.0", "5", "8.0", "32.0", "+8.0", "+25%");
-        new[] { "total", "diff", "pct" }.Select(c => C(page, "d2", c)).Should().Equal("24.0 = 24.0 + 0.0", $"{Minus}8.0", $"{Minus}25%");
+        Cols(page, "d2", "total", "diff", "pct").Should().Equal("24.0 = 24.0 + 0.0", $"{Minus}8.0", $"{Minus}25%");
         page.Root.Single("[data-fair-notcounted-caption]").InnerText().Should().Contain("Not doing chores (1)");
     }
 
@@ -197,8 +202,8 @@ public sealed class JusticeTableRenderTests
         HeaderText(page, "total").Should().Be("Days");
         HeaderText(page, "expected").Should().Be("Average (days)");
         page.Root.Single("table.fair-table").Attr("data-fair-unit").Should().Be("days");
-        new[] { "total", "expected", "diff", "pct" }.Select(c => C(page, "p10", c)).Should().Equal("2 = 1 + 1", "1.0", "+1.0", "+100%");
-        new[] { "total", "diff", "pct" }.Select(c => C(page, "p8", c)).Should().Equal("0 = 0 + 0", $"{Minus}1.0", $"{Minus}100%");
+        Cols(page, "p10", "total", "expected", "diff", "pct").Should().Equal("2 = 1 + 1", "1.0", "+1.0", "+100%");
+        Cols(page, "p8", "total", "diff", "pct").Should().Equal("0 = 0 + 0", $"{Minus}1.0", $"{Minus}100%");
         page.Root.Select(".fair-chip").Should().BeEmpty("1 day is under the 2-day floor (G6)");
     }
 
@@ -217,7 +222,7 @@ public sealed class JusticeTableRenderTests
             var row = page.Row(id);
             row.Has("hidden").Should().BeTrue("a collapsed section hides its rows until the toggle opens it");
             row.Single("th").InnerText().Should().Contain("⊘").And.Contain("Switched off");
-            new[] { "expected", "diff", "pct" }.Select(c => C(page, id, c)).Should().OnlyContain(v => v == "—");
+            Cols(page, id, "expected", "diff", "pct").Should().OnlyContain(v => v == "—");
         }
         C(page, "p4", "total").Should().Be("1 = 1 + 0");
         C(page, "p11", "total").Should().Be("1 = 0 + 1");
@@ -233,7 +238,7 @@ public sealed class JusticeTableRenderTests
         name.Should().Contain("Alpha").And.Contain("\U0001F512").And.Contain("4 people · you can't open this molecule").And.Contain("1.5 each");
         alpha.Single("tr.fair-row").HasClass("fair-row--locked").Should().BeTrue();
         alpha.Select("a").Should().BeEmpty();
-        new[] { "total", "expected", "diff", "pct" }.Select(c => C(page, "m1", c)).Should().Equal("6 = 4 + 2", "4.0", "+2.0", "+50%");
+        Cols(page, "m1", "total", "expected", "diff", "pct").Should().Equal("6 = 4 + 2", "4.0", "+2.0", "+50%");
         page.Root.Select("[data-fair-person]").Should().BeEmpty("a locked molecule row never lists people");
         HeaderText(page, "expected").Should().Be("Fair share");
     }
@@ -249,8 +254,8 @@ public sealed class JusticeTableRenderTests
         HeaderText(page, "then").Should().Be("Then");
         HeaderText(page, "change").Should().Be("Change");
         // G4: then 7 / 6 / 5 / 0, change +3 / 0 / -1 / +4; the flags and the other columns are "now" (as G2a)
-        new[] { "p1", "p2", "p3", "p4" }.Select(id => C(page, id, "then")).Should().Equal("7", "6", "5", "0");
-        new[] { "p1", "p2", "p3", "p4" }.Select(id => C(page, id, "change")).Should().Equal("+3", "0", $"{Minus}1", "+4");
+        Rows(page, "then", "p1", "p2", "p3", "p4").Should().Equal("7", "6", "5", "0");
+        Rows(page, "change", "p1", "p2", "p3", "p4").Should().Equal("+3", "0", $"{Minus}1", "+4");
         C(page, "p1", "total").Should().Be("10 = 7 + 3");
         page.Row("p1").Single("td[data-fair-col=\"then\"]").Attr("dir").Should().Be("ltr");
     }
@@ -272,8 +277,8 @@ public sealed class JusticeTableRenderTests
 
         Header(page).Should().Equal("name", "people", "total", "then", "change", "thenperperson", "perperson", "expected", "diff", "pct", "b-morning", "b-afternoon", "b-middle", "b-night", "b-other");
         HeaderText(page, "thenperperson").Should().Be("Then per person");
-        new[] { "then", "change", "thenperperson" }.Select(c => C(page, "d1", c)).Should().Equal("28", "+7", "4.0");
-        new[] { "then", "change", "thenperperson" }.Select(c => C(page, "d2", c)).Should().Equal("80", $"{Minus}7", "4.0");
+        Cols(page, "d1", "then", "change", "thenperperson").Should().Equal("28", "+7", "4.0");
+        Cols(page, "d2", "then", "change", "thenperperson").Should().Equal("80", $"{Minus}7", "4.0");
     }
 
     [Fact]
@@ -284,7 +289,7 @@ public sealed class JusticeTableRenderTests
 
         bySize.Root.Single(".fair-compare-caption").InnerText().Should().Contain("Per person then 4.0 → now 4.0");
         equal.Root.Single(".fair-compare-caption").InnerText().Should().Contain("Fair share then 54.0 → now 54.0");
-        new[] { "then", "change" }.Select(c => C(equal, "d1", c)).Should().Equal("28", "+7");
+        Cols(equal, "d1", "then", "change").Should().Equal("28", "+7");
     }
 
     [Fact]
@@ -293,8 +298,8 @@ public sealed class JusticeTableRenderTests
         var page = await Render(K.ViewOf(FairnessTab.Chores, K.ChoresPeople(compare: true), compare: true));
 
         // G5c: only A had a chore then (8.0 h); the average then is 2.0 h, now 8.0 h
-        new[] { "p1", "p2", "p3", "p4", "p5" }.Select(id => C(page, id, "then")).Should().Equal("8.0", "0.0", "0.0", "0.0", "0.0");
-        new[] { "p1", "p2", "p3", "p4", "p5" }.Select(id => C(page, id, "change")).Should().Equal("+8.0", "+8.0", "+8.0", "0.0", "+8.0");
+        Rows(page, "then", "p1", "p2", "p3", "p4", "p5").Should().Equal("8.0", "0.0", "0.0", "0.0", "0.0");
+        Rows(page, "change", "p1", "p2", "p3", "p4", "p5").Should().Equal("+8.0", "+8.0", "+8.0", "0.0", "+8.0");
         page.Root.Single(".fair-compare-caption").InnerText().Should().Contain("Average then 2.0 → now 8.0");
     }
 

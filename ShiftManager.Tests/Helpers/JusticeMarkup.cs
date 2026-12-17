@@ -66,7 +66,11 @@ internal sealed class MarkupNode
         return Descendants().Where(n => parts.Any(p => Matches(n, p, p.Count - 1, this))).ToList();
     }
 
-    public MarkupNode? First(string selector) => Select(selector).FirstOrDefault();
+    public MarkupNode? First(string selector)
+    {
+        var found = Select(selector);
+        return found.Count == 0 ? null : found[0];
+    }
 
     public MarkupNode Single(string selector)
     {

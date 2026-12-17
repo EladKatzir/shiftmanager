@@ -407,7 +407,7 @@ public sealed class JusticeTabsRenderTests
         foreach (var culture in new[] { K.En, K.He() })
         {
             var page = await Tabs(view, culture: culture);
-            var summary = page.Root.Select(".fair-summary").First();
+            var summary = page.Root.Select(".fair-summary")[0];
             page.Html.Should().Contain("<bdi>&lt;img src=x onerror=alert(1)&gt;</bdi>");
             page.Html.Should().NotContain("<img");
             summary.Single("bdi").InnerText().Should().Be(name);
