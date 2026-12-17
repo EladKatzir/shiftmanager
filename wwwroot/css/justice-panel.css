@@ -208,8 +208,10 @@
 
 .justice-focus-list__deficit {
     font-size: 0.75rem;
-    background: var(--danger);
-    color: var(--primary-contrast) !important;
+    /* the soft danger surface with the danger text: both themes pass 4.5:1 (--danger on --danger is light salmon in the dark theme: white-ish text on it was 2.44:1) */
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid var(--danger);
     padding: 0.1rem 0.45rem;
     border-radius: 999px;
     font-weight: 600;

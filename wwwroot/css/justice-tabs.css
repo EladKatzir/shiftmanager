@@ -389,7 +389,8 @@
 .fair-name a,
 .fair-crow__name a,
 .fair-crow__l1 a {
-    color: var(--text);
+    /* !important: the dark theme's anchor rule (:root[data-theme="dark"] a, 0,2,1) would make the name --primary, 4.28:1 on a row surface */
+    color: var(--text) !important;
     text-decoration: underline;
     text-underline-offset: 2px;
 }
