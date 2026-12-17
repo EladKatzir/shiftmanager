@@ -182,6 +182,20 @@ public sealed class JusticeUrlsTests
         var same = Read(urls.Tab(FairnessTab.Shifts));
         same["mol"].Should().Be("5", "choosing the tab you are on changes nothing");
         same["desk"].Should().Be("9");
+        same.Has("area").Should().BeFalse("a Shifts link with a molecule does not repeat the area");
+
+        // to Shifts from Chores / On-call: no molecule is chosen here, so the area travels for the handler's "first accessible molecule of the area" fallback
+        var chooseFromChores = Read(new JusticeUrls(Chores(new ChoresPath(0, 8, 11)), forDrawer: true, host: "chores").Tab(FairnessTab.Shifts));
+        chooseFromChores["tab"].Should().Be("shifts");
+        chooseFromChores["area"].Should().Be("2", "Chores -> Shifts keeps the area (plan 5.2)");
+        chooseFromChores.Has("mol").Should().BeFalse();
+        foreach (var gone in new[] { "cjt", "cmol", "cdesk" }) chooseFromChores.Has(gone).Should().BeFalse(gone + " belongs to the Chores tab");
+        chooseFromChores["fmol"].Should().Be("5", "fmol is kept so the handler can start from it");
+
+        var chooseFromOnCall = Read(new JusticeUrls(OnCall(), forDrawer: true, host: "onduty").Tab(FairnessTab.Shifts));
+        chooseFromOnCall["tab"].Should().Be("shifts");
+        chooseFromOnCall["area"].Should().Be("2", "On-call -> Shifts keeps the area (plan 5.2)");
+        chooseFromOnCall.Has("mol").Should().BeFalse();
     }
 
     // ---- 7 ----

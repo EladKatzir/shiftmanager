@@ -226,6 +226,9 @@ public sealed class JusticeUrls
             case FairnessTab.Shifts:
                 if (s.Mol.HasValue) Add("mol", Num(s.Mol.Value));
                 if (s.Jt.HasValue) Add("jt", Num(s.Jt.Value));
+                // no molecule yet (a tab switch from Chores / On-call): the area is the fallback the handler resolves the first
+                // accessible molecule from (plan 5.2); with a molecule the area is redundant and is not written
+                if (!s.Mol.HasValue && s.Area.HasValue) Add("area", Num(s.Area.Value));
                 if (s.Desk.HasValue)
                 {
                     Add("rows", FairnessTokens.Token(FairnessRowsMode.People));
