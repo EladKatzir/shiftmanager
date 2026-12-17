@@ -213,7 +213,7 @@ Status: built on branch `notes-excel` after 6.2.1; not pushed and not merged. Th
 - The `JusticeTargets` table and the "edit Justice targets" permission stay in place but are dormant: nothing reads the targets any more and no data is deleted.
 - **Removed (no behaviour for users):** the old stylesheet `justice.css`, the old Justice service members and view models, the Chores page's chore-category filter (its only reader was the old drawer), and about 120 unused Justice texts from both language files.
 - **Reload browser tabs** that were open during the update (the drawer's scripts changed).
-- Rollback: the batches are separate merge commits; the last one (the removal of the old code) is pure deletion and can be reverted alone. After a revert of the pool batch the new table stays harmlessly.
+- Rollback: the batches are separate merge commits; the last one (the removal of the old code, which also adds the new Help answers, their tests and these notes) can be reverted alone. A revert brings the old, unused code and texts back and removes the new Help answers. After a revert of the pool batch the new table stays harmlessly.
 
 ### 9.3 Known limitations
 
