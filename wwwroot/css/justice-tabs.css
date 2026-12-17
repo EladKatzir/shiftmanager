@@ -246,6 +246,12 @@
     margin-inline-end: var(--space-1);
 }
 
+/* the "All desks" link carries a literal arrow (plan 5.1): pointing the reading direction means flipping it in Hebrew, like the period arrows above */
+[dir="rtl"] .justice-desk-back > span[aria-hidden="true"] {
+    display: inline-block;
+    transform: scaleX(-1);
+}
+
 [dir="rtl"] .justice-breadcrumb__list li + li::before {
     content: "\2039";
 }
