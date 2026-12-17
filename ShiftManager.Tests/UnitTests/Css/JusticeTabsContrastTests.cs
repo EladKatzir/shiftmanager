@@ -11,6 +11,9 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// dark theme. Nine foreground / background pairs, each in both themes (18 cases): seven TEXT pairs at 4.5:1 (body text on the
 /// table, the muted text of grey rows, the locked-row text, the over chip, the under chip, a tinted breakdown cell, the compare
 /// change) and two NON-TEXT pairs at 3:1 (the bar fill and the average tick against the row background).
+/// B6 (plan 7.7) adds two TEXT pairs from the drawer's stylesheet (<c>justice-panel.css</c>), the two colours the B5 e2e probe found wrong on the
+/// dark surface and B5 fixed: the "where to focus" deficit pill against its own soft background, and the drawer's close and back buttons
+/// against the drawer surface. Eleven pairs, 22 cases; each pair names the stylesheet its selectors live in.
 ///
 /// Built with the same AA helpers as <c>JusticeLockedRowDimTests</c> (copied, not shared: that test file is not touched): the
 /// declarations of a rule are read from the stylesheet text, every <c>var(--token)</c> is resolved from tokens.css for the theme, and the
@@ -22,7 +25,11 @@ public class JusticeTabsContrastTests
 {
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
 
-    private static string TabsCss => CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", "justice-tabs.css"), "");
+    private const string TabsSheet = "justice-tabs.css";
+
+    private const string PanelSheet = "justice-panel.css";
+
+    private static string Css(string stylesheet) => CommentRegex.Replace(CssTestHelpers.ReadRepoFile("wwwroot", "css", stylesheet), "");
 
     private static string Tokens => CssTestHelpers.ReadRepoFile("wwwroot", "css", "tokens.css");
 
@@ -72,10 +79,10 @@ public class JusticeTabsContrastTests
         return value;
     }
 
-    private static string Resolve(string theme, string pair, string selector, string property)
+    private static string Resolve(string theme, string pair, string stylesheet, string selector, string property)
     {
-        var decls = Decls(TabsCss, selector);
-        decls.Should().ContainKey(property, $"{pair}: justice-tabs.css must declare '{property}' in a rule whose selector list contains '{selector}'");
+        var decls = Decls(Css(stylesheet), selector);
+        decls.Should().ContainKey(property, $"{pair}: {stylesheet} must declare '{property}' in a rule whose selector list contains '{selector}'");
         var m = Regex.Match(decls[property], @"^var\((--[a-z0-9-]+)\)\s*(?:!important)?$");
         m.Success.Should().BeTrue($"{pair}: '{selector} {{ {property}: {decls[property]} }}' must be a bare theme token, so it follows the theme");
         return Hex(theme, m.Groups[1].Value);
@@ -97,12 +104,15 @@ public class JusticeTabsContrastTests
         return (hi + 0.05) / (lo + 0.05);
     }
 
-    // ---- the nine pairs ---------------------------------------------------------------------------------------------------------
+    // ---- the eleven pairs --------------------------------------------------------------------------------------------------------
     // Review round 1 (M9): pair 1 also carries the Apply buttons of the page's forms (.justice-form__apply, found black on the dark surface by the B5 e2e probe):
     // body text and the Apply button text both sit on the page / table surface, so one row serves both and the nine-pair count is unchanged.
 
-    /// <summary>One pair: the foreground (selector, property) against the background (selector, property), at least <paramref name="Minimum"/>:1.</summary>
-    private sealed record Pair(string Name, (string Selector, string Property)[] Foregrounds, (string Selector, string Property) Background, double Minimum);
+    /// <summary>
+    /// One pair: the foreground (selector, property) against the background (selector, property), at least <paramref name="Minimum"/>:1; both
+    /// are read from <paramref name="Stylesheet"/> (the shared renderer's stylesheet unless the pair says the drawer's).
+    /// </summary>
+    private sealed record Pair(string Name, (string Selector, string Property)[] Foregrounds, (string Selector, string Property) Background, double Minimum, string Stylesheet = TabsSheet);
 
     private const string Row = ".fair-table";
 
@@ -117,6 +127,8 @@ public class JusticeTabsContrastTests
         new("7 compare change", [(".fair-table .fair-change", "color"), (".fair-table .fair-then", "color")], (Row, "background"), 4.5),
         new("8 bar fill (non-text)", [(".fair-bar__done", "background")], (Row, "background"), 3.0),
         new("9 average tick (non-text)", [(".fair-bar__avg", "background")], (Row, "background"), 3.0),
+        new("10 focus deficit pill", [(".justice-focus-list__deficit", "color")], (".justice-focus-list__deficit", "background"), 4.5, PanelSheet),
+        new("11 drawer controls (close, back)", [(".justice-drawer__close", "color"), (".justice-candidates__back", "color")], (".justice-drawer", "background"), 4.5, PanelSheet),
     ];
 
     public static TheoryData<int, string> Cases()
@@ -134,9 +146,9 @@ public class JusticeTabsContrastTests
     [MemberData(nameof(Cases))]
     public void Pair_MeetsItsMinimumContrast_InTheTheme(int index, string theme)
     {
-        Pairs.Should().HaveCount(9, "plan 10 section 5.4 names nine pairs, each in two themes");
+        Pairs.Should().HaveCount(11, "plan 10 section 5.4 names nine pairs and B6 adds two (the drawer's deficit pill and controls), each in two themes");
         var pair = Pairs[index];
-        var background = Resolve(theme, pair.Name, pair.Background.Selector, pair.Background.Property);
+        var background = Resolve(theme, pair.Name, pair.Stylesheet, pair.Background.Selector, pair.Background.Property);
         var report = new List<string>();
         var all = new List<string>();
         foreach (var (selector, property) in pair.Foregrounds)
@@ -144,9 +156,9 @@ public class JusticeTabsContrastTests
             // pair 6: the tinted cell is checked on BOTH of its tints (over on warning-soft, under on info-soft); the locked row's tinted
             // cell (its own foreground rule, declared after the muted locked-row colour) is one of the foregrounds, so the later rule cannot win back a failing colour
             var backgrounds = pair.Name.StartsWith("6 ", StringComparison.Ordinal)
-                ? new[] { Resolve(theme, pair.Name, ".fair-cell--over", "background"), Resolve(theme, pair.Name, ".fair-cell--under", "background") }
+                ? new[] { Resolve(theme, pair.Name, pair.Stylesheet, ".fair-cell--over", "background"), Resolve(theme, pair.Name, pair.Stylesheet, ".fair-cell--under", "background") }
                 : new[] { background };
-            var foreground = Resolve(theme, pair.Name, selector, property);
+            var foreground = Resolve(theme, pair.Name, pair.Stylesheet, selector, property);
             foreach (var bg in backgrounds)
             {
                 var ratio = Contrast(foreground, bg);
