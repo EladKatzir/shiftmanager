@@ -18,6 +18,7 @@ namespace ShiftManager.Tests.UnitTests.Services.Justice;
 public sealed class GoldenOnCallTests : IDisposable
 {
     private static readonly DateTime Early = Utc(2026, 11, 25);
+    private static readonly string[] NeverShown = { "P1", "P6", "P7" };
     private static readonly FairnessAccess Everyone = new(new HashSet<int>(), new HashSet<int>(), AllPeopleVisible: true);
 
     private readonly OnCallPoolTestWorld _world = new();
@@ -123,7 +124,7 @@ public sealed class GoldenOnCallTests : IDisposable
 
         // never in the pool: not shown anywhere
         var shown = hakam.Rows.Concat(hakam.NotCounted).Select(r => r.Name).ToList();
-        shown.Should().NotContain(new[] { "P1", "P6", "P7" });
+        shown.Should().NotContain(NeverShown);
     }
 
     [Fact]

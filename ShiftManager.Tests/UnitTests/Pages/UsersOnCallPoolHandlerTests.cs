@@ -113,7 +113,7 @@ public sealed class UsersOnCallPoolHandlerTests : IDisposable
             Mock.Of<ICompanyMembershipService>(), new ChoreCategoryService(_db));
         var http = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Caller.ToString()) }, "test")),
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Caller.ToString(System.Globalization.CultureInfo.InvariantCulture)) }, "test")),
         };
         model.PageContext = new PageContext { HttpContext = http };
         model.TempData = new TempDataDictionary(http, Mock.Of<ITempDataProvider>());
