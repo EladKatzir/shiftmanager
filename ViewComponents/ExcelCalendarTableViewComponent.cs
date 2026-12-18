@@ -176,6 +176,8 @@ public class ExcelCalendarRow
     public string Label { get; set; } = string.Empty;
     public string? Icon { get; set; }  // Lucide icon name (e.g. "shield", "star"). Rendered via <icon> tag helper when set.
     public string? SubLabel { get; set; }  // Secondary info line (rotation group, emergency tier)
+    /// <summary>The qualification chip next to a By User row's name (first qualification, "+" when there are more, the full list as its tooltip); null = no chip. Set by the By User row builders only.</summary>
+    public ShiftManager.Services.QualificationChip? Qualification { get; set; }
     public string? Color { get; set; }
     public string? GroupId { get; set; }
     public string? CompanyName { get; set; }
