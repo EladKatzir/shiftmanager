@@ -26,7 +26,8 @@ public interface IAuditBulkScope
     /// <param name="entityType">The EntityType of the summary row.</param>
     /// <param name="entityId">The EntityId of the summary row.</param>
     /// <param name="description">The Description of the summary row; <c>{changes}</c> becomes the total count.</param>
-    AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description);
+    /// <param name="countClause">Text appended to the description ONLY when the scope really counted changes (see <see cref="AuditBulkScope"/>).</param>
+    AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description, string? countClause = null);
 }
 
 /// <summary>The handle of an open <see cref="IAuditBulkScope"/>.</summary>
@@ -103,14 +104,14 @@ public sealed class AuditBulkScope : IAuditBulkScope
     private readonly IAuditLogService _audit;
     private readonly ILogger<AuditBulkScope> _logger;
 
-    public AuditBulkScope(IAuditLogService audit, ILogger<AuditBulkScope> logger)
+    public AuditBulkScope(IAuditLogService audit, ILogger<AuditBulkScope> logger, IAuditCaptureSwitch? captureSwitch = null)
     {
         _audit = audit;
         _logger = logger;
     }
 
     /// <inheritdoc />
-    public AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description)
+    public AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description, string? countClause = null)
     {
         var frame = new Frame
         {

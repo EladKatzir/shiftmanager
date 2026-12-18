@@ -45,7 +45,7 @@ public sealed class AuditBulkScopeCallerTests
             Tenant = new Mock<ITenantResolver>();
             Tenant.Setup(t => t.GetCurrentTenantId()).Returns(() => world.TenantId);
             Audit = new AuditLogService(world.Ctx, Tenant.Object, world.Http, NullLogger<AuditLogService>.Instance);
-            Scope = new AuditBulkScope(Audit, NullLogger<AuditBulkScope>.Instance);
+            Scope = new AuditBulkScope(Audit, NullLogger<AuditBulkScope>.Instance, world.Switch);
         }
 
         public AuditCaptureWorld W { get; }
@@ -463,6 +463,56 @@ public sealed class AuditBulkScopeCallerTests
         again.Committed.Should().BeFalse();
         (await r.Rows("DraftCommitted")).Should().ContainSingle();
         (await r.W.AutoRows()).Should().BeEmpty();
+    }
+
+    // B3 review fix 1: the summary never claims a count it does not have.
+
+    [Fact]
+    public async Task ACommitMadeWhileTheCaptureIsOff_IsOneSummaryWithoutACount_AndWithoutDetails()
+    {
+        await using var r = await Rig.CreateAsync();
+        r.W.Switch.Update(flagOn: false, hardOff: false);
+        var (lifecycle, session) = await EnterAsync(r, DraftSurface.Shifts, ThreeAddedOneDeleted(r));
+
+        var result = await lifecycle.CommitAsync(session.Id, Actor);
+
+        result.Committed.Should().BeTrue();
+        var row = (await r.W.AuditRows()).Should().ContainSingle("the commit is still summarised, and nothing else is written while the capture is off").Subject;
+        row.Action.Should().Be("DraftCommitted");
+        row.Description.Should().Be($"Committed draft {session.Id} (Shifts)", "the old '0 changes' was a false claim: nothing was counted");
+        row.Details.Should().BeNull();
+        (await r.Count(db => db.ShiftAssignments)).Should().Be(3, "the commit itself is unchanged");
+    }
+
+    [Fact]
+    public async Task ACommitThatChangedNothingTheCaptureTracks_SaysNoCount_AndHasTheEmptyBulkDetails()
+    {
+        // A draft session's annotations and its own status are not in the capture catalog: a commit that applied only those counts nothing.
+        await using var r = await Rig.CreateAsync();
+        var (lifecycle, session) = await EnterAsync(r, DraftSurface.Shifts, () => Task.CompletedTask);
+
+        var result = await lifecycle.CommitAsync(session.Id, Actor);
+
+        result.Committed.Should().BeTrue();
+        var row = (await r.W.AuditRows()).Should().ContainSingle().Subject;
+        row.Description.Should().Be($"Committed draft {session.Id} (Shifts)");
+        row.Details.Should().Be("{\"v\":1,\"op\":\"Bulk\",\"counts\":{}}");
+        (await r.W.AutoRows()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ACommitOfOneChange_SaysOneChange_NotOneChanges()
+    {
+        await using var r = await Rig.CreateAsync();
+        var (lifecycle, session) = await EnterAsync(r, DraftSurface.Shifts, async () =>
+        {
+            r.Db.ShiftAssignments.Add(new ShiftAssignment { CompanyId = Desk, ShiftInstanceId = AuditCaptureWorld.InstanceId });
+            await r.Db.SaveChangesAsync();
+        });
+
+        await lifecycle.CommitAsync(session.Id, Actor);
+
+        (await r.W.AuditRows()).Should().ContainSingle().Which.Description.Should().Be($"Committed draft {session.Id} (Shifts): 1 change");
     }
 
     [Fact]
