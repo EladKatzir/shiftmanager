@@ -117,6 +117,8 @@ public sealed class AuditBulkScope : IAuditBulkScope
     private readonly ILogger<AuditBulkScope> _logger;
     private readonly IAuditCaptureSwitch? _captureSwitch;
 
+    /// <param name="audit">Where the summary row is written.</param>
+    /// <param name="logger">The log of a summary that could not be written.</param>
     /// <param name="captureSwitch">Optional: without one the capture counts as on.</param>
     public AuditBulkScope(IAuditLogService audit, ILogger<AuditBulkScope> logger, IAuditCaptureSwitch? captureSwitch = null)
     {
