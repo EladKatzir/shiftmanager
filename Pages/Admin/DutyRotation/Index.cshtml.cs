@@ -20,18 +20,49 @@ public class IndexModel : LocalizedPageModel
     private readonly AppDbContext _db;
     private readonly ILogger<IndexModel> _logger;
     private readonly IFeatureFlagService _featureFlagService;
+    private readonly IAuditLogService? _auditLog;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
         IDutyRotationService dutyRotationService,
         AppDbContext db,
         ILogger<IndexModel> logger,
-        IFeatureFlagService featureFlagService) : base(localizer)
+        IFeatureFlagService featureFlagService,
+        IAuditLogService? auditLog = null) : base(localizer)
     {
         _dutyRotationService = dutyRotationService;
         _db = db;
         _logger = logger;
         _featureFlagService = featureFlagService;
+        _auditLog = auditLog;
+    }
+
+    /// <summary>
+    /// D27: the person a queue row is about, named from the viewed desk's own people (the tenant query filter applies: the posted id is
+    /// not trusted, so someone from another desk is not named and is not the row's subject). Null when not found.
+    /// </summary>
+    private async Task<(int Id, string DisplayName)?> PersonOfThisDeskAsync(int userId)
+    {
+        var person = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Id, u.DisplayName })
+            .FirstOrDefaultAsync();
+        return person is null ? null : (person.Id, person.DisplayName);
+    }
+
+    /// <summary>D27: one queue row (a person added to or removed from a rotation), written only when the rotation is found.</summary>
+    private async Task AuditQueueChangeAsync(string action, bool added, int rotationId, int personId)
+    {
+        var rotation = await _dutyRotationService.GetRotationAsync(rotationId);
+        if (rotation == null)
+            return;
+        var person = await PersonOfThisDeskAsync(personId);
+        var personText = AuditText.Person(personId, person?.DisplayName);
+        var rotationText = AuditText.Entity(rotation.Id, rotation.Name);
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            action, "DutyRotation", rotation.Id,
+            added ? $"Added {personText} to duty rotation {rotationText}" : $"Removed {personText} from duty rotation {rotationText}",
+            SubjectUserId: person?.Id));
     }
 
     // View Models
@@ -154,6 +185,11 @@ public class IndexModel : LocalizedPageModel
                 FormMaxConsecutive,
                 currentUserId);
 
+            // D27: one row naming the rotation (after the service call succeeded; a failed create throws before this point).
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "DutyRotationCreated", "DutyRotation", rotation.Id,
+                $"Created duty rotation {AuditText.Entity(rotation.Id, rotation.Name)}"));
+
             _logger.LogInformation("DutyRotation {RotationId} created by user {UserId}", rotation.Id, currentUserId);
 
             TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Success_RotationCreated"].Value, rotation.Name);
@@ -183,6 +219,14 @@ public class IndexModel : LocalizedPageModel
 
         if (EditMaxConsecutive < 1) EditMaxConsecutive = 1;
 
+        // D27: the values before the update (the service changes this same tracked entity), so the row can say what changed.
+        var before = await _dutyRotationService.GetRotationAsync(EditRotationId);
+        var oldName = before?.Name;
+        var oldFrequency = before?.Frequency;
+        var oldIncludeWeekends = before?.IncludeWeekends;
+        var oldMaxConsecutive = before?.MaxConsecutiveDays;
+        var oldIsActive = before?.IsActive;
+
         var success = await _dutyRotationService.UpdateRotationAsync(
             EditRotationId,
             EditName.Trim(),
@@ -193,6 +237,25 @@ public class IndexModel : LocalizedPageModel
 
         if (success)
         {
+            if (before != null)
+            {
+                var changed = new List<string>();
+                if (!string.Equals(oldName, EditName.Trim(), StringComparison.Ordinal))
+                    changed.Add("Name");
+                if (oldFrequency != EditFrequency)
+                    changed.Add("Frequency");
+                if (oldIncludeWeekends != EditIncludeWeekends)
+                    changed.Add("IncludeWeekends");
+                if (oldMaxConsecutive != EditMaxConsecutive)
+                    changed.Add("MaxConsecutiveDays");
+                if (oldIsActive != EditIsActive)
+                    changed.Add("Active");
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "DutyRotationUpdated", "DutyRotation", before.Id,
+                    $"Updated duty rotation {AuditText.Entity(before.Id, EditName.Trim())}"
+                    + (changed.Count > 0 ? $" (changed: {string.Join(", ", changed)})" : string.Empty)));
+            }
+
             TempData["SuccessMessage"] = _localizer["Success_RotationUpdated"].Value;
         }
         else
@@ -205,10 +268,21 @@ public class IndexModel : LocalizedPageModel
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)
     {
+        // D27: the name is read BEFORE the delete (the rotation is gone afterwards).
+        var doomed = await _dutyRotationService.GetRotationAsync(id);
+        var doomedName = doomed?.Name;
+
         var success = await _dutyRotationService.DeleteRotationAsync(id);
 
         if (success)
         {
+            if (doomed != null)
+            {
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "DutyRotationDeleted", "DutyRotation", id,
+                    $"Deleted duty rotation {AuditText.Entity(id, doomedName)}"));
+            }
+
             TempData["SuccessMessage"] = _localizer["Success_RotationDeleted"].Value;
         }
         else
@@ -231,6 +305,8 @@ public class IndexModel : LocalizedPageModel
 
         if (success)
         {
+            // D27: one row for the person added (none when they were already in the queue).
+            await AuditQueueChangeAsync("DutyRotationMemberAdded", added: true, QueueRotationId, QueueUserId);
             TempData["SuccessMessage"] = _localizer["Success_UserAddedToQueue"].Value;
         }
         else
@@ -253,6 +329,8 @@ public class IndexModel : LocalizedPageModel
 
         if (success)
         {
+            // D27: one row for the person removed (none when they were not in the queue).
+            await AuditQueueChangeAsync("DutyRotationMemberRemoved", added: false, QueueRotationId, QueueUserId);
             TempData["SuccessMessage"] = _localizer["Success_UserRemovedFromQueue"].Value;
         }
         else
@@ -290,6 +368,16 @@ public class IndexModel : LocalizedPageModel
 
         if (success)
         {
+            // D27: one row for the new order, with the number of people and never their list.
+            var reordered = await _dutyRotationService.GetRotationAsync(QueueRotationId);
+            if (reordered != null)
+            {
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "DutyRotationReordered", "DutyRotation", reordered.Id,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"Reordered the queue of duty rotation {AuditText.Entity(reordered.Id, reordered.Name)}: new order of {userIds.Count} {(userIds.Count == 1 ? "member" : "members")}")));
+            }
+
             TempData["SuccessMessage"] = _localizer["Success_QueueReordered"].Value;
         }
         else
