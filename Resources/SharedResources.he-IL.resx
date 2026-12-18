@@ -14488,6 +14488,9 @@
   <data name="HomeType_ConfirmGenerate" xml:space="preserve">
     <value>ליצור את ימי הבית של הסבב שנבחר לתאריכים האלה? באפשרות "דרוס הכול" ימי הבית של כל מי שבסבב בתקופה הזו מוחלפים, גם ימים שנוספו ידנית. ימים שמקורם בחופשה מאושרת נשמרים.</value>
   </data>
+  <data name="Generate" xml:space="preserve">
+    <value>צור</value>
+  </data>
   <data name="HomeType_CycleSummary" xml:space="preserve">
     <value>מחזור (שבועות): {0} · בית: {1} · {2}</value>
   </data>

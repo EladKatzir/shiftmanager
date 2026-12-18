@@ -278,6 +278,7 @@ public sealed class HomeTypesPageUsabilityTests : IDisposable
             var message = localizer["HomeType_ConfirmGenerate"].Value;
             localizer["HomeType_ConfirmGenerate"].ResourceNotFound.Should().BeFalse(culture);
             localizer["HomeType_ConfirmGenerate_Title"].ResourceNotFound.Should().BeFalse(culture);
+            localizer["Generate"].ResourceNotFound.Should().BeFalse(culture + ": the Generate button and the confirm button use this key");
             message.Length.Should().BeGreaterThan(40, culture);
             if (culture == "he-IL") Hebrew.IsMatch(message).Should().BeTrue("the Hebrew UI gets a Hebrew warning");
         }
