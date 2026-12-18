@@ -97,6 +97,10 @@ public class BlueprintsModel : PageModel
     [BindProperty] public int? NewShiftMoleculeId { get; set; }
     [BindProperty] public int? NewShiftJobTypeId { get; set; }
     [BindProperty] public int? NewShiftCompanyId { get; set; }
+    /// <summary>Plan 11 A1: the colour picked for the new shift type (any string posted; only a strict #RRGGBB is stored).</summary>
+    [BindProperty] public string? NewShiftColor { get; set; }
+    /// <summary>Plan 11 A1: "No color", ticked by default - a new shift type stays uncoloured unless the user unticks it.</summary>
+    [BindProperty] public bool NewShiftNoColor { get; set; } = true;
 
     // Shift categories (functional groupings, e.g. "Yekev") for the selected molecule.
     public List<ShiftCategory> Categories { get; set; } = new();
@@ -155,6 +159,8 @@ public class BlueprintsModel : PageModel
         CurrentNameEn = _currentNames.TryGetValue(shiftType.Id, out var current) ? current.En : string.Empty,
         CurrentNameHe = _currentNames.TryGetValue(shiftType.Id, out var currentHe) ? currentHe.He : string.Empty,
         NameIsBuiltIn = _builtInNameIds.Contains(shiftType.Id),
+        IsCustom = ShiftTypeColors.IsCustom(shiftType),
+        ColorHex = ShiftTypeColors.CustomColor(shiftType),
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
         Categories = Categories
@@ -422,7 +428,9 @@ public class BlueprintsModel : PageModel
                 NameEn = NewShiftNameEn.Trim(),
                 NameHe = NewShiftNameHe.Trim(),
                 Start = NewShiftStart,
-                End = NewShiftEnd
+                End = NewShiftEnd,
+                // Plan 11 A1: uncoloured unless the user opted in; only a strict #RRGGBB is ever stored (anything else becomes "no colour").
+                RowColor = NewShiftNoColor ? null : ColorUtilities.SanitizeHexColor(NewShiftColor)?.ToUpperInvariant()
             };
 
             _db.ShiftTypes.Add(shiftType);
@@ -450,7 +458,7 @@ public class BlueprintsModel : PageModel
 
             await _auditLogService.LogAsync("ShiftTypeCreated", "ShiftType", shiftType.Id,
                 FormattableString.Invariant(
-                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}."));
+                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}, colour {shiftType.RowColor ?? "none"}."));
             _logger.LogInformation("Created ShiftType {Key} (Scope={Scope}) by User {UserId}", NewShiftKey, NewShiftScope, userId);
             TempData["SuccessMessage"] = $"Shift type '{NewShiftNameEn}' created successfully";
             return RedirectToPage(new { selectedMoleculeId = NewShiftMoleculeId });
@@ -566,6 +574,60 @@ public class BlueprintsModel : PageModel
             return new JsonResult(new { success = false, error = "Failed to update shift times" });
         }
     }
+
+    /// <summary>
+    /// Plan 11 A1: the "Edit color" dialog's save - sets or clears the colour of a CUSTOM shift type. The colour is part of the shift
+    /// definition, so it is the same kind of edit as renaming or re-timing and passes the same check (<c>EditShiftTypes</c>: scope, then
+    /// job type). Only a custom type may carry a colour (409 for MORNING, HOME, the Tech types, whatever <c>RowColor</c> they hold) and only
+    /// a strict <c>#RRGGBB</c> is stored (400 otherwise; <c>Clear</c> removes it and wins over a colour sent with it). A change writes one
+    /// <c>ShiftTypeColorChanged</c> audit row; a save that changes nothing writes nothing.
+    /// </summary>
+    public async Task<IActionResult> OnPostUpdateShiftColorAsync([FromBody] UpdateShiftColorRequest request)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            var shiftType = await _db.ShiftTypes.FindAsync(request.ShiftTypeId);
+            if (shiftType == null)
+                return new JsonResult(new { success = false, error = "Shift type not found" });
+
+            var (allowed, errorMessage) = await CheckEditGrantForShiftTypeAsync(userId, shiftType);
+            if (!allowed)
+                return new JsonResult(new { success = false, error = errorMessage }) { StatusCode = 403 };
+
+            if (!ShiftTypeColors.IsCustom(shiftType))
+                return new JsonResult(new { success = false, error = _localizer["Blueprints_ColorOnlyCustom"].Value }) { StatusCode = 409 };
+
+            var newColor = request.Clear ? null : ColorUtilities.SanitizeHexColor(request.Color)?.ToUpperInvariant();
+            if (!request.Clear && newColor == null)
+                return new JsonResult(new { success = false, error = _localizer["Blueprints_InvalidColor"].Value }) { StatusCode = 400 };
+
+            if (string.Equals(shiftType.RowColor, newColor, StringComparison.OrdinalIgnoreCase))
+                return new JsonResult(new { success = true, changed = false, color = newColor });
+
+            var previous = ShiftTypeColors.CustomColor(shiftType);
+            shiftType.RowColor = newColor;
+
+            var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
+                () => _db.SaveChangesAsync(), "ShiftType", request.ShiftTypeId);
+            if (!saveResult.Success)
+                return new JsonResult(new { success = false, error = saveResult.ErrorMessage }) { StatusCode = 409 };
+
+            InvalidateCachesForShiftType(shiftType);
+            await _auditLogService.LogAsync("ShiftTypeColorChanged", "ShiftType", shiftType.Id,
+                FormattableString.Invariant(
+                    $"Changed the colour of shift type {await AuditLabelAsync(shiftType)} from {previous ?? "none"} to {newColor ?? "none"}."));
+            return new JsonResult(new { success = true, changed = true, color = newColor });
+        }
+        catch (Exception ex)
+        {
+            LogShiftColorFailed(_logger, ex);
+            return new JsonResult(new { success = false, error = "Failed to update shift color" });
+        }
+    }
+
+    private static readonly Action<ILogger, Exception?> LogShiftColorFailed = LoggerMessage.Define(
+        LogLevel.Error, new EventId(19800, nameof(LogShiftColorFailed)), "Failed to update the colour of a shift type");
 
     /// <summary>
     /// Issue 1: toggle whether a shift type blocks overlapping/back-to-back shifts and whether its
@@ -1046,6 +1108,14 @@ public class BlueprintsModel : PageModel
         public int ShiftTypeId { get; set; }
         public string StartTime { get; set; } = string.Empty;
         public string EndTime { get; set; } = string.Empty;
+    }
+
+    /// <summary>Plan 11 A1: body of the "Edit color" save. <c>Color</c> is any string (only a strict #RRGGBB is accepted); <c>Clear</c> removes the colour.</summary>
+    public class UpdateShiftColorRequest
+    {
+        public int ShiftTypeId { get; set; }
+        public string? Color { get; set; }
+        public bool Clear { get; set; }
     }
 
     public class UpdateShiftFlagsRequest

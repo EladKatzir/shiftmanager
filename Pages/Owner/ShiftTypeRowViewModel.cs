@@ -51,6 +51,12 @@ public sealed class ShiftTypeRowViewModel
     /// <summary>PT-07: true when the viewer's current desk hides this shift type from its Shifts calendars (the badge; the toggle then offers "show").</summary>
     public bool IsHiddenForDesk { get; init; }
 
+    /// <summary>Plan 11 A1: true for a shift type a user made (key <c>CUSTOM_...</c>): the only kind that can carry a colour, so the row offers "Edit color" for it.</summary>
+    public bool IsCustom { get; init; }
+
+    /// <summary>Plan 11 A1: the colour of a custom shift type as an upper-case strict <c>#RRGGBB</c> (already sanitised), or null: no swatch, and an empty <c>data-color</c> on the button.</summary>
+    public string? ColorHex { get; init; }
+
     /// <summary>The molecule the page is showing (the category picker is offered only for rows of this molecule).</summary>
     public int? SelectedMoleculeId { get; init; }
 

@@ -1,0 +1,49 @@
+@using System.Globalization
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@model ShiftManager.Pages.Owner.ShiftColorPreviewViewModel
+@inject IStringLocalizer<SharedResources> Localizer
+@* Plan 11 A1: the live preview of a shift type's colour, in the create form and in the "Edit color" dialog. wwwroot/js/shift-type-colors.js
+   binds it (the marker data-shift-color-preview) and reads the inputs named below; every wording reaches the script through the data-*
+   attributes, there is no string inside a <script>. The panes carry their own literal surface/text colours (--pv-*, pinned to tokens.css
+   by a test) because the theme tokens are scoped to :root, so a nested data-theme would not work. The chip and the label use the same
+   --type-fill / --type-text pair and the same black-or-white rule as the calendar. *@
+@{
+    var p = Model.IdPrefix;
+    var uiIsHebrew = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("he", StringComparison.OrdinalIgnoreCase);
+}
+<div class="shift-color-preview" role="group" aria-labelledby="@(p)-pv-title" data-shift-color-preview
+     data-pv-color-input="@Model.ColorInputId"
+     data-pv-none-input="@Model.NoneInputId"
+     data-pv-name-en-input="@Model.NameEnInputId"
+     data-pv-name-he-input="@Model.NameHeInputId"
+     data-pv-start-input="@Model.StartInputId"
+     data-pv-end-input="@Model.EndInputId"
+     data-placeholder="@Localizer["Blueprints_ColorPreviewNamePlaceholder"]"
+     data-person="@Localizer["Blueprints_ColorPreviewPerson"]"
+     data-text-black="@Localizer["Blueprints_ColorTextBlack"]"
+     data-text-white="@Localizer["Blueprints_ColorTextWhite"]"
+     data-ui-hebrew="@(uiIsHebrew ? "true" : "false")">
+    <div class="shift-color-preview__title" id="@(p)-pv-title">@Localizer["Blueprints_ColorPreview"]</div>
+    <div class="shift-color-preview__panes">
+        <div class="shift-color-preview__pane shift-color-preview__pane--light" data-pv-pane="light">
+            <div class="shift-color-preview__pane-title">@Localizer["ThemePicker_LightMode"]</div>
+            <div class="shift-color-preview__label"><span dir="auto" data-pv-name></span></div>
+            <div class="shift-color-preview__chip"><span dir="auto" data-pv-person></span> <span dir="ltr" data-pv-time></span></div>
+        </div>
+        <div class="shift-color-preview__pane shift-color-preview__pane--dark" data-pv-pane="dark">
+            <div class="shift-color-preview__pane-title">@Localizer["ThemePicker_DarkMode"]</div>
+            <div class="shift-color-preview__label"><span dir="auto" data-pv-name></span></div>
+            <div class="shift-color-preview__chip"><span dir="auto" data-pv-person></span> <span dir="ltr" data-pv-time></span></div>
+        </div>
+    </div>
+    <div class="shift-color-preview__readout" aria-live="polite">
+        <span data-role="readout" hidden>
+            <span>@Localizer["Blueprints_ColorPreviewTextIs"]</span> <strong data-role="text-name"></strong>
+            &middot; <span>@Localizer["Blueprints_ColorPreviewContrast"]</span> <bdi dir="ltr" data-role="ratio"></bdi>
+        </span>
+        <span data-role="none">@Localizer["Blueprints_ColorPreviewNone"]</span>
+    </div>
+    <p class="shift-color-preview__warning" role="status" data-role="warn-light" hidden>@Localizer["Blueprints_ColorCloseToLight"]</p>
+    <p class="shift-color-preview__warning" role="status" data-role="warn-dark" hidden>@Localizer["Blueprints_ColorCloseToDark"]</p>
+</div>

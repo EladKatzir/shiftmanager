@@ -52,6 +52,8 @@ public sealed class AuditCoverageLabelsTests
             "AnnouncementCreated", "AnnouncementActiveChanged", "AnnouncementDeleted",
             // Plan 11 B1 (D27): e-mail templates
             "EmailTemplateSaved", "EmailTemplateReset", "EmailTemplateAppliedToAllDesks",
+            // Plan 11 A1: the colour of a custom shift type changed in Blueprints
+            "ShiftTypeColorChanged",
         })
             yield return new object[] { action };
     }

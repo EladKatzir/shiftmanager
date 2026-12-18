@@ -1,0 +1,146 @@
+/*
+ * Plan 11 (A1): everything new about the colours of custom shift types. Linked from _Layout.cshtml after the area-palette block
+ * (outside its @if, so it loads for everyone) and before print.css. Every rule is scoped to a marker that only the new markup emits
+ * (.shift-color-preview, .shift-color-create, .shift-type-swatch), logical properties only (the app is bilingual), nothing here
+ * touches an existing element. Batch A1 holds the Blueprints parts: the swatch of a row, the colour block of the forms and the
+ * live preview. The calendar surfaces are added in A2, in this same file.
+ */
+
+/* ---- Blueprints: the swatch next to a custom shift type's name ------------------------------------------------------ */
+
+.shift-type-swatch {
+    display: inline-block;
+    inline-size: 0.9em;
+    block-size: 0.9em;
+    margin-inline-start: 0.4em;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    background: var(--type-fill);
+    vertical-align: -0.1em;
+    forced-color-adjust: none;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+/* ---- Blueprints: the colour block of the create form and of the "Edit color" dialog -------------------------------- */
+
+
+.shift-color-create__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.shift-color-create__picker {
+    inline-size: 3.5rem;
+    block-size: 2.25rem;
+    padding: 0.125rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.shift-color-create__picker:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.shift-color-create__none {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text);
+    cursor: pointer;
+}
+
+/* ---- Blueprints: the live preview (both page surfaces side by side) ------------------------------------------------- */
+
+.shift-color-preview {
+    margin-block-start: 0.75rem;
+    color: var(--text);
+}
+
+.shift-color-preview__title {
+    margin-block-end: 0.35rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.shift-color-preview__panes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
+}
+
+/* Each pane carries its own literal surface: the theme tokens are scoped to :root, so a nested data-theme would not work.
+   The literals are pinned to tokens.css by ShiftColorPreviewTokenPinTests. */
+.shift-color-preview__pane {
+    padding: 0.5rem;
+    border: 1px solid var(--pv-border);
+    border-radius: 8px;
+    background: var(--pv-surface);
+    color: var(--pv-text);
+}
+
+.shift-color-preview__pane--light {
+    --pv-surface: #FFFFFF;
+    --pv-text: #1A1F2B;
+    --pv-chip: #D6E9F8;
+    --pv-border: #CBD5E1;
+}
+
+.shift-color-preview__pane--dark {
+    --pv-surface: #1A2332;
+    --pv-text: #E8EDF5;
+    --pv-chip: #1A3040;
+    --pv-border: #3D4B5E;
+}
+
+.shift-color-preview__pane-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--pv-text);
+}
+
+/* The sample row label and the sample chip: today's look until a colour is chosen (label on the surface, chip on accent-soft). */
+.shift-color-preview__label,
+.shift-color-preview__chip {
+    margin-block-start: 0.35rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    color: var(--pv-text);
+    overflow-wrap: anywhere;
+}
+
+.shift-color-preview__label {
+    background: transparent;
+    font-weight: 600;
+}
+
+.shift-color-preview__chip {
+    background: var(--pv-chip);
+}
+
+/* A colour is chosen: the same fill and text pair the calendar paints, whatever the theme (set by shift-type-colors.js). */
+.shift-color-preview__pane[data-colored="true"] .shift-color-preview__label,
+.shift-color-preview__pane[data-colored="true"] .shift-color-preview__chip {
+    background: var(--type-fill);
+    color: var(--type-text);
+}
+
+.shift-color-preview__readout {
+    margin-block-start: 0.5rem;
+    color: var(--text);
+}
+
+.shift-color-preview__warning {
+    margin-block: 0.35rem 0;
+    padding: 0.35rem 0.5rem;
+    border-inline-start: 4px solid var(--warning);
+    border-radius: 6px;
+    background: var(--warning-soft);
+    color: var(--text);
+    font-size: 0.875rem;
+}
