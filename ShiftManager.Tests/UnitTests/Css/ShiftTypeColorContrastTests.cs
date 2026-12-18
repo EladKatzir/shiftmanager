@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using ShiftManager.Services;
@@ -28,8 +29,10 @@ public sealed class ShiftTypeColorContrastTests
         ("#202A3A", 8.94, 13.09),
     };
 
+    private static readonly bool[] BothThemes = { false, true };
+
     public static IEnumerable<object[]> Rows() =>
-        from dark in new[] { false, true }
+        from dark in BothThemes
         from g in Golden
         select new object[] { g.Hex, g.PaleLight, g.PaleDark, dark };
 
@@ -170,7 +173,7 @@ public sealed class ShiftTypeColorContrastTests
         {
             var m = Regex.Match(rule.Get("--stc-bg")!, @"^color-mix\(in srgb, var\(--type-fill\) (?<p>\d+)%, var\(--surface\)\)$");
             m.Success.Should().BeTrue("'{0}' mixes the fill with var(--surface), nothing else", rule.Get("--stc-bg"));
-            int.Parse(m.Groups["p"].Value).Should().BeLessThanOrEqualTo(30, "a paler share than 30% keeps the theme text readable (plan 5.5.1)");
+            int.Parse(m.Groups["p"].Value, CultureInfo.InvariantCulture).Should().BeLessThanOrEqualTo(30, "a paler share than 30% keeps the theme text readable (plan 5.5.1)");
             rule.Get("--stc-ink").Should().Be("var(--text)", "a pale state uses the theme text, not the fill's own readable text");
         }
     }

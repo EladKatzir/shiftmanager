@@ -88,17 +88,17 @@ public sealed class MonthWeekDayTypeColorTests : IDisposable
         return l.Object;
     }
 
-    private DayModel Day(AppDbContext db)
+    private static DayModel Day(AppDbContext db)
         => WithUser(new DayModel(db, CompanyContext().Object, NullLogger<DayModel>.Instance, Localizer().Object,
             Mock.Of<IUserPreferenceService>(), Mock.Of<IChoreService>(), Scope(PersonShiftWorld.Own).Object, Mock.Of<IGrantService>(),
             Localization(), NameResolver().Object, new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own)), PersonShiftWorld.Viewer);
 
-    private WeekModel Week(AppDbContext db)
+    private static WeekModel Week(AppDbContext db)
         => WithUser(new WeekModel(db, CompanyContext().Object, NullLogger<WeekModel>.Instance, Localizer().Object,
             Mock.Of<IDirectorService>(), Mock.Of<IUserPreferenceService>(), Mock.Of<IChoreService>(), Scope(PersonShiftWorld.Own).Object,
             Mock.Of<IGrantService>(), Localization(), NameResolver().Object, new PersonShiftWorld.PinnedDeskTenant(PersonShiftWorld.Own)), PersonShiftWorld.Viewer);
 
-    private MonthModel Month(AppDbContext db)
+    private static MonthModel Month(AppDbContext db)
     {
         var jobTypes = new Mock<IJobTypeService>();
         jobTypes.Setup(j => j.GetJobTypesForMoleculeAsync(It.IsAny<int>())).ReturnsAsync(new List<JobType>());
