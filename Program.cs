@@ -147,13 +147,23 @@ if (string.IsNullOrEmpty(ownerEmail))
 // Multitenancy Phase 2: Register CompanyId interceptor
 builder.Services.AddSingleton<CompanyIdInterceptor>();
 
+// PT-26 (B2): automatic audit change capture. The interceptor writes an `Auto:` audit row for every saved change to an allow-listed entity
+// (Services/Audit/AuditCaptureCatalog.cs). The on/off switch is the global FF_AUDIT_CHANGE_CAPTURE flag (read every 30 s by the refresher; a save never
+// queries it) with the appsettings key Audit:ChangeCapture:Enabled=false as a hard-off for emergencies.
+builder.Services.AddSingleton<ShiftManager.Services.Audit.AuditCaptureSwitch>();
+builder.Services.AddSingleton<ShiftManager.Services.Audit.IAuditCaptureSwitch>(sp => sp.GetRequiredService<ShiftManager.Services.Audit.AuditCaptureSwitch>());
+builder.Services.AddSingleton<ShiftManager.Services.Audit.IAuditCaptureFlagSource, ShiftManager.Services.Audit.DbAuditCaptureFlagSource>();
+builder.Services.AddSingleton<AuditChangeCaptureInterceptor>();
+builder.Services.AddHostedService<ShiftManager.Services.Audit.AuditCaptureSwitchRefresher>();
+
 builder.Services.AddDbContext<AppDbContext>((serviceProvider, opt) =>
 {
     var interceptor = serviceProvider.GetRequiredService<CompanyIdInterceptor>();
+    var auditCaptureInterceptor = serviceProvider.GetRequiredService<AuditChangeCaptureInterceptor>();
     opt.UseSqlite(connectionString)
        .EnableDetailedErrors()
        .EnableSensitiveDataLogging(builder.Environment.IsDevelopment())
-       .AddInterceptors(interceptor)
+       .AddInterceptors(interceptor, auditCaptureInterceptor)
        .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
     // The same model-cache key registration AppDbContext.OnConfiguring makes. Putting it in these options too keeps
     // OnConfiguring from changing them, so EF builds one internal service provider for production instead of two.
@@ -289,6 +299,7 @@ builder.Services.AddScoped<ILeaveFanoutService, LeaveFanoutService>(); // Epic 6
 builder.Services.AddScoped<IActiveCompanySelectorService, ActiveCompanySelectorService>(); // Multi-company active-company switch
 builder.Services.AddScoped<IUserPreferenceService, UserPreferenceService>(); // ✅ PHASE 20: User preference service
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddScoped<ShiftManager.Services.Audit.IAuditBulkScope, ShiftManager.Services.Audit.AuditBulkScope>(); // PT-26: wrap a bulk operation so its saves become ONE summary row
 builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IJusticeService, JusticeService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
