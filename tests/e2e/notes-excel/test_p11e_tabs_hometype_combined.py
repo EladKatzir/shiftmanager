@@ -7,8 +7,9 @@ Everything a person can do is done through the product: the home type is created
 added to it with the page's own "Add" form and removed with its own "Remove" button (confirmation dialog), the home type is deleted with its own
 "Delete" button, the tabs are hidden with the Tabs page's own Hide button.  Labelled ``db.fixture_write`` is used ONLY where the product has no
 narrow UI path, every one of them is undone in ``finally``:
-  * the QA tabs (three tabs, one per desk, each ticking one shift type; the Tabs editor is covered by test_p11c_tab_gaps);
-  * ``Users.Certifications`` of three people (the profile editor posts the whole profile, there is no one-field path);
+  * the QA tabs (four tabs, one per desk plus the one that is hidden, each ticking one shift type; the Tabs editor is covered by test_p11c_tab_gaps);
+  * a shift category and a distribution list holding the same people (section 4c; the Admin pages are covered elsewhere);
+  * ``Users.Certifications`` of two people (the profile editor posts the whole profile, there is no one-field path);
   * the soft delete / revival of the multi-desk person's CompanyMembership (the negative control of the roster rule).
 
 Sections (a failing or crashing section is RECORDED and the run continues):
@@ -26,6 +27,8 @@ Sections (a failing or crashing section is RECORDED and the run continues):
                whole list, dir=auto), then the grey home-type sub-label under the name (EN name / HE name, tooltip); C has the sub-label and no chip; a
                person with ONE qualification has the chip without "+" and no sub-label; a person with nothing has neither; text contrast >= 4.5; the chip
                and the sub-label do not overlap the name; By Shift carries none of it
+  4c grouped   the same label checks on the other two By Person row builders with a tab selected: the category-grouped one (a shift category
+               fixture holding P) and the distribution-list-grouped one (a list fixture holding P, C and N; also in Hebrew)
   5 unassign   P removed from the home type with the page's Remove button: his HOME rows go, his sub-label goes, his chip stays, he stays on tab A and B
                (home desk, membership) and LEAVES tab C (the cross-over was the home type's); C keeps everything
   6 delete     the home type deleted with the page's Delete button: C's HOME rows and sub-label go
@@ -82,7 +85,7 @@ LABEL_JS = r"""(uid) => {
   const name = content.querySelector('.excel-calendar__row-label-name'), chip = content.querySelector('.user-chip--qual'),
         sub = content.querySelector('.excel-calendar__row-sublabel'), chipWrap = content.querySelector('.excel-calendar__row-chips');
   const cell = tr.querySelector('td.excel-calendar__row-label');
-  return { contentClass: content.className, order: Array.from(content.children).map(c => c.className),
+  return { group: tr.dataset.groupId || '', contentClass: content.className, order: Array.from(content.children).map(c => c.className),
     name: name ? name.textContent.replace(/\s+/g, ' ').trim() : null, nameBox: box(name), cellBox: box(cell),
     chip: chip ? { text: chip.textContent, title: chip.getAttribute('title'), aria: chip.getAttribute('aria-label'), dir: chip.getAttribute('dir'),
                    box: box(chip), contrast: ratio(chip), wrapAfterName: !!chipWrap && !!name && name.nextElementSibling === chipWrap } : null,
@@ -260,7 +263,7 @@ def run(ctx):
     pref_before = preferred_language(uid)
     sort_before = db.q("SELECT Id, SortOrder, IsActive FROM ShiftTabs WHERE MoleculeId = ? AND JobTypeId = ?", (ids.mol, ids.jt))
     last_before = db.q("SELECT Id, TabId, UpdatedAt FROM UserShiftTabPreferences WHERE UserId = ? AND MoleculeId = ? AND JobTypeId = ?", (uid, ids.mol, ids.jt))
-    floors = {t: max_id(t) for t in ("ShiftAssignments", "ShiftInstances", "ShiftTypes", "HomeTypes")}
+    floors = {t: max_id(t) for t in ("ShiftAssignments", "ShiftInstances", "ShiftTypes", "HomeTypes", "ShiftCategories", "DistributionLists")}
     digest_before = db.table_digests()
     evidence.update({"adminActor": admin_actor, "floors": floors, "lastTabBefore": last_before, "preferredLanguage": pref_before})
 
@@ -424,10 +427,10 @@ def run(ctx):
             evidence["hiddenTab"] = {"strip": texts, "directActive": direct["active"], "homeAfterHide": seen}
 
         # ---------------------------------------------------------------------------------------------- 4. (c) By Person rows with a tab selected
-        def label_checks(where, start, tab_key, hebrew, who="PCNZ"):
+        def label_checks(where, start, tab_key, hebrew, who="PCNZ", extra=""):
             """The label cells of ``who`` (P / C / N / Z) on one tab and language.  Tab B lists only P and C in the on-week (membership, HOME
             cross-over), so N and Z are checked on tab A."""
-            ui.goto(page, week_url(ids, start, tabs[tab_key]["id"]))
+            ui.goto(page, week_url(ids, start, tabs[tab_key]["id"], extra=extra))
             if hebrew:
                 check(problems, page.evaluate("() => document.documentElement.getAttribute('dir')") == "rtl", f"{where}: the Hebrew page should be right-to-left")
             want_name = ht_name_he if hebrew else ht_name
@@ -436,7 +439,7 @@ def run(ctx):
             missing = [k for k, v in cells.items() if not v or v.get("noContent")]
             if missing:
                 problems.append(f"{where}: the row(s) of {missing} are missing from tab {tab_key.upper()}")
-                return
+                return cells
             lp, lc, ln, lz = (cells.get(k) for k in "PCNZ")
             # P: chip + sub-label
             check(problems, lp["order"][0] == "excel-calendar__row-label-name" and "excel-calendar__row-chips" in lp["order"][1] if len(lp["order"]) > 1 else False,
@@ -470,6 +473,7 @@ def run(ctx):
                 check(problems, piece["box"]["x"] >= lp["cellBox"]["x"] - 2 and piece["box"]["r"] <= lp["cellBox"]["r"] + 2, f"{where}/P: the {part} stays inside the label cell: {piece['box']!r} vs {lp['cellBox']!r}")
             if lp["sub"]:
                 check(problems, lp["sub"]["box"]["y"] >= lp["nameBox"]["y"] + lp["nameBox"]["h"] / 2, f"{where}/P: the sub-label sits under the name: {lp['sub']['box']!r} vs {lp['nameBox']!r}")
+            return cells
 
         with Section(problems, "4/by-person-labels-en"):
             for tab_key in ("a", "b"):
@@ -492,6 +496,36 @@ def run(ctx):
             page.locator('tbody tr[data-row-id="user-%d"]' % P).locator("td.excel-calendar__row-label").screenshot(path=os.path.join(common.evid_dir(), "p11e_label_P_tabB_he.png"))
             ui.shot(page, "p11e_tabB_he")
             set_culture(page.context, "en-US")
+
+        # ---------------------------------------------------------------------------------------------- 4c. the other two By Person row builders, with a tab selected
+        # The default (company groups) was read above.  The page has two more builders that both call the row-extras builder: the category-grouped
+        # one (a participant sits under his shift category) and the distribution-list-grouped one (one section per selected list).
+        with Section(problems, "4c/grouped-paths"):
+            now = db.scalar("SELECT strftime('%Y-%m-%d %H:%M:%f0000', 'now')")
+            _, cat_id = db.fixture_write("INSERT INTO ShiftCategories (MoleculeId, Name, DisplayName, SortOrder, IsActive, Color, CreatedAt) VALUES (?, ?, ?, 0, 1, NULL, ?)",
+                                         (ids.mol, f"{label}-cat", f"{label}-cat", now), label=label)
+            db.fixture_write(f"INSERT INTO UserShiftCategories (UserId, ShiftCategoryId) VALUES (?, ?) /* {label} */", (P, cat_id), label=label)
+            check(problems, bool(db.scalar("SELECT DoesShifts FROM Users WHERE Id = ?", (P,))), "4c: P must be a shift participant (DoesShifts) to sit under his category")
+            cells = label_checks("4c/category/tabA", week_on, "a", hebrew=False)
+            check(problems, bool(cells) and cells["P"]["group"] == f"category-{cat_id}", f"4c/category: P's row should sit under his category group category-{cat_id}: {cells and cells['P']['group']!r}")
+            check(problems, bool(cells) and cells["C"]["group"].startswith("company-"), f"4c/category: C (not a participant) stays under his company: {cells and cells['C']['group']!r}")
+            cells_b = label_checks("4c/category/tabB", week_on, "b", hebrew=False, who="PC")
+            ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
+            page.locator('tbody tr[data-row-id="user-%d"]' % P).screenshot(path=os.path.join(common.evid_dir(), "p11e_row_P_category_tabB_en.png"))
+            _, list_id = db.fixture_write("INSERT INTO DistributionLists (CompanyId, MoleculeId, Name, CreatedBy, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+                                          (home_a, ids.mol, f"{label}-list", uid, now, now), label=label)
+            for member in (P, C, N):
+                db.fixture_write(f"INSERT INTO DistributionListMembers (DistributionListId, UserId, AddedAt) VALUES (?, ?, ?) /* {label} */", (list_id, member, now), label=label)
+            cells_l = label_checks("4c/list/tabA", week_on, "a", hebrew=False, who="PCN", extra=f"&DistributionListIds={list_id}")
+            check(problems, bool(cells_l) and all(cells_l[k]["group"] == f"dl-{list_id}" for k in "PCN"),
+                  f"4c/list: P, C and N should sit in the list's own section: {cells_l and {k: cells_l[k]['group'] for k in 'PCN'}!r}")
+            cells_lb = label_checks("4c/list/tabB", week_on, "b", hebrew=False, who="PC", extra=f"&DistributionListIds={list_id}")
+            set_culture(page.context, "he-IL")
+            label_checks("4c/list/he/tabA", week_on, "a", hebrew=True, who="PCN", extra=f"&DistributionListIds={list_id}")
+            set_culture(page.context, "en-US")
+            ui.goto(page, week_url(ids, week_on, tabs["a"]["id"], extra=f"&DistributionListIds={list_id}"))
+            page.locator('tbody tr[data-row-id="user-%d"]' % P).screenshot(path=os.path.join(common.evid_dir(), "p11e_row_P_list_tabA_en.png"))
+            evidence["groupedPaths"] = {"category": cat_id, "list": list_id, "pGroupCategory": cells and cells["P"]["group"], "pGroupList": cells_l and cells_l["P"]["group"]}
 
         # ---------------------------------------------------------------------------------------------- 5. unassign P: the home type's cross-over goes with him
         with Section(problems, "5/unassign"):
@@ -539,6 +573,10 @@ def run(ctx):
                              (floors["ShiftInstances"],), label=label)
             db.fixture_write("DELETE FROM ShiftTypes WHERE Id > ? AND Key LIKE 'HOME%' AND NOT EXISTS (SELECT 1 FROM ShiftInstances si WHERE si.ShiftTypeId = ShiftTypes.Id)",
                              (floors["ShiftTypes"],), label=label)
+            db.fixture_write("DELETE FROM UserShiftCategories WHERE ShiftCategoryId > ?", (floors["ShiftCategories"],), label=label)
+            db.fixture_write("DELETE FROM ShiftCategories WHERE Id > ?", (floors["ShiftCategories"],), label=label)
+            db.fixture_write("DELETE FROM DistributionListMembers WHERE DistributionListId > ?", (floors["DistributionLists"],), label=label)
+            db.fixture_write("DELETE FROM DistributionLists WHERE Id > ?", (floors["DistributionLists"],), label=label)
             db.fixture_write("DELETE FROM HomeTypeOverrides WHERE HomeTypeId > ?", (floors["HomeTypes"],), label=label)
             db.fixture_write("DELETE FROM HomeTypes WHERE Id > ?", (floors["HomeTypes"],), label=label)
             m = state["membership"]
@@ -562,6 +600,8 @@ def run(ctx):
                 "instances": db.count("ShiftInstances", "Id > ?", (floors["ShiftInstances"],)),
                 "shiftTypes": db.count("ShiftTypes", "Id > ?", (floors["ShiftTypes"],)),
                 "homeTypes": db.count("HomeTypes", "Id > ?", (floors["HomeTypes"],)),
+                "categories": db.count("ShiftCategories", "Id > ?", (floors["ShiftCategories"],)) + db.count("UserShiftCategories", "ShiftCategoryId > ?", (floors["ShiftCategories"],)),
+                "lists": db.count("DistributionLists", "Id > ?", (floors["DistributionLists"],)) + db.count("DistributionListMembers", "DistributionListId > ?", (floors["DistributionLists"],)),
                 "usersNotRestored": sum(1 for u, row in state["users_before"].items()
                                         if db.q("SELECT HomeTypeId, HomeGeneratedThrough, Certifications FROM Users WHERE Id = ?", (u,))[0]
                                         != {k: row[k] for k in ("HomeTypeId", "HomeGeneratedThrough", "Certifications")}),
