@@ -179,25 +179,43 @@ public static class ShiftCalendarQueries
 
     /// <summary>
     /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
-    /// whole molecule), or their home desk is one of the tab's desks, or they have a cross-over row (an assignment on a
-    /// shift type the tab shows — what counts as one is the caller's window).
+    /// whole molecule), or their home desk is one of the tab's desks, or a live (non-deleted) membership of theirs is in
+    /// one of the tab's desks (a person on several desks shows on the tab of each; the home-desk and membership halves are
+    /// the tab picker's rule, <see cref="IShiftTabService.GetInTabUserIdsAsync"/>), or they have a cross-over row (an
+    /// assignment on a shift type the tab shows — what counts as one is the caller's window).
     /// </summary>
     /// <param name="tabCompanyIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
     /// <param name="homeDeskId">The person's home desk (<see cref="AppUser.CompanyId"/>).</param>
+    /// <param name="memberDeskIds">The desks the person holds a live membership of
+    /// (<see cref="LiveMembershipsInDesks"/>; only the tab's desks need be loaded).</param>
     /// <param name="hasCrossOverRow">Whether the person has a cross-over row on the tab.</param>
-    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, bool hasCrossOverRow)
-    {
-        ArgumentNullException.ThrowIfNull(tabCompanyIds);
-
-        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
-    }
-
-    // RED STUB (plan 11 C2): the signature only, still the home-desk rule, so the new tests compile and fail on behaviour.
-    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, IReadOnlySet<int> memberDeskIds, bool hasCrossOverRow)
+    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, IReadOnlySet<int> memberDeskIds,
+        bool hasCrossOverRow)
     {
         ArgumentNullException.ThrowIfNull(tabCompanyIds);
         ArgumentNullException.ThrowIfNull(memberDeskIds);
 
-        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
+        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || tabCompanyIds.Overlaps(memberDeskIds)
+            || hasCrossOverRow;
+    }
+
+    /// <summary>
+    /// The live (non-deleted) memberships of <paramref name="userIds"/> in <paramref name="deskIds"/>: the input of
+    /// <see cref="IsOnTabRoster"/>'s <c>memberDeskIds</c>. Narrowed to the tab's own desks and to the people asked about, so
+    /// no membership outside either is read; the people are always ones already on the calendar's roster
+    /// (<see cref="UsersForCalendar"/>), so a membership never adds a person to a molecule they are not on.
+    /// </summary>
+    /// <param name="memberships">The source. <see cref="CompanyMembership"/> carries no tenant query filter; callers pass
+    /// it with the query filters ignored, as every cross-desk read.</param>
+    /// <param name="userIds">The people to read (the roster's, or the one subject's).</param>
+    /// <param name="deskIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
+    public static IQueryable<CompanyMembership> LiveMembershipsInDesks(
+        IQueryable<CompanyMembership> memberships, IReadOnlyCollection<int> userIds, IReadOnlyCollection<int> deskIds)
+    {
+        ArgumentNullException.ThrowIfNull(memberships);
+        ArgumentNullException.ThrowIfNull(userIds);
+        ArgumentNullException.ThrowIfNull(deskIds);
+
+        return memberships.Where(m => !m.IsDeleted && deskIds.Contains(m.CompanyId) && userIds.Contains(m.UserId));
     }
 }

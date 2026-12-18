@@ -12,7 +12,8 @@ namespace ShiftManager.Services.Annotations;
 /// predicate); on a tab also one of <see cref="ShiftCalendarQueries.ShiftTypeIdsOnTab"/> over
 /// <see cref="IShiftTabService.GetShiftTypeTabMapAsync"/> (the page's tab view).</item>
 /// <item>PersonDay on Shifts: <see cref="ShiftCalendarQueries.UsersForCalendar"/> (the By Person roster); on a tab
-/// also <see cref="ShiftCalendarQueries.IsOnTabRoster"/> with a cross-over row from
+/// also <see cref="ShiftCalendarQueries.IsOnTabRoster"/> with the subject's live memberships of the tab's desks
+/// (<see cref="ShiftCalendarQueries.LiveMembershipsInDesks"/>) and a cross-over row from
 /// <see cref="ShiftCalendarQueries.AssignmentsForCalendar"/> within <see cref="CrossOverWindowDays"/> (R90).</item>
 /// <item>PersonDay on Chores: <see cref="CalendarRosterQueries.UsersForChores"/> (the Chores page's roster). On
 /// Overview: the subject's home desk is the calendar's desk (else Forbidden) and the subject is on
@@ -201,8 +202,22 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
                 && sa.ShiftInstance.WorkDate >= from
                 && sa.ShiftInstance.WorkDate <= to);
 
-        return ShiftCalendarQueries.IsOnTabRoster(
-            await _tabService.GetCompanyIdsForTabAsync(tabId), homeDeskId, hasCrossOverRow);
+        // A live membership of one of the tab's desks counts as the home desk does, as on the page and in the tab picker
+        // (plan 11 C2, gap 5). Nothing to read when the tab names no desk: the whole roster stays.
+        var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(tabId);
+        var memberDesks = new HashSet<int>();
+        if (tabCompanies.Count > 0)
+        {
+            // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter; the read is one explicit user id (already
+            // on the calendar's roster, checked above), live rows only, and only the tab's own desks.
+            memberDesks = (await ShiftCalendarQueries
+                    .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), new[] { subjectId }, tabCompanies)
+                    .Select(m => m.CompanyId)
+                    .ToListAsync())
+                .ToHashSet();
+        }
+
+        return ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow);
     }
 
     private async Task<HashSet<int>> ShiftTypeIdsOnTabAsync(CalendarRef calendar, int tabId) =>

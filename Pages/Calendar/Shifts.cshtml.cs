@@ -812,7 +812,8 @@ public class ShiftsModel : PageModel
         // (anyone assigned to a shift type the active tab shows, INCLUDING staged draft assignments — computed
         // AFTER the draft overlay). A person can appear on multiple tabs. The tab NEVER narrows
         // conflict/rest/hours/fairness — those see the full shift set. The membership rule is
-        // ShiftCalendarQueries.IsOnTabRoster, shared with the annotation anchor validator (FND-01).
+        // ShiftCalendarQueries.IsOnTabRoster, shared with the annotation anchor validator (FND-01); a person also
+        // counts on the tab of a desk they hold a live membership of, as in the tab picker (plan 11 C2, gap 5).
         if (Tab is int activeTab && tabShiftTypeIds != null)
         {
             var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(activeTab);
@@ -821,8 +822,25 @@ public class ShiftsModel : PageModel
                     && tabShiftTypeIds.Contains(a.ShiftInstance.ShiftTypeId))
                 .Select(a => a.UserId!.Value)
                 .ToHashSet();
+            // One read for the whole roster, only the tab's desks (none to read when the tab names no desk: everyone stays).
+            var memberDesks = new Dictionary<int, HashSet<int>>();
+            if (tabCompanies.Count > 0)
+            {
+                // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter (it is read before a desk is chosen);
+                // the read is bounded to the roster's own user ids (people already on this molecule's roster) and to the
+                // active tab's desks, live rows only, so it can neither add a person to the molecule nor read another desk.
+                var memberships = await ShiftCalendarQueries
+                    .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), users.Select(u => u.Id).ToList(), tabCompanies)
+                    .Select(m => new { m.UserId, m.CompanyId })
+                    .ToListAsync();
+                memberDesks = memberships
+                    .GroupBy(m => m.UserId)
+                    .ToDictionary(g => g.Key, g => g.Select(m => m.CompanyId).ToHashSet());
+            }
+            var noDesks = new HashSet<int>();
             users = users
-                .Where(u => ShiftCalendarQueries.IsOnTabRoster(tabCompanies, u.CompanyId, crossOver.Contains(u.Id)))
+                .Where(u => ShiftCalendarQueries.IsOnTabRoster(tabCompanies, u.CompanyId,
+                    memberDesks.GetValueOrDefault(u.Id, noDesks), crossOver.Contains(u.Id)))
                 .ToList();
         }
 
