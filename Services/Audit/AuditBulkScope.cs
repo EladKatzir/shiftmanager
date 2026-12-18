@@ -11,7 +11,7 @@ namespace ShiftManager.Services.Audit;
 /// hand-written row.
 ///
 /// <code>
-/// await using var bulk = _bulkScope.Begin("DraftCommitted", "DraftSession", id, "Committed draft {id}: {changes} changes");
+/// await using var bulk = _bulkScope.Begin("DraftCommitted", "DraftSession", id, "Committed draft 12 (Shifts)", ": {changes} change{s}");
 /// ... the work, the saves ...
 /// bulk.Complete();
 /// </code>

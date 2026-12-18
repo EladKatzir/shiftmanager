@@ -50,8 +50,9 @@
             : parsed.Before.Keys.Union(parsed.After.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToList();
     }
 
-    // The lines of the bulk list: one per entity type that has at least one count.
-    var bulkLines = new List<string>();
+    // The lines of the bulk list: one per entity type that has at least one count. The entity name is isolated (bdi) when it is written: a type
+    // without a label shows its raw English name, and inside a right-to-left line the punctuation next to it must not jump.
+    var bulkLines = new List<(string Label, string Operations)>();
     if (parsed != null && string.Equals(parsed.Op, "Bulk", StringComparison.Ordinal))
     {
         foreach (var type in parsed.Counts.OrderBy(t => t.Key, StringComparer.Ordinal))
@@ -62,7 +63,7 @@
             }
             var operations = type.Value.OrderBy(o => o.Key, StringComparer.Ordinal)
                 .Select(o => ShiftManager.Services.AuditLabels.OperationLabel(Localizer, o.Key) + " " + o.Value.ToString(CultureInfo.InvariantCulture));
-            bulkLines.Add(ShiftManager.Services.AuditLabels.EntityLabel(Localizer, type.Key) + " (" + string.Join(", ", operations) + ")");
+            bulkLines.Add((ShiftManager.Services.AuditLabels.EntityLabel(Localizer, type.Key), string.Join(", ", operations)));
         }
     }
 
@@ -117,7 +118,7 @@ else if (bulkLines.Count > 0)
     <ul class="audit-bulk-counts">
         @foreach (var line in bulkLines)
         {
-            <li>@line</li>
+            <li><bdi>@line.Label</bdi> (@line.Operations)</li>
         }
     </ul>
 }

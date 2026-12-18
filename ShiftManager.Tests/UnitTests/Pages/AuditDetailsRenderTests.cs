@@ -253,7 +253,7 @@ public sealed class AuditDetailsRenderTests
 
         HeaderCells(table).Should().Equal("שדה", "לפני", "אחרי");
         BodyRows(table).Should().Equal("RowColor | #112233 | #445566", "Secret | (שונה, הערך לא נשמר) | (שונה, הערך לא נשמר)");
-        WebUtility.HtmlDecode(bulk).Should().Contain("שיבוץ משמרת (הוספה 3, הסרה 1)");
+        WebUtility.HtmlDecode(bulk).Should().Contain("<bdi>שיבוץ משמרת</bdi> (הוספה 3, הסרה 1)");
         WebUtility.HtmlDecode(truncated).Should().Contain("חלק מהערכים קוצרו.");
     }
 
