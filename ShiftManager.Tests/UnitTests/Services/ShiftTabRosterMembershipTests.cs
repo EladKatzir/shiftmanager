@@ -1,6 +1,8 @@
 using System.Globalization;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using ShiftManager.Models;
+using ShiftManager.Models.Support;
 using ShiftManager.Services;
 using ShiftManager.Services.Annotations;
 using ShiftManager.Tests.Helpers;
@@ -38,6 +40,14 @@ public sealed class ShiftTabRosterMembershipTests : IDisposable
             DeletedAt = deleted ? DateTime.UtcNow : null,
             GrantedBy = W.Owner
         });
+        _world.Db.SaveChanges();
+        _world.Db.ChangeTracker.Clear();
+    }
+
+    private void Change(int userId, Action<AppUser> edit)
+    {
+        var user = _world.Db.Users.IgnoreQueryFilters().Single(u => u.Id == userId);
+        edit(user);
         _world.Db.SaveChanges();
         _world.Db.ChangeTracker.Clear();
     }
@@ -121,8 +131,10 @@ public sealed class ShiftTabRosterMembershipTests : IDisposable
 
         all.Should().NotBeEmpty();
         tacti.Should().BeEquivalentTo(all, "Tacti names no desk: no restriction, whatever the memberships say");
-        tacti.Should().Contain(new[] { W.Eve, W.Frank });
+        tacti.Should().Contain(EveAndFrank);
     }
+
+    private static readonly int[] EveAndFrank = { W.Eve, W.Frank };
 
     // ---- the rule ---------------------------------------------------------------------------------------------------
 
@@ -151,28 +163,82 @@ public sealed class ShiftTabRosterMembershipTests : IDisposable
 
     // ---- cost: plan 11 section 7 (C2) -----------------------------------------------------------------------------
 
-    [Fact]
-    public async Task TheMembershipRead_IsOneQueryAPerson_AndOnlyOnATabThatNamesDesks()
+    /// <summary>How many CompanyMemberships commands one By Person render of the page sends (whatever else reads them).</summary>
+    private async Task<int> PageMembershipReadsAsync(int? tab)
     {
-        async Task<(int OnThePage, int InTheValidator)> CountAsync(int? tab)
-        {
-            var counter = new AnnotationQueryCounter();
-            using var page = new ShiftsPageKit(_world, W.POwner, interceptor: counter);
-            var model = page.Model(W.Molecule1, W.Alhut, tab, "user");
-            model.StartDate = W.D;
-            model.EndDate = W.D.AddDays(6);
-            await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
-            var onThePage = counter.CountFor("CompanyMemberships");
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(_world, W.POwner, interceptor: counter);
+        var model = page.Model(W.Molecule1, W.Alhut, tab, "user");
+        model.StartDate = W.D;
+        model.EndDate = W.D.AddDays(6);
+        await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+        return counter.CountFor("CompanyMemberships");
+    }
 
-            counter.Reset();
-            await W.Validator(page.Db).ValidateAsync(new CellAnchor(
-                CalendarRef.Shifts(W.Molecule1, W.Alhut, tab), AnnotationAnchorKind.PersonDay, W.D, W.Eve));
-            return (onThePage, counter.CountFor("CompanyMemberships"));
+    /// <summary>The membership reads and the cross-over (assignment) reads of one PersonDay validation.</summary>
+    private async Task<(int Memberships, int CrossOverRows)> ValidatorReadsAsync(int? tab, int userId)
+    {
+        var counter = new AnnotationQueryCounter();
+        using var page = new ShiftsPageKit(_world, W.POwner, interceptor: counter);
+        counter.Reset();
+        await W.Validator(page.Db).ValidateAsync(new CellAnchor(
+            CalendarRef.Shifts(W.Molecule1, W.Alhut, tab), AnnotationAnchorKind.PersonDay, W.D, userId));
+        return (counter.CountFor("CompanyMemberships"), counter.CountFor("ShiftAssignments"));
+    }
+
+    [Fact]
+    public async Task TheMembershipRead_IsOneQueryPerRoster_AndOnlyWhenTheAnswerNeedsIt()
+    {
+        // The page: a tab naming desks adds ONE membership read to the render (whatever the roster size); a tab naming no
+        // desk adds none. Differences, so a read some other part of the render makes is not counted as C2's.
+        var pageWithoutTab = await PageMembershipReadsAsync(null);
+        (await PageMembershipReadsAsync(W.TabGeo)).Should().Be(pageWithoutTab + 1, "one read for the whole roster");
+        (await PageMembershipReadsAsync(W.TabTacti)).Should().Be(pageWithoutTab, "a tab that names no desk keeps everyone: nothing to read");
+
+        // The validator reads only what the answer needs: the tab's desks first; the home desk or an empty tab ends it;
+        // then the memberships; the cross-over rows only when the answer is still no.
+        AddMembership(W.Eve, W.Desk1);
+        async Task<(int Memberships, int CrossOverRows)> ExtraAsync(int? tab, int userId)
+        {
+            var without = await ValidatorReadsAsync(null, userId);
+            var with = await ValidatorReadsAsync(tab, userId);
+            return (with.Memberships - without.Memberships, with.CrossOverRows - without.CrossOverRows);
         }
 
-        (await CountAsync(null)).Should().Be((0, 0), "no tab: the roster is the calendar's");
-        (await CountAsync(W.TabTacti)).Should().Be((0, 0), "a tab that names no desk keeps everyone: nothing to read");
-        (await CountAsync(W.TabGeo)).Should().Be((1, 1), "one read for the whole roster, one for the validator's subject");
+        (await ExtraAsync(W.TabGeo, W.Alice)).Should().Be((0, 0), "her home desk is Geo's: nothing else is read");
+        (await ExtraAsync(W.TabTacti, W.Eve)).Should().Be((0, 0), "Tacti names no desk: nothing else is read");
+        (await ExtraAsync(W.TabGeo, W.Eve)).Should().Be((1, 0), "her membership answers: the cross-over rows are not read");
+        (await ExtraAsync(W.TabGeo, W.Frank)).Should().Be((1, 1), "no home desk, no membership: the cross-over rows decide");
+    }
+
+    // ---- security: only people already on the roster, only active and not group accounts -----------------------------
+
+    [Fact]
+    public async Task AnInactivePerson_WithALiveMembership_StaysOffTheRosterAndIsRefused()
+    {
+        AddMembership(W.Frank, W.Desk1);
+        (await RosterAsync(W.TabGeo)).Should().Contain(W.Frank, "control: while active, the membership puts him on Geo");
+
+        Change(W.Frank, u => u.IsActive = false);
+
+        (await RosterAsync(W.TabGeo)).Should().NotContain(W.Frank);
+        var result = await ValidateAsync(W.TabGeo, W.Frank);
+        result.Ok.Should().BeFalse();
+        result.Reason.Should().Be(AnchorRejection.SubjectNotInRoster);
+    }
+
+    [Fact]
+    public async Task AGroupAccount_WithALiveMembership_StaysOffTheRosterAndIsRefused()
+    {
+        AddMembership(W.Gil, W.Desk1);
+        (await RosterAsync(W.TabGeo)).Should().Contain(W.Gil, "control: as a standard account, the membership puts him on Geo");
+
+        Change(W.Gil, u => u.AccountType = AccountType.GroupUser);
+
+        (await RosterAsync(W.TabGeo)).Should().NotContain(W.Gil);
+        var result = await ValidateAsync(W.TabGeo, W.Gil);
+        result.Ok.Should().BeFalse();
+        result.Reason.Should().Be(AnchorRejection.SubjectNotInRoster);
     }
 
     // ---- security: nobody outside the tab's desks or the molecule roster appears -------------------------------------
