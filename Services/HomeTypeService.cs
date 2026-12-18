@@ -227,11 +227,6 @@ public class HomeTypeService : IHomeTypeService
         int createdByUserId,
         RegenerationMode mode = RegenerationMode.KeepManualChanges)
     {
-        // PT-26 (B3): the rotation generator writes shift types, instances and a HOME row per person and day in a few saves: the automatic
-        // capture counts them and the count is dropped (suppress-only). The scope lives HERE, not in the callers: the vacation materialiser
-        // reaches this method through RestoreRotationHomeAsync, and every caller must be covered.
-        await using var suppressCapture = _bulkScope?.Begin(null, "HomeType", homeTypeId, "Generated HOME shifts");
-
         var homeType = await GetHomeTypeAsync(homeTypeId);
         if (homeType == null)
             return new GenerationResult(0, 0, new List<GenerationConflict> { new(default, 0, "", "HomeType not found") });
@@ -245,6 +240,13 @@ public class HomeTypeService : IHomeTypeService
             ShiftType.KEY_HOME_PM, new TimeOnly(16, 0), new TimeOnly(23, 59), "After", "אפטר");
         await EnsureHomeShiftTypeAsync(homeType.MoleculeId,
             ShiftType.KEY_HOME_AM, new TimeOnly(0, 0), new TimeOnly(13, 0), "After", "אפטר");
+
+        // PT-26 (B3): the rotation generator writes instances and a HOME row per person and day in a few saves: the automatic capture counts
+        // them and the count is dropped (suppress-only). The scope lives HERE, not in the callers: the vacation materialiser reaches this
+        // method through RestoreRotationHomeAsync, and every caller must be covered. It is opened AFTER the shift types above: creating a
+        // shift type is a real change that keeps its automatic row. And it is not opened when the caller left unsaved changes in the context
+        // (the first save below would also save them): see AuditBulkScopeExtensions.BeginSuppressingIfClean.
+        await using var suppressCapture = _bulkScope.BeginSuppressingIfClean(_db, _logger, "HomeType", homeTypeId, "Generated HOME shifts");
 
         // Determine home dates from pattern or derived rule
         var homeDates = GetHomeDatesForRange(homeType, startDate, endDate, userIds);

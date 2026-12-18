@@ -36,8 +36,9 @@ public class HomeMaterialiserService : IHomeMaterialiserService
 
         // PT-26 (B3): the HOME rows of one request (and the shift types and instances they need) are derived rows: the automatic capture
         // counts them and the count is dropped (suppress-only). The request's own status change is audited by its approval, in an
-        // earlier save, never inside this scope.
-        await using var suppressCapture = _bulkScope?.Begin(null, "TimeOffRequest", timeOffRequestId, "Materialised HOME rows");
+        // earlier save, never inside this scope. Not opened when the caller left unsaved changes in the context (the first save below would
+        // also save them, and the scope would hide them): see AuditBulkScopeExtensions.BeginSuppressingIfClean.
+        await using var suppressCapture = _bulkScope.BeginSuppressingIfClean(_db, _logger, "TimeOffRequest", timeOffRequestId, "Materialised HOME rows");
 
         var desired = ComputeDesiredRows(req);
 
