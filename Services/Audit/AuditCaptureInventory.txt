@@ -46,6 +46,7 @@ AppUser.FailedLoginAttempts: ignored
 AppUser.Gender: ignored
 AppUser.HasCompletedOnboarding: ignored
 AppUser.HireDate: ignored
+AppUser.HomeGeneratedThrough: ignored
 AppUser.HomeTypeId: ignored
 AppUser.Id: ignored
 AppUser.IsActive: recorded
@@ -330,6 +331,7 @@ RoleTemplateGrant.TargetJobTypeId: recorded
 RoleTemplateGrant.UseOwnJobType: recorded
 ShiftAssignment.CompanyId: recorded
 ShiftAssignment.CreatedAt: ignored
+ShiftAssignment.GeneratedByHomeTypeId: recorded
 ShiftAssignment.Id: recorded
 ShiftAssignment.IsTraineeShift: recorded
 ShiftAssignment.Note: recorded

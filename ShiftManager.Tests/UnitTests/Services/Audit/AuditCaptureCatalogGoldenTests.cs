@@ -181,7 +181,7 @@ public sealed class AuditCaptureCatalogGoldenTests
 
         var model = Model(row);
         model.Op.Should().Be("Added");
-        model.After.Keys.Should().BeEquivalentTo("CompanyId", "Id", "IsTraineeShift", "Note", "ShiftInstanceId", "SourceTimeOffRequestId", "TraineeUserId", "UserId");
+        model.After.Keys.Should().BeEquivalentTo("CompanyId", "GeneratedByHomeTypeId", "Id", "IsTraineeShift", "Note", "ShiftInstanceId", "SourceTimeOffRequestId", "TraineeUserId", "UserId");
         JsonEquals(model.After["ShiftInstanceId"], 31).Should().BeTrue();
         JsonEquals(model.After["UserId"], UserId).Should().BeTrue();
         JsonEquals(model.After["IsTraineeShift"], false).Should().BeTrue();

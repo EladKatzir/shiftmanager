@@ -38,6 +38,8 @@ public sealed class LocalizationScriptSwitchTests
     // Plan 11 C1 (gap 8): ONLY the Hebrew pin is re-captured. The Hebrew value of CalendarTab_OffTabWarning, which this partial writes into the page's
     // script, changed from "משתמש זה אינו מהחברות של לשונית זו." to "משתמש זה אינו מהדסקים של לשונית זו." (Company is דסק); no other key this partial reads
     // changed, and the English bytes are untouched.
+    // Combined merge (Justice + plan 11 + hometype): the Hebrew pin is re-captured ONCE on the merged tree. Its bytes are the sum of the two deliberate
+    // changes above (Justice final fix wave wording + plan 11 CalendarTab_OffTabWarning); the hometype branch changed no key this partial reads, and the English pin did not move.
     // Justice redesign B6 (plan 5.6 "resx cleanup"): both pins re-captured again. The only byte difference to the B5 pins is that the four Justice panel
     // entries no script reads are no longer written: Justice_Panel_Actual, _OpenOnCalendar (nothing reads them) and _ChoreTypeLabel, _ChoreTitlePlaceholder
     // (the panel markup renders them server-side), in both languages.
@@ -50,7 +52,7 @@ public sealed class LocalizationScriptSwitchTests
     internal const string PinEnglish = "9E10256B7A7E6DD1A59BD1891ACF99D91B9A523DE60D92F8E9E4B34DAF433790";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "D033557C0FB75D2D724E918A2601DF1984A5461FD504F3F6A2BFFB2A7B7D1780";
+    internal const string PinHebrew = "96CEF3D3F8354A4AFA99E18C2A024B7CDDF8AFDF7CC652EEF97A2DE3E4117950";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =

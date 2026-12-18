@@ -544,6 +544,13 @@ public class HomeTypeService : IHomeTypeService
     /// </summary>
     private async Task<HomeSyncResult> SyncUsersAsync(IReadOnlyCollection<int> userIds, int actingUserId, DateOnly from)
     {
+        // PT-26 (B3, combined merge): everything this sync saves is DERIVED work (the generated HOME rows, their removal, and the bookkeeping that tracks
+        // them: HomeGeneratedThrough, LastGeneratedAt). One suppress-only scope for the whole sync: this is the single path behind SyncUserHome,
+        // SyncHomeTypeUsers, DeleteHomeType, AssignUsers and UnassignUser, and a rename re-sync would otherwise write up to 199 automatic rows per person.
+        // The hand-written row of each trigger (home type edited / activated / deleted / people assigned or unassigned / override saved / calendars
+        // updated) is written by the page. Declared BEFORE the transaction so it closes after it; not opened when the caller left unsaved changes.
+        await using var suppressCapture = _bulkScope.BeginSuppressingIfClean(_db, _logger, "HomeType", null, "Synced HOME rotation rows");
+
         var ids = userIds.Distinct().ToList();
         var users = await _db.Users.IgnoreQueryFilters().Where(u => ids.Contains(u.Id)).ToListAsync();
         if (users.Count == 0)

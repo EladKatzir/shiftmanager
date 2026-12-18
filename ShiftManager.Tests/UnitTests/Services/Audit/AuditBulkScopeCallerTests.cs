@@ -192,6 +192,35 @@ public sealed class AuditBulkScopeCallerTests
         },
         r => r.Count(db => db.ShiftAssignments.Where(a => a.Id != AuditCaptureWorld.AssignmentId)));
 
+    [Fact]
+    public Task HomeTypeSync_IsSuppressOnly_AndTheScopeLivesInsideTheSyncMethod() => AssertSuppressedAsync(
+        async r =>
+        {
+            // The combined merge (hometype + B3): the one sync path behind SyncUserHome / SyncHomeTypeUsers / Delete / Assign / Unassign.
+            await using var db = r.W.PlainContext();
+            AddHomeType(db);
+            AddHomeShiftTypes(db);
+            var person = await db.Users.IgnoreQueryFilters().FirstAsync(u => u.Id == Subject);
+            person.HomeTypeId = 1;
+            await db.SaveChangesAsync();
+            // A generated HOME row the rule no longer produces (Monday + 3 is not in the pattern): the sync REMOVES it, a tracked delete that the
+            // generator's own scope never covers: only the sync's scope can keep that row's automatic row out. Without it this test passes vacuously.
+            var homeTypeId = (await db.ShiftTypes.IgnoreQueryFilters().FirstAsync(s => s.Key == ShiftType.KEY_HOME)).Id;
+            var stale = new ShiftInstance { CompanyId = Desk, ShiftTypeId = homeTypeId, WorkDate = Monday.AddDays(3), Name = "HOME", StaffingRequired = 1 };
+            db.ShiftInstances.Add(stale);
+            await db.SaveChangesAsync();
+            db.ShiftAssignments.Add(new ShiftAssignment { CompanyId = Desk, ShiftInstanceId = stale.Id, UserId = Subject, GeneratedByHomeTypeId = 1 });
+            await db.SaveChangesAsync();
+        },
+        async (r, scope) =>
+        {
+            // Called with NO page and NO caller scope: the sync must open the scope itself.
+            var service = new HomeTypeService(r.Db, NullLogger<HomeTypeService>.Instance, null, scope);
+            var result = await service.SyncUserHomeAsync(Subject, Actor, Monday);
+            result.Created.Should().BeGreaterThan(0);
+        },
+        r => r.Count(db => db.ShiftAssignments.Where(a => a.Id != AuditCaptureWorld.AssignmentId)));
+
     private static Task SeedApprovedAfterAsync(Rig r) => SeedRequestAsync(r, RequestStatus.Approved);
 
     private static async Task SeedRequestAsync(Rig r, RequestStatus status)

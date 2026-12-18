@@ -238,6 +238,16 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         // the grip is injected by wwwroot/js/calendar-row-reorder.js (line 180: grip.className = 'excel-calendar__row-grip') as the cell's first child
         CssTestHelpers.ReadRepoFile("wwwroot", "js", "calendar-row-reorder.js").Should().Contain("grip.className = 'excel-calendar__row-grip'");
         used.Add("excel-calendar__row-grip");
+        // the hometype sub-label: its class is written through a variable by the partial's code block (a user row gets a modifier and a tooltip), so the markup
+        // reader cannot see it; the base class is always on that element, and the modifier shares the element, so one entry covers both
+        var rowPartial = CalendarRow();
+        rowPartial.Should().Contain("excel-calendar__row-sublabel excel-calendar__row-sublabel--hometype");
+        rowPartial.Should().Contain("? \"excel-calendar__row-sublabel excel-calendar__row-sublabel--hometype\"");
+        rowPartial.Should().Contain("<span class=\"@subLabelClass\"");
+        used.Add("excel-calendar__row-sublabel");
+        // The qualification chip (excel-calendar__row-chips > user-chip user-chip--qual, an own opaque surface) and the label-content modifier are written only
+        // for a USER row (row.Qualification is set only on user rows), and a user row has no shift-type colour (TypeColor is set only on shift-type rows), so they
+        // never sit inside a coloured name cell: nothing to list for them here.
 
         AssertCovered("name cell", used, Occurrences(region),
             ink: NameCellInk,
