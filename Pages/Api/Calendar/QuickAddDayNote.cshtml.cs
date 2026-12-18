@@ -233,12 +233,15 @@ public class QuickAddDayNoteModel : PageModel
 
             // SECURITY: a tab belongs to exactly one (molecule, job type) pair, so a tab id from
             // another calendar must not be accepted. Closes the cross-molecule tab vector.
+            // L9: a HIDDEN tab (IsActive false) is no tab for the page either (the strip omits it and the page falls back to All),
+            // so a note is not written onto it; it answers like a tab of another calendar.
             if (data.TabId.HasValue)
             {
                 var tabBelongsHere = await _db.ShiftTabs.AnyAsync(t =>
                     t.Id == data.TabId.Value
                     && t.MoleculeId == moleculeId
-                    && t.JobTypeId == data.JobTypeId);
+                    && t.JobTypeId == data.JobTypeId
+                    && t.IsActive);
                 if (!tabBelongsHere)
                 {
                     _logger.LogWarning("SECURITY: User {UserId} attempted to write a day note on tab {TabId}, which does not belong to molecule {MoleculeId} / job type {JobTypeId}",

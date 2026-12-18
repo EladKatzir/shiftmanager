@@ -67,7 +67,8 @@ public sealed class QuickAddDayNoteTests
             new JobType { Id = JtArea2, AreaId = 2, Name = "Elsewhere", DisplayName = "Elsewhere", IsActive = true, SortOrder = 1 });
         db.ShiftTabs.AddRange(
             new ShiftTab { Id = 1, MoleculeId = 1, JobTypeId = JtArea1, NameEn = "Geo", NameHe = "גאו", IsActive = true },
-            new ShiftTab { Id = 2, MoleculeId = 2, JobTypeId = JtArea1, NameEn = "Other", NameHe = "אחר", IsActive = true });
+            new ShiftTab { Id = 2, MoleculeId = 2, JobTypeId = JtArea1, NameEn = "Other", NameHe = "אחר", IsActive = true },
+            new ShiftTab { Id = 3, MoleculeId = 1, JobTypeId = JtArea1, NameEn = "Hidden", NameHe = "מוסתר", IsActive = false });
         await db.SaveChangesAsync();
     }
 
@@ -261,6 +262,17 @@ public sealed class QuickAddDayNoteTests
         // Tab 2 belongs to molecule 2. Naming it while writing to molecule 1 would plant the note on
         // a tab the caller is not even looking at.
         var model = MakeModel(f.Db, """{"date":"2026-09-18","text":"x","moleculeId":1,"jobTypeId":1,"tabId":2}""", tenantCompanyId: 1, viewShiftsMolecules: new[] { 1 });
+
+        StatusOf(await model.OnPostAsync()).Should().Be(403);
+        (await NoteCountAsync(f.Db)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AHiddenTab_IsForbidden_AndNothingIsWritten()
+    {
+        await using var f = await SeedThenAsync();
+        // Tab 3 is on molecule 1 / the same job type but hidden (IsActive false): the page shows no such tab (L9).
+        var model = MakeModel(f.Db, """{"date":"2026-09-18","text":"x","moleculeId":1,"jobTypeId":1,"tabId":3}""", tenantCompanyId: 1, viewShiftsMolecules: new[] { 1 });
 
         StatusOf(await model.OnPostAsync()).Should().Be(403);
         (await NoteCountAsync(f.Db)).Should().Be(0);

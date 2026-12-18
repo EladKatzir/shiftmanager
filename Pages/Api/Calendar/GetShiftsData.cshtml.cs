@@ -100,7 +100,7 @@ public class GetShiftsDataModel : PageModel
             //   tab omitted / tab==0            → "All": no restriction.
             //   real tab with selection         → its shift types ∪ shared/HOME/OFFLINE (PF7).
             //   real tab with empty selection   → all job-type shifts (no restriction).
-            //   UNKNOWN / deleted / foreign id  → graceful fallback: return ALL data (never match-nothing) so a
+            //   UNKNOWN / deleted / hidden / foreign id → graceful fallback: return ALL data (never match-nothing) so a
             //                                     peer whose tab was deleted mid-session doesn't blank (CON-4).
             // NOTE: `instances` is already materialized above, so i.ShiftType.IsHome/IsOffline are LINQ-to-objects
             // here (not an EF projection) — safe to use directly.
@@ -109,8 +109,10 @@ public class GetShiftsDataModel : PageModel
                 // Validate the tab belongs to THIS (molecule, jobtype) — a same-molecule/other-jobtype tab id
                 // would otherwise apply the wrong shift-type set to jobtype-scoped instances. Unknown → fall
                 // through to no filter (graceful, never match-nothing; molecule-scoped either way).
+                // L9: a HIDDEN tab (IsActive false) counts as unknown here, as it does on the Shifts page (the strip omits it and the
+                // page falls back to All): the data of All, not the hidden tab's selection.
                 var tabExists = await _db.ShiftTabs.IgnoreQueryFilters()
-                    .AnyAsync(t => t.Id == tab.Value && t.MoleculeId == moleculeId && t.JobTypeId == jobTypeId);
+                    .AnyAsync(t => t.Id == tab.Value && t.MoleculeId == moleculeId && t.JobTypeId == jobTypeId && t.IsActive);
                 if (tabExists)
                 {
                     var tabShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(tab.Value);

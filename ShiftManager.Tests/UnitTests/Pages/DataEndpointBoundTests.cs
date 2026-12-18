@@ -177,6 +177,22 @@ public sealed class DataEndpointBoundTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetShiftsData_AHiddenTab_AnswersLikeAll_NotWithTheHiddenTabsSelection()
+    {
+        // The world's "Old" tab (TabOldInactive) is hidden and selects only AlhutEvening; Bob works AlhutMorning on the day asked for.
+        // L9: the page shows no hidden tab (it falls back to All), so the data call must not filter by its selection either.
+        using var caller = _world.As(W.Employee);
+
+        // The answer carries the time it was made ("timestamp"); everything else must be equal.
+        static string WithoutTimestamp(string body) => System.Text.RegularExpressions.Regex.Replace(body, "\"timestamp\":\"[^\"]*\"", "\"timestamp\":\"-\"");
+        var all = WithoutTimestamp(BodyOf(await ShiftsModel(caller).OnGetAsync(W.Molecule1, W.Alhut, Start, End, null)));
+        var hidden = WithoutTimestamp(BodyOf(await ShiftsModel(caller).OnGetAsync(W.Molecule1, W.Alhut, Start, End, W.TabOldInactive)));
+
+        hidden.Should().Be(all, "a hidden tab is an unknown tab: the answer is the data of All");
+        all.Should().Contain($"\"shiftTypeId\":{W.AlhutMorning},", "the control: the day has a morning shift that the hidden tab's selection would have dropped");
+    }
+
+    [Fact]
     public async Task GetShiftsData_ASwitchedOwner_AnswersTheSelectedProject2Desk_AndNoLongerProject1()
     {
         using var caller = _world.As(W.Owner, switchedDesk: W.Desk4);
