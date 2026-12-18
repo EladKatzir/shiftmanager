@@ -77,13 +77,14 @@ public sealed class AuditDetailsDarkContrastTests
             var rules = RulesOf(page)
                 .Where(r => r.Selector.Contains(".audit-change-table", StringComparison.Ordinal)
                             || r.Selector.Contains(".audit-bulk-counts", StringComparison.Ordinal)
+                            || r.Selector.Contains(".audit-bulk-empty", StringComparison.Ordinal)
                             || r.Selector.Contains(".audit-change-truncated", StringComparison.Ordinal)
                             || r.Selector.Contains(".audit-change-empty", StringComparison.Ordinal))
                 .ToList();
 
             rules.Select(r => r.Selector).Should().Contain(".audit-change-table", $"{name} styles the table")
                 .And.Contain(".audit-change-table th").And.Contain(".audit-change-table td")
-                .And.Contain(".audit-bulk-counts").And.Contain(".audit-change-truncated").And.Contain(".audit-change-empty");
+                .And.Contain(".audit-bulk-counts").And.Contain(".audit-bulk-empty").And.Contain(".audit-change-truncated").And.Contain(".audit-change-empty");
 
             foreach (var rule in rules)
             {

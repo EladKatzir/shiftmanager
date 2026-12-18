@@ -38,6 +38,7 @@ public sealed class PlanElevenResxParityTests
         "AuditAuto_Label", "AuditAuto_Added", "AuditAuto_Modified", "AuditAuto_Deleted", "AuditAuto_BulkLabel",
         "AuditDetails_Field", "AuditDetails_Before", "AuditDetails_After", "AuditDetails_Redacted", "AuditDetails_Truncated",
         "AuditLog_HideAutomatic", "AuditLog_AutoCaptureNote",
+        "AuditDetails_NoChangesRecorded",
     };
 
     [Theory]

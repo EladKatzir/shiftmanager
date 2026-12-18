@@ -131,12 +131,22 @@ public sealed class AuditDetailsRenderTests
     [Theory]
     [InlineData("{\"v\":1,\"op\":\"Bulk\"}")]
     [InlineData("{\"v\":1,\"op\":\"Bulk\",\"counts\":{}}")]
-    public async Task ABulkSummaryWithoutCounts_IsShownAsItIsStored(string details)
+    [InlineData("{\"v\":1,\"op\":\"Bulk\",\"counts\":{\"ShiftAssignment\":{}}}")]
+    public async Task ABulkSummaryWithoutCounts_SaysNoSingleChangeWasRecorded_NotTheRawJson(string details)
     {
+        // The summary of a commit that changed only what the capture does not track (and the rows written before the count wording was fixed).
         var html = await RawAsync(details);
 
-        html.Should().Contain("<pre class=\"details-pre\">").And.NotContain("<table").And.NotContain("<ul");
-        WebUtility.HtmlDecode(html).Should().Contain(details);
+        html.Should().Contain("<p class=\"audit-bulk-empty\">No individual changes were recorded for this operation.</p>");
+        html.Should().NotContain("<pre").And.NotContain("<table").And.NotContain("<ul").And.NotContain("\"v\"").And.NotContain("&quot;");
+    }
+
+    [Fact]
+    public async Task ABulkSummaryWithoutCounts_InHebrew_IsOneHebrewLine()
+    {
+        var html = await RawAsync("{\"v\":1,\"op\":\"Bulk\",\"counts\":{}}", Hebrew);
+
+        WebUtility.HtmlDecode(html).Should().Contain("<p class=\"audit-bulk-empty\">לא נרשמו שינויים בודדים עבור פעולה זו.</p>");
     }
 
     [Fact]
