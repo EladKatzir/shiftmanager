@@ -235,13 +235,13 @@ Status: built on branch `ne/audit-d27` (batch B1 of plan 11); not pushed and not
 ### 10.2 For administrators
 
 - No migration, no new permission and no new switch. The rows use the existing audit service, which never blocks a change if a row cannot be written.
-- A row is filed under the desk of the item it is about (a home type or an approval rule under its own desk; a failed ADFS sign-in of an unknown account under the lowest desk, as the password sign-in's unknown-account row already is).
-- Two behaviour fixes came with it: updating, deleting or generating from a program or master program that belongs to another desk is now refused ("not found"; it was not checked before), and a program update that the service refuses now says so instead of reporting success.
-- Rollback: reverting this batch removes the new rows and the two fixes above; nothing in the database changes.
+- A row is filed under the desk of the item it is about (a home type or an approval rule under its own desk), except where noted: a distribution-list row goes under the desk the editor is viewing, and a failed ADFS sign-in of an unknown account goes under the lowest desk, as the password sign-in's unknown-account row already does.
+- Behaviour changes that came with it: a program update or delete that the service refuses now says so instead of reporting success, and the program and master-program pages now also check the desk themselves (another desk's program was already hidden by the desk filter, so nothing changes for users; it is a second guard). In the duty rotation page, adding or removing a person or reordering the queue of a rotation that belongs to another desk is now refused ("not found") before anything is changed; the queue entries have no desk of their own, so this was not checked before.
+- Rollback: reverting this batch stops writing these rows and undoes the changes above; rows already written stay in the log, and nothing in the database changes.
 
 ### 10.3 Known limitations
 
 - Editing or deleting an approval rule by its id still works across desks (the service is deliberately cross-desk); the row is filed under the rule's own desk.
-- An ADFS callback with an unusable token writes one row for each request; there is no rate limit on those rows.
+- The ADFS callback is open to anybody, so its unknown-account rows are limited: at most 10 per caller address per 15 minutes. Further failures from that address still show the failure page and are logged elsewhere as before, but add no Audit Log row until the window passes. A sign-in that works is never held back by this limit.
 - A callback while ADFS sign-in is switched off writes no row.
 - Only a deactivated account is named in a failed ADFS row: the ADFS error carries no user id, so other refusals cannot say who.
