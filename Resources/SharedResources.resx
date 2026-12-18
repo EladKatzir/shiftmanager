@@ -9702,7 +9702,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I set up calendar tabs?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. Tabs appear in the order they were created and cannot be reordered.</value>
+    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. The arrow buttons move a tab earlier or later in the strip (a new tab is added at the end). "Hide" takes a tab off the strip without deleting it and "Show" brings it back: people whose last tab was hidden see "All" until it is shown again, and the notes written on it stay on it, read-only.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>How do I manage shift categories and eligibility?</value>
@@ -14468,6 +14468,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditEntity_company" xml:space="preserve">
     <value>Company</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>Calendar Tab</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>Department</value>
   </data>
@@ -16173,6 +16176,28 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
     <value>{0} shift type(s) are in no tab and will appear only on the "All" view: {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>Always shown on every tab</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>Move earlier</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>Move later</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>Hidden</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} calendar note(s) written on this tab stay, read-only, on the All view.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
@@ -18273,6 +18298,15 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>Shift Type Shown For Desk</value>
   </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>Tab Moved</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>Tab Hidden</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>Tab Shown</value>
+  </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>These items are not part of the navigation: {0}.</value>
   </data>
@@ -18607,7 +18641,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I choose which shift types appear on each tab?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. Area-wide shift types created in another molecule cannot be put on a tab yet, so they appear only on "All" and on tabs with no shift types ticked. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
+    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. The area-wide shift types of the molecule's own area can be ticked too, even when they were created in another molecule; to tell same-named shifts apart, a desk's own shift type is listed as "name — desk" and an area-wide one of another molecule as "name — Area". Rows that are on every tab anyway are greyed out and cannot be unticked. Someone on an area-wide shift of another molecule is not listed in "By User" of this one. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>What is the daily digest email?</value>

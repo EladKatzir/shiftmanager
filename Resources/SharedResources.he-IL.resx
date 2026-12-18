@@ -8768,7 +8768,7 @@
     <value>אחרים במולקולה</value>
   </data>
   <data name="CalendarTab_OffTabWarning" xml:space="preserve">
-    <value>משתמש זה אינו מהחברות של לשונית זו.</value>
+    <value>משתמש זה אינו מהדסקים של לשונית זו.</value>
   </data>
   <data name="Print" xml:space="preserve">
     <value>הדפסה</value>
@@ -9668,7 +9668,7 @@
     <value>איך מגדירים לשוניות בלוח?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. הלשוניות מופיעות לפי סדר היצירה ואי אפשר לשנות את הסדר.</value>
+    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. כפתורי החצים מזיזים לשונית מוקדם או מאוחר יותר ברצועה (לשונית חדשה נוספת בסוף). "הסתרה" מוציאה לשונית מהרצועה בלי למחוק אותה, ו"הצגה" מחזירה אותה: מי שהלשונית האחרונה שלו הוסתרה רואה "הכל" עד שתוצג שוב, וההערות שנכתבו בה נשארות בה, לקריאה בלבד.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>איך מנהלים קטגוריות משמרת וזכאות?</value>
@@ -14432,6 +14432,9 @@
   <data name="AuditEntity_company" xml:space="preserve">
     <value>דסק</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>לשונית לוח</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>מחלקה</value>
   </data>
@@ -16132,14 +16135,36 @@
     <value>למחוק את '{0}'? משויכים אליה {1} סוגי משמרת ו-{2} דסקים, והיא הלשונית השמורה של {3} משתמשים. {4} הערות יום יעברו לתצוגת הכל.</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
-    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכול": {1}</value>
+    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכל": {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>מוצג תמיד בכל הלשוניות</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>הזזה למקום הקודם</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>הזזה למקום הבא</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>הסתרה</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>הצגה</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>מוסתרת</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} הערות לוח שנכתבו בלשונית זו יישארו, לקריאה בלבד, בתצוגת הכל.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
     <value>תצוגה מקדימה של רצועת הלשוניות</value>
   </data>
   <data name="Tabs_PreviewHint" xml:space="preserve">
-    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכול" קיימת תמיד.</value>
+    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכל" קיימת תמיד.</value>
   </data>
   <data name="Tabs_ConfiguredTitle" xml:space="preserve">
     <value>לשוניות מוגדרות</value>
@@ -18233,6 +18258,15 @@
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>סוג משמרת הוצג שוב בדסק</value>
   </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>לשונית הוזזה</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>לשונית הוסתרה</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>לשונית הוצגה</value>
+  </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
   </data>
@@ -18567,7 +18601,7 @@
     <value>איך בוחרים אילו סוגי משמרת יופיעו בכל לשונית?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. סוגי משמרת ברמת אזור שנוצרו במולקולה אחרת עדיין אי אפשר לשייך ללשונית, ולכן הם מופיעים רק ב"הכל" ובלשוניות שלא סומנו בהן סוגי משמרת. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
+    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. אפשר לסמן גם סוגי משמרת ברמת אזור של האזור של המולקולה, אפילו אם נוצרו במולקולה אחרת; כדי להבדיל בין משמרות בעלות אותו שם, סוג משמרת של דסק מופיע כ"שם — דסק" וסוג משמרת ברמת אזור של מולקולה אחרת כ"שם — אזור". שורות שמופיעות בכל לשונית ממילא מוצגות באפור ואי אפשר לבטל את סימונן. מי ששובץ למשמרת ברמת אזור של מולקולה אחרת אינו מופיע ב"לפי אנשים" של המולקולה הזאת. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>מה זה דוא״ל הסיכום היומי?</value>
