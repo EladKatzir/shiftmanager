@@ -396,6 +396,17 @@
         outline: none !important;
         border-inline-start: 6px solid var(--type-fill) !important;
     }
+
+    /* The fade of a Month cell / Week column is on the container (site.css: past .55 and v2 .6, other-month .6 and v2 .4, with no media query;
+       calendar.css: Week past .7) and print.css does not undo it, so the black text of an item on such a day printed grey (about #999 on an
+       other-month day: 2.85:1). The restore of the screen block is inside @media screen, so print has its own, for a container that holds
+       a coloured item only (any other printed page stays as it was). */
+    .calendar-cell.past-date:has(.shift-type-colored, .chip-type-colored),
+    .calendar-cell.other-month:has(.shift-type-colored, .chip-type-colored),
+    .week-column.past-date:has(.shift-type-colored, .chip-type-colored) {
+        opacity: 1 !important;
+        filter: none !important;
+    }
 }
 
 /* ---- The colour key (Shifts toolbar, My Desk, Team, Overview legend) --------------------------------------------------- */

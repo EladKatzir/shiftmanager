@@ -169,7 +169,8 @@ public sealed class ShiftTypeColorCssScopeTests
     [Fact]
     public void ThePrintBlock_IsBlackOnWhite_WithAThickEdge_ForEveryMarker()
     {
-        var print = Rules().Where(r => r.InPrint).ToList();
+        // the container restores (:has(...), tested on their own below) paint nothing: they only undo a fade
+        var print = Rules().Where(r => r.InPrint && !r.Selector.Contains(":has(")).ToList();
 
         foreach (var marker in new[] { "[data-type-colored]", ".chip-type-colored", ".shift-type-colored" })
         {
