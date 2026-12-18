@@ -35,6 +35,24 @@ public sealed class ShiftTypeColorDescendantCoverageTests
 
     private static readonly string[] Markers = { ".chip-type-colored", "[data-type-colored]", ".shift-type-colored" };
 
+    // the lists of each surface (fields, not array literals at the call: the arrays never change)
+    private static readonly string[] NameCellInk = { "excel-calendar__row-sublabel", "excel-calendar__row-grip" };
+    private static readonly string[] NameCellOwnSurface = { "company-badge" };
+    private static readonly string[] GripRevealsOnHover = { "excel-calendar__row-grip" };
+    private static readonly string[] ChipInk = { "excel-calendar__assignment-note" };
+    private static readonly string[] ChipOwnSurface =
+    {
+        "excel-calendar__remove-btn", "excel-calendar__trainee-remove-btn", "excel-calendar__add-trainee-btn",
+        "excel-calendar__trainee-cube", "cal-ctx-ind",
+    };
+    private static readonly string[] WorkerCubeOwnSurface = { "excel-calendar__remove-btn" };
+    private static readonly string[] MonthWeekInk = { "item-icon", "item-title", "item-assignee", "item-time", "item-staffing", "item-manage-link", "manage-icon" };
+    private static readonly string[] DeleteCross = { "btn-delete-item" };
+    private static readonly string[] ManageLinkRevealsOnHover = { "item-manage-link" };
+    private static readonly string[] DayInk = { "item-icon", "item-title", "item-assignee", "item-time", "item-staffing", "item-description", "detail-label", "detail-value" };
+    private static readonly string[] DayOwnSurface = { "trainee-badge", "btn", "btn-secondary", "btn-danger" }; // (btn-sm only sizes: no colour of its own)
+    private static readonly string[] ManageButtonAncestors = { "item-actions", "btn", "btn-secondary", "btn-sm" };
+
     /// <summary>One element of a markup region: its own classes and the classes of every ancestor inside the region.</summary>
     private sealed record Occurrence(IReadOnlyList<string> Classes, IReadOnlyList<string> AncestorClasses);
 
@@ -222,11 +240,11 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         used.Add("excel-calendar__row-grip");
 
         AssertCovered("name cell", used, Occurrences(region),
-            ink: new[] { "excel-calendar__row-sublabel", "excel-calendar__row-grip" },
-            ownSurface: new[] { "company-badge" },
+            ink: NameCellInk,
+            ownSurface: NameCellOwnSurface,
             otherKinds: Array.Empty<string>(),
             // hidden until the row is hovered (calendar.css: opacity 0, .7 on hover); the colour file brings it to 1 on hover
-            revealsOnHover: new[] { "excel-calendar__row-grip" },
+            revealsOnHover: GripRevealsOnHover,
             LoadedCss("Pages/Calendar/Shifts.cshtml"));
     }
 
@@ -242,12 +260,8 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         used.Add("cal-ctx-ind");
 
         AssertCovered("chip", used, Occurrences(region),
-            ink: new[] { "excel-calendar__assignment-note" },
-            ownSurface: new[]
-            {
-                "excel-calendar__remove-btn", "excel-calendar__trainee-remove-btn", "excel-calendar__add-trainee-btn",
-                "excel-calendar__trainee-cube", "cal-ctx-ind",
-            },
+            ink: ChipInk,
+            ownSurface: ChipOwnSurface,
             otherKinds: Array.Empty<string>(),
             revealsOnHover: Array.Empty<string>(),
             LoadedCss("Pages/Calendar/Shifts.cshtml"));
@@ -260,8 +274,8 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         var used = ClassesIn(region);
 
         AssertCovered("worker cube", used, Occurrences(region),
-            ink: new[] { "excel-calendar__assignment-note" },
-            ownSurface: new[] { "excel-calendar__remove-btn" },
+            ink: ChipInk,
+            ownSurface: WorkerCubeOwnSurface,
             otherKinds: Array.Empty<string>(),
             revealsOnHover: Array.Empty<string>(),
             LoadedCss("Pages/Calendar/Shifts.cshtml"));
@@ -275,17 +289,13 @@ public sealed class ShiftTypeColorDescendantCoverageTests
     {
         // Month and Week: the Manage link is a bare <a class="item-manage-link"> (no surface of its own, hidden until the item is hovered) and the delete cross
         // is rendered for chores and on-duty items only: a shift item (the only coloured kind) never has it.
-        var monthWeekInk = new[] { "item-icon", "item-title", "item-assignee", "item-time", "item-staffing", "item-manage-link", "manage-icon" };
         var pages = new[]
         {
-            new ItemPage("Month", "calendar-item", monthWeekInk, Array.Empty<string>(), new[] { "btn-delete-item" }, new[] { "item-manage-link" }),
-            new ItemPage("Week", "calendar-item", monthWeekInk, Array.Empty<string>(), new[] { "btn-delete-item" }, new[] { "item-manage-link" }),
+            new ItemPage("Month", "calendar-item", MonthWeekInk, Array.Empty<string>(), DeleteCross, ManageLinkRevealsOnHover),
+            new ItemPage("Week", "calendar-item", MonthWeekInk, Array.Empty<string>(), DeleteCross, ManageLinkRevealsOnHover),
             // Day: the Manage button is <a class="btn btn-secondary btn-sm"> (site.css gives it its own surface and text) with the icon INSIDE it, so the
             // icon is not ink: its SVG strokes with currentColor, and the outer ink on the button's own light surface would make it vanish
-            new ItemPage("Day", "day-item",
-                new[] { "item-icon", "item-title", "item-assignee", "item-time", "item-staffing", "item-description", "detail-label", "detail-value" },
-                new[] { "trainee-badge", "btn", "btn-secondary", "btn-danger" }, // (btn-sm only sizes: no colour of its own)
-                Array.Empty<string>(), Array.Empty<string>()),
+            new ItemPage("Day", "day-item", DayInk, DayOwnSurface, Array.Empty<string>(), Array.Empty<string>()),
         };
 
         foreach (var p in pages)
@@ -306,7 +316,7 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         var occurrences = Occurrences("<div class=\"item-actions\"><a href=\"x\" class=\"btn btn-secondary btn-sm\"><span class=\"manage-icon\"><icon name=\"settings\" /></span><span>Manage</span></a></div>");
 
         var icon = occurrences.Single(o => o.Classes.Contains("manage-icon"));
-        icon.AncestorClasses.Should().Contain(new[] { "item-actions", "btn", "btn-secondary", "btn-sm" });
+        icon.AncestorClasses.Should().Contain(ManageButtonAncestors);
         occurrences.Single(o => o.Classes.Contains("btn")).AncestorClasses.Should().NotContain("btn", "an element is not its own ancestor");
         occurrences.Single(o => o.Classes.Contains("item-actions")).AncestorClasses.Should().BeEmpty("the root of the snippet has no ancestor");
     }

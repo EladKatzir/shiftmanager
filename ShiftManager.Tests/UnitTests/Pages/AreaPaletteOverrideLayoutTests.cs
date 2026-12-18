@@ -13,6 +13,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class AreaPaletteOverrideLayoutTests
 {
+    private static readonly string[] ExpectedSelectors = { ":root", ":root[data-theme=\"dark\"]", ":root:not([data-theme=\"light\"])" };
+    private static readonly string[] PaletteProperties = { "ShiftMorning", "ShiftAfternoon", "ShiftNight", "ShiftHome", "OnDuty", "Chore", "Vacation" };
+
     private static string Layout() => CssTestHelpers.ReadRepoFile("Pages", "Shared", "_Layout.cshtml").Replace("\r\n", "\n");
 
     private static string PaletteBlock(string layout)
@@ -33,7 +36,7 @@ public sealed class AreaPaletteOverrideLayoutTests
         var open = block.IndexOf('{', styleAt);
         var selectors = block[(styleAt + "<style id=\"area-palette-override\">".Length)..open].Split(',').Select(s => s.Trim()).ToList();
 
-        selectors.Should().BeEquivalentTo(new[] { ":root", ":root[data-theme=\"dark\"]", ":root:not([data-theme=\"light\"])" });
+        selectors.Should().BeEquivalentTo(ExpectedSelectors);
     }
 
     [Fact]
@@ -43,7 +46,7 @@ public sealed class AreaPaletteOverrideLayoutTests
 
         var reads = Regex.Matches(block, @"__paletteOverride\??\.(?<p>\w+)").Cast<Match>().ToList();
         reads.Select(m => m.Groups["p"].Value).Distinct().Should().BeEquivalentTo(
-            new[] { "ShiftMorning", "ShiftAfternoon", "ShiftNight", "ShiftHome", "OnDuty", "Chore", "Vacation" }, "the seven palette values");
+            PaletteProperties, "the seven palette values");
         foreach (var read in reads)
         {
             block[..read.Index].Should().EndWith("ColorUtilities.SanitizeHexColor(",
