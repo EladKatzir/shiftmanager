@@ -12,7 +12,8 @@ namespace ShiftManager.Services.Annotations;
 /// predicate); on a tab also one of <see cref="ShiftCalendarQueries.ShiftTypeIdsOnTab"/> over
 /// <see cref="IShiftTabService.GetShiftTypeTabMapAsync"/> (the page's tab view).</item>
 /// <item>PersonDay on Shifts: <see cref="ShiftCalendarQueries.UsersForCalendar"/> (the By Person roster); on a tab
-/// also <see cref="ShiftCalendarQueries.IsOnTabRoster"/> with a cross-over row from
+/// also <see cref="ShiftCalendarQueries.IsOnTabRoster"/> with the subject's live memberships of the tab's desks
+/// (<see cref="ShiftCalendarQueries.LiveMembershipsInDesks"/>) and a cross-over row from
 /// <see cref="ShiftCalendarQueries.AssignmentsForCalendar"/> within <see cref="CrossOverWindowDays"/> (R90).</item>
 /// <item>PersonDay on Chores: <see cref="CalendarRosterQueries.UsersForChores"/> (the Chores page's roster). On
 /// Overview: the subject's home desk is the calendar's desk (else Forbidden) and the subject is on
@@ -188,6 +189,25 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
         if (!onCalendarRoster || calendar.TabId is not int tabId)
             return onCalendarRoster;
 
+        // IsOnTabRoster is a union of reasons, so each stage asks it with what is known so far and stops at the first yes:
+        // the tab's desks and the home desk first (the tab names no desk, or the home desk is one of them: no more reads),
+        // then a live membership of one of the tab's desks (plan 11 C2, gap 5: as on the page and in the tab picker), and
+        // the cross-over rows last, only while the answer is still no.
+        var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(tabId);
+        var noDesks = new HashSet<int>();
+        if (ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, noDesks, hasCrossOverRow: false))
+            return true;
+
+        // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter; the read is one explicit user id (already
+        // on the calendar's roster, checked above), live rows only, and only the tab's own desks.
+        var memberDesks = (await ShiftCalendarQueries
+                .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), new[] { subjectId }, tabCompanies)
+                .Select(m => m.CompanyId)
+                .ToListAsync())
+            .ToHashSet();
+        if (ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow: false))
+            return true;
+
         // Cross-over rows (R90): LIVE assignments only. The page also counts the viewer's staged Draft assignments,
         // but a write has no viewer whose draft could count; a Draft-aware check is FND-07's extension point.
         var shiftTypesOnTab = await ShiftTypeIdsOnTabAsync(calendar, tabId);
@@ -201,8 +221,7 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
                 && sa.ShiftInstance.WorkDate >= from
                 && sa.ShiftInstance.WorkDate <= to);
 
-        return ShiftCalendarQueries.IsOnTabRoster(
-            await _tabService.GetCompanyIdsForTabAsync(tabId), homeDeskId, hasCrossOverRow);
+        return ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow);
     }
 
     private async Task<HashSet<int>> ShiftTypeIdsOnTabAsync(CalendarRef calendar, int tabId) =>

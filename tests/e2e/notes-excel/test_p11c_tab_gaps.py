@@ -15,9 +15,12 @@ Sections (a failing or crashing section is RECORDED as a problem and the run con
                       last row's later button are disabled; an RTL page puts the first button's arrow on the right
   4 hide / show       Hide: the tab leaves the Shifts strip, the admin row is greyed with the "Hidden" badge and the preview pill is dimmed; the person
                       whose last tab it was lands on All; Show brings it back and the person is on it again
-  5 second desk       gap 5 belongs to batch C2: a person of two desks appears on the second desk's tab in By Person.  Runs only with ``--arg c2=1``
-                      (the controller passes it on a build that contains C2); without it a note says so.  Needs a person with two live memberships
-                      in the molecule's desks, otherwise a note says the snapshot has none (C2's own e2e covers it)
+  5 second desk       gap 5 belongs to batch C2: a person whose HOME desk is one of the molecule's desks and who holds a LIVE membership of ANOTHER desk of
+                      the same molecule appears on the By Person roster of a tab whose only desk is that second desk.  Runs only with ``--arg c2=1`` (the
+                      controller passes it on a build that contains C2); without it a note says so.  The person is an active, non-group person of the
+                      calendar's job type; a snapshot without one gets a labelled membership for an ordinary person.  The week is one in which the person
+                      has NO assignment (so no cross-over row can put them on the tab: HOME / OFFLINE / shared rows count).  NEGATIVE CONTROL first: with
+                      the membership deleted the row is absent; live, it is present on the tab and on All; a tab of a third desk does not list them
   6 delete message    the delete confirmation of the tab with a note says "1 calendar note(s) written on this tab stay, read-only, on the All view."
                       (read from the CheckTabUsage answer and seen in the confirmation dialog); a tab without notes gets the unchanged message
   7 Hebrew            he-IL: the Tabs page says "דסקים" and the preview strip "הכל" (never "הכול" / "חברות"), the off-tab warning of the localization
@@ -25,6 +28,7 @@ Sections (a failing or crashing section is RECORDED as a problem and the run con
 
 Evidence: screenshots of the editor (LTR and RTL) and ``evidence.json``.
 """
+import datetime
 import os
 import re
 
@@ -119,6 +123,79 @@ def insert_free_text(ids, tab_id, label):
     return rid
 
 
+def pick_second_desk_person(ids):
+    """An active, non-group person of the calendar's job type whose HOME desk is a desk of the molecule and who holds a LIVE membership of a
+    DIFFERENT desk of the same molecule (h = the home desk, c = the membership's desk), or None."""
+    rows = db.q(
+        "SELECT u.Id AS UserId, u.DisplayName AS Name, u.CompanyId AS Home, m.Id AS MembershipId, m.CompanyId AS Second, m.DeletedAt AS DeletedAt "
+        "FROM Users u JOIN CompanyMemberships m ON m.UserId = u.Id "
+        "JOIN Companies c ON c.Id = m.CompanyId JOIN Companies h ON h.Id = u.CompanyId "
+        "WHERE m.CompanyId <> u.CompanyId AND m.IsDeleted = 0 AND c.MoleculeId = ? AND h.MoleculeId = ? "
+        "AND u.IsActive = 1 AND u.AccountType <> 2 AND u.JobTypeId = ? ORDER BY u.Id, m.CompanyId LIMIT 1", (ids.mol, ids.mol, ids.jt))
+    return rows[0] if rows else None
+
+
+def insert_second_desk_membership(ids, label):
+    """The snapshot has no such person: give an ordinary one (active, non-group, the calendar's job type, home desk in the molecule) a membership of
+    another desk of the molecule.  Inserted DELETED (the negative control's state); the run deletes the row again.  -> (person row, membership id)"""
+    people = db.q(
+        "SELECT u.Id AS UserId, u.DisplayName AS Name, u.CompanyId AS Home FROM Users u JOIN Companies h ON h.Id = u.CompanyId "
+        "WHERE h.MoleculeId = ? AND u.IsActive = 1 AND u.AccountType <> 2 AND u.JobTypeId = ? ORDER BY u.Id LIMIT 1", (ids.mol, ids.jt))
+    if not people:
+        return None, None
+    person = people[0]
+    second = db.scalar("SELECT Id FROM Companies WHERE MoleculeId = ? AND Id <> ? ORDER BY Id LIMIT 1", (ids.mol, person["Home"]))
+    if second is None:
+        return None, None
+    stamp = db.scalar("SELECT strftime('%Y-%m-%d %H:%M:%f0000', 'now')")
+    _, mid = db.fixture_write(
+        "INSERT INTO CompanyMemberships (UserId, CompanyId, DoesShifts, IsPrimary, IsDeleted, DeletedAt, JoinedAt, GrantedBy) "
+        f"VALUES (?, ?, 1, 0, 1, ?, ?, 0) /* {label} */", (person["UserId"], second, stamp, stamp), label=label)
+    return dict(person, Second=second, MembershipId=mid, DeletedAt=None), mid
+
+
+def set_membership_deleted(membership_id, deleted, label):
+    """Soft-delete (``deleted``) or revive one membership row, the way the application does (IsDeleted + DeletedAt)."""
+    stamp = db.scalar("SELECT strftime('%Y-%m-%d %H:%M:%f0000', 'now')") if deleted else None
+    db.fixture_write("UPDATE CompanyMemberships SET IsDeleted = ?, DeletedAt = ? WHERE Id = ?", (1 if deleted else 0, stamp, membership_id), label=label)
+
+
+def week_without_assignments(user_id):
+    """The first Sunday on/after ``common.future_week_start()`` whose seven days hold NO assignment of ``user_id`` on any shift type: no cross-over
+    row (an assignment on a type the tab shows - HOME / OFFLINE / shared rows included) can put the person on a tab by itself."""
+    day = common.future_week_start()
+    for _ in range(60):
+        n = db.scalar(
+            "SELECT COUNT(*) FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId "
+            "WHERE sa.UserId = ? AND substr(si.WorkDate, 1, 10) >= ? AND substr(si.WorkDate, 1, 10) <= ?",
+            (user_id, day.isoformat(), (day + datetime.timedelta(days=6)).isoformat()))
+        if not n:
+            return day
+        day += datetime.timedelta(days=7)
+    raise RuntimeError(f"no week within 60 weeks of {common.future_week_start()} without an assignment of user {user_id}")
+
+
+def insert_second_desk_tab(ids, label, desk, shift_type):
+    """A QA tab at the end of the strip that ticks ONE desk and ONE shift type (deleted with the other QA tabs; its children cascade)."""
+    top = db.scalar("SELECT COALESCE(MAX(SortOrder), 0) FROM ShiftTabs WHERE MoleculeId = ? AND JobTypeId = ?", (ids.mol, ids.jt)) or 0
+    en = f"{label}-d"
+    _, tab_id = db.fixture_write(
+        "INSERT INTO ShiftTabs (MoleculeId, JobTypeId, NameEn, NameHe, PrioritizeCompanyUsers, Color, SortOrder, IsActive, CreatedAt) "
+        "VALUES (?, ?, ?, ?, 1, NULL, ?, 1, ?)", (ids.mol, ids.jt, en, f"{en}-he", top + 1, _fresh_created_at()), label=label)
+    db.fixture_write(f"INSERT INTO ShiftTabCompanies (ShiftTabId, CompanyId) VALUES (?, ?) /* {label} */", (tab_id, desk), label=label)
+    db.fixture_write(f"INSERT INTO ShiftTabShiftTypes (ShiftTabId, ShiftTypeId) VALUES (?, ?) /* {label} */", (tab_id, shift_type), label=label)
+    return {"id": tab_id, "nameEn": en}
+
+
+def by_person_rows(page, ids, start, tab_id, user_id):
+    """Open By Person (a week from ``start``) on ``tab_id`` (0 = All) -> (rows drawn, rows of ``user_id``, the active pill's text)."""
+    ui.goto(page, f"/Calendar/Shifts?MoleculeId={ids.mol}&JobTypeId={ids.jt}&Mode=user&ViewMode=week&Start={start.isoformat()}&Tab={tab_id}")
+    drawn = page.locator('[data-row-id^="user-"]').count()
+    mine = page.locator(f'[data-row-id="user-{user_id}"]').count()
+    active = next((s["text"] for s in page.evaluate(STRIP_JS) if s["active"]), None)
+    return drawn, mine, active
+
+
 def remember_tab(page, ids, tab_id):
     """Open the Shifts calendar on ``tab_id``: the page remembers it as the person's last tab for (molecule, job type)."""
     ui.goto(page, f"/Calendar/Shifts?MoleculeId={ids.mol}&JobTypeId={ids.jt}&Tab={tab_id}")
@@ -185,6 +262,7 @@ def run(ctx):
     evidence.update({"adminActor": admin_actor, "sibling": sibling, "sortBefore": sort_before, "lastTabBefore": last_before, "preferredLanguage": pref_before})
 
     tabs, area_type, free_text = {}, None, None
+    membership = None                                                        # section 5's membership row: {id, created, deletedAt}
     try:
         tabs = insert_tabs(ids, label)
         area_type = insert_area_type(ids, sibling, label)
@@ -287,22 +365,44 @@ def run(ctx):
             if ctx.args.get("c2") not in ("1", "true", "yes"):
                 notes.append("5: skipped - gap 5 (a multi-desk person on the second desk's tab in By Person) belongs to batch C2; run with --arg c2=1 on a build that has it")
             else:
-                person = db.q(
-                    "SELECT m.UserId AS UserId FROM CompanyMemberships m JOIN Companies c ON c.Id = m.CompanyId "
-                    "WHERE m.IsDeleted = 0 AND c.MoleculeId = ? GROUP BY m.UserId HAVING COUNT(DISTINCT m.CompanyId) > 1 LIMIT 1", (ids.mol,))
-                if not person:
-                    notes.append("5: skipped - the snapshot has no person with two live desk memberships in this molecule (C2's own e2e covers it)")
+                person = pick_second_desk_person(ids)
+                if person is not None:
+                    membership = {"id": person["MembershipId"], "created": False, "deletedAt": person["DeletedAt"]}
                 else:
-                    uid2 = person[0]["UserId"]
-                    desks = [r["CompanyId"] for r in db.q("SELECT CompanyId FROM CompanyMemberships WHERE UserId = ? AND IsDeleted = 0", (uid2,))]
-                    name = db.scalar("SELECT DisplayName FROM Users WHERE Id = ?", (uid2,))
-                    second = desks[-1]
-                    # the tab ticks only the person's SECOND desk (the row goes away with the tab: ShiftTabCompanies cascades)
-                    db.fixture_write(f"INSERT INTO ShiftTabCompanies (ShiftTabId, CompanyId) VALUES (?, ?) /* {label} */", (tabs["a"]["id"], second), label=label)
-                    ui.goto(page, f"/Calendar/Shifts?MoleculeId={ids.mol}&JobTypeId={ids.jt}&Mode=user&Tab={tabs['a']['id']}")
-                    listed = page.evaluate("() => Array.from(document.querySelectorAll('[data-row-id^=\"user-\"]')).map(r => r.textContent.replace(/\\s+/g, ' '))")
-                    check(problems, any(name in t for t in listed), f"5: {name!r} (desks {desks}) should be listed By Person on the tab of desk {second}: {len(listed)} rows")
-                    evidence["secondDesk"] = {"user": uid2, "desks": desks, "tabDesk": second}
+                    person, created_id = insert_second_desk_membership(ids, label)
+                    if person is not None:
+                        membership = {"id": created_id, "created": True, "deletedAt": None}
+                if person is None:
+                    notes.append("5: skipped - the snapshot has no active, non-group person of this calendar with a home desk and a second desk in the molecule")
+                else:
+                    uid2, home, second, name = person["UserId"], person["Home"], person["Second"], person["Name"]
+                    third = db.scalar("SELECT Id FROM Companies WHERE MoleculeId = ? AND Id NOT IN (?, ?) ORDER BY Id LIMIT 1", (ids.mol, home, second))
+                    start = week_without_assignments(uid2)
+                    tab_d = insert_second_desk_tab(ids, label, second, ids.st_morning)
+                    evidence["secondDesk"] = {"user": uid2, "home": home, "tabDesk": second, "thirdDesk": third, "week": start.isoformat(),
+                                              "membership": membership, "tab": tab_d}
+
+                    # NEGATIVE CONTROL: the membership soft-deleted, nothing else puts the person on the tab (home desk is not its desk, no assignment this week)
+                    set_membership_deleted(membership["id"], True, label)
+                    drawn, mine, active = by_person_rows(page, ids, start, tab_d["id"], uid2)
+                    check(problems, active == tab_d["nameEn"], f"5: the tab {tab_d['nameEn']!r} should be the active pill: {active!r}")
+                    check(problems, mine == 0, f"5: {name!r} (home desk {home}) must NOT be listed By Person on the tab of desk {second} while the membership is deleted: {mine} row(s) of {drawn}")
+
+                    # the membership LIVE: the person is on the tab of the second desk, and still on All
+                    set_membership_deleted(membership["id"], False, label)
+                    drawn, mine, active = by_person_rows(page, ids, start, tab_d["id"], uid2)
+                    check(problems, mine == 1, f"5: {name!r} (home desk {home}, live membership of desk {second}) should be listed By Person on the tab of desk {second}: {mine} row(s) of {drawn}")
+                    drawn_all, mine_all, _ = by_person_rows(page, ids, start, 0, uid2)
+                    check(problems, mine_all == 1, f"5: {name!r} should be listed on All (the control that the person is on the calendar's roster): {mine_all} row(s) of {drawn_all}")
+
+                    # a tab whose only desk is a THIRD desk: neither the home desk nor the membership is one of its desks
+                    if third is None:
+                        notes.append("5: the molecule has no third desk: the check that a tab of another desk does not list the person was skipped")
+                    else:
+                        db.fixture_write("UPDATE ShiftTabCompanies SET CompanyId = ? WHERE ShiftTabId = ?", (third, tab_d["id"]), label=label)
+                        drawn, mine, active = by_person_rows(page, ids, start, tab_d["id"], uid2)
+                        check(problems, active == tab_d["nameEn"], f"5: the tab {tab_d['nameEn']!r} should be the active pill: {active!r}")
+                        check(problems, mine == 0, f"5: {name!r} must NOT be listed on a tab whose only desk is the third desk {third}: {mine} row(s) of {drawn}")
 
         # ------------------------------------------------------------------------------------------ 6. the delete confirmation counts notes
         with Section(problems, "6/delete-notes"):
@@ -358,6 +458,11 @@ def run(ctx):
             db.fixture_write("DELETE FROM ShiftTabs WHERE NameEn LIKE ?", (label + "-%",), label=label)
             if area_type is not None:
                 db.fixture_write("DELETE FROM ShiftTypes WHERE Id = ?", (area_type,), label=label)
+            if membership is not None:
+                if membership["created"]:
+                    db.fixture_write("DELETE FROM CompanyMemberships WHERE Id = ?", (membership["id"],), label=label)
+                else:                                                       # a real row the run soft-deleted and revived: back to what it was
+                    db.fixture_write("UPDATE CompanyMemberships SET IsDeleted = 0, DeletedAt = ? WHERE Id = ?", (membership["deletedAt"], membership["id"]), label=label)
             # a move normalised the whole group to 0..n-1: put every pre-existing tab's SortOrder back
             for r in sort_before:
                 db.fixture_write("UPDATE ShiftTabs SET SortOrder = ? WHERE Id = ?", (r["SortOrder"], r["Id"]), label=label)
@@ -371,6 +476,9 @@ def run(ctx):
                 "areaType": db.count("ShiftTypes", "Key = ?", (f"{label}-AREA",)),
                 "freeTexts": db.count("CalendarFreeTexts", "Text LIKE ?", (label + "%",)),
             }
+            if membership is not None:
+                leftovers["membership"] = (db.count("CompanyMemberships", "Id = ?", (membership["id"],)) if membership["created"]
+                                           else db.count("CompanyMemberships", "Id = ? AND IsDeleted = 1", (membership["id"],)))
         except Exception as ex:  # noqa: BLE001 - reported as a failed cleanup below, never swallowed
             leftovers = {"cleanupRaised": f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"}
         try:
