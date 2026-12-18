@@ -270,8 +270,9 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         int? SourceTimeOffRequestType,
         string? TypeColor = null);
 
-    /// <param name="typeColorLegend">Plan 11 (A2, A.3.7): when given, receives one entry (the shift type's name, its colour) per coloured custom shift type found,
-    /// once per type; the caller orders it. Null = no key wanted.</param>
+    // typeColorLegend (Plan 11, A2, A.3.7): when given, receives one entry (the shift type's name, its colour) per coloured custom shift type found,
+    // once per type; the caller orders it. Null = no key wanted. (A plain comment: an XML <param> for this one parameter alone would leave the four
+    // others undocumented, which the compiler reports as CS1573.)
     private async Task<Dictionary<(int UserId, DateOnly Date), List<OverviewShiftItem>>> LoadShiftsAsync(
         IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, int companyId,
         List<ShiftTypeLegendEntry>? typeColorLegend = null)
