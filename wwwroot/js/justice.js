@@ -83,12 +83,6 @@
     });
 
     /* ─────────────────────────────────────────────────────────────
-       5. GROUP-BY TOGGLE — NOT PRESENT
-       The cshtml does not emit [data-groupby-toggle] for any level.
-       Feature skipped. See report.
-    ───────────────────────────────────────────────────────────── */
-
-    /* ─────────────────────────────────────────────────────────────
        6. THE SHARED FAIRNESS TABLE (plan 10 section 5.3, batch B2)
        The server draws the table (Pages/Shared/Justice/_JusticeTable.cshtml); this section adds its behaviour. Every handler is
        delegated on the document, because the drawer's fragment arrives after load and the fake DOM of the Node tests dispatches
@@ -253,6 +247,24 @@
         if (target.tagName === 'SELECT' && target.value === 'custom') return;
         if (typeof form.requestSubmit === 'function') form.requestSubmit();
         else if (typeof form.submit === 'function') form.submit();
+    });
+
+    /**
+     * Full page, compare form: Apply with BOTH custom dates filled means a custom comparison, even when "Custom dates" was never picked in the list
+     * (the list still shows "None" or a preset). Without this the form went out with cmp= and the dates were ignored: Apply did nothing.
+     * Only the Apply button (or Enter in a date, which the browser sends through that button) counts: the list's own auto-submit has no submitter
+     * and keeps the person's choice. The drawer's forms are the panel's business (justice-panel.js).
+     */
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || typeof form.closest !== 'function' || form.closest('.justice-drawer')) return;
+        var submitter = e.submitter;
+        if (!submitter || !submitter.classList || !submitter.classList.contains('justice-form__apply')) return;
+        var select = form.querySelector('select[name="cmp"]');
+        var from = form.querySelector('input[name="cmpFrom"]');
+        var to = form.querySelector('input[name="cmpTo"]');
+        if (!select || !from || !to || !from.value || !to.value) return;
+        select.value = 'custom';
     });
 
 })();

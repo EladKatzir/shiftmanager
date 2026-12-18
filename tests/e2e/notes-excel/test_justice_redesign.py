@@ -749,6 +749,130 @@ def drawers(sess, m, flow, problems, ev):
         check(problems, not cleared["holes"], f"chore-focus: closing the drawer left {cleared['holes']} lit")
 
 
+FOCUS_STATE_JS = r"""() => { const d = document.querySelector('[data-justice-drawer]'); const a = document.activeElement;
+  return { tag: a ? a.tagName : null, inDrawer: !!(d && a && d.contains(a)), href: a && a.getAttribute ? a.getAttribute('href') : null,
+           isClose: !!(a && a.hasAttribute && a.hasAttribute('data-justice-close')), isTrigger: !!(a && a.hasAttribute && a.hasAttribute('data-justice-trigger')) }; }"""
+
+# elements of the drawer a keyboard (or screen reader) can reach: focusable, not disabled, not inert, rendered (no display:none / visibility:hidden up the tree)
+REACHABLE_JS = r"""() => { const d = document.querySelector('[data-justice-drawer]'); if (!d) return -1;
+  const sel = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  return Array.from(d.querySelectorAll(sel)).filter((el) => {
+    if (el.disabled || el.closest('[inert]')) return false;
+    for (let n = el; n; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') return false; }
+    return true; }).length; }"""
+
+# what a pointer finds at the centre of a title / at a point inside the drawer while a FeedbackModal is open
+MODAL_TOP_JS = r"""() => { const m = document.querySelector('.modal--feedback.is-open'); if (!m) return { missing: true };
+  const t = m.querySelector('.modal__title') || m; const r = t.getBoundingClientRect();
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  const d = document.querySelector('[data-justice-drawer]'); const dr = d.getBoundingClientRect();
+  const under = document.elementFromPoint(dr.left + dr.width / 2, Math.min(dr.top + 60, window.innerHeight - 5));
+  return { missing: false, inModal: !!(top && top.closest('.modal--feedback')), inDrawer: !!(top && top.closest('[data-justice-drawer]')),
+           drawerZ: getComputedStyle(d).zIndex, modalZ: getComputedStyle(m).zIndex,
+           underDrawer: under ? (under.closest('.modal--feedback') ? 'modal' : under.closest('.modal-backdrop') ? 'backdrop' : under.closest('[data-justice-drawer]') ? 'drawer' : under.tagName) : null }; }"""
+
+
+def drawer_keyboard(sess, m, problems, ev):
+    """Final fix wave (the client review of the whole branch): what only a REAL browser shows. Chromium blurs a focused element whose container stops being
+    rendered (so the focus fell to <body> after every in-drawer navigation), a closed drawer stayed in the tab order, and a FeedbackModal opened UNDER the
+    drawer (z-index 1052 against 1100)."""
+    page = sess.page(VIEWER, "en")
+    out = ev.setdefault("drawerKeyboard", {})
+    today = datetime.date.fromisoformat(m["today"])
+    start = monday_of(today).isoformat()
+    url = f"/Calendar/Shifts?Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Start={start}&CapacityMode=true"
+    with Section(problems, "drawer/keyboard/open-focus"):
+        page.set_viewport_size({"width": 1400, "height": 900})
+        go(page, url)
+        open_drawer(page)
+        st = page.evaluate(FOCUS_STATE_JS)
+        out["afterOpen"] = st
+        check(problems, st["inDrawer"] and st["isClose"], f"keyboard/open-focus: after opening from the toolbar button the focus is {st} (expected the drawer's Close button)")
+    with Section(problems, "drawer/keyboard/navigation-focus"):
+        # a link of the drawer, focused and activated with the keyboard: the content is swapped for the loading skeleton and back
+        link = page.locator("[data-justice-drawer] nav[data-justice-rows] a", has_text="Desks")
+        href = link.get_attribute("href")
+        link.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => !!document.querySelector('[data-justice-drawer] [data-fair-table=\"shifts-desks\"]')", timeout=20000)
+        ui.wait_fn(page, "() => { const c = document.querySelector('[data-justice-content]'); return c && !c.hidden; }")
+        st = page.evaluate(FOCUS_STATE_JS)
+        out["afterRowsLink"] = st
+        check(problems, st["inDrawer"] and st["tag"] != "BODY", f"keyboard/navigation-focus: after Enter on the Desks link the focus is {st} (expected an element of the drawer, not <body>)")
+        check(problems, st["href"] == href, f"keyboard/navigation-focus: the focus is on {st['href']!r}, expected the same link {href!r}")
+        # the same on the basis link (a second navigation in a row)
+        basis = page.locator("[data-justice-drawer] nav[data-justice-basis] a", has_text="Equal share")
+        bhref = basis.get_attribute("href")
+        basis.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => !!document.querySelector('[data-justice-drawer] nav[data-justice-basis] a[aria-current=\"true\"][href*=\"basis=equalshare\"]')", timeout=20000)
+        ui.wait_fn(page, "() => { const c = document.querySelector('[data-justice-content]'); return c && !c.hidden; }")
+        st = page.evaluate(FOCUS_STATE_JS)
+        out["afterBasisLink"] = st
+        check(problems, st["inDrawer"] and st["tag"] != "BODY" and st["href"] == bhref, f"keyboard/navigation-focus: after Enter on the basis link the focus is {st}, expected the link {bhref!r}")
+        ui.shot(page, "justice_en_drawer_keyboard_focus")
+    with Section(problems, "drawer/keyboard/closed-unreachable"):
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+        st = page.evaluate(FOCUS_STATE_JS)
+        out["afterEsc"] = st
+        check(problems, not page.evaluate("() => document.querySelector('[data-justice-drawer]').classList.contains('justice-drawer--open')"), "keyboard/closed-unreachable: Esc did not close the drawer")
+        check(problems, st["isTrigger"], f"keyboard/closed-unreachable: after Esc the focus is {st} (expected the toolbar button)")
+        reachable = page.evaluate(REACHABLE_JS)
+        out["reachableWhenClosed"] = reachable
+        check(problems, reachable == 0, f"keyboard/closed-unreachable: {reachable} element(s) of the closed drawer can still take the keyboard focus")
+        page.evaluate("() => { if (document.activeElement) document.activeElement.blur(); }")
+        landed = []
+        for _ in range(8):
+            page.keyboard.press("Shift+Tab")
+            landed.append(page.evaluate(FOCUS_STATE_JS)["inDrawer"])
+        out["shiftTabLandedInDrawer"] = landed
+        check(problems, not any(landed), f"keyboard/closed-unreachable: Shift+Tab from the end of the page landed inside the closed drawer {landed}")
+        # and it opens again, shown and focused
+        page.locator("[data-justice-trigger]").first.click()
+        ui.wait_fn(page, "() => { const c = document.querySelector('[data-justice-content]'); return c && !c.hidden; }", timeout=20000)
+        st = page.evaluate(FOCUS_STATE_JS)
+        again = page.evaluate(REACHABLE_JS)
+        out["afterReopen"] = {"focus": st, "reachable": again}
+        check(problems, st["inDrawer"] and st["isClose"] and again > 5, f"keyboard/closed-unreachable: after opening again the focus is {st} and {again} controls are reachable")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
+    for width, height, label in ((1400, 900, "desktop"), (375, 800, "narrow")):
+        with Section(problems, f"drawer/modal-over-drawer/{label}"):
+            page.set_viewport_size({"width": width, "height": height})
+            go(page, url)
+            open_drawer(page)
+            # the confirm of the "Make it real" overrides (calendar-inline-edit.js: FeedbackModal.confirm) and every error dialog open through the same component
+            page.evaluate("() => { window.__fmDone = false; window.FeedbackModal.confirm('warning', { title: 'Over the drawer', message: 'Stacking check.' }).then(() => { window.__fmDone = true; }); }")
+            ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=10000)
+            page.wait_for_timeout(300)
+            top = page.evaluate(MODAL_TOP_JS)
+            out[f"modal_{label}"] = top
+            check(problems, not top.get("missing") and top["inModal"] and not top["inDrawer"], f"modal-over-drawer/{label}: the element at the centre of the dialog title is {top} (the dialog must be above the drawer)")
+            if label == "desktop":
+                check(problems, top["underDrawer"] in ("backdrop", "modal"), f"modal-over-drawer/{label}: a point inside the drawer reaches {top['underDrawer']!r} (the modal backdrop must cover the drawer)")
+            ui.shot(page, f"justice_en_modal_over_drawer_{label}")
+            # a real pointer click on Cancel: Playwright refuses the click when something else (the drawer) intercepts it
+            page.locator(".modal--feedback.is-open [data-action=\"cancel\"]").click(timeout=8000)
+            ui.wait_fn(page, "() => window.__fmDone === true", timeout=8000)
+            after = page.evaluate("() => ({ z: getComputedStyle(document.querySelector('[data-justice-drawer]')).zIndex, open: document.querySelector('[data-justice-drawer]').classList.contains('justice-drawer--open') })")
+            out[f"modalClosed_{label}"] = after
+            check(problems, after["z"] == "1100" and after["open"], f"modal-over-drawer/{label}: after the dialog closed the drawer is {after} (expected z-index 1100, still open)")
+            if label == "desktop":
+                # Esc on the dialog closes the dialog and nothing else: the drawer behind it stays open (the key event bubbles to the document, where the drawer listens)
+                page.evaluate("() => { window.__fmDone = false; window.FeedbackModal.confirm('warning', { title: 'Esc check', message: 'x' }).then(() => { window.__fmDone = true; }); }")
+                ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=10000)
+                page.keyboard.press("Escape")
+                ui.wait_fn(page, "() => window.__fmDone === true", timeout=8000)
+                page.wait_for_timeout(300)
+                still = page.evaluate("() => document.querySelector('[data-justice-drawer]').classList.contains('justice-drawer--open')")
+                out["drawerOpenAfterModalEsc"] = still
+                check(problems, still, "modal-over-drawer/desktop: Esc on the dialog also closed the drawer behind it")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+    page.set_viewport_size({"width": 1600, "height": 1000})
+
+
 def page375(sess, m, flow, problems, ev):
     page = sess.page(VIEWER, flow)
     w = WINDOW_PARAMS.format(from_=m["window"]["from"], to=m["window"]["to"])
@@ -965,6 +1089,125 @@ def oncall_pool(sess, m, problems, ev, pool_before):
         check(problems, now == pool_before, f"oncall-pool: the pool row of L8 is {now}, was {pool_before}")
 
 
+def make_it_real_focus(sess, m, problems, ev, asg_max_before):
+    """Closeout round of the final fix wave: "Make it real" in a real browser, by KEYBOARD. makeItReal disables the focused button and awaits an async helper
+    (a fetch; on the override path a FeedbackModal that takes the focus and never gives it back); Chromium blurs a control that becomes disabled and a dialog that
+    closes, so the focus ended on <body>. Two runs: (1) the override-confirm path, with the server's two AssignEmployee answers faked in the browser (no write),
+    (2) the plain path for real: it writes one assignment, so this step runs LAST and the run's cleanup deletes what it wrote (ShiftAssignments above the id it
+    started with), leaving the golden data as it was."""
+    page = sess.page(VIEWER, "en")
+    out = ev.setdefault("makeItReal", {})
+    today = datetime.date.fromisoformat(m["today"])
+    start = monday_of(today).isoformat()
+    url = f"/Calendar/Shifts?Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Start={start}&CapacityMode=true"
+
+    def to_make_button(label):
+        """From the toolbar: the drawer, a Where to focus item (Enter), the first candidate that can be assigned (Enter), the Make it real button focused."""
+        page.set_viewport_size({"width": 1400, "height": 900})
+        go(page, url)
+        open_drawer(page)
+        item = page.locator(".justice-focus-list__item").first
+        if not check(problems, item.count() == 1, f"make-it-real/{label}: no Where to focus item to open the candidates with"):
+            raise RuntimeError("no focus item")
+        item.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => { const v = document.querySelector('[data-justice-candidates-view]'); return v && !v.hidden && document.querySelectorAll('.justice-candidate').length > 0; }", timeout=30000)
+        row = page.locator('.justice-candidate[data-justice-candidate-blocked="0"] .justice-candidate__row').first
+        if not check(problems, row.count() == 1, f"make-it-real/{label}: no candidate that can be assigned"):
+            raise RuntimeError("no candidate")
+        row.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => !!document.querySelector('[data-justice-make-real]:not([disabled])')", timeout=30000)
+        make = page.locator("[data-justice-make-real]:not([disabled])").first
+        make.focus()
+        st = page.evaluate(FOCUS_STATE_JS)
+        check(problems, st["inDrawer"] and st["tag"] == "BUTTON", f"make-it-real/{label}: the Make it real button does not have the focus before Enter ({st})")
+
+    def after_refresh(label, fragment_requests):
+        ui.wait_fn(page, "() => { const c = document.querySelector('[data-justice-content]'); const r = document.querySelector('[data-justice-fragment-root]');"
+                         " return c && !c.hidden && r && !document.querySelector('.modal--feedback.is-open'); }", timeout=30000)
+        page.wait_for_timeout(1000)
+        st = page.evaluate(FOCUS_STATE_JS)
+        out[f"{label}_focus"] = st
+        check(problems, fragment_requests, f"make-it-real/{label}: the drawer did not reload its fragment after the assignment")
+        check(problems, st["inDrawer"] and st["tag"] != "BODY", f"make-it-real/{label}: after the assignment the focus is {st} (expected an element of the drawer, not <body>)")
+
+    # (1) the override-confirm path: the first AssignEmployee answer asks for an override, the retry (with the token) is answered as a success. Nothing is written.
+    with Section(problems, "make-it-real/confirm"):
+        calls = []
+
+        def fake_assign(route):
+            calls.append(route.request.post_data or "")
+            if len(calls) == 1:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "success": False, "requiresOverride": True, "overrideToken": "e2e-focus-token",
+                    "warnings": [{"key": "OVERLAP", "message": "Overlaps another assignment."}]}))
+            else:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "message": "ok"}))
+
+        assign_url = lambda u: "handler=AssignEmployee" in u
+        page.route(assign_url, fake_assign)
+        fragments = []
+        on_request = lambda r: fragments.append(r.url) if "handler=Fragment" in r.url else None
+        try:
+            to_make_button("confirm")
+            page.on("request", on_request)
+            page.keyboard.press("Enter")
+            ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=15000)
+            ui.shot(page, "justice_en_make_it_real_confirm")
+            # the person proceeds from the keyboard: the dialog has the focus (Cancel); Tab to Proceed anyway, Enter
+            page.locator('.modal--feedback.is-open [data-action="ok"]').focus()
+            page.keyboard.press("Enter")
+            after_refresh("confirm", fragments)
+            out["confirmCalls"] = len(calls)
+            check(problems, len(calls) == 2, f"make-it-real/confirm: AssignEmployee was called {len(calls)} time(s), expected 2 (ask, then the override retry)")
+        finally:
+            page.remove_listener("request", on_request)
+            page.unroute(assign_url, fake_assign)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+    # (2) the plain path, for real
+    with Section(problems, "make-it-real/plain"):
+        fragments = []
+        on_request = lambda r: fragments.append(r.url) if "handler=Fragment" in r.url else None
+        to_make_button("plain")
+        page.on("request", on_request)
+        try:
+            with page.expect_response(lambda r: "handler=AssignEmployee" in r.url, timeout=30000) as ri:
+                page.keyboard.press("Enter")
+            body = ri.value.json()
+            out["plainAnswer"] = {"status": ri.value.status, "success": body.get("success"), "requiresOverride": body.get("requiresOverride")}
+            if body.get("requiresOverride"):
+                # the golden data offered a candidate that needs an override: the real confirm path, from the keyboard
+                ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=15000)
+                page.locator('.modal--feedback.is-open [data-action="ok"]').focus()
+                page.keyboard.press("Enter")
+                out["plainWasConfirm"] = True
+            after_refresh("plain", fragments)
+        finally:
+            page.remove_listener("request", on_request)
+        created = db.q("SELECT Id, ShiftInstanceId, UserId FROM ShiftAssignments WHERE Id > ?", (asg_max_before,))
+        out["created"] = created
+        check(problems, len(created) == 1, f"make-it-real/plain: {len(created)} assignment(s) were written, expected 1")
+        ui.shot(page, "justice_en_make_it_real_plain")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+
+def db_remove_assignments_above(max_id):
+    """Delete the ShiftAssignments a step of this run wrote (every row above the id the run started with)."""
+    import sqlite3
+    conn = sqlite3.connect(db.db_path(), timeout=30)
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        n = conn.execute("DELETE FROM ShiftAssignments WHERE Id > ?", (max_id,)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
 def db_restore_pool(uid, rows):
     """Put the pool rows of (uid, Hakam) back to what they were (the tick / untick rewrote Mode, SetAt and SetByUserId)."""
     import sqlite3
@@ -992,6 +1235,7 @@ def run(ctx):
         raise common.ConfigError("the golden viewers are missing: run the fixture and pt_kit.py set-logins for both of them")
     uid = m["people"]["L8"]
     pool_before = db.q("SELECT Id, UserId, TypeValue, Mode, SetAt, SetByUserId FROM UserOnDutyPools WHERE UserId = ? AND TypeValue = 0", (uid,))
+    asg_max_before = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM ShiftAssignments") or 0
     evidence = {"build": ctx.cfg.build_sha, "today": m["today"], "window": m["window"], "manifest": {k: m[k] for k in ("area", "moleculeA", "moleculeB", "jobType", "jobType2")}}
     sess = Sessions(ctx, page_errors, dialogs)
     try:
@@ -1002,9 +1246,11 @@ def run(ctx):
         for flow in ("en", "he"):
             drawers(sess, m, flow, problems, evidence)
             page375(sess, m, flow, problems, evidence)
+        drawer_keyboard(sess, m, problems, evidence)
         themes(sess, m, problems, evidence)
         viewer_b(sess, m, problems, evidence)
         oncall_pool(sess, m, problems, evidence, pool_before)
+        make_it_real_focus(sess, m, problems, evidence, asg_max_before)      # LAST of the numbered steps: it writes one assignment (removed in the cleanup)
         with Section(problems, "restore-language"):
             sess.close_flow("he")
             restored = {}
@@ -1016,6 +1262,9 @@ def run(ctx):
             evidence["preferredLanguage"] = restored
     finally:
         with Section(problems, "cleanup"):
+            removed = db_remove_assignments_above(asg_max_before)
+            if removed:
+                evidence["assignmentsRemovedInCleanup"] = removed
             now = db.q("SELECT Id, UserId, TypeValue, Mode, SetAt, SetByUserId FROM UserOnDutyPools WHERE UserId = ? AND TypeValue = 0", (uid,))
             if now != pool_before:
                 db_restore_pool(uid, pool_before)

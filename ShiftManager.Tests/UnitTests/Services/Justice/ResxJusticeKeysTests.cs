@@ -115,6 +115,18 @@ public class ResxJusticeKeysTests
         ("AuditAction_OnCallPoolChanged", "On-call pool changed", "מאגר הכוננות שונה")
     };
 
+    /// <summary>
+    /// Final fix wave (the whole-branch review): keys added after the plan table, so the plan-table count above stays what the plan says.
+    /// M5: the sentences the preview shows for the codes of the helper's 200-JSON errors (never the code itself). M4: the accessible name of a row's pool Edit button.
+    /// </summary>
+    private static readonly (string Key, string En, string He)[] FinalFixKeys =
+    {
+        ("Justice_Panel_Err_NoScope", "You don't have access to this part of the data.", "אין גישה לחלק הזה של הנתונים."),
+        ("Justice_Panel_Err_NoInstance", "This shift no longer exists. Refresh the calendar and try again.", "המשמרת הזו כבר לא קיימת. רעננו את לוח השנה ונסו שוב."),
+        ("Justice_Panel_Err_OutOfArea", "This is outside the area you can see.", "זה מחוץ לאזור הצפייה שלכם."),
+        ("Users_OnCallPool_EditFor", "Edit on-call pool for {0}", "עריכה: מאגר הכוננות של {0}")
+    };
+
     /// <summary>Existing keys whose value changes in B1 (plan sections 4.8 and 5.6).</summary>
     private static readonly (string Key, string En, string He)[] UpdatedValues =
     {
@@ -180,6 +192,38 @@ public class ResxJusticeKeysTests
         He.Value["Justice_Basis_BySize"].Should().Be("\u05DC\u05E4\u05D9 \u05D2\u05D5\u05D3\u05DC");
         // The old Hebrew of the on-call empty text said "chores" (\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA); it must not any more.
         He.Value["Justice_Panel_NoHolesOnDuty"].Should().NotContain("\u05EA\u05D5\u05E8\u05E0\u05D5\u05D9\u05D5\u05EA");
+    }
+
+    [Fact]
+    public void TheFinalFixKeys_AreInBothFiles_WithTheAgreedText_AndTheSamePlaceholders()
+    {
+        foreach (var (key, en, he) in FinalFixKeys)
+        {
+            En.Value.Should().ContainKey(key);
+            He.Value.Should().ContainKey(key);
+            En.Value[key].Should().Be(en, $"EN {key}");
+            He.Value[key].Should().Be(he, $"HE {key}");
+            System.Text.RegularExpressions.Regex.Matches(En.Value[key], @"\{\d+\}").Count
+                .Should().Be(System.Text.RegularExpressions.Regex.Matches(He.Value[key], @"\{\d+\}").Count, $"{key} has the same placeholders in both languages");
+            He.Value[key].Should().NotContain("\u05D7\u05D1\u05E8\u05D4", "Hebrew 'Company' is desk, never the word for company");
+        }
+    }
+
+    /// <summary>
+    /// Final fix closeout (reviewer minors): the Hebrew of the new sentences talks the way the neighbouring Justice strings do (impersonal, or a plural imperative:
+    /// "לא ניתן לטעון...", "נסו שוב"), never the singular "אין לך"; the shift calendar is "לוח השנה" (the panel's duty-type sentence says so), not "היומן"; and the
+    /// accessible name of the pool Edit button contains its visible label (WCAG 2.5.3 Label in Name): "עריכה" / "Edit".
+    /// </summary>
+    [Fact]
+    public void TheFinalFixKeys_AddressTheReaderLikeTheirNeighbours_AndTheEditNameContainsTheVisibleLabel()
+    {
+        foreach (var key in new[] { "Justice_Panel_Err_NoScope", "Justice_Panel_Err_NoInstance", "Justice_Panel_Err_OutOfArea" })
+        {
+            He.Value[key].Should().NotContain("\u05D0\u05D9\u05DF \u05DC\u05DA", $"{key}: no singular address");
+            He.Value[key].Should().NotContain("\u05D4\u05D9\u05D5\u05DE\u05DF", $"{key}: the calendar is \u05DC\u05D5\u05D7 \u05D4\u05E9\u05E0\u05D4, not \u05D4\u05D9\u05D5\u05DE\u05DF");
+        }
+        He.Value["Users_OnCallPool_EditFor"].Should().Contain(He.Value["Edit"], "the accessible name contains the visible label");
+        En.Value["Users_OnCallPool_EditFor"].Should().Contain(En.Value["Edit"]);
     }
 
     [Fact]

@@ -113,6 +113,23 @@ public sealed class JusticeHostMarkupTests
         tag.Value.Should().Contain("Justice_Panel_BackToOverview").And.NotContain("CloseLabel");
     }
 
+    /// <summary>
+    /// Final fix wave (M2): the drawer's loading skeleton announces itself as busy and the error block is an alert, so a screen reader hears a
+    /// failure without the person hunting for it. No new visible text.
+    /// </summary>
+    [Fact]
+    public void ThePanelPartial_TheSkeletonIsBusy_AndTheErrorBlockIsAnAlert()
+    {
+        var source = Source("Pages/Shared/_JusticePanel.cshtml");
+        var skeleton = System.Text.RegularExpressions.Regex.Match(source, @"<div[^>]*data-justice-loading[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline);
+        var error = System.Text.RegularExpressions.Regex.Match(source, @"<div[^>]*data-justice-error(?!-)[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        skeleton.Success.Should().BeTrue();
+        skeleton.Value.Should().Contain("aria-busy=\"true\"");
+        error.Success.Should().BeTrue();
+        error.Value.Should().Contain("role=\"alert\"");
+    }
+
     [Fact]
     public void JusticePanelJs_StillEmitsTheCandidateHooksTheE2eTestsClick()
     {

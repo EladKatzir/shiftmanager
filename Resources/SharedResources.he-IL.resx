@@ -15640,6 +15640,9 @@
   <data name="Justice_Panel_MissingDutyType" xml:space="preserve"><value>סוג תורנות לא זמין — פתח את התא בלוח השנה.</value></data>
   <data name="Justice_Panel_LoadFailed" xml:space="preserve"><value>לא ניתן לטעון נתוני צדק.</value></data>
   <data name="Justice_Panel_PreviewLoadFailed" xml:space="preserve"><value>לא ניתן לחשב תצוגה מקדימה.</value></data>
+  <data name="Justice_Panel_Err_NoScope" xml:space="preserve"><value>אין גישה לחלק הזה של הנתונים.</value></data>
+  <data name="Justice_Panel_Err_NoInstance" xml:space="preserve"><value>המשמרת הזו כבר לא קיימת. רעננו את לוח השנה ונסו שוב.</value></data>
+  <data name="Justice_Panel_Err_OutOfArea" xml:space="preserve"><value>זה מחוץ לאזור הצפייה שלכם.</value></data>
   <data name="Justice_Panel_CandidatesLoadFailed" xml:space="preserve"><value>לא ניתן לטעון מועמדים.</value></data>
   <!-- Justice redesign (B2) — new keys added 2026-05-24 -->
   <data name="Justice_FairnessBasis" xml:space="preserve"><value>בסיס הוגנות</value></data>
@@ -17885,6 +17888,7 @@
   <data name="Users_OnCallPool_None" xml:space="preserve"><value>לא בשום מאגר</value></data>
   <data name="Users_OnCallPool_OfficerOnly" xml:space="preserve"><value>לקצינים בלבד</value></data>
   <data name="Users_OnCallPool_Saved" xml:space="preserve"><value>מאגר הכוננות עודכן עבור {0}</value></data>
+  <data name="Users_OnCallPool_EditFor" xml:space="preserve"><value>עריכה: מאגר הכוננות של {0}</value></data>
   <data name="Error_OnCallPool_OfficerOnly" xml:space="preserve"><value>{0} מיועד לקצינים בלבד.</value></data>
   <data name="Error_OnCallPool_UnknownType" xml:space="preserve"><value>סוג כוננות לא מוכר.</value></data>
   <data name="AuditAction_OnCallPoolChanged" xml:space="preserve"><value>מאגר הכוננות שונה</value></data>

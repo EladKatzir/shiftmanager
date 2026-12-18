@@ -1107,6 +1107,7 @@
                     }
                     <span class="js-oncall-pool-names">@(string.IsNullOrEmpty(poolNames) ? Localizer["Users_OnCallPool_None"].Value : poolNames)</span>
                     <button type="button" class="btn btn-xs btn-secondary js-edit-oncall-pool"
+                            aria-label="@Localizer["Users_OnCallPool_EditFor", u.DisplayName]"
                             data-user-id="@u.Id"
                             data-user-name="@u.DisplayName"
                             data-selected="@string.Join(",", poolTypes)"
@@ -2029,7 +2030,9 @@
                     currentButton = btn;
                     var selected = (btn.dataset.selected || '').split(',').filter(Boolean).map(Number);
                     var isOfficer = btn.dataset.officer === '1';
-                    title.textContent = titleFormat.replace('{0}', btn.dataset.userName || '');
+                    var personName = btn.dataset.userName || '';
+                    // A function replacer: a string replacement would read "$&", "$'" or "$1" in a name as patterns.
+                    title.textContent = titleFormat.replace('{0}', function () { return personName; });
                     list.querySelectorAll('.js-oncall-type').forEach(function (cb) {
                         cb.checked = selected.indexOf(parseInt(cb.value, 10)) !== -1;
                         // An officer-only type is not editable for a person below officer rank: the box is disabled but its current state is still posted.
@@ -2064,11 +2067,14 @@
                         cell.querySelector('.js-oncall-pool-names').textContent = names.length ? names.join(', ') : noneText;
                         currentButton.dataset.selected = types.join(',');
                         dlg.close();
-                        if (window.Toast && window.Toast.success) window.Toast.success(savedFormat.replace('{0}', userName));
+                        if (window.Toast && window.Toast.success) window.Toast.success(savedFormat.replace('{0}', function () { return userName; }));
                         return;
                     }
+                    // The dialog is a native <dialog> in the browser's top layer, above every z-index: close it, or the error modal opens under it.
+                    dlg.close();
                     window.FeedbackModal.show('error', (result.data && result.data.error) || failedText);
                 }).catch(function () {
+                    dlg.close();
                     window.FeedbackModal.show('error', failedText);
                 }).then(function () {
                     saveBtn.disabled = false;

@@ -14,8 +14,10 @@
    property). The internal borders also use logical properties.
 
    Bidi isolation: the totals, differences and chips stay LTR even in Hebrew
-   (math semantics, not language semantics): the JS render path wraps them in
-   dir="ltr".
+   (math semantics, not language semantics): the server-rendered markup (the fragment's
+   tables and focus list) wraps them in dir="ltr", and so does justice-panel.js for the
+   candidate list it renders itself (the date in its header, each total, each
+   difference and its flag chip).
 
    Colour: only theme tokens, no opacity on text (the one exception is the
    disabled "Make it real" button, which keeps its established look). Muted
@@ -73,6 +75,14 @@
 [dir="rtl"] .justice-drawer {
     box-shadow: 8px 0 24px rgba(0, 0, 0, 0.12);
     transform: translateX(-100%);
+}
+
+/* While a FeedbackModal is open (feedback-modal.js marks the root; the override-warning confirm of "Make it real", every error dialog) the drawer steps
+   BELOW the dialog's backdrop (--z-modal + 1), so the dialog is on top and the backdrop dims the drawer too. At 640px and below the drawer is the whole
+   screen, and a dialog at 1052 under a drawer at 1100 was invisible. The toast layer (--z-toast, 1080) stays above the dialogs, which is why the dialogs
+   are not raised above the drawer instead. */
+html.feedback-modal-open .justice-drawer {
+    z-index: calc(var(--z-modal, 1050) - 1);
 }
 
 .justice-drawer[hidden] {
@@ -228,7 +238,8 @@
     color: var(--text-muted);
     font-size: 0.875rem;
 }
-.justice-focus-list__empty .icon {
+.justice-focus-list__empty > [aria-hidden="true"] {
+    /* the check mark above the sentence (a plain aria-hidden div in _JusticeFocusList.cshtml, not an .icon) */
     color: var(--success);
     margin-bottom: 0.5rem;
 }
@@ -523,7 +534,7 @@
 
 /* Chore-eligible marker — softer than shift/onduty hole outline so a chore calendar with
    30+ empty cells doesn't look like a forest of warning indicators. The full
-   data-justice-hole="1" promotion is JS-applied to the 5 cells in whereToFocus. */
+   data-justice-hole="1" promotion is JS-applied to the cells of the drawer's "Where to focus" list. */
 .excel-calendar__cell[data-justice-cell-eligible="1"] {
     cursor: pointer;
 }

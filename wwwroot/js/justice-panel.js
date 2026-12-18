@@ -57,6 +57,16 @@
     var choreTypeId = null;
     /** The Where-to-focus item (inside the drawer) that opened the candidates, or null for a grid cell: Back returns the keyboard focus to it. */
     var holeOrigin = null;
+    /**
+     * What had the keyboard focus inside the drawer when the current load STARTED. It has to be taken before the loading swap hides the content:
+     * a browser blurs a focused element whose container stops being rendered, so by the time the answer arrives the focus is on <body>.
+     * Kept across loads (a second load starts when the focus is already gone) until the latest one ends.
+     */
+    var pendingFocus = null;
+    /** The timer that hides a closed drawer when its slide-out has ended (open() cancels it). */
+    var closeTimer = null;
+    /** The slide-out of the drawer lasts 220 ms (justice-panel.css); the hide waits a little longer. */
+    var SLIDE_OUT_MS = 240;
 
     function $(sel, root) {
         return (root || document).querySelector(sel);
@@ -75,6 +85,17 @@
             return window.AppLocalizer[key];
         }
         return fallback;
+    }
+
+    /**
+     * The codes the helper handlers answer with (HTTP 200, JSON { error }): shown as a sentence in the person's language, never as the code.
+     * Anything else (a code a newer server adds) is the general failure sentence.
+     */
+    function serverErrorSentence(code) {
+        if (code === 'no_scope') return loc('Justice_Panel_Err_NoScope', 'You don’t have access to this part of the data.');
+        if (code === 'no_instance') return loc('Justice_Panel_Err_NoInstance', 'This shift no longer exists. Refresh the calendar and try again.');
+        if (code === 'no_molecule' || code === 'other_area') return loc('Justice_Panel_Err_OutOfArea', 'This is outside the area you can see.');
+        return loc('Justice_Panel_PreviewLoadFailed', 'Couldn’t compute preview.');
     }
 
     function setHidden(el, hidden) {
@@ -103,10 +124,10 @@
         return false;
     }
 
-    /** The focus is gone: on the page body, outside the drawer, or on something the drawer has hidden or removed. */
+    /** The focus is gone: on the page body, or on something of the drawer that is hidden or removed. A focus the person put elsewhere is not "lost". */
     function focusLost() {
         var active = document.activeElement;
-        return !active || active === document.body || !drawer.contains(active) || insideHidden(active);
+        return !active || active === document.body || (drawer.contains(active) && insideHidden(active));
     }
 
     function focusElement(el) {
@@ -154,12 +175,16 @@
     // Open / close and the four views (loading, error, main, candidates)
     // -----------------------------------------------------------------
 
-    function open() {
+    /** `focusIn`: opened from the toolbar button, so the keyboard focus moves into the drawer (a grid cell that opens it keeps the focus in the grid). */
+    function open(focusIn) {
         if (!drawer) return;
-        drawer.classList.add('justice-drawer--open');
+        if (closeTimer) { window.clearTimeout(closeTimer); closeTimer = null; }
         drawer.removeAttribute('hidden');
+        drawer.removeAttribute('inert');
+        drawer.classList.add('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'false');
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
+        if (focusIn) focusElement($('[data-justice-close]', drawer));
 
         if (!hasContent && !isLoading) {
             loadFragment(fragmentUrl);
@@ -175,6 +200,13 @@
         if (!drawer) return;
         drawer.classList.remove('justice-drawer--open');
         drawer.setAttribute('aria-hidden', 'true');
+        // A closed drawer must not stay in the tab order: inert at once, hidden for good when the slide-out has ended.
+        drawer.setAttribute('inert', '');
+        if (closeTimer) window.clearTimeout(closeTimer);
+        closeTimer = window.setTimeout(function () {
+            closeTimer = null;
+            if (!isOpen()) drawer.setAttribute('hidden', '');
+        }, SLIDE_OUT_MS);
         if (trigger) {
             trigger.setAttribute('aria-expanded', 'false');
             if (returnFocus && typeof trigger.focus === 'function') trigger.focus();
@@ -188,19 +220,27 @@
         showMainView();
     }
 
+    /** The content container announces itself as busy while a fragment is on its way (a screen reader is told, nothing new is shown). */
+    function setBusy(busy) {
+        var content = $('[data-justice-content]', drawer);
+        if (content) content.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
     function showLoading() {
+        setBusy(true);
         setHidden($('[data-justice-loading]', drawer), false);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), true);
     }
     function showError(msg) {
+        setBusy(false);
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
         setHidden($('[data-justice-candidates-view]', drawer), true);
         var errEl = $('[data-justice-error]', drawer);
         var msgEl = $('[data-justice-error-msg]', drawer);
-        if (msgEl) msgEl.textContent = msg || 'Error';
+        if (msgEl) msgEl.textContent = msg || loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.');
         setHidden(errEl, false);
     }
     function showMainView() {
@@ -213,6 +253,7 @@
             showLoading();
             return;
         }
+        setBusy(false);
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), false);
@@ -220,6 +261,7 @@
     }
     function showCandidatesView() {
         candidatesActive = true;
+        setBusy(false);
         setHidden($('[data-justice-loading]', drawer), true);
         setHidden($('[data-justice-error]', drawer), true);
         setHidden($('[data-justice-content]', drawer), true);
@@ -241,10 +283,14 @@
      */
     function loadFragment(url) {
         if (!drawer) return;
+        // BEFORE anything is hidden: the focus is still where the person left it (see pendingFocus).
+        var memo = rememberFocus();
+        if (memo) pendingFocus = memo;
         if (!isSitePath(url)) {
             isLoading = false;
             loadFailed = true;
-            if (!candidatesActive) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+            if (!candidatesActive) showLoadError();
+            pendingFocus = null;
             return;
         }
         var seq = ++loadSeq;
@@ -266,7 +312,6 @@
             }
             var content = $('[data-justice-content]', drawer);
             if (!content) throw new Error('No fragment target');
-            var focusMemo = rememberFocus();
             content.innerHTML = text;
             lastGoodUrl = url;
             hasContent = true;
@@ -275,15 +320,24 @@
             if (isOpen()) activateChoreHoles();
             if (!candidatesActive && !holeLoading) {
                 showMainView();
-                restoreFocus(focusMemo);
+                restoreFocus(pendingFocus);
             }
+            pendingFocus = null;
         }).catch(function (err) {
             if (seq !== loadSeq) return;
             isLoading = false;
             loadFailed = true;
             console.error('[Justice] fragment load failed', err);
-            if (!candidatesActive && !holeLoading) showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+            if (!candidatesActive && !holeLoading) showLoadError();
+            pendingFocus = null;
         });
+    }
+
+    /** The error state for a failed load; a person who was working in the drawer lands on Retry instead of <body>. */
+    function showLoadError() {
+        showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
+        // Only a focus the swap took (it is on <body> or on something now hidden); a focus the person moved elsewhere during the load stays there.
+        if (pendingFocus && focusLost()) focusElement($('[data-justice-retry]', drawer));
     }
 
     /** Reload the main view: Retry, and after "Make it real" succeeds, so the numbers reflect the new assignment. */
@@ -380,6 +434,19 @@
     }
 
     /**
+     * After a candidate request that failed (an error answer, an unreachable helper, no helper address): a person who opened the list from an item of the drawer
+     * (holeOrigin) is not left on <body>. The error block's Retry when that is what is showing, else the item, else the fragment root. A grid cell that opened the
+     * list (no holeOrigin) leaves the focus on the calendar.
+     */
+    function focusAfterHoleFailure() {
+        if (!holeOrigin || !focusLost()) return;
+        var errEl = $('[data-justice-error]', drawer);
+        if (errEl && !errEl.hasAttribute('hidden')) focusElement($('[data-justice-retry]', drawer));
+        else if (drawer.contains(holeOrigin) && !insideHidden(holeOrigin)) focusElement(holeOrigin);
+        else focusFragmentRoot();
+    }
+
+    /**
      * Open the candidates view for a hole. `hole` is {rowId, date} (a grid cell, or a chore / on-duty focus item: the raw data-row-id
      * with its prefix, such as "user-42" or "dutytype-0") or {shiftInstanceId, date} (a shift focus item).
      */
@@ -408,7 +475,8 @@
             : '&rowId=' + encodeURIComponent(rowParam) + '&date=' + encodeURIComponent(String(hole.date));
         var url = buildHelperUrl('JusticeEligibility', extra);
         if (!url) {
-            showError('No eligibility endpoint');
+            showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
+            focusAfterHoleFailure();
             return;
         }
         var seq = ++holeSeq;
@@ -421,6 +489,7 @@
             if (data && data.error) {
                 // No instance / no scope: fall back to the main view.
                 showMainView();
+                focusAfterHoleFailure();
                 return;
             }
             holeContext = {
@@ -441,6 +510,7 @@
             holeLoading = false;
             console.error('[Justice] eligibility fetch failed', err);
             showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
+            focusAfterHoleFailure();
         });
     }
 
@@ -585,7 +655,7 @@
         pane.innerHTML = '<div class="justice-preview__loading">…</div>';
 
         var url = buildPreviewUrl(userId, holeContext);
-        if (!url) { pane.innerHTML = '<div class="justice-preview__error">No preview endpoint</div>'; return; }
+        if (!url) { pane.innerHTML = '<div class="justice-preview__error">' + escape(loc('Justice_Panel_PreviewLoadFailed', 'Couldn’t compute preview.')) + '</div>'; return; }
 
         var seq = ++previewSeq;
         getJson(url).then(function (data) {
@@ -611,8 +681,7 @@
      */
     function renderPreview(pane, userId, data) {
         if (!data || data.error) {
-            pane.innerHTML = '<div class="justice-preview__error">' +
-                escape((data && data.error) || loc('Justice_Panel_PreviewLoadFailed', 'Preview unavailable')) + '</div>';
+            pane.innerHTML = '<div class="justice-preview__error">' + escape(serverErrorSentence(data && data.error)) + '</div>';
             return;
         }
 
@@ -650,10 +719,16 @@
      * the rest of the calendar UI exactly: Justice never becomes a parallel write path.
      *
      * Double-submit protection: disable all "Make it real" buttons for the same user before
-     * dispatching; re-enable on .catch() since the success path triggers a full page reload.
+     * dispatching. The quick-add helpers catch their own errors and never reject: a success refreshes the grid in
+     * place (no page reload), and a failed or cancelled assignment (an error toast, a declined override or
+     * capacity confirm) resolves as well. Every outcome therefore lands in afterAssignment, which reloads the
+     * payload and drops back to the main view; the .catch re-enable is a safety net for a helper that does reject.
      */
     function makeItReal(userId) {
         if (!holeContext) return;
+        // BEFORE the buttons are disabled: a browser blurs a focused control that becomes disabled, and the confirm dialog of an override takes the focus and
+        // never gives it back, so by the time the helper answers the focus is on <body> and only this memo tells that the person was working in the drawer.
+        var hadFocus = focusIsInDrawer();
 
         var allMakeBtns = $all('[data-justice-make-real][data-justice-user="' + escape(String(userId)) + '"]', drawer);
         allMakeBtns.forEach(function (btn) {
@@ -665,13 +740,22 @@
                 btn.disabled = false;
                 btn.removeAttribute('aria-disabled');
             });
+            // The button the person pressed gets the focus back when the disabling took it (nothing changed: they can press it again).
+            if (hadFocus && allMakeBtns.length && focusLost()) focusElement(allMakeBtns[0]);
+        }
+        // Every outcome (assigned, failed, declined) lands here: the payload is reloaded and the main view returns. A person who had the focus in the drawer
+        // gets it on the fragment root when the new fragment arrives (restoreFocus with a memo that names nothing), unless they moved it elsewhere meanwhile.
+        function afterAssignment() {
+            if (hadFocus && !pendingFocus) pendingFocus = { href: null, id: null };
+            refreshPayload();
+            showMainView();
         }
 
         if (calendarKind === 'shifts' && typeof window.quickAddShift === 'function') {
             // Pass the specific hole's shiftInstanceId so the assignment fills THIS instance, not an
             // arbitrary same-ShiftType+Date instance in another company of the molecule.
             window.quickAddShift(holeContext.shiftTypeId, holeContext.date, userId, undefined, undefined, holeContext.shiftInstanceId)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
@@ -685,7 +769,7 @@
             // Pass holeContext.moleculeId so the override-token canonical at QuickAddOnDuty
             // matches what Justice's eligibility handler signed.
             window.quickAddOnDuty(holeContext.date, userId, holeContext.dutyTypeValue, holeContext.moleculeId)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
@@ -698,7 +782,7 @@
                 return;
             }
             window.quickAddChore(holeContext.date, userId, title, choreTypeId || null)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
@@ -873,7 +957,7 @@
         if (trig) {
             e.preventDefault();
             if (isOpen()) close(true);
-            else open();
+            else open(true);
             return;
         }
 
@@ -1019,8 +1103,9 @@
             leaveCandidates();
             return;
         }
-        // The focus goes back to the trigger only when it was inside the drawer (otherwise the person is working elsewhere).
-        close(focusIsInDrawer());
+        // The focus goes back to the trigger when it was inside the drawer, or when a loading swap just took it from there (it is on <body> and a load
+        // or a candidate request that the person started from the drawer is still running); a focus the person put elsewhere stays.
+        close(focusIsInDrawer() || ((!!pendingFocus || (holeLoading && !!holeOrigin)) && focusLost()));
     }
 
     function init() {
