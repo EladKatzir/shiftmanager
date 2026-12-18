@@ -78,15 +78,17 @@ public sealed class ShiftTabAreaTypesTests : IAsyncLifetime
     [Fact]
     public async Task TheCoverageWarning_NamesAnUncoveredAreaType()
     {
+        using var _ = UiCulture.Set("en-US");
         var tabId = await NewTabAsync();
         (await _kit.Service().SetShiftTypesForTabAsync(tabId, new[] { K.Morning })).Should().BeTrue();
-        var page = _kit.Page(new[] { K.M1 });
+        var page = _kit.Page(new[] { K.M1 }, localizer: new ResxStringLocalizer());
         page.MoleculeId = K.M1;
         page.JobTypeId = K.J10;
 
         await page.OnGetAsync();
 
-        page.UncoveredShiftTypeNames.Should().Contain("Area T1", "the area type is in no tab, so it shows only on All");
+        // an area-wide type created in ANOTHER molecule carries the word Area (gap 9), the same name the checklist shows
+        page.UncoveredShiftTypeNames.Should().Contain("Area T1 \u2014 Area", "the area type is in no tab, so it shows only on All");
         page.UncoveredShiftTypeNames.Should().Contain("Evening");
         page.UncoveredShiftTypeNames.Should().NotContain("Morning");
     }

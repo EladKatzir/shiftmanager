@@ -38,10 +38,11 @@ public sealed class ShiftTabCoverageTests : IAsyncLifetime
     /// <summary>A tab that ticks only Morning; every other row of M1's calendar is then "in no tab" unless it is always-on.</summary>
     private async Task<List<string>> UncoveredAsync()
     {
+        using var _ = UiCulture.Set("en-US");
         var tab = await _kit.Service().CreateAsync(K.M1, K.J10, "Alpha", "אלפא");
         (await _kit.Service().SetShiftTypesForTabAsync(tab!.Id, new[] { K.Morning })).Should().BeTrue();
         _kit.Db.ChangeTracker.Clear();
-        var page = _kit.Page(new[] { K.M1 });
+        var page = _kit.Page(new[] { K.M1 }, localizer: new ResxStringLocalizer());
         page.MoleculeId = K.M1;
         page.JobTypeId = K.J10;
         await page.OnGetAsync();
@@ -60,7 +61,7 @@ public sealed class ShiftTabCoverageTests : IAsyncLifetime
     [Fact]
     public async Task ARealUncoveredType_IsStillListed_AndOnlyThatOne()
     {
-        (await UncoveredAsync()).Should().BeEquivalentTo(new[] { "Evening", "Area T1" },
+        (await UncoveredAsync()).Should().BeEquivalentTo(new[] { "Evening", "Area T1 \u2014 Area" },
             "Evening (job type 10) and the sibling area type are in no tab; Home, Offline and Shared are on every tab");
     }
 
