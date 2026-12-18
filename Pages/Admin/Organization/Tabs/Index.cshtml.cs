@@ -323,20 +323,28 @@ public class IndexModel : LocalizedPageModel
 
     /// <summary>C1 gap 4: moves a tab one place earlier (-1) or later (+1) in its calendar's strip. Re-verifies the tab's own
     /// molecule (IDOR): the id comes from the form. A move that changes nothing (first earlier, last later) writes no audit row.</summary>
-    public async Task<IActionResult> OnPostMoveAsync(int tabId, int delta)
+    public async Task<IActionResult> OnPostMoveAsync(int tabId, string? delta)
     {
         if (!TryGetUserId(out _)) return Forbid();
-        if (delta != -1 && delta != 1) return BadRequest();
+        if (!TryParseMoveDelta(delta, out var step)) return BadRequest();
         var tab = await _tabService.GetTabAsync(tabId);
         if (tab == null) return NotFound();
         if (!await IsUserAuthorizedForMoleculeAsync(tab.MoleculeId)) return Forbid();
 
         MoleculeId = tab.MoleculeId;
         JobTypeId = tab.JobTypeId;
-        if (await _tabService.MoveAsync(tabId, delta))
+        if (await _tabService.MoveAsync(tabId, step))
             await _auditLogService.LogAsync("ShiftTabMoved", "ShiftTab", tabId,
-                $"Moved tab '{tab.NameEn}' {(delta < 0 ? "earlier" : "later")}.");
+                $"Moved tab '{tab.NameEn}' {(step < 0 ? "earlier" : "later")}.");
         return RedirectToTabsList();
+    }
+
+    // RED stub: the culture-bound parse the model binder did for an int parameter.
+    public static bool TryParseMoveDelta(string? posted, out int delta)
+    {
+        if (int.TryParse(posted, NumberStyles.Integer, CultureInfo.CurrentCulture, out delta) && (delta == 1 || delta == -1)) return true;
+        delta = 0;
+        return false;
     }
 
     /// <summary>C1 gap 4: hides (active false) or shows a tab. A hidden tab leaves the strip; nothing it holds is deleted.

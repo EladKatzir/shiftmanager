@@ -231,7 +231,7 @@ public sealed class ShiftTabReorderHideTests : IAsyncLifetime
         var (t0, _, _) = await ThreeTabsAsync();
         var page = _kit.Page(new[] { K.M1 });
 
-        var result = await page.OnPostMoveAsync(t0, +1);
+        var result = await page.OnPostMoveAsync(t0, "1");
 
         result.Should().BeOfType<RedirectToPageResult>();
         var rows = _kit.AuditCalls();
@@ -278,7 +278,7 @@ public sealed class ShiftTabReorderHideTests : IAsyncLifetime
         var (t0, _, _) = await ThreeTabsAsync();
         var page = _kit.Page(new[] { K.M1 });
 
-        var result = await page.OnPostMoveAsync(t0, -1);
+        var result = await page.OnPostMoveAsync(t0, "-1");
 
         result.Should().BeOfType<RedirectToPageResult>("the page simply returns to the list");
         _kit.AuditCalls().Should().BeEmpty();
