@@ -6,6 +6,7 @@ using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Admin.Settings;
@@ -19,18 +20,48 @@ public class ApprovalRulesModel : LocalizedPageModel
     private readonly IVacationApprovalService _vacationApprovalService;
     private readonly ILogger<ApprovalRulesModel> _logger;
     private readonly IJobTypeService _jobTypeService;
+    private readonly IAuditLogService? _auditLog;
 
     public ApprovalRulesModel(
         IStringLocalizer<SharedResources> localizer,
         AppDbContext db,
         IVacationApprovalService vacationApprovalService,
         ILogger<ApprovalRulesModel> logger,
-        IJobTypeService jobTypeService) : base(localizer)
+        IJobTypeService jobTypeService,
+        IAuditLogService? auditLog = null) : base(localizer)
     {
         _db = db;
         _vacationApprovalService = vacationApprovalService;
         _logger = logger;
         _jobTypeService = jobTypeService;
+        _auditLog = auditLog;
+    }
+
+    /// <summary>
+    /// D27: the audit name of a rule. A rule has no name of its own, so it is described by what it covers: "approval rule for all job types"
+    /// or "approval rule for job type {name}" (the job type's display name; "#{id}" when it no longer exists). Never free text.
+    /// </summary>
+    private async Task<string> RuleNameAsync(int? jobTypeId)
+    {
+        if (jobTypeId is not { } id)
+            return "approval rule for all job types";
+        var jobType = await _jobTypeService.GetJobTypeAsync(id);
+        var name = jobType?.DisplayName;
+        return string.IsNullOrWhiteSpace(name)
+            ? string.Create(CultureInfo.InvariantCulture, $"approval rule for job type #{id}")
+            : $"approval rule for job type {name.Trim()}";
+    }
+
+    /// <summary>
+    /// D27: a rule as stored before an update or delete, read without the tenant filter and without tracking. The service changes the
+    /// tracked entity, so the values must be read first; and the rule's own desk (which may differ from the caller's CompanyId claim,
+    /// because the service acts on any rule by id) is what the audit row is filed under.
+    /// </summary>
+    private async Task<VacationApprovalRule?> StoredRuleAsync(int ruleId)
+    {
+        // SECURITY-AUDITED: SAFE - read-only and untracked, scoped by the rule's id; used only to name the audit row and to file it under the
+        // rule's own desk. Nothing read here is returned to the caller.
+        return await _db.VacationApprovalRules.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(r => r.Id == ruleId);
     }
 
     public List<VacationApprovalRule> Rules { get; set; } = new();
@@ -83,7 +114,14 @@ public class ApprovalRulesModel : LocalizedPageModel
             CreatedBy = userId
         };
 
-        await _vacationApprovalService.CreateRuleAsync(rule);
+        var created = await _vacationApprovalService.CreateRuleAsync(rule);
+
+        // D27: one row naming the rule, filed under the rule's own desk (the page acts on the CompanyId claim, not the tenant resolver).
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "ApprovalRuleCreated", "VacationApprovalRule", created.Id,
+            $"Created {AuditText.Entity(created.Id, await RuleNameAsync(created.JobTypeId))}",
+            CompanyId: created.CompanyId > 0 ? created.CompanyId : null));
+
         _logger.LogInformation("Approval rule {RuleId} created by user {UserId} for company {CompanyId}", rule.Id, userId, companyId.Value);
         TempData["SuccessMessage"] = _localizer["Success_RuleCreated"].Value;
         return RedirectToPage();
@@ -119,9 +157,40 @@ public class ApprovalRulesModel : LocalizedPageModel
             IsActive = Form.IsActive
         };
 
+        var before = await StoredRuleAsync(Form.Id);
+
         var success = await _vacationApprovalService.UpdateRuleAsync(rule);
         if (success)
         {
+            // D27: one row naming the rule and which of its settings changed (never the values), filed under the rule's own desk.
+            if (before != null)
+            {
+                var changed = new List<string>();
+                if (before.JobTypeId != rule.JobTypeId)
+                    changed.Add("JobType");
+                if (before.ApproverUserId != rule.ApproverUserId)
+                    changed.Add("Approver");
+                if (!string.Equals(before.ApproverGrantKey, rule.ApproverGrantKey, StringComparison.Ordinal))
+                    changed.Add("ApproverGrant");
+                if (before.MaxAutoApproveDays != rule.MaxAutoApproveDays)
+                    changed.Add("MaxAutoApproveDays");
+                if (before.RequiresSecondApproval != rule.RequiresSecondApproval)
+                    changed.Add("RequiresSecondApproval");
+                if (before.ExtendedLeaveDaysThreshold != rule.ExtendedLeaveDaysThreshold)
+                    changed.Add("ExtendedLeaveDaysThreshold");
+                if (!string.Equals(before.SecondApproverGrantKey, rule.SecondApproverGrantKey, StringComparison.Ordinal))
+                    changed.Add("SecondApproverGrant");
+                if (before.Priority != rule.Priority)
+                    changed.Add("Priority");
+                if (before.IsActive != rule.IsActive)
+                    changed.Add("Active");
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "ApprovalRuleUpdated", "VacationApprovalRule", before.Id,
+                    $"Updated {AuditText.Entity(before.Id, await RuleNameAsync(rule.JobTypeId))}"
+                    + (changed.Count > 0 ? $" (changed: {string.Join(", ", changed)})" : string.Empty),
+                    CompanyId: before.CompanyId > 0 ? before.CompanyId : null));
+            }
+
             TempData["SuccessMessage"] = _localizer["Success_RuleUpdated"].Value;
         }
         else
@@ -141,9 +210,20 @@ public class ApprovalRulesModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        var doomed = await StoredRuleAsync(ruleId);
+
         var success = await _vacationApprovalService.DeleteRuleAsync(ruleId);
         if (success)
         {
+            // D27: one row naming the rule, filed under the rule's own desk.
+            if (doomed != null)
+            {
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "ApprovalRuleDeleted", "VacationApprovalRule", doomed.Id,
+                    $"Deleted {AuditText.Entity(doomed.Id, await RuleNameAsync(doomed.JobTypeId))}",
+                    CompanyId: doomed.CompanyId > 0 ? doomed.CompanyId : null));
+            }
+
             TempData["SuccessMessage"] = _localizer["Success_RuleDeleted"].Value;
         }
         else
