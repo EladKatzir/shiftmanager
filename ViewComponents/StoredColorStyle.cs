@@ -34,4 +34,25 @@ public static class StoredColorStyle
         var hex = ColorUtilities.SanitizeHexColor(color);
         return hex is null ? null : $"{property}: {hex}";
     }
+
+    /// <summary>
+    /// Plan 11 (A2): the pair a coloured custom shift type writes onto a chip or a Month / Week / Day item,
+    /// <c>"--type-fill: #RRGGBB; --type-text: #RRGGBB"</c>. BOTH values must be a strict <c>#RRGGBB</c>; when either is not
+    /// (null, blank, a legacy or injected string) the result is <c>null</c> and the sink writes nothing: a half pair would give a
+    /// fill with an unreadable text colour, so the surface stays the uncoloured one.
+    /// </summary>
+    public static string? TypeStyle(string? fill, string? text) => Pair("--type-fill", "--type-text", fill, text);
+
+    /// <summary>
+    /// Plan 11 (A2): the pair a coloured By Shift row writes onto its <c>&lt;tr&gt;</c>,
+    /// <c>"--row-color: #RRGGBB; --row-text: #RRGGBB"</c>; <c>null</c> unless both values are strict colours (see <see cref="TypeStyle"/>).
+    /// </summary>
+    public static string? RowTypeStyle(string? fill, string? text) => Pair("--row-color", "--row-text", fill, text);
+
+    private static string? Pair(string fillProperty, string textProperty, string? fill, string? text)
+    {
+        var fillDeclaration = Declaration(fillProperty, fill);
+        var textDeclaration = Declaration(textProperty, text);
+        return fillDeclaration is null || textDeclaration is null ? null : $"{fillDeclaration}; {textDeclaration}";
+    }
 }
