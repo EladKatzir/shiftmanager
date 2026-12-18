@@ -14,7 +14,10 @@ Sections (a failing or crashing section is RECORDED as a problem and the run con
                        text), a PRIVATE time-off request (operation + Status only); redaction and the forbidden-property scan of every Auto row
   b2_switch      B2    the switch OFF (the global row, 30 s refresher): no new Auto rows while the hand-written row stays; a draft commit with the
                        capture off reads "Committed draft N (Surface)" with no count; back ON; a failing audit write (SQLite trigger) never breaks the action
-  b3_vacation    B3-5  vacation approval with HomeUnification for a person on a home rotation: no HOME Auto flood; cancel; shorten; a manual time off
+  b3_vacation    B3-5  vacation approval with HomeUnification for a person on a home rotation: no HOME Auto flood; cancel; shorten; a manual time off.
+                       The approval and the manual time off DELETE the person's own assignments in the range (rotation HOME rows included): one hand-written
+                       row + exactly one Auto:ShiftAssignment:Deleted row per assignment freed (counted from the DB before / after; ledger item 34 finding 1,
+                       the controller's ruling) and NO Added row from the HOME materialiser; negative control = a second person with nothing to free
   b3_generation  B3-6  program / master program / home-type generation, import, purge: only the hand-written row
   b1_d27         B1    one named row per D27 area (programs, master programs, home types, duty rotation, approval rules, distribution lists,
                        announcements, e-mail templates)
@@ -890,12 +893,29 @@ def sec_b1_d27(run):
         d27_step(run, "hometype-toggle-on", lambda: post_form(page, H + f"ToggleActive&id={ht}", []), "HomeTypeActiveChanged", "HomeType", name=f"{L}-ht2", auto="HomeType")
         d27_step(run, "hometype-assign", lambda: post_form(page, H + "AssignUsers", [("AssignHomeTypeId", str(ht)), ("AssignUserIds", str(ids.subject2))]),
                  "HomeTypeUsersAssigned", "HomeType", name=f"{L}-ht2", subject=ids.subject2, no_auto_of=("ShiftAssignment", "ShiftInstance"))
-        _, rows = d27_step(run, "hometype-generate", lambda: post_form(page, H + "Generate", [("GenerateHomeTypeId", str(ht)), ("GenerateStartDate", w.d(0)),
-                                                                                                ("GenerateEndDate", w.d(13)), ("GenerateMode", "keep")]),
+        # Since the merged home-type sync, ASSIGNING a person fills their HOME days four months ahead by itself (HomeTypeService.HorizonMonths = 4), so a
+        # keep-mode Generate over the next two weeks creates nothing and - by the page's own rule ("a run that created nothing writes none") - writes no
+        # row.  The Generate step therefore runs over a range BEYOND that horizon, where it really creates rows; the near range is a separate step below.
+        near_homes = home_rows(ids.subject2, w.d(0), w.d(13))
+        check(problems, len(near_homes) >= 2, f"b3-6: assigning the person should already have filled the next two weeks with HOME rows (the sync): {near_homes!r}")
+        far0 = datetime.date.today() + datetime.timedelta(days=5 * 31)
+        far_from, far_to = far0.isoformat(), (far0 + datetime.timedelta(days=13)).isoformat()
+        far_before = home_rows(ids.subject2, far_from, far_to)
+        _, rows = d27_step(run, "hometype-generate", lambda: post_form(page, H + "Generate", [("GenerateHomeTypeId", str(ht)), ("GenerateStartDate", far_from),
+                                                                                                ("GenerateEndDate", far_to), ("GenerateMode", "keep")]),
                            "HomeTypeGenerated", "HomeType", name=f"{L}-ht2", no_auto_of=("ShiftAssignment", "ShiftInstance"))
-        homes = home_rows(ids.subject2, w.d(0), w.d(13))
-        evidence["b3_6_hometype_generate"] = {"rows": [compact(x) for x in rows], "autos": [x["Action"] for x in autos(rows)], "homeRows": len(homes)}
-        check(problems, len(homes) >= 2, f"b3-6: the generation should create HOME rows for the assigned person (found {len(homes)})")
+        homes = home_rows(ids.subject2, far_from, far_to)
+        evidence["b3_6_hometype_generate"] = {"rows": [compact(x) for x in rows], "autos": [x["Action"] for x in autos(rows)], "range": [far_from, far_to],
+                                              "homeRowsBefore": len(far_before), "homeRows": len(homes)}
+        check(problems, len(homes) >= len(far_before) + 2, f"b3-6: the generation beyond the sync horizon should create HOME rows for the assigned person ({len(far_before)} before, {len(homes)} after)")
+        # the documented counterpart: a keep-mode run that creates nothing (the already-synced next two weeks) writes NO row, and no Auto row either
+        floor = audit_floor()
+        g0 = post_form(page, H + "Generate", [("GenerateHomeTypeId", str(ht)), ("GenerateStartDate", w.d(0)), ("GenerateEndDate", w.d(13)), ("GenerateMode", "keep")])
+        rows = rows_after(floor)
+        note_rows(evidence, "b1/hometype-generate-nothing-new", rows)
+        check(problems, g0["status"] == 200, f"b1 hometype-generate (nothing new): HTTP {g0['status']}")
+        check(problems, not [x for x in rows if x["Action"] == "HomeTypeGenerated"] and not [x for x in autos(rows) if x["Action"].split(":")[1] in ("ShiftAssignment", "ShiftInstance")],
+              f"b1 hometype-generate (nothing new): a keep-mode run over the already-synced range creates nothing, so it writes no HomeTypeGenerated row and no Auto shift row: {[compact(x) for x in rows]!r}")
         floor = audit_floor()
         ov = ui.api_post(page, "/Admin/HomeTypes?handler=SaveOverride", {"UserId": ids.subject2, "HomeTypeId": ht, "Dates": [w.d(4)]}, allow_reload_prone=True)
         rows = rows_after(floor)
@@ -1017,6 +1037,43 @@ def home_autos(rows):
     """-> (added, other): the Auto rows of the shift-row entities, split into the derived rows' additions and everything else (deletions, edits)."""
     got = [x for x in autos(rows) if x["Action"].split(":")[1] in SHIFT_ENTITIES]
     return [x for x in got if x["Action"].endswith(":Added")], [x for x in got if not x["Action"].endswith(":Added")]
+
+
+def assignments_by_id():
+    """Every ShiftAssignment of the lane DB as ``{Id: UserId}`` (read-only): the before / after sets whose difference is "the assignments an action freed"."""
+    return {r["Id"]: r["UserId"] for r in db.q("SELECT Id, UserId FROM ShiftAssignments")}
+
+
+def check_freed_audit(run, label, rows, before, after, person, hand_action, *, min_freed):
+    """The controller's ruling (ledger item 34, finding 1): approving a vacation and entering a manual time off DELETE the person's own assignments in the
+    range (the rotation HOME rows included).  That is real, per-row-audited work that no hand-written row lists, so the Auto rows are EXPECTED:
+
+      * exactly ONE hand-written row (``hand_action``);
+      * exactly one ``Auto:ShiftAssignment:Deleted`` row per assignment the action freed (the freed set = the DB's assignment ids before minus after;
+        every freed assignment belonged to ``person``), the row's EntityId = that assignment, its SubjectUserId = ``person``;
+      * NO ``Auto:ShiftAssignment:Added`` / ``Auto:ShiftInstance:Added`` (or other shift-row Auto row) from the HOME materialiser - the derived rows are
+        written inside a suppress-only scope.
+    ``min_freed`` = 0 is the negative control (a person with nothing to free): then there is no Deleted row at all."""
+    problems = run.problems
+    freed = {i: before[i] for i in before if i not in after}
+    handrows = [x for x in hand(rows) if x["Action"] != "LoginSucceeded"]
+    check(problems, len(handrows) == 1 and handrows[0]["Action"] == hand_action,
+          f"b3_vacation {label}: exactly ONE hand-written row ({hand_action}) expected: {[compact(x) for x in handrows]!r}")
+    added, other = home_autos(rows)
+    check(problems, not added, f"b3_vacation {label}: NO Auto:ShiftAssignment:Added / Auto:ShiftInstance:Added row from the HOME materialiser: {[compact(x) for x in added[:3]]!r}")
+    deleted = [x for x in other if x["Action"] == "Auto:ShiftAssignment:Deleted"]
+    stray = [x for x in other if x["Action"] != "Auto:ShiftAssignment:Deleted"]
+    check(problems, not stray, f"b3_vacation {label}: no shift-row Auto row other than the per-assignment Deleted rows: {[compact(x) for x in stray[:3]]!r}")
+    check(problems, len(freed) >= min_freed, f"b3_vacation {label}: the action should have freed at least {min_freed} assignment(s) (the premise of the count): freed {sorted(freed)!r}")
+    check(problems, all(u == person for u in freed.values()), f"b3_vacation {label}: every freed assignment should be the person's own: {freed!r}")
+    got = sorted(int(x["EntityId"]) for x in deleted)
+    check(problems, got == sorted(freed),
+          f"b3_vacation {label}: exactly one Auto:ShiftAssignment:Deleted row per freed assignment: freed {sorted(freed)!r}, audited {got!r}: {[compact(x) for x in deleted[:4]]!r}")
+    check(problems, all(x["SubjectUserId"] == person for x in deleted), f"b3_vacation {label}: every Deleted row names the person as its subject ({person}): {[compact(x) for x in deleted[:3]]!r}")
+    run.evidence["b3_vacation"].setdefault("freed", {})[label] = {"freedAssignmentIds": sorted(freed), "auditedDeletedEntityIds": got,
+                                                                 "handRows": [x["Action"] for x in handrows], "autoActions": sorted(x["Action"] for x in autos(rows))}
+
+
 def sec_b3_vacation(run):
     ids, w, evidence, problems = run.ids, run.w, run.evidence, run.problems
     page = run.pages[ACTOR]
@@ -1061,18 +1118,21 @@ def sec_b3_vacation(run):
     appr = run.pages[ACTOR]
     ui.goto(appr, "/Requests")
     floor = audit_floor()
+    rotation_in_range = [x for x in base if w.d(1) <= x[0] <= w.d(4)]       # the rotation's HOME rows the vacation Monday..Thursday covers
+    before = assignments_by_id()
     r = post_form(appr, f"/Requests?handler=ApproveTimeOff&id={req}", [])
+    after = assignments_by_id()
     rows = rows_after(floor)
     note_rows(evidence, "b3_vacation/approved", rows)
     status = db.scalar("SELECT Status FROM TimeOffRequests WHERE Id = ?", (req,))
     check(problems, status == 1, f"b3_vacation: the request should be approved (Status {status!r}, HTTP {r['status']} {r['url']})")
     check(problems, len([x for x in rows if x["Action"] == "TimeOffRequestApproved"]) == 1, f"b3_vacation: exactly ONE TimeOffRequestApproved row: {[compact(x) for x in rows]!r}")
-    added, other = home_autos(rows)
-    check(problems, not added, f"b3_vacation: no derived-row ADDED Auto row for the approval: {[compact(x) for x in added[:3]]!r}")
-    check(problems, not other, f"PRODUCT b3_vacation: the approval (Requests page -> ProcessApprovalSideEffectsAsync, no bulk scope) writes one Auto:ShiftAssignment:Deleted row per assignment it frees, the person's rotation HOME rows included; the plan expects NO HOME Auto rows here: {len(other)} found: {[compact(x) for x in other[:3]]!r}")
+    # ledger item 34 finding 1 (controller ruling): the approval frees the person's own assignments in the range, the rotation HOME rows included; that is
+    # real deletion work and is audited as one Auto:ShiftAssignment:Deleted row per assignment freed.  The HOME materialiser adds NO Auto row.
+    check_freed_audit(run, "approval", rows, before, after, person, "TimeOffRequestApproved", min_freed=len(rotation_in_range))
     homes = home_rows(person, w.d(0), w.d(8))
     ev["homeRowsAfterApproval"] = [list(x) for x in homes]
-    ev["approvalSideEffectDeletes"] = [compact(x) for x in other]
+    ev["approvalSideEffectDeletes"] = [compact(x) for x in home_autos(rows)[1]]
     ev["note"] = ("the /Requests page approval path never calls the HOME materialiser (VacationApprovalService.ApproveAsync has no caller outside tests); "
                   "so no HOME rows are materialised by the approval itself on this build: the materialiser runs on shorten, cancel and the manual time off")
     ev["approvalAutoActions"] = sorted(x["Action"] for x in autos(rows))
@@ -1130,18 +1190,52 @@ def sec_b3_vacation(run):
     # ---- a manual time off entered on the calendar (an approved request + HOME rows in one go) ----
     ui.goto(page, week_url(run))
     floor = audit_floor()
+    before = assignments_by_id()
     q = ui.api_post(page, "/Api/Calendar/QuickAddTimeOff", {"userId": person, "type": "vacation", "date": w.d(16), "label": f"{L} manual"})
+    after = assignments_by_id()
     rows = rows_after(floor)
     note_rows(evidence, "b3_vacation/manual", rows)
     check(problems, json_ok(q), f"b3_vacation: the manual time off: HTTP {q['status']} {q['body'][:200]}")
     check(problems, len([x for x in rows if x["Action"] == "TimeOffEnteredOnCalendar"]) == 1, f"b3_vacation: exactly ONE TimeOffEnteredOnCalendar row: {[compact(x) for x in rows]!r}")
-    added, other = home_autos(rows)
-    check(problems, not added, f"b3_vacation: no derived-row ADDED Auto row for the manual time off: {[compact(x) for x in added[:3]]!r}")
-    check(problems, not other, f"PRODUCT b3_vacation: the manual time off removes the person's rotation HOME row of that day through the same unscoped side effects and writes {len(other)} Auto:ShiftAssignment:Deleted row(s); the plan expects NO HOME Auto rows: {[compact(x) for x in other[:2]]!r}")
-    ev["manualSideEffectDeletes"] = [compact(x) for x in other]
+    # ledger item 34 finding 1: the manual time off frees the rotation's HOME row of that day -> exactly one Auto:ShiftAssignment:Deleted row for it, no Added row
+    check_freed_audit(run, "manual", rows, before, after, person, "TimeOffEnteredOnCalendar", min_freed=1)
+    ev["manualSideEffectDeletes"] = [compact(x) for x in home_autos(rows)[1]]
     homes = home_rows(person, w.d(16), w.d(17))
     ev["homeRowsAfterManual"] = [list(x) for x in homes]
     check(problems, any(x[0] == w.d(16) and x[1] == "HOME" and x[2] is not None for x in homes), f"b3_vacation: the manual leave should materialise HOME on {w.d(16)}: {homes!r}")
+
+    # ---- NEGATIVE CONTROL (a second person with NOTHING to free): the same two paths write their one hand-written row and NO Auto:ShiftAssignment:Deleted
+    # (and no Added) row - so the Deleted rows above are the freed assignments and not a blanket row of every approval / manual entry.
+    ctrl = ids.subject
+    ctrl_emp = run.login("alhut1_tzafona")
+    held = db.scalar("SELECT COUNT(*) FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId WHERE sa.UserId = ? AND si.WorkDate BETWEEN ? AND ?", (ctrl, w.d(1), w.d(17)))
+    check(problems, held == 0, f"b3_vacation control: the control person {ctrl} must hold no assignment in {w.d(1)}..{w.d(17)} (the premise): {held}")
+    ui.goto(ctrl_emp, "/My/Requests")
+    r = post_form(ctrl_emp, "/My/Requests?handler=TimeOff", [("TimeOffRequest.StartDate", w.d(1)), ("TimeOffRequest.EndDate", w.d(4)), ("TimeOffRequest.Type", "0"),
+                                                             ("TimeOffRequest.Reason", f"{L} vac ctrl"), ("TimeOffRequest.Private", "false"), ("TimeOffRequest.ApproverId", str(run.uid(ACTOR)))])
+    creq = db.scalar("SELECT Id FROM TimeOffRequests WHERE UserId = ? AND StartDate = ? AND Id > ?", (ctrl, w.d(1), fl["TimeOffRequests"]))
+    check(problems, bool(creq), f"b3_vacation control: the control person's vacation was not filed (HTTP {r['status']} {r['url']})")
+    if creq:
+        ui.goto(appr, "/Requests")
+        floor = audit_floor()
+        before = assignments_by_id()
+        r = post_form(appr, f"/Requests?handler=ApproveTimeOff&id={creq}", [])
+        after = assignments_by_id()
+        rows = rows_after(floor)
+        note_rows(evidence, "b3_vacation/control-approved", rows)
+        check(problems, db.scalar("SELECT Status FROM TimeOffRequests WHERE Id = ?", (creq,)) == 1, f"b3_vacation control: the control request should be approved (HTTP {r['status']} {r['url']})")
+        check_freed_audit(run, "control-approval", rows, before, after, ctrl, "TimeOffRequestApproved", min_freed=0)
+        check(problems, not [x for x in autos(rows) if x["Action"] == "Auto:ShiftAssignment:Deleted"], f"b3_vacation control: the control approval writes NO Auto:ShiftAssignment:Deleted row: {[compact(x) for x in autos(rows)][:3]!r}")
+    ui.goto(page, week_url(run))
+    floor = audit_floor()
+    before = assignments_by_id()
+    q = ui.api_post(page, "/Api/Calendar/QuickAddTimeOff", {"userId": ctrl, "type": "vacation", "date": w.d(17), "label": f"{L} manual ctrl"})
+    after = assignments_by_id()
+    rows = rows_after(floor)
+    note_rows(evidence, "b3_vacation/control-manual", rows)
+    check(problems, json_ok(q), f"b3_vacation control: the control manual time off: HTTP {q['status']} {q['body'][:200]}")
+    check_freed_audit(run, "control-manual", rows, before, after, ctrl, "TimeOffEnteredOnCalendar", min_freed=0)
+    check(problems, not [x for x in autos(rows) if x["Action"] == "Auto:ShiftAssignment:Deleted"], f"b3_vacation control: the control manual time off writes NO Auto:ShiftAssignment:Deleted row: {[compact(x) for x in autos(rows)][:3]!r}")
 
 
 def _clean_vacation(run, fl, person):
