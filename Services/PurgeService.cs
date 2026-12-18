@@ -130,6 +130,10 @@ public partial class PurgeService : IPurgeService
             // 4. Get DB size before
             result.DbSizeBeforeBytes = await GetDatabaseSizeAsync();
 
+            // PT-26 (B3): a purge deletes thousands of rows in one save: the automatic capture counts them and the count is dropped
+            // (suppress-only). The purge writes its own summary row below ("DataPurged"), which is unaffected.
+            await using var suppressCapture = _bulkScope?.Begin(null, "DataArchive", null, "Purge of old data");
+
             // 5. Begin transaction
             using var transaction = await _db.Database.BeginTransactionAsync();
 

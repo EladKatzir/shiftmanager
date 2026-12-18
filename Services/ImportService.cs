@@ -311,6 +311,10 @@ public partial class ImportService : IImportService
                 ? await ShiftTypeLookup.LoadAsync(_db, importMoleculeId.Value)
                 : ShiftTypeLookup.Empty;
 
+            // PT-26 (B3): an import saves every record on its own (hundreds of saves): the automatic capture counts them and the count is
+            // dropped (suppress-only). The import writes its own summary row below ("DataImported"), which is unaffected.
+            await using var suppressCapture = _bulkScope?.Begin(null, "DataArchive", null, "Import of an archive");
+
             // 4. Begin transaction
             using var transaction = await _db.Database.BeginTransactionAsync();
 

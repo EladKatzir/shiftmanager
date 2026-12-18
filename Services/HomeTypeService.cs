@@ -227,6 +227,11 @@ public class HomeTypeService : IHomeTypeService
         int createdByUserId,
         RegenerationMode mode = RegenerationMode.KeepManualChanges)
     {
+        // PT-26 (B3): the rotation generator writes shift types, instances and a HOME row per person and day in a few saves: the automatic
+        // capture counts them and the count is dropped (suppress-only). The scope lives HERE, not in the callers: the vacation materialiser
+        // reaches this method through RestoreRotationHomeAsync, and every caller must be covered.
+        await using var suppressCapture = _bulkScope?.Begin(null, "HomeType", homeTypeId, "Generated HOME shifts");
+
         var homeType = await GetHomeTypeAsync(homeTypeId);
         if (homeType == null)
             return new GenerationResult(0, 0, new List<GenerationConflict> { new(default, 0, "", "HomeType not found") });

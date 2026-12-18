@@ -118,6 +118,13 @@ public partial class DraftLifecycle : IDraftLifecycle
         var annotationsOn = _annotationStaging != null && _annotationFeature != null
             && await _annotationFeature.IsEnabledAsync();
 
+        // PT-26 (B3): a commit is ONE summary audit row ("Committed draft 12 (Shifts): 37 changes"), not one automatic row per saved
+        // entity. The scope is opened BEFORE the transaction: on a failure the transaction is disposed (rolled back) first and the scope
+        // after it, and a scope that was never completed writes nothing. The refusals above (no active session) never reach this line.
+        await using var bulk = _bulkScope?.Begin("DraftCommitted", "DraftSession", session.Id,
+            "Committed draft " + session.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " (" + session.Surface + "): {changes} changes");
+
         // Spec F §5: EVERYTHING below is inside the transaction (closes the drift TOCTOU — the live re-read and
         // the reconcile write are not separable by another writer). Per-cell skip replaces all-or-nothing abort.
         await using var tx = await _db.Database.BeginTransactionAsync();
@@ -164,12 +171,18 @@ public partial class DraftLifecycle : IDraftLifecycle
             session.Status = DraftSessionStatus.Committed;
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
+            bulk?.Complete();
         }
         catch
         {
             _db.ChangeTracker.Clear();
             throw;
         }
+
+        // The summary is written NOW, right after the commit (disposing twice is harmless: the scope's own end-of-method dispose is a no-op).
+        // The broadcast and the annotation publish below are not part of the commit's changes and must not be counted into it.
+        if (bulk != null)
+            await bulk.DisposeAsync();
 
         // Spec F §5.6: after the commit succeeds, fire SignalR once per distinct group (best-effort).
         if (notifyGroups.Count > 0)

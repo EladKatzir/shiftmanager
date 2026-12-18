@@ -246,6 +246,11 @@ public class ShiftProgramService : IShiftProgramService
             "Generating instances for Program {ProgramId} from {StartDate} to {EndDate} (overwrite={Overwrite})",
             programId, startDate, endDate, overwriteExisting);
 
+        // PT-26 (B3): a generator writes an instance and its empty slots per day: the automatic capture counts them and the count is
+        // dropped (suppress-only; a program run is not audited row by row). Callers that wrap this method (the master program, the date-range
+        // apply) open their own scope too; the innermost open scope takes the counts.
+        await using var suppressCapture = _bulkScope?.Begin(null, "ShiftProgram", programId, "Generated instances");
+
         var program = await _db.ShiftPrograms
             .Include(p => p.ShiftType)
             .Include(p => p.ProgramDays)
@@ -474,6 +479,9 @@ public class ShiftProgramService : IShiftProgramService
         DateOnly endDate,
         bool overwriteExisting = false)
     {
+        // PT-26 (B3): the same suppress-only scope as the generator it delegates to, so that nothing this method adds around the call is captured either.
+        await using var suppressCapture = _bulkScope?.Begin(null, "ShiftProgram", programId, "Applied a program to a date range");
+
         var genResult = await GenerateInstancesAsync(programId, startDate, endDate, overwriteExisting);
         if (!genResult.Success)
         {

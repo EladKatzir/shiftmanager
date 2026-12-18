@@ -267,6 +267,10 @@ public class MasterProgramService : IMasterProgramService
             "Generating instances from MasterProgram {MasterProgramId} from {StartDate} to {EndDate}",
             masterProgramId, startDate, endDate);
 
+        // PT-26 (B3): one run generates every program of the master: the automatic capture counts the instances and slots and the count
+        // is dropped (suppress-only), whether or not the program service it calls has a scope of its own.
+        await using var suppressCapture = _bulkScope?.Begin(null, "MasterProgram", masterProgramId, "Generated instances from a master program");
+
         var masterProgram = await GetMasterProgramAsync(masterProgramId);
 
         if (masterProgram == null)

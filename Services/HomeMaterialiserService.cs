@@ -34,6 +34,11 @@ public class HomeMaterialiserService : IHomeMaterialiserService
             .FirstOrDefaultAsync(t => t.Id == timeOffRequestId);
         if (req == null) return;
 
+        // PT-26 (B3): the HOME rows of one request (and the shift types and instances they need) are derived rows: the automatic capture
+        // counts them and the count is dropped (suppress-only). The request's own status change is audited by its approval, in an
+        // earlier save, never inside this scope.
+        await using var suppressCapture = _bulkScope?.Begin(null, "TimeOffRequest", timeOffRequestId, "Materialised HOME rows");
+
         var desired = ComputeDesiredRows(req);
 
         var existing = await _db.ShiftAssignments.IgnoreQueryFilters()
