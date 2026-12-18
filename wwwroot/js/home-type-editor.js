@@ -69,9 +69,11 @@
         overrideEditor.dataset.userId = userId;
         overrideEditor.dataset.homeTypeId = homeTypeId;
         overrideEditor.hidden = false;
+        // .modal is visibility:hidden / opacity:0 until .is-open (components.css): clearing [hidden] alone left the editor invisible.
+        overrideEditor.classList.add('is-open');
     };
 
-    const closeOverrideEditor = () => { if (overrideEditor) overrideEditor.hidden = true; };
+    const closeOverrideEditor = () => { if (overrideEditor) { overrideEditor.classList.remove('is-open'); overrideEditor.hidden = true; } };
 
     // The message is written by the server on the modal (data-save-failed), in the page's language.
     const failedText = () => (overrideEditor && overrideEditor.dataset.saveFailed) || 'Could not save the override.';

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using ShiftManager.Tests.Helpers;
@@ -45,5 +46,54 @@ public class HomeTypesEditorAssetsTests
 
         js.Should().NotContain("--surface-2", "that token does not exist; the chips are styled in home-types.css")
             .And.NotMatchRegex("style=\"[^\"]*#[0-9a-fA-F]{3,8}", "an inline literal colour does not follow the theme; the chips are styled in the stylesheet");
+    }
+
+    // Found by the combined-build browser run (lane 2, `test_p11d_hometype_combined`): three defects of the page that a render test cannot see.
+
+    private static double Luminance(string hex)
+    {
+        double Channel(int start)
+        {
+            var c = int.Parse(hex.AsSpan(start, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(1) + 0.7152 * Channel(3) + 0.0722 * Channel(5);
+    }
+
+    private static double ContrastOf(string textValue, string backgroundValue, bool dark)
+    {
+        var tokens = CssColor.Tokens(dark);
+        var (la, lb) = (Luminance(CssColor.Resolve(textValue, tokens)), Luminance(CssColor.Resolve(backgroundValue, tokens)));
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    [Fact]
+    public void ThePreviewChipWeekday_AndTheOutOfDateBanner_AreReadableInBothThemes()
+    {
+        var rules = CssRuleReader.Parse(Read("wwwroot", "css", "home-types.css"));
+
+        // The weekday in a preview chip was --text-muted on --primary-soft: 4.16:1 in the light theme.
+        var chip = rules.Single(r => r.Selector == ".preview-date" && r.AtContext.Length == 0);
+        var weekday = rules.Single(r => r.Selector == ".preview-date em" && r.AtContext.Length == 0);
+        foreach (var dark in new[] { false, true })
+            ContrastOf(weekday.Get("color")!, chip.Get("background")!, dark).Should().BeGreaterThanOrEqualTo(4.5, $"the chip weekday, {(dark ? "dark" : "light")} theme");
+
+        // The "regenerate" banner is an .alert--warning (--warning on --warning-soft: 2.1:1 light); it reads in the page text colour, and its
+        // "last generated" line has no opacity on top (that took it to 1.9:1).
+        var banner = rules.Single(r => r.Selector == ".alert.regen-banner" && r.AtContext.Length == 0);
+        foreach (var dark in new[] { false, true })
+            ContrastOf(banner.Get("color")!, "var(--warning-soft)", dark).Should().BeGreaterThanOrEqualTo(4.5, $"the banner text, {(dark ? "dark" : "light")} theme");
+        rules.Single(r => r.Selector == ".regen-banner__when").Has("opacity").Should().BeFalse("opacity on the banner's text lowers its contrast below the AA minimum");
+    }
+
+    [Fact]
+    public void TheOverrideEditor_IsOpenedAndClosed_WithTheModalOpenClass()
+    {
+        // `.modal` is visibility:hidden / opacity:0 until `.is-open` (components.css); clearing [hidden] alone left the "Edit override pattern"
+        // editor invisible, so nobody could type a date.
+        var js = Read("wwwroot", "js", "home-type-editor.js");
+
+        js.Should().Contain("overrideEditor.classList.add('is-open')")
+            .And.Contain("overrideEditor.classList.remove('is-open')");
     }
 }

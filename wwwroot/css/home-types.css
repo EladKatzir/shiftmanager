@@ -70,8 +70,10 @@
 .home-types-help__body p { margin: 0 0 var(--space-2); }
 
 .regen-banner { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+/* The shared .alert--warning text colour (--warning on --warning-soft) measures 2.1:1 in the light theme: this banner reads in the page text colour. */
+.alert.regen-banner { color: var(--text); }
 .regen-banner__text { flex: 1; }
-.regen-banner__when { margin-inline-start: var(--space-2); font-size: 0.85em; opacity: 0.85; }
+.regen-banner__when { margin-inline-start: var(--space-2); font-size: 0.85em; }
 .regen-banner__form { margin: 0; }
 
 .home-types-toolbar { margin: var(--space-3) 0; }
@@ -88,7 +90,7 @@
 /* Preview chips (home-type-calendar.js): theme tokens, so the text is readable in light and dark. */
 .preview-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .preview-date { background: var(--primary-soft); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0.25rem 0.5rem; font-size: 0.85em; font-family: monospace; }
-.preview-date em { color: var(--text-muted); font-style: normal; font-size: 0.85em; }
+.preview-date em { color: var(--text); font-style: normal; font-size: 0.85em; }
 
 .home-types-table__sub { color: var(--text-muted); font-size: 0.85em; }
 .home-types-table__pattern { font-size: 0.85em; color: var(--text-muted); }
