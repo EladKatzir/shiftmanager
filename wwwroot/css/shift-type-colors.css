@@ -3,7 +3,8 @@
  * (outside its @if, so it loads for everyone) and before print.css. Every rule is scoped to a marker that only the new markup emits
  * (.shift-color-preview, .shift-color-create, .shift-type-swatch), logical properties only (the app is bilingual), nothing here
  * touches an existing element. Batch A1 holds the Blueprints parts: the swatch of a row, the colour block of the forms and the
- * live preview. The calendar surfaces are added in A2, in this same file.
+ * live preview. Batch A2 (below) holds the calendar surfaces, each scoped to its own marker (data-type-colored, .chip-type-colored,
+ * .shift-type-colored, .shift-type-legend), and the two area-palette fixes, the only rules that name an existing selector.
  */
 
 /* ---- Blueprints: the swatch next to a custom shift type's name ------------------------------------------------------ */
@@ -143,4 +144,419 @@
     background: var(--warning-soft);
     color: var(--text);
     font-size: 0.875rem;
+}
+
+/* ==========================================================================================================================
+   Plan 11 (A2): the calendar surfaces.
+   --------------------------------------------------------------------------------------------------------------------------
+   One colour declaration per surface. Every state (solid, pale) only sets the pair of variables --stc-bg / --stc-ink on the
+   element; ONE paint rule per surface reads them (background: var(--stc-bg); color: var(--stc-ink)). A state is therefore a
+   single declaration, and the contrast tests resolve the pair from this file for every state and theme.
+     solid  : --stc-bg is the fill, --stc-ink the readable text of that fill (ColorUtilities.ReadableTextOn: at least 4.58:1).
+     pale   : 30% of the fill over the theme's own surface, with the theme's own text colour: at least 7.8:1 light, 5:1 dark. It
+              replaces the old "fade the whole cell" look, which made a filled chip unreadable (opacity multiplies the contrast away).
+     print  : black text on white paper with a thick edge in the colour (browsers drop backgrounds when printing).
+   Markers: a row is data-type-colored, a chip is .chip-type-colored, a Month/Week/Day item is .shift-type-colored (only a strict
+   #RRGGBB pair marks them: anything else renders byte-identical to an uncoloured type). HOME and commitment chips are never marked.
+   ========================================================================================================================== */
+
+/* ---- The name cell of a coloured By Shift row ----------------------------------------------------------------------- */
+
+.excel-calendar tr[data-type-colored] {
+    --stc-bg: var(--row-color);
+    --stc-ink: var(--row-text);
+}
+
+.excel-calendar tr[data-type-colored] > .excel-calendar__row-label {
+    background: var(--stc-bg);
+    color: var(--stc-ink);
+}
+
+.excel-calendar tr[data-type-colored] .excel-calendar__row-sublabel,
+.excel-calendar tr[data-type-colored] .excel-calendar__row-grip {
+    color: var(--stc-ink);
+}
+
+/* calendar.css shows the grip at .7 on a row hover (0,3,1): the ink on the fill must be fully opaque to hold its contrast. */
+.excel-calendar tr[data-type-colored]:hover .excel-calendar__row-grip,
+.excel-calendar tr[data-type-colored] .excel-calendar__row-grip:focus {
+    opacity: 1;
+}
+
+/* The company badge keeps its own pair, but on a fill of its own: the translucent primary tint would show the row colour through. */
+.excel-calendar tr[data-type-colored] .excel-calendar__row-label .company-badge {
+    background: var(--surface);
+    color: var(--text);
+}
+
+/* ---- The chip (By Shift, By Person, My Desk, Team) ------------------------------------------------------------------- */
+
+.excel-calendar .chip-type-colored {
+    --stc-bg: var(--type-fill);
+    --stc-ink: var(--type-text);
+}
+
+/* A chip with a trainee is transparent (calendar.css): its two cubes carry the colours, the worker cube the type's, the trainee cube its own. */
+.excel-calendar .excel-calendar__assignment.chip-type-colored:not(.has-trainee),
+.excel-calendar .chip-type-colored.has-trainee .excel-calendar__worker-cube {
+    background: var(--stc-bg);
+    color: var(--stc-ink);
+}
+
+.excel-calendar .chip-type-colored .excel-calendar__assignment-note {
+    color: var(--stc-ink);
+}
+
+/* The add-trainee button is a translucent primary tint by default: on a coloured chip it gets an opaque pair of its own (hovered, it keeps
+   calendar.css's primary pair, which is opaque). The remove buttons already sit on the opaque danger-soft token. */
+.excel-calendar .chip-type-colored .excel-calendar__add-trainee-btn:not(:hover) {
+    background: var(--surface);
+    color: var(--text);
+}
+
+/* A chip that opens its details says so with a faint ring of its own ink; a keyboard focus keeps the browser's ring (never replaced). */
+.excel-calendar .chip-type-colored:hover:not(:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--stc-ink) 35%, transparent);
+    outline-offset: -1px;
+}
+
+/* ---- Faded chips: past day, busy elsewhere ------------------------------------------------------------------------- */
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past .chip-type-colored,
+.excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past .chip-type-colored {
+    --stc-bg: color-mix(in srgb, var(--type-fill) 30%, var(--surface));
+    --stc-ink: var(--text);
+}
+
+/* Annotations ON: calendar-annotations.css dims the cell-content child as a whole. A cell-content that holds a coloured chip is restored
+   (this selector out-ranks that rule, 0,8,0 against 0,6,0), and what is NOT a coloured chip in it is faded again. The filter functions
+   multiply with an element's own opacity (a text-entry chip keeps its .85), where a plain opacity would replace it. */
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__cell-content:not(.cal-annot):not(.excel-calendar__add-btn):not(.cal-annot__edit):has(> .chip-type-colored) {
+    opacity: 1;
+    filter: none;
+}
+
+.excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__cell-content:has(> .chip-type-colored) > :not(.chip-type-colored) {
+    filter: grayscale(40%) opacity(50%);
+}
+
+/* Annotations OFF: calendar.css fades the WHOLE cell (opacity .5, grayscale 40%). A cell that holds a coloured chip is restored, with the
+   washed-out background mixed explicitly (as calendar-annotations.css does), and everything else in it is faded again. */
+.excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(> .excel-calendar__cell-content > .chip-type-colored) {
+    opacity: 1;
+    filter: none;
+    background: color-mix(in srgb, var(--surface-soft) 50%, var(--surface));
+}
+
+.excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(> .excel-calendar__cell-content > .chip-type-colored) > :not(.excel-calendar__cell-content):not(.excel-calendar__add-btn) {
+    filter: grayscale(40%) opacity(50%);
+}
+
+.excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(> .excel-calendar__cell-content > .chip-type-colored) > .excel-calendar__add-btn {
+    filter: grayscale(40%) opacity(50%);
+}
+
+.excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(> .excel-calendar__cell-content > .chip-type-colored) > .excel-calendar__cell-content > :not(.chip-type-colored) {
+    filter: grayscale(40%) opacity(50%);
+}
+
+/* Busy elsewhere (a shift on another tab): the page style fades the ghost chip (opacity .45, grayscale .75); a coloured one is pale instead,
+   with a dashed ring so it still reads as view-only. */
+.excel-calendar .chip-type-colored.is-busy-elsewhere {
+    --stc-bg: color-mix(in srgb, var(--type-fill) 30%, var(--surface));
+    --stc-ink: var(--text);
+    opacity: 1;
+    filter: none;
+    outline: 1px dashed var(--border-strong);
+    outline-offset: -1px;
+}
+
+/* ---- Month / Week / Day items ---------------------------------------------------------------------------------------- */
+
+.calendar-item.shift-type-colored,
+.day-item.shift-type-colored {
+    --stc-bg: var(--type-fill);
+    --stc-ink: var(--type-text);
+}
+
+/* Another person's item, a past or other-month day, a past week column: pale (the fill alone would be washed out by the container's opacity). */
+.calendar-item.shift-type-colored.other,
+.day-item.shift-type-colored.other,
+.calendar-cell.past-date .calendar-item.shift-type-colored,
+.calendar-cell.other-month .calendar-item.shift-type-colored,
+.week-column.past-date .calendar-item.shift-type-colored {
+    --stc-bg: color-mix(in srgb, var(--type-fill) 30%, var(--surface));
+    --stc-ink: var(--text);
+}
+
+@media screen {
+    /* The pages' own rules come later and use the background shorthand (the personal item's gradient is a background-image), so this
+       does too, with !important. Print is its own block below. */
+    .calendar-item.shift-type-colored,
+    .day-item.shift-type-colored {
+        background: var(--stc-bg) !important;
+        color: var(--stc-ink) !important;
+    }
+
+    .calendar-item.shift-type-colored.other,
+    .day-item.shift-type-colored.other {
+        opacity: 1 !important;
+    }
+
+    /* The text inside an item takes the item's ink. NOT .manage-icon on the Day item: there it sits INSIDE the Manage button (.btn.btn-secondary,
+       an own surface with its own text colour from site.css), and its SVG strokes with currentColor, so the ink of the item would draw it white
+       on the button's light surface (or black on the dark one). Month and Week have no button around it (a bare .item-manage-link), so it is in
+       their list. */
+    .calendar-item.shift-type-colored :is(.item-icon, .item-title, .item-assignee, .item-time, .item-staffing, .item-description, .detail-label, .detail-value, .item-manage-link, .manage-icon),
+    .day-item.shift-type-colored :is(.item-icon, .item-title, .item-assignee, .item-time, .item-staffing, .item-description, .detail-label, .detail-value, .item-manage-link) {
+        color: var(--stc-ink) !important;
+    }
+
+    .calendar-item.shift-type-colored .item-manage-link,
+    .day-item.shift-type-colored .item-manage-link {
+        text-decoration: underline;
+    }
+
+    /* The Month cell and the Week column fade as a whole (opacity on the container: site.css v2 .6 / .4, calendar.css .7). A container that
+       holds a coloured item is restored, and everything in it that is not a coloured item is faded again by the SAME amount (the filter
+       functions multiply with an element's own opacity, e.g. the date number's .65). */
+    .calendar-cell.past-date:has(.shift-type-colored),
+    .calendar-cell.other-month:has(.shift-type-colored),
+    .week-column.past-date:has(.shift-type-colored) {
+        opacity: 1 !important;
+        filter: none !important;
+    }
+
+    .calendar-cell.past-date:has(.shift-type-colored) > :not(.cell-items),
+    .calendar-cell.past-date:has(.shift-type-colored) .cell-items > :not(.shift-type-colored):not(.hidden-items),
+    .calendar-cell.past-date:has(.shift-type-colored) .hidden-items > :not(.shift-type-colored) {
+        filter: grayscale(0.3) opacity(0.6);
+    }
+
+    .calendar-cell.other-month:has(.shift-type-colored) > :not(.cell-items),
+    .calendar-cell.other-month:has(.shift-type-colored) .cell-items > :not(.shift-type-colored):not(.hidden-items),
+    .calendar-cell.other-month:has(.shift-type-colored) .hidden-items > :not(.shift-type-colored) {
+        filter: opacity(0.4);
+    }
+
+    .week-column.past-date:has(.shift-type-colored) > :not(.column-items),
+    .week-column.past-date:has(.shift-type-colored) .column-items > :not(.shift-type-colored):not(.hidden-items),
+    .week-column.past-date:has(.shift-type-colored) .hidden-items > :not(.shift-type-colored) {
+        filter: opacity(0.7);
+    }
+}
+
+/* ---- Print: black on white, the colour as a thick edge --------------------------------------------------------------- */
+
+@media print {
+    .excel-calendar tr[data-type-colored],
+    .excel-calendar .chip-type-colored {
+        --stc-bg: #fff !important;
+        --stc-ink: #000 !important;
+    }
+
+    .excel-calendar tr[data-type-colored] > .excel-calendar__row-label {
+        background: #fff !important;
+        color: #000 !important;
+        border-inline-start: 4px solid var(--row-color) !important;
+    }
+
+    .excel-calendar .excel-calendar__assignment.chip-type-colored:not(.has-trainee),
+    .excel-calendar .chip-type-colored.has-trainee .excel-calendar__worker-cube {
+        background: #fff !important;
+        color: #000 !important;
+        opacity: 1 !important;
+        filter: none !important;
+        outline: none !important;
+        border-inline-start: 4px solid var(--type-fill) !important;
+    }
+
+    .calendar-item.shift-type-colored,
+    .calendar-item.shift-type-colored.personal,
+    .calendar-item.shift-type-colored.other {
+        --stc-bg: #fff !important;
+        --stc-ink: #000 !important;
+        background: #fff !important;
+        color: #000 !important;
+        opacity: 1 !important;
+        filter: none !important;
+        outline: none !important;
+        border-inline-start: 4px solid var(--type-fill) !important;
+    }
+
+    .day-item.shift-type-colored,
+    .day-item.shift-type-colored.personal,
+    .day-item.shift-type-colored.other {
+        --stc-bg: #fff !important;
+        --stc-ink: #000 !important;
+        background: #fff !important;
+        color: #000 !important;
+        opacity: 1 !important;
+        filter: none !important;
+        outline: none !important;
+        border-inline-start: 6px solid var(--type-fill) !important;
+    }
+
+    /* The fade of a Month cell / Week column is on the container (site.css: past .55 and v2 .6, other-month .6 and v2 .4, with no media query;
+       calendar.css: Week past .7) and print.css does not undo it, so the black text of an item on such a day printed grey (about #999 on an
+       other-month day: 2.85:1). The restore of the screen block is inside @media screen, so print has its own, for a container that holds
+       a coloured item only (any other printed page stays as it was). */
+    .calendar-cell.past-date:has(.shift-type-colored, .chip-type-colored),
+    .calendar-cell.other-month:has(.shift-type-colored, .chip-type-colored),
+    .week-column.past-date:has(.shift-type-colored, .chip-type-colored) {
+        opacity: 1 !important;
+        filter: none !important;
+    }
+}
+
+/* ---- The colour key (Shifts toolbar, My Desk, Team, Overview legend) --------------------------------------------------- */
+
+/* The container is also .cal-toolbar__legend (calendar.css: a wrapping flex row pushed to the end). */
+.shift-type-legend {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+}
+
+.shift-type-legend__item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text);
+    font-size: var(--text-small);
+    white-space: nowrap;
+}
+
+/* Drawn with a border, not a background: a border still prints in colour where a background is dropped. The ring of the strong border
+   token keeps a pale colour visible on the white page and a dark one on the dark page. */
+.shift-type-legend__swatch {
+    box-sizing: content-box;
+    flex: none;
+    inline-size: 0;
+    block-size: 0;
+    border: 6px solid var(--type-fill);
+    border-radius: 3px;
+    outline: 1px solid var(--border-strong);
+    forced-color-adjust: none;
+}
+
+/* The Overview legend is a single-line flex row that pushes itself to the end: with a key inside it, it wraps, and the key sits
+   beside the other items instead of being pushed away from them by calendar.css's margin-inline-start: auto. */
+.overview-calendar__legend:has(.shift-type-legend__item) {
+    flex-wrap: wrap;
+}
+
+.overview-calendar__legend .shift-type-legend {
+    margin-inline-start: var(--space-2);
+}
+
+/* ==========================================================================================================================
+   Plan 11 (A.3.8): two fixes for the area calendar palette, kept here because every other stylesheet is protected.
+   ========================================================================================================================== */
+
+/* ---- The palette edge of the Month / Week / Day items ------------------------------------------------------------------- */
+/* components.css gives .shift-morning / .shift-middle / .shift-noon / .shift-night a 10% tint and an edge that the pages' own
+   .calendar-item border overrides (Month, Week), and .shift-afternoon has no rule at all. So the palette colour of an item never
+   showed as an edge. It does now, on the screen only (print.css gives items a plain border). !important because the pages'
+   .calendar-item.personal rule comes later at the same specificity. */
+@media screen {
+    .calendar-item.shift-morning,
+    .day-item.shift-morning {
+        border-inline-start: 4px solid var(--shift-morning) !important;
+    }
+
+    .calendar-item.shift-middle,
+    .day-item.shift-middle {
+        border-inline-start: 4px solid var(--shift-afternoon) !important;
+    }
+
+    .calendar-item.shift-afternoon,
+    .day-item.shift-afternoon {
+        border-inline-start: 4px solid var(--shift-afternoon) !important;
+    }
+
+    .calendar-item.shift-noon,
+    .day-item.shift-noon {
+        border-inline-start: 4px solid var(--shift-noon, var(--warning)) !important;
+    }
+
+    .calendar-item.shift-night,
+    .day-item.shift-night {
+        border-inline-start: 4px solid var(--shift-night) !important;
+    }
+
+    /* the wider Day card keeps the thicker edge (the later rule wins at equal specificity) */
+    .day-item.shift-morning {
+        border-inline-start: 6px solid var(--shift-morning) !important;
+    }
+
+    .day-item.shift-middle {
+        border-inline-start: 6px solid var(--shift-afternoon) !important;
+    }
+
+    .day-item.shift-afternoon {
+        border-inline-start: 6px solid var(--shift-afternoon) !important;
+    }
+
+    .day-item.shift-noon {
+        border-inline-start: 6px solid var(--shift-noon, var(--warning)) !important;
+    }
+
+    .day-item.shift-night {
+        border-inline-start: 6px solid var(--shift-night) !important;
+    }
+}
+
+/* ---- Dark text pins ---------------------------------------------------------------------------------------------------- */
+/* The area palette now reaches the dark theme, where a light-theme palette colour as TEXT can fall under 4.5:1. The six places whose text
+   IS a palette colour take the -text token of the dark theme instead (tokens.css has one for each, built for text on a dark surface).
+   Both dark forms: the explicit theme and the dark preference with the theme left on auto. !important only where the original rule has it. */
+:root[data-theme="dark"] .excel-calendar__badge--onduty {
+    color: var(--shift-hakam-text);
+}
+
+:root[data-theme="dark"] .busy-badge--home {
+    color: var(--shift-home-text) !important;
+}
+
+:root[data-theme="dark"] .busy-badge--chore {
+    color: var(--chore-text) !important;
+}
+
+:root[data-theme="dark"] .busy-badge--onduty {
+    color: var(--shift-hakam-text) !important;
+}
+
+:root[data-theme="dark"] .busy-badge--vacation {
+    color: var(--vacation-text) !important;
+}
+
+:root[data-theme="dark"] .rank-badge.officer {
+    color: var(--shift-morning-text);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .excel-calendar__badge--onduty {
+        color: var(--shift-hakam-text);
+    }
+
+    :root:not([data-theme="light"]) .busy-badge--home {
+        color: var(--shift-home-text) !important;
+    }
+
+    :root:not([data-theme="light"]) .busy-badge--chore {
+        color: var(--chore-text) !important;
+    }
+
+    :root:not([data-theme="light"]) .busy-badge--onduty {
+        color: var(--shift-hakam-text) !important;
+    }
+
+    :root:not([data-theme="light"]) .busy-badge--vacation {
+        color: var(--vacation-text) !important;
+    }
+
+    :root:not([data-theme="light"]) .rank-badge.officer {
+        color: var(--shift-morning-text);
+    }
 }

@@ -59,6 +59,13 @@ public class ExcelCalendarTableViewModel
     public List<ExcelCalendarRow> Rows { get; set; } = new();
     public List<ExcelCalendarGroup>? Groups { get; set; }
 
+    /// <summary>
+    /// Plan 11 (A2, A.3.7): the colour key of this page, one entry per custom shift type that carries a colour and is drawn here
+    /// (Shifts: the drawn types; My Desk and Team: the types of the period). The page's toolbar draws it through
+    /// <c>_ShiftTypeLegend.cshtml</c>; the grid itself does not read it. Empty (the default) = no key, today's page.
+    /// </summary>
+    public List<ShiftTypeLegendEntry> TypeColorLegend { get; set; } = new();
+
     /// <summary>Active Draft Mode session id (Epic 4). When set, the grid renders the sandbox overlay and
     /// the remove (×) on shift chips stages a draft-clear instead of a live delete.</summary>
     public int? DraftSessionId { get; set; }
@@ -177,6 +184,17 @@ public class ExcelCalendarRow
     public string? Icon { get; set; }  // Lucide icon name (e.g. "shield", "star"). Rendered via <icon> tag helper when set.
     public string? SubLabel { get; set; }  // Secondary info line (rotation group, emergency tier)
     public string? Color { get; set; }
+
+    /// <summary>
+    /// Plan 11 (A2): the solid fill of this By Shift row's name cell, set ONLY for a custom shift type that carries a colour
+    /// (<c>ShiftTypeColors.CustomColor</c>, an upper-case strict <c>#RRGGBB</c>); null on every other row, whatever <see cref="Color"/> holds.
+    /// The row partial marks the row (<c>data-type-colored</c>) and writes <c>--row-color</c> / <c>--row-text</c> only when this AND
+    /// <see cref="TypeText"/> are strict colours, so an uncoloured row renders byte for byte as before.
+    /// </summary>
+    public string? TypeColor { get; set; }
+
+    /// <summary>Plan 11 (A2): the text colour on <see cref="TypeColor"/> (<c>#000000</c> or <c>#FFFFFF</c>, <c>ShiftTypeColors.TextOn</c>).</summary>
+    public string? TypeText { get; set; }
     public string? GroupId { get; set; }
     public string? CompanyName { get; set; }
     public double? WeeklyHours { get; set; }
@@ -236,6 +254,17 @@ public class ExcelCalendarAssignment
     /// <summary>Owning shift type — set ONLY for real shift assignments (not text/chore/overlay chips).
     /// Drives Draft Mode removal (× → stage-clear by shiftType+date+user) and is null elsewhere.</summary>
     public int? ShiftTypeId { get; set; }
+
+    /// <summary>
+    /// Plan 11 (A2): the solid fill of this chip, set ONLY for a shift of a custom type that carries a colour (an upper-case strict
+    /// <c>#RRGGBB</c>); null on every other chip. The row partial adds <c>chip-type-colored</c> and the <c>--type-fill</c> /
+    /// <c>--type-text</c> pair only when this AND <see cref="TypeText"/> are strict colours and the chip is neither a HOME chip nor a
+    /// commitment; <see cref="Role"/> is untouched (By Person still draws its 3px edge from it).
+    /// </summary>
+    public string? TypeFill { get; set; }
+
+    /// <summary>Plan 11 (A2): the text colour on <see cref="TypeFill"/> (<c>#000000</c> or <c>#FFFFFF</c>).</summary>
+    public string? TypeText { get; set; }
 
     /// <summary>Chores Draft Mode (Spec C): the staged chore descriptor's stable key. Set ONLY on chore chips
     /// while a chores draft is active; the × then stages a draft-clear by (user, date, descriptorKey) since a

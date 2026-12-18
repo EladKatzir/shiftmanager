@@ -30,4 +30,24 @@ public static class ShiftTypeColors
 
     /// <summary>The text colour for a shift painted with <paramref name="hex"/>: <c>#000000</c> or <c>#FFFFFF</c>, or <c>null</c> when it is not a strict <c>#RRGGBB</c>.</summary>
     public static string? TextOn(string? hex) => ColorUtilities.ReadableTextOn(hex);
+
+    /// <summary>
+    /// Plan 11 (A2): <see cref="CustomColor"/> for a type that may not be loaded (an assignment whose <c>ShiftType</c> navigation is null renders as before).
+    /// Used where a chip is built from an assignment.
+    /// </summary>
+    public static string? FillOf(ShiftType? shiftType) => shiftType is null ? null : CustomColor(shiftType);
+
+    /// <summary>Plan 11 (A2): the text colour on <see cref="FillOf"/> of the same type (<c>null</c> when the type is not coloured).</summary>
+    public static string? InkOf(ShiftType? shiftType) => TextOn(FillOf(shiftType));
+
+    /// <summary>
+    /// Plan 11 (A2): the CSS class of a Month / Week / Day item of <paramref name="shiftType"/>: <c>shift-{key}</c> (the class every item has always had, lower-cased)
+    /// and, only for a custom type that carries a colour, <c>shift-type-colored</c> after it (the marker the item rules in <c>shift-type-colors.css</c> key on).
+    /// </summary>
+    public static string ItemClass(ShiftType shiftType)
+    {
+        ArgumentNullException.ThrowIfNull(shiftType);
+        var cssClass = $"shift-{shiftType.Key.ToLowerInvariant()}";
+        return CustomColor(shiftType) is null ? cssClass : cssClass + " shift-type-colored";
+    }
 }

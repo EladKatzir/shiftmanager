@@ -8,7 +8,7 @@ namespace ShiftManager.Tests.UnitTests.Localization;
 /// <summary>
 /// Plan 11 (A.5): the strings of the colour work exist in BOTH resx files with a real translation: present, not blank, Hebrew different from the
 /// English and written in Hebrew letters, and never "חברה" / "חברות" (Hebrew for a company is "דסק", the rule of the app). Batch A1 owns the Blueprints
-/// and Help keys below; the keys of the later batches of the plan are added to this class by the batches that introduce them.
+/// and Help keys below, batch A2 the colour key's group name; the keys of the later batches of the plan are added to this class by the batches that introduce them.
 /// </summary>
 public sealed class PlanElevenResxParityTests
 {
@@ -28,8 +28,12 @@ public sealed class PlanElevenResxParityTests
         "Help_FAQ_ShiftTypeColor_Q", "Help_FAQ_ShiftTypeColor_A",
     };
 
+    /// <summary>Batch A2: the name of the colour key group on the Shifts, My Desk and Team toolbars ("Shift type colors" / "צבעי סוגי משמרת").</summary>
+    public static TheoryData<string> BatchA2Keys() => new() { "Calendar_ShiftTypeLegend_Aria" };
+
     [Theory]
     [MemberData(nameof(BatchA1Keys))]
+    [MemberData(nameof(BatchA2Keys))]
     public void TheKey_IsInBothLanguages_TranslatedAndWithoutTheWordCompany(string key)
     {
         En.Should().ContainKey(key);

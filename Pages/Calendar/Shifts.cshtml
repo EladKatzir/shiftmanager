@@ -214,6 +214,12 @@
                 </a>
             </div>
 
+            @* Plan 11 (A2, A.3.7): the colour key of the custom shift types this calendar draws in a colour; nothing at all without one. *@
+            @if (Model.CalendarData.TypeColorLegend.Count > 0)
+            {
+                @await Html.PartialAsync("~/Pages/Calendar/_ShiftTypeLegend.cshtml", Model.CalendarData.TypeColorLegend)
+            }
+
             @* Draft Mode controls (Epic 4) — assigners can stage roster changes privately, then commit. *@
             @if (Model.CanEdit && Model.MoleculeId.HasValue)
             {

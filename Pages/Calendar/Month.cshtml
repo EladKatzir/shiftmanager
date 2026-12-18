@@ -303,10 +303,13 @@
 
                     @foreach (var item in visibleItems)
                     {
+                        // Plan 11 (A2): the fill and text colour of a coloured custom shift type (a strict #RRGGBB pair, else no style attribute at all).
+                        var itemTypeStyle = ShiftManager.ViewComponents.StoredColorStyle.TypeStyle(item.TypeColor, item.TypeText);
                         <div class="calendar-item @item.ColorClass @(item.IsCurrentUser ? "personal" : "other")"
                              title="@item.Details"
                              data-item-type="@item.Type.ToString().ToLower()"
-                             data-item-id="@item.EntityId">
+                             data-item-id="@item.EntityId"
+                             style="@itemTypeStyle">
                             <div class="item-header">
                                 <span class="item-icon">@item.Icon</span>
                                 <span class="item-title">@item.Title</span>
@@ -364,10 +367,13 @@
                         <div class="hidden-items calendar-hidden-items">
                             @foreach (var item in day.Items.Skip(3))
                             {
+                                // Plan 11 (A2): the fill and text colour of a coloured custom shift type (a strict #RRGGBB pair, else no style attribute at all).
+                                var itemTypeStyle = ShiftManager.ViewComponents.StoredColorStyle.TypeStyle(item.TypeColor, item.TypeText);
                                 <div class="calendar-item @item.ColorClass @(item.IsCurrentUser ? "personal" : "other")"
                                      title="@item.Details"
                                      data-item-type="@item.Type.ToString().ToLower()"
-                                     data-item-id="@item.EntityId">
+                                     data-item-id="@item.EntityId"
+                                     style="@itemTypeStyle">
                                     <div class="item-header">
                                         <span class="item-icon">@item.Icon</span>
                                         <span class="item-title">@item.Title</span>

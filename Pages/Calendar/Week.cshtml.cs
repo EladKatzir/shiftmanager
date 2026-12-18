@@ -265,7 +265,10 @@ public class WeekModel : PageModel
                         Title = shiftTypeNames.GetValueOrDefault(instance.ShiftTypeId, instance.ShiftType.Name),
                         AssigneeName = assignment.UserName,
                         TimeRange = FormattableString.Invariant($"{instance.ShiftType.Start:HH:mm} - {instance.ShiftType.End:HH:mm}"),
-                        ColorClass = $"shift-{instance.ShiftType.Key.ToLowerInvariant()}",
+                        ColorClass = ShiftTypeColors.ItemClass(instance.ShiftType),
+                        // Plan 11 (A2): the fill and its text colour of a CUSTOM type that carries a colour (null for every other type).
+                        TypeColor = ShiftTypeColors.FillOf(instance.ShiftType),
+                        TypeText = ShiftTypeColors.InkOf(instance.ShiftType),
                         Icon = GetShiftIcon(instance.ShiftType.Key),
                         IsCurrentUser = isCurrentUser || isTrainee,
                         ManagementUrl = FormattableString.Invariant($"/Calendar/Table?date={instance.WorkDate:yyyy-MM-dd}"),
@@ -286,7 +289,10 @@ public class WeekModel : PageModel
                     Title = shiftTypeNames.GetValueOrDefault(instance.ShiftTypeId, instance.ShiftType.Name),
                     AssigneeName = _localizer["Unassigned"].Value,
                     TimeRange = FormattableString.Invariant($"{instance.ShiftType.Start:HH:mm} - {instance.ShiftType.End:HH:mm}"),
-                    ColorClass = $"shift-{instance.ShiftType.Key.ToLowerInvariant()}",
+                    ColorClass = ShiftTypeColors.ItemClass(instance.ShiftType),
+                    // Plan 11 (A2): the fill and its text colour of a CUSTOM type that carries a colour (null for every other type).
+                    TypeColor = ShiftTypeColors.FillOf(instance.ShiftType),
+                    TypeText = ShiftTypeColors.InkOf(instance.ShiftType),
                     Icon = GetShiftIcon(instance.ShiftType.Key),
                     IsCurrentUser = false,
                     ManagementUrl = FormattableString.Invariant($"/Calendar/Table?date={instance.WorkDate:yyyy-MM-dd}"),

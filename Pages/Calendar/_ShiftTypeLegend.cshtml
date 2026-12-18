@@ -1,0 +1,15 @@
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@model IReadOnlyList<ShiftManager.ViewComponents.ShiftTypeLegendEntry>
+@* The colour key of a toolbar (plan 11 A2, A.3.7): one named group of _ShiftTypeLegendItem entries. Nothing at all when the page
+   draws no coloured shift type, so a calendar without custom colours keeps its toolbar byte for byte. *@
+@if (Model.Count > 0)
+{
+    <div class="cal-toolbar__legend shift-type-legend" role="group" aria-label="@Localizer["Calendar_ShiftTypeLegend_Aria"]">
+        @foreach (var entry in Model)
+        {
+            <partial name="~/Pages/Calendar/_ShiftTypeLegendItem.cshtml" model="entry" />
+        }
+    </div>
+}

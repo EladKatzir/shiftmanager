@@ -21,7 +21,10 @@
     bool hasShiftCount = Model.HasShiftCount;
 
     // P0-01b: a row color reaches the style only as a strict #RRGGBB (a legacy or injected value renders no declaration).
-    var style = ShiftManager.ViewComponents.StoredColorStyle.Declaration("--row-color", row.Color) ?? "";
+    // Plan 11 (A2): a By Shift row of a coloured custom shift type writes the fill AND its text colour (--row-color / --row-text) and
+    // marks itself (data-type-colored, in rowTailAttributes below); only a strict pair counts, anything else renders the row as before.
+    var rowTypeStyle = ShiftManager.ViewComponents.StoredColorStyle.RowTypeStyle(row.TypeColor, row.TypeText);
+    var style = rowTypeStyle ?? ShiftManager.ViewComponents.StoredColorStyle.Declaration("--row-color", row.Color) ?? "";
     var hiddenStyle = isCollapsed ? "display: none;" : "";
     // P0-01b R56/R57: a colored COLLAPSED row needs a ';' between its two declarations. Without it the text
     // "--row-color: #hex display: none;" is one custom-property value and the row is never hidden. Only that
@@ -108,12 +111,22 @@
         ctxIndicatorHidden = new Microsoft.AspNetCore.Html.HtmlString("<button type=\"button\" class=\"cal-ctx-ind\" hidden aria-label=\"" + ctxLabelHtml + "\"></button>");
         ctxIndicatorShown = new Microsoft.AspNetCore.Html.HtmlString("<button type=\"button\" class=\"cal-ctx-ind\" aria-label=\"" + ctxLabelHtml + "\"></button>");
     }
+
+    // Plan 11 (A2): the row's tail attributes, as ONE piece of markup that is emitted or not: the type-colour marker first, then the
+    // annotation anchors (see above). An uncoloured row passes the anchors through untouched, so its markup is exactly what it was.
+    Microsoft.AspNetCore.Html.IHtmlContent? rowTailAttributes = rowAnchorAttributes;
+    if (rowTypeStyle is not null)
+    {
+        var tailBuilder = new Microsoft.AspNetCore.Html.HtmlContentBuilder().AppendHtml(" data-type-colored");
+        if (rowAnchorAttributes is not null) { tailBuilder.AppendHtml(rowAnchorAttributes); }
+        rowTailAttributes = tailBuilder;
+    }
 }
 
 <tr data-row-id="@row.Id"
     data-group-id="@(row.GroupId ?? "")"
     aria-rowindex="@(Model.RowIndex >= 1 ? Model.RowIndex.ToString() : null)"
-    style="@rowStyle"@rowAnchorAttributes>
+    style="@rowStyle"@rowTailAttributes>
     <td class="excel-calendar__row-label">
         <div class="excel-calendar__row-label-content">
             <span class="excel-calendar__row-label-name">
@@ -282,6 +295,15 @@
                         // Tab (לשונית): a shift on another tab renders greyed + non-interactive ("busy elsewhere").
                         if (assignment.IsBusyElsewhere) { chipClass += " is-busy-elsewhere"; }
                         if (assignment.IsCommitment) { chipClass += " chip-commitment"; }
+                        // Plan 11 (A2): a shift of a coloured custom type fills the whole chip with its colour: the class plus the
+                        // --type-fill / --type-text pair (a strict pair only; the 3px role edge keeps its own variable). HOME and commitment
+                        // chips are never coloured, whatever the builder put on them.
+                        if (!isHomeChip && !assignment.IsCommitment
+                            && ShiftManager.ViewComponents.StoredColorStyle.TypeStyle(assignment.TypeFill, assignment.TypeText) is { } chipTypeStyle)
+                        {
+                            chipClass += " chip-type-colored";
+                            assignStyle = assignStyle.Length > 0 ? assignStyle + "; " + chipTypeStyle : chipTypeStyle;
+                        }
                         // EVT-04: what the chip IS, so its body can open a read-only details popover. Only with the
                         // annotation switch on, only a whitelisted kind a page builder set, and the id only when the
                         // chip has one of its own (an overlay's id is 0). Built as markup that is emitted or not
