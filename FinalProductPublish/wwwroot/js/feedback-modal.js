@@ -101,13 +101,18 @@
     if (scrollLockOwners.length === 0) bodyOverflowBeforeLock = document.body.style.overflow;
     scrollLockOwners.push(owner);
     document.body.style.overflow = 'hidden';
+    // The root carries a mark while a dialog is open: justice-panel.css lowers the Justice drawer (z-index 1100) below the dialog's backdrop under it.
+    document.documentElement.classList.add('feedback-modal-open');
   }
 
   function unlockPageScroll(owner) {
     var i = scrollLockOwners.indexOf(owner);
     if (i === -1) return;
     scrollLockOwners.splice(i, 1);
-    if (scrollLockOwners.length === 0) document.body.style.overflow = bodyOverflowBeforeLock;
+    if (scrollLockOwners.length === 0) {
+      document.body.style.overflow = bodyOverflowBeforeLock;
+      document.documentElement.classList.remove('feedback-modal-open');
+    }
   }
 
   // Clipboard write with a same-document <textarea> + execCommand fallback for browsers
@@ -267,7 +272,8 @@
     }
 
     function handleKey(e) {
-      if (e.key === 'Escape') { close(); return; }
+      // Consumed: a document-level Escape handler (the Justice drawer's) skips a key that is already defaultPrevented, so Esc closes the dialog only.
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
       // Enter triggers OK only when OK has focus — avoids accidental dismissal
       // while interacting with retry, copy, or the details summary.
       if (e.key === 'Enter' && document.activeElement === okBtn) {
@@ -516,7 +522,7 @@
       }
 
       function handleKey(e) {
-        if (e.key === 'Escape') { close(false); return; }
+        if (e.key === 'Escape') { e.preventDefault(); close(false); return; }
         if (e.key === 'Enter' && document.activeElement === okBtn) { close(true); return; }
         if (e.key === 'Tab') {
           var focusables = getFocusables();

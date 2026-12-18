@@ -1,16 +1,16 @@
 ﻿================================================================================
                     SHIFTMANAGER VERSION INFORMATION
-                           Version 6.2.1
+                           Version 6.3.0
 ================================================================================
 
-VERSION: 6.2.1
-RELEASE DATE: 2026-12-16
-BUILD DATE: 2026-12-16 00:44:38 UTC
-GIT COMMIT: ebc1b2c
+VERSION: 6.3.0
+RELEASE DATE: 2026-12-18
+BUILD DATE: 2026-12-18 12:43:27 UTC
+GIT COMMIT: a0bdcb2
 GIT BRANCH: notes-excel
 
 PACKAGE INFORMATION:
-  Total Files:  561
+  Total Files:  565
   DLL Count:    361
   Package Size: 178 MB
   Deployment:   Self-Contained (includes .NET 8.0 runtime)
@@ -231,7 +231,7 @@ BUILD INFORMATION
 ================================================================================
 
 Built By:       ShiftManager Automated Release Builder v1.0.0
-Build Date:     2026-12-16 00:44:38 UTC
+Build Date:     2026-12-18 12:43:27 UTC
 Build Type:     Release (optimized)
 Build Config:   Self-Contained
 Target Runtime: win-x64
@@ -247,7 +247,7 @@ Quality Assurance:
   âœ“ OFFLINE shift type confirmed
   âœ“ Package integrity verified
   âœ“ Documentation generated
-  âœ“ Git tagged: v6.2.1
+  âœ“ Git tagged: v6.3.0
 
 This package is READY FOR PRODUCTION DEPLOYMENT.
 
@@ -258,16 +258,16 @@ CERTIFICATION
 This package has been:
   âœ… Built successfully with no errors
   âœ… Tested automatically with comprehensive checks
-  âœ… Verified for completeness (561 files)
+  âœ… Verified for completeness (565 files)
   âœ… Documented comprehensively (8 documentation files)
-  âœ… Tagged in version control (v6.2.1)
+  âœ… Tagged in version control (v6.3.0)
   âœ… Certified for air-gapped deployment
 
 Package Status: âœ… PRODUCTION READY
 
 Verified by: ShiftManager Automated Release Builder
-Date: 2026-12-16 00:44:38 UTC
-Git Commit: ebc1b2c
+Date: 2026-12-18 12:43:27 UTC
+Git Commit: a0bdcb2
 
 ================================================================================
 LICENSE

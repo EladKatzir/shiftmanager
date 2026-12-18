@@ -4943,3 +4943,48 @@ tr[data-row-id]:hover .excel-calendar__row-grip,
 @media (prefers-reduced-motion: reduce) {
     .excel-calendar__col-resizer::after { transition: none; }
 }
+
+/* ---- Row extras on a By User row: the hometype sub-label and the qualification chip (hometype + qualifications feature) ----
+   The hometype is the existing grey sub-label under the name; a user row's carries a modifier (and a tooltip written by the row partial).
+   The qualification is ONE chip beside the name, outside the name span; with a chip the label content becomes a wrapping row so the chip
+   sits next to the name and the sub-label drops to its own full-width line. Logical properties only (RTL), theme tokens only (light + dark). */
+.excel-calendar__row-sublabel--hometype {
+    cursor: help;
+    unicode-bidi: plaintext;
+}
+.excel-calendar__row-label-content--chip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.35rem;
+}
+.excel-calendar__row-label-content--chip > .excel-calendar__row-label-name {
+    flex: 0 1 auto;
+    min-width: 3ch;
+}
+.excel-calendar__row-label-content--chip > .excel-calendar__row-sublabel {
+    flex: 1 0 100%;
+}
+.excel-calendar__row-chips {
+    display: inline-flex;
+    flex: 0 100 auto;
+    min-width: 0;
+}
+.user-chip {
+    display: inline-block;
+    max-width: 8rem;
+    min-width: 0;
+    padding: 0 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--text);
+    font-size: 0.65rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: isolate;
+    cursor: help;
+}

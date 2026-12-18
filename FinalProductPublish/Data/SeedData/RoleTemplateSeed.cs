@@ -1057,6 +1057,18 @@ public static class RoleTemplateSeed
         grants.Add(G(10, 138, ETA));                  // AreaAdmin (קב"ב) — area
         grants.Add(G(11, 138, ETP, canGive: true));   // Owner — project
 
+        // ============================================
+        // ManageHomeTypes (ID 125) — extended to Lead and every role above (2026-12-17)
+        // Until now only MoleculeAdmin (7), AreaAdmin (10) and Owner (11) held it. Lead (מפ"צ) now creates, edits,
+        // deletes and assigns home rotations in the molecule, as do BRDirector (קב"ר) and Director (מ"מ); the rank
+        // guard on the HomeTypes page keeps each of them to people at or below their own rank. These lines sit at
+        // the END of the list on purpose: mapping ids are assigned sequentially by G(), so a line placed next to the
+        // existing 125 lines would shift every later id.
+        // ============================================
+        grants.Add(G(3, 125, ETM));                   // Lead (מפ"צ) — molecule
+        grants.Add(G(2, 125, ETM));                   // BRDirector (קב"ר) — molecule
+        grants.Add(G(5, 125, ETM));                   // Director (מ"מ) — molecule
+
         return grants;
     }
 }

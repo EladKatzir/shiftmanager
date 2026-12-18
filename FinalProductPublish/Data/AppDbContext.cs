@@ -127,6 +127,7 @@ public class AppDbContext : DbContext
 
     // Public/Global Tables (no CompanyId, visible across all tenancies)
     public DbSet<OnDuty> OnDuties => Set<OnDuty>();
+    public DbSet<UserOnDutyPool> UserOnDutyPools => Set<UserOnDutyPool>();
     public DbSet<OnDutyTypeConfig> OnDutyTypeConfigs => Set<OnDutyTypeConfig>();
 
     // Store Hours & Quick Info Widget (area-scoped / molecule-scoped, no tenant filter)
@@ -369,6 +370,10 @@ public class AppDbContext : DbContext
             .HasOne(sa => sa.Trainee)
             .WithMany()
             .HasForeignKey(sa => sa.TraineeUserId);
+
+        // Home rotation sync: finds a rotation's generated rows per user without a table scan
+        modelBuilder.Entity<ShiftAssignment>()
+            .HasIndex(sa => new { sa.GeneratedByHomeTypeId, sa.UserId });
 
         modelBuilder.Entity<ShiftAssignment>()
             .HasIndex(sa => sa.SourceTimeOffRequestId)
@@ -1074,6 +1079,18 @@ public class AppDbContext : DbContext
             .HasForeignKey(o => o.CanceledBy)
             .OnDelete(DeleteBehavior.Restrict)
             .IsRequired(false);  // Navigation is optional due to query filters on AppUser
+
+        // Justice redesign B4: the explicit on-call pool switch of a person for one duty type (Admin/Users column). Global like OnDuty
+        // (no CompanyId, no query filter). One row per (user, type); with no row the pool is derived from the assignment history, so the
+        // table starts empty. Deleting the user takes their switches (Cascade); deleting the person who set one only clears the audit stamp
+        // (SetNull), so the switch survives its setter. TypeValue is deliberately not a foreign key: the built-in types have no config row.
+        modelBuilder.Entity<UserOnDutyPool>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.HasIndex(p => new { p.UserId, p.TypeValue }).IsUnique();
+            entity.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(p => p.SetByUserId).OnDelete(DeleteBehavior.SetNull);
+        });
 
         // Multitenancy Phase 2: Global query filters for automatic tenant scoping
         if (_tenantResolver != null)
