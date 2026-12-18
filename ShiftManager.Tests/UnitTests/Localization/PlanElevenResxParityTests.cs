@@ -40,4 +40,27 @@ public sealed class PlanElevenResxParityTests
         He[key].Should().MatchRegex("[֐-׿]", $"{key} HE must contain Hebrew");
         He[key].Should().NotContain("חברה").And.NotContain("חברות", "Hebrew for a company is דסק");
     }
+
+
+    // Review of A1 (round 1): the Help answer says what is true and uses the words of the app. A shift type added from the Schedule Table can be coloured
+    // later in Blueprints like any custom shift type the person may edit (no "molecule mode"); the Hebrew names the table as the app does
+    // (טבלת השיבוצים), and says "פס צבעוני בצד" and "באותו חלון אפשר גם להסיר את הצבע".
+    [Theory]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "en", "A shift type added from the Schedule Table starts without a color; you can color it later in Shift Blueprints, like any custom shift type you may edit.")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "סוג משמרת שנוסף מטבלת השיבוצים מתחיל בלי צבע; אפשר לצבוע אותו אחר כך בתבניות משמרת, כמו כל סוג משמרת מותאם שמותר לכם לערוך.")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "פס צבעוני בצד")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "באותו חלון אפשר גם להסיר את הצבע")]
+    [InlineData("AuditAction_ShiftTypeColorChanged", "he", "שינוי צבע סוג משמרת")]
+    public void TheWording_SaysWhatTheReviewAsked(string key, string lang, string text)
+        => (lang == "en" ? En : He)[key].Should().Contain(text);
+
+    [Theory]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "en", "molecule")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "מולקולה")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "קצה צבעוני")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "אותו חלון מסיר")]
+    [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "טבלת המשמרות")]
+    [InlineData("AuditAction_ShiftTypeColorChanged", "he", "צבע סוג משמרת שונה")]
+    public void TheWording_DropsWhatTheReviewRejected(string key, string lang, string text)
+        => (lang == "en" ? En : He)[key].Should().NotContain(text);
 }

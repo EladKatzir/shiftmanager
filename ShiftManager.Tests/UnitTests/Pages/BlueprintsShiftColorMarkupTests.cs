@@ -80,7 +80,7 @@ public sealed class BlueprintsShiftColorMarkupTests : IDisposable
         Attribute(button, "data-color").Should().Be("#3B82F6");
         Attribute(button, "data-display-name").Should().Be("Extra");
         Attribute(button, "data-preview-time").Should().Be("08:00–16:00");
-        button.Should().Contain("btn btn-sm btn-ghost edit-color-btn", "its own button class");
+        button.Should().Contain("btn btn-sm btn-secondary edit-color-btn", "the sibling Edit Name / Edit Time buttons' class: .btn-secondary sets its own text colour, .btn-ghost sets none (black on the dark row)");
         button.Should().NotContain("edit-name-btn").And.NotContain("btn-danger").And.NotContain("data-name-", "no other action's hooks");
     }
 
@@ -218,5 +218,33 @@ public sealed class BlueprintsShiftColorMarkupTests : IDisposable
         html.Should().NotContain("<img src=x", "the name never becomes markup");
         Attribute(Tag(html, "edit-color-btn"), "data-display-name").Should().Be(nasty, "attribute-encoded, and the script takes it as text");
         html.Should().Contain("&lt;img src=x onerror=alert(1)&gt;");
+    }
+
+
+    // Review of A1 (round 1): the log message of the colour handler must not sit in the band reserved for Griffin (17000-17099). The id is
+    // unique among the product sources and the block is in the conventions table (the next free 100-ID block).
+    [Fact]
+    public void TheColourFailureLogMessage_HasAnEventId_OutsideTheGriffinBand_AndUniqueInTheProductSources()
+    {
+        var root = CssTestHelpers.LocateRepoRoot();
+        var source = File.ReadAllText(Path.Combine(root, "Pages", "Owner", "Blueprints.cshtml.cs"));
+        var match = Regex.Match(source, @"new EventId\((?<id>\d+), nameof\(LogShiftColorFailed\)\)");
+        match.Success.Should().BeTrue("the colour handler logs through LoggerMessage.Define");
+        var id = int.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture);
+
+        id.Should().NotBeInRange(17000, 17099, "17000-17099 is reserved for Services/GriffinService.cs (docs/reference/LOGGING-CONVENTIONS.md)");
+        id.Should().Be(19800, "the next free 100-ID block after 19700-19799 (Housekeeping)");
+
+        var users = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)
+                        && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)
+                        && !f.Contains(Path.DirectorySeparatorChar + "ShiftManager.Tests" + Path.DirectorySeparatorChar)
+                        && !f.Contains(Path.DirectorySeparatorChar + "node_modules" + Path.DirectorySeparatorChar))
+            .Where(f => Regex.IsMatch(File.ReadAllText(f), @"EventId(\s*=\s*|\()\s*" + id + @"\b"))
+            .ToList();
+        users.Should().ContainSingle("no other log message may use the same EventId");
+
+        var conventions = File.ReadAllText(Path.Combine(root, "docs", "reference", "LOGGING-CONVENTIONS.md"));
+        conventions.Should().Contain("19800\u201319899").And.Contain("Pages/Owner/Blueprints.cshtml.cs");
     }
 }

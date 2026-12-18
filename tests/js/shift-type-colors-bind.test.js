@@ -210,3 +210,20 @@ test('A1 preview wiring: the stand-out warnings follow the colour distance to ea
     assert.equal(t.warnLight.hidden, true, 'yellow on white is 1.07:1 but plainly visible: distance, not luminance contrast, decides');
     assert.equal(t.panes[0].style.props['--type-fill'], '#FFFF00', 'a warning never stops the preview');
 });
+
+test('A1 preview wiring: a time input that carries seconds or milliseconds shows HH:mm only', () => {
+    const t = page('create', { noneChecked: false });
+    t.inputs.start.value = '09:00:00.000';
+    t.inputs.end.value = '17:30:00';
+    t.fire(t.inputs.start, 'input');
+    assert.equal(t.panes[0].querySelector('[data-pv-time]').textContent, '09:00–17:30');
+    assert.equal(t.panes[1].querySelector('[data-pv-time]').textContent, '09:00–17:30', 'both panes');
+});
+
+test('A1 preview wiring: a plain HH:mm time input is shown as it is', () => {
+    const t = page('create', { noneChecked: false });
+    t.inputs.start.value = '09:00';
+    t.inputs.end.value = '23:45';
+    t.fire(t.inputs.end, 'input');
+    assert.equal(t.panes[0].querySelector('[data-pv-time]').textContent, '09:00–23:45');
+});
