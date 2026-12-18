@@ -43,6 +43,17 @@ public sealed class TabsHebrewWordingTests
     }
 
     [Fact]
+    public void TheTwoTabHelpAnswers_UseTheNaturalHebrewPhrasing()
+    {
+        var manage = He["Help_FAQ_ManageTabs_A"];
+        manage.Should().Contain("למקום הקודם או למקום הבא ברצועה").And.NotContain("מוקדם או מאוחר יותר");
+
+        var types = He["Help_FAQ_TabsShiftTypes_A"];
+        types.Should().Contain("ברמת אזור ששייכים לאזור של המולקולה, גם אם").And.NotContain("אפילו אם");
+        types.Should().Contain("בין סוגי משמרת בעלי אותו שם").And.NotContain("בין משמרות בעלות אותו שם");
+    }
+
+    [Fact]
     public void EveryNewOrChangedC1Key_HasItsExactHebrewText()
     {
         var expected = new Dictionary<string, string>
@@ -57,7 +68,10 @@ public sealed class TabsHebrewWordingTests
             ["Tabs_DeleteConfirmNotes"] = "{0} הערות לוח שנכתבו בלשונית זו יישארו, לקריאה בלבד, בתצוגת הכל.",
             ["AuditAction_ShiftTabMoved"] = "לשונית הוזזה",
             ["AuditAction_ShiftTabHidden"] = "לשונית הוסתרה",
-            ["AuditAction_ShiftTabShown"] = "לשונית הוצגה",
+            ["AuditAction_ShiftTabShown"] = "לשונית הוצגה שוב",
+            ["AuditAction_ShiftTabCreated"] = "לשונית נוצרה",
+            ["AuditAction_ShiftTabUpdated"] = "לשונית עודכנה",
+            ["AuditAction_ShiftTabDeleted"] = "לשונית נמחקה",
             ["AuditEntity_ShiftTab"] = "לשונית לוח",
         };
 

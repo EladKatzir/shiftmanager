@@ -53,7 +53,16 @@ public sealed class PlanElevenTabsResxParityTests
         En["Help_FAQ_ManageTabs_A"].Should().NotContain("cannot be reordered").And.Contain(En["Tabs_Hide"]).And.Contain(En["Tabs_Show"]);
         He["Help_FAQ_ManageTabs_A"].Should().NotContain("אי אפשר לשנות את הסדר").And.Contain(He["Tabs_Hide"]).And.Contain(He["Tabs_Show"]);
 
-        En["Help_FAQ_TabsShiftTypes_A"].Should().NotContain("cannot be put on a tab yet").And.Contain(En["ByUser"]);
-        He["Help_FAQ_TabsShiftTypes_A"].Should().NotContain("עדיין אי אפשר לשייך ללשונית").And.Contain(He["ByUser"]);
+        En["Help_FAQ_TabsShiftTypes_A"].Should().NotContain("cannot be put on a tab yet");
+        He["Help_FAQ_TabsShiftTypes_A"].Should().NotContain("עדיין אי אפשר לשייך ללשונית");
+
+        // the always-on rows are described as they are rendered (a disabled box with the note - never "greyed out and cannot be unticked": that is
+        // wrong in Create mode and on a tab that shows everything), and the By User claim is gone
+        En["Help_FAQ_TabsShiftTypes_A"].Should().Contain("disabled box").And.Contain(En["Tabs_AlwaysOnNote"]).And.Contain("their tick cannot be changed")
+            .And.NotContain("greyed out").And.NotContain(En["ByUser"])
+            .And.Contain("show only on that molecule's calendar");
+        He["Help_FAQ_TabsShiftTypes_A"].Should().Contain("תיבה לא פעילה").And.Contain(He["Tabs_AlwaysOnNote"]).And.Contain("אי אפשר לשנות את הסימון שלהן")
+            .And.NotContain("באפור").And.NotContain(He["ByUser"])
+            .And.Contain("מוצגים רק בלוח של אותה מולקולה");
     }
 }

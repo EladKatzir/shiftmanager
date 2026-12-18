@@ -83,4 +83,38 @@ public sealed class ShiftTabCoverageTests : IAsyncLifetime
 
         page.UncoveredShiftTypeNames.Should().Contain("Evening", "a hidden tab is not on the strip, so its types show only on All");
     }
+
+    // The warning says "in no tab, so it shows only on All". With no VISIBLE tab the Shifts page draws no strip at all (Shifts.cshtml shows the strip
+    // only when a tab is active), so there is no "All" to be the only place and the warning would be noise.
+
+    [Fact]
+    public async Task WithNoTabAtAll_TheWarningIsEmpty()
+    {
+        var page = _kit.Page(new[] { K.M1 });
+        page.MoleculeId = K.M1;
+        page.JobTypeId = K.J10;
+
+        await page.OnGetAsync();
+
+        page.Tabs.Should().BeEmpty("the calendar has no tab");
+        page.UncoveredShiftTypeNames.Should().BeEmpty("with no strip there is nothing to be left out of");
+    }
+
+    [Fact]
+    public async Task WhenTheOnlyTabIsHidden_TheWarningIsEmpty()
+    {
+        var service = _kit.Service();
+        var only = await service.CreateAsync(K.M1, K.J10, "Alpha", "אלפא");
+        await service.SetShiftTypesForTabAsync(only!.Id, new[] { K.Morning });
+        (await service.SetActiveAsync(only.Id, false)).Should().BeTrue();
+        _kit.Db.ChangeTracker.Clear();
+        var page = _kit.Page(new[] { K.M1 });
+        page.MoleculeId = K.M1;
+        page.JobTypeId = K.J10;
+
+        await page.OnGetAsync();
+
+        page.Tabs.Should().ContainSingle("the hidden tab is still listed for the admin");
+        page.UncoveredShiftTypeNames.Should().BeEmpty("a hidden tab leaves no strip, so every type shows on the only view there is");
+    }
 }

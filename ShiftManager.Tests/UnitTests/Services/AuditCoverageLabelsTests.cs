@@ -36,6 +36,10 @@ public sealed class AuditCoverageLabelsTests
             "OnCallPoolChanged",
             // Plan 11 C1: the Tabs page moves and hides tabs
             "ShiftTabMoved", "ShiftTabHidden", "ShiftTabShown",
+            // Plan 11 C1 review: the three older Tabs-page actions had no label either
+            "ShiftTabCreated",
+            "ShiftTabUpdated",
+            "ShiftTabDeleted",
         })
             yield return new object[] { action };
     }
