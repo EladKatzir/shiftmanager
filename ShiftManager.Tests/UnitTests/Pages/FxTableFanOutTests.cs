@@ -40,7 +40,7 @@ public sealed class FxTableFanOutTests : IDisposable
 
     public void Dispose() => _kit.Dispose();
 
-    private TableModel Table()
+    private TableModel Table(IAuditLogService? audit = null)
     {
         var assignment = new Mock<IShiftAssignmentService>();
         assignment.Setup(s => s.ValidateShiftAssignmentAsync(It.IsAny<int>(), It.IsAny<int>()))
@@ -75,7 +75,7 @@ public sealed class FxTableFanOutTests : IDisposable
             companyLocalizationService: companyLocalization.Object,
             tenantResolver: tenant.Object,
             localizer: localizer.Object,
-            auditLogService: Mock.Of<IAuditLogService>(),
+            auditLogService: audit ?? Mock.Of<IAuditLogService>(),
             draftService: Mock.Of<IDraftModeService>(),
             draftLifecycle: Mock.Of<IDraftLifecycle>(),
             shiftTabService: Mock.Of<IShiftTabService>(),
@@ -248,6 +248,35 @@ public sealed class FxTableFanOutTests : IDisposable
 
         _kit.Hub.Assignment.Select(a => a.Group).Should().BeEquivalentTo(GroupsShifts15Shifts16,
             "the handler's own CapacityChanged went to shifts-1-0; the job-type calendars that render the new shared type learn too");
+    }
+
+    [Fact]
+    public async Task AssignEmployee_WritesNoShiftAssignedRowOfItsOwn_TheServiceWritesTheOne_L34()
+    {
+        var type = await SharedTypeAsync();
+        await _kit.AddInstanceAsync(type, Day, new int?[] { null });
+        var audit = new Mock<IAuditLogService>();
+
+        Succeeded(await Table(audit.Object).OnPostAssignEmployeeAsync(new TableModel.AssignEmployeeRequest { ShiftTypeId = type, Date = Day, UserId = W.UserA }));
+
+        audit.Verify(a => a.LogAsync(It.Is<AuditEntry>(e => e.Action == "ShiftAssigned")), Times.Never,
+            "the assignment service logs the assignment; a second row from the page was the duplicate");
+        audit.Verify(a => a.LogUserActionAsync(It.IsAny<int>(), It.Is<AuditEntry>(e => e.Action == "ShiftAssigned")), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateCustomShiftType_WithoutAMolecule_IsRefusedWithNothingWritten_L8()
+    {
+        var before = await _kit.Db.ShiftTypes.IgnoreQueryFilters().CountAsync();
+
+        var result = await Table().OnPostCreateCustomShiftTypeAsync(new TableModel.CreateCustomShiftTypeRequest
+        {
+            Name = "No-Molecule", StartTime = "16:00", EndTime = "23:00", MoleculeId = null, JobTypeId = null
+        });
+
+        result.Should().BeOfType<JsonResult>().Which.StatusCode.Should().Be(400);
+        (await _kit.Db.ShiftTypes.IgnoreQueryFilters().CountAsync()).Should().Be(before);
+        _kit.Hub.Total.Should().Be(0);
     }
 
     [Fact]

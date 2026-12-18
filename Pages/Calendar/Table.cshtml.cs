@@ -1051,9 +1051,8 @@ public partial class TableModel : PageModel
             if (_shiftBroadcaster is not null)
                 await _shiftBroadcaster.NotifyOtherCalendarsOfInstancesAsync(new[] { instance.Id }, People(request.UserId), ShiftChange.Assigned);
 
-            await _auditLogService.LogAsync(new AuditEntry("ShiftAssigned", "ShiftAssignment", result.AssignmentId,
-                FormattableString.Invariant($"Assigned {AuditText.Person(request.UserId, user?.DisplayName)} to {AuditInstance(instance, targetShiftType)}"),
-                SubjectUserId: request.UserId));
+            // L34: no "ShiftAssigned" row is written here. IShiftAssignmentService.AssignShiftAsync (called above) writes the one row,
+            // with the person, the shift and the actor; this page used to add a second, identical one.
 
             return new JsonResult(new
             {
@@ -1901,6 +1900,11 @@ public partial class TableModel : PageModel
             {
                 return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidTimeFormat"].Value });
             }
+
+            // L8: a custom row is a Molecule-scope type, which must name its molecule (CK_ShiftType_Molecule_Scope); without one the
+            // save used to fail at the database. The Table page only offers the control in molecule mode; this answers a stray call.
+            if (!request.MoleculeId.HasValue)
+                return new JsonResult(new { success = false, error = _localizer["Calendar_Error_InvalidRequest"].Value }) { StatusCode = 400 };
 
             // Validate molecule scope: the type is created in the active company (above), so the
             // requested molecule must be that company's molecule. IsCallerInMoleculeAsync is now

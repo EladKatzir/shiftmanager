@@ -1571,10 +1571,14 @@
     </a>
 </div>
 
+@* L8: a custom row belongs to ONE molecule's calendar; outside molecule mode there is none to put it on (the save would be refused). *@
+@if (Model.IsMoleculeMode)
+{
 <button class="add-shift-row-btn" onclick="showAddShiftRowModal()">
     <span><icon name="plus" /></span>
     <span><loc key="AddCustomShiftRow" /></span>
 </button>
+}
 
 @if (!Model.ShiftTypes.Any())
 {
