@@ -164,6 +164,20 @@ public static class ShiftCalendarQueries
     }
 
     /// <summary>
+    /// True when a shift type shows on EVERY tab of the Shifts calendar whatever the tab ticks (PF7): HOME (and the HOME_PM
+    /// variants) and OFFLINE always do, and so does a shared type (no job type) on a job-typed calendar. The clause for shared
+    /// types is gated on the calendar's job type: on a Tech calendar (<paramref name="calendarJobTypeId"/> null) every type has
+    /// no job type, so it would swallow the tab's own ticks. One rule for the tab map, the Tabs editor's coverage warning and
+    /// the editor's disabled "always shown" rows.
+    /// </summary>
+    /// <param name="calendarJobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    /// <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
+    /// <param name="key">The shift type's key.</param>
+    public static bool IsOnEveryTab(int? calendarJobTypeId, int? typeJobTypeId, string key)
+        => (calendarJobTypeId.HasValue && typeJobTypeId == null)
+            || ShiftType.IsHomeKey(key) || key == ShiftType.KEY_OFFLINE;
+
+    /// <summary>
     /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
     /// whole molecule), or their home desk is one of the tab's desks, or they have a cross-over row (an assignment on a
     /// shift type the tab shows — what counts as one is the caller's window).

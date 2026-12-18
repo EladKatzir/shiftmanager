@@ -179,11 +179,15 @@ public sealed class ShiftTabServiceTests
     {
         await using var f = await SqliteDbContextFixture.CreateAsync();
         await SeedHierarchyAsync(f);
+        // Plan 11 C1 gap 1: the refusal case is ANOTHER area's area-wide type (Area 2); an area-wide type of the molecule's own
+        // area is now accepted (SetShiftTypes_AcceptsAnAreaWideTypeOfTheMoleculesOwnArea).
+        f.Db.Areas.Add(new Area { Id = 2, ProjectId = 1, Name = "A2", DisplayName = "A2" });
+        await f.Db.SaveChangesAsync();
         f.Db.ShiftTypes.AddRange(
             new ShiftType { Id = 100, Scope = ShiftScope.Molecule, MoleculeId = 1, JobTypeId = 10, Key = "MORNING" },
             new ShiftType { Id = 101, Scope = ShiftScope.Molecule, MoleculeId = 1, JobTypeId = null, Key = "OFFLINE" },
             new ShiftType { Id = 200, Scope = ShiftScope.Molecule, MoleculeId = 2, JobTypeId = 10, Key = "MORNING" },
-            new ShiftType { Id = 300, Scope = ShiftScope.Area, AreaId = 1, Key = "AREA_DUTY" });
+            new ShiftType { Id = 300, Scope = ShiftScope.Area, AreaId = 2, Key = "AREA_DUTY" });
         await f.Db.SaveChangesAsync();
         var svc = new ShiftTabService(f.Db);
         var geo = await svc.CreateAsync(1, 10, "Geo", "גאו");
@@ -192,8 +196,26 @@ public sealed class ShiftTabServiceTests
         (await svc.GetShiftTypeIdsForTabAsync(geo.Id)).Should().BeEquivalentTo(new[] { 100, 101 });
 
         (await svc.SetShiftTypesForTabAsync(geo.Id, new[] { 200 })).Should().BeFalse("shift type in molecule 2");
-        (await svc.SetShiftTypesForTabAsync(geo.Id, new[] { 300 })).Should().BeFalse("area-scoped shift is never molecule-tabbed");
+        (await svc.SetShiftTypesForTabAsync(geo.Id, new[] { 300 })).Should().BeFalse("an area-wide type of ANOTHER area is not on this calendar");
         (await svc.GetShiftTypeIdsForTabAsync(geo.Id)).Should().BeEquivalentTo(new[] { 100, 101 }, "rejected — unchanged");
+    }
+
+    // Plan 11 C1 gap 1, the deliberate flip of the refusal this file used to assert for type 300 (AreaId = 1).
+    [Fact]
+    public async Task SetShiftTypes_AcceptsAnAreaWideTypeOfTheMoleculesOwnArea()
+    {
+        await using var f = await SqliteDbContextFixture.CreateAsync();
+        await SeedHierarchyAsync(f);
+        f.Db.ShiftTypes.AddRange(
+            new ShiftType { Id = 100, Scope = ShiftScope.Molecule, MoleculeId = 1, JobTypeId = 10, Key = "MORNING" },
+            new ShiftType { Id = 300, Scope = ShiftScope.Area, AreaId = 1, Key = "AREA_DUTY" });
+        await f.Db.SaveChangesAsync();
+        var svc = new ShiftTabService(f.Db);
+        var geo = await svc.CreateAsync(1, 10, "Geo", "גאו");
+
+        int[] both = { 100, 300 };
+        (await svc.SetShiftTypesForTabAsync(geo!.Id, both)).Should().BeTrue("the area's overlay is part of the molecule's calendar");
+        (await svc.GetShiftTypeIdsForTabAsync(geo.Id)).Should().BeEquivalentTo(both);
     }
 
     [Fact]

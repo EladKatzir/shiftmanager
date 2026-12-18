@@ -10,6 +10,11 @@
     // Current-language name picker — mirrors Shifts.cshtml's isHeStrip so the preview + table read
     // the same name the user sees on the real calendar strip.
     var isHe = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("he");
+    // C1 gap 4: the move buttons are logical - "earlier" is the first button of the pair and points the way the strip starts
+    // (right in RTL, left in LTR), so the glyphs follow the writing direction instead of being hard-wired.
+    var isRtl = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
+    var earlierGlyph = isRtl ? "\u25B6" : "\u25C0";
+    var laterGlyph = isRtl ? "\u25C0" : "\u25B6";
 }
 
 @await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
@@ -86,11 +91,16 @@
             {
                 var pillName = isHe ? t.NameHe : t.NameEn;
                 @* data-preview-tab-id/orig-name let the live preview (Scripts) update THIS pill in place when its tab is edited. *@
-                <span class="cal-tab" role="listitem" data-preview-tab-id="@t.Id" data-orig-name="@pillName">
+                <span class="cal-tab@(t.IsActive ? "" : " cal-tab--hidden")" role="listitem" data-preview-tab-id="@t.Id" data-orig-name="@pillName">
                     @* Admin preview always shows a dot (with a ~#888 fallback) so the color is seen even
                        when unset — the real calendar omits the dot when no color is set. *@
                     <span class="cal-tab__dot" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color) ?? "#888")"></span>
                     <bdi>@pillName</bdi>
+                    @if (!t.IsActive)
+                    {
+                        @* C1 gap 4: a hidden tab is not on the real strip; the preview keeps it, dimmed and labelled. *@
+                        <small class="cal-tab__hidden-note">@Localizer["Tabs_HiddenBadge"]</small>
+                    }
                 </span>
             }
             @* Live "draft" pill — mirrors the Add form as you type a name / pick a color (create mode only). Hidden until a name is entered. *@
@@ -126,12 +136,17 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var t in Model.Tabs)
+                    @for (var rowIndex = 0; rowIndex < Model.Tabs.Count; rowIndex++)
                     {
-                        <tr>
+                        var t = Model.Tabs[rowIndex];
+                        <tr class="@(t.IsActive ? "" : "tab-row--hidden")">
                             <td>
                                 <span class="tab-color-dot" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color) ?? "#888");"></span>
                                 <bdi>@t.NameEn</bdi> / <bdi>@t.NameHe</bdi>
+                                @if (!t.IsActive)
+                                {
+                                    <span class="tab-chip tab-chip--hidden">@Localizer["Tabs_HiddenBadge"]</span>
+                                }
                             </td>
                             <td>
                                 @if (t.CompanyIds.Count == 0)
@@ -185,6 +200,22 @@
                                 <button type="button" class="btn btn-sm btn-danger js-delete-tab" data-id="@t.Id">
                                     <loc key="Tabs_Delete" />
                                 </button>
+                                @* C1 gap 4: reorder (earlier / later) and hide / show. Plain POST forms; the handler re-verifies the tab's own
+                                   molecule, so nothing here is trusted. The edge buttons are disabled (a move there is a no-op). *@
+                                <form method="post" asp-page-handler="Move" class="tab-row-form">
+                                    <input type="hidden" name="tabId" value="@t.Id" />
+                                    <button type="submit" name="delta" value="-1" class="btn btn-sm btn-secondary tab-move-btn"
+                                            aria-label="@Localizer["Tabs_MoveEarlier"]" title="@Localizer["Tabs_MoveEarlier"]"
+                                            disabled="@(rowIndex == 0)"><span aria-hidden="true">@earlierGlyph</span></button>
+                                    <button type="submit" name="delta" value="1" class="btn btn-sm btn-secondary tab-move-btn"
+                                            aria-label="@Localizer["Tabs_MoveLater"]" title="@Localizer["Tabs_MoveLater"]"
+                                            disabled="@(rowIndex == Model.Tabs.Count - 1)"><span aria-hidden="true">@laterGlyph</span></button>
+                                </form>
+                                <form method="post" asp-page-handler="SetActive" class="tab-row-form">
+                                    <input type="hidden" name="tabId" value="@t.Id" />
+                                    <input type="hidden" name="active" value="@(t.IsActive ? "false" : "true")" />
+                                    <button type="submit" class="btn btn-sm btn-secondary">@Localizer[t.IsActive ? "Tabs_Hide" : "Tabs_Show"]</button>
+                                </form>
                             </td>
                         </tr>
                     }
@@ -249,7 +280,13 @@
                     @foreach (var st in Model.ScopeShiftTypes)
                     {
                         <label class="checkbox" style="display:block;">
-                            <input type="checkbox" name="SelectedShiftTypeIds" value="@st.Id" class="js-shifttype-chk" /> @st.Name
+                            @* C1 gap 3: an always-on row (HOME, OFFLINE, a row of no job type) shows on every tab whatever the tab ticks,
+                               so its box is disabled (checked as stored by the Edit script) and the save recomputes it server-side. *@
+                            <input type="checkbox" name="SelectedShiftTypeIds" value="@st.Id" class="js-shifttype-chk" disabled="@st.AlwaysOn" /> @st.Name
+                            @if (st.AlwaysOn)
+                            {
+                                <small class="tab-always-on-note">@Localizer["Tabs_AlwaysOnNote"]</small>
+                            }
                         </label>
                     }
                 }
@@ -322,6 +359,18 @@
         .tabform-icon { display: inline-flex; }
         .fieldset-empty { color: var(--text-muted); font-size: 0.875rem; margin: 0.25rem 0 0; }
         .tabs-hint { color: var(--text-muted); font-size: 0.8125rem; margin: 0.35rem 0 0; }
+
+        /* C1 gap 3: the note under an always-on (disabled) shift-type row. */
+        .tab-always-on-note { display: block; color: var(--text-muted); font-size: 0.75rem; margin-inline-start: 1.5rem; }
+
+        /* C1 gap 4: move / hide controls and the look of a hidden tab. No opacity on text (contrast rules): a dashed outline
+           and the muted text colour say "not on the strip" in both themes. */
+        .tab-row-form { display: inline-flex; gap: 0.25rem; margin: 0; vertical-align: middle; }
+        .tab-move-btn { min-width: 2rem; }
+        .tab-row--hidden td { color: var(--text-muted); }
+        .tab-chip--hidden { margin-inline-start: 0.375rem; background: transparent; border-style: dashed; color: var(--text-muted); }
+        .cal-tab--hidden { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); }
+        .cal-tab__hidden-note { margin-inline-start: 0.375rem; font-size: 0.75rem; color: var(--text-muted); }
     </style>
 }
 
