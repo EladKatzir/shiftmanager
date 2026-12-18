@@ -61,10 +61,32 @@ public sealed class AuditDetailsDarkContrastTests
         {
             var rule = RulesOf(page).Where(r => r.Selector == ".details-pre" && r.AtContext.Length == 0).Should().ContainSingle($"{string.Join('/', page)} styles .details-pre once").Subject;
 
-            rule.Get("background").Should().Be("var(--surface-soft)", $"{page[^1]}: a white box on the dark theme hid the text");
+            rule.Get("background").Should().Be("var(--surface)", $"{page[^1]}: a white box on the dark theme hid the text");
             rule.Get("color").Should().Be("var(--text)", $"{page[^1]}: the block sets its own text colour");
+
+            // The block sits INSIDE the details row: on the row's own surface only a border would separate them (review of B3).
+            var detailsRow = RulesOf(page).Where(r => r.Selector == ".audit-table tbody tr.details-row" && r.AtContext.Length == 0).Should().ContainSingle().Subject;
+            rule.Get("background").Should().NotBe(detailsRow.Get("background"), $"{page[^1]}: the pre block must not be painted with the colour of the row it sits in");
             foreach (var dark in new[] { false, true })
                 ContrastOf(rule.Get("color")!, rule.Get("background")!, dark).Should().BeGreaterThanOrEqualTo(7.0, $"{page[^1]} {(dark ? "dark" : "light")} theme");
+        }
+    }
+
+    [Fact]
+    public void TheSmallScreenPaddingRule_NeverReachesTheCellsOfTheNestedChangeTable()
+    {
+        // `.audit-table th, .audit-table td { padding }` inside @media (max-width: 768px) is a descendant rule: it also hit the nested change table's cells
+        // and (it comes later) overrode their compact padding. The rule must name the page's OWN cells with child combinators.
+        foreach (var page in Pages)
+        {
+            var smallScreen = RulesOf(page)
+                .Where(r => r.AtContext.Contains("max-width: 768px", StringComparison.Ordinal) && r.Selector.StartsWith(".audit-table", StringComparison.Ordinal) && r.Has("padding"))
+                .ToList();
+
+            smallScreen.Select(r => r.Selector).Should().Contain(s => s.EndsWith(" th", StringComparison.Ordinal) || s.EndsWith("> th", StringComparison.Ordinal), $"{page[^1]} pads the header cells on a small screen")
+                .And.Contain(s => s.EndsWith(" td", StringComparison.Ordinal) || s.EndsWith("> td", StringComparison.Ordinal), $"{page[^1]} pads the body cells on a small screen");
+            foreach (var rule in smallScreen)
+                rule.Selector.Should().Contain(">", $"{page[^1]}: '{rule.Selector}' is a descendant selector and would also match the nested .audit-change-table cells");
         }
     }
 
