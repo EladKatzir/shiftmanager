@@ -1,0 +1,152 @@
+# 14 — Merge ledger for plan 11 (colours, audit, tabs) + T0 (parallel tests)
+
+Written by the plan-11 controller session, started 2026-12-18. **Audience: the future session that verifies every branch was merged correctly.** The controller updates this file at every merge; if a row is still `TBD`, that step has not happened yet. Facts in this file are what the controller observed; each "recipe" in §8 lets you re-prove them without trusting the controller.
+
+## 0. Start here (verifier)
+
+1. Read §1 (sources of truth) and §2 (who else wrote to `notes-excel`), then §3 (the rules the controller followed).
+2. Fill the **expected merge list** from §4 and run the recipes of §8 top to bottom. Each recipe says what "pass" looks like.
+3. Compare §5 (stage suite results) with a fresh full run on the final tip: **count, not just green**.
+4. Read §6 (conflict log): for each resolved conflict, confirm that no value from either side was lost.
+5. Read §7 (deviations) and §9 (open items); the owner decided every deviation, the "unverified" list is what nobody has seen yet.
+6. Clean up (§10) only when the owner says so.
+
+If `scripts/Verify-Plan11Merge.ps1` exists (see §8.0), run it first: it automates recipes 8.1-8.9.
+
+## 1. Sources of truth (all under `docs/notes-excel/07_PLAYTEST_FIXES/`)
+
+| File | What it is |
+|---|---|
+| `11_PLAN_COLOURS_AUDIT_TAB_GAPS.md` | The approved plan: batches A1, B1, B2, C1, A2, B3, C2, R; §5.2 lists the new test files and case counts per batch; §6 the win criteria and the owner's 15-step checklist |
+| `13_HANDOFF_IMPLEMENT_COLOURS_AUDIT_TABS.md` | The controller's handoff (rules, wave table) |
+| `10_PLAN_JUSTICE_REDESIGN.md`, `12_HANDOFF_IMPLEMENT_JUSTICE.md` | The parallel Justice plan; it merged first |
+| `06_CONTROLLER_DECISIONS.md` | The controller's decision rows (a plan-11 D-row is added at the end) |
+
+## 2. Who else wrote to `notes-excel` (read before judging a conflict)
+
+Three sessions ran at the same time on this repo (the owner confirmed on 2026-12-18):
+
+| Session | Branches | Touches that overlap plan 11 |
+|---|---|---|
+| Justice redesign | `justice/b1-core` .. `b6-retire`, `justice/final-fix` | The three calendar host pages, the resx pair, `_LocalizationScript.cshtml`, `Users.cshtml(.cs)`; deleted `wwwroot/css/justice.css`. B1-B6 merged before plan 11 started (base `2829c15`); `final-fix` (`a5de8ff` at the time of writing) merged later: see §4 |
+| Plan 11 (this ledger) | `ne/colour-blueprints`, `ne/audit-d27`, `ne/test-parallel`, then the later batches | n/a |
+| Hometype sub-label + qualification chips + auto Home sync | `feat/hometype-sync` (plan: `docs/superpowers/plans/2026-12-17-hometype-qualification-chips.md`) | **Overlap map below** |
+
+Overlap map with the hometype session (from its plan's file list; check each at merge time):
+
+| File | Plan-11 batch | Hometype change |
+|---|---|---|
+| `Pages/Admin/HomeTypes/Index.cshtml(.cs)` | B1 (home-type audit rows) | usability pass, create/edit/delete for מפ"צ |
+| `Services/IHomeTypeService.cs` (+ `HomeTypeService`, `HomeMaterialiserService`) | B3 (bulk capture) | hooks that regenerate HOME rows |
+| `Pages/Shared/Components/ExcelCalendarTable/_CalendarRow.cshtml`, `ViewComponents/ExcelCalendarTableViewComponent.cs` | A2 (solid fill) | sub-label + qualification chip |
+| `Models/ShiftAssignment.cs` + new migration `AddHomeRotationProvenance` | B2 (capture inventory: every captured property must be classified) | new column `GeneratedByHomeTypeId` |
+| `Program.cs` | B2 (interceptor registration) | registers `HomeRotationTopUpJob` |
+| `Data/SeedData/RoleTemplateSeed.cs`, `RoleTemplateAutoGrantTests.cs` | none | grant `ManageHomeTypes` to templates 2, 3, 5 |
+
+Whichever branch lands second merges the other in, resolves keep-both, and re-runs its focused tests plus the affected classes. If the hometype session lands first, the capture-inventory test of B2 must classify `GeneratedByHomeTypeId` (a person signs the classification).
+
+## 3. Rules the controller followed (so you can check them)
+
+- **Branches:** one worktree branch per batch, cut from the `notes-excel` tip, merged with `--no-ff`; never merged into `dev` or `release`; nothing pushed; `FinalProductPublish/` untouched; no version bump (decided once after both plans are merged; 6.3.0 was suggested).
+- **Models:** Sonnet builders, Opus reviews (A1, B1, B2 design note + code, A2, B3, C1, T0; C2 Sonnet). 3 builders at once.
+- **Tests:** RED test first. Builders ran **focused** tests + the switch-off pins only (owner decision 2026-12-18, overrides plan §0). **One full serialized suite per stage**, run by the controller in its own worktree. After a stage-suite failure: fix, re-run only the failed tests plus the classes the fix could affect (wider when shared code was touched); if the last verification of the final tip was such a targeted run, the final report says "no full green run on the final tip".
+- **E2E / browser:** run once per stage by the controller on lanes 4 or 5 only; no flake re-runs when the baseline control passes. Lane 1 (:5199) is the owner's playtest, lane 3 was Justice's, :5000 never touched.
+- **No merge into `notes-excel`** while another session was merging or running a suite in the main checkout (owner rule). The merge dates in §4 reflect that.
+- **Commits:** no attribution lines, no amend, `packages.lock.json` restored before each commit, no `packages/*.zip`.
+
+## 4. Batch ledger (one row per merge; the controller fills it in)
+
+Plan deltas are the plan §5.2 figures. "Actual" is what the builder reported and the controller confirmed. Any difference needs a reason in the last column; an unexplained one blocks the merge.
+
+| Batch | Branch | Cut from | Branch tip | Review (model, verdict) | Merge commit on `notes-excel` | xUnit Δ plan / actual | Node Δ plan / actual | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Justice `final-fix` (other session) | `justice/final-fix` | `2829c15` | TBD | n/a | TBD | n/a | n/a | merged before plan-11 stage 1 |
+| T0 parallel tests | `ne/test-parallel` | `2829c15` | TBD | TBD | TBD | 0 / TBD | 0 / TBD | owner request, not in plan 11 |
+| A1 colours: helper, storage, Blueprints, preview | `ne/colour-blueprints` | `2829c15` | TBD | TBD | TBD | +196 / TBD | +48 / TBD | |
+| B1 audit D27 + ADFS sign-ins | `ne/audit-d27` | `2829c15` | TBD | TBD | TBD | +123 / TBD | 0 / TBD | parity tests live in `PlanElevenAuditResxParityTests` (own file, to avoid an add/add conflict with A1's `PlanElevenResxParityTests`) |
+| C1 tabs editor: gaps 1-4, 7-9 | `ne/tabs-editor` | TBD | TBD | TBD | TBD | +68 / TBD | 0 / TBD | started in stage 2 (T0 took its stage-1 slot) |
+| A2 colours paint: every view, print, keys, palette fixes | `ne/colour-paint` | TBD | TBD | TBD | TBD | +152 / TBD | TBD | |
+| B2 audit capture core | `ne/audit-capture-core` | TBD | TBD | TBD | TBD | +103 / TBD | 0 / TBD | design note reviewed before code |
+| B3 audit bulk + viewer | `ne/audit-capture-bulk-viewer` | TBD | TBD | TBD | TBD | +80 / TBD | 0 / TBD | |
+| C2 tabs roster (gap 5) | `ne/tabs-roster` | TBD | TBD | TBD | TBD | +10 / TBD | 0 / TBD | |
+| Ledger (this file) | `ne/controller-ledger` | `2829c15` | TBD | n/a | TBD | 0 | 0 | docs only |
+| R release (Help, notes, version, FinalProductPublish) | none yet | | | | | | | only when the owner asks |
+
+Expected total after all merges = (baseline on the post-Justice tip) + 732 xUnit (T0 adds none) and baseline Node + 48. The plan's own total was 9638 -> 10370 (+732); the Justice B6 commit message expects 10144 for the base, so the plan-11 final figure is expected near 10876, **to be confirmed by the baseline run** (§5).
+
+## 5. Stage suite log (one full serialized run per stage, in a controller worktree)
+
+| Stage | Contents | Tip tested | Command | xUnit passed / failed / total | Node | Wall time | Failures and how they were closed |
+|---|---|---|---|---|---|---|---|
+| Baseline | post-Justice, before plan 11 | TBD | `dotnet test --no-build -c Release -- xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1` | TBD | TBD | TBD | |
+| 1 | T0, A1, B1 | TBD | same | TBD | TBD | TBD | |
+| 2 | C1, A2, B2 | TBD | same (or the parallel default if T0 landed) | TBD | TBD | TBD | |
+| 3 | B3, C2 | TBD | same | TBD | TBD | TBD | |
+| Browser/e2e | per stage | TBD | `tests\e2e\notes-excel\run_isolated.ps1 -Lane 4|5` + the batch scripts | TBD | | | |
+
+## 6. Conflict-resolution log
+
+Every merge that conflicted: file, which two sides, how it was resolved, and how "no value lost" was checked (resx: key counts and a diff of keys before/after; code: both sides' tests green).
+
+| Merge | File | Sides | Resolution | Check |
+|---|---|---|---|---|
+| TBD | | | | |
+
+## 7. Deviations from the plan (all decided by the owner or recorded here)
+
+1. **T0 added** (owner request 2026-12-18): make the shared `:memory:` SQLite test setup safe for parallel runs; takes the stage-1 slot of C1; C1 starts with stage 2.
+2. **Stages instead of waves**: Stage 1 = A1, B1, T0; Stage 2 = C1, A2, B2; Stage 3 = B3, C2. Three agents at once, one full suite per stage (owner 2026-12-17/18), focused tests for builders.
+3. **Work started before "Justice is done"** with the owner's OK (2026-12-18); worktrees cut from `2829c15` (Justice B6); merges into `notes-excel` wait for the owner's go and for `justice/final-fix`.
+4. **B1 parity-test file** is `PlanElevenAuditResxParityTests.cs` instead of appending to `PlanElevenResxParityTests.cs` (parallel batches, avoids an add/add conflict).
+5. **Expected baseline** is 10144 (B6 commit message), not the 10137 the owner estimated; the real figure is whatever §5 says.
+6. TBD (the controller appends here).
+
+## 8. Verification recipes (run in a clean worktree of the final tip; `BASE` = the tip before the first plan-11 merge, recorded in §4/§5)
+
+Replace `BASE` and `FINAL`. All commands are read-only.
+
+**8.0** `scripts/Verify-Plan11Merge.ps1 -Base <BASE> -Final <FINAL>` (written at the end of the plan-11 work; it runs 8.1-8.9 and prints PASS/FAIL per recipe).
+
+**8.1 Every batch is in, once, as a merge commit.**
+`git log --first-parent --merges --format='%h %s' BASE..FINAL` lists one `--no-ff` merge per row of §4 (plus the other sessions' merges). Pass: each plan-11 branch tip from §4 satisfies `git merge-base --is-ancestor <tip> FINAL` and no plan-11 branch tip is missing.
+
+**8.2 Nothing the plan forbids.**
+For each plan-11 merge M: `git diff --name-only M^1 M -- wwwroot/css/calendar.css wwwroot/css/components.css Pages/Admin/Users.cshtml Pages/Admin/Users.cshtml.cs Migrations Data/SeedData/GrantTypeSeed.cs FinalProductPublish` is empty. (The other sessions may legitimately touch some of these; judge per merge, not over `BASE..FINAL`.)
+
+**8.3 No attribution lines, no build artefacts.**
+`git log BASE..FINAL -i --grep='co-authored-by' --grep='generated with' --format='%h %s'` is empty; `git diff --name-only BASE FINAL | grep -E 'packages/.*\.(zip|sha256)$|packages\.lock\.json'` is empty.
+
+**8.4 `justice.css` stays dead.** `git ls-files wwwroot/css/justice.css` is empty and `git grep -n "justice.css" -- Pages wwwroot ':!wwwroot/lib'` finds nothing; `wwwroot/css/shift-type-colors.css` carries its own three dark-mode text pins (plan A.3.8).
+
+**8.5 resx parity (EN = HE, nothing lost).**
+PowerShell, in the repo root:
+```powershell
+$en=([xml](Get-Content Resources/SharedResources.resx -Raw -Encoding UTF8)).root.data.name
+$he=([xml](Get-Content Resources/SharedResources.he-IL.resx -Raw -Encoding UTF8)).root.data.name
+$d = Compare-Object $en $he
+"EN keys: $($en.Count) HE keys: $($he.Count)"
+"EN-only: " + (($d | Where-Object SideIndicator -eq '<=' | ForEach-Object InputObject) -join ', ')
+"HE-only: " + (($d | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject) -join ', ')
+```
+Pass: both lists empty. At `2829c15` (the post-Justice base) the files hold 6323 keys each with no one-sided key, so any one-sided key on `FINAL` is a finding. Also: no new Hebrew value contains חברה/חברות (the word is "דסק").
+
+**8.6 Tests.**
+Build `dotnet build -c Release`, then `dotnet test --no-build -c Release -- xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1` (or the parallel default if T0 landed and the owner accepted it). **Pass = zero failures and the passed count equals §4's expected total.** `node --test tests/js/` passes with the §4 Node total. A stale assembly can pass: check the count.
+
+**8.7 Switch-off byte pins unchanged.** `git diff BASE FINAL -- ShiftManager.Tests/**/CalendarGridSwitchOffPinTests.cs ShiftManager.Tests/**/LegacyNote*SwitchOffPinTests.cs ShiftManager.Tests/**/OnCallSwitchOffPinTests.cs ShiftManager.Tests/**/ShiftsDeskHideSwitchOffPinTests.cs` shows no changed expected bytes/fixtures (only the one test the plan names as changing on purpose, tab gap 1, may differ elsewhere).
+
+**8.8 No migration or grant from plan 11.** `git diff --stat M^1 M -- Migrations Data/SeedData/GrantTypeSeed.cs` is empty for each plan-11 merge M; the `HasPendingModelChanges()` tests are green.
+
+**8.9 Nothing pushed.** `git log origin/excel-notes..notes-excel --oneline` lists the unpushed merges; the owner pushes `notes-excel` to `excel-notes` only when asked.
+
+**8.10 Overlap spot checks (§2).** For each overlap file that both plan 11 and the hometype branch touched, open the file on `FINAL` and confirm both sides' changes are present (grep for one signature from each side), and that each side's focused tests are green.
+
+## 9. Open items and what nobody has verified yet
+
+The controller keeps this list current. At the start: browser look of Month/Week/Day with custom colours, the `RowColor` e2e snapshot, B2's re-entrant-save spike, the owner's 15-step checklist (plan §6.6), the version bump, FinalProductPublish (R).
+
+## 10. Clean-up list (only when the owner says so)
+
+- Worktrees `C:\Users\katzi\Downloads\sm-wt-p11\{a1,b1,t0,ctl,...}`; remove with `git worktree remove <path>`; delete merged branches `ne/*` with `git branch -d` (never `-D` before checking they are ancestors of `notes-excel`).
+- Lanes 4 and 5: `tests\e2e\notes-excel\run_isolated` stop script with `-Lane N -RemoveWorktrees`.
+- Never delete the other sessions' branches or worktrees.
