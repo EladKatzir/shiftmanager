@@ -1018,6 +1018,8 @@ def _clean_b1(run, fl):
     users_with = db.q("SELECT Id FROM Users WHERE HomeTypeId IS NOT NULL AND HomeTypeId > ?", (fl["HomeTypes"],))
     for u in users_with:
         db.fixture_write("UPDATE Users SET HomeTypeId = NULL WHERE Id = ?", (u["Id"],), label=run.label)
+    if "HomeGeneratedThrough" in db.columns("Users"):
+        db.fixture_write("UPDATE Users SET HomeGeneratedThrough = NULL WHERE Id = ?", (run.ids.subject2,), label=run.label)
     for table, floor_key in (("MasterPrograms", "MasterPrograms"), ("ShiftPrograms", "ShiftPrograms"), ("HomeTypes", "HomeTypes"), ("DutyRotations", "DutyRotations"),
                              ("VacationApprovalRules", "VacationApprovalRules"), ("DistributionLists", "DistributionLists"), ("Announcements", "Announcements"),
                              ("EmailTemplateCustomizations", "EmailTemplateCustomizations")):
@@ -1241,6 +1243,8 @@ def sec_b3_vacation(run):
 def _clean_vacation(run, fl, person):
     db.fixture_write("DELETE FROM ShiftAssignments WHERE Id > ?", (fl["ShiftAssignments"],), label=run.label)
     db.fixture_write("UPDATE Users SET HomeTypeId = NULL WHERE Id = ?", (person,), label=run.label)
+    if "HomeGeneratedThrough" in db.columns("Users"):      # the merged home-type sync leaves its horizon on the person (a column the plan-11-only build does not have)
+        db.fixture_write("UPDATE Users SET HomeGeneratedThrough = NULL WHERE Id = ?", (person,), label=run.label)
     purge(run, "HomeTypes", "Id > ?", (fl["HomeTypes"],))
     db.fixture_write("DELETE FROM TimeOffRequests WHERE Id > ?", (fl["TimeOffRequests"],), label=run.label)
     db.fixture_write("DELETE FROM ShiftInstances WHERE Id > ? AND NOT EXISTS (SELECT 1 FROM ShiftAssignments sa WHERE sa.ShiftInstanceId = ShiftInstances.Id)", (fl["ShiftInstances"],), label=run.label)
