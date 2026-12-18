@@ -213,8 +213,9 @@ public sealed class ShiftTabServiceTests
         var svc = new ShiftTabService(f.Db);
         var geo = await svc.CreateAsync(1, 10, "Geo", "גאו");
 
-        (await svc.SetShiftTypesForTabAsync(geo!.Id, new[] { 100, 300 })).Should().BeTrue("the area's overlay is part of the molecule's calendar");
-        (await svc.GetShiftTypeIdsForTabAsync(geo.Id)).Should().BeEquivalentTo(new[] { 100, 300 });
+        int[] both = { 100, 300 };
+        (await svc.SetShiftTypesForTabAsync(geo!.Id, both)).Should().BeTrue("the area's overlay is part of the molecule's calendar");
+        (await svc.GetShiftTypeIdsForTabAsync(geo.Id)).Should().BeEquivalentTo(both);
     }
 
     [Fact]

@@ -185,7 +185,7 @@ public class IndexModel : LocalizedPageModel
 
     /// <summary>C1 gap 9: the editor name of a shift type. A desk-scoped type (the desk is one of the molecule's) gets
     /// "{name} - {desk}"; an area-wide type created in ANOTHER molecule gets "{name} - {Area}"; any other row keeps its name.</summary>
-    private string DisambiguatedName(ShiftType st, string name, IReadOnlyDictionary<int, string> deskNames, int moleculeId)
+    private string DisambiguatedName(ShiftType st, string name, Dictionary<int, string> deskNames, int moleculeId)
     {
         if (st.CompanyId.HasValue && deskNames.TryGetValue(st.CompanyId.Value, out var desk))
             return $"{name} \u2014 {desk}";

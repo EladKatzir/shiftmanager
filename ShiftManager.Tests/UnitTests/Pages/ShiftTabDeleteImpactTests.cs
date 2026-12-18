@@ -31,7 +31,7 @@ public sealed class ShiftTabDeleteImpactTests : IAsyncLifetime
 
     private static readonly DateOnly Day = new(2026, 12, 14);
 
-    private CalendarFreeText FreeText(int tabId, string text, int dayOffset) => new()
+    private static CalendarFreeText FreeText(int tabId, string text, int dayOffset) => new()
     {
         ScopeKey = $"shifts:{K.M1}:{K.J10}:tab{tabId}",
         CalendarKey = $"shifts:{K.M1}:{K.J10}",
@@ -48,7 +48,7 @@ public sealed class ShiftTabDeleteImpactTests : IAsyncLifetime
         UpdatedAt = DateTime.UtcNow
     };
 
-    private CalendarCellNote CellNote(int tabId, int dayOffset, bool deleted = false) => new()
+    private static CalendarCellNote CellNote(int tabId, int dayOffset, bool deleted = false) => new()
     {
         ScopeKey = $"shifts:{K.M1}:{K.J10}:tab{tabId}",
         CalendarKey = $"shifts:{K.M1}:{K.J10}",

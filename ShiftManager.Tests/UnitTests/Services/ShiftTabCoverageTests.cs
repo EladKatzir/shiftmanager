@@ -58,10 +58,12 @@ public sealed class ShiftTabCoverageTests : IAsyncLifetime
         (await UncoveredAsync()).Should().NotContain(name, "it shows on every tab whatever the tab ticks");
     }
 
+    private static readonly string[] UncoveredTypes = { "Evening", "Area T1 \u2014 Area" };
+
     [Fact]
     public async Task ARealUncoveredType_IsStillListed_AndOnlyThatOne()
     {
-        (await UncoveredAsync()).Should().BeEquivalentTo(new[] { "Evening", "Area T1 \u2014 Area" },
+        (await UncoveredAsync()).Should().BeEquivalentTo(UncoveredTypes,
             "Evening (job type 10) and the sibling area type are in no tab; Home, Offline and Shared are on every tab");
     }
 
