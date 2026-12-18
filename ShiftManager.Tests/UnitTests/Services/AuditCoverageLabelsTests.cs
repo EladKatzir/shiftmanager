@@ -34,6 +34,8 @@ public sealed class AuditCoverageLabelsTests
             "SetupTaskCompleted", "SetupTaskSkipped", "SetupTaskStarted",
             // Justice redesign B4: the Users-page write of the on-call pool
             "OnCallPoolChanged",
+            // Plan 11 A1: the colour of a custom shift type changed in Blueprints
+            "ShiftTypeColorChanged",
         })
             yield return new object[] { action };
     }
