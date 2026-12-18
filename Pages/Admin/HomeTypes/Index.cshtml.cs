@@ -92,6 +92,12 @@ public class IndexModel : PageModel
     public record AssignedUserInfo(int UserId, string DisplayName);
     public record AvailableUserInfo(int UserId, string DisplayName, int? CurrentHomeTypeId, string? CurrentHomeTypeName);
     public Dictionary<int, List<AssignedUserInfo>> AssignedUsersPerHomeType { get; set; } = new();
+
+    /// <summary>The assigned people the caller may act on under the rank rule: only they get the override and remove buttons.</summary>
+    public HashSet<int> ActableUserIds { get; set; } = new();
+
+    /// <summary>Rotations that hold somebody ABOVE the caller: they are not the caller's to rewrite, switch off, delete or bulk-generate.</summary>
+    public HashSet<int> LockedHomeTypeIds { get; set; } = new();
     public List<AvailableUserInfo> AvailableUsersInMolecule { get; set; } = new();
 
     // Banner data (Task 26)
@@ -126,6 +132,29 @@ public class IndexModel : PageModel
         var ranks = await RoleRankGuard.GetUserRanksAsync(_db, all.Append(callerId).Distinct().ToList());
         var callerRank = ranks[callerId];
         return all.Where(id => id == callerId || callerRank <= ranks[id]).ToHashSet();
+    }
+
+    /// <summary>
+    /// True when somebody on the rotation sits ABOVE the caller under the rank rule. Editing the rule, switching off, deleting or bulk
+    /// generating a rotation acts on every person on it, so it is refused for a caller who could not act on one of them (the same rule
+    /// that refuses "Remove" for that person). AdminAccess holders and the roles above are never locked out.
+    /// </summary>
+    private async Task<bool> RotationHoldsSeniorAsync(int homeTypeId)
+    {
+        // SECURITY-AUDITED: SAFE - the ids of the people on ONE rotation whose molecule the caller was just checked to cover.
+        var ids = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.HomeTypeId == homeTypeId && u.IsActive)
+            .Select(u => u.Id)
+            .ToListAsync();
+        if (ids.Count == 0) return false;
+        var actable = await ActableAsync(ids);
+        return ids.Any(id => !actable.Contains(id));
+    }
+
+    private IActionResult RefuseSeniorRotation(int moleculeId)
+    {
+        TempData["ErrorMessage"] = _localizer["HomeTypes_RotationHasSeniorUsers"].Value;
+        return RedirectToPage(new { MoleculeId = moleculeId });
     }
 
     /// <summary>"3 removed, 12 created, 0 skipped" (+ "2 conflicts"): what a sync did, for the flash message.</summary>
@@ -230,6 +259,14 @@ public class IndexModel : PageModel
                 AssignedUsersPerHomeType = assignedUsers
                     .GroupBy(u => u.HomeTypeId!.Value)
                     .ToDictionary(g => g.Key, g => g.Select(u => new AssignedUserInfo(u.Id, u.DisplayName)).ToList());
+
+                // The rank rule also decides the buttons: no override / remove for somebody above the caller, and a rotation that holds
+                // such a person is locked (the handlers refuse it too: the buttons are only the polite half).
+                ActableUserIds = await ActableAsync(assignedUsers.Select(u => u.Id).ToList());
+                LockedHomeTypeIds = assignedUsers
+                    .Where(u => !ActableUserIds.Contains(u.Id))
+                    .Select(u => u.HomeTypeId!.Value)
+                    .ToHashSet();
             }
 
             // Load available users in the molecule (for the assign dropdown)
@@ -363,6 +400,8 @@ public class IndexModel : PageModel
         // PT-36: nothing is changed (the entity is tracked: not even in memory) until its molecule is inside the caller's scope.
         if (!await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
+        if (await RotationHoldsSeniorAsync(ht.Id))
+            return RefuseSeniorRotation(ht.MoleculeId);   // nothing was changed yet: the tracked entity is untouched
 
         // The editor card posts Name / NameHe in both modes; EditName / EditNameHe stay for a direct post.
         var newName = (string.IsNullOrWhiteSpace(EditName) ? Name : EditName)?.Trim();
@@ -401,6 +440,8 @@ public class IndexModel : PageModel
         // PT-36: deleting a home type also clears HomeTypeId on every user of it; only for a molecule inside the caller's scope.
         if (ht != null && !await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
+        if (ht != null && await RotationHoldsSeniorAsync(ht.Id))
+            return RefuseSeniorRotation(ht.MoleculeId);
 
         var moleculeId = ht?.MoleculeId;
         await _homeTypeService.DeleteHomeTypeAsync(id);
@@ -417,6 +458,8 @@ public class IndexModel : PageModel
             // PT-36
             if (!await CallerCoversAsync(ht.MoleculeId))
                 return Forbid();
+            if (await RotationHoldsSeniorAsync(ht.Id))
+                return RefuseSeniorRotation(ht.MoleculeId);
 
             ht.IsActive = !ht.IsActive;
             ht.UpdatedAt = DateTime.UtcNow;
@@ -509,6 +552,8 @@ public class IndexModel : PageModel
         var generateTarget = await _homeTypeService.GetHomeTypeAsync(GenerateHomeTypeId);
         if (generateTarget != null && !await CallerCoversAsync(generateTarget.MoleculeId))
             return Forbid();
+        if (generateTarget != null && await RotationHoldsSeniorAsync(generateTarget.Id))
+            return RefuseSeniorRotation(generateTarget.MoleculeId);
 
         if (!DateOnly.TryParse(GenerateStartDate, out var start))
             start = DateOnly.FromDateTime(DateTime.Today);

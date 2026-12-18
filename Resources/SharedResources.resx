@@ -14512,6 +14512,18 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="HomeType_Advanced_Help" xml:space="preserve">
     <value>You normally do not need this: assigning a person to a rotation fills their home days automatically. Use it to fill a longer period at once.</value>
   </data>
+  <data name="HomeTypes_RotationHasSeniorUsers" xml:space="preserve">
+    <value>This rotation includes someone with a more senior role than yours, so you cannot change, switch off, delete or regenerate it. Ask someone with a higher role.</value>
+  </data>
+  <data name="HomeType_LockedBySenior" xml:space="preserve">
+    <value>Includes someone more senior: only a higher role can change it</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate_Title" xml:space="preserve">
+    <value>Generate home days</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate" xml:space="preserve">
+    <value>Create the home days of the chosen rotation for these dates? With "Overwrite all", the home days of everyone on it in that period are replaced, including days added by hand. Days that come from approved time off are kept.</value>
+  </data>
   <data name="HomeType_CycleSummary" xml:space="preserve">
     <value>{0}-week cycle · home on {1} · {2}</value>
   </data>
@@ -15442,7 +15454,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Keep manual changes</value>
   </data>
   <data name="HomeType_ModeOverwrite" xml:space="preserve">
-    <value>Overwrite all</value>
+    <value>Overwrite all (also replaces days added by hand)</value>
   </data>
   <data name="MyTeam_SearchCurrentMembers" xml:space="preserve">
     <value>Search current members...</value>

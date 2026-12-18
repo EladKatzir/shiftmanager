@@ -255,6 +255,81 @@ public sealed class HomeTypesPageUsabilityTests : IDisposable
         html.Should().Contain("name=\"GenerateHomeTypeId\"").And.Contain("Round A").And.Contain("name=\"GenerateMode\"");
     }
 
+    [Fact]
+    public async Task Advanced_GenerateForm_AsksForConfirmation_BeforeAnythingIsOverwritten()
+    {
+        AddHomeType("Round A");
+        var model = await ListedModelAsync();
+
+        var html = Decoded(await RenderAsync("_AdvancedGenerate", model));
+
+        html.Should().Contain("<form method=\"post\"").And.Contain("data-confirm-modal")
+            .And.Contain("data-confirm-message=\"Create the home days").And.Contain("data-confirm-level=\"warning\"",
+                "\"Overwrite all\" replaces days added by hand; nobody is to do that by accident");
+    }
+
+    [Fact]
+    public void Advanced_OverwriteConfirmation_ExistsInBothLanguages_AndTheHebrewOneIsHebrew()
+    {
+        foreach (var culture in new[] { "en-US", "he-IL" })
+        {
+            CultureInfo.CurrentUICulture = new CultureInfo(culture);
+            var localizer = RealLocalizer();
+            var message = localizer["HomeType_ConfirmGenerate"].Value;
+            localizer["HomeType_ConfirmGenerate"].ResourceNotFound.Should().BeFalse(culture);
+            localizer["HomeType_ConfirmGenerate_Title"].ResourceNotFound.Should().BeFalse(culture);
+            message.Length.Should().BeGreaterThan(40, culture);
+            if (culture == "he-IL") Hebrew.IsMatch(message).Should().BeTrue("the Hebrew UI gets a Hebrew warning");
+        }
+    }
+
+    [Fact]
+    public async Task Table_ARotationHoldingSomebodyMoreSenior_HasNoEditSwitchOffOrDeleteButtons_ButAnExplanation()
+    {
+        var locked = AddHomeType("Round A");
+        var open = AddHomeType("Round B");
+        var model = await ListedModelAsync();
+        model.LockedHomeTypeIds = new HashSet<int> { locked.Id };
+
+        var html = Decoded(await RenderAsync("_HomeTypesTable", model));
+
+        Regex.Matches(html, "data-home-type-edit").Count.Should().Be(1, "only the rotation the viewer may change keeps its Edit button");
+        html.Should().Contain($"data-home-type-id=\"{open.Id}\"").And.NotContain($"data-home-type-id=\"{locked.Id}\"");
+        html.Should().Contain("home-types-table__locked").And.Contain("HomeType_LockedBySenior");
+        html.Should().Contain($"name=\"id\" value=\"{open.Id}\"", "the open rotation keeps its Deactivate / Delete forms");
+        html.Should().NotContain($"name=\"id\" value=\"{locked.Id}\"", "no Deactivate / Delete form for the locked rotation");
+    }
+
+    [Fact]
+    public async Task Table_UserRows_OfferOverrideAndRemoveOnlyForPeopleTheViewerMayActOn()
+    {
+        var a = AddHomeType("Round A");
+        var model = await ListedModelAsync();
+        model.AssignedUsersPerHomeType = new Dictionary<int, List<IndexModel.AssignedUserInfo>>
+        {
+            [a.Id] = new() { new IndexModel.AssignedUserInfo(5, "Peer"), new IndexModel.AssignedUserInfo(6, "Senior") }
+        };
+        model.ActableUserIds = new HashSet<int> { 5 };
+
+        var html = Decoded(await RenderAsync("_HomeTypesTable", model));
+
+        html.Should().Contain("data-user-id=\"5\"").And.Contain("name=\"UnassignUserId\" value=\"5\"");
+        html.Should().NotContain("data-user-id=\"6\"").And.NotContain("name=\"UnassignUserId\" value=\"6\"");
+        html.Should().Contain("Senior", "the person is still listed: only the buttons that would end in a refusal are hidden");
+    }
+
+    [Fact]
+    public async Task Advanced_EveryRotationLocked_RendersNoGenerator()
+    {
+        var a = AddHomeType("Round A");
+        var model = await ListedModelAsync();
+        model.LockedHomeTypeIds = new HashSet<int> { a.Id };
+
+        var html = await RenderAsync("_AdvancedGenerate", model);
+
+        html.Should().NotContain("name=\"GenerateHomeTypeId\"");
+    }
+
     // ------------------------------------------------------------ service
 
     [Fact]

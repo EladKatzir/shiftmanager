@@ -76,7 +76,7 @@ public sealed class ApiKeyOwnerMigrationTests : IDisposable
 
     private async Task SeedLegacyAsync()
     {
-        await using (var ctx = PreP008DatabaseTemplate.Context(_cs))
+        await using (var ctx = PreP008DatabaseTemplate.OlderSchemaContext(_cs))
         {
             var project = new Project { Name = "P", DisplayName = "P" };
             ctx.Projects.Add(project);

@@ -14476,6 +14476,18 @@
   <data name="HomeType_Advanced_Help" xml:space="preserve">
     <value>בדרך כלל אין בזה צורך: שיוך אדם לסבב ממלא את ימי הבית שלו אוטומטית. השתמשו בזה כדי למלא תקופה ארוכה יותר בבת אחת.</value>
   </data>
+  <data name="HomeTypes_RotationHasSeniorUsers" xml:space="preserve">
+    <value>בסבב הזה יש מי שהתפקיד שלו בכיר משלכם, ולכן אי אפשר לשנות אותו, לכבות אותו, למחוק אותו או לייצר אותו מחדש. פנו למי שבתפקיד גבוה יותר.</value>
+  </data>
+  <data name="HomeType_LockedBySenior" xml:space="preserve">
+    <value>יש בו מי שבכיר מכם: רק תפקיד גבוה יותר יכול לשנות אותו</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate_Title" xml:space="preserve">
+    <value>יצירת ימי בית</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate" xml:space="preserve">
+    <value>ליצור את ימי הבית של הסבב שנבחר לתאריכים האלה? באפשרות "דרוס הכול" ימי הבית של כל מי שבסבב בתקופה הזו מוחלפים, גם ימים שנוספו ידנית. ימים שמקורם בחופשה מאושרת נשמרים.</value>
+  </data>
   <data name="HomeType_CycleSummary" xml:space="preserve">
     <value>מחזור (שבועות): {0} · בית: {1} · {2}</value>
   </data>
@@ -15406,7 +15418,7 @@
     <value>שמור שינויים ידניים</value>
   </data>
   <data name="HomeType_ModeOverwrite" xml:space="preserve">
-    <value>דרוס הכול</value>
+    <value>דרוס הכול (מחליף גם ימים שנוספו ידנית)</value>
   </data>
   <data name="MyTeam_SearchCurrentMembers" xml:space="preserve">
     <value>חפש חברים נוכחיים...</value>

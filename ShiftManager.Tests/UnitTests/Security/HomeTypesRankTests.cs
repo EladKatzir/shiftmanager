@@ -248,6 +248,139 @@ public sealed class HomeTypesRankTests : IDisposable
         (await _db.HomeTypeOverrides.IgnoreQueryFilters().AnyAsync(o => o.UserId == Stranger)).Should().BeFalse();
     }
 
+    // ---------------------------------------------------------------- rotation-level actions (edit / switch off / delete / generate)
+    // They act on EVERY person on the rotation, so a rotation that holds somebody above the caller is not the caller's to change: the
+    // same rule that refuses "Remove" for that person. The roles above (AdminAccess) are never locked out.
+
+    private void PutOnRotation(params int[] userIds)
+    {
+        foreach (var id in userIds)
+            _db.Users.Single(u => u.Id == id).HomeTypeId = _homeType;
+        _db.SaveChanges();
+    }
+
+    private IndexModel EditModel(string newName)
+    {
+        var model = BuildModel();
+        model.EditId = _homeType;
+        model.Name = newName;
+        model.RuleCycleWeeks = 2;
+        model.RuleHomeDays = new List<DayOfWeek> { DayOfWeek.Friday };
+        model.RuleWeekOffsets = new List<int> { 0 };
+        model.RuleAnchor = new DateOnly(2026, 1, 5);
+        return model;
+    }
+
+    private async Task<HomeType> StoredHomeTypeAsync()
+        => await _db.HomeTypes.IgnoreQueryFilters().AsNoTracking().SingleAsync(h => h.Id == _homeType);
+
+    [Fact]
+    public async Task Edit_ARotationHoldingSomebodyAboveTheCaller_IsRefused_AndNothingChanges()
+    {
+        PutOnRotation(Employee, Senior);
+        var before = await StoredHomeTypeAsync();
+        var model = EditModel("Renamed");
+
+        var result = await model.OnPostEditAsync();
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        model.TempData["ErrorMessage"].Should().Be("HomeTypes_RotationHasSeniorUsers");
+        var after = await StoredHomeTypeAsync();
+        after.Name.Should().Be("Rotation");
+        after.DerivedRule.Should().Be(before.DerivedRule);
+    }
+
+    [Fact]
+    public async Task Edit_ARotationOfPeersAndEmployees_StillWorks()
+    {
+        PutOnRotation(Employee, Peer);
+
+        var result = await EditModel("Renamed").OnPostEditAsync();
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        (await StoredHomeTypeAsync()).Name.Should().Be("Renamed");
+    }
+
+    [Fact]
+    public async Task Edit_AdminAccessHolder_IsNotLockedOutOfARotationWithSeniors()
+    {
+        _grants.Setup(g => g.HasGrantAsync(Caller, "AdminAccess")).ReturnsAsync(true);
+        PutOnRotation(Employee, Senior);
+
+        await EditModel("Renamed").OnPostEditAsync();
+
+        (await StoredHomeTypeAsync()).Name.Should().Be("Renamed");
+    }
+
+    [Fact]
+    public async Task Delete_ARotationHoldingSomebodyAboveTheCaller_IsRefused_AndTheSeniorKeepsTheirRotation()
+    {
+        PutOnRotation(Senior);
+        var model = BuildModel();
+
+        var result = await model.OnPostDeleteAsync(_homeType);
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        model.TempData["ErrorMessage"].Should().Be("HomeTypes_RotationHasSeniorUsers");
+        (await _db.HomeTypes.IgnoreQueryFilters().AnyAsync(h => h.Id == _homeType)).Should().BeTrue();
+        (await HomeTypeOfAsync(Senior)).Should().Be(_homeType);
+    }
+
+    [Fact]
+    public async Task Delete_ARotationOfEmployees_StillWorks()
+    {
+        PutOnRotation(Employee);
+
+        await BuildModel().OnPostDeleteAsync(_homeType);
+
+        (await _db.HomeTypes.IgnoreQueryFilters().AnyAsync(h => h.Id == _homeType)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ToggleActive_ARotationHoldingSomebodyAboveTheCaller_IsRefused_AndStaysActive()
+    {
+        PutOnRotation(Senior);
+        var model = BuildModel();
+
+        await model.OnPostToggleActiveAsync(_homeType);
+
+        model.TempData["ErrorMessage"].Should().Be("HomeTypes_RotationHasSeniorUsers");
+        (await StoredHomeTypeAsync()).IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Generate_ARotationHoldingSomebodyAboveTheCaller_IsRefused_AndNothingIsGenerated()
+    {
+        PutOnRotation(Employee, Senior);
+        var model = BuildModel();
+        model.GenerateHomeTypeId = _homeType;
+        model.GenerateStartDate = "2030-01-01";
+        model.GenerateEndDate = "2030-03-01";
+        model.GenerateMode = "overwrite";
+
+        await model.OnPostGenerateAsync();
+
+        model.TempData["ErrorMessage"].Should().Be("HomeTypes_RotationHasSeniorUsers");
+        (await _db.ShiftAssignments.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task OnGet_ExposesTheLockedRotationsAndTheActableUsers_ForTheButtons()
+    {
+        var other = new HomeType { CompanyId = 11, MoleculeId = Molecule, Name = "Other", IsActive = true, CreatedBy = Caller };
+        _db.HomeTypes.Add(other);
+        _db.SaveChanges();
+        PutOnRotation(Employee, Senior);                       // _homeType holds the senior
+        _db.Users.Single(u => u.Id == Peer).HomeTypeId = other.Id; // "Other" holds only a peer
+        _db.SaveChanges();
+        var model = BuildModel();
+
+        await model.OnGetAsync();
+
+        model.LockedHomeTypeIds.Should().BeEquivalentTo(new[] { _homeType });
+        model.ActableUserIds.Should().BeEquivalentTo(new[] { Employee, Peer });
+    }
+
     // ---------------------------------------------------------------- molecule scope (unchanged by the grant)
 
     [Fact]

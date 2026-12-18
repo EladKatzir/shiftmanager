@@ -44,6 +44,12 @@
                     }
                 </td>
                 <td>
+                    @if (Model.LockedHomeTypeIds.Contains(ht.Id))
+                    {
+                        <span class="home-types-table__locked"><loc key="HomeType_LockedBySenior" /></span>
+                    }
+                    else
+                    {
                     <div class="home-types-table__actions">
                         <button type="button" class="btn btn--sm btn--primary" data-home-type-edit
                                 data-home-type-id="@ht.Id"
@@ -73,6 +79,7 @@
                             <button type="submit" class="btn btn--sm btn--danger"><loc key="Delete" /></button>
                         </form>
                     </div>
+                    }
                 </td>
             </tr>
             <!-- People on this rotation -->
@@ -88,6 +95,8 @@
                                 {
                                     <li>
                                         <span>@user.DisplayName</span>
+                                        @if (Model.ActableUserIds.Contains(user.UserId))
+                                        {
                                         <div class="home-types-users__buttons">
                                             <button type="button" class="btn btn--sm btn--outline"
                                                     data-home-type-override
@@ -108,6 +117,7 @@
                                                 </button>
                                             </form>
                                         </div>
+                                        }
                                     </li>
                                 }
                             </ul>

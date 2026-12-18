@@ -27,7 +27,8 @@ public sealed record UserRowExtras(string? HomeTypeLabel, QualificationChip? Qua
 /// </summary>
 public static class QualificationsParser
 {
-    private static readonly char[] JsonStructure = { '[', ']', '{', '}', '"' };
+    // A double quote is NOT here: it is the gershayim of a Hebrew acronym (מ"כ, מפ"צ), which legacy comma lists do contain.
+    private static readonly char[] JsonStructure = { '[', ']', '{', '}' };
 
     public static IReadOnlyList<string> Parse(string? stored)
     {
@@ -55,7 +56,7 @@ public static class QualificationsParser
         }
         else
         {
-            // legacy: "Pilot, Medic"; an item that still carries JSON punctuation is a damaged value, not a qualification
+            // legacy: "Pilot, Medic"; an item that still carries JSON brackets is a damaged value, not a qualification
             candidates = trimmed.Split(',').Where(item => item.IndexOfAny(JsonStructure) < 0);
         }
 
@@ -87,6 +88,8 @@ public static class UserRowExtrasBuilder
         var typeIds = list.Where(u => u.HomeTypeId.HasValue).Select(u => u.HomeTypeId!.Value).Distinct().ToList();
 
         var labels = new Dictionary<int, string>();
+        var labelMolecule = new Dictionary<int, int>();
+        Dictionary<int, int?>? deskMolecule = null;
         if (typeIds.Count > 0)
         {
             var hebrew = CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.OrdinalIgnoreCase);
@@ -95,10 +98,25 @@ public static class UserRowExtrasBuilder
             var rows = await db.HomeTypes
                 .IgnoreQueryFilters()
                 .Where(h => typeIds.Contains(h.Id) && h.IsActive && (moleculeId == null || h.MoleculeId == moleculeId))
-                .Select(h => new { h.Id, h.Name, h.NameHe })
+                .Select(h => new { h.Id, h.Name, h.NameHe, h.MoleculeId })
                 .ToListAsync();
             foreach (var row in rows)
+            {
                 labels[row.Id] = hebrew && !string.IsNullOrWhiteSpace(row.NameHe) ? row.NameHe! : row.Name;
+                labelMolecule[row.Id] = row.MoleculeId;
+            }
+
+            // No molecule given (Overview, Team): each person's OWN desk decides whether the rotation is theirs. A user whose primary
+            // desk moved to another molecule keeps their old HomeTypeId; it must not be shown (the sync gives them no rows either).
+            if (moleculeId == null && rows.Count > 0)
+            {
+                var companyIds = list.Where(u => u.HomeTypeId.HasValue).Select(u => u.CompanyId).Distinct().ToList();
+                // SECURITY-AUDITED: SAFE - reads only the molecule id of the desks the listed users belong to (explicit ids).
+                deskMolecule = await db.Companies
+                    .IgnoreQueryFilters()
+                    .Where(c => companyIds.Contains(c.Id))
+                    .ToDictionaryAsync(c => c.Id, c => c.MoleculeId);
+            }
         }
 
         var map = new Dictionary<int, UserRowExtras>();
@@ -108,6 +126,9 @@ public static class UserRowExtrasBuilder
                 continue;
 
             string? label = user.HomeTypeId.HasValue && labels.TryGetValue(user.HomeTypeId.Value, out var l) && !string.IsNullOrWhiteSpace(l) ? l : null;
+            // a desk that is known to sit in another molecule than the rotation's: not their rotation (an unknown desk is given the benefit of the doubt)
+            if (label != null && deskMolecule != null && deskMolecule.TryGetValue(user.CompanyId, out var deskMol) && deskMol != labelMolecule[user.HomeTypeId!.Value])
+                label = null;
 
             QualificationChip? chip = null;
             var qualifications = QualificationsParser.Parse(user.Certifications);

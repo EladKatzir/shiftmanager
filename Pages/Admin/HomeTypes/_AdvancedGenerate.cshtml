@@ -3,18 +3,24 @@
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
 @* The date-range generator, tucked away: assigning a person already fills their home days four months ahead and keeps topping them up. *@
-@if (Model.HomeTypes.Any())
+@{ var generatable = Model.HomeTypes.Where(h => !Model.LockedHomeTypeIds.Contains(h.Id)).ToList(); }
+@if (generatable.Any())
 {
     <details class="home-types-advanced">
         <summary><loc key="HomeType_Advanced" /></summary>
         <div class="home-types-advanced__body">
             <p class="form-help"><loc key="HomeType_Advanced_Help" /></p>
-            <form method="post" asp-page-handler="Generate">
+            <form method="post" asp-page-handler="Generate"
+                  data-confirm-modal
+                  data-confirm-title="@Localizer["HomeType_ConfirmGenerate_Title"]"
+                  data-confirm-message="@Localizer["HomeType_ConfirmGenerate"]"
+                  data-confirm-action="@Localizer["Generate"]"
+                  data-confirm-level="warning">
                 @Html.AntiForgeryToken()
                 <div class="form-group">
                     <label for="generate-ht-id"><loc key="HomeTypes" /></label>
                     <select name="GenerateHomeTypeId" id="generate-ht-id" class="form-input">
-                        @foreach (var ht in Model.HomeTypes)
+                        @foreach (var ht in generatable)
                         {
                             <option value="@ht.Id">@ht.Name</option>
                         }

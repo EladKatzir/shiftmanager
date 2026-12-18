@@ -113,3 +113,6 @@
 .home-types-override[hidden] { display: none; }
 .home-types-override .modal-content { max-width: 520px; width: 90%; padding: var(--space-4); }
 .home-types-override .modal-actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-3); }
+
+/* A rotation that holds somebody more senior than the viewer: no edit / switch off / delete buttons, a quiet explanation instead. */
+.home-types-table__locked { color: var(--text-muted); font-size: 0.85em; }

@@ -84,6 +84,13 @@ public sealed class UserRowExtrasBuilderTests : IDisposable
     }
 
     [Fact]
+    public void Parse_LegacyHebrewAcronymWithQuote_IsKept()
+    {
+        // the double quote is the gershayim of an acronym (מ"כ, מפ"צ), not a JSON fragment
+        QualificationsParser.Parse("מ\"כ, חובש, מפ\"צ").Should().Equal("מ\"כ", "חובש", "מפ\"צ");
+    }
+
+    [Fact]
     public void Parse_HebrewValues_AreKeptAsTyped()
     {
         QualificationsParser.Parse("[\"קורס מפקדים\",\"חובש\"]").Should().Equal("קורס מפקדים", "חובש");
@@ -197,6 +204,25 @@ public sealed class UserRowExtrasBuilderTests : IDisposable
         var map = await UserRowExtrasBuilder.BuildAsync(_db, new[] { User(1, homeTypeId: ht.Id) });
 
         map[1].HomeTypeLabel.Should().Be("Rotation A");
+    }
+
+    [Fact]
+    public async Task Build_NoMoleculeGiven_AUserWhoseDeskSitsInAnotherMoleculeThanTheRotation_GetsNoLabel()
+    {
+        // Overview / Team pass no molecule. A user whose primary desk moved to another molecule keeps their old HomeTypeId; the sync
+        // gives them no rows from it, so the calendar must not label them with it either.
+        _db.Companies.AddRange(
+            new Company { Id = 1, MoleculeId = 1, Name = "C1", DisplayName = "C1" },
+            new Company { Id = 2, MoleculeId = 2, Name = "C2", DisplayName = "C2" });
+        _db.SaveChanges();
+        var ht = AddHomeType("Rotation A", moleculeId: 1);
+        var stayed = User(1, homeTypeId: ht.Id);                                  // desk 1 = molecule 1: the rotation's own
+        var moved = User(2, homeTypeId: ht.Id); moved.CompanyId = 2;              // desk 2 = molecule 2
+
+        var map = await UserRowExtrasBuilder.BuildAsync(_db, new[] { stayed, moved });
+
+        map[1].HomeTypeLabel.Should().Be("Rotation A");
+        map[2].HomeTypeLabel.Should().BeNull();
     }
 
     [Fact]

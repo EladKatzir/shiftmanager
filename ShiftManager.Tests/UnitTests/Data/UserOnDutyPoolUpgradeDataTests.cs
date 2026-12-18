@@ -101,7 +101,7 @@ public sealed class UserOnDutyPoolUpgradeDataTests : IDisposable
     /// <summary>Realistic rows in the older tables only; the model's newer DbSet is simply never touched.</summary>
     private async Task SeedRealisticRowsAsync()
     {
-        await using var ctx = PreP008DatabaseTemplate.Context(_cs);
+        await using var ctx = PreP008DatabaseTemplate.OlderSchemaContext(_cs);
         var project = new Project { Name = "P", DisplayName = "P" };
         ctx.Projects.Add(project);
         await ctx.SaveChangesAsync();

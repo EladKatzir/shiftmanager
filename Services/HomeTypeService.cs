@@ -259,10 +259,12 @@ public class HomeTypeService : IHomeTypeService
         // Handle re-generation mode
         if (mode == RegenerationMode.OverwriteAll)
         {
-            // Remove existing HOME-family assignments in range (HOME, HOME_PM, HOME_AM)
+            // Remove existing HOME-family assignments in range (HOME, HOME_PM, HOME_AM). The rows that come from an approved
+            // vacation / After request (SourceTimeOffRequestId) are the request's own calendar days, not rotation days: they stay.
             var existingHomeAssignments = await _db.ShiftAssignments
                 .IgnoreQueryFilters()
                 .Where(sa => sa.UserId.HasValue && userIds.Contains(sa.UserId.Value)
+                    && sa.SourceTimeOffRequestId == null
                     && (sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME
                      || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_PM
                      || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_AM)
@@ -315,11 +317,14 @@ public class HomeTypeService : IHomeTypeService
         }
 
         // Batch-load existing ShiftInstances for the HOME ShiftType in the date range (single query)
-        var existingInstances = await _db.ShiftInstances
-            .IgnoreQueryFilters()
-            .Where(si => si.ShiftTypeId == homeShiftType.Id
-                && si.WorkDate >= startDate && si.WorkDate <= endDate)
-            .ToDictionaryAsync(si => si.WorkDate);
+        // (two instances on one date would make a plain ToDictionary throw on every assign, edit and daily top-up: take the oldest)
+        var existingInstances = (await _db.ShiftInstances
+                .IgnoreQueryFilters()
+                .Where(si => si.ShiftTypeId == homeShiftType.Id
+                    && si.WorkDate >= startDate && si.WorkDate <= endDate)
+                .ToListAsync())
+            .GroupBy(si => si.WorkDate)
+            .ToDictionary(g => g.Key, g => g.OrderBy(si => si.Id).First());
 
         // Create all missing ShiftInstances in a single batch
         var missingDates = allNeededDates.Where(d => !existingInstances.ContainsKey(d)).ToList();
@@ -548,7 +553,7 @@ public class HomeTypeService : IHomeTypeService
             foreach (var user in users)
                 removed += await RemoveGeneratedHomeAsync(user.Id, from);
 
-            foreach (var group in users.Where(u => u.HomeTypeId.HasValue && homeTypes.ContainsKey(u.HomeTypeId.Value))
+            foreach (var group in users.Where(u => OnTheirOwnRotation(u, homeTypes, companyMolecule))
                          .GroupBy(u => u.HomeTypeId!.Value))
             {
                 if (from <= horizonEnd)
@@ -568,7 +573,7 @@ public class HomeTypeService : IHomeTypeService
                 ht.LastGeneratedAt = DateTime.UtcNow;
             }
 
-            foreach (var user in users.Where(u => !u.HomeTypeId.HasValue || !homeTypes.ContainsKey(u.HomeTypeId.Value)))
+            foreach (var user in users.Where(u => !OnTheirOwnRotation(u, homeTypes, companyMolecule)))
                 user.HomeGeneratedThrough = null;
 
             await _db.SaveChangesAsync();
@@ -599,7 +604,7 @@ public class HomeTypeService : IHomeTypeService
         var homeTypes = await EffectiveHomeTypesAsync(users, companyMolecule);
 
         var due = users
-            .Where(u => homeTypes.ContainsKey(u.HomeTypeId!.Value))
+            .Where(u => OnTheirOwnRotation(u, homeTypes, companyMolecule))
             .Select(u => new
             {
                 User = u,
@@ -620,9 +625,14 @@ public class HomeTypeService : IHomeTypeService
                 var members = group.Select(x => x.User).ToList();
                 var result = await GenerateHomeShiftsAsync(group.Key.Item1, group.Key.Item2, end,
                     members.Select(u => u.Id).ToList(), 0, RegenerationMode.KeepManualChanges);
-                foreach (var user in members)
-                    user.HomeGeneratedThrough = end;
-                await _db.SaveChangesAsync();
+                // Written straight to the table, not through tracked entities: after an earlier group failed the change tracker was
+                // cleared, and a tracked save of the detached users of THIS group would have written nothing (the horizon of every
+                // group after a failure was lost, so its manually deleted days came back on the next run).
+                var memberIds = members.Select(u => u.Id).ToList();
+                // SECURITY-AUDITED: SAFE - system bookkeeping of the users this very run just generated for (explicit ids); there is no request user.
+                await _db.Users.IgnoreQueryFilters()
+                    .Where(u => memberIds.Contains(u.Id))
+                    .ExecuteUpdateAsync(set => set.SetProperty(u => u.HomeGeneratedThrough, end));
                 total += result.Created;
                 if (result.Created > 0) touched.AddRange(members);
             }
@@ -656,6 +666,16 @@ public class HomeTypeService : IHomeTypeService
         foreach (var id in wrongMolecule) types.Remove(id);
         return types;
     }
+
+    /// <summary>
+    /// Whether this person's hometype counts FOR THEM: it is one of <paramref name="homeTypes"/> (it exists and is active) and belongs to the
+    /// molecule of THEIR desk. <see cref="EffectiveHomeTypesAsync"/> keeps a rotation when any user on it fits; this is the per-person
+    /// check, so a user whose primary desk moved to another molecule never gets rows from the rotation they were left on.
+    /// </summary>
+    private static bool OnTheirOwnRotation(AppUser user, Dictionary<int, HomeType> homeTypes, Dictionary<int, int?> companyMolecule)
+        => user.HomeTypeId.HasValue
+           && homeTypes.TryGetValue(user.HomeTypeId.Value, out var homeType)
+           && companyMolecule.GetValueOrDefault(user.CompanyId) == homeType.MoleculeId;
 
     private async Task<Dictionary<int, int?>> MoleculeByCompanyAsync(List<int> companyIds)
         => await _db.Companies.IgnoreQueryFilters()

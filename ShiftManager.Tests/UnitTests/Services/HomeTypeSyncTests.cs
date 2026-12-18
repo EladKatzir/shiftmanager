@@ -536,6 +536,87 @@ public sealed class HomeTypeSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task TopUp_AFailingRotation_DoesNotLoseTheHorizonOfTheRotationsAfterIt()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var b = AddHomeType("B", DayOfWeek.Monday);
+        var ua = AddUser(a.Id);   // first group: its announce throws
+        var ub = AddUser(b.Id);   // second group: must still be recorded as generated
+        _broadcaster.SetupSequence(x => x.NotifyShiftTypeAsync(It.IsAny<int>(), It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("boom"))
+            .Returns(Task.CompletedTask);
+
+        await _service.TopUpHorizonAsync(Today);
+
+        (await ReloadUserAsync(ub.Id)).HomeGeneratedThrough.Should().Be(HorizonEnd,
+            "the failure of an earlier rotation must not detach the people of the later ones: their horizon is written, so a day the owner " +
+            "deletes by hand is not generated again by the next run");
+        (await ReloadUserAsync(ua.Id)).HomeGeneratedThrough.Should().BeNull("the failed rotation is picked up again by the next run");
+    }
+
+    [Fact]
+    public async Task TopUp_AUserWhoseDeskMovedToAnotherMolecule_GetsNothingFromTheRotationTheyWereLeftOn()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);          // molecule 1
+        var stays = AddUser(a.Id, CompanyOne);
+        var moved = AddUser(a.Id, CompanyTwo);                // primary desk now in molecule 2, HomeTypeId untouched
+
+        await _service.TopUpHorizonAsync(Today);
+
+        (await RowsAsync(stays.Id)).Should().NotBeEmpty();
+        (await RowsAsync(moved.Id)).Should().BeEmpty("the sync and the top-up check the rotation against EACH person's desk, not against the first person who fits");
+        (await ReloadUserAsync(moved.Id)).HomeGeneratedThrough.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Sync_AUserWhoseDeskMovedToAnotherMolecule_GetsNothingFromTheRotationTheyWereLeftOn()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var stays = AddUser(a.Id, CompanyOne);
+        var moved = AddUser(a.Id, CompanyTwo);
+
+        await _service.SyncHomeTypeUsersAsync(a.Id, 1);
+
+        (await RowsAsync(stays.Id)).Should().NotBeEmpty();
+        (await RowsAsync(moved.Id)).Should().BeEmpty();
+        (await ReloadUserAsync(moved.Id)).HomeGeneratedThrough.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Generate_TwoHomeInstancesOnTheSameDay_DoesNotThrow_AndUsesTheOlderOne()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var u = AddUser(a.Id);
+        var sunday = Next(DayOfWeek.Sunday, 1);
+        var st = EnsureType(ShiftType.KEY_HOME);
+        var older = new ShiftInstance { ShiftTypeId = st.Id, CompanyId = CompanyOne, WorkDate = sunday, StaffingRequired = 99 };
+        var newer = new ShiftInstance { ShiftTypeId = st.Id, CompanyId = CompanyOne, WorkDate = sunday, StaffingRequired = 99 };
+        _db.ShiftInstances.AddRange(older, newer);
+        _db.SaveChanges();
+
+        var act = async () => await _service.GenerateHomeShiftsAsync(a.Id, Today, Today.AddDays(28), new List<int> { u.Id }, 1);
+
+        await act.Should().NotThrowAsync("a duplicate HOME instance used to make every assign, edit and daily top-up throw");
+        var onThatDay = _db.ShiftAssignments.IgnoreQueryFilters().Where(r => r.UserId == u.Id && r.ShiftInstance.WorkDate == sunday).ToList();
+        onThatDay.Should().ContainSingle().Which.ShiftInstanceId.Should().Be(older.Id);
+    }
+
+    [Fact]
+    public async Task Generate_OverwriteAll_KeepsTheRowsOfAnApprovedTimeOffRequest_ButReplacesManualOnes()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var u = AddUser(a.Id);
+        var manual = AddRow(u, Next(DayOfWeek.Wednesday, 1));
+        var vacation = AddRow(u, Next(DayOfWeek.Thursday, 1), timeOffId: 4242);
+
+        await _service.GenerateHomeShiftsAsync(a.Id, Today, Today.AddDays(60), new List<int> { u.Id }, 1, RegenerationMode.OverwriteAll);
+
+        var ids = (await RowsAsync(u.Id)).Select(r => r.Id).ToList();
+        ids.Should().Contain(vacation, "a row from an approved vacation / After request is the request's own calendar day");
+        ids.Should().NotContain(manual, "overwrite means overwrite: the hand-added day is replaced (the page warns before it happens)");
+    }
+
+    [Fact]
     public async Task TopUp_BroadcastsOncePerDeskThatChanged()
     {
         var a = AddHomeType("A", DayOfWeek.Sunday);
