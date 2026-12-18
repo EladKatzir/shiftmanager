@@ -18925,6 +18925,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditDetails_Truncated" xml:space="preserve">
     <value>Some values were shortened.</value>
   </data>
+  <data name="AuditDetails_NoChangesRecorded" xml:space="preserve">
+    <value>No individual changes were recorded for this operation.</value>
+  </data>
   <data name="AuditLog_HideAutomatic" xml:space="preserve">
     <value>Hide automatic change records</value>
   </data>

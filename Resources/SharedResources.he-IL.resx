@@ -18885,6 +18885,9 @@
   <data name="AuditDetails_Truncated" xml:space="preserve">
     <value>חלק מהערכים קוצרו.</value>
   </data>
+  <data name="AuditDetails_NoChangesRecorded" xml:space="preserve">
+    <value>לא נרשמו שינויים בודדים עבור פעולה זו.</value>
+  </data>
   <data name="AuditLog_HideAutomatic" xml:space="preserve">
     <value>הסתרת רישומי שינוי אוטומטיים</value>
   </data>

@@ -121,6 +121,11 @@ else if (bulkLines.Count > 0)
         }
     </ul>
 }
+else if (parsed != null && string.Equals(parsed.Op, "Bulk", StringComparison.Ordinal))
+{
+    // A bulk summary with no counts (a commit that changed only what the capture does not track): one line, not the raw JSON.
+    <p class="audit-bulk-empty">@Localizer["AuditDetails_NoChangesRecorded"]</p>
+}
 else
 {
     <pre class="details-pre">@details</pre>
