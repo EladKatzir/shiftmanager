@@ -137,6 +137,35 @@ public class IndexModel : PageModel
         return text;
     }
 
+    private static DateOnly SnapToMonday(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+    /// <summary>
+    /// The rule the editor card describes, or the resx key of what is missing. A week outside the cycle counts as not chosen.
+    /// <paramref name="keepAnchor"/> is the anchor already stored for the rotation being edited: posting it back unchanged keeps it as it is
+    /// (an older rotation may have a non-Monday anchor, and moving it to a Monday would shift its weeks).
+    /// </summary>
+    private (DerivedRotationRule? Rule, string? ErrorKey) BuildRule(DateOnly? keepAnchor = null)
+    {
+        var cycle = Math.Clamp(RuleCycleWeeks, 1, 12);
+        var days = RuleHomeDays?.Where(Enum.IsDefined).Distinct().ToList() ?? new List<DayOfWeek>();
+        var weeks = RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < cycle).ToList() ?? new List<int>();
+        if (days.Count == 0 || weeks.Count == 0)
+            return (null, "HomeTypes_RuleIncomplete");
+        // The cycle counts weeks from the anchor, and weeks run Monday to Sunday: any other date is moved to its Monday.
+        var anchor = keepAnchor == RuleAnchor ? RuleAnchor : SnapToMonday(RuleAnchor);
+        return (new DerivedRotationRule(cycle, days, weeks, anchor, null, null), null);
+    }
+
+    /// <summary>"4-week cycle · home on Sunday, Monday · Week 2" in the language <paramref name="localizer"/> resolves to, from the rule fields of the list row.</summary>
+    public static string DescribeRule(IStringLocalizer<SharedResources> localizer, HomeTypeDto dto)
+    {
+        if (dto.CycleWeeks is not int cycle || dto.HomeDays is not { Count: > 0 } days || dto.WeekOffsets is not { Count: > 0 } weeks)
+            return localizer["HomeType_NoRuleSummary"].Value;
+        var dayNames = string.Join(", ", days.Select(d => localizer[d.ToString()].Value));
+        var weekNames = string.Join(", ", weeks.Select(w => localizer["HomeType_WeekN", w + 1].Value));
+        return localizer["HomeType_CycleSummary", cycle, dayNames, weekNames].Value;
+    }
+
     private static DateOnly NextMonday()
     {
         var t = DateOnly.FromDateTime(DateTime.Today);
@@ -257,7 +286,9 @@ public class IndexModel : PageModel
                 {
                     Id = h.Id,
                     Name = h.Name,
-                    NeedsRegen = h.LastGeneratedAt == null || h.UpdatedAt > h.LastGeneratedAt,
+                    // Only a rotation that has people and whose calendars are behind its rule: the sync keeps them in line
+                    // on every change, so this shows only when a sync could not run (or for people assigned before it existed).
+                    NeedsRegen = userCounts.GetValueOrDefault(h.Id, 0) > 0 && (h.LastGeneratedAt == null || h.UpdatedAt > h.LastGeneratedAt),
                     LastGeneratedAt = h.LastGeneratedAt,
                     UserCount = userCounts.TryGetValue(h.Id, out var c) ? c : 0
                 })
@@ -271,24 +302,28 @@ public class IndexModel : PageModel
         if (!int.TryParse(userIdClaim, out var currentUserId))
             return RedirectToPage();
 
-        // Build rule directly from bind properties (Task 25 — rule-first editor)
-        var rule = new DerivedRotationRule(
-            CycleWeeks: Math.Clamp(RuleCycleWeeks, 1, 12),
-            HomeDays: RuleHomeDays?.Distinct().ToList() ?? new List<DayOfWeek>(),
-            WeekOffsets: RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < Math.Clamp(RuleCycleWeeks, 1, 12)).ToList() ?? new List<int>(),
-            Anchor: RuleAnchor,
-            StartTime: null,
-            EndTime: null);
-
         // PT-36: the molecule the rotation is created in must be inside the caller's scope.
         if (!await CallerCoversAsync(CreateMoleculeId))
             return Forbid();
+
+        // Build the rule from the editor card (Task 25 — rule-first editor); a nameless or dayless rotation is refused with a message.
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NameRequired"].Value;
+            return RedirectToPage(new { MoleculeId = CreateMoleculeId });
+        }
+        var (rule, ruleError) = BuildRule();
+        if (rule == null)
+        {
+            TempData["ErrorMessage"] = _localizer[ruleError!].Value;
+            return RedirectToPage(new { MoleculeId = CreateMoleculeId });
+        }
 
         // Resolve CompanyId from molecule
         var molecule = await _db.Molecules.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == CreateMoleculeId);
         if (molecule == null)
         {
-            TempData["ErrorMessage"] = "Invalid molecule";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_InvalidMolecule"].Value;
             return RedirectToPage(new { MoleculeId = CreateMoleculeId });
         }
 
@@ -301,7 +336,7 @@ public class IndexModel : PageModel
         var homeType = new HomeType
         {
             Name = Name.Trim(),
-            NameHe = NameHe?.Trim(),
+            NameHe = string.IsNullOrWhiteSpace(NameHe) ? null : NameHe.Trim(),
             MoleculeId = CreateMoleculeId,
             CompanyId = companyId,
             PatternJson = null, // legacy column unused for new rules
@@ -311,7 +346,7 @@ public class IndexModel : PageModel
         };
 
         await _homeTypeService.CreateHomeTypeAsync(homeType);
-        TempData["SuccessMessage"] = $"Created home type: {homeType.Name}";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Created", homeType.Name].Value;
 
         return RedirectToPage(new { MoleculeId = CreateMoleculeId });
     }
@@ -321,7 +356,7 @@ public class IndexModel : PageModel
         var ht = await _homeTypeService.GetHomeTypeAsync(EditId);
         if (ht == null)
         {
-            TempData["ErrorMessage"] = "Home type not found";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NotFound"].Value;
             return RedirectToPage();
         }
 
@@ -329,18 +364,23 @@ public class IndexModel : PageModel
         if (!await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
 
-        ht.Name = EditName.Trim();
-        ht.NameHe = EditNameHe?.Trim();
+        // The editor card posts Name / NameHe in both modes; EditName / EditNameHe stay for a direct post.
+        var newName = (string.IsNullOrWhiteSpace(EditName) ? Name : EditName)?.Trim();
+        var newNameHe = (string.IsNullOrWhiteSpace(EditNameHe) ? NameHe : EditNameHe)?.Trim();
+        DateOnly? storedAnchor = null;
+        try { storedAnchor = JsonSerializer.Deserialize<DerivedRotationRule>(ht.DerivedRule ?? "")?.Anchor; }
+        catch (JsonException) { /* an unreadable stored rule has no anchor to keep */ }
+        var (rule, ruleError) = string.IsNullOrWhiteSpace(newName) ? (null, "HomeTypes_NameRequired") : BuildRule(storedAnchor);
+        if (rule == null)
+        {
+            // Nothing is saved: the entity is tracked, so put back what was read before anything could be flushed.
+            await _db.Entry(ht).ReloadAsync();
+            TempData["ErrorMessage"] = _localizer[ruleError!].Value;
+            return RedirectToPage(new { MoleculeId = ht.MoleculeId });
+        }
 
-        // Build rule from bind properties (Task 25 — rule-first editor)
-        var rule = new DerivedRotationRule(
-            CycleWeeks: Math.Clamp(RuleCycleWeeks, 1, 12),
-            HomeDays: RuleHomeDays?.Distinct().ToList() ?? new List<DayOfWeek>(),
-            WeekOffsets: RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < Math.Clamp(RuleCycleWeeks, 1, 12)).ToList() ?? new List<int>(),
-            Anchor: RuleAnchor,
-            StartTime: null,
-            EndTime: null);
-
+        ht.Name = newName!;
+        ht.NameHe = string.IsNullOrWhiteSpace(newNameHe) ? null : newNameHe;
         ht.DerivedRule = JsonSerializer.Serialize(rule);
         ht.PatternJson = null;
         ht.UpdatedAt = DateTime.UtcNow;
@@ -350,7 +390,7 @@ public class IndexModel : PageModel
         // The rule, the name or both changed: bring every assigned user's calendar rows in line (and refresh the open calendars,
         // whose sub-labels show the name). This also clears the "regenerate" banner.
         var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
-        TempData["SuccessMessage"] = $"Updated: {ht.Name}. {SyncSummary(sync)}";
+        TempData["SuccessMessage"] = $"{_localizer["HomeTypes_Updated", ht.Name].Value}. {SyncSummary(sync)}";
 
         return RedirectToPage(new { MoleculeId = ht.MoleculeId });
     }
@@ -364,7 +404,7 @@ public class IndexModel : PageModel
 
         var moleculeId = ht?.MoleculeId;
         await _homeTypeService.DeleteHomeTypeAsync(id);
-        TempData["SuccessMessage"] = "Deleted";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Deleted"].Value;
 
         return RedirectToPage(new { MoleculeId = moleculeId });
     }
@@ -412,7 +452,7 @@ public class IndexModel : PageModel
         if (allowed.Count > 0)
             await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, allowed);
 
-        var assignedText = $"Assigned {allowed.Count} user(s)";
+        var assignedText = _localizer["HomeTypes_Assigned", allowed.Count].Value;
         if (skippedSenior > 0)
             assignedText += ". " + _localizer["HomeTypes_SkippedSenior", skippedSenior].Value;
         TempData[allowed.Count > 0 ? "SuccessMessage" : "ErrorMessage"] = assignedText;
@@ -435,10 +475,28 @@ public class IndexModel : PageModel
             return Forbid();
 
         await _homeTypeService.UnassignUserAsync(UnassignHomeTypeId, UnassignUserId);
-        TempData["SuccessMessage"] = "User unassigned";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Unassigned"].Value;
 
         var ht = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
+    }
+
+    /// <summary>The banner's "update the calendars now": the same sync every edit runs, for the people of one rotation.</summary>
+    public async Task<IActionResult> OnPostResyncAsync(int id)
+    {
+        var ht = await _homeTypeService.GetHomeTypeAsync(id);
+        if (ht == null)
+        {
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NotFound"].Value;
+            return RedirectToPage();
+        }
+        // PT-36
+        if (!await CallerCoversAsync(ht.MoleculeId))
+            return Forbid();
+
+        var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+        TempData["SuccessMessage"] = SyncSummary(sync);
+        return RedirectToPage(new { MoleculeId = ht.MoleculeId });
     }
 
     public async Task<IActionResult> OnPostGenerateAsync()
@@ -467,7 +525,7 @@ public class IndexModel : PageModel
 
         if (userIds.Count == 0)
         {
-            TempData["ErrorMessage"] = "No users assigned to this home type";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NoUsersToGenerate"].Value;
             var homeType = await _homeTypeService.GetHomeTypeAsync(GenerateHomeTypeId);
             return RedirectToPage(new { MoleculeId = homeType?.MoleculeId });
         }
@@ -483,7 +541,7 @@ public class IndexModel : PageModel
             await _db.SaveChangesAsync();
         }
 
-        TempData["SuccessMessage"] = $"Generated {result.Created} HOME shifts. Skipped: {result.Skipped}. Conflicts: {result.Conflicts.Count}";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Generated", result.Created, result.Skipped, result.Conflicts.Count].Value;
 
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }

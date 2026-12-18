@@ -2,7 +2,10 @@ using ShiftManager.Models;
 
 namespace ShiftManager.Services;
 
-public record HomeTypeDto(int Id, string Name, string? NameHe, int MoleculeId, int UserCount, string? CycleDescription, bool IsActive);
+/// <param name="CycleDescription">The English one-line summary (kept for older callers); pages build their own localized summary from the rule fields below.</param>
+/// <param name="CycleWeeks">The rule, for the edit form's prefill and the localized summary; null when the rotation has no usable rule.</param>
+public record HomeTypeDto(int Id, string Name, string? NameHe, int MoleculeId, int UserCount, string? CycleDescription, bool IsActive,
+    int? CycleWeeks = null, List<DayOfWeek>? HomeDays = null, List<int>? WeekOffsets = null, DateOnly? Anchor = null);
 
 public record GenerationConflict(DateOnly Date, int UserId, string UserName, string Reason);
 

@@ -1,0 +1,78 @@
+@model ShiftManager.Pages.Admin.HomeTypes.IndexModel
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@* One card for both "new" and "edit": the Edit buttons of the list fill it in (home-type-editor.js) and swap the submit button;
+   without JavaScript it is simply the create form. *@
+<div class="card home-type-editor" id="home-type-editor" @(Model.HomeTypes.Any() ? "hidden" : "")>
+    <h3 id="home-type-editor-title" data-create-title="@Localizer["CreateHomeType"]" data-edit-title="@Localizer["HomeType_EditTitle"]"><loc key="CreateHomeType" /></h3>
+    <form method="post" id="home-type-form">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="CreateMoleculeId" value="@Model.MoleculeId" />
+        <input type="hidden" name="EditId" id="home-type-edit-id" value="0" />
+
+        <div class="form-group">
+            <label for="home-type-name"><loc key="Name" /></label>
+            <input type="text" name="Name" id="home-type-name" class="form-input" required maxlength="100" placeholder="@Localizer["HomeType_NamePlaceholder"]" />
+        </div>
+        <div class="form-group">
+            <label for="home-type-name-he"><loc key="HebrewName" /></label>
+            <input type="text" name="NameHe" id="home-type-name-he" class="form-input" maxlength="100" placeholder="@Localizer["HomeType_HeNamePlaceholder"]" />
+        </div>
+
+        <div class="rule-editor">
+            <div class="form-group">
+                <label asp-for="RuleCycleWeeks"><loc key="HomeType_CycleWeeks" /></label>
+                <input asp-for="RuleCycleWeeks" type="number" min="1" max="12" class="form-input home-type-editor__cycle" />
+                <small class="form-help"><loc key="HomeType_CycleWeeks_Help" /></small>
+            </div>
+
+            <div class="form-group">
+                <label><loc key="HomeType_HomeDays" /></label>
+                <div class="day-checkboxes home-type-editor__checks">
+                    @foreach (var d in Enum.GetValues<DayOfWeek>())
+                    {
+                        <label class="checkbox-inline">
+                            <input type="checkbox" name="RuleHomeDays" value="@((int)d)"
+                                   @(Model.RuleHomeDays.Contains(d) ? "checked=\"checked\"" : "") />
+                            @Localizer[d.ToString()]
+                        </label>
+                    }
+                </div>
+                <small class="form-help"><loc key="HomeType_HomeDays_Help" /></small>
+            </div>
+
+            <div class="form-group">
+                <label><loc key="HomeType_WeekOffsets" /></label>
+                <div class="week-offset-checkboxes home-type-editor__checks" id="week-offset-checkboxes" data-week-label="@Localizer["HomeType_WeekN", "{0}"]">
+                    @for (int i = 0; i < Math.Max(1, Math.Min(12, Model.RuleCycleWeeks)); i++)
+                    {
+                        <label class="checkbox-inline">
+                            <input type="checkbox" name="RuleWeekOffsets" value="@i"
+                                   @(Model.RuleWeekOffsets.Contains(i) ? "checked=\"checked\"" : "") />
+                            @Localizer["HomeType_WeekN", i + 1]
+                        </label>
+                    }
+                </div>
+                <small class="form-help"><loc key="HomeType_WeekOffsets_Help" /></small>
+            </div>
+
+            <div class="form-group">
+                <label asp-for="RuleAnchor"><loc key="HomeType_Anchor" /></label>
+                <input asp-for="RuleAnchor" type="date" class="form-input" />
+                <small class="form-help"><loc key="HomeType_Anchor_Help" /></small>
+            </div>
+        </div>
+
+        <div class="rule-preview">
+            <h4><loc key="HomeType_Preview_Title" /></h4>
+            <div id="rule-preview-calendar" class="rule-preview-calendar"></div>
+        </div>
+
+        <div class="home-type-editor__buttons">
+            <button type="submit" id="home-type-create-btn" class="btn btn--primary" asp-page-handler="Create"><loc key="Create" /></button>
+            <button type="submit" id="home-type-save-btn" class="btn btn--primary" asp-page-handler="Edit" hidden><loc key="Save" /></button>
+            <button type="button" id="home-type-cancel-btn" class="btn btn--outline"><loc key="Cancel" /></button>
+        </div>
+    </form>
+</div>

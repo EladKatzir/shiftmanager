@@ -29,6 +29,17 @@
         return y + '-' + m + '-' + d;
     };
 
+    // Weeks run Monday to Sunday and the cycle counts from the Monday of week 1: any other date is moved to its Monday,
+    // exactly as the server does on save. An anchor that is being edited unchanged (data-original) is left as it is.
+    const snapToMonday = (d) => {
+        const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+        return x;
+    };
+
+    // "Week {0}" in the page's language, written by the server on the checkbox container (data-week-label); no global key needed.
+    const weekLabel = (wrap, n) => (wrap.dataset.weekLabel || 'Week {0}').replace('{0}', n);
+
     const readRule = () => {
         const cycleEl = document.querySelector('[name=RuleCycleWeeks]');
         const cycle = Math.max(1, Math.min(12, parseInt((cycleEl && cycleEl.value) || '4', 10) || 4));
@@ -42,7 +53,9 @@
             .filter(n => !Number.isNaN(n));
 
         const anchorEl = document.querySelector('[name=RuleAnchor]');
-        const anchor = parseLocalDate(anchorEl && anchorEl.value) || new Date();
+        const typed = parseLocalDate(anchorEl && anchorEl.value) || new Date();
+        const keep = !!(anchorEl && anchorEl.dataset.original && anchorEl.dataset.original === anchorEl.value);
+        const anchor = keep ? typed : snapToMonday(typed);
 
         return { cycle: cycle, days: days, offsets: offsets, anchor: anchor };
     };
@@ -116,7 +129,7 @@
             const checked = currentlyChecked.has(i) ? 'checked="checked"' : '';
             html += '<label class="checkbox-inline" style="display: inline-flex; align-items: center; gap: var(--space-1);">'
                 + '<input type="checkbox" name="RuleWeekOffsets" value="' + i + '" ' + checked + ' />'
-                + ' Week ' + (i + 1)
+                + ' ' + weekLabel(wrap, i + 1)
                 + '</label>';
         }
         wrap.innerHTML = html;

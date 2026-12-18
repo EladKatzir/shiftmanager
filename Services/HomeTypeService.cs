@@ -49,7 +49,8 @@ public class HomeTypeService : IHomeTypeService
             return new HomeTypeDto(
                 ht.Id, ht.Name, ht.NameHe, ht.MoleculeId,
                 userCounts.GetValueOrDefault(ht.Id, 0),
-                cycleDesc, ht.IsActive);
+                cycleDesc, ht.IsActive,
+                rule?.CycleWeeks, rule?.HomeDays.OrderBy(d => (int)d).ToList(), rule?.WeekOffsets.OrderBy(w => w).ToList(), rule?.Anchor);
         }).ToList();
     }
 
