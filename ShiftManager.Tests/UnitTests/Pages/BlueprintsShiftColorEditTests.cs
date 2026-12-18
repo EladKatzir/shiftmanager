@@ -316,15 +316,14 @@ public sealed class BlueprintsShiftColorEditTests : IDisposable
     }
 
     [Fact]
-    public async Task AScheduleTableType_MadeOutsideMoleculeMode_HasNoMolecule_AndIsRefused_403()
+    public void AScheduleTableType_MadeOutsideMoleculeMode_CannotBeStored_SoNoUncolourableOneExists()
     {
-        // pins the documented limit: with no molecule the molecule-scope EditShiftTypes check cannot pass, so it is not colourable here
-        AddType(78, "CUSTOM_7C01DE55", ShiftScope.Molecule, moleculeId: null, areaId: null, companyId: K.DeskA, jobTypeId: K.Alhut);
+        // The plan assumed a type made outside molecule mode (the page posts moleculeId null; Scope keeps its default, Molecule) would be stored
+        // with no molecule and then be refused by the edit policy. The database refuses that row first (CK_ShiftType_Molecule_Scope, migration
+        // 20260324030331), so there is no such type to colour or to refuse: this pins the fact the documented limit rests on.
+        var act = () => AddType(78, "CUSTOM_7C01DE55", ShiftScope.Molecule, moleculeId: null, areaId: null, companyId: K.DeskA, jobTypeId: K.Alhut);
 
-        var result = await SaveAsync(K.EditorAll, 78, "#2E7D32");
-
-        Status(result).Should().Be(403);
-        (await StoredColourAsync(78)).Should().BeNull();
-        await NothingWrittenAsync();
+        var failure = act.Should().Throw<DbUpdateException>().Which;
+        failure.InnerException!.Message.Should().Contain("CK_ShiftType_Molecule_Scope");
     }
 }
