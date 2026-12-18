@@ -157,7 +157,8 @@ class Run:
         self.w = common.Window(db.first_clean_week(weeks=3))
         self.problems, self.notes, self.evidence = [], [], {"label": self.label, "window": self.w.d(0)}
         self.page_errors = []
-        self.cleanups = []                     # (name, fn) run in reverse in the finally
+        self.cleanups = []                     # (name, fn) run newest first after every section and again in the finally
+        self.leftovers = {}                    # name -> what could not be cleaned
         self.pref_before = {}                  # uid -> PreferredLanguage before
         self.pages = {}
         self.floors = {t: db.scalar(f"SELECT COALESCE(MAX(Id), 0) FROM {t}") for t in (
@@ -168,6 +169,16 @@ class Run:
 
     def want(self, name):
         return not self.only or name in self.only
+
+    def run_cleanups(self):
+        """Run (and empty) the cleanup stack, newest first.  Called after EVERY section, so one section's rows never change what the next one sees
+        (a person who still holds a shift is skipped by the home-type generation); the final ``finally`` calls it again as the safety net."""
+        while self.cleanups:
+            name, fn = self.cleanups.pop()
+            try:
+                fn()
+            except Exception as ex:  # noqa: BLE001 - recorded, never swallowed
+                self.leftovers[name] = f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
 
     def login(self, persona, remember_language=True):
         context, page = self.ctx.login(persona)
@@ -479,7 +490,7 @@ def sec_b2_capture(run):
     all_rows += rows
     note_rows(evidence, "b2/category-created", rows)
     if cat:
-        run.cleanups.append(("category", lambda: db.fixture_write("DELETE FROM ShiftCategories WHERE Id > ? AND Name = ?", (run.floors["ShiftCategories"], f"{run.label}-cat"), label=run.label)))
+        run.cleanups.append(("category", lambda: db.fixture_write("DELETE FROM ShiftCategories WHERE Id = ? AND Name LIKE ?", (cat, f"{run.label}-cat%"), label=run.label)))
         check(problems, [x["Action"] for x in autos(rows)] == ["Auto:ShiftCategory:Added"], f"b2: a created category writes ONE Auto:ShiftCategory:Added: {[compact(x) for x in rows]!r}")
         floor = audit_floor()
         r = ui.api_post(page, "/Owner/Blueprints?handler=RenameCategory", {"categoryId": cat, "name": f"{run.label}-cat2"})
@@ -1454,13 +1465,10 @@ def run(ctx):
             if r.want(name):
                 with Section(r.problems, name):
                     fn(r)
+                r.run_cleanups()
     finally:
-        leftovers = {}
-        for name, fn in reversed(r.cleanups):
-            try:
-                fn()
-            except Exception as ex:  # noqa: BLE001 - recorded, never swallowed
-                leftovers[name] = f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
+        r.run_cleanups()
+        leftovers = r.leftovers
         for persona, (uid, pref) in r.pref_before.items():
             try:
                 if pref and preferred_language(uid) != pref:
