@@ -348,6 +348,43 @@ public sealed class ShiftTypeColorCssScopeTests
     }
 
     [Fact]
+    public void ThePrintBlock_UndoesTheFadeOfAMonthCellOrWeekColumn_OnlyWhenItHoldsAColouredItem()
+    {
+        // site.css (past .55 / v2 .6, other-month .6 / v2 .4, no media query) and calendar.css (Week past .7) fade the whole container, and print.css does not
+        // undo it: a printed black item on an other-month day came out grey (about #999, 2.85:1). The screen restore sits inside @media screen, so print has its own.
+        var print = Rules().Where(r => r.InPrint).ToList();
+        var containers = new[] { ".calendar-cell.past-date", ".calendar-cell.other-month", ".week-column.past-date" };
+
+        foreach (var container in containers)
+        {
+            var restore = print.Where(r => r.Selector.StartsWith(container, StringComparison.Ordinal)).ToList();
+            restore.Should().ContainSingle("{0} is un-faded in print when it holds a coloured item", container);
+            restore[0].Selector.Should().Be(container + ":has(.shift-type-colored, .chip-type-colored)", "only a container that holds a coloured item is touched: any other print stays byte-identical");
+            restore[0].Declaration("opacity")!.Value.Should().Be("1");
+            restore[0].Declaration("opacity")!.Important.Should().BeTrue("the pages' own fade rules and the v2 / dark-mode variants each have their own specificity");
+            restore[0].Declaration("filter")!.Value.Should().Be("none");
+            restore[0].Declaration("filter")!.Important.Should().BeTrue();
+
+            // nothing outranks the restore: no other sheet states the container's fade with !important, and print.css does not touch it at all
+            foreach (var file in new[] { "site.css", "calendar.css", "print.css" })
+            {
+                var fades = SiteRules(file).Where(r => !r.InPrint || file == "print.css")
+                    .Where(r => r.Selector.Split(',').Any(s => s.Contains(container, StringComparison.Ordinal)) && (r.Has("opacity") || r.Has("filter"))).ToList();
+                if (file == "print.css") fades.Should().BeEmpty("print.css (linked after this file) must not state the opacity or filter of {0}", container);
+                else foreach (var fade in fades)
+                {
+                    (fade.Declaration("opacity")?.Important ?? false).Should().BeFalse("{0} in {1}: a !important opacity would outrank the restore", container, file);
+                    (fade.Declaration("filter")?.Important ?? false).Should().BeFalse("{0} in {1}: a !important filter would outrank the restore", container, file);
+                }
+            }
+        }
+
+        // no other container is restored in print (a bare reset of every cell would change every printed page)
+        print.Where(r => r.Selector.Contains(".calendar-cell") || r.Selector.Contains(".week-column"))
+            .Should().OnlyContain(r => r.Selector.Contains(":has(.shift-type-colored, .chip-type-colored)"));
+    }
+
+    [Fact]
     public void TheReDimValues_EqualTheValuesTheContainerHadBefore()
     {
         var site = SiteRules("site.css");
