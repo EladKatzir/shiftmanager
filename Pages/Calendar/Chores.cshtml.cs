@@ -440,12 +440,18 @@ public class ChoresModel : PageModel
         var placedParticipants = new HashSet<int>();
         int sortOrder = 0;
 
+        // The hometype sub-label and the qualification chip of every row, in one query for the whole grid.
+        var extrasMap = await UserRowExtrasBuilder.BuildAsync(_db, users, moleculeId);
+
         ExcelCalendarRow BuildRow(AppUser user, string groupId, string? companyName)
         {
+            var extras = UserRowExtrasBuilder.For(extrasMap, user.Id);
             var row = new ExcelCalendarRow
             {
                 Id = $"user-{user.Id}",
                 Label = user.DisplayName,
+                SubLabel = extras.HomeTypeLabel,
+                Qualification = extras.Qualification,
                 GroupId = groupId,
                 CompanyName = companyName
             };
@@ -515,7 +521,10 @@ public class ChoresModel : PageModel
             {
                 Id = u.Id,
                 DisplayName = u.DisplayName,
-                CompanyId = u.CompanyId
+                CompanyId = u.CompanyId,
+                // The by-user row's sub-label (hometype) and qualification chip read these two.
+                HomeTypeId = u.HomeTypeId,
+                Certifications = u.Certifications
             })
             .ToListAsync();
     }

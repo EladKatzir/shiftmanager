@@ -121,6 +121,29 @@
         if (rowAnchorAttributes is not null) { tailBuilder.AppendHtml(rowAnchorAttributes); }
         rowTailAttributes = tailBuilder;
     }
+
+    // What a By User row shows next to the name. The hometype is the grey sub-label under it (the row's SubLabel; a user row's gets a modifier and
+    // a tooltip). The qualifications are ONE chip beside the name, written AFTER the name span (four scripts read that span's text into dialog
+    // titles) and only when the person has any; a row without one writes exactly the bytes it always did (CalendarGridSwitchOffPinTests), so each
+    // piece is an attribute value or an expression glued to its neighbour, never a block of its own.
+    var isUserRow = row.Id.StartsWith("user-", StringComparison.Ordinal);
+    var labelContentClass = row.Qualification is null
+        ? "excel-calendar__row-label-content"
+        : "excel-calendar__row-label-content excel-calendar__row-label-content--chip";
+    var subLabelClass = isUserRow && !string.IsNullOrEmpty(row.SubLabel)
+        ? "excel-calendar__row-sublabel excel-calendar__row-sublabel--hometype"
+        : "excel-calendar__row-sublabel";
+    string? subLabelTitle = isUserRow && !string.IsNullOrEmpty(row.SubLabel) ? Localizer["Calendar_HomeTypeSubLabelTitle", row.SubLabel].Value : null;
+    Microsoft.AspNetCore.Html.IHtmlContent qualificationChip = Microsoft.AspNetCore.Html.HtmlString.Empty;
+    if (row.Qualification is { } qualification)
+    {
+        var enc = System.Text.Encodings.Web.HtmlEncoder.Default;
+        // The "+" is ours, not the person's text: it is written as a plain character (the encoder would turn it into &#x2B;).
+        qualificationChip = new Microsoft.AspNetCore.Html.HtmlString(
+            "<span class=\"excel-calendar__row-chips\"><span class=\"user-chip user-chip--qual\" dir=\"auto\" title=\"" + enc.Encode(qualification.All)
+            + "\" aria-label=\"" + enc.Encode(Localizer["Calendar_QualificationsChipLabel", qualification.All].Value) + "\">"
+            + enc.Encode(qualification.First) + (qualification.Extra > 0 ? "+" : "") + "</span></span>");
+    }
 }
 
 <tr data-row-id="@row.Id"
@@ -128,7 +151,7 @@
     aria-rowindex="@(Model.RowIndex >= 1 ? Model.RowIndex.ToString() : null)"
     style="@rowStyle"@rowTailAttributes>
     <td class="excel-calendar__row-label">
-        <div class="excel-calendar__row-label-content">
+        <div class="@labelContentClass">
             <span class="excel-calendar__row-label-name">
                 @if (!string.IsNullOrEmpty(row.Icon) && System.Text.RegularExpressions.Regex.IsMatch(row.Icon, "^[a-z][a-z0-9-]*$"))
                 {
@@ -144,10 +167,10 @@
                 {
                     <span class="company-badge" title="@row.CompanyName"><icon name="building-2" size="sm" /> @row.CompanyName</span>
                 }
-            </span>
+            </span>@qualificationChip
             @if (!string.IsNullOrEmpty(row.SubLabel))
             {
-                <span class="excel-calendar__row-sublabel">@row.SubLabel</span>
+                <span class="@subLabelClass" title="@subLabelTitle">@row.SubLabel</span>
             }
         </div>
     </td>

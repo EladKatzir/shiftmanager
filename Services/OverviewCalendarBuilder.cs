@@ -90,14 +90,20 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             .Where(kvp => kvp.Value.Count > 0)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
 
+        // The hometype sub-label and the qualification chip of every row, in one query for the whole grid.
+        var extrasMap = await UserRowExtrasBuilder.BuildAsync(_db, users);
+
         // Build rows - one per user
         var rows = new List<ExcelCalendarRow>();
         foreach (var user in users)
         {
+            var extras = UserRowExtrasBuilder.For(extrasMap, user.Id);
             var row = new ExcelCalendarRow
             {
                 Id = $"user-{user.Id}",
-                Label = user.DisplayName
+                Label = user.DisplayName,
+                SubLabel = extras.HomeTypeLabel,
+                Qualification = extras.Qualification
             };
 
             // Build cells for each date

@@ -117,6 +117,12 @@ public class IndexModel : PageModel
     public record AssignedUserInfo(int UserId, string DisplayName);
     public record AvailableUserInfo(int UserId, string DisplayName, int? CurrentHomeTypeId, string? CurrentHomeTypeName);
     public Dictionary<int, List<AssignedUserInfo>> AssignedUsersPerHomeType { get; set; } = new();
+
+    /// <summary>The assigned people the caller may act on under the rank rule: only they get the override and remove buttons.</summary>
+    public HashSet<int> ActableUserIds { get; set; } = new();
+
+    /// <summary>Rotations that hold somebody ABOVE the caller: they are not the caller's to rewrite, switch off, delete or bulk-generate.</summary>
+    public HashSet<int> LockedHomeTypeIds { get; set; } = new();
     public List<AvailableUserInfo> AvailableUsersInMolecule { get; set; } = new();
 
     // Banner data (Task 26)
@@ -132,6 +138,87 @@ public class IndexModel : PageModel
 
     /// <summary>PT-36: is this molecule inside the signed-in caller's ManageHomeTypes scope? Fails closed.</summary>
     private Task<bool> CallerCoversAsync(int moleculeId) => _grantService.CoversMoleculeAsync(User, GrantKey, moleculeId);
+
+    /// <summary>The id of the signed-in user, or 0 when the claim is missing (the sync records nothing about who ran it).</summary>
+    private int CurrentUserIdOrZero()
+        => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+
+    /// <summary>
+    /// Of <paramref name="targetIds"/>, the people the signed-in user may act on under the role-rank rule ("your own rank or below"; yourself
+    /// always; AdminAccess holders anyone). Ranks are resolved in bulk: the dropdown filters every person of the molecule.
+    /// </summary>
+    private async Task<HashSet<int>> ActableAsync(IReadOnlyCollection<int> targetIds)
+    {
+        var callerId = CurrentUserIdOrZero();
+        var all = targetIds.Distinct().ToList();
+        if (callerId > 0 && await _grantService.HasGrantAsync(callerId, "AdminAccess"))
+            return all.ToHashSet();
+
+        var ranks = await RoleRankGuard.GetUserRanksAsync(_db, all.Append(callerId).Distinct().ToList());
+        var callerRank = ranks[callerId];
+        return all.Where(id => id == callerId || callerRank <= ranks[id]).ToHashSet();
+    }
+
+    /// <summary>
+    /// True when somebody on the rotation sits ABOVE the caller under the rank rule. Editing the rule, switching off, deleting or bulk
+    /// generating a rotation acts on every person on it, so it is refused for a caller who could not act on one of them (the same rule
+    /// that refuses "Remove" for that person). AdminAccess holders and the roles above are never locked out.
+    /// </summary>
+    private async Task<bool> RotationHoldsSeniorAsync(int homeTypeId)
+    {
+        // SECURITY-AUDITED: SAFE - the ids of the people on ONE rotation whose molecule the caller was just checked to cover.
+        var ids = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.HomeTypeId == homeTypeId && u.IsActive)
+            .Select(u => u.Id)
+            .ToListAsync();
+        if (ids.Count == 0) return false;
+        var actable = await ActableAsync(ids);
+        return ids.Any(id => !actable.Contains(id));
+    }
+
+    private IActionResult RefuseSeniorRotation(int moleculeId)
+    {
+        TempData["ErrorMessage"] = _localizer["HomeTypes_RotationHasSeniorUsers"].Value;
+        return RedirectToPage(new { MoleculeId = moleculeId });
+    }
+
+    /// <summary>"3 removed, 12 created, 0 skipped" (+ "2 conflicts"): what a sync did, for the flash message.</summary>
+    private string SyncSummary(HomeSyncResult result)
+    {
+        var text = _localizer["HomeTypes_SyncSummary", result.Removed, result.Created, result.Skipped].Value;
+        if (result.Conflicts.Count > 0)
+            text += " " + _localizer["HomeTypes_SyncConflicts", result.Conflicts.Count].Value;
+        return text;
+    }
+
+    private static DateOnly SnapToMonday(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+    /// <summary>
+    /// The rule the editor card describes, or the resx key of what is missing. A week outside the cycle counts as not chosen.
+    /// <paramref name="keepAnchor"/> is the anchor already stored for the rotation being edited: posting it back unchanged keeps it as it is
+    /// (an older rotation may have a non-Monday anchor, and moving it to a Monday would shift its weeks).
+    /// </summary>
+    private (DerivedRotationRule? Rule, string? ErrorKey) BuildRule(DateOnly? keepAnchor = null)
+    {
+        var cycle = Math.Clamp(RuleCycleWeeks, 1, 12);
+        var days = RuleHomeDays?.Where(Enum.IsDefined).Distinct().ToList() ?? new List<DayOfWeek>();
+        var weeks = RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < cycle).ToList() ?? new List<int>();
+        if (days.Count == 0 || weeks.Count == 0)
+            return (null, "HomeTypes_RuleIncomplete");
+        // The cycle counts weeks from the anchor, and weeks run Monday to Sunday: any other date is moved to its Monday.
+        var anchor = keepAnchor == RuleAnchor ? RuleAnchor : SnapToMonday(RuleAnchor);
+        return (new DerivedRotationRule(cycle, days, weeks, anchor, null, null), null);
+    }
+
+    /// <summary>"4-week cycle · home on Sunday, Monday · Week 2" in the language <paramref name="localizer"/> resolves to, from the rule fields of the list row.</summary>
+    public static string DescribeRule(IStringLocalizer<SharedResources> localizer, HomeTypeDto dto)
+    {
+        if (dto.CycleWeeks is not int cycle || dto.HomeDays is not { Count: > 0 } days || dto.WeekOffsets is not { Count: > 0 } weeks)
+            return localizer["HomeType_NoRuleSummary"].Value;
+        var dayNames = string.Join(", ", days.Select(d => localizer[d.ToString()].Value));
+        var weekNames = string.Join(", ", weeks.Select(w => localizer["HomeType_WeekN", w + 1].Value));
+        return localizer["HomeType_CycleSummary", cycle, dayNames, weekNames].Value;
+    }
 
     private static DateOnly NextMonday()
     {
@@ -197,6 +284,14 @@ public class IndexModel : PageModel
                 AssignedUsersPerHomeType = assignedUsers
                     .GroupBy(u => u.HomeTypeId!.Value)
                     .ToDictionary(g => g.Key, g => g.Select(u => new AssignedUserInfo(u.Id, u.DisplayName)).ToList());
+
+                // The rank rule also decides the buttons: no override / remove for somebody above the caller, and a rotation that holds
+                // such a person is locked (the handlers refuse it too: the buttons are only the polite half).
+                ActableUserIds = await ActableAsync(assignedUsers.Select(u => u.Id).ToList());
+                LockedHomeTypeIds = assignedUsers
+                    .Where(u => !ActableUserIds.Contains(u.Id))
+                    .Select(u => u.HomeTypeId!.Value)
+                    .ToHashSet();
             }
 
             // Load available users in the molecule (for the assign dropdown)
@@ -216,6 +311,10 @@ public class IndexModel : PageModel
                 .OrderBy(u => u.DisplayName)
                 .Select(u => new AvailableUserInfo(u.Id, u.DisplayName, u.HomeTypeId, null))
                 .ToListAsync();
+
+            // Only people the caller may act on are offered (own rank or below): a מפ"צ never sees the מפק"מ in the list.
+            var actable = await ActableAsync(AvailableUsersInMolecule.Select(u => u.UserId).ToList());
+            AvailableUsersInMolecule = AvailableUsersInMolecule.Where(u => actable.Contains(u.UserId)).ToList();
 
             // Populate the home type name for users already assigned
             AvailableUsersInMolecule = AvailableUsersInMolecule
@@ -249,7 +348,9 @@ public class IndexModel : PageModel
                 {
                     Id = h.Id,
                     Name = h.Name,
-                    NeedsRegen = h.LastGeneratedAt == null || h.UpdatedAt > h.LastGeneratedAt,
+                    // Only a rotation that has people and whose calendars are behind its rule: the sync keeps them in line
+                    // on every change, so this shows only when a sync could not run (or for people assigned before it existed).
+                    NeedsRegen = userCounts.GetValueOrDefault(h.Id, 0) > 0 && (h.LastGeneratedAt == null || h.UpdatedAt > h.LastGeneratedAt),
                     LastGeneratedAt = h.LastGeneratedAt,
                     UserCount = userCounts.TryGetValue(h.Id, out var c) ? c : 0
                 })
@@ -263,24 +364,28 @@ public class IndexModel : PageModel
         if (!int.TryParse(userIdClaim, out var currentUserId))
             return RedirectToPage();
 
-        // Build rule directly from bind properties (Task 25 — rule-first editor)
-        var rule = new DerivedRotationRule(
-            CycleWeeks: Math.Clamp(RuleCycleWeeks, 1, 12),
-            HomeDays: RuleHomeDays?.Distinct().ToList() ?? new List<DayOfWeek>(),
-            WeekOffsets: RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < Math.Clamp(RuleCycleWeeks, 1, 12)).ToList() ?? new List<int>(),
-            Anchor: RuleAnchor,
-            StartTime: null,
-            EndTime: null);
-
         // PT-36: the molecule the rotation is created in must be inside the caller's scope.
         if (!await CallerCoversAsync(CreateMoleculeId))
             return Forbid();
+
+        // Build the rule from the editor card (Task 25 — rule-first editor); a nameless or dayless rotation is refused with a message.
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NameRequired"].Value;
+            return RedirectToPage(new { MoleculeId = CreateMoleculeId });
+        }
+        var (rule, ruleError) = BuildRule();
+        if (rule == null)
+        {
+            TempData["ErrorMessage"] = _localizer[ruleError!].Value;
+            return RedirectToPage(new { MoleculeId = CreateMoleculeId });
+        }
 
         // Resolve CompanyId from molecule
         var molecule = await _db.Molecules.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == CreateMoleculeId);
         if (molecule == null)
         {
-            TempData["ErrorMessage"] = "Invalid molecule";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_InvalidMolecule"].Value;
             return RedirectToPage(new { MoleculeId = CreateMoleculeId });
         }
 
@@ -293,7 +398,7 @@ public class IndexModel : PageModel
         var homeType = new HomeType
         {
             Name = Name.Trim(),
-            NameHe = NameHe?.Trim(),
+            NameHe = string.IsNullOrWhiteSpace(NameHe) ? null : NameHe.Trim(),
             MoleculeId = CreateMoleculeId,
             CompanyId = companyId,
             PatternJson = null, // legacy column unused for new rules
@@ -309,7 +414,7 @@ public class IndexModel : PageModel
             "HomeTypeCreated", "HomeType", homeType.Id,
             $"Created home type {AuditText.Entity(homeType.Id, homeType.Name)}", CompanyId: RowDesk(homeType)));
 
-        TempData["SuccessMessage"] = $"Created home type: {homeType.Name}";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Created", homeType.Name].Value;
 
         return RedirectToPage(new { MoleculeId = CreateMoleculeId });
     }
@@ -319,31 +424,38 @@ public class IndexModel : PageModel
         var ht = await _homeTypeService.GetHomeTypeAsync(EditId);
         if (ht == null)
         {
-            TempData["ErrorMessage"] = "Home type not found";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NotFound"].Value;
             return RedirectToPage();
         }
 
         // PT-36: nothing is changed (the entity is tracked: not even in memory) until its molecule is inside the caller's scope.
         if (!await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
+        if (await RotationHoldsSeniorAsync(ht.Id))
+            return RefuseSeniorRotation(ht.MoleculeId);   // nothing was changed yet: the tracked entity is untouched
+
+        // The editor card posts Name / NameHe in both modes; EditName / EditNameHe stay for a direct post.
+        var newName = (string.IsNullOrWhiteSpace(EditName) ? Name : EditName)?.Trim();
+        var newNameHe = (string.IsNullOrWhiteSpace(EditNameHe) ? NameHe : EditNameHe)?.Trim();
+        DateOnly? storedAnchor = null;
+        try { storedAnchor = JsonSerializer.Deserialize<DerivedRotationRule>(ht.DerivedRule ?? "")?.Anchor; }
+        catch (JsonException) { /* an unreadable stored rule has no anchor to keep */ }
+        var (rule, ruleError) = string.IsNullOrWhiteSpace(newName) ? (null, "HomeTypes_NameRequired") : BuildRule(storedAnchor);
+        if (rule == null)
+        {
+            // Nothing is saved: the entity is tracked, so put back what was read before anything could be flushed.
+            await _db.Entry(ht).ReloadAsync();
+            TempData["ErrorMessage"] = _localizer[ruleError!].Value;
+            return RedirectToPage(new { MoleculeId = ht.MoleculeId });
+        }
 
         // D27: the values before this edit (the entity is tracked and changed in place below), so the row can say what changed.
         var oldName = ht.Name;
         var oldNameHe = ht.NameHe ?? string.Empty;
         var oldRule = ht.DerivedRule;
 
-        ht.Name = EditName.Trim();
-        ht.NameHe = EditNameHe?.Trim();
-
-        // Build rule from bind properties (Task 25 — rule-first editor)
-        var rule = new DerivedRotationRule(
-            CycleWeeks: Math.Clamp(RuleCycleWeeks, 1, 12),
-            HomeDays: RuleHomeDays?.Distinct().ToList() ?? new List<DayOfWeek>(),
-            WeekOffsets: RuleWeekOffsets?.Distinct().Where(i => i >= 0 && i < Math.Clamp(RuleCycleWeeks, 1, 12)).ToList() ?? new List<int>(),
-            Anchor: RuleAnchor,
-            StartTime: null,
-            EndTime: null);
-
+        ht.Name = newName!;
+        ht.NameHe = string.IsNullOrWhiteSpace(newNameHe) ? null : newNameHe;
         ht.DerivedRule = JsonSerializer.Serialize(rule);
         ht.PatternJson = null;
         ht.UpdatedAt = DateTime.UtcNow;
@@ -367,7 +479,10 @@ public class IndexModel : PageModel
                 CompanyId: RowDesk(ht)));
         }
 
-        TempData["SuccessMessage"] = $"Updated: {ht.Name}";
+        // The rule, the name or both changed: bring every assigned user's calendar rows in line (and refresh the open calendars,
+        // whose sub-labels show the name). This also clears the "regenerate" banner.
+        var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+        TempData["SuccessMessage"] = $"{_localizer["HomeTypes_Updated", ht.Name].Value}. {SyncSummary(sync)}";
 
         return RedirectToPage(new { MoleculeId = ht.MoleculeId });
     }
@@ -378,6 +493,8 @@ public class IndexModel : PageModel
         // PT-36: deleting a home type also clears HomeTypeId on every user of it; only for a molecule inside the caller's scope.
         if (ht != null && !await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
+        if (ht != null && await RotationHoldsSeniorAsync(ht.Id))
+            return RefuseSeniorRotation(ht.MoleculeId);
 
         var moleculeId = ht?.MoleculeId;
         var deletedName = ht?.Name;
@@ -392,7 +509,7 @@ public class IndexModel : PageModel
                 $"Deleted home type {AuditText.Entity(id, deletedName)}", CompanyId: deletedDesk));
         }
 
-        TempData["SuccessMessage"] = "Deleted";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Deleted"].Value;
 
         return RedirectToPage(new { MoleculeId = moleculeId });
     }
@@ -405,6 +522,8 @@ public class IndexModel : PageModel
             // PT-36
             if (!await CallerCoversAsync(ht.MoleculeId))
                 return Forbid();
+            if (await RotationHoldsSeniorAsync(ht.Id))
+                return RefuseSeniorRotation(ht.MoleculeId);
 
             ht.IsActive = !ht.IsActive;
             ht.UpdatedAt = DateTime.UtcNow;
@@ -417,6 +536,10 @@ public class IndexModel : PageModel
                     "HomeTypeActiveChanged", "HomeType", ht.Id,
                     $"{(ht.IsActive ? "Activated" : "Deactivated")} home type {AuditText.Entity(ht.Id, ht.Name)}", CompanyId: RowDesk(ht)));
             }
+
+            // Inactive = the rotation is off: its generated days leave the calendar; active again = they come back.
+            var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+            TempData["SuccessMessage"] = SyncSummary(sync);
         }
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
@@ -436,13 +559,19 @@ public class IndexModel : PageModel
             .Where(id => id > 0)
             .ToList();
 
-        await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, userIds);
+        // Role-rank rule: people above the caller are skipped (and counted), never assigned.
+        var actable = await ActableAsync(userIds);
+        var allowed = userIds.Where(actable.Contains).Distinct().ToList();
+        var skippedSenior = userIds.Distinct().Count() - allowed.Count;
 
-        // D27: one row for the whole batch. The people it names are the posted ones who work in the molecule's desks (the service skips
+        if (allowed.Count > 0)
+            await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, allowed);
+
+        // D27: one row for the whole batch. The people it names are the allowed ones who work in the molecule's desks (the service skips
         // everyone else); one person is also the row's subject. A missing home type, or nobody assigned, writes no row.
-        if (assignTarget != null)
+        if (assignTarget != null && allowed.Count > 0)
         {
-            var assigned = await PeopleOfMoleculeAsync(assignTarget.MoleculeId, userIds);
+            var assigned = await PeopleOfMoleculeAsync(assignTarget.MoleculeId, allowed);
             if (assigned.Count > 0)
             {
                 var homeTypeText = AuditText.Entity(assignTarget.Id, assignTarget.Name);
@@ -456,15 +585,14 @@ public class IndexModel : PageModel
             }
         }
 
-        TempData["SuccessMessage"] = $"Assigned {userIds.Count} user(s)";
+        var assignedText = _localizer["HomeTypes_Assigned", allowed.Count].Value;
+        if (skippedSenior > 0)
+            assignedText += ". " + _localizer["HomeTypes_SkippedSenior", skippedSenior].Value;
+        TempData[allowed.Count > 0 ? "SuccessMessage" : "ErrorMessage"] = assignedText;
 
+        // AssignUsersAsync generated the days for the new users itself, so the rotation is up to date: no UpdatedAt bump
+        // (it used to ask the admin to press Generate by hand, which re-raised the "regenerate" banner right after).
         var ht = await _homeTypeService.GetHomeTypeAsync(AssignHomeTypeId);
-        // Bump UpdatedAt — new users need shifts generated for them
-        if (ht != null)
-        {
-            ht.UpdatedAt = DateTime.UtcNow;
-            await _homeTypeService.UpdateHomeTypeAsync(ht);
-        }
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
 
@@ -473,6 +601,10 @@ public class IndexModel : PageModel
         // PT-36: only for a home type of a molecule inside the caller's scope.
         var unassignTarget = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
         if (unassignTarget != null && !await CallerCoversAsync(unassignTarget.MoleculeId))
+            return Forbid();
+
+        // Role-rank rule: a person above the caller keeps the rotation they have.
+        if (!(await ActableAsync(new List<int> { UnassignUserId })).Contains(UnassignUserId))
             return Forbid();
 
         // D27: who is about to be removed, read BEFORE the service changes it; only a person who really holds this home type (so one of its
@@ -496,10 +628,37 @@ public class IndexModel : PageModel
                 SubjectUserId: removed.Id, CompanyId: RowDesk(unassignTarget)));
         }
 
-        TempData["SuccessMessage"] = "User unassigned";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Unassigned"].Value;
 
         var ht = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
+    }
+
+    /// <summary>The banner's "update the calendars now": the same sync every edit runs, for the people of one rotation.</summary>
+    public async Task<IActionResult> OnPostResyncAsync(int id)
+    {
+        var ht = await _homeTypeService.GetHomeTypeAsync(id);
+        if (ht == null)
+        {
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NotFound"].Value;
+            return RedirectToPage();
+        }
+        // PT-36
+        if (!await CallerCoversAsync(ht.MoleculeId))
+            return Forbid();
+
+        var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+
+        // D27 (merge): the banner's "update the calendars now" re-derives the HOME rows of every person of the rotation; its rows are derived
+        // work (suppressed from the automatic capture), so ONE row names the home type and the totals (never a person's dates).
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "HomeTypeGenerated", "HomeType", ht.Id,
+            string.Create(CultureInfo.InvariantCulture,
+                $"Updated the calendars of home type {AuditText.Entity(ht.Id, ht.Name)} (HOME rows removed {sync.Removed}, created {sync.Created})"),
+            Details: "Mode=Resync", CompanyId: RowDesk(ht)));
+
+        TempData["SuccessMessage"] = SyncSummary(sync);
+        return RedirectToPage(new { MoleculeId = ht.MoleculeId });
     }
 
     public async Task<IActionResult> OnPostGenerateAsync()
@@ -512,6 +671,8 @@ public class IndexModel : PageModel
         var generateTarget = await _homeTypeService.GetHomeTypeAsync(GenerateHomeTypeId);
         if (generateTarget != null && !await CallerCoversAsync(generateTarget.MoleculeId))
             return Forbid();
+        if (generateTarget != null && await RotationHoldsSeniorAsync(generateTarget.Id))
+            return RefuseSeniorRotation(generateTarget.MoleculeId);
 
         if (!DateOnly.TryParse(GenerateStartDate, out var start))
             start = DateOnly.FromDateTime(DateTime.Today);
@@ -528,7 +689,7 @@ public class IndexModel : PageModel
 
         if (userIds.Count == 0)
         {
-            TempData["ErrorMessage"] = "No users assigned to this home type";
+            TempData["ErrorMessage"] = _localizer["HomeTypes_NoUsersToGenerate"].Value;
             var homeType = await _homeTypeService.GetHomeTypeAsync(GenerateHomeTypeId);
             return RedirectToPage(new { MoleculeId = homeType?.MoleculeId });
         }
@@ -555,7 +716,7 @@ public class IndexModel : PageModel
                 Details: $"Mode={mode}", CompanyId: RowDesk(ht)));
         }
 
-        TempData["SuccessMessage"] = $"Generated {result.Created} HOME shifts. Skipped: {result.Skipped}. Conflicts: {result.Conflicts.Count}";
+        TempData["SuccessMessage"] = _localizer["HomeTypes_Generated", result.Created, result.Skipped, result.Conflicts.Count].Value;
 
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
@@ -592,9 +753,18 @@ public class IndexModel : PageModel
         if (!await CallerCoversAsync(saveTarget.MoleculeId))
             return Forbid();
 
+        // The override changes a person's home days: it follows the same role-rank rule as assigning, and the person must be of this molecule.
+        if (!(await ActableAsync(new List<int> { req.UserId })).Contains(req.UserId))
+            return Forbid();
+        var overrideUserMolecule = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.Id == req.UserId)
+            .Select(u => _db.Companies.IgnoreQueryFilters().Where(c => c.Id == u.CompanyId).Select(c => c.MoleculeId).FirstOrDefault())
+            .FirstOrDefaultAsync();
+        if (overrideUserMolecule != saveTarget.MoleculeId)
+            return Forbid();
+
         await _homeTypeService.SaveUserOverrideAsync(req.HomeTypeId, req.UserId, dates, actorId);
 
-        // Bump UpdatedAt so the regen banner surfaces
         var ht = await _db.HomeTypes.IgnoreQueryFilters().FirstOrDefaultAsync(h => h.Id == req.HomeTypeId);
         if (ht != null)
         {
@@ -611,6 +781,9 @@ public class IndexModel : PageModel
                 $"Saved {dates.Count} override {(dates.Count == 1 ? "date" : "dates")} of {AuditText.Person(req.UserId, person?.DisplayName)} in home type {AuditText.Entity(saveTarget.Id, saveTarget.Name)}"),
             SubjectUserId: person?.Id, CompanyId: RowDesk(saveTarget)));
 
-        return new JsonResult(new { success = true });
+        // Only this person's days change: their rows are brought in line now (the sync also clears the regenerate banner).
+        var sync = await _homeTypeService.SyncUserHomeAsync(req.UserId, actorId);
+
+        return new JsonResult(new { success = true, removed = sync.Removed, created = sync.Created });
     }
 }

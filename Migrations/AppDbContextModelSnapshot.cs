@@ -769,6 +769,9 @@ namespace ShiftManager.Migrations
                     b.Property<string>("HireDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("HomeGeneratedThrough")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("HomeTypeId")
                         .HasColumnType("INTEGER");
 
@@ -3619,6 +3622,9 @@ namespace ShiftManager.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("GeneratedByHomeTypeId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsTraineeShift")
                         .HasColumnType("INTEGER");
 
@@ -3654,6 +3660,8 @@ namespace ShiftManager.Migrations
                     b.HasIndex("TraineeUserId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("GeneratedByHomeTypeId", "UserId");
 
                     b.HasIndex("CompanyId", "ShiftInstanceId", "UserId")
                         .IsUnique();

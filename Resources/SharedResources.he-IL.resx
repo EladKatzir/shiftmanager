@@ -14467,6 +14467,111 @@
   <data name="HomeType_DaysSelected" xml:space="preserve">
     <value>{0} ימים נבחרו</value>
   </data>
+  <data name="HomeTypes_SyncSummary" xml:space="preserve">
+    <value>{0} הוסרו, {1} נוצרו, {2} דולגו</value>
+  </data>
+  <data name="HomeTypes_SyncConflicts" xml:space="preserve">
+    <value>{0} התנגשויות: ימים שכבר יש בהם משמרת או תורנות נשארו כפי שהם.</value>
+  </data>
+  <data name="HomeTypes_SkippedSenior" xml:space="preserve">
+    <value>{0} דולגו: התפקיד שלהם בכיר משלך.</value>
+  </data>
+  <data name="HomeTypes_HowItWorks_Title" xml:space="preserve">
+    <value>איך פועלים סבבי הבית</value>
+  </data>
+  <data name="HomeTypes_HowItWorks_Body" xml:space="preserve">
+    <value>סבב בית קובע באילו ימים ובאילו שבועות אדם נמצא בבית. קבעו את אורך המחזור בשבועות, סמנו אילו שבועות במחזור הם שבועות בית, סמנו את ימי השבוע שבהם האדם בבית, ובחרו את יום שני שבו מתחיל שבוע 1. השבועות רצים מיום שני עד יום ראשון. לדוגמה: מחזור של ארבעה שבועות עם בית בימים ראשון ושני של שבוע 2 – האדם יהיה בבית בימי ראשון ושני של השבוע השני מכל ארבעה שבועות. התצוגה המקדימה שמתחת לטופס מראה את 60 הימים הקרובים.</value>
+  </data>
+  <data name="HomeTypes_HowItWorks_Behavior" xml:space="preserve">
+    <value>משייכים אנשים לסבב וימי הבית שלהם מופיעים בלוח השנה מעצמם, ארבעה חודשים קדימה, ומתעדכנים בכל יום. יום בית שהוסף ידנית לא נדרס לעולם. כשמשנים סבב, או כשמעבירים אדם לסבב אחר, ימי הבית האוטומטיים מהיום והלאה מוחלפים; ימים שעברו וימים שהוספו ידנית נשארים כמות שהם.</value>
+  </data>
+  <data name="HomeType_Edit" xml:space="preserve">
+    <value>עריכה</value>
+  </data>
+  <data name="HomeType_NewButton" xml:space="preserve">
+    <value>סוג בית חדש</value>
+  </data>
+  <data name="HomeType_EditTitle" xml:space="preserve">
+    <value>עריכת סוג בית</value>
+  </data>
+  <data name="HomeType_WeekN" xml:space="preserve">
+    <value>שבוע {0}</value>
+  </data>
+  <data name="HomeType_Advanced" xml:space="preserve">
+    <value>מתקדם: יצירת ימי בית לטווח תאריכים מותאם</value>
+  </data>
+  <data name="HomeType_Advanced_Help" xml:space="preserve">
+    <value>בדרך כלל אין בזה צורך: שיוך אדם לסבב ממלא את ימי הבית שלו אוטומטית. השתמשו בזה כדי למלא תקופה ארוכה יותר בבת אחת.</value>
+  </data>
+  <data name="HomeTypes_RotationHasSeniorUsers" xml:space="preserve">
+    <value>בסבב הזה יש מי שהתפקיד שלו בכיר משלכם, ולכן אי אפשר לשנות אותו, לכבות אותו, למחוק אותו או לייצר אותו מחדש. פנו למי שבתפקיד גבוה יותר.</value>
+  </data>
+  <data name="HomeType_LockedBySenior" xml:space="preserve">
+    <value>יש בו מי שבכיר מכם: רק תפקיד גבוה יותר יכול לשנות אותו</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate_Title" xml:space="preserve">
+    <value>יצירת ימי בית</value>
+  </data>
+  <data name="HomeType_ConfirmGenerate" xml:space="preserve">
+    <value>ליצור את ימי הבית של הסבב שנבחר לתאריכים האלה? באפשרות "דרוס הכול" ימי הבית של כל מי שבסבב בתקופה הזו מוחלפים, גם ימים שנוספו ידנית. ימים שמקורם בחופשה מאושרת נשמרים.</value>
+  </data>
+  <data name="Generate" xml:space="preserve">
+    <value>צור</value>
+  </data>
+  <data name="HomeType_CycleSummary" xml:space="preserve">
+    <value>מחזור (שבועות): {0} · בית: {1} · {2}</value>
+  </data>
+  <data name="HomeType_NoRuleSummary" xml:space="preserve">
+    <value>תבנית מותאמת אישית</value>
+  </data>
+  <data name="HomeType_LastGenerated" xml:space="preserve">
+    <value>עודכן לאחרונה: {0}</value>
+  </data>
+  <data name="HomeType_UpdateCalendarsNow" xml:space="preserve">
+    <value>עדכון לוחות השנה עכשיו</value>
+  </data>
+  <data name="HomeType_CycleWeeks_Help" xml:space="preserve">
+    <value>אחרי כמה שבועות הדפוס חוזר. 1 פירושו אותו דבר בכל שבוע.</value>
+  </data>
+  <data name="HomeType_HomeDays_Help" xml:space="preserve">
+    <value>הימים בשבוע שבהם האדם בבית, בשבועות הבית שלו.</value>
+  </data>
+  <data name="HomeType_OverrideSaveFailed" xml:space="preserve">
+    <value>לא ניתן היה לשמור את החריגה.</value>
+  </data>
+  <data name="HomeTypes_Created" xml:space="preserve">
+    <value>סוג הבית נוצר: {0}</value>
+  </data>
+  <data name="HomeTypes_Updated" xml:space="preserve">
+    <value>עודכן: {0}</value>
+  </data>
+  <data name="HomeTypes_Deleted" xml:space="preserve">
+    <value>נמחק</value>
+  </data>
+  <data name="HomeTypes_Assigned" xml:space="preserve">
+    <value>משתמשים ששויכו: {0}</value>
+  </data>
+  <data name="HomeTypes_Unassigned" xml:space="preserve">
+    <value>המשתמש הוסר מהסבב</value>
+  </data>
+  <data name="HomeTypes_Generated" xml:space="preserve">
+    <value>משמרות בית שנוצרו: {0}. דולגו: {1}. התנגשויות: {2}</value>
+  </data>
+  <data name="HomeTypes_NotFound" xml:space="preserve">
+    <value>סוג הבית לא נמצא</value>
+  </data>
+  <data name="HomeTypes_InvalidMolecule" xml:space="preserve">
+    <value>מולקולה לא תקינה</value>
+  </data>
+  <data name="HomeTypes_NoUsersToGenerate" xml:space="preserve">
+    <value>אין משתמשים המשויכים לסוג בית זה</value>
+  </data>
+  <data name="HomeTypes_NameRequired" xml:space="preserve">
+    <value>יש להזין שם לסוג הבית.</value>
+  </data>
+  <data name="HomeTypes_RuleIncomplete" xml:space="preserve">
+    <value>יש לבחור לפחות יום אחד בשבוע ושבוע אחד במחזור.</value>
+  </data>
   <data name="Realtime_Disconnected" xml:space="preserve">
     <value>החיבור נותק. מנסה שוב...</value>
   </data>
@@ -15343,7 +15448,7 @@
     <value>שמור שינויים ידניים</value>
   </data>
   <data name="HomeType_ModeOverwrite" xml:space="preserve">
-    <value>דרוס הכול</value>
+    <value>דרוס הכול (מחליף גם ימים שנוספו ידנית)</value>
   </data>
   <data name="MyTeam_SearchCurrentMembers" xml:space="preserve">
     <value>חפש חברים נוכחיים...</value>
@@ -16023,22 +16128,22 @@
     <value>ימי בית בשבוע</value>
   </data>
   <data name="HomeType_WeekOffsets" xml:space="preserve">
-    <value>שבועות פעילים במחזור</value>
+    <value>אילו שבועות במחזור הם שבועות בית</value>
   </data>
   <data name="HomeType_WeekOffsets_Help" xml:space="preserve">
-    <value>בחר אילו שבועות במחזור הם שבועות בית.</value>
+    <value>סמנו את השבועות במחזור שבהם האדם בבית. שבוע 1 הוא השבוע שמתחיל ביום שני שנבחר למטה.</value>
   </data>
   <data name="HomeType_Anchor" xml:space="preserve">
-    <value>תאריך עוגן (יום שני של שבוע 1)</value>
+    <value>יום שני שבו מתחיל שבוע 1</value>
   </data>
   <data name="HomeType_Anchor_Help" xml:space="preserve">
-    <value>מגדיר את ראשית המחזור. ערוך רק בתחילת רוטציה חדשה.</value>
+    <value>בחרו את יום שני של השבוע שייחשב כשבוע 1 (תאריך אחר יוזז ליום שני של אותו שבוע). לפני התאריך הזה לא נוצרים ימי בית. שנו אותו רק כשמתחילים סבב חדש.</value>
   </data>
   <data name="HomeType_Preview_Title" xml:space="preserve">
     <value>תצוגה מקדימה (60 ימים הבאים)</value>
   </data>
   <data name="HomeType_BannerNeedsRegen" xml:space="preserve">
-    <value>התבנית עודכנה אבל משמרות בית לא נוצרו מחדש.</value>
+    <value>לוחות השנה עדיין לא משקפים את הסבב הזה.</value>
   </data>
   <data name="HomeType_NeverGenerated" xml:space="preserve">
     <value>מעולם לא יוצר</value>
@@ -17122,6 +17227,12 @@
   </data>
   <data name="Annotation_ContextIndicator" xml:space="preserve">
     <value>יש הערות או טקסט ליום או למשמרת</value>
+  </data>
+  <data name="Calendar_QualificationsChipLabel" xml:space="preserve">
+    <value>הסמכות: {0}</value>
+  </data>
+  <data name="Calendar_HomeTypeSubLabelTitle" xml:space="preserve">
+    <value>סבב בית: {0}</value>
   </data>
   <data name="Annotation_PopoverFailed" xml:space="preserve">
     <value>לא ניתן לטעון את הטקסט.</value>

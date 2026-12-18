@@ -1,0 +1,49 @@
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using ShiftManager.Tests.Helpers;
+
+namespace ShiftManager.Tests.UnitTests.Css;
+
+/// <summary>
+/// Two defects seen in the browser on /Admin/HomeTypes that a render test cannot see (both live in the served CSS/JS):
+///
+/// 1. The editor has a Create button and a Save button, one of them <c>hidden</c>. A <c>.btn</c> is <c>display:inline-flex</c>, which beats
+///    the user-agent <c>[hidden]{display:none}</c>, so BOTH showed. <c>home-types.css</c> must force <c>[hidden]</c> inside the editor.
+/// 2. The rule preview (home-type-calendar.js) drew its date chips with inline <c>#f3f3f3</c>-style fallbacks and a token that does not
+///    exist (<c>--surface-2</c>): pale chips with pale text in the dark theme. The chips now take their colours from the page stylesheet
+///    (theme tokens), and the script carries no inline literal colour.
+/// </summary>
+public class HomeTypesEditorAssetsTests
+{
+    private static string Read(params string[] relative) =>
+        File.ReadAllText(Path.Combine(new[] { CssTestHelpers.LocateRepoRoot() }.Concat(relative).ToArray()));
+
+    [Fact]
+    public void HomeTypesCss_ForcesTheHiddenAttribute_InsideTheEditor()
+    {
+        var css = Read("wwwroot", "css", "home-types.css");
+
+        Regex.IsMatch(css, @"\.home-type-editor\s+\[hidden\]\s*\{[^}]*display:\s*none\s*!important", RegexOptions.Singleline)
+            .Should().BeTrue("a .btn is inline-flex and would otherwise show both the Create and the Save button");
+    }
+
+    [Fact]
+    public void HomeTypesCss_StylesThePreviewChips_WithThemeTokens()
+    {
+        var css = Read("wwwroot", "css", "home-types.css");
+
+        var rule = Regex.Match(css, @"\.preview-date\s*\{(?<body>[^}]*)\}");
+        rule.Success.Should().BeTrue("the preview chips are styled by the stylesheet, not inline");
+        rule.Groups["body"].Value.Should().Contain("var(--text)").And.Contain("var(--primary-soft)")
+            .And.NotMatchRegex("#[0-9a-fA-F]{3,8}", "a literal colour does not follow the theme");
+    }
+
+    [Fact]
+    public void HomeTypeCalendarScript_CarriesNoInlineLiteralColour()
+    {
+        var js = Read("wwwroot", "js", "home-type-calendar.js");
+
+        js.Should().NotContain("--surface-2", "that token does not exist; the chips are styled in home-types.css")
+            .And.NotMatchRegex("style=\"[^\"]*#[0-9a-fA-F]{3,8}", "an inline literal colour does not follow the theme; the chips are styled in the stylesheet");
+    }
+}

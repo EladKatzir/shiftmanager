@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using ShiftManager.Data;
+using ShiftManager.Models;
 
 namespace ShiftManager.Tests.Helpers;
 
@@ -74,6 +75,27 @@ public sealed class PreP008DatabaseTemplate : IDisposable
         if (interceptors.Length > 0)
             builder.AddInterceptors(interceptors);
         return new AppDbContext(builder.Options);
+    }
+
+    /// <summary>
+    /// A context for SEEDING a database that is OLDER than the model: the migration-upgrade tests stop a database one migration before
+    /// the one under test and fill it through the entities. The current model maps columns that later migrations add (and that such a
+    /// database does not have yet), so an INSERT through <see cref="Context"/> fails with "no column named ...". This context leaves
+    /// those columns out of its model. Add a line here when a migration NEWER than the pinned ones adds a column to a seeded table.
+    /// Use it for inserts only; the migrations themselves (and every read after them) use <see cref="Context"/>.
+    /// </summary>
+    public static AppDbContext OlderSchemaContext(string connectionString) =>
+        new OlderSchemaAppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options);
+
+    private sealed class OlderSchemaAppDbContext(DbContextOptions<AppDbContext> options) : AppDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            // AddHomeRotationProvenance (20261218010221)
+            modelBuilder.Entity<AppUser>().Ignore(u => u.HomeGeneratedThrough);
+            modelBuilder.Entity<ShiftAssignment>().Ignore(a => a.GeneratedByHomeTypeId);
+        }
     }
 
     /// <summary>Releases pooled connections to <paramref name="path"/> so its files can be inspected or deleted.</summary>

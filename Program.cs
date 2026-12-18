@@ -482,6 +482,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DataHousekeepingJo
 
 // Stale Request Reaper: weekly cleanup of old Pending requests
 builder.Services.AddHostedService<StaleRequestReaperJob>();
+builder.Services.AddHostedService<HomeRotationTopUpJob>();
 
 // Data Safety: Graceful shutdown handler — WAL checkpoint on IIS app pool recycle (fixes C-08)
 builder.Services.AddSingleton<GracefulShutdownService>();
@@ -1693,7 +1694,7 @@ using (var scope = app.Services.CreateScope())
         try
         {
             var grantService = scope.ServiceProvider.GetRequiredService<IGrantService>();
-            var templateIdsToRepair = new[] { 2, 3, 7 }; // BRDirector, Lead, MoleculeAdmin
+            var templateIdsToRepair = new[] { 2, 3, 5, 7 }; // BRDirector, Lead, Director, MoleculeAdmin
             var usersToRepair = await db.Users
                 .IgnoreQueryFilters()
                 .Where(u => u.IsActive && u.RoleTemplateId.HasValue && templateIdsToRepair.Contains(u.RoleTemplateId.Value))

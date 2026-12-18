@@ -384,6 +384,17 @@ public class EditProfileModel : LocalizedPageModel
             return RedirectToPage("/Admin/Users");
         }
 
+        // RANK RULE (RoleRankGuard), as on /Admin/Users: never edit a user more senior than yourself, and never hand out a role more
+        // senior than your own. EditCompanyUsers is molecule-wide for Lead/Kabar, and this page rewrites e-mail, active flag and role.
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, editorUserId, targetUser.Id)
+            || (RoleTemplateId.HasValue && RoleTemplateId != targetUser.RoleTemplateId
+                && !await RoleRankGuard.CanAssignTemplateAsync(_db, _grantService, editorUserId, RoleTemplateId.Value)))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_CannotActOnHigherRankedUser"].Value;
+            TempData["ErrorId"] = HttpContext.TraceIdentifier;
+            return RedirectToPage("/Admin/Users");
+        }
+
         // Handle avatar upload first
         if (AvatarFile != null)
         {

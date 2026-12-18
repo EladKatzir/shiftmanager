@@ -59,3 +59,60 @@
     font-size: 0.8rem;
     color: var(--text-muted);
 }
+
+/* ---- /Admin/HomeTypes page (explanation, editor, list, banner, advanced, override) ---- */
+.home-types-lead { color: var(--text-muted); }
+
+.home-types-help { margin: var(--space-3) 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); }
+.home-types-help__summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; padding: var(--space-3) var(--space-4); font-weight: 600; color: var(--text); }
+.home-types-help__icon { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--primary-soft); color: var(--text); border: 1px solid var(--primary); font-size: 0.85rem; font-weight: 700; flex: none; }
+.home-types-help__body { padding: 0 var(--space-4) var(--space-3); color: var(--text); line-height: 1.6; }
+.home-types-help__body p { margin: 0 0 var(--space-2); }
+
+.regen-banner { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.regen-banner__text { flex: 1; }
+.regen-banner__when { margin-inline-start: var(--space-2); font-size: 0.85em; opacity: 0.85; }
+.regen-banner__form { margin: 0; }
+
+.home-types-toolbar { margin: var(--space-3) 0; }
+.home-type-editor { margin: var(--space-3) 0 var(--space-5); }
+.home-type-editor[hidden] { display: none; }
+.home-type-editor__checks { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.home-type-editor .checkbox-inline { display: inline-flex; align-items: center; gap: var(--space-1); }
+.home-type-editor .form-help, .home-types-advanced .form-help, .home-types-override .form-help { display: block; margin-top: var(--space-1); color: var(--text-muted); font-size: 0.85em; }
+.home-type-editor .rule-preview { margin-top: var(--space-4); }
+.home-type-editor__buttons { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
+/* .btn is inline-flex, which would beat the hidden attribute: the Create/Save pair must really hide. */
+.home-type-editor [hidden] { display: none !important; }
+
+/* Preview chips (home-type-calendar.js): theme tokens, so the text is readable in light and dark. */
+.preview-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.preview-date { background: var(--primary-soft); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0.25rem 0.5rem; font-size: 0.85em; font-family: monospace; }
+.preview-date em { color: var(--text-muted); font-style: normal; font-size: 0.85em; }
+
+.home-types-table__sub { color: var(--text-muted); font-size: 0.85em; }
+.home-types-table__pattern { font-size: 0.85em; color: var(--text-muted); }
+.home-types-table__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+.home-types-table__inline-form { display: inline; margin: 0; }
+.home-types-users { margin: var(--space-2) 0; padding: var(--space-4); }
+.home-types-users h4 { margin-bottom: var(--space-3); }
+.home-types-users__list { list-style: none; padding: 0; margin: 0 0 var(--space-3); }
+.home-types-users__list li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.home-types-users__buttons { display: flex; gap: var(--space-2); }
+.home-types-users__buttons form { margin: 0; }
+.home-types-users__empty { color: var(--text-muted); margin-bottom: var(--space-3); }
+.home-types-users__add { display: flex; gap: var(--space-2); align-items: center; }
+.home-types-users__add select { flex: 1; }
+
+.home-types-advanced { margin-top: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); }
+.home-types-advanced > summary { cursor: pointer; padding: var(--space-3) var(--space-4); color: var(--text); font-weight: 600; }
+.home-types-advanced__body { padding: 0 var(--space-4) var(--space-4); }
+
+.home-types-override { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); align-items: center; justify-content: center; z-index: 1000; }
+.home-types-override:not([hidden]) { display: flex; }
+.home-types-override[hidden] { display: none; }
+.home-types-override .modal-content { max-width: 520px; width: 90%; padding: var(--space-4); }
+.home-types-override .modal-actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-3); }
+
+/* A rotation that holds somebody more senior than the viewer: no edit / switch off / delete buttons, a quiet explanation instead. */
+.home-types-table__locked { color: var(--text-muted); font-size: 0.85em; }

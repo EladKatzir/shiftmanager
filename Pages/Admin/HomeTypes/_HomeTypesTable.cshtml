@@ -1,0 +1,160 @@
+@model ShiftManager.Pages.Admin.HomeTypes.IndexModel
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@* The list of home rotations of the molecule: one row each, with Edit / Deactivate / Delete, and the people on it (assign, override, remove). *@
+@if (Model.HomeTypes.Any())
+{
+    <table class="data-table home-types-table">
+        <thead>
+            <tr>
+                <th><loc key="Name" /></th>
+                <th><loc key="Users" /></th>
+                <th><loc key="Pattern" /></th>
+                <th><loc key="Status" /></th>
+                <th><loc key="Actions" /></th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var ht in Model.HomeTypes)
+        {
+            var assignedUsers = Model.AssignedUsersPerHomeType.GetValueOrDefault(ht.Id, new());
+            <tr>
+                <td>
+                    <strong>@ht.Name</strong>
+                    @if (!string.IsNullOrEmpty(ht.NameHe))
+                    {
+                        <br/><span class="home-types-table__sub">@ht.NameHe</span>
+                    }
+                </td>
+                <td>
+                    <button type="button" class="btn btn--sm btn--outline" data-home-type-users="@ht.Id">
+                        @ht.UserCount <loc key="Users" />
+                    </button>
+                </td>
+                <td class="home-types-table__pattern">@ShiftManager.Pages.Admin.HomeTypes.IndexModel.DescribeRule(Localizer, ht)</td>
+                <td>
+                    @if (ht.IsActive)
+                    {
+                        <span class="badge badge--success"><loc key="Active" /></span>
+                    }
+                    else
+                    {
+                        <span class="badge badge--muted"><loc key="Inactive" /></span>
+                    }
+                </td>
+                <td>
+                    @if (Model.LockedHomeTypeIds.Contains(ht.Id))
+                    {
+                        <span class="home-types-table__locked"><loc key="HomeType_LockedBySenior" /></span>
+                    }
+                    else
+                    {
+                    <div class="home-types-table__actions">
+                        <button type="button" class="btn btn--sm btn--primary" data-home-type-edit
+                                data-home-type-id="@ht.Id"
+                                data-name="@ht.Name"
+                                data-name-he="@ht.NameHe"
+                                data-cycle-weeks="@(ht.CycleWeeks ?? 4)"
+                                data-home-days="@(string.Join(",", (ht.HomeDays ?? new()).Select(d => (int)d)))"
+                                data-week-offsets="@(string.Join(",", ht.WeekOffsets ?? new List<int> { 0 }))"
+                                data-anchor="@(ht.Anchor?.ToString("yyyy-MM-dd"))">
+                            <loc key="HomeType_Edit" />
+                        </button>
+                        <form method="post" asp-page-handler="ToggleActive" class="home-types-table__inline-form">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@ht.Id" />
+                            <button type="submit" class="btn btn--sm btn--outline">
+                                @(ht.IsActive ? Localizer["Deactivate"] : Localizer["Activate"])
+                            </button>
+                        </form>
+                        <form method="post" asp-page-handler="Delete" class="home-types-table__inline-form"
+                              data-confirm-modal
+                              data-confirm-title="@Localizer["Confirm_DeleteHomeType_Title"]"
+                              data-confirm-message="@Localizer["Confirm_DeleteHomeType"]"
+                              data-confirm-action="@Localizer["Delete"]"
+                              data-confirm-level="danger">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@ht.Id" />
+                            <button type="submit" class="btn btn--sm btn--danger"><loc key="Delete" /></button>
+                        </form>
+                    </div>
+                    }
+                </td>
+            </tr>
+            <!-- People on this rotation -->
+            <tr id="user-section-@ht.Id" hidden>
+                <td colspan="5">
+                    <div class="card home-types-users">
+                        <h4>@Localizer["AssignedUsers"] — @ht.Name</h4>
+
+                        @if (assignedUsers.Any())
+                        {
+                            <ul class="home-types-users__list">
+                                @foreach (var user in assignedUsers)
+                                {
+                                    <li>
+                                        <span>@user.DisplayName</span>
+                                        @if (Model.ActableUserIds.Contains(user.UserId))
+                                        {
+                                        <div class="home-types-users__buttons">
+                                            <button type="button" class="btn btn--sm btn--outline"
+                                                    data-home-type-override
+                                                    data-user-id="@user.UserId" data-home-type-id="@ht.Id" data-user-name="@user.DisplayName">
+                                                <loc key="EditOverridePattern" />
+                                            </button>
+                                            <form method="post" asp-page-handler="UnassignUser"
+                                                  data-confirm-modal
+                                                  data-confirm-title="@Localizer["Confirm_UnassignUser_Title"]"
+                                                  data-confirm-message="@Localizer["Confirm_UnassignUser"]"
+                                                  data-confirm-action="@Localizer["Remove"]"
+                                                  data-confirm-level="danger">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="UnassignHomeTypeId" value="@ht.Id" />
+                                                <input type="hidden" name="UnassignUserId" value="@user.UserId" />
+                                                <button type="submit" class="btn btn--sm btn--danger">
+                                                    <loc key="Remove" />
+                                                </button>
+                                            </form>
+                                        </div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <p class="home-types-users__empty"><loc key="NoUsersAssigned" /></p>
+                        }
+
+                        <!-- Add user form -->
+                        <form method="post" asp-page-handler="AssignUsers" class="home-types-users__add">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="AssignHomeTypeId" value="@ht.Id" />
+                            <select name="AssignUserIds" class="form-input" required>
+                                <option value="">— @Localizer["SelectUser"] —</option>
+                                @foreach (var user in Model.AvailableUsersInMolecule.Where(u => !assignedUsers.Any(a => a.UserId == u.UserId)))
+                                {
+                                    var label = user.DisplayName;
+                                    if (user.CurrentHomeTypeId.HasValue && user.CurrentHomeTypeName != null)
+                                    {
+                                        label = $"{user.DisplayName} ({user.CurrentHomeTypeName})";
+                                    }
+                                    <option value="@user.UserId">@label</option>
+                                }
+                            </select>
+                            <button type="submit" class="btn btn--sm btn--success"><loc key="Add" /></button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+else if (Model.MoleculeId.HasValue)
+{
+    <div class="empty-state">
+        <p><loc key="NoHomeTypes" /></p>
+    </div>
+}

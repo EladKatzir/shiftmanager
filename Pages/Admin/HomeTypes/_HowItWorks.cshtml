@@ -1,0 +1,14 @@
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@inject IStringLocalizer<SharedResources> Localizer
+@* The short explanation under the page title: what a home rotation is (with a worked example) and what the calendar does by itself. *@
+<details class="home-types-help">
+    <summary class="home-types-help__summary">
+        <span class="home-types-help__icon" aria-hidden="true">?</span>
+        <span>@Localizer["HomeTypes_HowItWorks_Title"]</span>
+    </summary>
+    <div class="home-types-help__body">
+        <p>@Localizer["HomeTypes_HowItWorks_Body"]</p>
+        <p>@Localizer["HomeTypes_HowItWorks_Behavior"]</p>
+    </div>
+</details>

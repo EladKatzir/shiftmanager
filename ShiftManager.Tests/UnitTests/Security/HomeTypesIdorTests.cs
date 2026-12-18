@@ -145,6 +145,7 @@ public sealed class HomeTypesIdorTests : IDisposable
         var model = BuildModel();
         model.Name = "fresh";
         model.CreateMoleculeId = MyMolecule;
+        model.RuleHomeDays = new List<DayOfWeek> { DayOfWeek.Monday }; // a rotation needs at least one home day (HomeTypesPageUsabilityTests)
 
         var result = await model.OnPostCreateAsync();
 
@@ -175,6 +176,7 @@ public sealed class HomeTypesIdorTests : IDisposable
         model.EditId = _mine;
         model.EditName = "renamed";
         model.RuleCycleWeeks = 3;
+        model.RuleHomeDays = new List<DayOfWeek> { DayOfWeek.Monday }; // a rotation needs at least one home day (HomeTypesPageUsabilityTests)
 
         var result = await model.OnPostEditAsync();
 

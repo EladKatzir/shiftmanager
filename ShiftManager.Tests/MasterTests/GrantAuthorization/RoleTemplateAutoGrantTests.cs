@@ -190,9 +190,9 @@ public class RoleTemplateAutoGrantTests : MasterTestBase
     // 2026-07-21: ManageCalendarTabs (#138) granted to Lead/BRDirector/Director/MoleculeAdmin/Assigner/
     // DepartmentLead/AreaAdmin/Owner → +1 each (Employee unchanged).
     [InlineData("Tzafona", "Employee", 21)]      // unchanged (not a Lead-and-above template)
-    [InlineData("Tzafona", "Lead", 58)]          // +1 ManageCalendarTabs (138)
-    [InlineData("Tzafona", "BRDirector", 71)]    // +1 ManageCalendarTabs
-    [InlineData("Tzafona", "Director", 66)]      // +1 ManageCalendarTabs
+    [InlineData("Tzafona", "Lead", 59)]          // +1 ManageCalendarTabs (138), +1 ManageHomeTypes (125)
+    [InlineData("Tzafona", "BRDirector", 72)]    // +1 ManageCalendarTabs, +1 ManageHomeTypes (125)
+    [InlineData("Tzafona", "Director", 67)]      // +1 ManageCalendarTabs, +1 ManageHomeTypes (125)
     [InlineData("Tzafona", "Assigner", 27)]      // +1 ManageCalendarTabs
     [InlineData("Hitazmut", "MoleculeAdmin", 102)]// +1 ManageCalendarTabs
     [InlineData("Yekev", "DepartmentLead", 57)]  // +1 ManageCalendarTabs
