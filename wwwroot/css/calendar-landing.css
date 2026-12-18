@@ -215,11 +215,39 @@
     color: var(--text);
 }
 
+/* L3 (release 6.3.0 open item): in the dark theme the shared link rule `:root[data-theme="dark"] a { color: var(--primary) }`
+   (site.css, specificity 0,2,1) beat `.calendar-card { color: #FFFFFF }` (0,1,0), so the text of the Shifts, Chores and On-call cards
+   was the page's primary blue ON the card's blue gradient (1.0:1 to 1.7:1), and in the system dark scheme it was white on a light
+   gradient (2.6:1 to 3.0:1). The dark gradients are light (#5B9BD5 to #87CEEB, #8BA078 to #A69872, #E08A7D to #A69872), so the card
+   text is a dark ink here: 6.0:1 or better on every stop, hover and keyboard focus included (a:hover has specificity 0,3,1). The
+   Overview card already sets its own text colour. */
+:root[data-theme="dark"] a.calendar-card--shifts,
+:root[data-theme="dark"] a.calendar-card--chores,
+:root[data-theme="dark"] a.calendar-card--oncall,
+:root[data-theme="dark"] a.calendar-card--shifts:hover,
+:root[data-theme="dark"] a.calendar-card--chores:hover,
+:root[data-theme="dark"] a.calendar-card--oncall:hover,
+:root[data-theme="dark"] a.calendar-card--shifts:focus-visible,
+:root[data-theme="dark"] a.calendar-card--chores:focus-visible,
+:root[data-theme="dark"] a.calendar-card--oncall:focus-visible {
+    color: #0F172A;
+}
+
 /* Prefers dark mode media query */
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .calendar-card--overview {
         background: linear-gradient(135deg, var(--camo-slate) 0%, var(--surface-strong) 100%);
         color: var(--text);
+    }
+
+    /* L3: the dark tokens make these three gradients light, so the card text is the dark ink (see above). */
+    :root:not([data-theme="light"]) a.calendar-card--shifts,
+    :root:not([data-theme="light"]) a.calendar-card--chores,
+    :root:not([data-theme="light"]) a.calendar-card--oncall,
+    :root:not([data-theme="light"]) a.calendar-card--shifts:hover,
+    :root:not([data-theme="light"]) a.calendar-card--chores:hover,
+    :root:not([data-theme="light"]) a.calendar-card--oncall:hover {
+        color: #0F172A;
     }
 }
 
