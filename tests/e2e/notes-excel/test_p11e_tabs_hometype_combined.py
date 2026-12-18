@@ -22,7 +22,7 @@ Sections (a failing or crashing section is RECORDED and the run continues):
                the Wednesday under tab A and tab B, equal to the DB rows, and (rule L31: HOME shows on every tab but pulls nobody onto one) C is NOT on
                tab B and neither P nor C is on tab C
   3 (b)        a hidden tab (hidden through the Tabs page's own button) is absent from the Shifts strip, ``?Tab=<hidden>`` falls back to All, and the HOME
-               rows of P are still drawn on the visible tabs and on All
+               rows of P are still drawn on the visible tabs that list him (A, B) and on All
   4 (c)        By Person with a tab selected, English and Hebrew: P's row carries the name span, then the qualification chip (first + "+", title = the
                whole list, dir=auto), then the grey home-type sub-label under the name (EN name / HE name, tooltip); C has the sub-label and no chip; a
                person with ONE qualification has the chip without "+" and no sub-label; a person with nothing has neither; text contrast >= 4.5; the chip
@@ -418,11 +418,18 @@ def run(ctx):
             check(problems, direct["active"] in ("All", "הכל"), f"3: ?Tab=<hidden tab> falls back to All (no pill of the hidden tab is active): active = {direct['active']!r}")
             check(problems, P in direct["rows"] and C in direct["rows"], f"3: the fallback is the All view, which lists everybody: {direct['rows']!r}")
             seen = {}
+            # L31: a HOME row shows wherever the person is listed but lists nobody: P is on tab A (home desk) and B (membership) and All, C on tab A and All
+            want = {"tabA": (True, True), "tabB": (True, False), "tabC": (False, False), "All": (True, True)}
             for name, tab in (("tabA", tabs["a"]["id"]), ("tabB", tabs["b"]["id"]), ("tabC", tabs["c"]["id"]), ("All", 0)):
                 rr = roster(page, ids, week_on, tab)
                 seen[name] = {"P": P in rr["rows"], "homeP": drawn_home(page, P) if P in rr["rows"] else None, "homeC": drawn_home(page, C) if C in rr["rows"] else None}
-                check(problems, seen[name]["P"] and seen[name]["homeP"] == [iso(wed_on)], f"3: P's HOME row is still drawn on {name} with tab H hidden: {seen[name]!r}")
-                check(problems, seen[name]["homeC"] == [iso(wed_on)], f"3: C's HOME row is still drawn on {name} with tab H hidden: {seen[name]!r}")
+                want_p, want_c = want[name]
+                check(problems, seen[name]["P"] == want_p, f"3: P {'is' if want_p else 'is not'} listed on {name} with tab H hidden: {seen[name]!r}")
+                check(problems, (C in rr["rows"]) == want_c, f"3: C {'is' if want_c else 'is not'} listed on {name} with tab H hidden: {seen[name]!r}")
+                if want_p:
+                    check(problems, seen[name]["homeP"] == [iso(wed_on)], f"3: P's HOME row is still drawn on {name} with tab H hidden: {seen[name]!r}")
+                if want_c:
+                    check(problems, seen[name]["homeC"] == [iso(wed_on)], f"3: C's HOME row is still drawn on {name} with tab H hidden: {seen[name]!r}")
             rh2 = roster(page, ids, week_off, tabs["b"]["id"])
             check(problems, P in rh2["rows"], f"3: tab B (visible, same desk) still lists P: {rh2['rows']!r}")
             evidence["hiddenTab"] = {"strip": texts, "directActive": direct["active"], "homeAfterHide": seen}
