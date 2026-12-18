@@ -61,10 +61,10 @@ Plan deltas are the plan §5.2 figures. "Actual" is what the builder reported an
 | Batch | Branch | Cut from | Branch tip | Review (model, verdict) | Merge commit on `notes-excel` | xUnit Δ plan / actual | Node Δ plan / actual | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Justice `final-fix` (other session) | `justice/final-fix` | `2829c15` | TBD | n/a | TBD | n/a | n/a | merged before plan-11 stage 1 |
-| T0 parallel tests | `ne/test-parallel` | `2829c15` | TBD | TBD | TBD | 0 / TBD | 0 / TBD | owner request, not in plan 11 |
-| A1 colours: helper, storage, Blueprints, preview | `ne/colour-blueprints` | `2829c15` | TBD | TBD | TBD | +196 / TBD | +48 / TBD | |
-| B1 audit D27 + ADFS sign-ins | `ne/audit-d27` | `2829c15` | TBD | TBD | TBD | +123 / TBD | 0 / TBD | parity tests live in `PlanElevenAuditResxParityTests` (own file, to avoid an add/add conflict with A1's `PlanElevenResxParityTests`) |
-| C1 tabs editor: gaps 1-4, 7-9 | `ne/tabs-editor` | TBD | TBD | TBD | TBD | +68 / TBD | 0 / TBD | started in stage 2 (T0 took its stage-1 slot) |
+| T0 parallel tests | `ne/test-parallel` | `2829c15` | `d39bd6a` | Opus: APPROVE WITH MINORS (fix round done, controller checked the diff) | `1371607` on `ne/plan11` (no conflict) | 0 / +2 (two guard tests) | 0 / 0 | owner request, not in plan 11; expected xUnit total on T0 alone 10146 |
+| A1 colours: helper, storage, Blueprints, preview | `ne/colour-blueprints` | `2829c15` | `6004140` | Opus: APPROVE WITH MINORS (fix round done) | `eed64c7` on `ne/plan11` (conflict `AuditCoverageLabelsTests.cs`, keep both) | +196 / +208 | +48 / +50 | review fix round added 12 xUnit + 2 Node |
+| B1 audit D27 + ADFS sign-ins | `ne/audit-d27` | `2829c15` | `03cb8b0` | Opus: APPROVE WITH MINORS (fix round done) | `4bc640f` on `ne/plan11` | +123 / +137 | 0 / 0 | parity tests live in `PlanElevenAuditResxParityTests` (own file); fix round +10 (M1 ADFS rate limit, M2 duty-rotation desk filter, M3 comments) |
+| C1 tabs editor: gaps 1-4, 7-9 | `ne/tabs-editor` | `2829c15` | `c4e94bf` | Opus: APPROVE WITH MINORS (fix round done) | `6592ab9` on `ne/plan11` (conflict `AuditCoverageLabelsTests.cs`, keep both) | +68 (rows sum 72) / +81 | 0 / 0 | PinHebrew re-captured on the old base: re-take at the final merge (see section 7 item 10) |
 | A2 colours paint: every view, print, keys, palette fixes | `ne/colour-paint` | TBD | TBD | TBD | TBD | +152 / TBD | TBD | |
 | B2 audit capture core | `ne/audit-capture-core` | TBD | TBD | TBD | TBD | +103 / TBD | 0 / TBD | design note reviewed before code |
 | B3 audit bulk + viewer | `ne/audit-capture-bulk-viewer` | TBD | TBD | TBD | TBD | +80 / TBD | 0 / TBD | |
