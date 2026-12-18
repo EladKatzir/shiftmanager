@@ -200,7 +200,7 @@
             @if (Model.IsCustom)
             {
                 <button type="button"
-                        class="btn btn-sm btn-ghost edit-color-btn"
+                        class="btn btn-sm btn-secondary edit-color-btn"
                         data-shift-id="@shiftType.Id"
                         data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(Model.ColorHex) ?? string.Empty)"
                         data-display-name="@Model.LocalizedName"

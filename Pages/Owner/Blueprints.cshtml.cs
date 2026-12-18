@@ -627,7 +627,7 @@ public class BlueprintsModel : PageModel
     }
 
     private static readonly Action<ILogger, Exception?> LogShiftColorFailed = LoggerMessage.Define(
-        LogLevel.Error, new EventId(17071, nameof(LogShiftColorFailed)), "Failed to update the colour of a shift type");
+        LogLevel.Error, new EventId(19800, nameof(LogShiftColorFailed)), "Failed to update the colour of a shift type");
 
     /// <summary>
     /// Issue 1: toggle whether a shift type blocks overlapping/back-to-back shifts and whether its

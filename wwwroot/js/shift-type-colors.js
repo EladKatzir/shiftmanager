@@ -82,6 +82,11 @@
         return value === null || value === undefined ? '' : String(value).trim();
     }
 
+    /** A time input's value as HH:mm: the browser may hand back HH:mm:ss or HH:mm:ss.fff (a TimeOnly model value), which the preview must not show. */
+    function clock(value) {
+        return typed(value).slice(0, 5);
+    }
+
     /**
      * Everything the preview shows, from what the person typed. The name is the one of the page language (Hebrew page: the Hebrew
      * name, else the English one; English page: the English name, else the Hebrew one), kept as typed apart from surrounding blanks;
@@ -176,7 +181,7 @@
         var nameEn = fromInputs ? (src.nameEn ? src.nameEn.value : '') : (root.getAttribute('data-display-name') || '');
         var nameHe = fromInputs ? (src.nameHe ? src.nameHe.value : '') : (root.getAttribute('data-display-name') || '');
         var time = root.getAttribute('data-preview-time') || '';
-        if (src.start || src.end) time = typed(src.start ? src.start.value : '') + '–' + typed(src.end ? src.end.value : '');
+        if (src.start || src.end) time = clock(src.start ? src.start.value : '') + '–' + clock(src.end ? src.end.value : '');
         return previewState(src.color ? src.color.value : '', none, nameEn, nameHe,
             root.getAttribute('data-ui-hebrew') === 'true', time, root.getAttribute('data-placeholder'));
     }
