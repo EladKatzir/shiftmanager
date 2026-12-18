@@ -82,6 +82,13 @@
 .home-type-editor .form-help, .home-types-advanced .form-help, .home-types-override .form-help { display: block; margin-top: var(--space-1); color: var(--text-muted); font-size: 0.85em; }
 .home-type-editor .rule-preview { margin-top: var(--space-4); }
 .home-type-editor__buttons { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
+/* .btn is inline-flex, which would beat the hidden attribute: the Create/Save pair must really hide. */
+.home-type-editor [hidden] { display: none !important; }
+
+/* Preview chips (home-type-calendar.js): theme tokens, so the text is readable in light and dark. */
+.preview-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.preview-date { background: var(--primary-soft); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0.25rem 0.5rem; font-size: 0.85em; font-family: monospace; }
+.preview-date em { color: var(--text-muted); font-style: normal; font-size: 0.85em; }
 
 .home-types-table__sub { color: var(--text-muted); font-size: 0.85em; }
 .home-types-table__pattern { font-size: 0.85em; color: var(--text-muted); }

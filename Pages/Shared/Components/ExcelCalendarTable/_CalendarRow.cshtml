@@ -127,7 +127,7 @@
         var enc = System.Text.Encodings.Web.HtmlEncoder.Default;
         // The "+" is ours, not the person's text: it is written as a plain character (the encoder would turn it into &#x2B;).
         qualificationChip = new Microsoft.AspNetCore.Html.HtmlString(
-            "<span class=\"excel-calendar__row-chips\"><span class=\"user-chip user-chip--qual\" title=\"" + enc.Encode(qualification.All)
+            "<span class=\"excel-calendar__row-chips\"><span class=\"user-chip user-chip--qual\" dir=\"auto\" title=\"" + enc.Encode(qualification.All)
             + "\" aria-label=\"" + enc.Encode(Localizer["Calendar_QualificationsChipLabel", qualification.All].Value) + "\">"
             + enc.Encode(qualification.First) + (qualification.Extra > 0 ? "+" : "") + "</span></span>");
     }

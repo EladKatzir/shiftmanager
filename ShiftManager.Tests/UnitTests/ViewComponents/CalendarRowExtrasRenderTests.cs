@@ -85,6 +85,16 @@ public sealed class CalendarRowExtrasRenderTests
     }
 
     [Fact]
+    public async Task Row_WithQualification_ChipKeepsItsOwnTextDirection()
+    {
+        // A Latin qualification in a Hebrew (RTL) row must be cut at its END by the ellipsis, not at its start: the chip's
+        // direction follows its own text (dir="auto"), not the row's. Seen live: "...ertification Level Two" in a Hebrew row.
+        var html = await RenderAsync(UserRow(chip: new QualificationChip("Advanced Cardiac Life Support Instructor", 1, "Advanced Cardiac Life Support Instructor, Second")));
+
+        Regex.IsMatch(html, "<span class=\"user-chip user-chip--qual\" dir=\"auto\"[^>]*>").Should().BeTrue("the chip takes the direction of its own first strong character");
+    }
+
+    [Fact]
     public async Task Row_WithOneQualification_ShowsItWithoutAPlus()
     {
         var html = await RenderAsync(UserRow(chip: new QualificationChip("Pilot", 0, "Pilot")));

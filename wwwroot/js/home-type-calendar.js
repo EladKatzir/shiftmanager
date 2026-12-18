@@ -101,10 +101,10 @@
 
         const dayFmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
 
-        const html = '<div class="preview-grid" style="display: flex; flex-wrap: wrap; gap: 0.4rem;">'
+        // Styled by home-types.css (.preview-grid / .preview-date) so the chips follow the theme tokens in light and dark.
+        const html = '<div class="preview-grid">'
             + dates.map(function (d) {
-                return '<span class="preview-date" style="background: var(--surface-2, #f3f3f3); border: 1px solid var(--border, #ddd); border-radius: 4px; padding: 0.25rem 0.5rem; font-size: 0.85em; font-family: monospace;">'
-                    + formatLocalDate(d) + ' <em style="color: var(--text-muted); font-style: normal; font-size: 0.85em;">' + dayFmt.format(d) + '</em></span>';
+                return '<span class="preview-date">' + formatLocalDate(d) + ' <em>' + dayFmt.format(d) + '</em></span>';
             }).join('')
             + '</div>';
 
