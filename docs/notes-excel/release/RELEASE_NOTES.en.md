@@ -219,3 +219,29 @@ Status: built on branch `notes-excel` after 6.2.1; not pushed and not merged. Th
 
 - Old desk figures change, by design: a Shifts desk is measured by its share of the molecule's real work (before: against the slots of the shifts created on that desk); chore and on-call groups are compared with each other (before: against a fixed quota). A shortfall that affects everybody equally is therefore no longer visible; the dormant targets table could bring a quota back if wanted.
 - A comparison of two periods of different length is not scaled; the page says so next to the comparison.
+
+## 10. Audit Log coverage: catalogs, mail texts and ADFS sign-ins
+
+Status: built on branch `ne/audit-d27` (batch B1 of plan 11); not pushed and not merged. This section is not covered by the `FF_CALENDAR_ANNOTATIONS` switch.
+
+### 10.1 What changes for users
+
+- **The Audit Log now has one named row for every change in eight areas that wrote nothing before:** shift programs, master programs, home (HOME) rotation types, duty rotations, vacation approval rules, distribution lists, announcements and e-mail templates. A row names the item and, for an edit, says which settings changed (never the old or new values). A change to the people of a home type or a duty rotation names the person. Generating shifts from a program or a home type writes one row with the number of shifts and the date range, not one row per shift.
+- **ADFS sign-ins are in the log.** A successful sign-in is recorded as "Sign-in" and a failed one as "Failed Sign-in". When the person is known (a deactivated account) the row names them; any other failure (no token, a token the ADFS service refused, an identity with no account here, an error) is one row for an unknown account with the caller's network address.
+- **A change that was refused or did not happen writes no row.** The only rows for something that did not succeed are the failed sign-ins.
+- **Texts are never stored.** An announcement is named by its title only (never its text); an e-mail template by its type only (never its message); an ADFS row never holds a token, an e-mail address or a claim.
+- The log's action and item filters show the new names in English and Hebrew.
+
+### 10.2 For administrators
+
+- No migration, no new permission and no new switch. The rows use the existing audit service, which never blocks a change if a row cannot be written.
+- A row is filed under the desk of the item it is about (a home type or an approval rule under its own desk; a failed ADFS sign-in of an unknown account under the lowest desk, as the password sign-in's unknown-account row already is).
+- Two behaviour fixes came with it: updating, deleting or generating from a program or master program that belongs to another desk is now refused ("not found"; it was not checked before), and a program update that the service refuses now says so instead of reporting success.
+- Rollback: reverting this batch removes the new rows and the two fixes above; nothing in the database changes.
+
+### 10.3 Known limitations
+
+- Editing or deleting an approval rule by its id still works across desks (the service is deliberately cross-desk); the row is filed under the rule's own desk.
+- An ADFS callback with an unusable token writes one row for each request; there is no rate limit on those rows.
+- A callback while ADFS sign-in is switched off writes no row.
+- Only a deactivated account is named in a failed ADFS row: the ADFS error carries no user id, so other refusals cannot say who.
