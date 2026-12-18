@@ -334,10 +334,15 @@ public partial class RequestsModel : LocalizedPageModel
             }
 
             // PT-25a: one audit row for the filing (the primary request; the fan-out copies are part of the same filing), once it is
-            // committed. The reason and the "day at" label a person typed are not copied into it.
+            // committed. The reason and the "day at" label a person typed are not copied into it. L10: a PRIVATE request is filed without
+            // its dates and its type (only the operation is recorded, as the automatic capture does for private leave); the row still
+            // names the person and the request id, so an auditor can see that and when a private request was filed.
+            var filedText = request.Private
+                ? "Requested private time off"
+                : $"Requested {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)}";
             await _auditLogService.TryLogUserActionAsync(userId, new AuditEntry(
                 "TimeOffRequestCreated", "TimeOffRequest", request.Id,
-                $"Requested {AuditText.TimeOff(request.Type, request.StartDate, request.EndDate)} for {AuditText.Person(userId, requestingUser.DisplayName)}",
+                $"{filedText} for {AuditText.Person(userId, requestingUser.DisplayName)}",
                 SubjectUserId: userId));
 
             // Submit for approval AFTER the commit, so approval routes are set up on durable rows.

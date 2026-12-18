@@ -354,6 +354,32 @@ public sealed class AuditCoverageRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task MyRequests_FilingAPrivateTimeOffRequest_WritesNoDatesAndNoType()
+    {
+        await _kit.Db.Users.Where(u => u.Id == W.UserA).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccountType, AccountType.Standard));
+        _kit.Db.ChangeTracker.Clear();
+        var model = MyPage(W.UserA);
+        model.TimeOffRequest = new ShiftManager.Pages.My.RequestsModel.TimeOffRequestForm
+        {
+            StartDate = Day, EndDate = Day.AddDays(1), Type = TimeOffType.Vacation, Private = true, Reason = "a private reason"
+        };
+
+        await model.OnPostTimeOffAsync();
+
+        var created = await _kit.Db.TimeOffRequests.IgnoreQueryFilters().SingleAsync();
+        created.Private.Should().BeTrue("the request was filed as private");
+        var row = _audit.Entries.Should().ContainSingle().Subject;
+        row.Action.Should().Be("TimeOffRequestCreated");
+        row.EntityId.Should().Be(created.Id);
+        row.SubjectUserId.Should().Be(W.UserA);
+        row.Description.Should().Be($"Requested private time off for user-a ({W.UserA})",
+            "L10: a private request is logged as an operation only, with no dates and no type");
+        var text = $"{row.Description}{row.Details}";
+        text.Should().NotContain("Vacation").And.NotContain("a private reason");
+        text.Should().NotContain(Dates(Day, Day.AddDays(1)));
+    }
+
+    [Fact]
     public async Task MyRequests_FilingASwapRequest_WritesOneRow()
     {
         await _kit.Db.Users.Where(u => u.Id == W.UserA).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccountType, AccountType.Standard));
