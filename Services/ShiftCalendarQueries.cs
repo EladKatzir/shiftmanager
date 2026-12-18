@@ -163,6 +163,9 @@ public static class ShiftCalendarQueries
             : scoped.Where(sa => sa.ShiftInstance.ShiftType.JobTypeId == null);
     }
 
+    /// <summary>RED stub (C1 gap 2): replaced in the GREEN commit.</summary>
+    public static bool IsOnEveryTab(int? calendarJobTypeId, int? typeJobTypeId, string key) => false;
+
     /// <summary>
     /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
     /// whole molecule), or their home desk is one of the tab's desks, or they have a cross-over row (an assignment on a

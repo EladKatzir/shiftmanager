@@ -145,6 +145,12 @@ public class ShiftTabService : IShiftTabService
         return (shiftTypeCount, companyCount, dayNoteCount);
     }
 
+    public Task<int> GetAnnotationCountAsync(int tabId) => throw new NotImplementedException("RED stub");
+
+    public Task<bool> MoveAsync(int tabId, int delta) => throw new NotImplementedException("RED stub");
+
+    public Task<bool> SetActiveAsync(int tabId, bool active) => throw new NotImplementedException("RED stub");
+
     // ---- Membership (replace-set) ----
 
     public async Task<bool> SetCompaniesForTabAsync(int tabId, IReadOnlyCollection<int> companyIds)

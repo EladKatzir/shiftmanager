@@ -1,0 +1,85 @@
+using FluentAssertions;
+using ShiftManager.Services;
+using ShiftManager.Tests.Helpers;
+using Xunit;
+using K = ShiftManager.Tests.Helpers.TabsEditorKit;
+
+namespace ShiftManager.Tests.UnitTests.Services;
+
+/// <summary>
+/// Plan 11, C1 gap 2: the "shift types in no tab" warning no longer lists the rows that are on EVERY tab anyway. The rule lives in
+/// one place, <see cref="ShiftCalendarQueries.IsOnEveryTab"/> (HOME / HOME_AM / HOME_PM, OFFLINE and, on a job-typed calendar, every
+/// row of no job type); the tab map of <c>GetShiftTypeTabMapAsync</c> uses it too.
+/// </summary>
+public sealed class ShiftTabCoverageTests : IAsyncLifetime
+{
+    private K _kit = null!;
+
+    public async Task InitializeAsync() => _kit = await K.CreateAsync();
+
+    public async Task DisposeAsync() => await _kit.DisposeAsync();
+
+    // ---- the rule: IsOnEveryTab(calendarJobTypeId, typeJobTypeId, key) ----
+
+    [Theory]
+    [InlineData(10, null, "SHARED", true)]     // a shared row (no job type) on a job-typed calendar
+    [InlineData(10, 10, "MORNING", false)]      // an ordinary row of the calendar's job type
+    [InlineData(10, 10, "HOME", true)]          // HOME is on every tab
+    [InlineData(10, 10, "HOME_PM", true)]       // ...and so are HOME_AM / HOME_PM
+    [InlineData(10, 10, "OFFLINE", true)]       // OFFLINE is on every tab
+    [InlineData(null, null, "TECH_A", false)]   // a Tech calendar: a row of no job type is NOT always-on (every Tech row has none)
+    public void IsOnEveryTab_TruthTable(int? calendarJobTypeId, int? typeJobTypeId, string key, bool expected)
+    {
+        ShiftCalendarQueries.IsOnEveryTab(calendarJobTypeId, typeJobTypeId, key).Should().Be(expected);
+    }
+
+    // ---- the page: what the warning lists ----
+
+    /// <summary>A tab that ticks only Morning; every other row of M1's calendar is then "in no tab" unless it is always-on.</summary>
+    private async Task<List<string>> UncoveredAsync()
+    {
+        var tab = await _kit.Service().CreateAsync(K.M1, K.J10, "Alpha", "אלפא");
+        (await _kit.Service().SetShiftTypesForTabAsync(tab!.Id, new[] { K.Morning })).Should().BeTrue();
+        _kit.Db.ChangeTracker.Clear();
+        var page = _kit.Page(new[] { K.M1 });
+        page.MoleculeId = K.M1;
+        page.JobTypeId = K.J10;
+        await page.OnGetAsync();
+        return page.UncoveredShiftTypeNames;
+    }
+
+    [Theory]
+    [InlineData("Home")]
+    [InlineData("Offline")]
+    [InlineData("Shared")]
+    public async Task AnAlwaysOnRow_IsNeverListedAsUncovered(string name)
+    {
+        (await UncoveredAsync()).Should().NotContain(name, "it shows on every tab whatever the tab ticks");
+    }
+
+    [Fact]
+    public async Task ARealUncoveredType_IsStillListed_AndOnlyThatOne()
+    {
+        (await UncoveredAsync()).Should().BeEquivalentTo(new[] { "Evening", "Area T1" },
+            "Evening (job type 10) and the sibling area type are in no tab; Home, Offline and Shared are on every tab");
+    }
+
+    [Fact]
+    public async Task AHiddenTab_NoLongerCoversItsTypes()
+    {
+        var service = _kit.Service();
+        var visible = await service.CreateAsync(K.M1, K.J10, "Alpha", "אלפא");
+        var hidden = await service.CreateAsync(K.M1, K.J10, "Beta", "בטא");
+        await service.SetShiftTypesForTabAsync(visible!.Id, new[] { K.Morning });
+        await service.SetShiftTypesForTabAsync(hidden!.Id, new[] { K.Evening });
+        (await service.SetActiveAsync(hidden.Id, false)).Should().BeTrue();
+        _kit.Db.ChangeTracker.Clear();
+        var page = _kit.Page(new[] { K.M1 });
+        page.MoleculeId = K.M1;
+        page.JobTypeId = K.J10;
+
+        await page.OnGetAsync();
+
+        page.UncoveredShiftTypeNames.Should().Contain("Evening", "a hidden tab is not on the strip, so its types show only on All");
+    }
+}

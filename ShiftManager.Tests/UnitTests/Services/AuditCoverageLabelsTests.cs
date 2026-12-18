@@ -34,6 +34,8 @@ public sealed class AuditCoverageLabelsTests
             "SetupTaskCompleted", "SetupTaskSkipped", "SetupTaskStarted",
             // Justice redesign B4: the Users-page write of the on-call pool
             "OnCallPoolChanged",
+            // Plan 11 C1: the Tabs page moves and hides tabs
+            "ShiftTabMoved", "ShiftTabHidden", "ShiftTabShown",
         })
             yield return new object[] { action };
     }

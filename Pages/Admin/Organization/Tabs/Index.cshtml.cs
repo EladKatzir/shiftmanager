@@ -54,9 +54,10 @@ public class IndexModel : LocalizedPageModel
     public record MoleculeOption(int Id, string Name);
     public record JobTypeOption(int Id, string Name);
     public record CompanyOption(int Id, string Name);
-    public record ShiftTypeOption(int Id, string Name);
+    public record ShiftTypeOption(int Id, string Name, bool AlwaysOn = false);
     public record TabVM(int Id, string NameEn, string NameHe, string? Color, bool PrioritizeCompanyUsers,
-        HashSet<int> CompanyIds, HashSet<int> ShiftTypeIds, int ShiftTypeCount, int CompanyCount, int RememberedByCount);
+        HashSet<int> CompanyIds, HashSet<int> ShiftTypeIds, int ShiftTypeCount, int CompanyCount, int RememberedByCount,
+        bool IsActive = true);
 
     // Selection
     [BindProperty(SupportsGet = true)] public int? MoleculeId { get; set; }
@@ -256,6 +257,10 @@ public class IndexModel : LocalizedPageModel
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_Success_Deleted"], nameEn);
         return Redirect();
     }
+
+    public Task<IActionResult> OnPostMoveAsync(int tabId, int delta) => throw new NotImplementedException("RED stub");
+
+    public Task<IActionResult> OnPostSetActiveAsync(int tabId, bool active) => throw new NotImplementedException("RED stub");
 
     /// <summary>AJAX delete-impact preview (mirrors Blueprints' OnGetCheckTabUsage pattern).</summary>
     public async Task<IActionResult> OnGetCheckTabUsageAsync(int tabId)

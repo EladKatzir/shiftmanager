@@ -190,6 +190,7 @@ public sealed class HelpPagesContentTests
     [InlineData("Help_FAQ_TabsCreate_A", "Tabs_NameEn")]
     [InlineData("Help_FAQ_TabsCreate_A", "Tabs_NameHe")]
     [InlineData("Help_FAQ_ManageTabs_A", "Grant_ManageCalendarTabs")]
+    [InlineData("Help_FAQ_ManageTabs_A", "Tabs_Hide")]
     [InlineData("Help_FAQ_TabsShiftTypes_A", "Blueprints_HideFromMyCalendar")]
     [InlineData("Help_FAQ_TabsShiftTypes_A", "JustMine")]
     [InlineData("Help_FAQ_HideShiftType_A", "Blueprints_HideFromMyCalendar")]

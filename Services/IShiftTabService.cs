@@ -30,6 +30,14 @@ public interface IShiftTabService
     /// FK is SetNull: deleting a tab silently MOVES its day notes to the calendar's "All" view rather
     /// than removing them, so the confirmation has to say so.</summary>
     Task<(int ShiftTypeCount, int CompanyCount, int DayNoteCount)> GetUsageAsync(int tabId);
+    /// <summary>RED stub (C1 gap 7): replaced in the GREEN commit.</summary>
+    Task<int> GetAnnotationCountAsync(int tabId);
+
+    // ---- Order and visibility (C1 gap 4) ----
+    /// <summary>RED stub (C1 gap 4): replaced in the GREEN commit.</summary>
+    Task<bool> MoveAsync(int tabId, int delta);
+    /// <summary>RED stub (C1 gap 4): replaced in the GREEN commit.</summary>
+    Task<bool> SetActiveAsync(int tabId, bool active);
 
     // ---- Membership (many-to-many, replace-set) ----
     /// <summary>Replaces the tab's company set. Rejects (returns false, no change) if ANY company is not in the
