@@ -10,6 +10,15 @@ namespace ShiftManager.Tests.UnitTests.Css;
 /// as a BACKGROUND must not carry text that assumed the default colour. Every such use in the stylesheets and the page style blocks is
 /// listed here with the text colour of the same rule (none: each of these is a small dot, bar, tint or gradient with no text of its own,
 /// or a card whose text is white on the gradient and is stated by another rule). A new pair, or a text colour added to a listed rule, fails.
+/// <para>
+/// KNOWN ISSUE, pre-existing and NOT fixed or pinned here (plan fix 4 said pin-or-report; this is the report): the two landing cards whose text
+/// is the card's white (<c>.calendar-card { color: #FFFFFF }</c> in calendar-landing.css, listed below with "-") do not reach 4.5:1 at the start
+/// colour of their gradient. In DARK mode: <c>.calendar-card--shifts</c> on <c>--shift-night</c> #5B9BD5 is 2.96:1 and <c>.calendar-card--oncall</c>
+/// on <c>--shift-hakam</c> #E08A7D is 2.59:1 (both computed here from the dark tokens; the other end of each gradient was not measured). In light
+/// mode the on-call card is white on #C97064 = 3.51:1 and the shifts card on #3D5A80 = 7.06:1. An area palette replacing either colour moves
+/// these numbers again, which is why the pairs are listed rather than the text colours: the owner decides whether the cards get a dark-mode text
+/// colour of their own (like the <c>--shift-*-text</c> tokens) or a darker dark-mode gradient.
+/// </para>
 /// </summary>
 public sealed class AreaPaletteBackgroundUseTests
 {
