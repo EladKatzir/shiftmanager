@@ -675,10 +675,20 @@ public sealed class AuditCoverageD27Tests : IDisposable
 
     private Mock<IDutyRotationService> RotationService() => _kit.Double<IDutyRotationService>();
 
-    private static ShiftManager.Models.DutyRotation Duty(int id = 9, string name = "Night queue") => new()
+    /// <summary>A rotation of this desk with <paramref name="activeEntries"/> people in its queue (what the service's own read returns: active entries only).</summary>
+    private static ShiftManager.Models.DutyRotation Duty(int id = 9, string name = "Night queue", int activeEntries = 0)
     {
-        Id = id, CompanyId = Desk, Name = name, Frequency = RotationFrequency.Weekly, IncludeWeekends = false, MaxConsecutiveDays = 1, IsActive = true
-    };
+        var rotation = new ShiftManager.Models.DutyRotation
+        {
+            Id = id, CompanyId = Desk, Name = name, Frequency = RotationFrequency.Weekly, IncludeWeekends = false, MaxConsecutiveDays = 1, IsActive = true
+        };
+        for (var i = 0; i < activeEntries; i++)
+            rotation.Entries.Add(new DutyRotationEntry { Id = i + 1, DutyRotationId = id, UserId = 20 + i, Position = i, IsActive = true });
+        return rotation;
+    }
+
+    /// <summary>The rotation is of another desk: the service's read goes through the desk filter and finds nothing.</summary>
+    private void RotationOfAnotherDesk(int id = 9) => RotationService().Setup(s => s.GetRotationAsync(id)).ReturnsAsync((ShiftManager.Models.DutyRotation?)null);
 
     [Fact]
     public async Task DutyRotation_Create_WritesOneRow_NamingTheRotation()
@@ -787,6 +797,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     [Fact]
     public async Task DutyRotation_AddUser_WhenAlreadyInTheQueue_WritesNoRow()
     {
+        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty());
         RotationService().Setup(s => s.AddUserToQueueAsync(9, 20)).ReturnsAsync(false);
         var page = Rotations();
         page.QueueRotationId = 9;
@@ -818,6 +829,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     [Fact]
     public async Task DutyRotation_RemoveUser_WhoIsNotInTheQueue_WritesNoRow()
     {
+        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty());
         RotationService().Setup(s => s.RemoveUserFromQueueAsync(9, 20)).ReturnsAsync(false);
         var page = Rotations();
         page.QueueRotationId = 9;
@@ -831,7 +843,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     [Fact]
     public async Task DutyRotation_Reorder_WritesOneRow_WithTheNumberOfMembersAndNoList()
     {
-        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty());
+        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty(activeEntries: 3));
         RotationService().Setup(s => s.ReorderQueueAsync(9, It.IsAny<List<int>>())).ReturnsAsync(true);
         var page = Rotations();
         page.QueueRotationId = 9;
@@ -848,6 +860,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     [Fact]
     public async Task DutyRotation_Reorder_OfAnEmptyQueue_WritesNoRow()
     {
+        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty());
         RotationService().Setup(s => s.ReorderQueueAsync(9, It.IsAny<List<int>>())).ReturnsAsync(false);
         var page = Rotations();
         page.QueueRotationId = 9;
@@ -855,6 +868,77 @@ public sealed class AuditCoverageD27Tests : IDisposable
 
         await page.OnPostReorderQueueAsync();
 
+        NoRow();
+    }
+
+    [Fact]
+    public async Task DutyRotation_Reorder_CountsTheQueuesActivePeople_NotTheIdsThatWerePosted()
+    {
+        // The posted list can hold ids that are not in the queue (the service ignores them) or leave people out: the row says how many
+        // people the queue really holds.
+        RotationService().Setup(s => s.GetRotationAsync(9)).ReturnsAsync(Duty(activeEntries: 3));
+        RotationService().Setup(s => s.ReorderQueueAsync(9, It.IsAny<List<int>>())).ReturnsAsync(true);
+        var page = Rotations();
+        page.QueueRotationId = 9;
+        page.ReorderUserIds = "22,999,998,997,996";
+
+        await page.OnPostReorderQueueAsync();
+
+        TheRow("DutyRotationReordered", "DutyRotation").Description
+            .Should().Be("Reordered the queue of duty rotation Night queue (9): new order of 3 members");
+    }
+
+    // A queue entry carries no desk of its own and the service finds entries by the rotation's id alone, so the page must first prove the
+    // rotation is one this desk can see. Otherwise a holder of the on-duty grant could change another desk's queue, unrecorded.
+
+    [Fact]
+    public async Task DutyRotation_AddUser_ToARotationThisDeskCannotSee_NeverCallsTheServiceAndWritesNoRow()
+    {
+        RotationOfAnotherDesk();
+        RotationService().Setup(s => s.AddUserToQueueAsync(9, 20)).ReturnsAsync(true);
+        var page = Rotations();
+        page.QueueRotationId = 9;
+        page.QueueUserId = 20;
+
+        var result = await page.OnPostAddUserAsync();
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        RotationService().Verify(s => s.AddUserToQueueAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        page.TempData["ErrorMessage"].Should().Be("Error_RotationNotFound");
+        NoRow();
+    }
+
+    [Fact]
+    public async Task DutyRotation_RemoveUser_FromARotationThisDeskCannotSee_NeverCallsTheServiceAndWritesNoRow()
+    {
+        RotationOfAnotherDesk();
+        RotationService().Setup(s => s.RemoveUserFromQueueAsync(9, 20)).ReturnsAsync(true);
+        var page = Rotations();
+        page.QueueRotationId = 9;
+        page.QueueUserId = 20;
+
+        var result = await page.OnPostRemoveUserAsync();
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        RotationService().Verify(s => s.RemoveUserFromQueueAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        page.TempData["ErrorMessage"].Should().Be("Error_RotationNotFound");
+        NoRow();
+    }
+
+    [Fact]
+    public async Task DutyRotation_Reorder_OfARotationThisDeskCannotSee_NeverCallsTheServiceAndWritesNoRow()
+    {
+        RotationOfAnotherDesk();
+        RotationService().Setup(s => s.ReorderQueueAsync(9, It.IsAny<List<int>>())).ReturnsAsync(true);
+        var page = Rotations();
+        page.QueueRotationId = 9;
+        page.ReorderUserIds = "22,20,21";
+
+        var result = await page.OnPostReorderQueueAsync();
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        RotationService().Verify(s => s.ReorderQueueAsync(It.IsAny<int>(), It.IsAny<List<int>>()), Times.Never);
+        page.TempData["ErrorMessage"].Should().Be("Error_RotationNotFound");
         NoRow();
     }
 

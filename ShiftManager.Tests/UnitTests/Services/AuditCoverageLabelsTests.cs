@@ -99,4 +99,14 @@ public sealed class AuditCoverageLabelsTests
         hebrew.Should().NotBe(english, "the Hebrew label is translated, not a copy of the English one");
         hebrew.Should().NotContain("חברה").And.NotContain("חברות", "Hebrew \"Company\" is דסק, never חברה");
     }
+
+    [Fact]
+    public void TheHebrewLabelOfASavedHomeTypeOverride_UsesTheNounOfTheHomeTypesPage()
+    {
+        // The page calls them "חריגות לפי משתמש" (HomeType_UserOverrides_Toggle); the log must say the same thing, not "דריסה".
+        var hebrew = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.he-IL.resx"), "AuditAction_HomeTypeOverrideSaved");
+
+        hebrew.Should().Be("חריגות משתמש בסוג סבב בית נשמרו");
+        hebrew.Should().NotContain("דריסה");
+    }
 }

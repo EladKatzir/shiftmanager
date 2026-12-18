@@ -162,6 +162,75 @@ public sealed class AuditCoverageGriffinTests : IDisposable
         TheUnknownAccountRow();
     }
 
+    // ---- The callback is anonymous, so what it writes before anyone is identified is bounded: nothing while ADFS sign-in is off, and
+    // ---- at most 10 unknown-account rows per caller address per 15 minutes (the same limit as the password sign-in's IP limit).
+
+    [Fact]
+    public async Task ACallbackWithNoToken_WhileAdfsIsSwitchedOff_WritesNoRow_AndStillShowsTheFailurePage()
+    {
+        _kit.Config(enabled: false);
+
+        var page = _kit.NewPage();
+        var result = await page.OnGetAsync(null, null, null);
+
+        result.Should().BeOfType<PageResult>();
+        page.FailureErrorToken.Should().NotBeNull("the failure page is shown as before");
+        _kit.Audit.Entries.Should().BeEmpty("nobody can be signing in while ADFS is off, and an anonymous caller must not fill the log");
+    }
+
+    [Fact]
+    public async Task AnInboundTokenOfTheWrongShape_WhileAdfsIsSwitchedOff_WritesNoRow_AndStillShowsTheFailurePage()
+    {
+        _kit.Config(enabled: false);
+
+        var page = _kit.NewPage();
+        var result = await page.OnGetAsync("not a token!", null, null);
+
+        result.Should().BeOfType<PageResult>();
+        page.FailureErrorToken.Should().NotBeNull("the failure page is shown as before");
+        _kit.Audit.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ElevenBadCallbacksFromOneAddress_WriteTenRows_AndTheEleventhStillShowsTheFailurePage()
+    {
+        PageResult? last = null;
+        for (var i = 0; i < 11; i++)
+            last = await _kit.NewPage().OnGetAsync("not a token!", null, null) as PageResult;
+
+        last.Should().NotBeNull("the failure page is shown for every request, written row or not");
+        _kit.Audit.Entries.Should().HaveCount(10);
+        _kit.Audit.Entries.Should().OnlyContain(r => r.Description == "Failed ADFS sign-in for an unknown account" && r.Details == "FromIp=10.0.0.5");
+    }
+
+    [Fact]
+    public async Task AnotherAddress_StillGetsItsRow_WhenTheFirstAddressHasUsedUpItsTen()
+    {
+        for (var i = 0; i < 11; i++)
+            await _kit.NewPage().OnGetAsync("not a token!", null, null);
+        _kit.Audit.Entries.Should().HaveCount(10);
+
+        await _kit.NewPage("10.0.0.6").OnGetAsync("not a token!", null, null);
+
+        _kit.Audit.Entries.Should().HaveCount(11);
+        _kit.Audit.Entries[^1].Details.Should().Be("FromIp=10.0.0.6");
+    }
+
+    [Fact]
+    public async Task AnAddressThatUsedUpItsUnknownAccountRows_CanStillSignIn_AndTheSignInIsRecorded()
+    {
+        for (var i = 0; i < 11; i++)
+            await _kit.NewPage().OnGetAsync("not a token!", null, null);
+        _kit.AddUser(12, "Dana Levi", companyId: 1);
+        _kit.AuthenticationSucceeds(GriffinAuditKit.PrincipalOf(12, "Dana Levi", deskClaim: 1));
+
+        var result = await _kit.NewPage().OnGetAsync(GriffinAuditKit.SentinelToken, null, null);
+
+        result.Should().BeOfType<RedirectToPageResult>().Which.PageName.Should().Be("/Home/Index");
+        _kit.Audit.Entries.Should().HaveCount(11, "the 10 failed rows, then the sign-in's own row: the limit holds back only the unknown-account rows");
+        _kit.Audit.Entries[^1].Action.Should().Be("LoginSucceeded");
+    }
+
     [Fact]
     public async Task AFailedTokenExchange_WritesTheUnknownAccountRow()
     {

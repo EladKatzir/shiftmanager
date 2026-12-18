@@ -39,10 +39,14 @@ internal sealed class GriffinAuditKit : IDisposable
     /// <summary>The caller's address in every test.</summary>
     public const string Ip = "10.0.0.5";
 
+    private readonly RateLimitingService _rateLimiting = new(Microsoft.Extensions.Logging.Abstractions.NullLogger<RateLimitingService>.Instance);
+
     public GriffinAuditKit()
     {
         Kit = new PageAuditKit();
         Kit.Use<ISystemAuditWriter>(new LowestDeskWriter(Kit));
+        // The real limiter (one per kit, so one per test): the kit's loose double would answer "not allowed" to every call.
+        Kit.Use<IRateLimitingService>(_rateLimiting);
         Config(enabled: true);
         Griffin.Setup(g => g.ExchangeTokenAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
             .ReturnsAsync(GriffinApiResult<string>.Ok(SentinelJwt));
@@ -58,7 +62,11 @@ internal sealed class GriffinAuditKit : IDisposable
 
     public Mock<IGriffinAuthDiagnostics> Diagnostics => Kit.Double<IGriffinAuthDiagnostics>();
 
-    public void Dispose() => Kit.Dispose();
+    public void Dispose()
+    {
+        _rateLimiting.Dispose();
+        Kit.Dispose();
+    }
 
     /// <summary>Griffin is switched on (or off) for the desk.</summary>
     public void Config(bool enabled)
