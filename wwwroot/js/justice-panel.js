@@ -336,7 +336,8 @@
     /** The error state for a failed load; a person who was working in the drawer lands on Retry instead of <body>. */
     function showLoadError() {
         showError(loc('Justice_Panel_LoadFailed', 'Couldn’t load Justice data.'));
-        if (pendingFocus) focusElement($('[data-justice-retry]', drawer));
+        // Only a focus the swap took (it is on <body> or on something now hidden); a focus the person moved elsewhere during the load stays there.
+        if (pendingFocus && focusLost()) focusElement($('[data-justice-retry]', drawer));
     }
 
     /** Reload the main view: Retry, and after "Make it real" succeeds, so the numbers reflect the new assignment. */
