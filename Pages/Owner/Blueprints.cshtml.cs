@@ -159,6 +159,8 @@ public class BlueprintsModel : PageModel
         CurrentNameEn = _currentNames.TryGetValue(shiftType.Id, out var current) ? current.En : string.Empty,
         CurrentNameHe = _currentNames.TryGetValue(shiftType.Id, out var currentHe) ? currentHe.He : string.Empty,
         NameIsBuiltIn = _builtInNameIds.Contains(shiftType.Id),
+        IsCustom = ShiftTypeColors.IsCustom(shiftType),
+        ColorHex = ShiftTypeColors.CustomColor(shiftType),
         SelectedMoleculeId = SelectedMoleculeId,
         CanManageCategories = CanManageCategories,
         Categories = Categories
