@@ -1683,7 +1683,7 @@ using (var scope = app.Services.CreateScope())
         try
         {
             var grantService = scope.ServiceProvider.GetRequiredService<IGrantService>();
-            var templateIdsToRepair = new[] { 2, 3, 7 }; // BRDirector, Lead, MoleculeAdmin
+            var templateIdsToRepair = new[] { 2, 3, 5, 7 }; // BRDirector, Lead, Director, MoleculeAdmin
             var usersToRepair = await db.Users
                 .IgnoreQueryFilters()
                 .Where(u => u.IsActive && u.RoleTemplateId.HasValue && templateIdsToRepair.Contains(u.RoleTemplateId.Value))

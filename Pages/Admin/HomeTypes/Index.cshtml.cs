@@ -112,6 +112,22 @@ public class IndexModel : PageModel
     private int CurrentUserIdOrZero()
         => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
 
+    /// <summary>
+    /// Of <paramref name="targetIds"/>, the people the signed-in user may act on under the role-rank rule ("your own rank or below"; yourself
+    /// always; AdminAccess holders anyone). Ranks are resolved in bulk: the dropdown filters every person of the molecule.
+    /// </summary>
+    private async Task<HashSet<int>> ActableAsync(IReadOnlyCollection<int> targetIds)
+    {
+        var callerId = CurrentUserIdOrZero();
+        var all = targetIds.Distinct().ToList();
+        if (callerId > 0 && await _grantService.HasGrantAsync(callerId, "AdminAccess"))
+            return all.ToHashSet();
+
+        var ranks = await RoleRankGuard.GetUserRanksAsync(_db, all.Append(callerId).Distinct().ToList());
+        var callerRank = ranks[callerId];
+        return all.Where(id => id == callerId || callerRank <= ranks[id]).ToHashSet();
+    }
+
     /// <summary>"3 removed, 12 created, 0 skipped" (+ "2 conflicts"): what a sync did, for the flash message.</summary>
     private string SyncSummary(HomeSyncResult result)
     {
@@ -204,6 +220,10 @@ public class IndexModel : PageModel
                 .OrderBy(u => u.DisplayName)
                 .Select(u => new AvailableUserInfo(u.Id, u.DisplayName, u.HomeTypeId, null))
                 .ToListAsync();
+
+            // Only people the caller may act on are offered (own rank or below): a מפ"צ never sees the מפק"מ in the list.
+            var actable = await ActableAsync(AvailableUsersInMolecule.Select(u => u.UserId).ToList());
+            AvailableUsersInMolecule = AvailableUsersInMolecule.Where(u => actable.Contains(u.UserId)).ToList();
 
             // Populate the home type name for users already assigned
             AvailableUsersInMolecule = AvailableUsersInMolecule
@@ -384,8 +404,18 @@ public class IndexModel : PageModel
             .Where(id => id > 0)
             .ToList();
 
-        await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, userIds);
-        TempData["SuccessMessage"] = $"Assigned {userIds.Count} user(s)";
+        // Role-rank rule: people above the caller are skipped (and counted), never assigned.
+        var actable = await ActableAsync(userIds);
+        var allowed = userIds.Where(actable.Contains).Distinct().ToList();
+        var skippedSenior = userIds.Distinct().Count() - allowed.Count;
+
+        if (allowed.Count > 0)
+            await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, allowed);
+
+        var assignedText = $"Assigned {allowed.Count} user(s)";
+        if (skippedSenior > 0)
+            assignedText += ". " + _localizer["HomeTypes_SkippedSenior", skippedSenior].Value;
+        TempData[allowed.Count > 0 ? "SuccessMessage" : "ErrorMessage"] = assignedText;
 
         // AssignUsersAsync generated the days for the new users itself, so the rotation is up to date: no UpdatedAt bump
         // (it used to ask the admin to press Generate by hand, which re-raised the "regenerate" banner right after).
@@ -398,6 +428,10 @@ public class IndexModel : PageModel
         // PT-36: only for a home type of a molecule inside the caller's scope.
         var unassignTarget = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
         if (unassignTarget != null && !await CallerCoversAsync(unassignTarget.MoleculeId))
+            return Forbid();
+
+        // Role-rank rule: a person above the caller keeps the rotation they have.
+        if (!(await ActableAsync(new List<int> { UnassignUserId })).Contains(UnassignUserId))
             return Forbid();
 
         await _homeTypeService.UnassignUserAsync(UnassignHomeTypeId, UnassignUserId);
@@ -484,6 +518,16 @@ public class IndexModel : PageModel
         var saveTarget = await _homeTypeService.GetHomeTypeAsync(req.HomeTypeId);
         if (saveTarget == null) return NotFound();
         if (!await CallerCoversAsync(saveTarget.MoleculeId))
+            return Forbid();
+
+        // The override changes a person's home days: it follows the same role-rank rule as assigning, and the person must be of this molecule.
+        if (!(await ActableAsync(new List<int> { req.UserId })).Contains(req.UserId))
+            return Forbid();
+        var overrideUserMolecule = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.Id == req.UserId)
+            .Select(u => _db.Companies.IgnoreQueryFilters().Where(c => c.Id == u.CompanyId).Select(c => c.MoleculeId).FirstOrDefault())
+            .FirstOrDefaultAsync();
+        if (overrideUserMolecule != saveTarget.MoleculeId)
             return Forbid();
 
         await _homeTypeService.SaveUserOverrideAsync(req.HomeTypeId, req.UserId, dates, actorId);
