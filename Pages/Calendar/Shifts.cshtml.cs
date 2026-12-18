@@ -929,7 +929,8 @@ public class ShiftsModel : PageModel
     /// safe (the calendar resolves interactions from the data-row-id attribute on the clicked cell, not a DOM id).
     /// Reuses the same ExcelCalendarGroup rendering as the by-company / by-shift-type sections.
     /// </summary>
-    private async Task<(List<ExcelCalendarRow> rows, List<ExcelCalendarGroup> groups)> BuildListGroupedRowsAsync(
+    // internal (not private) so UserRowExtrasWiringTests can pin the hometype sub-label / qualification chip on both sections.
+    internal async Task<(List<ExcelCalendarRow> rows, List<ExcelCalendarGroup> groups)> BuildListGroupedRowsAsync(
         List<AppUser> users,
         List<int> selectedListIds,
         int moleculeId,
@@ -950,6 +951,9 @@ public class ShiftsModel : PageModel
 
         // Only members present in the loaded user set are shown (respects active + jobType filtering upstream).
         var usersById = users.ToDictionary(u => u.Id);
+
+        // The hometype sub-label and the qualification chip of every row, in one query for the whole grid.
+        var extrasMap = await UserRowExtrasBuilder.BuildAsync(_db, users, moleculeId);
 
         // Company names for the per-row company badge (lists span companies within the molecule).
         // SECURITY-AUDITED: SAFE — scoped to CompanyIds of the molecule-derived user set.
@@ -991,10 +995,13 @@ public class ShiftsModel : PageModel
             {
                 // Keep Id = "user-{id}" so calendar interactions resolve the user correctly even when the same
                 // user appears under multiple selected lists (duplicate data-row-id is safe — attribute, not DOM id).
+                var extras = UserRowExtrasBuilder.For(extrasMap, user.Id);
                 var row = new ExcelCalendarRow
                 {
                     Id = $"user-{user.Id}",
                     Label = user.DisplayName,
+                    SubLabel = extras.HomeTypeLabel,
+                    Qualification = extras.Qualification,
                     GroupId = groupId,
                     CompanyName = companyLookup.GetValueOrDefault(user.CompanyId)
                 };
@@ -1034,10 +1041,13 @@ public class ShiftsModel : PageModel
 
             foreach (var user in otherUsers)
             {
+                var extras = UserRowExtrasBuilder.For(extrasMap, user.Id);
                 var row = new ExcelCalendarRow
                 {
                     Id = $"user-{user.Id}",
                     Label = user.DisplayName,
+                    SubLabel = extras.HomeTypeLabel,
+                    Qualification = extras.Qualification,
                     GroupId = otherGroupId,
                     CompanyName = companyLookup.GetValueOrDefault(user.CompanyId)
                 };
@@ -1078,13 +1088,15 @@ public class ShiftsModel : PageModel
         Dictionary<(int UserId, DateOnly Date), FyiOverlayData> overlays,
         Dictionary<int, string> localizedShiftNames,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        UserRowExtras? extras = null)
     {
         var row = new ExcelCalendarRow
         {
             Id = $"user-{user.Id}",
             Label = user.DisplayName,
-            SubLabel = subLabel,
+            SubLabel = subLabel ?? extras?.HomeTypeLabel,
+            Qualification = extras?.Qualification,
             GroupId = groupId,
             CompanyName = companyName
         };
@@ -1134,15 +1146,8 @@ public class ShiftsModel : PageModel
             .Where(c => companyIds.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => c.LocalizedName);
 
-        // HomeType SubLabels (parity with the prior grouping).
-        var homeTypeIds = users.Where(u => u.HomeTypeId.HasValue).Select(u => u.HomeTypeId!.Value).Distinct().ToList();
-        var homeTypeNames = homeTypeIds.Count > 0
-            ? await _db.HomeTypes.IgnoreQueryFilters()
-                .Where(ht => homeTypeIds.Contains(ht.Id))
-                .ToDictionaryAsync(ht => ht.Id, ht => ht.NameHe ?? ht.Name)
-            : new Dictionary<int, string>();
-
-        string? SubLabel(AppUser u) => u.HomeTypeId.HasValue ? homeTypeNames.GetValueOrDefault(u.HomeTypeId.Value) : null;
+        // The hometype sub-label (the person's active rotation, in the UI language) and the qualification chip, one query for the grid.
+        var extrasMap = await UserRowExtrasBuilder.BuildAsync(_db, users, moleculeId);
 
         // Categories (active, ordered) + memberships restricted to participants in this view.
         var categories = await _categoryService.GetCategoriesForMoleculeAsync(moleculeId);
@@ -1183,8 +1188,9 @@ public class ShiftsModel : PageModel
             foreach (var user in members)
             {
                 placedParticipants.Add(user.Id);
-                rows.Add(BuildUserRow(user, groupId, companyLookup.GetValueOrDefault(user.CompanyId), SubLabel(user),
-                    instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes));
+                rows.Add(BuildUserRow(user, groupId, companyLookup.GetValueOrDefault(user.CompanyId), null,
+                    instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes,
+                    UserRowExtrasBuilder.For(extrasMap, user.Id)));
             }
         }
 
@@ -1207,8 +1213,9 @@ public class ShiftsModel : PageModel
             foreach (var user in members)
             {
                 // Company badge is redundant inside a company group — suppress it.
-                rows.Add(BuildUserRow(user, groupId, null, SubLabel(user),
-                    instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes));
+                rows.Add(BuildUserRow(user, groupId, null, null,
+                    instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes,
+                    UserRowExtrasBuilder.For(extrasMap, user.Id)));
             }
         }
 
