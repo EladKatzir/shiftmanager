@@ -143,7 +143,9 @@ function Ensure-Directory {
 function Remove-DirectoryContents {
     param([string]$Path)
     if (Test-Path -LiteralPath $Path) {
-        Remove-Item -LiteralPath (Join-Path $Path '*') -Recurse -Force -ErrorAction Stop
+        # -LiteralPath with a '*' takes the star LITERALLY (no file is called '*'), so the old call deleted nothing and raised no error: files an
+        # earlier release shipped stayed in the folder for ever (the robocopy that follows has no /PURGE). List the children, then remove each.
+        Get-ChildItem -LiteralPath $Path -Force | Remove-Item -Recurse -Force -ErrorAction Stop
     } else {
         Ensure-Directory -Path $Path
     }
