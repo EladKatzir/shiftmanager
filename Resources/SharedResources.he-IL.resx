@@ -18855,4 +18855,124 @@
   <data name="Calendar_ShiftTypeLegend_Aria" xml:space="preserve">
     <value>צבעי סוגי משמרת</value>
   </data>
+  <data name="AuditAuto_Label" xml:space="preserve">
+    <value>אוטומטי: {0} – {1}</value>
+  </data>
+  <data name="AuditAuto_Added" xml:space="preserve">
+    <value>הוספה</value>
+  </data>
+  <data name="AuditAuto_Modified" xml:space="preserve">
+    <value>שינוי</value>
+  </data>
+  <data name="AuditAuto_Deleted" xml:space="preserve">
+    <value>הסרה</value>
+  </data>
+  <data name="AuditAuto_BulkLabel" xml:space="preserve">
+    <value>אוטומטי: שינויים רבים בשמירה אחת</value>
+  </data>
+  <data name="AuditDetails_Field" xml:space="preserve">
+    <value>שדה</value>
+  </data>
+  <data name="AuditDetails_Before" xml:space="preserve">
+    <value>לפני</value>
+  </data>
+  <data name="AuditDetails_After" xml:space="preserve">
+    <value>אחרי</value>
+  </data>
+  <data name="AuditDetails_Redacted" xml:space="preserve">
+    <value>(שונה, הערך לא נשמר)</value>
+  </data>
+  <data name="AuditDetails_Truncated" xml:space="preserve">
+    <value>חלק מהערכים קוצרו.</value>
+  </data>
+  <data name="AuditLog_HideAutomatic" xml:space="preserve">
+    <value>הסתרת רישומי שינוי אוטומטיים</value>
+  </data>
+  <data name="AuditLog_AutoCaptureNote" xml:space="preserve">
+    <value>שינויים שנעשו בבת אחת (שמירת טיוטה, הפעלת תוכנית, ייבוא, מחיקת נתונים ישנים) מופיעים בשורת סיכום אחת ולא שורה לכל שינוי.</value>
+  </data>
+  <data name="AuditAction_DraftCommitted" xml:space="preserve">
+    <value>טיוטה נשמרה</value>
+  </data>
+  <data name="AuditEntity_ChoreCategory" xml:space="preserve">
+    <value>קטגוריית תורנות</value>
+  </data>
+  <data name="AuditEntity_ChoreTemplate" xml:space="preserve">
+    <value>תבנית תורנות</value>
+  </data>
+  <data name="AuditEntity_ChoreType" xml:space="preserve">
+    <value>סוג מטלה</value>
+  </data>
+  <data name="AuditEntity_CompanyMembership" xml:space="preserve">
+    <value>שיוך לדסק</value>
+  </data>
+  <data name="AuditEntity_CompanySettings" xml:space="preserve">
+    <value>הגדרות דסק</value>
+  </data>
+  <data name="AuditEntity_DeskHiddenShiftType" xml:space="preserve">
+    <value>סוג משמרת מוסתר בדסק</value>
+  </data>
+  <data name="AuditEntity_DistributionListMember" xml:space="preserve">
+    <value>חבר ברשימת תפוצה</value>
+  </data>
+  <data name="AuditEntity_DutyRotationEntry" xml:space="preserve">
+    <value>פריט ברוטציית תורנות</value>
+  </data>
+  <data name="AuditEntity_FeatureFlag" xml:space="preserve">
+    <value>דגל תכונה</value>
+  </data>
+  <data name="AuditEntity_HomeTypeOverride" xml:space="preserve">
+    <value>חריגת משתמש בסוג סבב בית</value>
+  </data>
+  <data name="AuditEntity_JobType" xml:space="preserve">
+    <value>סוג עבודה</value>
+  </data>
+  <data name="AuditEntity_MasterProgramItem" xml:space="preserve">
+    <value>פריט בתוכנית ראשית</value>
+  </data>
+  <data name="AuditEntity_MoleculeApprovalSettings" xml:space="preserve">
+    <value>הגדרות אישור מולקולה</value>
+  </data>
+  <data name="AuditEntity_MoleculeSettings" xml:space="preserve">
+    <value>הגדרות מולקולה</value>
+  </data>
+  <data name="AuditEntity_ProgramDay" xml:space="preserve">
+    <value>יום בתוכנית</value>
+  </data>
+  <data name="AuditEntity_RoleTemplate" xml:space="preserve">
+    <value>תבנית תפקיד</value>
+  </data>
+  <data name="AuditEntity_RoleTemplateGrant" xml:space="preserve">
+    <value>הרשאה בתבנית תפקיד</value>
+  </data>
+  <data name="AuditEntity_ShiftCategory" xml:space="preserve">
+    <value>קטגוריית משמרת</value>
+  </data>
+  <data name="AuditEntity_ShiftGrouping" xml:space="preserve">
+    <value>קבוצת משמרות</value>
+  </data>
+  <data name="AuditEntity_ShiftTabCompany" xml:space="preserve">
+    <value>דסק בלשונית לוח</value>
+  </data>
+  <data name="AuditEntity_ShiftTabShiftType" xml:space="preserve">
+    <value>סוג משמרת בלשונית לוח</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRule" xml:space="preserve">
+    <value>כלל סרגל הצד</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRuleItem" xml:space="preserve">
+    <value>פריט בכלל סרגל הצד</value>
+  </data>
+  <data name="AuditEntity_SwapRequest" xml:space="preserve">
+    <value>בקשת החלפה</value>
+  </data>
+  <data name="AuditEntity_TimeOffRequest" xml:space="preserve">
+    <value>בקשת חופשה</value>
+  </data>
+  <data name="AuditEntity_DraftSession" xml:space="preserve">
+    <value>טיוטה</value>
+  </data>
+  <data name="AuditEntity_Multiple" xml:space="preserve">
+    <value>מספר סוגים</value>
+  </data>
 </root>
