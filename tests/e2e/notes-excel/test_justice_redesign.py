@@ -1089,6 +1089,125 @@ def oncall_pool(sess, m, problems, ev, pool_before):
         check(problems, now == pool_before, f"oncall-pool: the pool row of L8 is {now}, was {pool_before}")
 
 
+def make_it_real_focus(sess, m, problems, ev, asg_max_before):
+    """Closeout round of the final fix wave: "Make it real" in a real browser, by KEYBOARD. makeItReal disables the focused button and awaits an async helper
+    (a fetch; on the override path a FeedbackModal that takes the focus and never gives it back); Chromium blurs a control that becomes disabled and a dialog that
+    closes, so the focus ended on <body>. Two runs: (1) the override-confirm path, with the server's two AssignEmployee answers faked in the browser (no write),
+    (2) the plain path for real: it writes one assignment, so this step runs LAST and the run's cleanup deletes what it wrote (ShiftAssignments above the id it
+    started with), leaving the golden data as it was."""
+    page = sess.page(VIEWER, "en")
+    out = ev.setdefault("makeItReal", {})
+    today = datetime.date.fromisoformat(m["today"])
+    start = monday_of(today).isoformat()
+    url = f"/Calendar/Shifts?Mode=shift&MoleculeId={m['moleculeA']}&JobTypeId={m['jobType']}&Start={start}&CapacityMode=true"
+
+    def to_make_button(label):
+        """From the toolbar: the drawer, a Where to focus item (Enter), the first candidate that can be assigned (Enter), the Make it real button focused."""
+        page.set_viewport_size({"width": 1400, "height": 900})
+        go(page, url)
+        open_drawer(page)
+        item = page.locator(".justice-focus-list__item").first
+        if not check(problems, item.count() == 1, f"make-it-real/{label}: no Where to focus item to open the candidates with"):
+            raise RuntimeError("no focus item")
+        item.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => { const v = document.querySelector('[data-justice-candidates-view]'); return v && !v.hidden && document.querySelectorAll('.justice-candidate').length > 0; }", timeout=30000)
+        row = page.locator('.justice-candidate[data-justice-candidate-blocked="0"] .justice-candidate__row').first
+        if not check(problems, row.count() == 1, f"make-it-real/{label}: no candidate that can be assigned"):
+            raise RuntimeError("no candidate")
+        row.focus()
+        page.keyboard.press("Enter")
+        ui.wait_fn(page, "() => !!document.querySelector('[data-justice-make-real]:not([disabled])')", timeout=30000)
+        make = page.locator("[data-justice-make-real]:not([disabled])").first
+        make.focus()
+        st = page.evaluate(FOCUS_STATE_JS)
+        check(problems, st["inDrawer"] and st["tag"] == "BUTTON", f"make-it-real/{label}: the Make it real button does not have the focus before Enter ({st})")
+
+    def after_refresh(label, fragment_requests):
+        ui.wait_fn(page, "() => { const c = document.querySelector('[data-justice-content]'); const r = document.querySelector('[data-justice-fragment-root]');"
+                         " return c && !c.hidden && r && !document.querySelector('.modal--feedback.is-open'); }", timeout=30000)
+        page.wait_for_timeout(1000)
+        st = page.evaluate(FOCUS_STATE_JS)
+        out[f"{label}_focus"] = st
+        check(problems, fragment_requests, f"make-it-real/{label}: the drawer did not reload its fragment after the assignment")
+        check(problems, st["inDrawer"] and st["tag"] != "BODY", f"make-it-real/{label}: after the assignment the focus is {st} (expected an element of the drawer, not <body>)")
+
+    # (1) the override-confirm path: the first AssignEmployee answer asks for an override, the retry (with the token) is answered as a success. Nothing is written.
+    with Section(problems, "make-it-real/confirm"):
+        calls = []
+
+        def fake_assign(route):
+            calls.append(route.request.post_data or "")
+            if len(calls) == 1:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "success": False, "requiresOverride": True, "overrideToken": "e2e-focus-token",
+                    "warnings": [{"key": "OVERLAP", "message": "Overlaps another assignment."}]}))
+            else:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "message": "ok"}))
+
+        assign_url = lambda u: "handler=AssignEmployee" in u
+        page.route(assign_url, fake_assign)
+        fragments = []
+        on_request = lambda r: fragments.append(r.url) if "handler=Fragment" in r.url else None
+        try:
+            to_make_button("confirm")
+            page.on("request", on_request)
+            page.keyboard.press("Enter")
+            ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=15000)
+            ui.shot(page, "justice_en_make_it_real_confirm")
+            # the person proceeds from the keyboard: the dialog has the focus (Cancel); Tab to Proceed anyway, Enter
+            page.locator('.modal--feedback.is-open [data-action="ok"]').focus()
+            page.keyboard.press("Enter")
+            after_refresh("confirm", fragments)
+            out["confirmCalls"] = len(calls)
+            check(problems, len(calls) == 2, f"make-it-real/confirm: AssignEmployee was called {len(calls)} time(s), expected 2 (ask, then the override retry)")
+        finally:
+            page.remove_listener("request", on_request)
+            page.unroute(assign_url, fake_assign)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+    # (2) the plain path, for real
+    with Section(problems, "make-it-real/plain"):
+        fragments = []
+        on_request = lambda r: fragments.append(r.url) if "handler=Fragment" in r.url else None
+        to_make_button("plain")
+        page.on("request", on_request)
+        try:
+            with page.expect_response(lambda r: "handler=AssignEmployee" in r.url, timeout=30000) as ri:
+                page.keyboard.press("Enter")
+            body = ri.value.json()
+            out["plainAnswer"] = {"status": ri.value.status, "success": body.get("success"), "requiresOverride": body.get("requiresOverride")}
+            if body.get("requiresOverride"):
+                # the golden data offered a candidate that needs an override: the real confirm path, from the keyboard
+                ui.wait_fn(page, "() => !!document.querySelector('.modal--feedback.is-open')", timeout=15000)
+                page.locator('.modal--feedback.is-open [data-action="ok"]').focus()
+                page.keyboard.press("Enter")
+                out["plainWasConfirm"] = True
+            after_refresh("plain", fragments)
+        finally:
+            page.remove_listener("request", on_request)
+        created = db.q("SELECT Id, ShiftInstanceId, UserId FROM ShiftAssignments WHERE Id > ?", (asg_max_before,))
+        out["created"] = created
+        check(problems, len(created) == 1, f"make-it-real/plain: {len(created)} assignment(s) were written, expected 1")
+        ui.shot(page, "justice_en_make_it_real_plain")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+
+def db_remove_assignments_above(max_id):
+    """Delete the ShiftAssignments a step of this run wrote (every row above the id the run started with)."""
+    import sqlite3
+    conn = sqlite3.connect(db.db_path(), timeout=30)
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        n = conn.execute("DELETE FROM ShiftAssignments WHERE Id > ?", (max_id,)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
 def db_restore_pool(uid, rows):
     """Put the pool rows of (uid, Hakam) back to what they were (the tick / untick rewrote Mode, SetAt and SetByUserId)."""
     import sqlite3
@@ -1116,6 +1235,7 @@ def run(ctx):
         raise common.ConfigError("the golden viewers are missing: run the fixture and pt_kit.py set-logins for both of them")
     uid = m["people"]["L8"]
     pool_before = db.q("SELECT Id, UserId, TypeValue, Mode, SetAt, SetByUserId FROM UserOnDutyPools WHERE UserId = ? AND TypeValue = 0", (uid,))
+    asg_max_before = db.scalar("SELECT COALESCE(MAX(Id), 0) FROM ShiftAssignments") or 0
     evidence = {"build": ctx.cfg.build_sha, "today": m["today"], "window": m["window"], "manifest": {k: m[k] for k in ("area", "moleculeA", "moleculeB", "jobType", "jobType2")}}
     sess = Sessions(ctx, page_errors, dialogs)
     try:
@@ -1130,6 +1250,7 @@ def run(ctx):
         themes(sess, m, problems, evidence)
         viewer_b(sess, m, problems, evidence)
         oncall_pool(sess, m, problems, evidence, pool_before)
+        make_it_real_focus(sess, m, problems, evidence, asg_max_before)      # LAST of the numbered steps: it writes one assignment (removed in the cleanup)
         with Section(problems, "restore-language"):
             sess.close_flow("he")
             restored = {}
@@ -1141,6 +1262,9 @@ def run(ctx):
             evidence["preferredLanguage"] = restored
     finally:
         with Section(problems, "cleanup"):
+            removed = db_remove_assignments_above(asg_max_before)
+            if removed:
+                evidence["assignmentsRemovedInCleanup"] = removed
             now = db.q("SELECT Id, UserId, TypeValue, Mode, SetAt, SetByUserId FROM UserOnDutyPools WHERE UserId = ? AND TypeValue = 0", (uid,))
             if now != pool_before:
                 db_restore_pool(uid, pool_before)
