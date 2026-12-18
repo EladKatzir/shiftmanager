@@ -191,4 +191,13 @@ public static class ShiftCalendarQueries
 
         return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
     }
+
+    // RED STUB (plan 11 C2): the signature only, still the home-desk rule, so the new tests compile and fail on behaviour.
+    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, IReadOnlySet<int> memberDeskIds, bool hasCrossOverRow)
+    {
+        ArgumentNullException.ThrowIfNull(tabCompanyIds);
+        ArgumentNullException.ThrowIfNull(memberDeskIds);
+
+        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
+    }
 }
