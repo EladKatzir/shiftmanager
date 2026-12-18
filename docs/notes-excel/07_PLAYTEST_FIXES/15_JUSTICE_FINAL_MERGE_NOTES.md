@@ -29,7 +29,7 @@ Baseline for whoever combines the three branches: this branch alone is xUnit 101
 - Calendar host pages `Pages/Calendar/Shifts.cshtml(.cs)`, `Chores.cshtml(.cs)`, `OnCall.cshtml(.cs)`: drawer host markup, `JusticeEligibility` and `JusticePreview` handlers, `JusticeHelperMoleculeId`; Chores lost `ChoreCategoryFilter`, `ChoreCategories`, `catParam`.
 - `Pages/Admin/Users.cshtml(.cs)`: on-call pool column and dialog.
 - `Services/JusticeService.cs` shrank from about 2066 to about 540 lines (façade); new `Services/Justice/*` frozen contract files.
-- `wwwroot/css/justice.css` is DELETED (replaced by `justice-panel.css`, `justice-tabs.css`, `justice-form-controls.css`). Any other branch's pin on a selector that lived only in `justice.css` is dead (plan 11 pins `.drill-chip-branch`, `.drill-menu-item.dm-molecule`, `.ab-period-pill-b`).
+- `wwwroot/css/justice.css` is DELETED (replaced by `justice-panel.css` and `justice-tabs.css`). Any other branch's pin on a selector that lived only in `justice.css` is dead (plan 11 pins `.drill-chip-branch`, `.drill-menu-item.dm-molecule`, `.ab-period-pill-b`).
 - `wwwroot/js/justice-panel.js`, `justice.js`, `feedback-modal.js` (Esc `preventDefault`, root class `feedback-modal-open`).
 - Tests: the 11 old Justice test files (93 cases) are gone; e2e golden expectations in `tests/e2e/notes-excel` were not edited (new steps only).
 
