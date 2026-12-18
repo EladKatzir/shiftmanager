@@ -18282,7 +18282,7 @@
     <value>משמרות בית נוצרו</value>
   </data>
   <data name="AuditAction_HomeTypeOverrideSaved" xml:space="preserve">
-    <value>דריסת סוג סבב בית נשמרה</value>
+    <value>חריגות משתמש בסוג סבב בית נשמרו</value>
   </data>
   <data name="AuditAction_DutyRotationCreated" xml:space="preserve">
     <value>רוטציית תורנות נוצרה</value>
