@@ -303,8 +303,12 @@
         opacity: 1 !important;
     }
 
+    /* The text inside an item takes the item's ink. NOT .manage-icon on the Day item: there it sits INSIDE the Manage button (.btn.btn-secondary,
+       an own surface with its own text colour from site.css), and its SVG strokes with currentColor, so the ink of the item would draw it white
+       on the button's light surface (or black on the dark one). Month and Week have no button around it (a bare .item-manage-link), so it is in
+       their list. */
     .calendar-item.shift-type-colored :is(.item-icon, .item-title, .item-assignee, .item-time, .item-staffing, .item-description, .detail-label, .detail-value, .item-manage-link, .manage-icon),
-    .day-item.shift-type-colored :is(.item-icon, .item-title, .item-assignee, .item-time, .item-staffing, .item-description, .detail-label, .detail-value, .item-manage-link, .manage-icon) {
+    .day-item.shift-type-colored :is(.item-icon, .item-title, .item-assignee, .item-time, .item-staffing, .item-description, .detail-label, .detail-value, .item-manage-link) {
         color: var(--stc-ink) !important;
     }
 
