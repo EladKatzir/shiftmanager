@@ -16,8 +16,8 @@
    Bidi isolation: the totals, differences and chips stay LTR even in Hebrew
    (math semantics, not language semantics): the server-rendered markup (the fragment's
    tables and focus list) wraps them in dir="ltr", and so does justice-panel.js for the
-   candidate list it renders itself (the date, the total, the difference and the
-   what-if figures).
+   candidate list it renders itself (the date in its header, each total, each
+   difference and its flag chip).
 
    Colour: only theme tokens, no opacity on text (the one exception is the
    disabled "Make it real" button, which keeps its established look). Muted
