@@ -5,6 +5,7 @@ using Microsoft.Extensions.Localization;
 using ShiftManager.Models;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Owner;
@@ -94,9 +95,17 @@ public class MasterProgramsModel : PageModel
             return RedirectToPage(new { error = result.ErrorMessage });
         }
 
+        // D27: one row naming the master program and how many programs it holds (after the service call succeeded).
+        var created = result.Value!;
+        var programCount = SelectedProgramIds.Distinct().Count();
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+            "MasterProgramCreated", "MasterProgram", created.Id,
+            string.Create(CultureInfo.InvariantCulture,
+                $"Created master program {AuditText.Entity(created.Id, created.Name)} with {programCount} {(programCount == 1 ? "program" : "programs")}")));
+
         _logger.LogInformation(
             "Created MasterProgram {MasterProgramId} '{Name}' for Company {CompanyId}",
-            result.Value!.Id, MasterProgramName, companyId);
+            created.Id, MasterProgramName, companyId);
 
         return RedirectToPage(new { success = $"Master program '{MasterProgramName}' created successfully" });
     }
@@ -113,6 +122,17 @@ public class MasterProgramsModel : PageModel
 
         if (!await HasProgramGrantAsync(userId, companyId, "EditShiftPrograms")) return Forbid();
 
+        // D27: the master program must belong to the viewed desk (master programs carry no tenant filter, so the id alone is not scoped),
+        // and its current values are read BEFORE the update (the service changes this same tracked entity) so the row can say what changed.
+        var before = await _masterProgramService.GetMasterProgramAsync(EditMasterProgramId.Value);
+        if (before == null || before.CompanyId != companyId)
+        {
+            return RedirectToPage(new { error = _localizer["Error_MasterProgramService_NotFound"].Value });
+        }
+        var oldName = before.Name;
+        var oldDescription = before.Description ?? string.Empty;
+        var oldProgramIds = before.Items.Select(i => i.ProgramId).OrderBy(i => i).ToList();
+
         var result = await _masterProgramService.UpdateMasterProgramAsync(
             EditMasterProgramId.Value,
             MasterProgramName,
@@ -124,6 +144,20 @@ public class MasterProgramsModel : PageModel
         {
             return RedirectToPage(new { error = result.ErrorMessage });
         }
+
+        var changed = new List<string>();
+        if (!string.Equals(oldName, MasterProgramName, StringComparison.Ordinal))
+            changed.Add("Name");
+        if (!string.Equals(oldDescription, MasterProgramDescription ?? string.Empty, StringComparison.Ordinal))
+            changed.Add("Description");
+        if (!oldProgramIds.SequenceEqual(SelectedProgramIds.Distinct().OrderBy(i => i)))
+            changed.Add("Programs");
+
+        // D27: one row naming the master program and which of its settings changed (never the description text).
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+            "MasterProgramUpdated", "MasterProgram", before.Id,
+            $"Updated master program {AuditText.Entity(before.Id, MasterProgramName)}"
+            + (changed.Count > 0 ? $" (changed: {string.Join(", ", changed)})" : string.Empty)));
 
         _logger.LogInformation(
             "Updated MasterProgram {MasterProgramId} for Company {CompanyId}",
@@ -141,17 +175,24 @@ public class MasterProgramsModel : PageModel
 
         var masterProgram = await _masterProgramService.GetMasterProgramAsync(masterProgramId);
 
-        if (masterProgram == null)
+        // D27: a master program of another desk is "not found" here (master programs carry no tenant filter, so the id alone is not scoped).
+        if (masterProgram == null || masterProgram.CompanyId != companyId)
         {
             return RedirectToPage(new { error = _localizer["Error_MasterProgramService_NotFound"].Value });
         }
 
+        var masterProgramName = masterProgram.Name;
         var result = await _masterProgramService.DeleteMasterProgramAsync(masterProgramId, userId);
 
         if (!result.Success)
         {
             return RedirectToPage(new { error = result.ErrorMessage });
         }
+
+        // D27: one row naming the master program.
+        await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+            "MasterProgramDeleted", "MasterProgram", masterProgramId,
+            $"Deleted master program {AuditText.Entity(masterProgramId, masterProgramName)}"));
 
         _logger.LogInformation(
             "Deleted MasterProgram {MasterProgramId} for Company {CompanyId}",
@@ -178,6 +219,13 @@ public class MasterProgramsModel : PageModel
             return RedirectToPage(new { error = _localizer["Error_MasterProgramService_DateRangeTooLarge"].Value });
         }
 
+        // D27: generate only from a master program of the viewed desk (master programs carry no tenant filter, so the id alone is not scoped).
+        var master = await _masterProgramService.GetMasterProgramAsync(GenerateMasterProgramId);
+        if (master == null || master.CompanyId != companyId)
+        {
+            return RedirectToPage(new { error = _localizer["Error_MasterProgramService_NotFound"].Value });
+        }
+
         var result = await _masterProgramService.GenerateFromMasterProgramAsync(
             GenerateMasterProgramId,
             GenerateStartDate,
@@ -190,6 +238,15 @@ public class MasterProgramsModel : PageModel
         }
 
         var totalCount = result.Value!.Values.Sum(list => list.Count);
+
+        // D27: ONE row for the whole run (not one per generated shift or per program), only when something was generated.
+        if (totalCount > 0)
+        {
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+                "MasterProgramGenerated", "MasterProgram", master.Id,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Generated {totalCount} shift instances from master program {AuditText.Entity(master.Id, master.Name)} ({result.Value.Count} {(result.Value.Count == 1 ? "program" : "programs")}) for {GenerateStartDate:yyyy-MM-dd}..{GenerateEndDate:yyyy-MM-dd}")));
+        }
 
         _logger.LogInformation(
             "Generated {Count} total instances from MasterProgram {MasterProgramId} for Company {CompanyId} ({Issues} per-program issues)",

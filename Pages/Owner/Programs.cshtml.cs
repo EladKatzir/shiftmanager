@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 
@@ -150,7 +151,11 @@ public class ProgramsModel : PageModel
             }
 
             var program = createResult.Value!;
-            // Audit log
+
+            // D27: one row naming the program (after the service call succeeded; a refused create wrote none above).
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+                "ShiftProgramCreated", "ShiftProgram", program.Id,
+                $"Created program {AuditText.Entity(program.Id, program.Name)}"));
 
             _logger.LogInformation(
                 "Created Program {ProgramId} '{Name}' for Company {CompanyId}",
@@ -214,8 +219,21 @@ public class ProgramsModel : PageModel
                 // Ignore
             }
 
+            // D27: the program must belong to the viewed desk (programs carry no tenant filter, so the id alone is not scoped), and its
+            // current values are read BEFORE the update (the service changes this same tracked entity) so the row can say what changed.
+            var before = await _programService.GetProgramAsync(EditProgramId.Value);
+            if (before == null || before.CompanyId != companyId)
+            {
+                return RedirectToPage(new { error = "Program not found" });
+            }
+            var oldName = before.Name;
+            var oldDefaultStaffing = before.DefaultStaffingRequired;
+            var oldDays = before.ProgramDays.Select(d => d.DayOfWeek).OrderBy(d => d).ToList();
+            var oldPerDay = before.ProgramDays.Where(d => d.StaffingRequired.HasValue)
+                .OrderBy(d => d.DayOfWeek).Select(d => (d.DayOfWeek, d.StaffingRequired!.Value)).ToList();
+
             // Update Program
-            await _programService.UpdateProgramAsync(
+            var updateResult = await _programService.UpdateProgramAsync(
                 EditProgramId.Value,
                 ProgramName,
                 SelectedDays,
@@ -223,7 +241,28 @@ public class ProgramsModel : PageModel
                 perDayStaffing.Count > 0 ? perDayStaffing : null,
                 userId);
 
-            // Audit log
+            if (!updateResult.Success)
+            {
+                return RedirectToPage(new { error = updateResult.ErrorMessage });
+            }
+
+            var changed = new List<string>();
+            if (!string.Equals(oldName, ProgramName, StringComparison.Ordinal))
+                changed.Add("Name");
+            if (!oldDays.SequenceEqual(SelectedDays.Distinct().OrderBy(d => d)))
+                changed.Add("Days");
+            if (oldDefaultStaffing != DefaultStaffing)
+                changed.Add("DefaultStaffing");
+            var newPerDay = perDayStaffing.Where(kv => SelectedDays.Contains(kv.Key))
+                .OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value)).ToList();
+            if (!oldPerDay.SequenceEqual(newPerDay))
+                changed.Add("PerDayStaffing");
+
+            // D27: one row naming the program and which of its settings changed (never the values).
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+                "ShiftProgramUpdated", "ShiftProgram", before.Id,
+                $"Updated program {AuditText.Entity(before.Id, ProgramName)}"
+                + (changed.Count > 0 ? $" (changed: {string.Join(", ", changed)})" : string.Empty)));
 
             _logger.LogInformation(
                 "Updated Program {ProgramId} for Company {CompanyId}",
@@ -252,14 +291,23 @@ public class ProgramsModel : PageModel
 
             var program = await _programService.GetProgramAsync(programId);
 
-            if (program == null)
+            // D27: a program of another desk is "not found" here (programs carry no tenant filter, so the id alone is not scoped).
+            if (program == null || program.CompanyId != companyId)
             {
                 return RedirectToPage(new { error = "Program not found" });
             }
 
-            await _programService.DeleteProgramAsync(programId, userId);
+            var programName = program.Name;
+            var deleteResult = await _programService.DeleteProgramAsync(programId, userId);
+            if (!deleteResult.Success)
+            {
+                return RedirectToPage(new { error = deleteResult.ErrorMessage });
+            }
 
-            // Audit log
+            // D27: one row naming the program.
+            await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+                "ShiftProgramDeleted", "ShiftProgram", programId,
+                $"Deleted program {AuditText.Entity(programId, programName)}"));
 
             _logger.LogInformation(
                 "Deleted Program {ProgramId} for Company {CompanyId}",
@@ -298,6 +346,13 @@ public class ProgramsModel : PageModel
                 return RedirectToPage(new { error = "Date range cannot exceed 1 year" });
             }
 
+            // D27: generate only from a program of the viewed desk (programs carry no tenant filter, so the id alone is not scoped).
+            var program = await _programService.GetProgramAsync(GenerateProgramId);
+            if (program == null || program.CompanyId != companyId)
+            {
+                return RedirectToPage(new { error = "Program not found" });
+            }
+
             // Generate instances
             var applyResult = await _programService.ApplyProgramToDateRangeAsync(
                 GenerateProgramId,
@@ -311,8 +366,15 @@ public class ProgramsModel : PageModel
             }
 
             var count = applyResult.Value;
-            // Audit log
-            var program = await _programService.GetProgramAsync(GenerateProgramId);
+
+            // D27: ONE row for the whole run (not one per generated shift), only when something was generated.
+            if (count > 0)
+            {
+                await _auditLogService.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "ShiftProgramGenerated", "ShiftProgram", program.Id,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"Generated {count} shift instances from program {AuditText.Entity(program.Id, program.Name)} for {GenerateStartDate:yyyy-MM-dd}..{GenerateEndDate:yyyy-MM-dd}")));
+            }
 
             _logger.LogInformation(
                 "Generated {Count} instances from Program {ProgramId} for Company {CompanyId}",
