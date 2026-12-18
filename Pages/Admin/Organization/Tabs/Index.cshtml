@@ -371,6 +371,20 @@
         .tab-chip--hidden { margin-inline-start: 0.375rem; background: transparent; border-style: dashed; color: var(--text-muted); }
         .cal-tab--hidden { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); }
         .cal-tab__hidden-note { margin-inline-start: 0.375rem; font-size: 0.75rem; color: var(--text-muted); }
+
+        /* Lane-4 PB-1: the same muted text in the dark theme. Two global dark rules in site.css out-rank the two rules above: the dark
+           pill rule (the F-1 text colour of .cal-tab and its hover / active twins) sets the pill text with !important, and the dark
+           table-cell rule (plus its system-dark twin for a page with no data-theme) sets every cell's text, so a hidden tab read as
+           normal text. The pill override anchors on the preview strip's id (specificity over the global rule whatever the load order;
+           the global selector is not repeated here, site.css owns it) and is !important like the rule it beats; the row override is
+           (0,3,1) over (0,2,1). Same token as the light rules, so the contrast follows the theme (dark muted text: about 6.2:1 on
+           --surface, 4.9:1 on --surface-soft, 7.2:1 on --bg; the light rules measure 4.5:1 to 4.8:1). */
+        :root[data-theme="dark"] #tabsPreviewStrip .cal-tab--hidden { color: var(--text-muted) !important; }
+        :root[data-theme="dark"] .tab-row--hidden td { color: var(--text-muted); }
+        @@media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) #tabsPreviewStrip .cal-tab--hidden { color: var(--text-muted) !important; }
+            :root:not([data-theme="light"]) .tab-row--hidden td { color: var(--text-muted); }
+        }
     </style>
 }
 

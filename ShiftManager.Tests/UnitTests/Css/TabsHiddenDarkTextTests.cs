@@ -46,7 +46,8 @@ public class TabsHiddenDarkTextTests
             start.Should().BeGreaterThan(-1, "the page has its own styles section");
             var open = page.IndexOf("<style>", start, StringComparison.Ordinal);
             var close = page.IndexOf("</style>", open, StringComparison.Ordinal);
-            return Strip(page[(open + "<style>".Length)..close]);
+            // Razor writes a literal at-sign as two (the media query is "@@media" in the page, "@media" on the wire)
+            return Strip(page[(open + "<style>".Length)..close]).Replace("@@", "@");
         }
     }
 
