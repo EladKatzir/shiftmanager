@@ -50,6 +50,8 @@ in the same file don't collide with sibling files.
 | 19500–19599    | `Services/PurgeService.cs`               | ✅ In use (1 of 100 IDs allocated, FX-3: 19500 the swap requests that pointed at a purged assignment were deleted) |
 | 19600–19699    | `Services/DraftLifecycle.cs`             | ✅ In use (2 of 100 IDs allocated, FX-FINAL M-1: 19600 the post-commit calendar broadcast failed, 19601 the post-commit annotation audit/events failed; both best effort, the commit stays applied) |
 | 19700–19799    | `Services/Housekeeping/*` (`HousekeepingLog.cs`) | ✅ In use (PT-27/28/30: 19 of 100 IDs allocated, 19700–19718: archive written / reused / failed verification / set aside, rows deleted, month refused, archive failed, dry-run archive, audit row not written (2), job started, run finished / skipped, step failed, scheduling loop error, 19715 notification cleanup counts (PT-28), 19716 vacuum finished / 19717 vacuum failed / 19718 vacuum skipped (PT-30); table names, months, counts and file names only, never a row value) |
+| 19800–19899    | `Pages/Owner/Blueprints.cshtml.cs`       | ✅ In use (1 of 100 IDs allocated, plan 11 A1: 19800 the colour of a shift type could not be changed. Not in the 17000–17099 block of `GriffinService`; `LogDeskHideFailed` in the same file still uses 17070, which is inside it, and is left as it was) |
+| 19900–19999    | `Services/Audit/AuditBulkScopeExtensions.cs` | ✅ In use (1 of 100 IDs allocated, plan 11 B3: 19900 a suppress-only audit scope was not opened because the caller left unsaved changes) |
 | 90000–99999    | `Program.cs` startup banners             | ✅ In use (75 methods cover 80 call sites — 90000-91210 used, 88% headroom remaining) |
 
 When adding a new file to the migration: pick the next free 100-ID block,

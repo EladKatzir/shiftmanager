@@ -70,7 +70,9 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
 
         // Load all aggregated data for the date range
         var vacations = await LoadVacationsAsync(users, startDate, endDate, crossDeskProjection);
-        var shifts = await LoadShiftsAsync(users, startDate, endDate, companyId);
+        // Plan 11 (A2, A.3.7): the colour key of the period, filled by the shift load (the coloured custom types the rows draw).
+        var typeColorLegend = new List<ShiftTypeLegendEntry>();
+        var shifts = await LoadShiftsAsync(users, startDate, endDate, companyId, typeColorLegend);
         var chores = await LoadChoresAsync(users, startDate, endDate, crossDeskProjection);
         var onDuties = await LoadOnDutiesAsync(users, startDate, endDate);
         var (notes, noteIds) = await LoadOverviewNotesAsync(companyId, users, startDate, endDate, crossDeskProjection);
@@ -121,6 +123,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
             Rows = rows
         };
         calendarData.RowMode = "Shifts";
+        calendarData.TypeColorLegend = typeColorLegend.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         // +1 for the <thead> column-header row (ARIA 1.2 §6.6.4).
         calendarData.TotalRows = calendarData.Rows.Count + (calendarData.Groups?.Count ?? 0) + 1;
         calendarData.RowOrderContextKey = $"overview:{companyId}";
@@ -264,10 +267,15 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         string? ShiftStart,
         string? ShiftEnd,
         int? SourceTimeOffRequestId,
-        int? SourceTimeOffRequestType);
+        int? SourceTimeOffRequestType,
+        string? TypeColor = null);
 
+    // typeColorLegend (Plan 11, A2, A.3.7): when given, receives one entry (the shift type's name, its colour) per coloured custom shift type found,
+    // once per type; the caller orders it. Null = no key wanted. (A plain comment: an XML <param> for this one parameter alone would leave the four
+    // others undocumented, which the compiler reports as CS1573.)
     private async Task<Dictionary<(int UserId, DateOnly Date), List<OverviewShiftItem>>> LoadShiftsAsync(
-        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, int companyId)
+        IReadOnlyList<AppUser> users, DateOnly startDate, DateOnly endDate, int companyId,
+        List<ShiftTypeLegendEntry>? typeColorLegend = null)
     {
         var userIds = users.Select(u => u.Id).ToList();
 
@@ -301,6 +309,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
         var culture = System.Globalization.CultureInfo.CurrentUICulture.Name;
 
         var result = new Dictionary<(int UserId, DateOnly Date), List<OverviewShiftItem>>();
+        var legendTypeIds = new HashSet<int>();
         foreach (var assignment in assignments)
         {
             var date = assignment.ShiftInstance.WorkDate;
@@ -309,6 +318,11 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                 ? await _companyLocalizationService.ResolveShiftTypeNameAsync(
                     shiftType, companyId, culture)
                 : _localizer["Shift"].Value;
+
+            // Plan 11 (A2): a CUSTOM type that carries a colour is drawn in it (null for every other type: HOME, the built-in keys, an uncoloured custom type).
+            var typeColor = ShiftTypeColors.FillOf(shiftType);
+            if (typeColor is not null && typeColorLegend is not null && legendTypeIds.Add(shiftType!.Id))
+                typeColorLegend.Add(new ShiftTypeLegendEntry(shiftName, typeColor));
 
             // ShiftType.IsHome is [NotMapped] — safe here because the projection runs
             // client-side after .ToListAsync(). Same pattern as Calendar/Shifts.
@@ -328,7 +342,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                 {
                     result[key] = new List<OverviewShiftItem>();
                 }
-                result[key].Add(new OverviewShiftItem(shiftName, isHome, shiftStart, shiftEnd, sourceId, sourceType));
+                result[key].Add(new OverviewShiftItem(shiftName, isHome, shiftStart, shiftEnd, sourceId, sourceType, typeColor));
             }
 
             // Also add for trainee if applicable
@@ -341,7 +355,7 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                 }
                 result[traineeKey].Add(new OverviewShiftItem(
                     $"{shiftName} ({_localizer["Trainee"].Value})",
-                    isHome, shiftStart, shiftEnd, sourceId, sourceType));
+                    isHome, shiftStart, shiftEnd, sourceId, sourceType, typeColor));
             }
         }
 
@@ -450,7 +464,10 @@ public class OverviewCalendarBuilder : IOverviewCalendarBuilder
                     {
                         Id = 0, // Not editable
                         Name = shift.Name,
-                        Role = "shift",
+                        // Plan 11 (A2): a coloured custom type: its colour is the role (the 3px edge) and the fill, with the text colour on it.
+                        Role = shift.TypeColor ?? "shift",
+                        TypeFill = shift.TypeColor,
+                        TypeText = ShiftTypeColors.TextOn(shift.TypeColor),
                         UserId = userId,
                         IsHome = shift.IsHome,
                         ShiftStart = shift.ShiftStart,

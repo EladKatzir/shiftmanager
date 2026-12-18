@@ -142,6 +142,13 @@
                 <button type="button" class="btn btn-ghost btn-sm" onclick="openAddTableDialog()">@Localizer["Team_AddTable"]</button>
             </span>
         </div>
+        @* Plan 11 (A2, A.3.7): the colour key of the coloured custom shift types of the period. A row of its own: the one above is a tablist. Nothing at all without one. *@
+        @if (Model.CalendarData.TypeColorLegend.Count > 0)
+        {
+            <div class="cal-toolbar__row">
+                @await Html.PartialAsync("~/Pages/Calendar/_ShiftTypeLegend.cshtml", Model.CalendarData.TypeColorLegend)
+            </div>
+        }
     </div>
 
     @* ── "New team table" dialog ───────────────────────────────────────────────────────────────

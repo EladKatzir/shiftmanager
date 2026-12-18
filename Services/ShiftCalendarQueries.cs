@@ -164,17 +164,58 @@ public static class ShiftCalendarQueries
     }
 
     /// <summary>
+    /// True when a shift type shows on EVERY tab of the Shifts calendar whatever the tab ticks (PF7): HOME (and the HOME_PM
+    /// variants) and OFFLINE always do, and so does a shared type (no job type) on a job-typed calendar. The clause for shared
+    /// types is gated on the calendar's job type: on a Tech calendar (<paramref name="calendarJobTypeId"/> null) every type has
+    /// no job type, so it would swallow the tab's own ticks. One rule for the tab map, the Tabs editor's coverage warning and
+    /// the editor's disabled "always shown" rows.
+    /// </summary>
+    /// <param name="calendarJobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    /// <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
+    /// <param name="key">The shift type's key.</param>
+    public static bool IsOnEveryTab(int? calendarJobTypeId, int? typeJobTypeId, string key)
+        => (calendarJobTypeId.HasValue && typeJobTypeId == null)
+            || ShiftType.IsHomeKey(key) || key == ShiftType.KEY_OFFLINE;
+
+    /// <summary>
     /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
-    /// whole molecule), or their home desk is one of the tab's desks, or they have a cross-over row (an assignment on a
-    /// shift type the tab shows — what counts as one is the caller's window).
+    /// whole molecule), or their home desk is one of the tab's desks, or a live (non-deleted) membership of theirs is in
+    /// one of the tab's desks (a person on several desks shows on the tab of each; the home-desk and membership halves are
+    /// the tab picker's rule, <see cref="IShiftTabService.GetInTabUserIdsAsync"/>), or they have a cross-over row (an
+    /// assignment on a shift type the tab shows — what counts as one is the caller's window).
     /// </summary>
     /// <param name="tabCompanyIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
     /// <param name="homeDeskId">The person's home desk (<see cref="AppUser.CompanyId"/>).</param>
+    /// <param name="memberDeskIds">The desks the person holds a live membership of
+    /// (<see cref="LiveMembershipsInDesks"/>; only the tab's desks need be loaded).</param>
     /// <param name="hasCrossOverRow">Whether the person has a cross-over row on the tab.</param>
-    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, bool hasCrossOverRow)
+    public static bool IsOnTabRoster(IReadOnlySet<int> tabCompanyIds, int homeDeskId, IReadOnlySet<int> memberDeskIds,
+        bool hasCrossOverRow)
     {
         ArgumentNullException.ThrowIfNull(tabCompanyIds);
+        ArgumentNullException.ThrowIfNull(memberDeskIds);
 
-        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || hasCrossOverRow;
+        return tabCompanyIds.Count == 0 || tabCompanyIds.Contains(homeDeskId) || tabCompanyIds.Overlaps(memberDeskIds)
+            || hasCrossOverRow;
+    }
+
+    /// <summary>
+    /// The live (non-deleted) memberships of <paramref name="userIds"/> in <paramref name="deskIds"/>: the input of
+    /// <see cref="IsOnTabRoster"/>'s <c>memberDeskIds</c>. Narrowed to the tab's own desks and to the people asked about, so
+    /// no membership outside either is read; the people are always ones already on the calendar's roster
+    /// (<see cref="UsersForCalendar"/>), so a membership never adds a person to a molecule they are not on.
+    /// </summary>
+    /// <param name="memberships">The source. <see cref="CompanyMembership"/> carries no tenant query filter; callers pass
+    /// it with the query filters ignored, as every cross-desk read.</param>
+    /// <param name="userIds">The people to read (the roster's, or the one subject's).</param>
+    /// <param name="deskIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
+    public static IQueryable<CompanyMembership> LiveMembershipsInDesks(
+        IQueryable<CompanyMembership> memberships, IReadOnlyCollection<int> userIds, IReadOnlyCollection<int> deskIds)
+    {
+        ArgumentNullException.ThrowIfNull(memberships);
+        ArgumentNullException.ThrowIfNull(userIds);
+        ArgumentNullException.ThrowIfNull(deskIds);
+
+        return memberships.Where(m => !m.IsDeleted && deskIds.Contains(m.CompanyId) && userIds.Contains(m.UserId));
     }
 }

@@ -7,7 +7,8 @@ namespace ShiftManager.Services;
 
 // SECURITY-AUDITED: IgnoreQueryFilters() here is SAFE — ShiftTab/ShiftTabCompany/ShiftTabShiftType/ShiftType
 // are molecule-scoped (no tenant filter); writes are scoped by explicit ids and every membership set enforces
-// a same-molecule (and, for shift types, same-jobtype) invariant. The admin page re-verifies the
+// a same-molecule invariant for desks and, for shift types, membership of the tab's calendar: the molecule's own
+// types plus the area-wide types of its area, of the tab's job type or of none. The admin page re-verifies the
 // ManageCalendarTabs grant against the molecule before every call.
 public class ShiftTabService : IShiftTabService
 {
@@ -145,6 +146,73 @@ public class ShiftTabService : IShiftTabService
         return (shiftTypeCount, companyCount, dayNoteCount);
     }
 
+    /// <inheritdoc/>
+    public async Task<int> GetAnnotationCountAsync(int tabId)
+    {
+        // The two annotation tables carry no tenant query filter (a tab's notes span every desk of the molecule; the caller has
+        // authorised the tab's molecule), so no IgnoreQueryFilters is needed. Their tab FK is SetNull: deleting the tab
+        // leaves these rows, read-only, on the calendar level. An emptied Free Text (the author cleared it) and a soft-deleted
+        // Cell Note are nothing a person wrote, so neither counts.
+        var freeTexts = await _db.CalendarFreeTexts.CountAsync(f => f.TabId == tabId && f.Text != "");
+        var cellNotes = await _db.CalendarCellNotes.CountAsync(n => n.TabId == tabId && n.DeletedAt == null);
+        return freeTexts + cellNotes;
+    }
+
+    // ---- Order and visibility (C1 gap 4) ----
+
+    /// <inheritdoc/>
+    public async Task<bool> MoveAsync(int tabId, int delta)
+    {
+        if (delta != -1 && delta != 1)
+            return false;
+
+        var tab = await _db.ShiftTabs.FirstOrDefaultAsync(t => t.Id == tabId);
+        if (tab == null)
+            return false;
+
+        // The whole group of the same calendar (hidden tabs included, so a hidden tab keeps its slot), in the strip's own
+        // order. A null JobTypeId is the Tech calendar's group.
+        var group = await _db.ShiftTabs
+            .Where(t => t.MoleculeId == tab.MoleculeId && t.JobTypeId == tab.JobTypeId)
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.NameEn).ThenBy(t => t.Id)
+            .ToListAsync();
+
+        var from = group.FindIndex(t => t.Id == tabId);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= group.Count)
+            return false;   // already first / last: nothing to write, nothing to announce
+
+        (group[from], group[to]) = (group[to], group[from]);
+        var now = DateTime.UtcNow;
+        for (var i = 0; i < group.Count; i++)
+        {
+            if (group[i].SortOrder == i)
+                continue;
+            group[i].SortOrder = i;     // normalised to 0..n-1, so tied or gappy values never block a swap
+            group[i].UpdatedAt = now;
+        }
+
+        await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> SetActiveAsync(int tabId, bool active)
+    {
+        var tab = await _db.ShiftTabs.FirstOrDefaultAsync(t => t.Id == tabId);
+        if (tab == null || tab.IsActive == active)
+            return false;
+
+        // Hiding keeps everything but the flag: the tab's slot, its shift types and desks, its notes (read-only while hidden)
+        // and every person's remembered choice - showing it again restores all of them.
+        tab.IsActive = active;
+        tab.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
+        return true;
+    }
+
     // ---- Membership (replace-set) ----
 
     public async Task<bool> SetCompaniesForTabAsync(int tabId, IReadOnlyCollection<int> companyIds)
@@ -183,10 +251,15 @@ public class ShiftTabService : IShiftTabService
         var ids = shiftTypeIds.Distinct().ToList();
         if (ids.Count > 0)
         {
-            // Every shift type must be in the tab's molecule AND its jobtype scope (jobtype match or null).
-            var validCount = await _db.ShiftTypes.IgnoreQueryFilters()
-                .CountAsync(st => ids.Contains(st.Id) && st.MoleculeId == tab.MoleculeId
-                    && (st.JobTypeId == tab.JobTypeId || st.JobTypeId == null));
+            // Every shift type must be a row of the tab's calendar: the molecule's own types plus the area-wide types of the
+            // molecule's area (C1 gap 1, so a type created in a sibling molecule can be put on the tab), within the tab's job
+            // type scope (job type match or none). The same rule the Shifts page renders and the Tabs editor lists.
+            // SECURITY-AUDITED: SAFE - Molecule has no tenant filter and the area id is read for the tab's own molecule.
+            var areaId = await _db.Molecules.IgnoreQueryFilters()
+                .Where(m => m.Id == tab.MoleculeId).Select(m => (int?)m.AreaId).FirstOrDefaultAsync();
+            var validCount = await ShiftCalendarQueries.ShiftTypesForCalendar(
+                    _db.ShiftTypes.IgnoreQueryFilters(), tab.MoleculeId, areaId, tab.JobTypeId)
+                .CountAsync(st => ids.Contains(st.Id));
             if (validCount != ids.Count)
                 return false;
         }
@@ -239,8 +312,7 @@ public class ShiftTabService : IShiftTabService
             // PF7: HOME/OFFLINE always show on every tab. A null-JobTypeId shift counts as "shared" ONLY on a
             // job-typed (workforce) calendar; on a Tech calendar (jobTypeId == null) every shift is null-jobtype,
             // so gate that clause on jobTypeId or the tab's explicit set would be swallowed (matches Shifts render).
-            var alwaysEverywhere = (jobTypeId.HasValue && st.JobTypeId == null)
-                || ShiftType.IsHomeKey(st.Key) || st.Key == ShiftType.KEY_OFFLINE;
+            var alwaysEverywhere = ShiftCalendarQueries.IsOnEveryTab(jobTypeId, st.JobTypeId, st.Key);
             foreach (var t in tabs)
             {
                 var chosen = explicitByTab[t.Id];
@@ -268,8 +340,10 @@ public class ShiftTabService : IShiftTabService
             .Where(u => ids.Contains(u.Id) && tabCompanies.Contains(u.CompanyId))
             .Select(u => u.Id)
             .ToListAsync();
-        var byMembership = await _db.CompanyMemberships.IgnoreQueryFilters()
-            .Where(m => !m.IsDeleted && tabCompanies.Contains(m.CompanyId) && ids.Contains(m.UserId))
+        // The membership half is ShiftCalendarQueries.LiveMembershipsInDesks, the one rule the By Person roster and the anchor
+        // validator use too (plan 11 C2, gap 5).
+        var byMembership = await ShiftCalendarQueries
+            .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), ids, tabCompanies)
             .Select(m => m.UserId)
             .ToListAsync();
         return byPrimary.Concat(byMembership).ToHashSet();

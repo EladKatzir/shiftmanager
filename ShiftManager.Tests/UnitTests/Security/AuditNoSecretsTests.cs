@@ -65,4 +65,35 @@ public sealed class AuditNoSecretsTests : IDisposable
         var row = _kit.Audit.Entries.Should().ContainSingle().Subject;
         JsonSerializer.Serialize(row).Should().NotContain("ghost").And.NotContain("nowhere");
     }
+
+    [Fact]
+    public async Task AnAdfsSignIn_NeverCarriesTheToken_TheAddressOrTheClaims_WhicheverWayItEnds()
+    {
+        using var adfs = new GriffinAuditKit();
+        adfs.AddUser(12, "Dana Levi", companyId: 1);
+
+        // A sign-in that works (the principal carries the address and a claim), one that is refused as unknown, one that throws with the
+        // secrets in its message, and one the service refuses with the secrets in its technical detail.
+        adfs.AuthenticationSucceeds(GriffinAuditKit.PrincipalOf(12, "Dana Levi", deskClaim: 3));
+        await adfs.NewPage().OnGetAsync(GriffinAuditKit.SentinelToken, null, null);
+
+        adfs.AuthenticationFails(ShiftManager.Models.Support.GriffinErrorCode.UserNotRegistered);
+        await adfs.NewPage().OnGetAsync(GriffinAuditKit.SentinelToken, null, null);
+
+        adfs.AuthenticationThrows(new InvalidOperationException($"{GriffinAuditKit.SentinelEmail} {GriffinAuditKit.SentinelClaim} {GriffinAuditKit.SentinelJwt}"));
+        await adfs.NewPage().OnGetAsync(GriffinAuditKit.SentinelToken, null, null);
+
+        adfs.AuthenticationFails(ShiftManager.Models.Support.GriffinErrorCode.UserLookupQueryFailed);
+        await adfs.NewPage().OnGetAsync(GriffinAuditKit.SentinelToken, null, null);
+
+        adfs.Audit.Entries.Should().HaveCount(4, "every outcome wrote its row");
+        var secrets = new[]
+        {
+            GriffinAuditKit.SentinelToken, GriffinAuditKit.SentinelJwt, GriffinAuditKit.SentinelEmail, GriffinAuditKit.SentinelClaim,
+            "adfs.test", "SENTINEL"
+        };
+        foreach (var row in adfs.Audit.Entries)
+            foreach (var secret in secrets)
+                JsonSerializer.Serialize(row).Should().NotContain(secret, $"the {row.Action} row must not hold {secret}");
+    }
 }

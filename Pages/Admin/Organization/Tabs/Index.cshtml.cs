@@ -54,9 +54,10 @@ public class IndexModel : LocalizedPageModel
     public record MoleculeOption(int Id, string Name);
     public record JobTypeOption(int Id, string Name);
     public record CompanyOption(int Id, string Name);
-    public record ShiftTypeOption(int Id, string Name);
+    public record ShiftTypeOption(int Id, string Name, bool AlwaysOn = false);
     public record TabVM(int Id, string NameEn, string NameHe, string? Color, bool PrioritizeCompanyUsers,
-        HashSet<int> CompanyIds, HashSet<int> ShiftTypeIds, int ShiftTypeCount, int CompanyCount, int RememberedByCount);
+        HashSet<int> CompanyIds, HashSet<int> ShiftTypeIds, int ShiftTypeCount, int CompanyCount, int RememberedByCount,
+        bool IsActive = true);
 
     // Selection
     [BindProperty(SupportsGet = true)] public int? MoleculeId { get; set; }
@@ -133,16 +134,24 @@ public class IndexModel : LocalizedPageModel
             .ToListAsync();
         MoleculeCompanies = moleculeCompanies.Select(c => new CompanyOption(c.Id, c.LocalizedName)).ToList();
 
-        // Shift types in the molecule + jobtype scope (jobtype match or null) — checklist source + coverage.
-        var scopeShiftTypes = await _db.ShiftTypes.IgnoreQueryFilters()
-            .Where(st => st.MoleculeId == MoleculeId.Value && (st.JobTypeId == JobTypeId || st.JobTypeId == null))
+        // The rows of this tab's calendar - checklist source + coverage. C1 gap 1: the same universe the Shifts page renders
+        // (ShiftCalendarQueries.ShiftTypesForCalendar), so the area-wide types of the molecule's own area, created in a sibling
+        // molecule, can be put on a tab too (they were listed nowhere and refused by the save guard).
+        // SECURITY-AUDITED: SAFE - ShiftType has no tenant filter; the molecule was authorised above and its area comes from it.
+        var scopeShiftTypes = await ShiftCalendarQueries.ShiftTypesForCalendar(
+                _db.ShiftTypes.IgnoreQueryFilters(), MoleculeId.Value, molecule.AreaId, JobTypeId)
             .OrderBy(st => st.Start)
             .ToListAsync();
         // PT-12b (review I-4): the editor lists shift types by the company-localization chain, in the UI language, for the VIEWED
         // desk (it listed NameEn ?? Key in every language). One resolver call per type.
         var scopeTypeNames = await ShiftTypeNames.ResolveAsync(_names, scopeShiftTypes, _tenantResolver.GetCurrentTenantId(), CultureInfo.CurrentUICulture.Name);
+        // C1 gap 9: two rows with the same name look identical in the checklist and the chips, so a desk's own type carries
+        // its desk and an area-wide type of ANOTHER molecule carries the word Area; a molecule's own type keeps its plain name.
+        var deskNames = moleculeCompanies.ToDictionary(c => c.Id, c => c.LocalizedName);
         ScopeShiftTypes = scopeShiftTypes
-            .Select(st => new ShiftTypeOption(st.Id, scopeTypeNames[st.Id]))
+            .Select(st => new ShiftTypeOption(st.Id, DisambiguatedName(st, scopeTypeNames[st.Id], deskNames, MoleculeId.Value),
+                // C1 gap 3: shown on every tab whatever the tab ticks, so the editor renders the row disabled.
+                ShiftCalendarQueries.IsOnEveryTab(JobTypeId, st.JobTypeId, st.Key)))
             .ToList();
 
         // Tabs for (molecule, jobtype) with their membership + usage + remembered-by counts.
@@ -157,14 +166,62 @@ public class IndexModel : LocalizedPageModel
             var (stCount, coCount, _) = await _tabService.GetUsageAsync(t.Id);
             var remembered = await _db.UserShiftTabPreferences.CountAsync(p => p.TabId == t.Id);
             tabVms.Add(new TabVM(t.Id, t.NameEn, t.NameHe, t.Color, t.PrioritizeCompanyUsers,
-                companyIds, shiftTypeIds, stCount, coCount, remembered));
-            coverageSets.Add(shiftTypeIds);
+                companyIds, shiftTypeIds, stCount, coCount, remembered, t.IsActive));
+            // C1 gap 4: a hidden tab is not on the strip, so what it ticks is shown on All only - it does not cover.
+            if (t.IsActive)
+                coverageSets.Add(shiftTypeIds);
         }
         Tabs = tabVms;
 
-        // Advisory coverage warning: shift types in no tab (empty tab = all → nothing uncovered).
-        var uncovered = ComputeUncovered(scopeShiftTypes.Select(st => st.Id), coverageSets);
-        UncoveredShiftTypeNames = ScopeShiftTypes.Where(o => uncovered.Contains(o.Id)).Select(o => o.Name).ToList();
+        // Advisory coverage warning: shift types in no tab (empty tab = all → nothing uncovered). C1 gap 2: the rows that are on
+        // EVERY tab anyway (HOME, OFFLINE, shared rows) are never "in no tab". With no visible tab there is no strip to cover.
+        if (coverageSets.Count > 0)
+        {
+            var uncovered = ComputeUncovered(
+                ScopeShiftTypes.Where(o => !o.AlwaysOn).Select(o => o.Id), coverageSets);
+            UncoveredShiftTypeNames = ScopeShiftTypes.Where(o => uncovered.Contains(o.Id)).Select(o => o.Name).ToList();
+        }
+    }
+
+    /// <summary>C1 gap 9: the editor name of a shift type. A desk-scoped type (the desk is one of the molecule's) gets
+    /// "{name} - {desk}"; an area-wide type created in ANOTHER molecule gets "{name} - {Area}"; any other row keeps its name.</summary>
+    private string DisambiguatedName(ShiftType st, string name, Dictionary<int, string> deskNames, int moleculeId)
+    {
+        if (st.CompanyId.HasValue && deskNames.TryGetValue(st.CompanyId.Value, out var desk))
+            return $"{name} \u2014 {desk}";
+        if (st.Scope == ShiftScope.Area && st.MoleculeId != moleculeId)
+            return $"{name} \u2014 {_localizer["ShiftScope_Area"].Value}";
+        return name;
+    }
+
+    /// <summary>C1 gap 3: the ids of the rows of the calendar (molecule, job type) that are on every tab whatever a tab ticks.
+    /// The save recomputes this server-side, so an always-on id in a POST is never trusted.</summary>
+    private async Task<HashSet<int>> GetAlwaysOnShiftTypeIdsAsync(int moleculeId, int? jobTypeId)
+    {
+        // SECURITY-AUDITED: SAFE - Molecule and ShiftType have no tenant filter; the caller has authorised this molecule.
+        var areaId = await _db.Molecules.IgnoreQueryFilters()
+            .Where(m => m.Id == moleculeId).Select(m => (int?)m.AreaId).FirstOrDefaultAsync();
+        // SECURITY-AUDITED: SAFE - same molecule, read only; the projection carries the mapped Key column because IsHome is [NotMapped].
+        var rows = await ShiftCalendarQueries.ShiftTypesForCalendar(
+                _db.ShiftTypes.IgnoreQueryFilters(), moleculeId, areaId, jobTypeId)
+            .Select(st => new { st.Id, st.JobTypeId, st.Key })
+            .ToListAsync();
+        return rows.Where(r => ShiftCalendarQueries.IsOnEveryTab(jobTypeId, r.JobTypeId, r.Key)).Select(r => r.Id).ToHashSet();
+    }
+
+    /// <summary>C1 gap 3: which shift-type ids an editor save stores. R = the ticked rows that are not always-on, SR = the stored
+    /// rows that are not always-on, SA = the stored always-on rows (always-on ids in the POST are dropped). (a) R not empty: R and
+    /// SA. (b) R empty while SR is not: nothing ("show all", the person unticked every row). (c) R and SR both empty: SA, unchanged.</summary>
+    public static List<int> ResolveShiftTypeIdsToSave(
+        IEnumerable<int> posted, IReadOnlyCollection<int> stored, IReadOnlySet<int> alwaysOn)
+    {
+        var regular = posted.Where(id => !alwaysOn.Contains(id)).Distinct().ToList();
+        var storedAlwaysOn = stored.Where(alwaysOn.Contains).ToList();
+        if (regular.Count > 0)
+            return regular.Concat(storedAlwaysOn).ToList();
+        if (stored.Any(id => !alwaysOn.Contains(id)))
+            return new List<int>();
+        return storedAlwaysOn;
     }
 
     /// <summary>Shift-type ids covered by NO tab. An empty tab means "all" → coverage complete.</summary>
@@ -200,8 +257,11 @@ public class IndexModel : LocalizedPageModel
         // Priority default is ON at create; apply the submitted membership (IDOR-guarded in the service).
         if (!created.PrioritizeCompanyUsers.Equals(PrioritizeCompanyUsers))
             await _tabService.RenameAsync(created.Id, created.NameEn, created.NameHe, created.Color, PrioritizeCompanyUsers);
+        // C1 gap 3: a new tab stores only the ticked regular rows (an always-on id in the POST is ignored).
+        var createAlwaysOn = await GetAlwaysOnShiftTypeIdsAsync(MoleculeId.Value, JobTypeId);
+        var createShiftTypeIds = ResolveShiftTypeIdsToSave(SelectedShiftTypeIds, Array.Empty<int>(), createAlwaysOn);
         if (!await _tabService.SetCompaniesForTabAsync(created.Id, SelectedCompanyIds)
-            || !await _tabService.SetShiftTypesForTabAsync(created.Id, SelectedShiftTypeIds))
+            || !await _tabService.SetShiftTypesForTabAsync(created.Id, createShiftTypeIds))
         {
             TempError("Tabs_Error_InvalidSelection");
             return Redirect(); // tx disposed uncommitted → rolls back the insert + any company writes
@@ -232,8 +292,12 @@ public class IndexModel : LocalizedPageModel
             ColorUtilities.SanitizeHexColor(Color), PrioritizeCompanyUsers);
         if (!renamed) { TempError("Tabs_Error_NameExists"); return Redirect(); }
 
+        // C1 gap 3: the always-on rows were shown disabled, so they are recomputed here from what is stored (rules a-c).
+        var alwaysOn = await GetAlwaysOnShiftTypeIdsAsync(tab.MoleculeId, tab.JobTypeId);
+        var storedShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(tab.Id);
+        var shiftTypeIdsToSave = ResolveShiftTypeIdsToSave(SelectedShiftTypeIds, storedShiftTypeIds, alwaysOn);
         if (!await _tabService.SetCompaniesForTabAsync(tab.Id, SelectedCompanyIds)
-            || !await _tabService.SetShiftTypesForTabAsync(tab.Id, SelectedShiftTypeIds))
+            || !await _tabService.SetShiftTypesForTabAsync(tab.Id, shiftTypeIdsToSave))
         { TempError("Tabs_Error_InvalidSelection"); return Redirect(); } // tx disposed uncommitted → full rollback
 
         await tx.CommitAsync();
@@ -257,6 +321,68 @@ public class IndexModel : LocalizedPageModel
         return Redirect();
     }
 
+    /// <summary>C1 gap 4: moves a tab one place earlier (-1) or later (+1) in its calendar's strip. Re-verifies the tab's own
+    /// molecule (IDOR): the id comes from the form. A move that changes nothing (first earlier, last later) writes no audit row.
+    /// <c>delta</c> is the posted TEXT (see <see cref="TryParseMoveDelta"/>): a signed int would be parsed in the request culture.</summary>
+    public async Task<IActionResult> OnPostMoveAsync(int tabId, string? delta)
+    {
+        if (!TryGetUserId(out _)) return Forbid();
+        if (!TryParseMoveDelta(delta, out var step)) return BadRequest();
+        var tab = await _tabService.GetTabAsync(tabId);
+        if (tab == null) return NotFound();
+        if (!await IsUserAuthorizedForMoleculeAsync(tab.MoleculeId)) return Forbid();
+
+        MoleculeId = tab.MoleculeId;
+        JobTypeId = tab.JobTypeId;
+        if (await _tabService.MoveAsync(tabId, step))
+            await _auditLogService.LogAsync("ShiftTabMoved", "ShiftTab", tabId,
+                $"Moved tab '{tab.NameEn}' {(step < 0 ? "earlier" : "later")}.");
+        return RedirectToTabsList();
+    }
+
+    // What a move button may carry besides the number: whitespace and the bidi marks a culture writes around its minus sign.
+    private static readonly char[] MovePadding = { ' ', '\t', '\u200E', '\u200F', '\u061C' };
+
+    /// <summary>Lane-4 PB-2: reads the posted move (-1 earlier, +1 later) WITHOUT a culture. The button posts the text "-1" or "1";
+    /// as an <c>int</c> parameter the model binder parsed it in the request culture, and he-IL writes its minus sign as LRM + hyphen,
+    /// so a plain "-1" did not parse and "Move earlier" answered 400 in Hebrew. The text is accepted as the page writes it
+    /// ("-1", "1", "+1") and, defensively, with the LRM / RLM / ALM marks or spaces around it; anything else is refused.</summary>
+    public static bool TryParseMoveDelta(string? posted, out int delta)
+    {
+        delta = 0;
+        if (posted is null) return false;
+        switch (posted.Trim(MovePadding))
+        {
+            case "-1":
+                delta = -1;
+                return true;
+            case "1":
+            case "+1":
+                delta = 1;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>C1 gap 4: hides (active false) or shows a tab. A hidden tab leaves the strip; nothing it holds is deleted.
+    /// Re-verifies the tab's own molecule (IDOR). Hiding a hidden tab (or showing a shown one) writes no audit row.</summary>
+    public async Task<IActionResult> OnPostSetActiveAsync(int tabId, bool active)
+    {
+        if (!TryGetUserId(out _)) return Forbid();
+        var tab = await _tabService.GetTabAsync(tabId);
+        if (tab == null) return NotFound();
+        if (!await IsUserAuthorizedForMoleculeAsync(tab.MoleculeId)) return Forbid();
+
+        MoleculeId = tab.MoleculeId;
+        JobTypeId = tab.JobTypeId;
+        var nameEn = tab.NameEn;
+        if (await _tabService.SetActiveAsync(tabId, active))
+            await _auditLogService.LogAsync(active ? "ShiftTabShown" : "ShiftTabHidden", "ShiftTab", tabId,
+                active ? $"Showed tab '{nameEn}'." : $"Hid tab '{nameEn}'.");
+        return RedirectToTabsList();
+    }
+
     /// <summary>AJAX delete-impact preview (mirrors Blueprints' OnGetCheckTabUsage pattern).</summary>
     public async Task<IActionResult> OnGetCheckTabUsageAsync(int tabId)
     {
@@ -266,12 +392,14 @@ public class IndexModel : LocalizedPageModel
             return new JsonResult(new { ok = false }) { StatusCode = 403 };
         var (shiftTypeCount, companyCount, dayNoteCount) = await _tabService.GetUsageAsync(tabId);
         var rememberedBy = await _db.UserShiftTabPreferences.CountAsync(p => p.TabId == tabId);
-        return new JsonResult(new
-        {
-            ok = true,
-            message = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_DeleteConfirm"],
-                tab.NameEn, shiftTypeCount, companyCount, rememberedBy, dayNoteCount)
-        });
+        var message = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_DeleteConfirm"],
+            tab.NameEn, shiftTypeCount, companyCount, rememberedBy, dayNoteCount);
+        // C1 gap 7: the Free Texts and Cell Notes written on the tab stay too (read-only, on All); say how many. A tab without
+        // any gets the message it always had.
+        var noteCount = await _tabService.GetAnnotationCountAsync(tabId);
+        if (noteCount > 0)
+            message += " " + string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_DeleteConfirmNotes"], noteCount);
+        return new JsonResult(new { ok = true, message });
     }
 
     // ─────────────────────────── Helpers ───────────────────────────
@@ -313,5 +441,8 @@ public class IndexModel : LocalizedPageModel
     }
 
     private void TempError(string key) => TempData["ErrorMessage"] = _localizer[key].Value;
+    private const string TabsListFragment = "tabsConfiguredHeading";
     private IActionResult Redirect() => RedirectToPage(new { MoleculeId, JobTypeId });
+    /// <summary>C1 gap 4: back to the list of configured tabs (the move / hide / show buttons sit there).</summary>
+    private RedirectToPageResult RedirectToTabsList() => RedirectToPage(null, null, new { MoleculeId, JobTypeId }, TabsListFragment);
 }

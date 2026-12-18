@@ -1,0 +1,133 @@
+@*
+    PT-26 (B3): the Details of one audit row, shared by the Audit Log page and the owner's Audit Search page.
+
+    A version-1 Details text (what the automatic change capture writes) is shown as a Field / Before / After table, or, for the summary row of a
+    bulk operation, as a list of counts. Anything else (an old hand-written row, plain text, another version, JSON that is not a version-1 object,
+    a version-1 row without before/after values, a bulk summary without counts) is shown exactly as before, in the <pre> block. A blank text writes
+    nothing. Every value is HTML-encoded by Razor; the reader (AuditChangeDetails.TryParse) never throws.
+*@
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@using ShiftManager.Services.Audit
+@model string?
+@inject IStringLocalizer<SharedResources> Localizer
+@functions {
+    private enum CellKind { Missing, Redacted, Text }
+
+    /// <summary>One side of one field: a value that is absent or null is a dash, the "changed, not recorded" marker is a label, the rest is its text.</summary>
+    private static (CellKind Kind, string Text) Describe(IReadOnlyDictionary<string, JsonElement> side, string field)
+    {
+        if (!side.TryGetValue(field, out var value))
+            return (CellKind.Missing, string.Empty);
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Null:
+            case JsonValueKind.Undefined:
+                return (CellKind.Missing, string.Empty);
+            case JsonValueKind.String:
+                var text = value.GetString() ?? string.Empty;
+                if (string.Equals(text, AuditChangeDetails.ChangedValue, StringComparison.Ordinal))
+                    return (CellKind.Redacted, string.Empty);
+                return (CellKind.Text, text.Length == 0 ? "\"\"" : text);
+            default:
+                return (CellKind.Text, value.GetRawText());   // a number, true / false, an object or an array: as written
+        }
+    }
+}
+@{
+    var details = Model;
+    var parsed = AuditChangeDetails.TryParse(details);
+
+    // The rows of the table: the changed fields of a modification, otherwise every field either side has (ordinal order).
+    List<string>? fields = null;
+    if (parsed != null && !string.Equals(parsed.Op, "Bulk", StringComparison.Ordinal) && (parsed.Before.Count > 0 || parsed.After.Count > 0))
+    {
+        fields = parsed.Op == "Modified" && parsed.Changed.Count > 0
+            ? parsed.Changed.Distinct(StringComparer.Ordinal).ToList()
+            : parsed.Before.Keys.Union(parsed.After.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToList();
+    }
+
+    // The lines of the bulk list: one per entity type that has at least one count. The entity name is isolated (bdi) when it is written: a type
+    // without a label shows its raw English name, and inside a right-to-left line the punctuation next to it must not jump.
+    var bulkLines = new List<(string Label, string Operations)>();
+    if (parsed != null && string.Equals(parsed.Op, "Bulk", StringComparison.Ordinal))
+    {
+        foreach (var type in parsed.Counts.OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            if (type.Value.Count == 0)
+            {
+                continue;
+            }
+            var operations = type.Value.OrderBy(o => o.Key, StringComparer.Ordinal)
+                .Select(o => ShiftManager.Services.AuditLabels.OperationLabel(Localizer, o.Key) + " " + o.Value.ToString(CultureInfo.InvariantCulture));
+            bulkLines.Add((ShiftManager.Services.AuditLabels.EntityLabel(Localizer, type.Key), string.Join(", ", operations)));
+        }
+    }
+
+    void RenderCell((CellKind Kind, string Text) cell)
+    {
+        if (cell.Kind == CellKind.Missing)
+        {
+            <span class="audit-change-empty">—</span>
+        }
+        else if (cell.Kind == CellKind.Redacted)
+        {
+            <span class="audit-change-empty">@Localizer["AuditDetails_Redacted"]</span>
+        }
+        else
+        {
+            <bdi>@cell.Text</bdi>
+        }
+    }
+}
+@if (string.IsNullOrWhiteSpace(details))
+{
+    // nothing to show
+}
+else if (fields != null)
+{
+    <table class="audit-change-table">
+        <thead>
+            <tr>
+                <th scope="col">@Localizer["AuditDetails_Field"]</th>
+                <th scope="col">@Localizer["AuditDetails_Before"]</th>
+                <th scope="col">@Localizer["AuditDetails_After"]</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var field in fields)
+            {
+                <tr>
+                    <th scope="row"><bdi>@field</bdi></th>
+                    <td>@{ RenderCell(Describe(parsed!.Before, field)); }</td>
+                    <td>@{ RenderCell(Describe(parsed!.After, field)); }</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (parsed!.Truncated)
+    {
+        <p class="audit-change-truncated">@Localizer["AuditDetails_Truncated"]</p>
+    }
+}
+else if (bulkLines.Count > 0)
+{
+    <ul class="audit-bulk-counts">
+        @foreach (var line in bulkLines)
+        {
+            <li><bdi>@line.Label</bdi> (@line.Operations)</li>
+        }
+    </ul>
+}
+else if (parsed != null && string.Equals(parsed.Op, "Bulk", StringComparison.Ordinal))
+{
+    // A bulk summary with no counts (a commit that changed only what the capture does not track): one line, not the raw JSON.
+    <p class="audit-bulk-empty">@Localizer["AuditDetails_NoChangesRecorded"]</p>
+}
+else
+{
+    <pre class="details-pre">@details</pre>
+}

@@ -139,6 +139,11 @@ public static class FeatureFlagSeed
             // stored state and the Owner switch stays the rollback. Server code reads it through IAnnotationFeature, never by
             // this name.
             F(Flags.CalendarAnnotations, "Single global switch for the calendar annotations redesign (Free Text, Cell Notes and the per-calendar modes). Read globally: company and user override rows are ignored, so every desk always sees the same calendars. Off = the calendars behave as before the redesign. Also the emergency rollback after release. A change is visible at once in the process that saves it and in other worker processes within a few minutes.", now),
+
+            // PT-26: automatic audit capture of saved changes to important data. Seeded ON: every desk is captured. Read through
+            // IAuditCaptureSwitch (a background refresher reads the global row at start and every 30 s; never inside a save). A missing row
+            // counts as ON, and seeding inserts only missing names, so a row the owner switched OFF stays OFF.
+            F(Flags.AuditChangeCapture, "Records every saved change to important data in the audit log automatically (who, what, before/after). Off = only the hand-written audit rows. Read globally: company and user override rows are ignored, only the global row counts. Kill switch if saving ever gets slow; takes effect within a minute.", now),
         };
     }
 
@@ -276,5 +281,8 @@ public static class FeatureFlagSeed
 
         // Calendar annotations redesign — the one global switch, read via IAnnotationFeature (never by name).
         public const string CalendarAnnotations = "FF_CALENDAR_ANNOTATIONS";
+
+        // PT-26: automatic audit capture of saved changes (global switch, seeded ON; read via IAuditCaptureSwitch).
+        public const string AuditChangeCapture = "FF_AUDIT_CHANGE_CAPTURE";
     }
 }

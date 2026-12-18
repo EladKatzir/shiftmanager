@@ -35,6 +35,9 @@ public sealed class LocalizationScriptSwitchTests
     // Final fix wave (M5): both pins re-captured again. The only byte difference to the B6 pins is three new Justice panel entries, in both languages:
     // Justice_Panel_Err_NoScope, _NoInstance and _OutOfArea (the sentences the preview shows for the helper's no_scope / no_instance / no_molecule / other_area codes),
     // written right after Justice_Panel_CandidatesLoadFailed.
+    // Plan 11 C1 (gap 8): ONLY the Hebrew pin is re-captured. The Hebrew value of CalendarTab_OffTabWarning, which this partial writes into the page's
+    // script, changed from "משתמש זה אינו מהחברות של לשונית זו." to "משתמש זה אינו מהדסקים של לשונית זו." (Company is דסק); no other key this partial reads
+    // changed, and the English bytes are untouched.
     // Justice redesign B6 (plan 5.6 "resx cleanup"): both pins re-captured again. The only byte difference to the B5 pins is that the four Justice panel
     // entries no script reads are no longer written: Justice_Panel_Actual, _OpenOnCalendar (nothing reads them) and _ChoreTypeLabel, _ChoreTitlePlaceholder
     // (the panel markup renders them server-side), in both languages.

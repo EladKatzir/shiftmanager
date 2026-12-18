@@ -159,6 +159,9 @@
                 }
             </div>
 
+            @* Plan 11 A1: the colour of the new shift type, with its live preview (a full-width block after the grid). *@
+            <partial name="_ShiftColorCreateFields" model="Model" />
+
             <button type="submit" class="btn btn-primary">
                 <icon name="plus" /> <loc key="Button_CreateShiftType">Create Shift Type</loc>
             </button>
@@ -407,6 +410,37 @@
     </div>
 </div>
 
+@* Plan 11 A1: Edit Color Modal - sets or clears the colour of a custom shift type; the preview shows both themes live. *@
+<div id="editColorModal" class="blueprint-modal" style="display: none;">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><loc key="Modal_EditShiftTypeColor">Edit Shift Color</loc></h3>
+                <button type="button" class="close-modal" onclick="closeEditColorModal()" loc-aria-label="Aria_CloseDialog">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editColorShiftId" />
+
+                <div class="form-group shift-color-create">
+                    <label for="editColorValue">@Localizer["Blueprints_Color"]</label>
+                    <div class="shift-color-create__controls">
+                        <input type="color" id="editColorValue" class="shift-color-create__picker" value="#3B82F6" />
+                        <label class="shift-color-create__none" for="editColorNone">
+                            <input type="checkbox" id="editColorNone" /> @Localizer["Blueprints_NoColor"]
+                        </label>
+                    </div>
+                    <small class="text-muted d-block">@Localizer["Blueprints_ColorHint"]</small>
+                    <partial name="~/Pages/Owner/_ShiftColorPreview.cshtml" model="@(new ShiftManager.Pages.Owner.ShiftColorPreviewViewModel { IdPrefix = "edit", ColorInputId = "editColorValue", NoneInputId = "editColorNone" })" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeEditColorModal()"><loc key="Button_Cancel">Cancel</loc></button>
+                <button type="button" class="btn btn-primary" onclick="saveShiftColor()"><loc key="Button_Save">Save</loc></button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @* ✅ P1-4: Delete Confirmation Modal with Enhanced Testability *@
 <div id="deleteConfirmModal" class="blueprint-modal" style="display: none;"
      data-modal-state="hidden"
@@ -475,6 +509,7 @@
 </style>
 
 @section Scripts {
+    <script src="~/js/shift-type-colors.js" asp-append-version="true"></script>
     <script>
         // Scope selector: show/hide Company dropdown based on selected scope
         const scopeSelector = document.getElementById('scopeSelector');
@@ -724,6 +759,62 @@
             }
         }
 
+        // Plan 11 A1: Edit Color Modal. The dialog writes the row's colour, name and time into the preview and asks it to repaint
+        // (window.ShiftTypeColors, wwwroot/js/shift-type-colors.js, loaded above).
+        document.querySelectorAll('.edit-color-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const color = this.dataset.color || '';
+                document.getElementById('editColorShiftId').value = this.dataset.shiftId;
+                document.getElementById('editColorNone').checked = color === '';
+                document.getElementById('editColorValue').value = color !== '' ? color : '#3B82F6';
+
+                const m = document.getElementById('editColorModal');
+                const preview = m.querySelector('[data-shift-color-preview]');
+                preview.setAttribute('data-display-name', this.dataset.displayName || '');
+                preview.setAttribute('data-preview-time', this.dataset.previewTime || '');
+                m.style.display = 'flex';
+                m.classList.add('is-open');
+                if (window.ShiftTypeColors) window.ShiftTypeColors.refresh(preview);
+            });
+        });
+
+        function closeEditColorModal() {
+            var m = document.getElementById('editColorModal');
+            m.classList.remove('is-open');
+            m.style.display = 'none';
+        }
+
+        async function saveShiftColor() {
+            const shiftId = document.getElementById('editColorShiftId').value;
+            const clear = document.getElementById('editColorNone').checked;
+            const color = document.getElementById('editColorValue').value;
+
+            try {
+                const response = await fetch('/Owner/Blueprints?handler=UpdateShiftColor', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                    },
+                    body: JSON.stringify({ shiftTypeId: shiftId, color: clear ? null : color, clear })
+                });
+
+                // Read the server's JSON body even on non-2xx so its specific reason (not custom, invalid colour, no permission) reaches the user.
+                let result = null;
+                try { result = await response.json(); } catch (e) { /* non-JSON body */ }
+
+                if (response.ok && result && result.success) {
+                    closeEditColorModal();
+                    location.reload(); // Refresh to show the new colour
+                    return;
+                }
+                window.FeedbackModal.show('error', '@Localizer["Error_Prefix"].Value.Trim()' + ((result && result.error) || '@Localizer["Error_FailedToUpdate"].Value.Trim()'));
+            } catch (err) {
+                console.error('Failed to save shift color', err);
+                window.FeedbackModal.show('error', '@Localizer["Error_FailedToUpdate"].Value.Trim()');
+            }
+        }
+
         // Modal backdrop click
         document.getElementById('editNameModal').addEventListener('click', function(e) {
             if (e.target === this) closeEditNameModal();
@@ -731,6 +822,10 @@
 
         document.getElementById('editTimeModal').addEventListener('click', function(e) {
             if (e.target === this) closeEditTimeModal();
+        });
+
+        document.getElementById('editColorModal').addEventListener('click', function(e) {
+            if (e.target === this) closeEditColorModal();
         });
 
         document.getElementById('deleteConfirmModal').addEventListener('click', function(e) {

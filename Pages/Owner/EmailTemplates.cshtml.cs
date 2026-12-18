@@ -9,6 +9,7 @@ using ShiftManager.Models.Support;
 using ShiftManager.Resources;
 using ShiftManager.Services;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Owner;
@@ -19,18 +20,25 @@ public class EmailTemplatesModel : LocalizedPageModel
     private readonly IEmailTemplateService _templateService;
     private readonly AppDbContext _db;
     private readonly ILogger<EmailTemplatesModel> _logger;
+    private readonly IAuditLogService? _auditLog;
 
     public EmailTemplatesModel(
         IStringLocalizer<SharedResources> localizer,
         IEmailTemplateService templateService,
         AppDbContext db,
-        ILogger<EmailTemplatesModel> logger)
+        ILogger<EmailTemplatesModel> logger,
+        IAuditLogService? auditLog = null)
         : base(localizer)
     {
         _templateService = templateService;
         _db = db;
         _logger = logger;
+        _auditLog = auditLog;
     }
+
+    /// <summary>D27: a template is named by its TYPE (the enum name, never the message text): "ShiftAssigned (61)", or the bare type with no id.</summary>
+    private static string TemplateName(EmailTemplateType type, EmailTemplateCustomization? saved)
+        => saved is null ? type.ToString() : AuditText.Entity(saved.Id, type.ToString());
 
     public class TemplateViewModel
     {
@@ -107,11 +115,16 @@ public class EmailTemplatesModel : LocalizedPageModel
                 return Page();
             }
 
-            await _templateService.SaveTemplateAsync(
+            var saved = await _templateService.SaveTemplateAsync(
                 EditingTemplateType,
                 CustomMessage,
                 IsEnabled,
                 userId);
+
+            // D27: one row naming the template TYPE and whether it is on - never the message text.
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "EmailTemplateSaved", "EmailTemplate", saved?.Id,
+                $"Saved e-mail template {TemplateName(EditingTemplateType, saved)}, {(IsEnabled ? "enabled" : "disabled")}"));
 
             TempData["SuccessMessage"] = _localizer["Success_EmailTemplateSaved"].Value;
             return RedirectToPage();
@@ -138,11 +151,16 @@ public class EmailTemplatesModel : LocalizedPageModel
             }
 
             // Save with empty message and disabled to effectively reset
-            await _templateService.SaveTemplateAsync(
+            var saved = await _templateService.SaveTemplateAsync(
                 templateType,
                 string.Empty,
                 false,
                 userId);
+
+            // D27: one row naming the template TYPE.
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "EmailTemplateReset", "EmailTemplate", saved?.Id,
+                $"Reset e-mail template {TemplateName(templateType, saved)}"));
 
             TempData["SuccessMessage"] = _localizer["Success_EmailTemplateReset"].Value;
             return RedirectToPage();
@@ -226,6 +244,12 @@ public class EmailTemplatesModel : LocalizedPageModel
             }
 
             await _db.SaveChangesAsync();
+
+            // D27: ONE row for the whole run (not one per desk), naming the template TYPE and the number of desks - never the message text.
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "EmailTemplateAppliedToAllDesks", "EmailTemplate", null,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Applied e-mail template {EditingTemplateType} to {updatedCount} {(updatedCount == 1 ? "desk" : "desks")}")));
 
             _logger.LogInformation("Applied email template {TemplateType} to {Count} companies by user {UserId}",
                 EditingTemplateType, updatedCount, userId);

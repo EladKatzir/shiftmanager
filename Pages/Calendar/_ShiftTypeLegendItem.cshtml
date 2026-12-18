@@ -1,0 +1,9 @@
+@model ShiftManager.ViewComponents.ShiftTypeLegendEntry
+@* One entry of the colour key of a calendar page (plan 11 A2, A.3.7): a swatch in the shift type's colour and its name.
+   The colour reaches the style only as a strict #RRGGBB (StoredColorStyle); an entry without one draws nothing at all, never a bare
+   name. The swatch is decoration (aria-hidden): the name carries the meaning. The stylesheet draws the swatch with a border, not a
+   background, so it survives a print without "background graphics". *@
+@if (ShiftManager.ViewComponents.StoredColorStyle.Declaration("--type-fill", Model.Color) is { } swatchStyle)
+{
+    <span class="shift-type-legend__item"><span class="shift-type-legend__swatch" style="@swatchStyle" aria-hidden="true"></span>@Model.Name</span>
+}

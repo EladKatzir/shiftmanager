@@ -8768,7 +8768,7 @@
     <value>אחרים במולקולה</value>
   </data>
   <data name="CalendarTab_OffTabWarning" xml:space="preserve">
-    <value>משתמש זה אינו מהחברות של לשונית זו.</value>
+    <value>משתמש זה אינו מהדסקים של לשונית זו.</value>
   </data>
   <data name="Print" xml:space="preserve">
     <value>הדפסה</value>
@@ -9668,7 +9668,7 @@
     <value>איך מגדירים לשוניות בלוח?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. הלשוניות מופיעות לפי סדר היצירה ואי אפשר לשנות את הסדר.</value>
+    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. כפתורי החצים מזיזים לשונית למקום הקודם או למקום הבא ברצועה (לשונית חדשה נוספת בסוף). "הסתרה" מוציאה לשונית מהרצועה בלי למחוק אותה, ו"הצגה" מחזירה אותה: מי שהלשונית האחרונה שלו הוסתרה רואה "הכל" עד שתוצג שוב, וההערות שנכתבו בה נשארות בה, לקריאה בלבד.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>איך מנהלים קטגוריות משמרת וזכאות?</value>
@@ -14432,8 +14432,35 @@
   <data name="AuditEntity_company" xml:space="preserve">
     <value>דסק</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>לשונית לוח</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>מחלקה</value>
+  </data>
+  <data name="AuditEntity_ShiftProgram" xml:space="preserve">
+    <value>תוכנית משמרות</value>
+  </data>
+  <data name="AuditEntity_MasterProgram" xml:space="preserve">
+    <value>תוכנית ראשית</value>
+  </data>
+  <data name="AuditEntity_HomeType" xml:space="preserve">
+    <value>סוג סבב בית</value>
+  </data>
+  <data name="AuditEntity_DutyRotation" xml:space="preserve">
+    <value>רוטציית תורנות</value>
+  </data>
+  <data name="AuditEntity_VacationApprovalRule" xml:space="preserve">
+    <value>כלל אישור חופשות</value>
+  </data>
+  <data name="AuditEntity_DistributionList" xml:space="preserve">
+    <value>רשימת תפוצה</value>
+  </data>
+  <data name="AuditEntity_Announcement" xml:space="preserve">
+    <value>הודעה</value>
+  </data>
+  <data name="AuditEntity_EmailTemplate" xml:space="preserve">
+    <value>תבנית אימייל</value>
   </data>
 
   <!-- Cross-agent .resx keys -->
@@ -16135,14 +16162,36 @@
     <value>למחוק את '{0}'? משויכים אליה {1} סוגי משמרת ו-{2} דסקים, והיא הלשונית השמורה של {3} משתמשים. {4} הערות יום יעברו לתצוגת הכל.</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
-    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכול": {1}</value>
+    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכל": {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>מוצג תמיד בכל הלשוניות</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>הזזה למקום הקודם</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>הזזה למקום הבא</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>הסתרה</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>הצגה</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>מוסתרת</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} הערות לוח שנכתבו בלשונית זו יישארו, לקריאה בלבד, בתצוגת הכל.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
     <value>תצוגה מקדימה של רצועת הלשוניות</value>
   </data>
   <data name="Tabs_PreviewHint" xml:space="preserve">
-    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכול" קיימת תמיד.</value>
+    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכל" קיימת תמיד.</value>
   </data>
   <data name="Tabs_ConfiguredTitle" xml:space="preserve">
     <value>לשוניות מוגדרות</value>
@@ -18216,6 +18265,108 @@
   <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
     <value>משימת הגדרה התחילה</value>
   </data>
+  <data name="AuditAction_ShiftProgramCreated" xml:space="preserve">
+    <value>תוכנית נוצרה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramUpdated" xml:space="preserve">
+    <value>תוכנית עודכנה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramDeleted" xml:space="preserve">
+    <value>תוכנית נמחקה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramGenerated" xml:space="preserve">
+    <value>משמרות נוצרו מתוכנית</value>
+  </data>
+  <data name="AuditAction_MasterProgramCreated" xml:space="preserve">
+    <value>תוכנית ראשית נוצרה</value>
+  </data>
+  <data name="AuditAction_MasterProgramUpdated" xml:space="preserve">
+    <value>תוכנית ראשית עודכנה</value>
+  </data>
+  <data name="AuditAction_MasterProgramDeleted" xml:space="preserve">
+    <value>תוכנית ראשית נמחקה</value>
+  </data>
+  <data name="AuditAction_MasterProgramGenerated" xml:space="preserve">
+    <value>משמרות נוצרו מתוכנית ראשית</value>
+  </data>
+  <data name="AuditAction_HomeTypeCreated" xml:space="preserve">
+    <value>סוג סבב בית נוצר</value>
+  </data>
+  <data name="AuditAction_HomeTypeUpdated" xml:space="preserve">
+    <value>סוג סבב בית עודכן</value>
+  </data>
+  <data name="AuditAction_HomeTypeDeleted" xml:space="preserve">
+    <value>סוג סבב בית נמחק</value>
+  </data>
+  <data name="AuditAction_HomeTypeActiveChanged" xml:space="preserve">
+    <value>סוג סבב בית הופעל או כובה</value>
+  </data>
+  <data name="AuditAction_HomeTypeUsersAssigned" xml:space="preserve">
+    <value>אנשים שויכו לסוג סבב בית</value>
+  </data>
+  <data name="AuditAction_HomeTypeUserUnassigned" xml:space="preserve">
+    <value>אדם הוסר מסוג סבב בית</value>
+  </data>
+  <data name="AuditAction_HomeTypeGenerated" xml:space="preserve">
+    <value>משמרות בית נוצרו</value>
+  </data>
+  <data name="AuditAction_HomeTypeOverrideSaved" xml:space="preserve">
+    <value>חריגות משתמש בסוג סבב בית נשמרו</value>
+  </data>
+  <data name="AuditAction_DutyRotationCreated" xml:space="preserve">
+    <value>רוטציית תורנות נוצרה</value>
+  </data>
+  <data name="AuditAction_DutyRotationUpdated" xml:space="preserve">
+    <value>רוטציית תורנות עודכנה</value>
+  </data>
+  <data name="AuditAction_DutyRotationDeleted" xml:space="preserve">
+    <value>רוטציית תורנות נמחקה</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberAdded" xml:space="preserve">
+    <value>אדם נוסף לרוטציית תורנות</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberRemoved" xml:space="preserve">
+    <value>אדם הוסר מרוטציית תורנות</value>
+  </data>
+  <data name="AuditAction_DutyRotationReordered" xml:space="preserve">
+    <value>סדר רוטציית התורנות שונה</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleCreated" xml:space="preserve">
+    <value>כלל אישור נוצר</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleUpdated" xml:space="preserve">
+    <value>כלל אישור עודכן</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleDeleted" xml:space="preserve">
+    <value>כלל אישור נמחק</value>
+  </data>
+  <data name="AuditAction_DistributionListCreated" xml:space="preserve">
+    <value>רשימת תפוצה נוצרה</value>
+  </data>
+  <data name="AuditAction_DistributionListUpdated" xml:space="preserve">
+    <value>רשימת תפוצה עודכנה</value>
+  </data>
+  <data name="AuditAction_DistributionListDeleted" xml:space="preserve">
+    <value>רשימת תפוצה נמחקה</value>
+  </data>
+  <data name="AuditAction_AnnouncementCreated" xml:space="preserve">
+    <value>הודעה נוצרה</value>
+  </data>
+  <data name="AuditAction_AnnouncementActiveChanged" xml:space="preserve">
+    <value>הודעה הופעלה או כובתה</value>
+  </data>
+  <data name="AuditAction_AnnouncementDeleted" xml:space="preserve">
+    <value>הודעה נמחקה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateSaved" xml:space="preserve">
+    <value>תבנית אימייל נשמרה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateReset" xml:space="preserve">
+    <value>תבנית אימייל אופסה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateAppliedToAllDesks" xml:space="preserve">
+    <value>תבנית אימייל הוחלה על כל הדסקים</value>
+  </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>הסתר מהלוח שלי</value>
   </data>
@@ -18236,6 +18387,24 @@
   </data>
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>סוג משמרת הוצג שוב בדסק</value>
+  </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>לשונית הוזזה</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>לשונית הוסתרה</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>לשונית הוצגה שוב</value>
+  </data>
+  <data name="AuditAction_ShiftTabCreated" xml:space="preserve">
+    <value>לשונית נוצרה</value>
+  </data>
+  <data name="AuditAction_ShiftTabUpdated" xml:space="preserve">
+    <value>לשונית עודכנה</value>
+  </data>
+  <data name="AuditAction_ShiftTabDeleted" xml:space="preserve">
+    <value>לשונית נמחקה</value>
   </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
@@ -18571,7 +18740,7 @@
     <value>איך בוחרים אילו סוגי משמרת יופיעו בכל לשונית?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. סוגי משמרת ברמת אזור שנוצרו במולקולה אחרת עדיין אי אפשר לשייך ללשונית, ולכן הם מופיעים רק ב"הכל" ובלשוניות שלא סומנו בהן סוגי משמרת. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
+    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. אפשר לסמן גם סוגי משמרת ברמת אזור ששייכים לאזור של המולקולה, גם אם נוצרו במולקולה אחרת; כדי להבדיל בין סוגי משמרת בעלי אותו שם, סוג משמרת של דסק מופיע כ"שם — דסק" וסוג משמרת ברמת אזור של מולקולה אחרת כ"שם — אזור". שורות שמופיעות בכל לשונית ממילא מוצגות עם תיבה לא פעילה והערה "מוצג תמיד בכל הלשוניות", ואי אפשר לשנות את הסימון שלהן. שיבוצים על סוג משמרת ברמת אזור שנוצר במולקולה אחרת מוצגים רק בלוח של אותה מולקולה. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>מה זה דוא״ל הסיכום היומי?</value>
@@ -18626,5 +18795,191 @@
   </data>
   <data name="Help_Admin_OnCallPool_A" xml:space="preserve">
     <value>מאגר כוננות הוא רשימת האנשים שנספרים עבור סוג כוננות אחד; לשונית הכוננויות בדף צדק מחשבת עליו את הממוצע. שיבוץ של אדם לכוננות מוסיף אותו אוטומטית למאגר של אותה כוננות, מהשיבוץ הראשון שלו. כדי לשנות מאגר ידנית, פתחו אנשים ▸ אנשים, לחצו על עריכה בעמודה "מאגר כוננות" אצל האדם, סמנו או בטלו סימון של סוגי כוננות ולחצו על שמור. ביטול סימון מוציא את האדם מהמאגר של אותה כוננות: הוא מוצג בנפרד כ"הוצא/ה מהמאגר" ואינו נכלל בממוצע עד שישובץ שוב לאותה כוננות. סוגי כוננות "לקצינים בלבד" אפשר להוסיף רק לקצינים. כל שינוי נרשם ביומן הביקורת (תובנות ▸ יומן ביקורת).</value>
+  </data>
+  <data name="Blueprints_Color" xml:space="preserve">
+    <value>צבע</value>
+  </data>
+  <data name="Blueprints_NoColor" xml:space="preserve">
+    <value>ללא צבע</value>
+  </data>
+  <data name="Blueprints_ColorHint" xml:space="preserve">
+    <value>רק לסוגי משמרת מותאמים אפשר לבחור צבע. צבע הטקסט עליו נבחר אוטומטית (שחור או לבן) כדי שיישאר קריא. משמרות מובנות נצבעות לפי פלטת האזור.</value>
+  </data>
+  <data name="Blueprints_EditColor" xml:space="preserve">
+    <value>עריכת צבע</value>
+  </data>
+  <data name="Modal_EditShiftTypeColor" xml:space="preserve">
+    <value>עריכת צבע סוג משמרת</value>
+  </data>
+  <data name="Blueprints_ColorOnlyCustom" xml:space="preserve">
+    <value>רק לסוגי משמרת מותאמים אפשר לבחור צבע.</value>
+  </data>
+  <data name="Blueprints_InvalidColor" xml:space="preserve">
+    <value>נא לבחור צבע.</value>
+  </data>
+  <data name="Blueprints_ColorPreview" xml:space="preserve">
+    <value>תצוגה מקדימה</value>
+  </data>
+  <data name="Blueprints_ColorPreviewTextIs" xml:space="preserve">
+    <value>צבע הטקסט על הצבע הזה:</value>
+  </data>
+  <data name="Blueprints_ColorPreviewContrast" xml:space="preserve">
+    <value>ניגודיות</value>
+  </data>
+  <data name="Blueprints_ColorTextBlack" xml:space="preserve">
+    <value>שחור</value>
+  </data>
+  <data name="Blueprints_ColorTextWhite" xml:space="preserve">
+    <value>לבן</value>
+  </data>
+  <data name="Blueprints_ColorCloseToLight" xml:space="preserve">
+    <value>הצבע קרוב מאוד לרקע העמוד במצב בהיר, ולכן המשמרת עלולה לא לבלוט.</value>
+  </data>
+  <data name="Blueprints_ColorCloseToDark" xml:space="preserve">
+    <value>הצבע קרוב מאוד לרקע העמוד במצב כהה, ולכן המשמרת עלולה לא לבלוט.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNone" xml:space="preserve">
+    <value>ללא צבע: המשמרת תיראה כמו היום.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNamePlaceholder" xml:space="preserve">
+    <value>שם המשמרת</value>
+  </data>
+  <data name="Blueprints_ColorPreviewPerson" xml:space="preserve">
+    <value>דנה כהן</value>
+  </data>
+  <data name="AuditAction_ShiftTypeColorChanged" xml:space="preserve">
+    <value>שינוי צבע סוג משמרת</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_Q" xml:space="preserve">
+    <value>איך נותנים למשמרת מותאמת צבע משלה?</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_A" xml:space="preserve">
+    <value>בתבניות משמרת, בעת יצירת סוג המשמרת, בטלו את הסימון "ללא צבע" ובחרו צבע; התצוגה המקדימה מראה אותו במצב בהיר ובמצב כהה. כדי לשנות אותו אחר כך, לחצו "עריכת צבע" בסוג המשמרת (נדרשת הרשאה לערוך אותו); באותו חלון אפשר גם להסיר את הצבע. צבע הטקסט עליו נבחר אוטומטית, שחור או לבן, כדי שיישאר קריא. בימים שעברו ובפריטים של אחרים מוצג גוון חיוור יותר של הצבע. בהדפסה המשמרת מודפסת בטקסט שחור עם פס צבעוני בצד. צבע אפשר לבחור רק לסוגי משמרת מותאמים; משמרות מובנות נצבעות לפי פלטת האזור. סוג משמרת שנוסף מטבלת השיבוצים מתחיל בלי צבע; אפשר לצבוע אותו אחר כך בתבניות משמרת, כמו כל סוג משמרת מותאם שמותר לכם לערוך.</value>
+  </data>
+  <data name="Calendar_ShiftTypeLegend_Aria" xml:space="preserve">
+    <value>צבעי סוגי משמרת</value>
+  </data>
+  <data name="AuditAuto_Label" xml:space="preserve">
+    <value>אוטומטי: {0} – {1}</value>
+  </data>
+  <data name="AuditAuto_Added" xml:space="preserve">
+    <value>הוספה</value>
+  </data>
+  <data name="AuditAuto_Modified" xml:space="preserve">
+    <value>שינוי</value>
+  </data>
+  <data name="AuditAuto_Deleted" xml:space="preserve">
+    <value>הסרה</value>
+  </data>
+  <data name="AuditAuto_BulkLabel" xml:space="preserve">
+    <value>אוטומטי: שינויים רבים בשמירה אחת</value>
+  </data>
+  <data name="AuditDetails_Field" xml:space="preserve">
+    <value>שדה</value>
+  </data>
+  <data name="AuditDetails_Before" xml:space="preserve">
+    <value>לפני</value>
+  </data>
+  <data name="AuditDetails_After" xml:space="preserve">
+    <value>אחרי</value>
+  </data>
+  <data name="AuditDetails_Redacted" xml:space="preserve">
+    <value>(שונה, הערך לא נשמר)</value>
+  </data>
+  <data name="AuditDetails_Truncated" xml:space="preserve">
+    <value>חלק מהערכים קוצרו.</value>
+  </data>
+  <data name="AuditDetails_NoChangesRecorded" xml:space="preserve">
+    <value>לא נרשמו שינויים בודדים עבור פעולה זו.</value>
+  </data>
+  <data name="AuditLog_HideAutomatic" xml:space="preserve">
+    <value>הסתרת רישומי שינוי אוטומטיים</value>
+  </data>
+  <data name="AuditLog_AutoCaptureNote" xml:space="preserve">
+    <value>שינויים שנעשו בפעולות מרוכזות מופיעים כשורת סיכום אחת; עדכונים ומחיקות המוניים אינם נרשמים שינוי אחר שינוי.</value>
+  </data>
+  <data name="AuditAction_DraftCommitted" xml:space="preserve">
+    <value>טיוטה נשמרה</value>
+  </data>
+  <data name="AuditEntity_ChoreCategory" xml:space="preserve">
+    <value>קטגוריית תורנות</value>
+  </data>
+  <data name="AuditEntity_ChoreTemplate" xml:space="preserve">
+    <value>תבנית תורנות</value>
+  </data>
+  <data name="AuditEntity_ChoreType" xml:space="preserve">
+    <value>סוג מטלה</value>
+  </data>
+  <data name="AuditEntity_CompanyMembership" xml:space="preserve">
+    <value>שיוך לדסק</value>
+  </data>
+  <data name="AuditEntity_CompanySettings" xml:space="preserve">
+    <value>הגדרות דסק</value>
+  </data>
+  <data name="AuditEntity_DeskHiddenShiftType" xml:space="preserve">
+    <value>סוג משמרת מוסתר בדסק</value>
+  </data>
+  <data name="AuditEntity_DistributionListMember" xml:space="preserve">
+    <value>חבר ברשימת תפוצה</value>
+  </data>
+  <data name="AuditEntity_DutyRotationEntry" xml:space="preserve">
+    <value>פריט ברוטציית תורנות</value>
+  </data>
+  <data name="AuditEntity_FeatureFlag" xml:space="preserve">
+    <value>דגל תכונה</value>
+  </data>
+  <data name="AuditEntity_HomeTypeOverride" xml:space="preserve">
+    <value>חריגת משתמש בסוג סבב בית</value>
+  </data>
+  <data name="AuditEntity_JobType" xml:space="preserve">
+    <value>סוג עבודה</value>
+  </data>
+  <data name="AuditEntity_MasterProgramItem" xml:space="preserve">
+    <value>פריט בתוכנית ראשית</value>
+  </data>
+  <data name="AuditEntity_MoleculeApprovalSettings" xml:space="preserve">
+    <value>הגדרות אישור מולקולה</value>
+  </data>
+  <data name="AuditEntity_MoleculeSettings" xml:space="preserve">
+    <value>הגדרות מולקולה</value>
+  </data>
+  <data name="AuditEntity_ProgramDay" xml:space="preserve">
+    <value>יום בתוכנית</value>
+  </data>
+  <data name="AuditEntity_RoleTemplate" xml:space="preserve">
+    <value>תבנית תפקיד</value>
+  </data>
+  <data name="AuditEntity_RoleTemplateGrant" xml:space="preserve">
+    <value>הרשאה בתבנית תפקיד</value>
+  </data>
+  <data name="AuditEntity_ShiftCategory" xml:space="preserve">
+    <value>קטגוריית משמרת</value>
+  </data>
+  <data name="AuditEntity_ShiftGrouping" xml:space="preserve">
+    <value>קבוצת משמרות</value>
+  </data>
+  <data name="AuditEntity_ShiftTabCompany" xml:space="preserve">
+    <value>דסק בלשונית לוח</value>
+  </data>
+  <data name="AuditEntity_ShiftTabShiftType" xml:space="preserve">
+    <value>סוג משמרת בלשונית לוח</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRule" xml:space="preserve">
+    <value>כלל סרגל הצד</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRuleItem" xml:space="preserve">
+    <value>פריט בכלל סרגל הצד</value>
+  </data>
+  <data name="AuditEntity_SwapRequest" xml:space="preserve">
+    <value>בקשת החלפה</value>
+  </data>
+  <data name="AuditEntity_TimeOffRequest" xml:space="preserve">
+    <value>בקשת חופשה</value>
+  </data>
+  <data name="AuditEntity_DraftSession" xml:space="preserve">
+    <value>טיוטה</value>
+  </data>
+  <data name="AuditEntity_Multiple" xml:space="preserve">
+    <value>מספר סוגים</value>
   </data>
 </root>

@@ -675,17 +675,26 @@ public class ShiftsModel : PageModel
         var companyId = _tenantResolver.GetCurrentTenantId();
         var currentCulture = System.Globalization.CultureInfo.CurrentUICulture.Name;
         var localizedNames = new Dictionary<int, string>();
+        var typeColorLegend = new List<ShiftTypeLegendEntry>();
         foreach (var shiftType in shiftTypes)
         {
             var localizedName = await _companyLocalizationService.ResolveShiftTypeNameAsync(
                 shiftType, companyId, currentCulture);
             localizedNames[shiftType.Id] = localizedName;
 
+            // Plan 11 (A2): a CUSTOM type that carries a colour fills its name cell and every chip with it (null for every other type, whatever
+            // RowColor holds: HOME, the built-in keys, OFFLINE and the Tech types keep their look).
+            var typeColor = ShiftTypeColors.CustomColor(shiftType);
+            if (typeColor is not null)
+                typeColorLegend.Add(new ShiftTypeLegendEntry(localizedName, typeColor));
+
             var row = new ExcelCalendarRow
             {
                 Id = $"shift-{shiftType.Id}",
                 Label = FormattableString.Invariant($"{localizedName} ({shiftType.Start:HH:mm}-{shiftType.End:HH:mm})"),
                 Color = shiftType.RowColor,
+                TypeColor = typeColor,
+                TypeText = ShiftTypeColors.TextOn(typeColor),
                 CompanyName = shiftType.CompanyId.HasValue ? companyNames.GetValueOrDefault(shiftType.CompanyId.Value) : null,
                 // Functional category grouping (e.g. "Yekev"); null = uncategorized.
                 GroupId = shiftType.CategoryId.HasValue ? $"category-{shiftType.CategoryId.Value}" : null,
@@ -699,6 +708,15 @@ public class ShiftsModel : PageModel
 
             // Build cells for each date
             row.Cells = BuildCellsForShiftType(shiftType.Id, instances, assignments, textEntries, overviewNotes, capacityAssignments);
+            // Every chip of the row is a shift of this type (a staged draft chip included: the overlay puts it into the same cell).
+            if (typeColor is not null)
+            {
+                foreach (var chip in row.Cells.Values.SelectMany(c => c.Assignments))
+                {
+                    chip.TypeFill = typeColor;
+                    chip.TypeText = row.TypeText;
+                }
+            }
             rows.Add(row);
         }
         LocalizedShiftTypeNames = localizedNames;
@@ -719,6 +737,8 @@ public class ShiftsModel : PageModel
             Groups = shiftGroups,
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
+        // Plan 11 (A2, A.3.7): the colour key = the coloured custom types whose row is drawn (the desk-hidden and Just-mine-narrowed set), in row order.
+        CalendarData.TypeColorLegend = typeColorLegend;
         CalendarData.RowOrderDefaults = await ShiftRowOrderDefaultsAsync(moleculeId, wholeCalendarQuery, shiftTypesOfTheTab, rows, shiftGroups);
         CalendarData.RowMode = "Shifts";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
@@ -792,7 +812,8 @@ public class ShiftsModel : PageModel
         // (anyone assigned to a shift type the active tab shows, INCLUDING staged draft assignments — computed
         // AFTER the draft overlay). A person can appear on multiple tabs. The tab NEVER narrows
         // conflict/rest/hours/fairness — those see the full shift set. The membership rule is
-        // ShiftCalendarQueries.IsOnTabRoster, shared with the annotation anchor validator (FND-01).
+        // ShiftCalendarQueries.IsOnTabRoster, shared with the annotation anchor validator (FND-01); a person also
+        // counts on the tab of a desk they hold a live membership of, as in the tab picker (plan 11 C2, gap 5).
         if (Tab is int activeTab && tabShiftTypeIds != null)
         {
             var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(activeTab);
@@ -801,8 +822,25 @@ public class ShiftsModel : PageModel
                     && tabShiftTypeIds.Contains(a.ShiftInstance.ShiftTypeId))
                 .Select(a => a.UserId!.Value)
                 .ToHashSet();
+            // One read for the whole roster, only the tab's desks (none to read when the tab names no desk: everyone stays).
+            var memberDesks = new Dictionary<int, HashSet<int>>();
+            if (tabCompanies.Count > 0)
+            {
+                // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter (it is read before a desk is chosen);
+                // the read is bounded to the roster's own user ids (people already on this molecule's roster) and to the
+                // active tab's desks, live rows only, so it can neither add a person to the molecule nor read another desk.
+                var memberships = await ShiftCalendarQueries
+                    .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), users.Select(u => u.Id).ToList(), tabCompanies)
+                    .Select(m => new { m.UserId, m.CompanyId })
+                    .ToListAsync();
+                memberDesks = memberships
+                    .GroupBy(m => m.UserId)
+                    .ToDictionary(g => g.Key, g => g.Select(m => m.CompanyId).ToHashSet());
+            }
+            var noDesks = new HashSet<int>();
             users = users
-                .Where(u => ShiftCalendarQueries.IsOnTabRoster(tabCompanies, u.CompanyId, crossOver.Contains(u.Id)))
+                .Where(u => ShiftCalendarQueries.IsOnTabRoster(tabCompanies, u.CompanyId,
+                    memberDesks.GetValueOrDefault(u.Id, noDesks), crossOver.Contains(u.Id)))
                 .ToList();
         }
 
@@ -869,6 +907,17 @@ public class ShiftsModel : PageModel
             Groups = groups,
             RequiredGrantNameKeys = RequiredGrantNameKeys
         };
+        // Plan 11 (A2, A.3.7): the colour key = the coloured custom types that have a chip on the grid (a person's row can mirror under several
+        // categories: one entry per type), in the order of the calendar's shift types, named exactly as their chips are.
+        var typeOrder = shiftTypesOfTheCalendar.Select((st, index) => (st.Id, index)).ToDictionary(x => x.Id, x => x.index);
+        CalendarData.TypeColorLegend = rows
+            .SelectMany(r => r.Cells.Values).SelectMany(c => c.Assignments)
+            .Where(a => a.ShiftTypeId.HasValue && a.TypeFill is not null)
+            .GroupBy(a => a.ShiftTypeId!.Value)
+            .Select(g => (Order: typeOrder.GetValueOrDefault(g.Key, int.MaxValue), Entry: new ShiftTypeLegendEntry(g.First().Name, g.First().TypeFill!)))
+            .OrderBy(x => x.Order).ThenBy(x => x.Entry.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(x => x.Entry)
+            .ToList();
         // BuildUserBasedCalendarAsync only runs when Mode == "user" (see OnGet routing).
         if (users.Count != wholeRoster.Count)
             CalendarData.RowOrderDefaults = await UserRowOrderDefaultsAsync(wholeRoster, moleculeId, rows, groups);
@@ -1538,6 +1587,9 @@ public class ShiftsModel : PageModel
                     a.ShiftInstance.ShiftType?.Name ?? _localizer["Shift"].Value),
                 SubLabel = a.Note,
                 Role = a.ShiftInstance.ShiftType?.RowColor,
+                // Plan 11 (A2): the solid fill of a CUSTOM type that carries a colour, with its text colour (Role above stays: By Person draws its 3px edge from it).
+                TypeFill = ShiftTypeColors.FillOf(a.ShiftInstance.ShiftType),
+                TypeText = ShiftTypeColors.InkOf(a.ShiftInstance.ShiftType),
                 IsTrainee = a.TraineeUserId == userId,
                 IsTraineeShift = a.IsTraineeShift,
                 UserId = a.UserId,

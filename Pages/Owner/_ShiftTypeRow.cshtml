@@ -13,6 +13,12 @@
         @* PT-05: the title is the name in the viewer's language (two MORNING rows of different job types looked identical when the
            key was the title); the key stays visible, small. *@
         <strong>@Model.LocalizedName</strong>
+        @* Plan 11 A1: the colour of a custom type (a decorative square: the colour is not the only information, the name is right here).
+           Written only through the strict #RRGGBB guard; an invalid stored value draws nothing. *@
+        @if (Model.ColorHex != null)
+        {
+            <span class="shift-type-swatch" style="@ShiftManager.ViewComponents.StoredColorStyle.Declaration("--type-fill", Model.ColorHex)" aria-hidden="true"></span>
+        }
         <small class="text-muted d-block" dir="ltr">@shiftType.Key</small>
         @if (shiftType.IsOffline)
         {
@@ -189,6 +195,19 @@
                     data-end="@shiftType.End.ToString("HH:mm")">
                 <icon name="clock" /> @Localizer["Blueprints_EditTime"]
             </button>
+
+            @* Plan 11 A1: only a custom type can carry a colour (the server refuses any other with 409), so only it offers the action. *@
+            @if (Model.IsCustom)
+            {
+                <button type="button"
+                        class="btn btn-sm btn-secondary edit-color-btn"
+                        data-shift-id="@shiftType.Id"
+                        data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(Model.ColorHex) ?? string.Empty)"
+                        data-display-name="@Model.LocalizedName"
+                        data-preview-time="@(shiftType.Start.ToString("HH:mm") + "\u2013" + shiftType.End.ToString("HH:mm"))">
+                    <icon name="palette" /> @Localizer["Blueprints_EditColor"]
+                </button>
+            }
 
             @* P1-4: the delete dialog names the shift the way the row does (PT-05: the viewer's language, not the English computed name).
                PT-06: the built-in status types are never deleted, so their row offers no Delete button. *@

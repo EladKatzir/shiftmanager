@@ -6,6 +6,7 @@ using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
 using ShiftManager.Resources;
 using ShiftManager.Services;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace ShiftManager.Pages.Calendar;
@@ -26,19 +27,40 @@ public class ManageDistributionListsModel : PageModel
     private readonly IDistributionListService _distributionListService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly ILogger<ManageDistributionListsModel> _logger;
+    private readonly IAuditLogService? _auditLog;
 
     public ManageDistributionListsModel(
         AppDbContext db,
         IGrantService grantService,
         IDistributionListService distributionListService,
         IStringLocalizer<SharedResources> localizer,
-        ILogger<ManageDistributionListsModel> logger)
+        ILogger<ManageDistributionListsModel> logger,
+        IAuditLogService? auditLog = null)
     {
         _db = db;
         _grantService = grantService;
         _distributionListService = distributionListService;
         _localizer = localizer;
         _logger = logger;
+        _auditLog = auditLog;
+    }
+
+    /// <summary>
+    /// D27: a list as stored before an update or delete (its name and its members' ids), read untracked and without the tenant filter.
+    /// Used ONLY to describe the audit row of a change the service has already accepted: the service re-checks the manage grant against the
+    /// list's own molecule, so a caller outside the molecule is refused there and nothing read here is ever written or returned.
+    /// </summary>
+    private async Task<(string Name, List<int> MemberIds)?> StoredListAsync(int listId)
+    {
+        // SECURITY-AUDITED: SAFE - read-only, untracked, scoped by the list's id; the result only feeds the audit row of a change the
+        // service accepted after its own grant check against the list's molecule.
+        var stored = await _db.DistributionLists
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(l => l.Id == listId)
+            .Select(l => new { l.Name, MemberIds = l.Members.Select(m => m.UserId).ToList() })
+            .FirstOrDefaultAsync();
+        return stored is null ? null : (stored.Name, stored.MemberIds);
     }
 
     private int CurrentUserId =>
@@ -131,18 +153,59 @@ public class ManageDistributionListsModel : PageModel
     public async Task<IActionResult> OnPostCreateAsync([FromBody] CreateListRequest req)
     {
         var result = await _distributionListService.CreateAsync(CurrentUserId, req.MoleculeId, req.Name, req.UserIds);
+
+        // D27: one row naming the list and how many people it holds, only when the service created it.
+        if (result.Ok)
+        {
+            var memberCount = req.UserIds.Distinct().Count();
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "DistributionListCreated", "DistributionList", result.ListId,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Created distribution list {AuditText.Entity(result.ListId, req.Name.Trim())} with {memberCount} {(memberCount == 1 ? "member" : "members")}")));
+        }
+
         return MapResult(result, _localizer["DistributionList_Created"]);
     }
 
     public async Task<IActionResult> OnPostUpdateAsync([FromBody] UpdateListRequest req)
     {
+        // D27: the list as it was, read before the service changes it, so the row can say how many people joined and left.
+        var before = await StoredListAsync(req.ListId);
+
         var result = await _distributionListService.UpdateAsync(CurrentUserId, req.ListId, req.Name, req.UserIds);
+
+        // D27: one row naming the list: "+N / -M members" (never the people), only when the service saved the change.
+        if (result.Ok)
+        {
+            var nowIds = req.UserIds.Distinct().ToList();
+            var text = $"Updated distribution list {AuditText.Entity(req.ListId, req.Name.Trim())}";
+            if (before is { } stored)
+            {
+                var added = nowIds.Except(stored.MemberIds).Count();
+                var removed = stored.MemberIds.Except(nowIds).Count();
+                text = string.Create(CultureInfo.InvariantCulture, $"{text}: +{added} / -{removed} members");
+            }
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry("DistributionListUpdated", "DistributionList", req.ListId, text));
+        }
+
         return MapResult(result, _localizer["DistributionList_Updated"]);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync([FromBody] DeleteListRequest req)
     {
+        // D27: the name is read before the delete (the list is gone afterwards).
+        var before = await StoredListAsync(req.ListId);
+
         var result = await _distributionListService.DeleteAsync(CurrentUserId, req.ListId);
+
+        // D27: one row naming the list, only when the service deleted it.
+        if (result.Ok)
+        {
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "DistributionListDeleted", "DistributionList", req.ListId,
+                $"Deleted distribution list {AuditText.Entity(req.ListId, before?.Name)}"));
+        }
+
         return MapResult(result, _localizer["DistributionList_Deleted"]);
     }
 

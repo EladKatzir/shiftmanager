@@ -75,7 +75,7 @@ public sealed class OnDutyScopeWorld : IDisposable
         Connection.Open();
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(Connection).Options;
         Db = new AppDbContext(options);
-        Db.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(Db);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
     }
 

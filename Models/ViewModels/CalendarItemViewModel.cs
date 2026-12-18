@@ -41,6 +41,17 @@ public class CalendarItemViewModel
     public string ColorClass { get; set; } = string.Empty;
 
     /// <summary>
+    /// Plan 11 (A2): the solid fill of a Month / Week / Day item of a CUSTOM shift type that carries a colour (an upper-case strict
+    /// <c>#RRGGBB</c>, <c>ShiftTypeColors.CustomColor</c>); null on every other item (chores, on-duty, built-in shifts, an uncoloured
+    /// custom type). The page then writes <c>--type-fill</c> / <c>--type-text</c> into the item's style (through
+    /// <c>StoredColorStyle.TypeStyle</c>) and <see cref="ColorClass"/> carries <c>shift-type-colored</c>.
+    /// </summary>
+    public string? TypeColor { get; set; }
+
+    /// <summary>Plan 11 (A2): the text colour on <see cref="TypeColor"/> (<c>#000000</c> or <c>#FFFFFF</c>).</summary>
+    public string? TypeText { get; set; }
+
+    /// <summary>
     /// Emoji icon for the item type
     /// </summary>
     public string Icon { get; set; } = string.Empty;

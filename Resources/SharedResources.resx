@@ -9702,7 +9702,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I set up calendar tabs?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. Tabs appear in the order they were created and cannot be reordered.</value>
+    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. The arrow buttons move a tab earlier or later in the strip (a new tab is added at the end). "Hide" takes a tab off the strip without deleting it and "Show" brings it back: people whose last tab was hidden see "All" until it is shown again, and the notes written on it stay on it, read-only.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>How do I manage shift categories and eligibility?</value>
@@ -14468,8 +14468,35 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditEntity_company" xml:space="preserve">
     <value>Company</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>Calendar Tab</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>Department</value>
+  </data>
+  <data name="AuditEntity_ShiftProgram" xml:space="preserve">
+    <value>Shift Program</value>
+  </data>
+  <data name="AuditEntity_MasterProgram" xml:space="preserve">
+    <value>Master Program</value>
+  </data>
+  <data name="AuditEntity_HomeType" xml:space="preserve">
+    <value>Home Type</value>
+  </data>
+  <data name="AuditEntity_DutyRotation" xml:space="preserve">
+    <value>Duty Rotation</value>
+  </data>
+  <data name="AuditEntity_VacationApprovalRule" xml:space="preserve">
+    <value>Vacation Approval Rule</value>
+  </data>
+  <data name="AuditEntity_DistributionList" xml:space="preserve">
+    <value>Distribution List</value>
+  </data>
+  <data name="AuditEntity_Announcement" xml:space="preserve">
+    <value>Announcement</value>
+  </data>
+  <data name="AuditEntity_EmailTemplate" xml:space="preserve">
+    <value>E-mail Template</value>
   </data>
 
   <!-- Cross-agent .resx keys -->
@@ -16176,6 +16203,28 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
     <value>{0} shift type(s) are in no tab and will appear only on the "All" view: {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>Always shown on every tab</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>Move earlier</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>Move later</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>Hidden</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} calendar note(s) written on this tab stay, read-only, on the All view.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
@@ -18256,6 +18305,108 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
     <value>Setup task started</value>
   </data>
+  <data name="AuditAction_ShiftProgramCreated" xml:space="preserve">
+    <value>Program created</value>
+  </data>
+  <data name="AuditAction_ShiftProgramUpdated" xml:space="preserve">
+    <value>Program updated</value>
+  </data>
+  <data name="AuditAction_ShiftProgramDeleted" xml:space="preserve">
+    <value>Program deleted</value>
+  </data>
+  <data name="AuditAction_ShiftProgramGenerated" xml:space="preserve">
+    <value>Shifts generated from program</value>
+  </data>
+  <data name="AuditAction_MasterProgramCreated" xml:space="preserve">
+    <value>Master program created</value>
+  </data>
+  <data name="AuditAction_MasterProgramUpdated" xml:space="preserve">
+    <value>Master program updated</value>
+  </data>
+  <data name="AuditAction_MasterProgramDeleted" xml:space="preserve">
+    <value>Master program deleted</value>
+  </data>
+  <data name="AuditAction_MasterProgramGenerated" xml:space="preserve">
+    <value>Shifts generated from master program</value>
+  </data>
+  <data name="AuditAction_HomeTypeCreated" xml:space="preserve">
+    <value>Home type created</value>
+  </data>
+  <data name="AuditAction_HomeTypeUpdated" xml:space="preserve">
+    <value>Home type updated</value>
+  </data>
+  <data name="AuditAction_HomeTypeDeleted" xml:space="preserve">
+    <value>Home type deleted</value>
+  </data>
+  <data name="AuditAction_HomeTypeActiveChanged" xml:space="preserve">
+    <value>Home type activated or deactivated</value>
+  </data>
+  <data name="AuditAction_HomeTypeUsersAssigned" xml:space="preserve">
+    <value>People assigned to home type</value>
+  </data>
+  <data name="AuditAction_HomeTypeUserUnassigned" xml:space="preserve">
+    <value>Person removed from home type</value>
+  </data>
+  <data name="AuditAction_HomeTypeGenerated" xml:space="preserve">
+    <value>Home shifts generated</value>
+  </data>
+  <data name="AuditAction_HomeTypeOverrideSaved" xml:space="preserve">
+    <value>Home type override saved</value>
+  </data>
+  <data name="AuditAction_DutyRotationCreated" xml:space="preserve">
+    <value>Duty rotation created</value>
+  </data>
+  <data name="AuditAction_DutyRotationUpdated" xml:space="preserve">
+    <value>Duty rotation updated</value>
+  </data>
+  <data name="AuditAction_DutyRotationDeleted" xml:space="preserve">
+    <value>Duty rotation deleted</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberAdded" xml:space="preserve">
+    <value>Person added to duty rotation</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberRemoved" xml:space="preserve">
+    <value>Person removed from duty rotation</value>
+  </data>
+  <data name="AuditAction_DutyRotationReordered" xml:space="preserve">
+    <value>Duty rotation order changed</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleCreated" xml:space="preserve">
+    <value>Approval rule created</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleUpdated" xml:space="preserve">
+    <value>Approval rule updated</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleDeleted" xml:space="preserve">
+    <value>Approval rule deleted</value>
+  </data>
+  <data name="AuditAction_DistributionListCreated" xml:space="preserve">
+    <value>Distribution list created</value>
+  </data>
+  <data name="AuditAction_DistributionListUpdated" xml:space="preserve">
+    <value>Distribution list updated</value>
+  </data>
+  <data name="AuditAction_DistributionListDeleted" xml:space="preserve">
+    <value>Distribution list deleted</value>
+  </data>
+  <data name="AuditAction_AnnouncementCreated" xml:space="preserve">
+    <value>Announcement created</value>
+  </data>
+  <data name="AuditAction_AnnouncementActiveChanged" xml:space="preserve">
+    <value>Announcement activated or deactivated</value>
+  </data>
+  <data name="AuditAction_AnnouncementDeleted" xml:space="preserve">
+    <value>Announcement deleted</value>
+  </data>
+  <data name="AuditAction_EmailTemplateSaved" xml:space="preserve">
+    <value>E-mail template saved</value>
+  </data>
+  <data name="AuditAction_EmailTemplateReset" xml:space="preserve">
+    <value>E-mail template reset</value>
+  </data>
+  <data name="AuditAction_EmailTemplateAppliedToAllDesks" xml:space="preserve">
+    <value>E-mail template applied to all desks</value>
+  </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>Hide from my calendar</value>
   </data>
@@ -18276,6 +18427,24 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>Shift Type Shown For Desk</value>
+  </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>Tab Moved</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>Tab Hidden</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>Tab Shown</value>
+  </data>
+  <data name="AuditAction_ShiftTabCreated" xml:space="preserve">
+    <value>Tab Created</value>
+  </data>
+  <data name="AuditAction_ShiftTabUpdated" xml:space="preserve">
+    <value>Tab Updated</value>
+  </data>
+  <data name="AuditAction_ShiftTabDeleted" xml:space="preserve">
+    <value>Tab Deleted</value>
   </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>These items are not part of the navigation: {0}.</value>
@@ -18611,7 +18780,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I choose which shift types appear on each tab?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. Area-wide shift types created in another molecule cannot be put on a tab yet, so they appear only on "All" and on tabs with no shift types ticked. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
+    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. The area-wide shift types of the molecule's own area can be ticked too, even when they were created in another molecule; to tell same-named shifts apart, a desk's own shift type is listed as "name — desk" and an area-wide one of another molecule as "name — Area". Rows that are on every tab anyway are shown with a disabled box and the note "Always shown on every tab"; their tick cannot be changed. Assignments on an area-wide shift type created in another molecule show only on that molecule's calendar. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>What is the daily digest email?</value>
@@ -18666,5 +18835,191 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Help_Admin_OnCallPool_A" xml:space="preserve">
     <value>An on-call pool is the list of people counted for one duty type; the On-call tab of Justice takes its average over it. Assigning someone to a duty adds them to that duty's pool automatically, from their first assignment. To change a pool by hand, open People ▸ People, press Edit in the "On-call pool" column of the person, tick or untick the duty types and press Save. Unticking switches the person off for that duty: they are listed apart as "Switched off" and left out of the average until they are assigned to that duty again. "Officers only" duty types can be added for officers only. Each change is recorded in the audit log (Insights ▸ Audit Log).</value>
+  </data>
+  <data name="Blueprints_Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Blueprints_NoColor" xml:space="preserve">
+    <value>No color</value>
+  </data>
+  <data name="Blueprints_ColorHint" xml:space="preserve">
+    <value>Only custom shift types can have a color. The text on it turns black or white automatically so it stays readable. Built-in shifts use the area palette.</value>
+  </data>
+  <data name="Blueprints_EditColor" xml:space="preserve">
+    <value>Edit color</value>
+  </data>
+  <data name="Modal_EditShiftTypeColor" xml:space="preserve">
+    <value>Edit shift type color</value>
+  </data>
+  <data name="Blueprints_ColorOnlyCustom" xml:space="preserve">
+    <value>Only custom shift types can be colored.</value>
+  </data>
+  <data name="Blueprints_InvalidColor" xml:space="preserve">
+    <value>Choose a color.</value>
+  </data>
+  <data name="Blueprints_ColorPreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Blueprints_ColorPreviewTextIs" xml:space="preserve">
+    <value>Text on this color:</value>
+  </data>
+  <data name="Blueprints_ColorPreviewContrast" xml:space="preserve">
+    <value>contrast</value>
+  </data>
+  <data name="Blueprints_ColorTextBlack" xml:space="preserve">
+    <value>Black</value>
+  </data>
+  <data name="Blueprints_ColorTextWhite" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="Blueprints_ColorCloseToLight" xml:space="preserve">
+    <value>This color is very close to the page background in light mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorCloseToDark" xml:space="preserve">
+    <value>This color is very close to the page background in dark mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNone" xml:space="preserve">
+    <value>No color: the shift looks as it does today.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNamePlaceholder" xml:space="preserve">
+    <value>Shift name</value>
+  </data>
+  <data name="Blueprints_ColorPreviewPerson" xml:space="preserve">
+    <value>Dana Cohen</value>
+  </data>
+  <data name="AuditAction_ShiftTypeColorChanged" xml:space="preserve">
+    <value>Shift type color changed</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_Q" xml:space="preserve">
+    <value>How do I give a custom shift its own color?</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_A" xml:space="preserve">
+    <value>In Shift Blueprints, untick "No color" when you create the shift type and pick a color; the preview shows it in light and in dark mode. To change it later, click "Edit color" on the shift type (you need permission to edit it); the same dialog removes the color. The text on the color turns black or white automatically so it stays readable. Past days and other people's items show a paler shade of the color. On paper it prints as black text with a colored edge. Only custom shift types can have a color; built-in shifts use the area palette. A shift type added from the Schedule Table starts without a color; you can color it later in Shift Blueprints, like any custom shift type you may edit.</value>
+  </data>
+  <data name="Calendar_ShiftTypeLegend_Aria" xml:space="preserve">
+    <value>Shift type colors</value>
+  </data>
+  <data name="AuditAuto_Label" xml:space="preserve">
+    <value>Automatic: {0} {1}</value>
+  </data>
+  <data name="AuditAuto_Added" xml:space="preserve">
+    <value>added</value>
+  </data>
+  <data name="AuditAuto_Modified" xml:space="preserve">
+    <value>changed</value>
+  </data>
+  <data name="AuditAuto_Deleted" xml:space="preserve">
+    <value>removed</value>
+  </data>
+  <data name="AuditAuto_BulkLabel" xml:space="preserve">
+    <value>Automatic: many changes in one save</value>
+  </data>
+  <data name="AuditDetails_Field" xml:space="preserve">
+    <value>Field</value>
+  </data>
+  <data name="AuditDetails_Before" xml:space="preserve">
+    <value>Before</value>
+  </data>
+  <data name="AuditDetails_After" xml:space="preserve">
+    <value>After</value>
+  </data>
+  <data name="AuditDetails_Redacted" xml:space="preserve">
+    <value>(changed, value not recorded)</value>
+  </data>
+  <data name="AuditDetails_Truncated" xml:space="preserve">
+    <value>Some values were shortened.</value>
+  </data>
+  <data name="AuditDetails_NoChangesRecorded" xml:space="preserve">
+    <value>No individual changes were recorded for this operation.</value>
+  </data>
+  <data name="AuditLog_HideAutomatic" xml:space="preserve">
+    <value>Hide automatic change records</value>
+  </data>
+  <data name="AuditLog_AutoCaptureNote" xml:space="preserve">
+    <value>Changes made by bulk operations appear as one summary row; mass updates and deletes are not recorded change by change.</value>
+  </data>
+  <data name="AuditAction_DraftCommitted" xml:space="preserve">
+    <value>Draft committed</value>
+  </data>
+  <data name="AuditEntity_ChoreCategory" xml:space="preserve">
+    <value>Chore Category</value>
+  </data>
+  <data name="AuditEntity_ChoreTemplate" xml:space="preserve">
+    <value>Chore Template</value>
+  </data>
+  <data name="AuditEntity_ChoreType" xml:space="preserve">
+    <value>Chore Type</value>
+  </data>
+  <data name="AuditEntity_CompanyMembership" xml:space="preserve">
+    <value>Company Membership</value>
+  </data>
+  <data name="AuditEntity_CompanySettings" xml:space="preserve">
+    <value>Company Settings</value>
+  </data>
+  <data name="AuditEntity_DeskHiddenShiftType" xml:space="preserve">
+    <value>Company Hidden Shift Type</value>
+  </data>
+  <data name="AuditEntity_DistributionListMember" xml:space="preserve">
+    <value>Distribution List Member</value>
+  </data>
+  <data name="AuditEntity_DutyRotationEntry" xml:space="preserve">
+    <value>Duty Rotation Entry</value>
+  </data>
+  <data name="AuditEntity_FeatureFlag" xml:space="preserve">
+    <value>Feature Flag</value>
+  </data>
+  <data name="AuditEntity_HomeTypeOverride" xml:space="preserve">
+    <value>Home Type Override</value>
+  </data>
+  <data name="AuditEntity_JobType" xml:space="preserve">
+    <value>Job Type</value>
+  </data>
+  <data name="AuditEntity_MasterProgramItem" xml:space="preserve">
+    <value>Master Program Item</value>
+  </data>
+  <data name="AuditEntity_MoleculeApprovalSettings" xml:space="preserve">
+    <value>Molecule Approval Settings</value>
+  </data>
+  <data name="AuditEntity_MoleculeSettings" xml:space="preserve">
+    <value>Molecule Settings</value>
+  </data>
+  <data name="AuditEntity_ProgramDay" xml:space="preserve">
+    <value>Program Day</value>
+  </data>
+  <data name="AuditEntity_RoleTemplate" xml:space="preserve">
+    <value>Role Template</value>
+  </data>
+  <data name="AuditEntity_RoleTemplateGrant" xml:space="preserve">
+    <value>Role Template Grant</value>
+  </data>
+  <data name="AuditEntity_ShiftCategory" xml:space="preserve">
+    <value>Shift Category</value>
+  </data>
+  <data name="AuditEntity_ShiftGrouping" xml:space="preserve">
+    <value>Shift Grouping</value>
+  </data>
+  <data name="AuditEntity_ShiftTabCompany" xml:space="preserve">
+    <value>Calendar Tab Company</value>
+  </data>
+  <data name="AuditEntity_ShiftTabShiftType" xml:space="preserve">
+    <value>Calendar Tab Shift Type</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRule" xml:space="preserve">
+    <value>Sidebar Rule</value>
+  </data>
+  <data name="AuditEntity_SidebarHideRuleItem" xml:space="preserve">
+    <value>Sidebar Rule Item</value>
+  </data>
+  <data name="AuditEntity_SwapRequest" xml:space="preserve">
+    <value>Swap Request</value>
+  </data>
+  <data name="AuditEntity_TimeOffRequest" xml:space="preserve">
+    <value>Time Off Request</value>
+  </data>
+  <data name="AuditEntity_DraftSession" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="AuditEntity_Multiple" xml:space="preserve">
+    <value>Multiple Types</value>
   </data>
 </root>

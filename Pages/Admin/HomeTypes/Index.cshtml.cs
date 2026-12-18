@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -26,6 +27,7 @@ public class IndexModel : PageModel
     private readonly ILogger<IndexModel> _logger;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IGrantService _grantService;
+    private readonly IAuditLogService? _auditLog;
 
     /// <summary>The grant of this page's policy (<c>Grant:ManageHomeTypes</c>); the scope check asks for the same one.</summary>
     private const string GrantKey = "ManageHomeTypes";
@@ -36,7 +38,8 @@ public class IndexModel : PageModel
         ICompanyContext companyContext,
         ILogger<IndexModel> logger,
         IStringLocalizer<SharedResources> localizer,
-        IGrantService grantService)
+        IGrantService grantService,
+        IAuditLogService? auditLog = null)
     {
         _db = db;
         _homeTypeService = homeTypeService;
@@ -44,6 +47,28 @@ public class IndexModel : PageModel
         _logger = logger;
         _localizer = localizer;
         _grantService = grantService;
+        _auditLog = auditLog;
+    }
+
+    /// <summary>D27: a home type's audit row belongs to the desk the home type is filed under (the molecule's first desk).</summary>
+    private static int? RowDesk(HomeType homeType) => homeType.CompanyId > 0 ? homeType.CompanyId : null;
+
+    /// <summary>
+    /// D27: the people among <paramref name="userIds"/> who work in one of the molecule's desks, with their names (the same filter
+    /// <c>AssignUsersAsync</c> applies). Used only to name an audit row; nothing read here reaches the caller.
+    /// </summary>
+    private async Task<List<(int Id, string DisplayName)>> PeopleOfMoleculeAsync(int moleculeId, ICollection<int> userIds)
+    {
+        // SECURITY-AUDITED: SAFE - the ids are the ones the caller posted, restricted to the desks of a molecule the caller's
+        // ManageHomeTypes scope already covers (checked by the handler); only id and display name are read, to name the audit row.
+        var rows = await _db.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id)
+                && _db.Companies.IgnoreQueryFilters().Any(c => c.MoleculeId == moleculeId && c.Id == u.CompanyId))
+            .Select(u => new { u.Id, u.DisplayName })
+            .ToListAsync();
+        return rows.Select(r => (r.Id, r.DisplayName)).ToList();
     }
 
     // Data
@@ -278,6 +303,12 @@ public class IndexModel : PageModel
         };
 
         await _homeTypeService.CreateHomeTypeAsync(homeType);
+
+        // D27: one row naming the home type (the service saved this same entity, so it carries its new id).
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "HomeTypeCreated", "HomeType", homeType.Id,
+            $"Created home type {AuditText.Entity(homeType.Id, homeType.Name)}", CompanyId: RowDesk(homeType)));
+
         TempData["SuccessMessage"] = $"Created home type: {homeType.Name}";
 
         return RedirectToPage(new { MoleculeId = CreateMoleculeId });
@@ -296,6 +327,11 @@ public class IndexModel : PageModel
         if (!await CallerCoversAsync(ht.MoleculeId))
             return Forbid();
 
+        // D27: the values before this edit (the entity is tracked and changed in place below), so the row can say what changed.
+        var oldName = ht.Name;
+        var oldNameHe = ht.NameHe ?? string.Empty;
+        var oldRule = ht.DerivedRule;
+
         ht.Name = EditName.Trim();
         ht.NameHe = EditNameHe?.Trim();
 
@@ -312,7 +348,25 @@ public class IndexModel : PageModel
         ht.PatternJson = null;
         ht.UpdatedAt = DateTime.UtcNow;
 
-        await _homeTypeService.UpdateHomeTypeAsync(ht);
+        var saved = await _homeTypeService.UpdateHomeTypeAsync(ht);
+
+        // D27: one row naming the home type and which of its settings changed (never the rule's values); none when nothing was saved.
+        if (saved)
+        {
+            var changed = new List<string>();
+            if (!string.Equals(oldName, ht.Name, StringComparison.Ordinal))
+                changed.Add("Name");
+            if (!string.Equals(oldNameHe, ht.NameHe ?? string.Empty, StringComparison.Ordinal))
+                changed.Add("NameHe");
+            if (!string.Equals(oldRule, ht.DerivedRule, StringComparison.Ordinal))
+                changed.Add("Rule");
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "HomeTypeUpdated", "HomeType", ht.Id,
+                $"Updated home type {AuditText.Entity(ht.Id, ht.Name)}"
+                + (changed.Count > 0 ? $" (changed: {string.Join(", ", changed)})" : string.Empty),
+                CompanyId: RowDesk(ht)));
+        }
+
         TempData["SuccessMessage"] = $"Updated: {ht.Name}";
 
         return RedirectToPage(new { MoleculeId = ht.MoleculeId });
@@ -326,7 +380,18 @@ public class IndexModel : PageModel
             return Forbid();
 
         var moleculeId = ht?.MoleculeId;
-        await _homeTypeService.DeleteHomeTypeAsync(id);
+        var deletedName = ht?.Name;
+        var deletedDesk = ht is null ? null : RowDesk(ht);
+        var deleted = await _homeTypeService.DeleteHomeTypeAsync(id);
+
+        // D27: one row naming the home type (its people lose the assignment, which the home type's own row covers); none for a missing one.
+        if (deleted && ht != null)
+        {
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "HomeTypeDeleted", "HomeType", id,
+                $"Deleted home type {AuditText.Entity(id, deletedName)}", CompanyId: deletedDesk));
+        }
+
         TempData["SuccessMessage"] = "Deleted";
 
         return RedirectToPage(new { MoleculeId = moleculeId });
@@ -343,7 +408,15 @@ public class IndexModel : PageModel
 
             ht.IsActive = !ht.IsActive;
             ht.UpdatedAt = DateTime.UtcNow;
-            await _homeTypeService.UpdateHomeTypeAsync(ht);
+            var saved = await _homeTypeService.UpdateHomeTypeAsync(ht);
+
+            // D27: one row saying which way it went.
+            if (saved)
+            {
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "HomeTypeActiveChanged", "HomeType", ht.Id,
+                    $"{(ht.IsActive ? "Activated" : "Deactivated")} home type {AuditText.Entity(ht.Id, ht.Name)}", CompanyId: RowDesk(ht)));
+            }
         }
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
@@ -364,6 +437,25 @@ public class IndexModel : PageModel
             .ToList();
 
         await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, userIds);
+
+        // D27: one row for the whole batch. The people it names are the posted ones who work in the molecule's desks (the service skips
+        // everyone else); one person is also the row's subject. A missing home type, or nobody assigned, writes no row.
+        if (assignTarget != null)
+        {
+            var assigned = await PeopleOfMoleculeAsync(assignTarget.MoleculeId, userIds);
+            if (assigned.Count > 0)
+            {
+                var homeTypeText = AuditText.Entity(assignTarget.Id, assignTarget.Name);
+                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                    "HomeTypeUsersAssigned", "HomeType", assignTarget.Id,
+                    assigned.Count == 1
+                        ? $"Assigned {AuditText.Person(assigned[0].Id, assigned[0].DisplayName)} to home type {homeTypeText}"
+                        : string.Create(CultureInfo.InvariantCulture, $"Assigned {assigned.Count} people to home type {homeTypeText}"),
+                    SubjectUserId: assigned.Count == 1 ? assigned[0].Id : null,
+                    CompanyId: RowDesk(assignTarget)));
+            }
+        }
+
         TempData["SuccessMessage"] = $"Assigned {userIds.Count} user(s)";
 
         var ht = await _homeTypeService.GetHomeTypeAsync(AssignHomeTypeId);
@@ -383,7 +475,27 @@ public class IndexModel : PageModel
         if (unassignTarget != null && !await CallerCoversAsync(unassignTarget.MoleculeId))
             return Forbid();
 
+        // D27: who is about to be removed, read BEFORE the service changes it; only a person who really holds this home type (so one of its
+        // molecule) is named. Nobody holding it means nothing is removed and no row is written.
+        // SECURITY-AUDITED: SAFE - the home type was checked against the caller's ManageHomeTypes scope above, and the lookup requires the person
+        // to hold exactly that home type; only id and display name are read, to name the audit row.
+        var removed = unassignTarget == null
+            ? null
+            : await _db.Users.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => u.Id == UnassignUserId && u.HomeTypeId == UnassignHomeTypeId)
+                .Select(u => new { u.Id, u.DisplayName })
+                .FirstOrDefaultAsync();
+
         await _homeTypeService.UnassignUserAsync(UnassignHomeTypeId, UnassignUserId);
+
+        if (removed != null && unassignTarget != null)
+        {
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "HomeTypeUserUnassigned", "HomeType", unassignTarget.Id,
+                $"Removed {AuditText.Person(removed.Id, removed.DisplayName)} from home type {AuditText.Entity(unassignTarget.Id, unassignTarget.Name)}",
+                SubjectUserId: removed.Id, CompanyId: RowDesk(unassignTarget)));
+        }
+
         TempData["SuccessMessage"] = "User unassigned";
 
         var ht = await _homeTypeService.GetHomeTypeAsync(UnassignHomeTypeId);
@@ -432,6 +544,17 @@ public class IndexModel : PageModel
             await _db.SaveChangesAsync();
         }
 
+        // D27: ONE row for the whole run (not one per generated shift). A run that created nothing writes none, except in overwrite mode,
+        // which may have removed the earlier HOME assignments.
+        if (ht != null && (result.Created > 0 || mode == RegenerationMode.OverwriteAll))
+        {
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "HomeTypeGenerated", "HomeType", ht.Id,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Generated {result.Created} HOME shifts for home type {AuditText.Entity(ht.Id, ht.Name)} for {start:yyyy-MM-dd}..{end:yyyy-MM-dd} (skipped {result.Skipped}, conflicts {result.Conflicts.Count})"),
+                Details: $"Mode={mode}", CompanyId: RowDesk(ht)));
+        }
+
         TempData["SuccessMessage"] = $"Generated {result.Created} HOME shifts. Skipped: {result.Skipped}. Conflicts: {result.Conflicts.Count}";
 
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
@@ -478,6 +601,15 @@ public class IndexModel : PageModel
             ht.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
         }
+
+        // D27: one row for the saved override: whose dates, in which home type, how many (never the dates themselves). The person is named
+        // only from the molecule's desks, so a posted id of someone elsewhere reveals no name.
+        var person = (await PeopleOfMoleculeAsync(saveTarget.MoleculeId, new[] { req.UserId })).Select(p => ((int Id, string DisplayName)?)p).FirstOrDefault();
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "HomeTypeOverrideSaved", "HomeType", saveTarget.Id,
+            string.Create(CultureInfo.InvariantCulture,
+                $"Saved {dates.Count} override {(dates.Count == 1 ? "date" : "dates")} of {AuditText.Person(req.UserId, person?.DisplayName)} in home type {AuditText.Entity(saveTarget.Id, saveTarget.Name)}"),
+            SubjectUserId: person?.Id, CompanyId: RowDesk(saveTarget)));
 
         return new JsonResult(new { success = true });
     }
