@@ -201,6 +201,26 @@ What to try: `/Admin/HomeTypes` (Home Types), then a Shifts By User row, Chores,
 | L34 | **Two `ShiftAssigned` audit rows per assignment through the By-Shift quick path** (`Table.cshtml.cs` and `ShiftAssignmentService` both log); the same code path exists before this release | the Audit Log after a quick assign | Open minor |
 | L35 | **This machine's C: drive is 95 % full** (about 5 % free): the application's own "Disk space is low" banner (below 10 % free) shows during testing here and makes banner-sensitive e2e tests flaky (`test_rc1_recheck`, `test_leg03_legacy_person_notes`). Not a product defect; free disk space before trusting a lane run | the host | Owner |
 
+### 12a. Fixed after 6.3.0 (branch `ne/post-release-fixes`, NOT in the released 6.3.0 package)
+
+The owner's answers to section 12 (L26 agreed: Housekeeping stays on DryRun for a week, check the database size, then switch to Apply; no code). Each fix has its own commit and a test that fails on the old code.
+
+| Item | Fix | Check |
+|---|---|---|
+| L1 | `ShiftTypeEditPolicy`: an Area-scope shift type now also needs an "edit shift types" grant that really reaches its area (an Area grant on that area, or a Project grant on its project). `GrantService` is unchanged (the root fix stays a separate audited batch). A molecule-scoped holder is refused every area type and still edits their own molecule's types | 12 new tests |
+| L3 | Dark `/Calendar` cards use the dark ink (`#0F172A`) at rest, hover, press and focus, in the explicit dark theme and in the system dark scheme (`!important`, because `components.css` turns an anchor's hover text primary in every theme). Lowest dark contrast measured in the browser: 5.25 : 1. The light theme (white on the pastel gradient, navy hover) is unchanged: that is L4 | 8 tests, lane 4 |
+| L8 | The Table page shows "Add custom shift row" only in molecule mode, and the handler answers 400 without a molecule | 1 test (the page itself is unreachable while L2's redirect is on) |
+| L9 | A hidden tab is an unknown tab for `QuickAddDayNote` (403) and `GetShiftsData` (the data of All) | 2 tests |
+| L10 | A private time-off request's `TimeOffRequestCreated` row says "Requested private time off for {person}": no dates, no type | 1 test |
+| L12 | The `Program.cs` comment now says what the code does (the 5 s `busy_timeout` covers one start-up connection; every other connection waits 30 s) | comment only |
+| L31 | `ShiftCalendarQueries.PullsOntoTab`: HOME, OFFLINE and shared rows still show on every tab but no longer pull a person onto one. Used by the Shifts page roster and `CalendarAnchorValidator` (still one query). People of the tab's desks and members are unchanged; an outsider who works a type of the tab is on it and keeps their HOME chip. Reversible by returning `false` from `PullsOntoTab`'s negation | 3 pinned tests updated, 8 new, `test_p11e` updated, lane 4 |
+| L34 | The Table page no longer writes its own `ShiftAssigned` row; `ShiftAssignmentService` writes the one | 1 test |
+| FinalProductPublish script | `Remove-DirectoryContents` really empties the folder (`-LiteralPath` with `*` matched nothing). The next regeneration drops `wwwroot/css/justice.css`, `docs/pages-inventory.json`, `TEST_RESULTS_2026-01-06.json`, `test-results-2026-01-04.json`, `UI_UX_AUDIT_REPORT.json`, `UPGRADE_TO_v2.9.0.txt` and `logs/.gitkeep`; checked on a scratch folder, not by a full regeneration | scratch run |
+
+Still open, not counted as easy: L5/L33 (the shell header has a fixed height, so wrapping its controls at 375 px overlaps the page: tried and reverted; needs a decision on which header controls collapse on a phone), L4/L32 (token batch), L11, L24, the L28 minors, M8 (explained, not fixed) and the `GrantService` root fix.
+
+Verified on the fix branch: full serialized xUnit 11434/11434 (11395 + 39 new), Node 1647/1647; lane 4 browser runs `test_post_release_fixes`, `test_p11c_tab_gaps` (c2=1), `test_p11d_hometype_combined` and `test_p11e_tabs_hometype_combined` PASS.
+
 ## 13. How it was verified
 
 All figures are from the merge ledger and the Justice and home-type hand-offs; nothing here was re-run for these notes.
