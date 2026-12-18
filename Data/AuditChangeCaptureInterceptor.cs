@@ -33,6 +33,12 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
     /// <summary>Where the actor of the current request is cached (<see cref="HttpContext.Items"/>).</summary>
     internal const string ActorItemKey = "ShiftManager.AuditCapture.Actor";
 
+    /// <summary>
+    /// How long the audit write may wait for the database outside a caller's transaction, in seconds. The production connection strings carry no timeout,
+    /// so a busy database (another writer holds the lock) would otherwise hold the request for Microsoft.Data.Sqlite's 30 s default.
+    /// </summary>
+    internal const int AuditWriteTimeoutSeconds = 5;
+
     private readonly IHttpContextAccessor _accessor;
     private readonly IAuditCaptureSwitch _switch;
     private readonly ILogger<AuditChangeCaptureInterceptor> _logger;
@@ -278,16 +284,23 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
     private async Task WriteAsync(DbContext context, List<AuditLog> rows)
     {
         var detect = context.ChangeTracker.AutoDetectChangesEnabled;
+        var timeout = context.Database.GetCommandTimeout();
+        var bounded = context.Database.CurrentTransaction == null;
         _writing.Value = true;
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
+            // In the caller's transaction the write lock is already the caller's; outside one the audit write must not wait the 30 s default.
+            if (bounded)
+                context.Database.SetCommandTimeout(AuditWriteTimeoutSeconds);
             context.Set<AuditLog>().AddRange(rows);
             // CancellationToken.None: the business change is committed already; a cancelled request must not leave it half-audited.
             await context.SaveChangesAsync(CancellationToken.None);
         }
         finally
         {
+            if (bounded)
+                context.Database.SetCommandTimeout(timeout);
             DetachAll(context, rows);
             context.ChangeTracker.AutoDetectChangesEnabled = detect;
             _writing.Value = false;
@@ -297,15 +310,21 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
     private void Write(DbContext context, List<AuditLog> rows)
     {
         var detect = context.ChangeTracker.AutoDetectChangesEnabled;
+        var timeout = context.Database.GetCommandTimeout();
+        var bounded = context.Database.CurrentTransaction == null;
         _writing.Value = true;
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
+            if (bounded)
+                context.Database.SetCommandTimeout(AuditWriteTimeoutSeconds);
             context.Set<AuditLog>().AddRange(rows);
             context.SaveChanges();
         }
         finally
         {
+            if (bounded)
+                context.Database.SetCommandTimeout(timeout);
             DetachAll(context, rows);
             context.ChangeTracker.AutoDetectChangesEnabled = detect;
             _writing.Value = false;

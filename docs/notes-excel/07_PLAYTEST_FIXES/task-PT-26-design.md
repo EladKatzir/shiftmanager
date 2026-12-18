@@ -23,6 +23,7 @@ Evidence: `ShiftManager.Tests/Spikes/PT26ReentrantSaveSpike.cs` (throw-away, 14 
 
 ## 3. Transactions (controller ruling Q1)
 - One extra `SaveChanges` per captured save: **inside the caller's transaction when there is one; otherwise a second short transaction after the business commit.** An audit failure or a crash in between loses the audit row, never the business change. The lost-row Error log carries entity types, operations and counts, never values.
+- **The wait for a busy database is bounded to 5 s** (see section 10): the audit write outside a caller's transaction uses a 5 s command timeout, so a request is never held for the 30 s default by a lost-row situation.
 - The owned-transaction variant (spiked: atomic implicit saves, hooks roll it back, no leak seen) stays documented as a FALLBACK only; not built.
 
 ## 4. Actor, desk, subject, row
@@ -61,7 +62,7 @@ Evidence: `ShiftManager.Tests/Spikes/PT26ReentrantSaveSpike.cs` (throw-away, 14 
 | stale snapshot replayed | failed / conflict / cancelled / retry / an exception inside the snapshot code |
 | a bug breaks a business save | fail-open tests (SavingChanges throw, audit save fails implicit and explicit) |
 | secret or free text stored | redaction, changed-only, Private leave, inventory-vs-model, sentinel scan |
-| SQLite busy on the second write | FILE-backed WAL test: a second connection holds `BEGIN IMMEDIATE` across the audit save |
+| SQLite busy on the second write | FILE-backed WAL tests: a second connection holds `BEGIN IMMEDIATE` across the audit save. The production connection strings are a bare `Data Source=...` (no timeout), so the wait would be Microsoft.Data.Sqlite's 30 s default command timeout (the `PRAGMA busy_timeout=5000` in `Program.cs` covers one startup connection only). Outside a caller's transaction the nested audit save therefore runs with `Database.SetCommandTimeout(5)` (restored in `finally`); a test with the production connection string proves the wait is about 5 s (lock released by a timer at 12 s, so an unbounded wait fails the test instead of hanging). Inside the caller's transaction no bound is set (the write lock is already the caller's). |
 | saves slow down | `AuditCaptureWritePathBudgetTests` |
 | flag read stops the host | `AuditCaptureSwitchTests` (throwing source, first read at start) |
 | `AsyncLocal` bulk-scope traps | restore in the same method, after an exception, nested, two parallel flows |
