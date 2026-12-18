@@ -65,10 +65,10 @@ Plan deltas are the plan §5.2 figures. "Actual" is what the builder reported an
 | A1 colours: helper, storage, Blueprints, preview | `ne/colour-blueprints` | `2829c15` | `6004140` | Opus: APPROVE WITH MINORS (fix round done) | `eed64c7` on `ne/plan11` (conflict `AuditCoverageLabelsTests.cs`, keep both) | +196 / +208 | +48 / +50 | review fix round added 12 xUnit + 2 Node |
 | B1 audit D27 + ADFS sign-ins | `ne/audit-d27` | `2829c15` | `03cb8b0` | Opus: APPROVE WITH MINORS (fix round done) | `4bc640f` on `ne/plan11` | +123 / +137 | 0 / 0 | parity tests live in `PlanElevenAuditResxParityTests` (own file); fix round +10 (M1 ADFS rate limit, M2 duty-rotation desk filter, M3 comments) |
 | C1 tabs editor: gaps 1-4, 7-9 | `ne/tabs-editor` | `2829c15` | `c4e94bf` | Opus: APPROVE WITH MINORS (fix round done) | `6592ab9` on `ne/plan11` (conflict `AuditCoverageLabelsTests.cs`, keep both) | +68 (rows sum 72) / +81 | 0 / 0 | PinHebrew re-captured on the old base: re-take at the final merge (see section 7 item 10) |
-| A2 colours paint: every view, print, keys, palette fixes | `ne/colour-paint` | TBD | TBD | TBD | TBD | +152 / TBD | TBD | |
+| A2 colours paint: every view, print, keys, palette fixes | `ne/colour-paint` | `eed64c7` | `fa2fde8` | Opus: APPROVE WITH MINORS (fix round done: Day Manage icon, e2e script, print fade) | `2afd0d2` on `ne/plan11` (NO textual conflict, git auto-merged the hot files and both resx; resx 6400=6400) | +152 / +151 (3 Justice pins dropped, +2 in the fix round) | 0 / 0 | e2e steps 2-10 written and compile-checked, NOT run |
 | B2 audit capture core | `ne/audit-capture-core` | TBD | TBD | TBD | TBD | +103 / TBD | 0 / TBD | design note reviewed before code |
 | B3 audit bulk + viewer | `ne/audit-capture-bulk-viewer` | TBD | TBD | TBD | TBD | +80 / TBD | 0 / TBD | |
-| C2 tabs roster (gap 5) | `ne/tabs-roster` | TBD | TBD | TBD | TBD | +10 / TBD | 0 / TBD | |
+| C2 tabs roster (gap 5) | `ne/tabs-roster` | `2afd0d2` | TBD | TBD (Opus planned: it widens who appears on a tab) | TBD | +10 / TBD | 0 / TBD | builder `c2-roster` started 2026-12-18 |
 | Ledger (this file) | `ne/controller-ledger` | `2829c15` | TBD | n/a | TBD | 0 | 0 | docs only |
 | R release (Help, notes, version, FinalProductPublish) | none yet | | | | | | | only when the owner asks |
 
