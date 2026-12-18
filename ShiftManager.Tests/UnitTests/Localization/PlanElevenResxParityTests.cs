@@ -66,6 +66,9 @@ public sealed class PlanElevenResxParityTests
     [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "פס צבעוני בצד")]
     [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "באותו חלון אפשר גם להסיר את הצבע")]
     [InlineData("AuditAction_ShiftTypeColorChanged", "he", "שינוי צבע סוג משמרת")]
+    // Review of B3 (owner sign-off): the note names BOTH ideas - a bulk operation is one summary row, and a mass update or delete is not recorded change by change.
+    [InlineData("AuditLog_AutoCaptureNote", "en", "Changes made by bulk operations appear as one summary row; mass updates and deletes are not recorded change by change.")]
+    [InlineData("AuditLog_AutoCaptureNote", "he", "שינויים שנעשו בפעולות מרוכזות מופיעים כשורת סיכום אחת; עדכונים ומחיקות המוניים אינם נרשמים שינוי אחר שינוי.")]
     public void TheWording_SaysWhatTheReviewAsked(string key, string lang, string text)
         => (lang == "en" ? En : He)[key].Should().Contain(text);
 

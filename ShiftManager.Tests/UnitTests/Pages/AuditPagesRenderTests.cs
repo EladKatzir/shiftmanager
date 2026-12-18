@@ -179,7 +179,7 @@ public sealed class AuditPagesRenderTests
 
         foreach (var html in new[] { deskOff, ownerOff, deskOn, ownerOn })
             html.Should().Contain("name=\"HideAutomatic\" value=\"true\"").And.Contain("Hide automatic change records")
-                .And.Contain("Changes made in bulk");
+                .And.Contain("Changes made by bulk operations appear as one summary row; mass updates and deletes are not recorded change by change.");
         foreach (var html in new[] { deskOff, ownerOff })
             html.Should().NotContain("checked=\"checked\"").And.Contain("handler=ExportCsv").And.Contain("HideAutomatic=False");
         foreach (var html in new[] { deskOn, ownerOn })
