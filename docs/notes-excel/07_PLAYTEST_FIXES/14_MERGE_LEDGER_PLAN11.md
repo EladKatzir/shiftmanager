@@ -80,7 +80,7 @@ Expected total after all merges = (baseline on the post-Justice tip) + 732 xUnit
 |---|---|---|---|---|---|---|---|
 | Baseline | post-Justice, before plan 11 | TBD | `dotnet test --no-build -c Release -- xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1` | TBD | TBD | TBD | |
 | 1 | T0, A1, B1 | TBD | same | TBD | TBD | TBD | |
-| 2 | C1, A2, B2 | TBD | same (or the parallel default if T0 landed) | TBD | TBD | TBD | |
+| 1+2 (one run) | T0, A1, B1, C1, A2, A2 cleanup, B2 (merged on `ne/plan11`; the plan's stages 1 and 2 were run once, together, after Justice's hold ended) | `b32f4d1` (code tip `836778f`, only ledger commits after it), worktree `sm-wt-p11\ctl` | `dotnet build ShiftManager.Tests -c Release`, then `dotnet test --no-build -c Release -- xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1` | **11018 / 0 / 11018** (0 skipped) | **1618 / 0** (133 suites) | xUnit 29 m 46 s (build 46 s) | none. Exact arithmetic: this tree's base `2829c15` (Justice after B6) is xUnit 10144 / Node 1568; builder deltas T0 2 + A1 208 + B1 137 + C1 81 + A2 151 + B2 295 = 874 gives 11018 (matches), and A1 Node 50 gives 1618 (matches). Justice's final fix wave on `notes-excel` (`1bc2948`) adds +10 xUnit and +29 Node on top of that base (10154 / 1597). |
 | 3 | B3, C2 | TBD | same | TBD | TBD | TBD | |
 | Browser/e2e | per stage | TBD | `tests\e2e\notes-excel\run_isolated.ps1 -Lane 4|5` + the batch scripts | TBD | | | |
 
