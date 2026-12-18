@@ -1211,6 +1211,15 @@ OVERFLOW_JS = r"""() => { const vw = document.documentElement.clientWidth;
           over: Array.from(document.querySelectorAll('body *')).filter(e => e.offsetParent && e.getBoundingClientRect().right > vw + 1)
             .slice(0, 6).map(e => e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 50) + ' right=' + Math.round(e.getBoundingClientRect().right))}; }"""
 
+REACH_JS = r"""() => { const t = Array.from(document.querySelectorAll('table.audit-change-table')).find(e => e.offsetParent); if (!t) return null;
+  const chain = []; let scroller = null;
+  for (let e = t.parentElement; e && e !== document.documentElement; e = e.parentElement) { const cs = getComputedStyle(e);
+    if (e.scrollWidth > e.clientWidth + 1 || cs.overflowX !== 'visible') chain.push({el: e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 40), ox: cs.overflowX, scrollW: e.scrollWidth, clientW: e.clientWidth});
+    if (!scroller && (cs.overflowX === 'auto' || cs.overflowX === 'scroll')) scroller = e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 40); }
+  const ths = Array.from(t.querySelectorAll('thead th')).map(h => { const r = h.getBoundingClientRect(); return [h.textContent.trim(), Math.round(r.left), Math.round(r.right)]; });
+  const tr = t.getBoundingClientRect();
+  return {tableLeft: Math.round(tr.left), tableRight: Math.round(tr.right), viewport: document.documentElement.clientWidth, scrollingAncestor: scroller, ths, chain: chain.slice(0, 6)}; }"""
+
 CSV_JS = r"""async (url) => { const r = await fetch(url, {credentials: 'same-origin'}); const t = await r.text(); return {status: r.status, text: t, type: r.headers.get('content-type')}; }"""
 
 
@@ -1330,6 +1339,12 @@ def sec_viewer(run):
                     pass
                 check(problems, not bad, f"viewer {tag}: contrast of {what} below 4.5: {bad[:3]!r}")
             ui.shot(pg, f"p11b_viewer_{tag}_rows")
+            # the opened details themselves (the page shot is the viewport only): the Field / Before / After table and the plain-text block
+            for sel, nm in (("table.audit-change-table", "table"), ("pre.details-pre", "plaintext"), ("p.audit-change-truncated", "truncated")):
+                loc = pg.locator(sel + ":visible").first
+                if loc.count():
+                    loc.scroll_into_view_if_needed()
+                    loc.screenshot(path=os.path.join(common.evid_dir(), f"p11b_viewer_{tag}_{nm}.png"))
             # Q2: the bulk summary rows
             ui.goto(pg, f"{path}?Action=DraftCommitted")
             pg.evaluate(OPEN_ALL_JS)
@@ -1340,6 +1355,10 @@ def sec_viewer(run):
             check(problems, len(st2["bulkEmpty"]) >= 1, f"viewer {tag}: a commit that changed nothing shows the short 'no individual changes' line: {st2['bulkEmpty']!r}")
             check(problems, all("0 change" not in t for t in st2["bulkEmpty"] + st2["bulkLists"]), f"viewer {tag}: never '0 changes'")
             ui.shot(pg, f"p11b_viewer_{tag}_bulk")
+            loc = pg.locator("ul.audit-bulk-counts:visible, p.audit-bulk-empty:visible")
+            if loc.count():
+                loc.first.scroll_into_view_if_needed()
+                loc.first.screenshot(path=os.path.join(common.evid_dir(), f"p11b_viewer_{tag}_bulkline.png"))
             # the capture-off commit: Details are NULL, so the row has no details expander at all (the brief expected the short line here)
             if off_row:
                 row_state = pg.evaluate("""(id) => { const b = document.querySelector('.audit-details-toggle[aria-controls="details' + id + '"]'); return {hasToggle: !!b}; }""", off_row)
@@ -1426,7 +1445,12 @@ def sec_viewer(run):
         ui.goto(pg, f"{path}?SearchTerm={L}")
         pg.evaluate(OPEN_ALL_JS)
         check(problems, bool(st["cellPad"]) and st["cellPad"][0] == "6px 10px", f"viewer {tag}: at <= 768 px the nested table cells keep the compact padding (6px 10px): {st['cellPad']!r} (outer cells {st['outerPad']!r})")
+        ev[tag]["changeTableReach"] = pg.evaluate(REACH_JS)
         ui.shot(pg, f"p11b_viewer_{tag}")
+        loc = pg.locator("table.audit-change-table:visible").first
+        if loc.count():
+            loc.scroll_into_view_if_needed()
+            loc.screenshot(path=os.path.join(common.evid_dir(), f"p11b_viewer_{tag}_table.png"))
         pg.set_viewport_size({"width": 1280, "height": 900})
 
     # ---- the shift-history list (the endpoint behind the popover) shows no Auto row
