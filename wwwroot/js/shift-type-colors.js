@@ -129,4 +129,142 @@
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = core;
     }
+    if (typeof document === 'undefined') return;
+
+    // ---------------------------------------------------------------- DOM (browser only)
+    //
+    // The preview root (Pages/Owner/_ShiftColorPreview.cshtml) is marked data-shift-color-preview and says where its input comes from:
+    //   data-pv-color-input / data-pv-none-input   the id of the colour picker and of the "No color" checkbox,
+    //   data-pv-name-en-input / -he-input, data-pv-start-input / -end-input   (create form) the ids of the name and time inputs,
+    //   data-display-name / data-preview-time      (edit dialog) the name and the time of the row, set by the dialog when it opens.
+    // Its wordings: data-placeholder, data-person, data-text-black, data-text-white, data-ui-hebrew ("true" on a Hebrew page).
+    // Inside it: [data-pv-pane] (two panes), [data-pv-name], [data-pv-person], [data-pv-time] (in each pane) and
+    // [data-role] = readout | text-name | ratio | none | warn-light | warn-dark.
+
+    function byId(id) {
+        return id ? document.getElementById(id) : null;
+    }
+
+    function inputs(root) {
+        return {
+            color: byId(root.getAttribute('data-pv-color-input')),
+            none: byId(root.getAttribute('data-pv-none-input')),
+            nameEn: byId(root.getAttribute('data-pv-name-en-input')),
+            nameHe: byId(root.getAttribute('data-pv-name-he-input')),
+            start: byId(root.getAttribute('data-pv-start-input')),
+            end: byId(root.getAttribute('data-pv-end-input'))
+        };
+    }
+
+    function role(root, name) {
+        return root.querySelector('[data-role="' + name + '"]');
+    }
+
+    function setHidden(el, hidden) {
+        if (el) el.hidden = hidden;
+    }
+
+    function setText(el, text) {
+        if (el) el.textContent = text;
+    }
+
+    /** What the preview shows now: the state of the inputs it reads (create form) or of its own data attributes (edit dialog). */
+    function readState(root) {
+        var src = inputs(root);
+        var none = src.none ? !!src.none.checked : false;
+        var fromInputs = !!(src.nameEn || src.nameHe);
+        var nameEn = fromInputs ? (src.nameEn ? src.nameEn.value : '') : (root.getAttribute('data-display-name') || '');
+        var nameHe = fromInputs ? (src.nameHe ? src.nameHe.value : '') : (root.getAttribute('data-display-name') || '');
+        var time = root.getAttribute('data-preview-time') || '';
+        if (src.start || src.end) time = typed(src.start ? src.start.value : '') + '–' + typed(src.end ? src.end.value : '');
+        return previewState(src.color ? src.color.value : '', none, nameEn, nameHe,
+            root.getAttribute('data-ui-hebrew') === 'true', time, root.getAttribute('data-placeholder'));
+    }
+
+    /** The panes: the fill and its text as CSS custom properties, the name, the sample person and the time. Live while the colour changes. */
+    function paintPanes(root, state) {
+        var panes = root.querySelectorAll('[data-pv-pane]');
+        for (var i = 0; i < panes.length; i++) {
+            var pane = panes[i];
+            if (state.colored) {
+                pane.style.setProperty('--type-fill', state.fill);
+                pane.style.setProperty('--type-text', state.text);
+                pane.setAttribute('data-colored', 'true');
+            } else {
+                pane.style.removeProperty('--type-fill');
+                pane.style.removeProperty('--type-text');
+                pane.removeAttribute('data-colored');
+            }
+        }
+        var names = root.querySelectorAll('[data-pv-name]');
+        for (var n = 0; n < names.length; n++) names[n].textContent = state.name;
+        var times = root.querySelectorAll('[data-pv-time]');
+        for (var t = 0; t < times.length; t++) times[t].textContent = state.time;
+        var people = root.querySelectorAll('[data-pv-person]');
+        for (var p = 0; p < people.length; p++) people[p].textContent = root.getAttribute('data-person') || '';
+    }
+
+    /** The readout and the two warnings: they sit in live regions, so they are written when the choice is committed, not on every tick. */
+    function paintReadout(root, state) {
+        setHidden(role(root, 'readout'), !state.colored);
+        setHidden(role(root, 'none'), state.colored);
+        setText(role(root, 'text-name'), state.colored
+            ? (state.text === BLACK ? root.getAttribute('data-text-black') : root.getAttribute('data-text-white')) || ''
+            : '');
+        setText(role(root, 'ratio'), state.colored ? state.ratioText + ':1' : '');
+        setHidden(role(root, 'warn-light'), !state.warnLight);
+        setHidden(role(root, 'warn-dark'), !state.warnDark);
+    }
+
+    function render(root, full) {
+        var state = readState(root);
+        paintPanes(root, state);
+        if (full) paintReadout(root, state);
+        return state;
+    }
+
+    /** "No color" ticked: the picker is switched off (and so is not posted), and the preview shows today's look. */
+    function syncPicker(root) {
+        var src = inputs(root);
+        if (src.color && src.none) src.color.disabled = !!src.none.checked;
+    }
+
+    /** Re-reads the inputs and the data attributes and repaints everything: for a dialog that was reopened for another row. */
+    function refresh(root) {
+        syncPicker(root);
+        return render(root, true);
+    }
+
+    function bindPreview(root) {
+        if (!root || root.getAttribute('data-pv-bound') === 'true') return;
+        root.setAttribute('data-pv-bound', 'true');
+        var src = inputs(root);
+        if (src.color) {
+            src.color.addEventListener('input', function () { render(root, false); });
+            src.color.addEventListener('change', function () { render(root, true); });
+        }
+        if (src.none) {
+            src.none.addEventListener('change', function () { syncPicker(root); render(root, true); });
+        }
+        [src.nameEn, src.nameHe, src.start, src.end].forEach(function (input) {
+            if (input) input.addEventListener('input', function () { render(root, false); });
+        });
+        refresh(root);
+    }
+
+    function init() {
+        var roots = document.querySelectorAll('[data-shift-color-preview]');
+        for (var i = 0; i < roots.length; i++) bindPreview(roots[i]);
+    }
+
+    core.bindPreview = bindPreview;
+    core.refresh = refresh;
+    core.init = init;
+    if (typeof window !== 'undefined') window.ShiftTypeColors = core;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
 })();

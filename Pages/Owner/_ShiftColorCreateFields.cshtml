@@ -1,0 +1,28 @@
+@using Microsoft.Extensions.Localization
+@using ShiftManager.Resources
+@model ShiftManager.Pages.Owner.BlueprintsModel
+@inject IStringLocalizer<SharedResources> Localizer
+@* Plan 11 A1: the colour block of the Blueprints create form (a partial of the page so a render test can reach the real tag helpers).
+   "No color" is ticked by default: a new shift type stays uncoloured unless the user opts in. The checkbox tag helper also emits a hidden
+   NewShiftNoColor=false input, so unticking it really posts "false" (an unticked box alone posts nothing and the default, true, would win).
+   A disabled picker is not posted at all, which is the same as "no colour" for the handler. *@
+<div class="form-group shift-color-create">
+    <label asp-for="NewShiftColor">@Localizer["Blueprints_Color"]</label>
+    <div class="shift-color-create__controls">
+        <input type="color" asp-for="NewShiftColor" value="#3B82F6" class="shift-color-create__picker" />
+        <label class="shift-color-create__none" for="NewShiftNoColor">
+            <input type="checkbox" asp-for="NewShiftNoColor" /> @Localizer["Blueprints_NoColor"]
+        </label>
+    </div>
+    <small class="text-muted d-block">@Localizer["Blueprints_ColorHint"]</small>
+    <partial name="~/Pages/Owner/_ShiftColorPreview.cshtml" model="@(new ShiftManager.Pages.Owner.ShiftColorPreviewViewModel
+    {
+        IdPrefix = "create",
+        ColorInputId = "NewShiftColor",
+        NoneInputId = "NewShiftNoColor",
+        NameEnInputId = "NewShiftNameEn",
+        NameHeInputId = "NewShiftNameHe",
+        StartInputId = "NewShiftStart",
+        EndInputId = "NewShiftEnd"
+    })" />
+</div>
