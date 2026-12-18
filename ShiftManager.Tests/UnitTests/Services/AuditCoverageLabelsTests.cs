@@ -52,6 +52,14 @@ public sealed class AuditCoverageLabelsTests
             "AnnouncementCreated", "AnnouncementActiveChanged", "AnnouncementDeleted",
             // Plan 11 B1 (D27): e-mail templates
             "EmailTemplateSaved", "EmailTemplateReset", "EmailTemplateAppliedToAllDesks",
+            // Plan 11 A1: the colour of a custom shift type changed in Blueprints
+            "ShiftTypeColorChanged",
+            // Plan 11 C1: the Tabs page moves and hides tabs
+            "ShiftTabMoved", "ShiftTabHidden", "ShiftTabShown",
+            // Plan 11 C1 review: the three older Tabs-page actions had no label either
+            "ShiftTabCreated",
+            "ShiftTabUpdated",
+            "ShiftTabDeleted",
         })
             yield return new object[] { action };
     }

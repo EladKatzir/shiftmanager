@@ -30,6 +30,9 @@ public sealed class LocalizationScriptSwitchTests
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly CultureInfo Hebrew = CultureInfo.GetCultureInfo("he-IL");
 
+    // Plan 11 C1 (gap 8): ONLY the Hebrew pin is re-captured. The Hebrew value of CalendarTab_OffTabWarning, which this partial writes into the page's
+    // script, changed from "משתמש זה אינו מהחברות של לשונית זו." to "משתמש זה אינו מהדסקים של לשונית זו." (Company is דסק); no other key this partial reads
+    // changed, and the English bytes are untouched.
     // Justice redesign B6 (plan 5.6 "resx cleanup"): both pins re-captured again. The only byte difference to the B5 pins is that the four Justice panel
     // entries no script reads are no longer written: Justice_Panel_Actual, _OpenOnCalendar (nothing reads them) and _ChoreTypeLabel, _ChoreTitlePlaceholder
     // (the panel markup renders them server-side), in both languages.
@@ -42,7 +45,7 @@ public sealed class LocalizationScriptSwitchTests
     internal const string PinEnglish = "B2F13C5BBF8AD9E81A8A4AC6B6A78DD1C762D4149AAE49519AA89B77779B4369";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "BB413326A295A328F1C6DF1966853BA904C587B12B0F5CD328AD62771695412F";
+    internal const string PinHebrew = "B71E53E07A0886BB9A791C29EC672C8347D33892EAEE0D632C5CF77C7FE7D4B6";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =

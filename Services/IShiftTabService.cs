@@ -30,13 +30,30 @@ public interface IShiftTabService
     /// FK is SetNull: deleting a tab silently MOVES its day notes to the calendar's "All" view rather
     /// than removing them, so the confirmation has to say so.</summary>
     Task<(int ShiftTypeCount, int CompanyCount, int DayNoteCount)> GetUsageAsync(int tabId);
+    /// <summary>C1 gap 7: how many calendar notes written on this tab stay when it is deleted - its live Free Texts (an emptied
+    /// text is nothing anyone wrote) and its live Cell Notes. Their tab link is SetNull, so they reappear read-only on the
+    /// calendar's "All" view; the delete confirmation says so. Separate from <see cref="GetUsageAsync"/> so that tuple keeps its shape.</summary>
+    Task<int> GetAnnotationCountAsync(int tabId);
+
+    // ---- Order and visibility (C1 gap 4) ----
+    /// <summary>C1 gap 4: moves a tab one place earlier (<paramref name="delta"/> -1) or later (+1) among the tabs of its molecule
+    /// and job type (a null job type is the Tech calendar), hidden tabs included so a hidden tab keeps its slot. The sort order of
+    /// the whole group is first normalised to 0..n-1 in the strip's own order (SortOrder, then English name, then id), then the
+    /// tab swaps with its neighbour. Returns true when something was written; false for an unknown tab, a delta other than -1/+1,
+    /// or a tab already first/last (nothing is written or announced). The caller has authorised the tab's molecule.</summary>
+    Task<bool> MoveAsync(int tabId, int delta);
+    /// <summary>C1 gap 4: hides (<paramref name="active"/> false) or shows a tab. A hidden tab leaves the strip and every person
+    /// whose last tab it was sees "All"; its notes become read-only, its slot and its shift types and desks are kept. Returns
+    /// true when the flag changed; false for an unknown tab or one already in that state (nothing is written or announced).</summary>
+    Task<bool> SetActiveAsync(int tabId, bool active);
 
     // ---- Membership (many-to-many, replace-set) ----
     /// <summary>Replaces the tab's company set. Rejects (returns false, no change) if ANY company is not in the
     /// tab's molecule (IDOR guard). Empty = no restriction.</summary>
     Task<bool> SetCompaniesForTabAsync(int tabId, IReadOnlyCollection<int> companyIds);
-    /// <summary>Replaces the tab's shift-type set. Rejects (returns false, no change) if ANY shift type is not
-    /// in the tab's molecule or its jobtype scope (jobtype match or null). Empty = no restriction.</summary>
+    /// <summary>Replaces the tab's shift-type set. Rejects (returns false, no change) if ANY shift type is not a row of the tab's
+    /// calendar (<see cref="ShiftCalendarQueries.ShiftTypesForCalendar"/>): the molecule's own types plus the area-wide types of the
+    /// molecule's area, of the tab's job type or of none. Empty = no restriction.</summary>
     Task<bool> SetShiftTypesForTabAsync(int tabId, IReadOnlyCollection<int> shiftTypeIds);
     /// <summary>The companies assigned to a tab (empty = no restriction).</summary>
     Task<HashSet<int>> GetCompanyIdsForTabAsync(int tabId);

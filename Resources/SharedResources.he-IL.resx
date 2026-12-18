@@ -8768,7 +8768,7 @@
     <value>אחרים במולקולה</value>
   </data>
   <data name="CalendarTab_OffTabWarning" xml:space="preserve">
-    <value>משתמש זה אינו מהחברות של לשונית זו.</value>
+    <value>משתמש זה אינו מהדסקים של לשונית זו.</value>
   </data>
   <data name="Print" xml:space="preserve">
     <value>הדפסה</value>
@@ -9668,7 +9668,7 @@
     <value>איך מגדירים לשוניות בלוח?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. הלשוניות מופיעות לפי סדר היצירה ואי אפשר לשנות את הסדר.</value>
+    <value>פתחו את שיבוץ ▸ הגדרות ▸ לשוניות. נדרשת ההרשאה "ניהול לשוניות לוח" (כברירת מחדל יש אותה למפ"צים, למשבצים, למפקדים, למנהלי מולקולה ואזור ולבעלים). בחרו מולקולה וסוג תפקיד: בדף תראו תצוגה מקדימה של הרצועה, את הלשוניות הקיימות עם הדסקים וסוגי המשמרת שלהן, ואת הטופס להוספת לשונית. לכל לשונית יש "עריכה" ו"מחיקה"; לפני מחיקה מוצג מה יושפע. כפתורי החצים מזיזים לשונית למקום הקודם או למקום הבא ברצועה (לשונית חדשה נוספת בסוף). "הסתרה" מוציאה לשונית מהרצועה בלי למחוק אותה, ו"הצגה" מחזירה אותה: מי שהלשונית האחרונה שלו הוסתרה רואה "הכל" עד שתוצג שוב, וההערות שנכתבו בה נשארות בה, לקריאה בלבד.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>איך מנהלים קטגוריות משמרת וזכאות?</value>
@@ -14432,6 +14432,9 @@
   <data name="AuditEntity_company" xml:space="preserve">
     <value>דסק</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>לשונית לוח</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>מחלקה</value>
   </data>
@@ -16156,14 +16159,36 @@
     <value>למחוק את '{0}'? משויכים אליה {1} סוגי משמרת ו-{2} דסקים, והיא הלשונית השמורה של {3} משתמשים. {4} הערות יום יעברו לתצוגת הכל.</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
-    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכול": {1}</value>
+    <value>{0} סוגי משמרת אינם באף לשונית ויופיעו רק בתצוגת "הכל": {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>מוצג תמיד בכל הלשוניות</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>הזזה למקום הקודם</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>הזזה למקום הבא</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>הסתרה</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>הצגה</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>מוסתרת</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} הערות לוח שנכתבו בלשונית זו יישארו, לקריאה בלבד, בתצוגת הכל.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
     <value>תצוגה מקדימה של רצועת הלשוניות</value>
   </data>
   <data name="Tabs_PreviewHint" xml:space="preserve">
-    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכול" קיימת תמיד.</value>
+    <value>כך הלשוניות מופיעות בלוח המשמרות של מולקולה וסוג תפקיד אלה. תצוגת "הכל" קיימת תמיד.</value>
   </data>
   <data name="Tabs_ConfiguredTitle" xml:space="preserve">
     <value>לשוניות מוגדרות</value>
@@ -18359,6 +18384,24 @@
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>סוג משמרת הוצג שוב בדסק</value>
   </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>לשונית הוזזה</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>לשונית הוסתרה</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>לשונית הוצגה שוב</value>
+  </data>
+  <data name="AuditAction_ShiftTabCreated" xml:space="preserve">
+    <value>לשונית נוצרה</value>
+  </data>
+  <data name="AuditAction_ShiftTabUpdated" xml:space="preserve">
+    <value>לשונית עודכנה</value>
+  </data>
+  <data name="AuditAction_ShiftTabDeleted" xml:space="preserve">
+    <value>לשונית נמחקה</value>
+  </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>הפריטים הבאים אינם חלק מהניווט: {0}.</value>
   </data>
@@ -18693,7 +18736,7 @@
     <value>איך בוחרים אילו סוגי משמרת יופיעו בכל לשונית?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. סוגי משמרת ברמת אזור שנוצרו במולקולה אחרת עדיין אי אפשר לשייך ללשונית, ולכן הם מופיעים רק ב"הכל" ובלשוניות שלא סומנו בהן סוגי משמרת. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
+    <value>ערכו את הלשונית וסמנו את סוגי המשמרת שלה. ברשימה מופיעים כל סוגי המשמרת של המולקולה וסוג התפקיד, כולל סוגי משמרת של דסק (מותאמים אישית), וסוג משמרת יכול להופיע בכמה לשוניות. לשונית שלא סומנו בה סוגי משמרת מציגה את כולם. סוג משמרת שאינו באף לשונית מופיע רק ב"הכל" (הדף מזהיר על כך). בית, אפטר, אופליין ומשמרות משותפות ללא סוג תפקיד מופיעים תמיד בכל לשונית. אפשר לסמן גם סוגי משמרת ברמת אזור ששייכים לאזור של המולקולה, גם אם נוצרו במולקולה אחרת; כדי להבדיל בין סוגי משמרת בעלי אותו שם, סוג משמרת של דסק מופיע כ"שם — דסק" וסוג משמרת ברמת אזור של מולקולה אחרת כ"שם — אזור". שורות שמופיעות בכל לשונית ממילא מוצגות עם תיבה לא פעילה והערה "מוצג תמיד בכל הלשוניות", ואי אפשר לשנות את הסימון שלהן. שיבוצים על סוג משמרת ברמת אזור שנוצר במולקולה אחרת מוצגים רק בלוח של אותה מולקולה. שני דברים מצמצמים עוד את התצוגה לכל אדם: דסק יכול להשתמש ב"הסתר מהלוח שלי" בתבניות משמרת, ו"רק שלי" משאיר רק את המשמרות שלכם.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>מה זה דוא״ל הסיכום היומי?</value>
@@ -18748,5 +18791,65 @@
   </data>
   <data name="Help_Admin_OnCallPool_A" xml:space="preserve">
     <value>מאגר כוננות הוא רשימת האנשים שנספרים עבור סוג כוננות אחד; לשונית הכוננויות בדף צדק מחשבת עליו את הממוצע. שיבוץ של אדם לכוננות מוסיף אותו אוטומטית למאגר של אותה כוננות, מהשיבוץ הראשון שלו. כדי לשנות מאגר ידנית, פתחו אנשים ▸ אנשים, לחצו על עריכה בעמודה "מאגר כוננות" אצל האדם, סמנו או בטלו סימון של סוגי כוננות ולחצו על שמור. ביטול סימון מוציא את האדם מהמאגר של אותה כוננות: הוא מוצג בנפרד כ"הוצא/ה מהמאגר" ואינו נכלל בממוצע עד שישובץ שוב לאותה כוננות. סוגי כוננות "לקצינים בלבד" אפשר להוסיף רק לקצינים. כל שינוי נרשם ביומן הביקורת (תובנות ▸ יומן ביקורת).</value>
+  </data>
+  <data name="Blueprints_Color" xml:space="preserve">
+    <value>צבע</value>
+  </data>
+  <data name="Blueprints_NoColor" xml:space="preserve">
+    <value>ללא צבע</value>
+  </data>
+  <data name="Blueprints_ColorHint" xml:space="preserve">
+    <value>רק לסוגי משמרת מותאמים אפשר לבחור צבע. צבע הטקסט עליו נבחר אוטומטית (שחור או לבן) כדי שיישאר קריא. משמרות מובנות נצבעות לפי פלטת האזור.</value>
+  </data>
+  <data name="Blueprints_EditColor" xml:space="preserve">
+    <value>עריכת צבע</value>
+  </data>
+  <data name="Modal_EditShiftTypeColor" xml:space="preserve">
+    <value>עריכת צבע סוג משמרת</value>
+  </data>
+  <data name="Blueprints_ColorOnlyCustom" xml:space="preserve">
+    <value>רק לסוגי משמרת מותאמים אפשר לבחור צבע.</value>
+  </data>
+  <data name="Blueprints_InvalidColor" xml:space="preserve">
+    <value>נא לבחור צבע.</value>
+  </data>
+  <data name="Blueprints_ColorPreview" xml:space="preserve">
+    <value>תצוגה מקדימה</value>
+  </data>
+  <data name="Blueprints_ColorPreviewTextIs" xml:space="preserve">
+    <value>צבע הטקסט על הצבע הזה:</value>
+  </data>
+  <data name="Blueprints_ColorPreviewContrast" xml:space="preserve">
+    <value>ניגודיות</value>
+  </data>
+  <data name="Blueprints_ColorTextBlack" xml:space="preserve">
+    <value>שחור</value>
+  </data>
+  <data name="Blueprints_ColorTextWhite" xml:space="preserve">
+    <value>לבן</value>
+  </data>
+  <data name="Blueprints_ColorCloseToLight" xml:space="preserve">
+    <value>הצבע קרוב מאוד לרקע העמוד במצב בהיר, ולכן המשמרת עלולה לא לבלוט.</value>
+  </data>
+  <data name="Blueprints_ColorCloseToDark" xml:space="preserve">
+    <value>הצבע קרוב מאוד לרקע העמוד במצב כהה, ולכן המשמרת עלולה לא לבלוט.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNone" xml:space="preserve">
+    <value>ללא צבע: המשמרת תיראה כמו היום.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNamePlaceholder" xml:space="preserve">
+    <value>שם המשמרת</value>
+  </data>
+  <data name="Blueprints_ColorPreviewPerson" xml:space="preserve">
+    <value>דנה כהן</value>
+  </data>
+  <data name="AuditAction_ShiftTypeColorChanged" xml:space="preserve">
+    <value>שינוי צבע סוג משמרת</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_Q" xml:space="preserve">
+    <value>איך נותנים למשמרת מותאמת צבע משלה?</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_A" xml:space="preserve">
+    <value>בתבניות משמרת, בעת יצירת סוג המשמרת, בטלו את הסימון "ללא צבע" ובחרו צבע; התצוגה המקדימה מראה אותו במצב בהיר ובמצב כהה. כדי לשנות אותו אחר כך, לחצו "עריכת צבע" בסוג המשמרת (נדרשת הרשאה לערוך אותו); באותו חלון אפשר גם להסיר את הצבע. צבע הטקסט עליו נבחר אוטומטית, שחור או לבן, כדי שיישאר קריא. בימים שעברו ובפריטים של אחרים מוצג גוון חיוור יותר של הצבע. בהדפסה המשמרת מודפסת בטקסט שחור עם פס צבעוני בצד. צבע אפשר לבחור רק לסוגי משמרת מותאמים; משמרות מובנות נצבעות לפי פלטת האזור. סוג משמרת שנוסף מטבלת השיבוצים מתחיל בלי צבע; אפשר לצבוע אותו אחר כך בתבניות משמרת, כמו כל סוג משמרת מותאם שמותר לכם לערוך.</value>
   </data>
 </root>

@@ -9702,7 +9702,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I set up calendar tabs?</value>
   </data>
   <data name="Help_FAQ_ManageTabs_A" xml:space="preserve">
-    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. Tabs appear in the order they were created and cannot be reordered.</value>
+    <value>Open Scheduling ▸ Definitions ▸ Tabs. You need the "Manage Calendar Tabs" permission (by default leads, assigners, directors, molecule and area admins and owners have it). Pick the molecule and the job type: the page shows a preview of the strip, the existing tabs with their desks and shift types, and the form to add a tab. Each tab has Edit and Delete; Delete first tells you what is affected. The arrow buttons move a tab earlier or later in the strip (a new tab is added at the end). "Hide" takes a tab off the strip without deleting it and "Show" brings it back: people whose last tab was hidden see "All" until it is shown again, and the notes written on it stay on it, read-only.</value>
   </data>
   <data name="Help_FAQ_ManageEligibility_Q" xml:space="preserve">
     <value>How do I manage shift categories and eligibility?</value>
@@ -14468,6 +14468,9 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditEntity_company" xml:space="preserve">
     <value>Company</value>
   </data>
+  <data name="AuditEntity_ShiftTab" xml:space="preserve">
+    <value>Calendar Tab</value>
+  </data>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>Department</value>
   </data>
@@ -16197,6 +16200,28 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Tabs_CoverageWarning" xml:space="preserve">
     <value>{0} shift type(s) are in no tab and will appear only on the "All" view: {1}</value>
+  </data>
+  <!-- Plan 11 C1: always-on rows, move / hide / show, delete impact on notes -->
+  <data name="Tabs_AlwaysOnNote" xml:space="preserve">
+    <value>Always shown on every tab</value>
+  </data>
+  <data name="Tabs_MoveEarlier" xml:space="preserve">
+    <value>Move earlier</value>
+  </data>
+  <data name="Tabs_MoveLater" xml:space="preserve">
+    <value>Move later</value>
+  </data>
+  <data name="Tabs_Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Tabs_Show" xml:space="preserve">
+    <value>Show</value>
+  </data>
+  <data name="Tabs_HiddenBadge" xml:space="preserve">
+    <value>Hidden</value>
+  </data>
+  <data name="Tabs_DeleteConfirmNotes" xml:space="preserve">
+    <value>{0} calendar note(s) written on this tab stay, read-only, on the All view.</value>
   </data>
   <!-- Calendar Tabs admin redesign: live pill-strip preview, chips, hints -->
   <data name="Tabs_PreviewTitle" xml:space="preserve">
@@ -18399,6 +18424,24 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditAction_ShiftTypeShownForDesk" xml:space="preserve">
     <value>Shift Type Shown For Desk</value>
   </data>
+  <data name="AuditAction_ShiftTabMoved" xml:space="preserve">
+    <value>Tab Moved</value>
+  </data>
+  <data name="AuditAction_ShiftTabHidden" xml:space="preserve">
+    <value>Tab Hidden</value>
+  </data>
+  <data name="AuditAction_ShiftTabShown" xml:space="preserve">
+    <value>Tab Shown</value>
+  </data>
+  <data name="AuditAction_ShiftTabCreated" xml:space="preserve">
+    <value>Tab Created</value>
+  </data>
+  <data name="AuditAction_ShiftTabUpdated" xml:space="preserve">
+    <value>Tab Updated</value>
+  </data>
+  <data name="AuditAction_ShiftTabDeleted" xml:space="preserve">
+    <value>Tab Deleted</value>
+  </data>
   <data name="SidebarRules_Err_UnknownKey" xml:space="preserve">
     <value>These items are not part of the navigation: {0}.</value>
   </data>
@@ -18733,7 +18776,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>How do I choose which shift types appear on each tab?</value>
   </data>
   <data name="Help_FAQ_TabsShiftTypes_A" xml:space="preserve">
-    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. Area-wide shift types created in another molecule cannot be put on a tab yet, so they appear only on "All" and on tabs with no shift types ticked. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
+    <value>Edit the tab and tick its shift types. The list holds every shift type of that molecule and job type, including desk (custom) shift types, and a shift type can be on several tabs. A tab with no shift types ticked shows them all. A shift type on no tab appears only on "All" (the page warns about it). Home, After, Offline and shared shifts without a job type always appear on every tab. The area-wide shift types of the molecule's own area can be ticked too, even when they were created in another molecule; to tell same-named shifts apart, a desk's own shift type is listed as "name — desk" and an area-wide one of another molecule as "name — Area". Rows that are on every tab anyway are shown with a disabled box and the note "Always shown on every tab"; their tick cannot be changed. Assignments on an area-wide shift type created in another molecule show only on that molecule's calendar. Two things narrow the view further for each person: a desk can use "Hide from my calendar" in Shift Blueprints, and "Just Mine" keeps only your own shifts.</value>
   </data>
   <data name="Help_FAQ_DailyDigest_Q" xml:space="preserve">
     <value>What is the daily digest email?</value>
@@ -18788,5 +18831,65 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Help_Admin_OnCallPool_A" xml:space="preserve">
     <value>An on-call pool is the list of people counted for one duty type; the On-call tab of Justice takes its average over it. Assigning someone to a duty adds them to that duty's pool automatically, from their first assignment. To change a pool by hand, open People ▸ People, press Edit in the "On-call pool" column of the person, tick or untick the duty types and press Save. Unticking switches the person off for that duty: they are listed apart as "Switched off" and left out of the average until they are assigned to that duty again. "Officers only" duty types can be added for officers only. Each change is recorded in the audit log (Insights ▸ Audit Log).</value>
+  </data>
+  <data name="Blueprints_Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Blueprints_NoColor" xml:space="preserve">
+    <value>No color</value>
+  </data>
+  <data name="Blueprints_ColorHint" xml:space="preserve">
+    <value>Only custom shift types can have a color. The text on it turns black or white automatically so it stays readable. Built-in shifts use the area palette.</value>
+  </data>
+  <data name="Blueprints_EditColor" xml:space="preserve">
+    <value>Edit color</value>
+  </data>
+  <data name="Modal_EditShiftTypeColor" xml:space="preserve">
+    <value>Edit shift type color</value>
+  </data>
+  <data name="Blueprints_ColorOnlyCustom" xml:space="preserve">
+    <value>Only custom shift types can be colored.</value>
+  </data>
+  <data name="Blueprints_InvalidColor" xml:space="preserve">
+    <value>Choose a color.</value>
+  </data>
+  <data name="Blueprints_ColorPreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Blueprints_ColorPreviewTextIs" xml:space="preserve">
+    <value>Text on this color:</value>
+  </data>
+  <data name="Blueprints_ColorPreviewContrast" xml:space="preserve">
+    <value>contrast</value>
+  </data>
+  <data name="Blueprints_ColorTextBlack" xml:space="preserve">
+    <value>Black</value>
+  </data>
+  <data name="Blueprints_ColorTextWhite" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="Blueprints_ColorCloseToLight" xml:space="preserve">
+    <value>This color is very close to the page background in light mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorCloseToDark" xml:space="preserve">
+    <value>This color is very close to the page background in dark mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNone" xml:space="preserve">
+    <value>No color: the shift looks as it does today.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNamePlaceholder" xml:space="preserve">
+    <value>Shift name</value>
+  </data>
+  <data name="Blueprints_ColorPreviewPerson" xml:space="preserve">
+    <value>Dana Cohen</value>
+  </data>
+  <data name="AuditAction_ShiftTypeColorChanged" xml:space="preserve">
+    <value>Shift type color changed</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_Q" xml:space="preserve">
+    <value>How do I give a custom shift its own color?</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_A" xml:space="preserve">
+    <value>In Shift Blueprints, untick "No color" when you create the shift type and pick a color; the preview shows it in light and in dark mode. To change it later, click "Edit color" on the shift type (you need permission to edit it); the same dialog removes the color. The text on the color turns black or white automatically so it stays readable. Past days and other people's items show a paler shade of the color. On paper it prints as black text with a colored edge. Only custom shift types can have a color; built-in shifts use the area palette. A shift type added from the Schedule Table starts without a color; you can color it later in Shift Blueprints, like any custom shift type you may edit.</value>
   </data>
 </root>
