@@ -47,6 +47,10 @@ public static class AuditText
     /// <summary>"{name} ({id})", or "#{id} (deleted)".</summary>
     public static string Molecule(int id, string? name) => Named(id, name);
 
+    /// <summary>PT-26: a record that has no name column (an assignment, a grant, a link row): "#{id}". Not <see cref="Entity"/> with a
+    /// null name: that form reads "#{id} (deleted)", which would be wrong for a row that was just added.</summary>
+    public static string Unnamed(int id) => string.Create(CultureInfo.InvariantCulture, $"#{id}");
+
     /// <summary>A time-off request in one phrase, e.g. "Vacation 2026-05-01..2026-05-03" (one day: "Vacation 2026-05-01").
     /// The type is the enum's name; the reason, the "day at" label and every other free text a person typed stay out.</summary>
     public static string TimeOff(TimeOffType type, DateOnly start, DateOnly end)
