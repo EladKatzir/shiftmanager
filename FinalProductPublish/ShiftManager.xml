@@ -24673,13 +24673,27 @@
             <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
             <param name="key">The shift type's key.</param>
         </member>
+        <member name="M:ShiftManager.Services.ShiftCalendarQueries.PullsOntoTab(System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)">
+            <summary>
+            L31: whether an assignment on this shift type can pull a person ONTO a tab's roster as a cross-over row. A type that is
+            <see cref="M:ShiftManager.Services.ShiftCalendarQueries.IsOnEveryTab(System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)"/> (HOME and OFFLINE, and a shared type on a job-typed calendar) still SHOWS on every tab (PF7), but it
+            belongs to no tab, so it must not make the people of other desks part of every tab's roster: the generated HOME rotations (four
+            months ahead) put every person of a home type on every tab, and an approved vacation puts them there as well. Only a row on a type
+            the tab itself can choose counts. The people of the tab's own desks, and those with a live membership of one, are listed whatever
+            they hold (see <see cref="M:ShiftManager.Services.ShiftCalendarQueries.IsOnTabRoster(System.Collections.Generic.IReadOnlySet{System.Int32},System.Int32,System.Collections.Generic.IReadOnlySet{System.Int32},System.Boolean)"/>).
+            </summary>
+            <param name="calendarJobTypeId">The calendar's job type; null for a Tech calendar.</param>
+            <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
+            <param name="key">The shift type's key.</param>
+        </member>
         <member name="M:ShiftManager.Services.ShiftCalendarQueries.IsOnTabRoster(System.Collections.Generic.IReadOnlySet{System.Int32},System.Int32,System.Collections.Generic.IReadOnlySet{System.Int32},System.Boolean)">
             <summary>
             Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
             whole molecule), or their home desk is one of the tab's desks, or a live (non-deleted) membership of theirs is in
             one of the tab's desks (a person on several desks shows on the tab of each; the home-desk and membership halves are
             the tab picker's rule, <see cref="M:ShiftManager.Services.IShiftTabService.GetInTabUserIdsAsync(System.Nullable{System.Int32},System.Collections.Generic.IReadOnlyCollection{System.Int32})"/>), or they have a cross-over row (an
-            assignment on a shift type the tab shows — what counts as one is the caller's window).
+            assignment on a shift type the tab shows that <see cref="M:ShiftManager.Services.ShiftCalendarQueries.PullsOntoTab(System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)"/> — HOME, OFFLINE and the shared types are shown on
+            every tab but pull nobody onto one (L31) — and what counts as one is the caller's window).
             </summary>
             <param name="tabCompanyIds">The tab's desks (<see cref="M:ShiftManager.Services.IShiftTabService.GetCompanyIdsForTabAsync(System.Int32)"/>).</param>
             <param name="homeDeskId">The person's home desk (<see cref="P:ShiftManager.Models.AppUser.CompanyId"/>).</param>
@@ -24912,7 +24926,8 @@
             PT-37: the edit check that used to live inside the Blueprints page (<c>CheckEditGrantForShiftTypeAsync</c>), moved here unchanged
             so the legacy Table page can ask the same question. Two steps:
             <list type="number">
-              <item>Scope: the user needs an EditShiftTypes grant that covers the shift's scope (Area / Molecule / Company).</item>
+              <item>Scope: the user needs an EditShiftTypes grant that covers the shift's scope (Area / Molecule / Company); for an Area-scope
+              type the grant must really reach that area (see <c>HasGrantReachingAreaAsync</c>, L1).</item>
               <item>Job type: for a shift with a specific JobTypeId the user needs at least one EditShiftTypes grant whose JobTypeId is null
               (cross-job-type, e.g. a director) or equals the shift's. Global shifts (JobTypeId null) skip this step.</item>
             </list>
@@ -24920,6 +24935,16 @@
         </member>
         <member name="M:ShiftManager.Services.ShiftTypeEditPolicy.InsufficientPermissionsMessage">
             <summary>The generic refusal text, in the viewer's language.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.ShiftTypeEditPolicy.HasGrantReachingAreaAsync(System.Int32,System.Int32)">
+            <summary>
+            L1: an Area-scope shift type is "cross-molecule, AreaAdmin-level management only", but the answer of
+            <see cref="M:ShiftManager.Services.IGrantService.HasGrantWithScopeAsync(System.Int32,System.String,System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32})"/> to "areaId = X" also says yes to a holder of a MOLECULE-scoped grant at their own
+            molecule (its own-molecule fallback does not look at the area), whichever area X is. So the scope answer alone is not enough:
+            the user also needs a CanOwn EditShiftTypes grant that really reaches the type's area - an Area grant on that very area, or a
+            Project grant on the project the area belongs to. This only ever takes a yes away; the grant service itself is unchanged
+            (a change there touches every grant check and needs its own audited batch).
+            </summary>
         </member>
         <member name="T:ShiftManager.Services.ShiftTypeNames">
             <summary>

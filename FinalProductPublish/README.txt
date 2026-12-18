@@ -232,7 +232,7 @@ All dependencies are included. No internet connection required.
 
 Questions? See DEPLOYMENT_GUIDE.txt for comprehensive documentation.
 
-Version: v6.3.0
+Version: v6.3.1
 Package Date: 2026-12-18
 Package Size: 178 MB
 Deployment Type: Self-Contained

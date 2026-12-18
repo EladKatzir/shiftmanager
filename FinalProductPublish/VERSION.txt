@@ -1,12 +1,12 @@
 ﻿================================================================================
                     SHIFTMANAGER VERSION INFORMATION
-                           Version 6.3.0
+                           Version 6.3.1
 ================================================================================
 
-VERSION: 6.3.0
+VERSION: 6.3.1
 RELEASE DATE: 2026-12-18
-BUILD DATE: 2026-12-18 12:43:27 UTC
-GIT COMMIT: a0bdcb2
+BUILD DATE: 2026-12-18 14:44:50 UTC
+GIT COMMIT: 2222324
 GIT BRANCH: notes-excel
 
 PACKAGE INFORMATION:
@@ -231,7 +231,7 @@ BUILD INFORMATION
 ================================================================================
 
 Built By:       ShiftManager Automated Release Builder v1.0.0
-Build Date:     2026-12-18 12:43:27 UTC
+Build Date:     2026-12-18 14:44:50 UTC
 Build Type:     Release (optimized)
 Build Config:   Self-Contained
 Target Runtime: win-x64
@@ -247,7 +247,7 @@ Quality Assurance:
   âœ“ OFFLINE shift type confirmed
   âœ“ Package integrity verified
   âœ“ Documentation generated
-  âœ“ Git tagged: v6.3.0
+  âœ“ Git tagged: v6.3.1
 
 This package is READY FOR PRODUCTION DEPLOYMENT.
 
@@ -260,14 +260,14 @@ This package has been:
   âœ… Tested automatically with comprehensive checks
   âœ… Verified for completeness (565 files)
   âœ… Documented comprehensively (8 documentation files)
-  âœ… Tagged in version control (v6.3.0)
+  âœ… Tagged in version control (v6.3.1)
   âœ… Certified for air-gapped deployment
 
 Package Status: âœ… PRODUCTION READY
 
 Verified by: ShiftManager Automated Release Builder
-Date: 2026-12-18 12:43:27 UTC
-Git Commit: a0bdcb2
+Date: 2026-12-18 14:44:50 UTC
+Git Commit: 2222324
 
 ================================================================================
 LICENSE
