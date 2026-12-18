@@ -68,7 +68,7 @@ public sealed class BlueprintsPageKit : IDisposable
         Connection.Open();
         Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(Connection).Options;
         Db = new AppDbContext(Options);
-        Db.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(Db);
 
         Localization
             .Setup(l => l.ResolveShiftTypeNameAsync(It.IsAny<ShiftType>(), It.IsAny<int>(), It.IsAny<string>()))

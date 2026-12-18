@@ -61,7 +61,7 @@ public sealed class SidebarRuleWorld : IAsyncDisposable
     public static async Task<SidebarRuleWorld> CreateAsync(bool foreignKeys = false)
     {
         var world = new SidebarRuleWorld();
-        await world.Db.Database.EnsureCreatedAsync();
+        await SchemaTemplate.EnsureCreatedAsync(world.Db);
         world.Db.Companies.AddRange(
             new Company { Id = DeskAlhut, Name = "Alhut", Slug = "alhut", MoleculeId = MoleculeNorth },
             new Company { Id = DeskTzafona, Name = "Tzafona", Slug = "tzafona", MoleculeId = MoleculeNorth },

@@ -187,7 +187,7 @@ public sealed class CalendarAnnotationWorld : IDisposable
         Connection.Open();
         Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(Connection).Options;
         Db = new AppDbContext(Options);
-        Db.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(Db);
     }
 
     public static CalendarAnnotationWorld Create()

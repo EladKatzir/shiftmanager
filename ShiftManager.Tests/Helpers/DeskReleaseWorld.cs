@@ -45,7 +45,7 @@ public sealed class DeskReleaseWorld : IDisposable
         _conn.Open();
         _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options;
         using var schema = new AppDbContext(_options);
-        schema.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(schema);
     }
 
     public static DeskReleaseWorld Create()
