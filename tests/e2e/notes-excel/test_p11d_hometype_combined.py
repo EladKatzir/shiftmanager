@@ -42,6 +42,7 @@ import calendar
 import contextlib
 import datetime
 import html
+import io
 import json
 import os
 import re
@@ -235,6 +236,53 @@ OVERRIDE_STATE_JS = r"""() => {
           hidden: e.hidden, className: e.className, isOpen: e.classList.contains('is-open'), display: cs.display, visibility: cs.visibility, opacity: cs.opacity, editor: rect(e), textarea: rect(t),
           textareaVisible: vis(t), saveVisible: vis(document.getElementById('override-save-btn')), cancelVisible: vis(document.getElementById('override-cancel-btn')),
           hitIsEditor: !!top && e.contains(top), value: t.value, userName: (document.getElementById('override-user-name') || {}).textContent};
+}"""
+
+# Does the page itself overflow the viewport (a mobile browser then widens the layout viewport, and a fixed overlay centres on that wider box), and what overflows.
+LAYOUT_JS = r"""() => {
+  const cw = document.documentElement.clientWidth, vv = window.visualViewport;
+  const sk = (el) => (el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && String(el.className).split(' ')[0] ? '.' + String(el.className).split(' ')[0] : ''));
+  const off = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.closest('#override-editor') || el.closest('#appSidebar')) continue;       // the closed sidebar drawer sits off-canvas by design
+    const cs = getComputedStyle(el); if (cs.position === 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect(); if (r.width === 0 || r.height === 0) continue;
+    const by = Math.max(r.right - cw, 0 - r.left);
+    if (by > 1) off.push({el: sk(el), by: Math.round(by), left: Math.round(r.left), right: Math.round(r.right)});
+  }
+  off.sort((a, b) => b.by - a.by);
+  return {clientW: cw, innerW: window.innerWidth, scrollW: document.documentElement.scrollWidth, vvW: vv ? Math.round(vv.width) : null, vvScale: vv ? vv.scale : null, vvLeft: vv ? Math.round(vv.offsetLeft) : null,
+          dir: getComputedStyle(document.documentElement).direction, offenders: off.slice(0, 8), offenderCount: off.length};
+}"""
+
+# The open override editor as a user meets it: what a click on each control, on each card corner and on each viewport corner reaches (the sidebar must not
+# cover the card; the backdrop must cover everything else), what the backdrop and the card are painted with, and the reading direction.
+OVERRIDE_REACH_JS = r"""() => {
+  const e = document.getElementById('override-editor'), card = e.querySelector('.modal-content'), cr = card.getBoundingClientRect(), ecs = getComputedStyle(e), ccs = getComputedStyle(card);
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, er = e.getBoundingClientRect();
+  const sk = (el) => !el ? null : (el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && String(el.className).split(' ')[0] ? '.' + String(el.className).split(' ')[0] : ''));
+  const at = (x, y) => document.elementFromPoint(Math.min(Math.max(Math.round(x), 0), vw - 1), Math.min(Math.max(Math.round(y), 0), vh - 1));
+  const hits = {};
+  for (const id of ['override-dates', 'override-save-btn', 'override-cancel-btn', 'override-user-name']) {
+    const el = document.getElementById(id); if (!el) { hits[id] = {ok: false, hit: 'missing'}; continue; }
+    const r = el.getBoundingClientRect(), t = at(r.left + r.width / 2, r.top + r.height / 2);
+    hits[id] = {ok: !!t && (t === el || el.contains(t)), hit: sk(t)};
+  }
+  const cornerPts = [[cr.left + 16, cr.top + 16], [cr.right - 16, cr.top + 16], [cr.left + 16, cr.bottom - 16], [cr.right - 16, cr.bottom - 16]];   // inside the rounded corners
+  const cardCorners = cornerPts.map((p) => { const t = at(p[0], p[1]); return {ok: !!t && card.contains(t), hit: sk(t)}; });
+  const vpPts = [[2, 12], [vw - 3, 12], [2, vh - 3], [vw - 3, vh - 3], [vw / 2, 12], [2, vh / 2]];   // y = 12: the dark skip link (z-max, app-wide) peeks 4px at the top
+  const backdrop = vpPts.map((p) => { const t = at(p[0], p[1]); return {ok: t === e, hit: sk(t)}; });
+  const grid = [];     // a 16 x 9 grid over the viewport (below the skip link's peek): anything that is not the editor sits ABOVE the backdrop (it would not be dimmed)
+  for (let gy = 0; gy < 9; gy++) for (let gx = 0; gx < 16; gx++) { const t = at(2 + gx * (vw - 5) / 15, 12 + gy * (vh - 15) / 8); if (!t || !e.contains(t)) grid.push(sk(t)); }
+  const alpha = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean); return p.length > 3 ? parseFloat(p[3]) : 1; };
+  const sb = document.getElementById('appSidebar'), sbr = sb ? sb.getBoundingClientRect() : null;
+  const skip = document.querySelector('.skip-link'), skr = skip ? skip.getBoundingClientRect() : null;
+  return {gridUncovered: Array.from(new Set(grid)), skipLinkPeek: skr ? Math.round(skr.bottom) : null, hits: hits, cardCorners: cardCorners, backdrop: backdrop, viewport: [vw, vh], editorRect: [Math.round(er.left), Math.round(er.top), Math.round(er.width), Math.round(er.height)],
+          position: ecs.position, backdropBg: ecs.backgroundColor, cardBg: ccs.backgroundColor, cardAlpha: alpha(ccs.backgroundColor), cardOpacity: ccs.opacity,
+          cardW: Math.round(cr.width), cardH: Math.round(cr.height), editorZ: ecs.zIndex, sidebarZ: sb ? getComputedStyle(sb).zIndex : null,
+          sidebarRect: sbr ? [Math.round(sbr.left), Math.round(sbr.top), Math.round(sbr.right), Math.round(sbr.bottom)] : null,
+          sidebarOverlapsCardRect: !!sbr && sbr.width > 0 && !(sbr.right <= cr.left || sbr.left >= cr.right || sbr.bottom <= cr.top || sbr.top >= cr.bottom),
+          dir: getComputedStyle(document.documentElement).direction, activeId: document.activeElement ? document.activeElement.id : null};
 }"""
 
 # By Shift view of one coloured row + By User view of one person's cells: what is drawn, how readable.
@@ -591,6 +639,101 @@ class Run:
         check(self.problems, not st["isOpen"] and st["hidden"] and st["visibility"] == "hidden", f"{where}: Cancel did not close the override editor: {st}")
         check(self.problems, not page.locator("#override-dates").is_visible(), f"{where}: the textarea is still visible after Cancel")
         return st
+
+    def pixels(self, page):
+        """The colour of the rendered page at three points outside the override card (the bottom corners and the middle of the trailing edge)."""
+        from PIL import Image
+        vw, vh = page.evaluate("() => [document.documentElement.clientWidth, document.documentElement.clientHeight]")
+        im = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+        k = im.width / vw
+        return [im.getpixel((int(x * k), int(y * k))) for x, y in ((vw - 4, vh - 4), (4, vh - 4), (vw - 4, vh // 2))]
+
+    def override_combo(self, page, ht, uid, tag, lang, theme):
+        """The override editor opened for real at the current viewport / language / theme, then closed with a real Cancel click: on screen, reachable (the sidebar
+        does not cover it), the textarea takes focus and text, Save and Cancel pass Playwright's hit-test, the backdrop dims the page, the card is opaque and
+        every text of it reads at MIN_CONTRAST (the primary Save button apart: listed), a screenshot."""
+        where = f"override {tag} {lang} {theme}"
+        sel = f'[data-home-type-override][data-user-id="{uid}"]'
+        goto_wait_theme(page, theme)
+        page.locator(sel).scroll_into_view_if_needed()
+        before = self.pixels(page)
+        layout_closed = page.evaluate(LAYOUT_JS)
+        st = self.open_override(page, ht, uid, where)
+        after = self.pixels(page)
+        rc = page.evaluate(OVERRIDE_REACH_JS)
+        res = {"state": {k: st[k] for k in ("card", "viewport", "cardInViewport", "hitIsEditor", "editorTransform", "editorZ", "sidebarZ", "isOpen")}, "reach": rc, "pixelsBefore": before, "pixelsAfter": after,
+               "layoutEditorClosed": layout_closed, "layoutEditorOpen": page.evaluate(LAYOUT_JS)}
+        if rc.get("skipLinkPeek") is not None and rc["skipLinkPeek"] > 0:
+            self.notes.append(f"{where}: the skip link peeks {rc['skipLinkPeek']}px at the top of the page above the backdrop (app-wide dark-theme rule, components.css .skip-link; not the editor)")
+        bad = {k: h for k, h in rc["hits"].items() if not h["ok"]}
+        check(self.problems, not bad, f"{where}: a click at the centre of these controls does not reach them (the card is covered): {bad}")
+        covered = [c for c in rc["cardCorners"] if not c["ok"]]
+        check(self.problems, not covered, f"{where}: a card corner is covered by something that is not the card (the sidebar?): {rc['cardCorners']} (sidebar {rc['sidebarRect']}, z {rc['sidebarZ']}; editor z {rc['editorZ']})")
+        check(self.problems, int(rc["editorZ"]) > int(rc["sidebarZ"] or 0), f"{where}: the editor's layer {rc['editorZ']} is not above the sidebar's {rc['sidebarZ']}")
+        # the backdrop: a full-viewport fixed layer, rgba(0,0,0,.4), above everything else (every viewport corner / edge point hits the editor itself) and it really dims the pixels
+        check(self.problems, rc["position"] == "fixed" and rc["editorRect"] == [0, 0, rc["viewport"][0], rc["viewport"][1]], f"{where}: the editor does not cover the viewport: {rc['position']} {rc['editorRect']} in {rc['viewport']}")
+        check(self.problems, all(b["ok"] for b in rc["backdrop"]) and not rc["gridUncovered"], f"{where}: the backdrop does not cover the whole page (these sit above it: {rc['gridUncovered']}): {rc['backdrop']}")
+        check(self.problems, rc["backdropBg"].replace(" ", "") == "rgba(0,0,0,0.4)", f"{where}: the backdrop colour is {rc['backdropBg']!r}, expected rgba(0, 0, 0, 0.4)")
+        dim = [all(abs(a - round(b * 0.6)) <= 6 for a, b in zip(pa, pb)) for pa, pb in zip(after, before)]
+        res["dimmed"] = dim
+        check(self.problems, all(dim), f"{where}: the page is not dimmed by the backdrop: pixels before {before}, after {after} (expected 60% of each)")
+        check(self.problems, (rc["cardAlpha"] or 0) >= 0.99 and float(rc["cardOpacity"]) > 0.99, f"{where}: the card is translucent ({rc['cardBg']}, opacity {rc['cardOpacity']}): the page shows through the text")
+        check(self.problems, rc["dir"] == ("rtl" if lang == "he" else "ltr"), f"{where}: the page reads {rc['dir']}, expected {'rtl' if lang == 'he' else 'ltr'}")
+        # Playwright's own hit-test of a real click on Save and Cancel (nothing is pressed)
+        for btn in ("#override-save-btn", "#override-cancel-btn"):
+            try:
+                page.click(btn, trial=True, timeout=4000)
+            except PlaywrightTimeout as ex:
+                self.problems.append(f"{where}: a real click on {btn} would be blocked: {' | '.join(l.strip() for l in str(ex).splitlines()[:8] if l.strip() and 'waiting' not in l)[:240]}")
+        # the textarea takes a click (focus) and text; nothing is saved
+        orig = page.input_value("#override-dates")
+        try:
+            page.click("#override-dates", timeout=4000)
+            focus = page.evaluate("() => document.activeElement ? document.activeElement.id : null")
+            check(self.problems, focus == "override-dates", f"{where}: a click in the textarea does not focus it (the focus is on {focus!r})")
+            page.keyboard.type("9")
+            typed = page.input_value("#override-dates")
+            check(self.problems, len(typed) == len(orig) + 1 and "9" in typed, f"{where}: a typed character did not land in the textarea: {orig!r} -> {typed!r}")
+            res["textarea"] = {"focus": focus, "before": orig, "afterTyping": typed}
+        except PlaywrightTimeout:
+            self.problems.append(f"{where}: the textarea cannot be clicked for real")
+        page.fill("#override-dates", orig)
+        got = self.check_texts(where, page.evaluate(TEXTS_JS, "#override-editor"), key=f"override-editor-{tag}-{lang}-{theme}")
+        res["texts"] = len(got)
+        self.shot(page, f"override-open-{tag}-{lang}-{theme}")
+        self.close_override(page, f"{where} cancel")
+        gone = page.evaluate("() => { const e = document.getElementById('override-editor'); const t = document.elementFromPoint(2, 2); return {isOpen: e.classList.contains('is-open'), hidden: e.hidden, cornerHitsEditor: t === e}; }")
+        check(self.problems, not gone["isOpen"] and gone["hidden"] and not gone["cornerHitsEditor"], f"{where}: after Cancel the editor is still open / still covers the page: {gone}")
+        self.ev.setdefault("overrideMatrix", {})[f"{tag}/{lang}/{theme}"] = res
+        self.cov(f"override/matrix/{tag}")
+
+    def override_sizes(self, page, context, ht, uid):
+        """The editor at 1600x1000, 1280x720 and 375x812 as a narrow desktop window (the same page, resized), and at 375x812 as a touch phone (mobile emulation,
+        its own context), in English and Hebrew, light and dark."""
+        for tag, vp in (("1600x1000", {"width": 1600, "height": 1000}), ("1280x720", {"width": 1280, "height": 720}), ("375x812-window", {"width": 375, "height": 812})):
+            page.set_viewport_size(vp)
+            for lang, culture in (("en", "en-US"), ("he", "he-IL")):
+                set_culture(context, culture)
+                goto_ht(page, self.ids)
+                page.click(f'[data-home-type-users="{ht}"]')
+                for theme in THEMES:
+                    self.override_combo(page, ht, uid, tag, lang, theme)
+                goto_wait_theme(page, "light")
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        set_culture(context, "en-US")
+        # the phone: its own context (mobile emulation, touch, 2x), one per language
+        for lang, culture in (("en", "en-US"), ("he", "he-IL")):
+            mctx, mpage = self.login(ACTOR, culture=culture, viewport={"width": 375, "height": 812})
+            try:
+                goto_ht(mpage, self.ids)
+                mpage.click(f'[data-home-type-users="{ht}"]')
+                for theme in THEMES:
+                    self.override_combo(mpage, ht, uid, "375x812-phone", lang, theme)
+                goto_wait_theme(mpage, "light")
+            finally:
+                self.ctx.close_context(mctx, f"override-375-{lang}")
+        # the idle desktop context's culture goes back to what its next request will learn
+        set_culture(context, "en-US")
 
     def shot_at(self, page, name, row_id):
         """A screenshot with the given calendar row scrolled to the middle of the viewport (the label cell is what the evidence is about)."""
@@ -1230,8 +1373,9 @@ class Run:
             # --- override, through the REAL UI: open, (cancel), type dates, Save, the dates come back, the calendar shows them
             o1, o2 = self.today + datetime.timedelta(days=20), self.today + datetime.timedelta(days=27)
             goto_ht(page, ids)
+            override_floor = audit_floor()
             page.click(f'[data-home-type-users="{ht}"]')
-            st0 = self.open_override(page, ht, p_one, "override open", diag=True)
+            st0 = self.open_override(page, ht, p_one, "override open")
             ev["overrideEditorOpen"] = st0
             check(self.problems, st0["value"] == "" and (st0["userName"] or "").strip() != "", f"override open: a person without an override should open an empty editor naming them: {st0['value']!r} / {st0['userName']!r}")
             self.shot(page, "override-editor-open")
@@ -1269,6 +1413,13 @@ class Run:
             self.close_override(page, "override he cancel")
             set_culture(context, "en-US")
             self.cov("override/he")
+            # the same editor, opened for real and closed with a real Cancel, at three viewports x two languages x two themes (the person's saved dates are in it)
+            goto_ht(page, ids)
+            self.override_sizes(page, context, ht, p_one)
+            goto_ht(page, ids)
+            saved_rows = [r for r in audit_rows_after(override_floor) if r["Action"] == "HomeTypeOverrideSaved"]
+            check(self.problems, len(saved_rows) == 1, f"override: exactly ONE HomeTypeOverrideSaved row is expected for the whole override flow (the matrix only opens and cancels): {[compact(r) for r in saved_rows]}")
+            ev["overrideSavedRows"] = len(saved_rows)
             # the calendar shows the override's HOME rows (and none of the rotation's other days of those weeks)
             for d in (o1, o2):
                 ui.goto(page, week_url(ids, "shifts", sunday_of(d)))
