@@ -38,7 +38,7 @@ public static partial class AuditBulkScopeExtensions
         return null;
     }
 
-    [LoggerMessage(EventId = 19800, Level = LogLevel.Warning,
+    [LoggerMessage(EventId = 19900, Level = LogLevel.Warning,
         Message = "Audit capture not suppressed for '{Operation}': the caller left {Count} unsaved change(s) ({Types}) that the operation's save would also write; they and the operation's own rows are captured normally")]
     private static partial void LogPendingChanges(ILogger logger, string operation, int count, string types);
 }
