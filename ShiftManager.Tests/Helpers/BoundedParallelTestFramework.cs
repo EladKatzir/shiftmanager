@@ -13,7 +13,7 @@ namespace ShiftManager.Tests.Helpers;
 ///
 /// **Why.** With <c>MaxParallelThreads = N</c> xunit installs a synchronization context whose work queue is
 /// strictly first-in-first-out and has N worker threads, then posts the START of every test collection to it
-/// (about 1,500 of them in this suite) before anything runs. A test that awaits real asynchronous work (an
+/// (about 630 of them in this suite) before anything runs. A test that awaits real asynchronous work (an
 /// <c>HttpClient</c> call into <c>TestServer</c>, <c>Task.Delay</c>, file I/O) resumes by posting its
 /// continuation to that same queue, i.e. BEHIND every collection that has not started yet. The continuation
 /// then waits for the remaining queue to drain, which is minutes into a full run. Measured on the full suite
@@ -29,6 +29,18 @@ namespace ShiftManager.Tests.Helpers;
 /// <c>DisableParallelization</c> still run alone after the parallel ones (xunit's own logic), and
 /// <c>xUnit.ParallelizeTestCollections=false</c> still serializes everything: this class only changes how the
 /// parallel path is scheduled. No test, collection or fixture is changed.
+///
+/// **What N means now.** <c>xUnit.MaxParallelThreads=N</c> is the number of test COLLECTIONS in flight at once
+/// (like xunit 2.8's "conservative" mode), no longer the number of worker threads. A collection whose test
+/// awaits does not hold a thread while it waits, but it still holds its slot. ALWAYS pass an explicit value
+/// (for example <c>-- xUnit.MaxParallelThreads=8</c>): with none, xunit's default is the processor count, and on
+/// a 32-core machine a bare <c>dotnet test</c> would run 32 collections at once. A value of zero or less
+/// means unlimited, as in xunit.
+///
+/// **Version note.** This relies on <c>XunitTestAssemblyRunner.SetupSyncContext</c>, a protected virtual of
+/// xunit 2.x (the project pins 2.5.3). It is not part of xunit v3; drop this class when moving to v3. The test
+/// <c>BoundedParallelTestFrameworkRegistrationTests</c> fails if a rename or move of this class silently
+/// restores the stock framework.
 /// </summary>
 public sealed class BoundedParallelTestFramework : XunitTestFramework
 {
@@ -71,7 +83,7 @@ public sealed class BoundedParallelTestFramework : XunitTestFramework
         {
         }
 
-        // xunit calls this once, only on its parallel path, with the effective thread cap (the runner setting, the
+        // xunit calls this once, only on its parallel path, with the effective cap (the runner setting, the
         // assembly attribute, or the processor count). The stock implementation installs the FIFO sync context;
         // here it only sizes the semaphore. A cap of zero or less means "unlimited", as in xunit.
         protected override void SetupSyncContext(int maxParallelThreads)
@@ -89,7 +101,19 @@ public sealed class BoundedParallelTestFramework : XunitTestFramework
                 return await base.RunTestCollectionAsync(messageBus, testCollection, testCases, cancellationTokenSource);
             }
 
-            await slots.WaitAsync(cancellationTokenSource.Token);
+            try
+            {
+                await slots.WaitAsync(cancellationTokenSource.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // The run was cancelled (Ctrl+C, xUnit.StopOnFail) while this collection was still queued for a slot.
+                // Stock xunit 2.5.3 does not catch OperationCanceledException here, so letting it escape could crash the
+                // test host; a collection that never started contributes nothing, as in the stock runner.
+                return new RunSummary();
+            }
+
+            // The slot is taken from here on, so it is released in finally and only then.
             try
             {
                 return await base.RunTestCollectionAsync(messageBus, testCollection, testCases, cancellationTokenSource);
