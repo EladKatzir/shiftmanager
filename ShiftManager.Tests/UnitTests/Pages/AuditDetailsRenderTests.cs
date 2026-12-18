@@ -29,14 +29,13 @@ public sealed class AuditDetailsRenderTests
     private Task<string> RawAsync(string? details, CultureInfo? culture = null)
         => _renderer.RenderAsync<string?>(Partial, details, culture ?? English);
 
-    /// <summary>The text of each cell of each body row, tags removed and entities decoded.</summary>
-    private static List<string[]> BodyRows(string html)
+    /// <summary>Each body row as its cells joined with " | " (field, before, after), tags removed and entities decoded.</summary>
+    private static List<string> BodyRows(string html)
     {
         var body = Regex.Match(html, "<tbody>(?<b>.*?)</tbody>", RegexOptions.Singleline).Groups["b"].Value;
         return Regex.Matches(body, "<tr[^>]*>(?<r>.*?)</tr>", RegexOptions.Singleline)
-            .Select(m => Regex.Matches(m.Groups["r"].Value, "<t[hd][^>]*>(?<c>.*?)</t[hd]>", RegexOptions.Singleline)
-                .Select(c => WebUtility.HtmlDecode(Regex.Replace(c.Groups["c"].Value, "<[^>]+>", string.Empty)).Trim())
-                .ToArray())
+            .Select(m => string.Join(" | ", Regex.Matches(m.Groups["r"].Value, "<t[hd][^>]*>(?<c>.*?)</t[hd]>", RegexOptions.Singleline)
+                .Select(c => WebUtility.HtmlDecode(Regex.Replace(c.Groups["c"].Value, "<[^>]+>", string.Empty)).Trim())))
             .ToList();
     }
 
@@ -53,14 +52,14 @@ public sealed class AuditDetailsRenderTests
     [Fact]
     public async Task AModifiedRow_IsAFieldBeforeAfterTable_OfTheChangedFieldsOnly()
     {
-        var details = AuditChangeDetails.Build("Modified", new[] { "RowColor" },
+        var details = AuditChangeDetails.Build("Modified", new List<string> { "RowColor" },
             Values(("RowColor", "#112233"), ("Key", "CUSTOM_A")), Values(("RowColor", "#445566"), ("Key", "CUSTOM_A")));
 
         var html = await RawAsync(details);
 
         html.Should().Contain("<table class=\"audit-change-table\">").And.NotContain("<pre");
         HeaderCells(html).Should().Equal("Field", "Before", "After");
-        BodyRows(html).Should().ContainSingle().Which.Should().Equal("RowColor", "#112233", "#445566");
+        BodyRows(html).Should().Equal("RowColor | #112233 | #445566");
         html.Should().NotContain("CUSTOM_A", "an unchanged field is not part of the change");
         html.Should().Contain("<bdi>#112233</bdi>", "a value is isolated, so a hex colour or an English word does not reorder inside a Hebrew page");
     }
@@ -72,8 +71,8 @@ public sealed class AuditDetailsRenderTests
 
         var html = await RawAsync(details);
 
-        BodyRows(html).Should().Equal(new[] { new[] { "Count", "—", "3" }, new[] { "Name", "—", "Night" } },
-            (a, b) => a.SequenceEqual(b), "the fields are in ordinal order, and a side that does not exist is a dash");
+        // the fields are in ordinal order, and a side that does not exist is a dash
+        BodyRows(html).Should().Equal("Count | — | 3", "Name | — | Night");
     }
 
     [Fact]
@@ -83,18 +82,18 @@ public sealed class AuditDetailsRenderTests
 
         var html = await RawAsync(details);
 
-        BodyRows(html).Should().ContainSingle().Which.Should().Equal("Name", "Night", "—");
+        BodyRows(html).Should().Equal("Name | Night | —");
     }
 
     [Fact]
     public async Task ARedactedValue_SaysItWasNotRecorded_AndNeverShowsTheMarker()
     {
-        var details = AuditChangeDetails.Build("Modified", new[] { "Secret" },
+        var details = AuditChangeDetails.Build("Modified", new List<string> { "Secret" },
             Values(("Secret", AuditChangeDetails.ChangedValue)), Values(("Secret", AuditChangeDetails.ChangedValue)));
 
         var html = await RawAsync(details);
 
-        BodyRows(html).Should().ContainSingle().Which.Should().Equal("Secret", "(changed, value not recorded)", "(changed, value not recorded)");
+        BodyRows(html).Should().Equal("Secret | (changed, value not recorded) | (changed, value not recorded)");
         html.Should().NotContain("&lt;changed&gt;").And.NotContain("<changed>");
     }
 
@@ -108,7 +107,7 @@ public sealed class AuditDetailsRenderTests
         var without = await RawAsync(whole);
 
         withNote.Should().Contain("class=\"audit-change-truncated\"").And.Contain("Some values were shortened.");
-        BodyRows(withNote).Should().ContainSingle().Which.Should().Equal("A", "x", "y");
+        BodyRows(withNote).Should().Equal("A | x | y");
         without.Should().NotContain("audit-change-truncated").And.NotContain("shortened");
     }
 
@@ -203,20 +202,20 @@ public sealed class AuditDetailsRenderTests
     [Fact]
     public async Task EveryValueIsHtmlEncoded()
     {
-        var details = AuditChangeDetails.Build("Modified", new[] { "Note" },
+        var details = AuditChangeDetails.Build("Modified", new List<string> { "Note" },
             Values(("Note", "<script>alert(1)</script>")), Values(("Note", "\"quoted\" & <b>bold</b>")));
 
         var html = await RawAsync(details);
 
         html.Should().NotContain("<script>").And.NotContain("<b>bold</b>");
         html.Should().Contain("&lt;script&gt;alert(1)&lt;/script&gt;");
-        BodyRows(html).Should().ContainSingle().Which.Should().Equal("Note", "<script>alert(1)</script>", "\"quoted\" & <b>bold</b>");
+        BodyRows(html).Should().Equal("Note | <script>alert(1)</script> | \"quoted\" & <b>bold</b>");
     }
 
     [Fact]
     public async Task InHebrew_TheHeadingsTheLabelsAndTheBulkCountsAreHebrew()
     {
-        var table = await RawAsync(AuditChangeDetails.Build("Modified", new[] { "RowColor", "Secret" },
+        var table = await RawAsync(AuditChangeDetails.Build("Modified", new List<string> { "RowColor", "Secret" },
             Values(("RowColor", "#112233"), ("Secret", AuditChangeDetails.ChangedValue)),
             Values(("RowColor", "#445566"), ("Secret", AuditChangeDetails.ChangedValue))), Hebrew);
         var bulk = await RawAsync(AuditChangeDetails.BuildBulk(new Dictionary<string, IReadOnlyDictionary<string, int>>
@@ -226,11 +225,7 @@ public sealed class AuditDetailsRenderTests
         var truncated = await RawAsync("{\"v\":1,\"op\":\"Modified\",\"changed\":[\"A\"],\"before\":{\"A\":\"x\"},\"after\":{\"A\":\"y\"},\"truncated\":true}", Hebrew);
 
         HeaderCells(table).Should().Equal("שדה", "לפני", "אחרי");
-        BodyRows(table).Should().Equal(new[]
-        {
-            new[] { "RowColor", "#112233", "#445566" },
-            new[] { "Secret", "(שונה, הערך לא נשמר)", "(שונה, הערך לא נשמר)" },
-        }, (a, b) => a.SequenceEqual(b));
+        BodyRows(table).Should().Equal("RowColor | #112233 | #445566", "Secret | (שונה, הערך לא נשמר) | (שונה, הערך לא נשמר)");
         WebUtility.HtmlDecode(bulk).Should().Contain("שיבוץ משמרת (הוספה 3, הסרה 1)");
         WebUtility.HtmlDecode(truncated).Should().Contain("חלק מהערכים קוצרו.");
     }
@@ -243,7 +238,7 @@ public sealed class AuditDetailsRenderTests
 
         var html = await RawAsync(details);
 
-        BodyRows(html).Should().Equal(new[] { new[] { "Note", "—", "hi" }, new[] { "Other", "—", "5" } }, (a, b) => a.SequenceEqual(b));
+        BodyRows(html).Should().Equal("Note | — | hi", "Other | — | 5");
         html.Should().NotContain(">null<");
     }
 }

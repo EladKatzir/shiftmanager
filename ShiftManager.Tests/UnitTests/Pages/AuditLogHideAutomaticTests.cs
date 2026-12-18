@@ -100,7 +100,8 @@ public sealed class AuditLogHideAutomaticTests : IAsyncLifetime
             page.EntityType = spelling;
             await page.OnGetAsync();
 
-            page.AuditLogs.Select(a => a.Description).Should().BeEquivalentTo(new[] { "hand written desk", "captured desk" },
+            page.AuditLogs.Select(a => a.Description).Should().BeEquivalentTo(
+                new List<string> { "hand written desk", "captured desk" },
                 $"the entity filter '{spelling}' must find the row however its type was spelled");
         }
 

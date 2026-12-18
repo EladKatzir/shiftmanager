@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using FluentAssertions;
@@ -166,7 +167,7 @@ public sealed class AuditBulkScopeCallerTests
             db.HomeTypes.Add(new HomeType
             {
                 Id = 1, CompanyId = Desk, MoleculeId = 1, Name = "Rotation A", CreatedBy = Actor,
-                PatternJson = "[\"" + Monday.ToString("yyyy-MM-dd") + "\",\"" + Monday.AddDays(1).ToString("yyyy-MM-dd") + "\"]",
+                PatternJson = "[\"" + Monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\",\"" + Monday.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\"]",
             });
             await db.SaveChangesAsync();
         },

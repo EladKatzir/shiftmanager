@@ -56,7 +56,11 @@ public static class AuditLogFilter
         if (!string.IsNullOrWhiteSpace(entityType))
         {
             var entityLower = entityType.ToLowerInvariant();
+            // The comparison is TRANSLATED to SQL (LOWER(column) = @value); it is not run by .NET, so the culture and ordinal-comparison rules these
+            // analysers ask for do not apply, and string.Equals(.., OrdinalIgnoreCase) cannot be translated (the same pattern as UserApiService).
+#pragma warning disable CA1304, CA1311, CA1862
             query = query.Where(a => a.EntityType.ToLower() == entityLower);
+#pragma warning restore CA1304, CA1311, CA1862
         }
 
         if (!string.IsNullOrWhiteSpace(searchTerm))
