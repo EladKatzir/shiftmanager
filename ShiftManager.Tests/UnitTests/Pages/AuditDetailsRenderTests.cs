@@ -128,6 +128,23 @@ public sealed class AuditDetailsRenderTests
         items.Should().Equal("Chore (added 2)", "Shift Assignment (added 3, removed 1)");
     }
 
+    [Fact]
+    public async Task TheBulkList_IsolatesTheEntityName_SoARawEnglishNameDoesNotReorderInsideAHebrewLine()
+    {
+        // An entity type without a label shows its raw (English) name; inside a right-to-left line its neighbours' punctuation must not jump.
+        var details = AuditChangeDetails.BuildBulk(new Dictionary<string, IReadOnlyDictionary<string, int>>
+        {
+            ["Zebra"] = new Dictionary<string, int> { ["Added"] = 2 },
+            ["ShiftAssignment"] = new Dictionary<string, int> { ["Deleted"] = 1 },
+        });
+
+        var hebrew = WebUtility.HtmlDecode(await RawAsync(details, Hebrew));
+        var english = WebUtility.HtmlDecode(await RawAsync(details, English));
+
+        hebrew.Should().Contain("<li><bdi>Zebra</bdi> (הוספה 2)</li>").And.Contain("<li><bdi>שיבוץ משמרת</bdi> (הסרה 1)</li>");
+        english.Should().Contain("<li><bdi>Zebra</bdi> (added 2)</li>").And.Contain("<li><bdi>Shift Assignment</bdi> (removed 1)</li>");
+    }
+
     [Theory]
     [InlineData("{\"v\":1,\"op\":\"Bulk\"}")]
     [InlineData("{\"v\":1,\"op\":\"Bulk\",\"counts\":{}}")]
