@@ -42,7 +42,7 @@ public sealed class ShiftTabPageAuthorizationTests : IAsyncLifetime
     {
         var page = _kit.Page(new[] { K.M1 });
 
-        (await page.OnPostMoveAsync(_foreign, +1)).Should().BeOfType<ForbidResult>();
+        (await page.OnPostMoveAsync(_foreign, "1")).Should().BeOfType<ForbidResult>();
 
         await NothingChangedAsync();
     }
@@ -62,7 +62,7 @@ public sealed class ShiftTabPageAuthorizationTests : IAsyncLifetime
     {
         var page = _kit.Page(Array.Empty<int>());
 
-        (await page.OnPostMoveAsync(_own, +1)).Should().BeOfType<ForbidResult>();
+        (await page.OnPostMoveAsync(_own, "1")).Should().BeOfType<ForbidResult>();
 
         await NothingChangedAsync();
     }
@@ -82,7 +82,7 @@ public sealed class ShiftTabPageAuthorizationTests : IAsyncLifetime
     {
         var page = _kit.Page(new[] { K.M1 });
 
-        foreach (var delta in new[] { 0, 2, -2 })
+        foreach (var delta in new[] { "0", "2", "-2", "", "abc", "1.0", "1 1" })
             (await page.OnPostMoveAsync(_own, delta)).Should().BeOfType<BadRequestResult>($"delta {delta}");
 
         await NothingChangedAsync();
@@ -93,7 +93,7 @@ public sealed class ShiftTabPageAuthorizationTests : IAsyncLifetime
     {
         var page = _kit.Page(new[] { K.M1 });
 
-        (await page.OnPostMoveAsync(99_999, +1)).Should().BeOfType<NotFoundResult>();
+        (await page.OnPostMoveAsync(99_999, "1")).Should().BeOfType<NotFoundResult>();
         (await page.OnPostSetActiveAsync(99_999, false)).Should().BeOfType<NotFoundResult>();
 
         await NothingChangedAsync();
