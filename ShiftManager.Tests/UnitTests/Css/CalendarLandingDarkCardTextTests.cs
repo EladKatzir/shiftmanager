@@ -17,9 +17,6 @@ public class CalendarLandingDarkCardTextTests
 {
     private static readonly string[] Cards = { "shifts", "chores", "oncall" };
 
-    // The hover rule of site.css the card text must beat: ":root[data-theme="dark"] a:hover" = (0,3,1).
-    private static readonly (int Ids, int Classes, int Types) LinkHover = (0, 3, 1);
-
     private static List<CssRule> Rules() =>
         CssRuleReader.Parse(CssTestHelpers.ReadRepoFile("wwwroot", "css", "calendar-landing.css"));
 
@@ -43,6 +40,7 @@ public class CalendarLandingDarkCardTextTests
     [InlineData("")]
     [InlineData(":hover")]
     [InlineData(":focus-visible")]
+    [InlineData(":active")]
     public void TheShiftsChoresAndOnCallCards_TakeADarkInk_InTheExplicitDarkTheme(string state)
     {
         var rules = Rules();
@@ -53,14 +51,15 @@ public class CalendarLandingDarkCardTextTests
             var rule = rules.SingleOrDefault(r => r.Selector == selector && r.AtContext.Length == 0);
             rule.Should().NotBeNull($"{selector} sets the card text (the shared dark link rule would otherwise win)");
             rule!.Get("color").Should().Be("#0F172A");
-            CssRuleReader.Compare(CssRuleReader.Specificity(selector), LinkHover).Should().BeGreaterThanOrEqualTo(0,
-                $"{selector} must not lose to :root[data-theme=\"dark\"] a:hover");
+            rule.Declaration("color")!.Important.Should().BeTrue("components.css turns an anchor's :hover (0,5,1) and :active (0,4,1) text into the primary colour in every theme");
         }
     }
 
     [Theory]
     [InlineData("")]
     [InlineData(":hover")]
+    [InlineData(":focus-visible")]
+    [InlineData(":active")]
     public void TheShiftsChoresAndOnCallCards_TakeTheSameInk_InTheSystemDarkScheme(string state)
     {
         var rules = Rules();
@@ -71,6 +70,7 @@ public class CalendarLandingDarkCardTextTests
             var rule = rules.SingleOrDefault(r => r.Selector == selector && r.AtContext.Contains("prefers-color-scheme: dark", StringComparison.Ordinal));
             rule.Should().NotBeNull($"{selector} inside the dark media query");
             rule!.Get("color").Should().Be("#0F172A");
+            rule.Declaration("color")!.Important.Should().BeTrue();
         }
     }
 
