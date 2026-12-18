@@ -17161,6 +17161,12 @@
   <data name="Annotation_ContextIndicator" xml:space="preserve">
     <value>יש הערות או טקסט ליום או למשמרת</value>
   </data>
+  <data name="Calendar_QualificationsChipLabel" xml:space="preserve">
+    <value>הסמכות: {0}</value>
+  </data>
+  <data name="Calendar_HomeTypeSubLabelTitle" xml:space="preserve">
+    <value>סבב בית: {0}</value>
+  </data>
   <data name="Annotation_PopoverFailed" xml:space="preserve">
     <value>לא ניתן לטעון את הטקסט.</value>
   </data>

@@ -7,7 +7,7 @@
 /* ========================================
    Import Modular CSS Files
    ======================================== */
-/* css-bundle: 01a0913171ca - hash of the files imported below; ShiftManager.Tests SiteCssBundleStampTests prints the value to set when one of them changes. Do not remove: it changes THIS file, so the immutable ?v= of /css/site.css changes and returning browsers fetch the new imports (DEP-1). */
+/* css-bundle: 73a62736d066 - hash of the files imported below; ShiftManager.Tests SiteCssBundleStampTests prints the value to set when one of them changes. Do not remove: it changes THIS file, so the immutable ?v= of /css/site.css changes and returning browsers fetch the new imports (DEP-1). */
 @import url('tokens.css');
 @import url('components.css');
 @import url('navigation.css');

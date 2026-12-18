@@ -169,7 +169,16 @@
         var widest = 0;
         Array.prototype.forEach.call(
             grid.querySelectorAll('.excel-calendar__row-label-name, .excel-calendar__row-sublabel'),
-            function (el) { if (el.scrollWidth > widest) widest = el.scrollWidth; });
+            function (el) {
+                var w = el.scrollWidth;
+                // A qualification chip sits beside the name on the same line, so that line needs both (the chip is capped by its CSS max-width).
+                var chips = el.classList.contains('excel-calendar__row-label-name') ? el.nextElementSibling : null;
+                if (chips && chips.classList.contains('excel-calendar__row-chips') && chips.firstElementChild) {
+                    var chip = chips.firstElementChild;
+                    w += Math.min(chip.scrollWidth, parseFloat(getComputedStyle(chip).maxWidth) || chip.scrollWidth) + 6;
+                }
+                if (w > widest) widest = w;
+            });
         if (!widest) return;
 
         var pad = 0;
