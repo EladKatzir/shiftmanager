@@ -725,8 +725,413 @@ def _drop_triggers(run):
         fixture_ddl(f"DROP TRIGGER IF EXISTS {name}", run.label)
 
 
+# ==============================================================================================================================
+# generic helpers for the B1 / B3-5 / B3-6 sections
+# ==============================================================================================================================
+def purge(run, table, where, params=()):
+    """Delete the rows of ``table`` matching ``where`` AND everything that references them (children first, via the schema's own foreign keys).
+    Never cascades into Users or AuditLogs (a reference from them is set aside by the caller first); every statement is one labelled DELETE."""
+    fks = {}
+    for (t,) in [(r["name"],) for r in db.q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]:
+        for fk in db.q(f"PRAGMA foreign_key_list({t})"):
+            fks.setdefault(fk["table"], []).append((t, fk["from"], fk["to"] or "Id"))
+    seen = set()
+
+    def rec(tab, cond, prm):
+        key = (tab, cond, tuple(prm))
+        if key in seen:
+            return
+        seen.add(key)
+        for child, col, parent_col in fks.get(tab, []):
+            if child in ("Users", "AuditLogs"):
+                n = db.scalar(f"SELECT COUNT(*) FROM {child} WHERE {col} IN (SELECT {parent_col} FROM {tab} WHERE {cond})", tuple(prm))
+                if n:
+                    raise RuntimeError(f"purge {tab}: {child}.{col} still references {n} row(s); clear it first")
+                continue
+            rec(child, f"{col} IN (SELECT {parent_col} FROM {tab} WHERE {cond})", prm)
+        db.fixture_write(f"DELETE FROM {tab} WHERE {cond}", tuple(prm), label=run.label)
+
+    rec(table, where, list(params))
+
+
+def max_id(table):
+    return db.scalar(f"SELECT COALESCE(MAX(Id), 0) FROM {table}") or 0
+
+
+def d27_step(run, label, fn, action, entity, *, name=None, subject=None, desk=None, auto=None, no_auto_of=(), extra_hand=()):
+    """Run ``fn`` and check the ONE hand-written row it must leave.  ``auto`` names an entity that must also show an Auto row (None = not asserted);
+    ``no_auto_of`` lists entities that must NOT show any Auto row (the bulk scope's job)."""
+    floor = audit_floor()
+    res = fn()
+    rows = rows_after(floor)
+    note_rows(run.evidence, f"b1/{label}", rows)
+    if isinstance(res, dict):
+        run.evidence.setdefault("b1_responses", {})[label] = {"http": res.get("status"), "body": (res.get("body") or res.get("text") or "")[:240]}
+    mine = [x for x in hand(rows) if x["Action"] not in ("LoginSucceeded",) and x["Action"] not in extra_hand]
+    problems = run.problems
+    named = [x for x in mine if x["Action"] == action]
+    check(problems, len(named) == 1, f"b1 {label}: exactly ONE {action} row expected, found {len(named)}; rows: {[compact(x) for x in rows]!r}")
+    others = [x for x in mine if x["Action"] != action]
+    check(problems, not others, f"b1 {label}: no other hand-written row besides {action}: {[compact(x) for x in others]!r}")
+    if named:
+        x = named[0]
+        check(problems, x["EntityType"] == entity, f"b1 {label}: EntityType should be {entity}: {compact(x)}")
+        check(problems, x["EntityId"] not in (None, 0) or action in ("EmailTemplateAppliedToAllDesks",), f"b1 {label}: the row should carry an EntityId: {compact(x)}")
+        if name:
+            check(problems, name in (x["Description"] or ""), f"b1 {label}: the Description should name {name!r}: {x['Description']!r}")
+        if subject is not None:
+            check(problems, x["SubjectUserId"] == subject, f"b1 {label}: SubjectUserId should be {subject}: {compact(x)}")
+        if desk is not None:
+            check(problems, x["CompanyId"] == desk, f"b1 {label}: the row should be filed under desk {desk}: {compact(x)}")
+    if auto:
+        got = [x for x in autos(rows) if x["Action"].split(":")[1] == auto]
+        check(problems, bool(got), f"b1 {label}: an Auto:{auto}:* row should accompany the hand-written row: {[x['Action'] for x in autos(rows)]!r}")
+    for ent in no_auto_of:
+        got = [x for x in autos(rows) if x["Action"].split(":")[1] == ent]
+        check(problems, not got, f"b1/b3-6 {label}: the bulk scope must leave NO Auto:{ent} row: {len(got)} found, first {[compact(x) for x in got[:2]]!r}")
+    return res, rows
+
+
+def ht_fields(run, name, days=("Tuesday", "Wednesday")):
+    return [("Name", name), ("NameHe", name + "-he"), ("CreateMoleculeId", str(run.ids.mol)), ("RuleCycleWeeks", "1"), ("RuleWeekOffsets", "0"),
+            ("RuleAnchor", run.w.d(0))] + [("RuleHomeDays", d) for d in days]
+
+
+def home_rows(user, lo, hi):
+    """The user's HOME* assignments in [lo, hi]: (date, key, SourceTimeOffRequestId)."""
+    return [(r["WorkDate"], r["Key"], r["SourceTimeOffRequestId"]) for r in db.q(
+        "SELECT si.WorkDate, st.Key, sa.SourceTimeOffRequestId FROM ShiftAssignments sa JOIN ShiftInstances si ON si.Id = sa.ShiftInstanceId "
+        "JOIN ShiftTypes st ON st.Id = si.ShiftTypeId WHERE sa.UserId = ? AND st.Key LIKE 'HOME%' AND si.WorkDate BETWEEN ? AND ? ORDER BY si.WorkDate, st.Key",
+        (user, lo, hi))]
+
+
+# ==============================================================================================================================
+# B1 + B3-6: one named row per D27 area; generation / import / purge leave only their hand-written row
+# ==============================================================================================================================
+def sec_b1_d27(run):
+    ids, w, evidence, problems = run.ids, run.w, run.evidence, run.problems
+    page, owner = run.pages[ACTOR], run.pages[OWNER]
+    L = run.label
+    desk = ids.desk
+    fl = {t: max_id(t) for t in ("ShiftPrograms", "MasterPrograms", "HomeTypes", "DutyRotations", "VacationApprovalRules", "DistributionLists",
+                                 "Announcements", "EmailTemplateCustomizations", "ShiftInstances", "ShiftAssignments", "ShiftTypes")}
+    run.cleanups.append(("b1 fixtures", lambda: _clean_b1(run, fl)))
+    gen_from, gen_to = w.d(21), w.d(27)
+
+    # ---- Programs
+    ui.goto(page, "/Owner/Programs")
+    P = "/Owner/Programs?handler="
+    d27_step(run, "program-create", lambda: post_form(page, P + "CreateProgram", [("ProgramName", f"{L}-prog"), ("ShiftTypeId", str(ids.st_morning)), ("SelectedDays", "Monday"),
+                                                                                     ("SelectedDays", "Tuesday"), ("DefaultStaffing", "1"), ("PerDayStaffingJson", "{}")]),
+             "ShiftProgramCreated", "ShiftProgram", name=f"{L}-prog", desk=desk, auto="ShiftProgram")
+    prog = db.scalar("SELECT Id FROM ShiftPrograms WHERE Name = ?", (f"{L}-prog",))
+    check(problems, bool(prog), "b1: the QA program was not created")
+    if prog:
+        ui.goto(page, "/Owner/Programs")
+        d27_step(run, "program-update", lambda: post_form(page, P + "UpdateProgram", [("EditProgramId", str(prog)), ("ProgramName", f"{L}-prog2"), ("ShiftTypeId", str(ids.st_morning)),
+                                                                                      ("SelectedDays", "Monday"), ("SelectedDays", "Tuesday"), ("SelectedDays", "Wednesday"),
+                                                                                      ("DefaultStaffing", "2"), ("PerDayStaffingJson", "{}")]),
+                 "ShiftProgramUpdated", "ShiftProgram", name=f"{L}-prog2", desk=desk, auto="ShiftProgram")
+        ui.goto(page, "/Owner/Programs")
+        _, rows = d27_step(run, "program-generate", lambda: post_form(page, P + "GenerateInstances", [("GenerateProgramId", str(prog)), ("GenerateStartDate", gen_from),
+                                                                                                     ("GenerateEndDate", gen_to), ("OverwriteExisting", "false")]),
+                           "ShiftProgramGenerated", "ShiftProgram", name=f"{L}-prog2", desk=desk, no_auto_of=("ShiftInstance", "ShiftAssignment"))
+        evidence["b3_6_program_generate"] = {"rows": [compact(x) for x in rows], "autos": [x["Action"] for x in autos(rows)],
+                                             "instancesCreated": db.count("ShiftInstances", "Id > ?", (fl["ShiftInstances"],))}
+        check(problems, evidence["b3_6_program_generate"]["instancesCreated"] > 0, "b3-6: the program generation created no instance (nothing to prove)")
+
+        # ---- Master programs (needs the program)
+        ui.goto(page, "/Owner/MasterPrograms")
+        M = "/Owner/MasterPrograms?handler="
+        d27_step(run, "master-create", lambda: post_form(page, M + "CreateMasterProgram", [("MasterProgramName", f"{L}-master"), ("MasterProgramDescription", "QA"), ("SelectedProgramIds", str(prog))]),
+                 "MasterProgramCreated", "MasterProgram", name=f"{L}-master", desk=desk, auto="MasterProgram")
+        mp = db.scalar("SELECT Id FROM MasterPrograms WHERE Name = ?", (f"{L}-master",))
+        check(problems, bool(mp), "b1: the QA master program was not created")
+        if mp:
+            ui.goto(page, "/Owner/MasterPrograms")
+            d27_step(run, "master-update", lambda: post_form(page, M + "UpdateMasterProgram", [("EditMasterProgramId", str(mp)), ("MasterProgramName", f"{L}-master2"),
+                                                                                              ("MasterProgramDescription", "QA2"), ("SelectedProgramIds", str(prog))]),
+                     "MasterProgramUpdated", "MasterProgram", name=f"{L}-master2", desk=desk, auto="MasterProgram")
+            ui.goto(page, "/Owner/MasterPrograms")
+            _, rows = d27_step(run, "master-generate", lambda: post_form(page, M + "GenerateFromMaster", [("GenerateMasterProgramId", str(mp)), ("GenerateStartDate", w.d(28)),
+                                                                                                        ("GenerateEndDate", w.d(34)), ("OverwriteExisting", "false")]),
+                               "MasterProgramGenerated", "MasterProgram", name=f"{L}-master2", desk=desk, no_auto_of=("ShiftInstance", "ShiftAssignment"))
+            evidence["b3_6_master_generate"] = {"rows": [compact(x) for x in rows], "autos": [x["Action"] for x in autos(rows)]}
+            ui.goto(page, "/Owner/MasterPrograms")
+            d27_step(run, "master-delete", lambda: post_form(page, M + f"DeleteMasterProgram&masterProgramId={mp}", []), "MasterProgramDeleted", "MasterProgram",
+                     name=f"{L}-master2", desk=desk)
+        ui.goto(page, "/Owner/Programs")
+        d27_step(run, "program-delete", lambda: post_form(page, P + f"DeleteProgram&programId={prog}", []), "ShiftProgramDeleted", "ShiftProgram", name=f"{L}-prog2", desk=desk)
+
+    # ---- Home types (the full lifecycle; the vacation section makes its own)
+    ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+    H = f"/Admin/HomeTypes?MoleculeId={ids.mol}&handler="
+    d27_step(run, "hometype-create", lambda: post_form(page, H + "Create", ht_fields(run, f"{L}-ht")), "HomeTypeCreated", "HomeType", name=f"{L}-ht", auto="HomeType")
+    ht = db.scalar("SELECT Id FROM HomeTypes WHERE Name = ?", (f"{L}-ht",))
+    check(problems, bool(ht), "b1: the QA home type was not created")
+    if ht:
+        ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+        d27_step(run, "hometype-edit", lambda: post_form(page, H + "Edit", [("EditId", str(ht)), ("EditName", f"{L}-ht2"), ("EditNameHe", f"{L}-ht2-he"), ("RuleCycleWeeks", "1"), ("RuleWeekOffsets", "0"),
+                                                                                  ("RuleAnchor", w.d(0)), ("RuleHomeDays", "Tuesday"), ("RuleHomeDays", "Wednesday")]),
+                 "HomeTypeUpdated", "HomeType", name=f"{L}-ht2", auto="HomeType")
+        ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+        d27_step(run, "hometype-toggle-off", lambda: post_form(page, H + f"ToggleActive&id={ht}", []), "HomeTypeActiveChanged", "HomeType", name=f"{L}-ht2", auto="HomeType")
+        d27_step(run, "hometype-toggle-on", lambda: post_form(page, H + f"ToggleActive&id={ht}", []), "HomeTypeActiveChanged", "HomeType", name=f"{L}-ht2", auto="HomeType")
+        d27_step(run, "hometype-assign", lambda: post_form(page, H + "AssignUsers", [("AssignHomeTypeId", str(ht)), ("AssignUserIds", str(ids.subject2))]),
+                 "HomeTypeUsersAssigned", "HomeType", name=f"{L}-ht2", subject=ids.subject2, no_auto_of=("ShiftAssignment", "ShiftInstance"))
+        _, rows = d27_step(run, "hometype-generate", lambda: post_form(page, H + "Generate", [("GenerateHomeTypeId", str(ht)), ("GenerateStartDate", w.d(0)),
+                                                                                                ("GenerateEndDate", w.d(13)), ("GenerateMode", "keep")]),
+                           "HomeTypeGenerated", "HomeType", name=f"{L}-ht2", no_auto_of=("ShiftAssignment", "ShiftInstance"))
+        homes = home_rows(ids.subject2, w.d(0), w.d(13))
+        evidence["b3_6_hometype_generate"] = {"rows": [compact(x) for x in rows], "autos": [x["Action"] for x in autos(rows)], "homeRows": len(homes)}
+        check(problems, len(homes) >= 2, f"b3-6: the generation should create HOME rows for the assigned person (found {len(homes)})")
+        floor = audit_floor()
+        ov = ui.api_post(page, "/Admin/HomeTypes?handler=SaveOverride", {"UserId": ids.subject2, "HomeTypeId": ht, "Dates": [w.d(4)]}, allow_reload_prone=True)
+        rows = rows_after(floor)
+        note_rows(evidence, "b1/hometype-override", rows)
+        named = [x for x in rows if x["Action"] == "HomeTypeOverrideSaved"]
+        check(problems, ov["status"] == 200 and len(named) == 1, f"b1 hometype-override: one HomeTypeOverrideSaved row expected (HTTP {ov['status']} {ov['body'][:120]}): {[compact(x) for x in rows]!r}")
+        d27_step(run, "hometype-unassign", lambda: post_form(page, H + "UnassignUser", [("UnassignHomeTypeId", str(ht)), ("UnassignUserId", str(ids.subject2))]),
+                 "HomeTypeUserUnassigned", "HomeType", name=f"{L}-ht2", subject=ids.subject2, no_auto_of=("ShiftAssignment", "ShiftInstance"))
+        d27_step(run, "hometype-delete", lambda: post_form(page, H + f"Delete&id={ht}", []), "HomeTypeDeleted", "HomeType", name=f"{L}-ht2", no_auto_of=("ShiftAssignment", "ShiftInstance"))
+
+    # ---- Duty rotation
+    ui.goto(page, "/Admin/DutyRotation")
+    D = "/Admin/DutyRotation?handler="
+    d27_step(run, "rotation-create", lambda: post_form(page, D + "Create", [("RotationName", f"{L}-rot"), ("SelectedDutyType", "Hakam"), ("SelectedFrequency", "Weekly"),
+                                                                              ("FormIncludeWeekends", "false"), ("FormMaxConsecutive", "1")]),
+             "DutyRotationCreated", "DutyRotation", name=f"{L}-rot", auto="DutyRotation")
+    rot = db.scalar("SELECT Id FROM DutyRotations WHERE Name = ?", (f"{L}-rot",))
+    check(problems, bool(rot), "b1: the QA duty rotation was not created")
+    if rot:
+        ui.goto(page, f"/Admin/DutyRotation?rotationId={rot}")
+        d27_step(run, "rotation-update", lambda: post_form(page, D + "Update", [("EditRotationId", str(rot)), ("EditName", f"{L}-rot2"), ("EditFrequency", "Biweekly"),
+                                                                                  ("EditIncludeWeekends", "false"), ("EditMaxConsecutive", "2"), ("EditIsActive", "true")]),
+                 "DutyRotationUpdated", "DutyRotation", name=f"{L}-rot2", auto="DutyRotation")
+        for u in (ids.subject, ids.subject2):
+            d27_step(run, f"rotation-add-{u}", lambda u=u: post_form(page, D + "AddUser", [("QueueRotationId", str(rot)), ("QueueUserId", str(u))]),
+                     "DutyRotationMemberAdded", "DutyRotation", name=f"{L}-rot2", subject=u)
+        d27_step(run, "rotation-reorder", lambda: post_form(page, D + "ReorderQueue", [("QueueRotationId", str(rot)), ("ReorderUserIds", f"{ids.subject2},{ids.subject}")]),
+                 "DutyRotationReordered", "DutyRotation", name=f"{L}-rot2")
+        d27_step(run, "rotation-remove", lambda: post_form(page, D + "RemoveUser", [("QueueRotationId", str(rot)), ("QueueUserId", str(ids.subject))]),
+                 "DutyRotationMemberRemoved", "DutyRotation", name=f"{L}-rot2", subject=ids.subject)
+        d27_step(run, "rotation-delete", lambda: post_form(page, D + f"Delete&id={rot}", []), "DutyRotationDeleted", "DutyRotation", name=f"{L}-rot2")
+
+    # ---- Approval rules (Owner: Grant:SystemConfiguration); filed under the RULE's desk, not the claim's
+    ui.goto(owner, "/Admin/Settings/ApprovalRules")
+    R = "/Admin/Settings/ApprovalRules?handler="
+    owner_desk = db.scalar("SELECT CompanyId FROM Users WHERE Id = ?", (run.uid(OWNER),))
+    d27_step(run, "rule-create", lambda: post_form(owner, R + "Create", [("Form.JobTypeId", str(ids.jt)), ("Form.ApproverUserId", str(run.uid(ACTOR))), ("Form.ApproverGrantKey", "ApproveVacations"),
+                                                                           ("Form.MaxAutoApproveDays", "0"), ("Form.ExtendedLeaveDaysThreshold", "5"), ("Form.Priority", "9")]),
+             "ApprovalRuleCreated", "VacationApprovalRule", name="approval rule for job type", desk=owner_desk, auto="VacationApprovalRule")
+    rule = db.scalar("SELECT Id FROM VacationApprovalRules WHERE Id > ? ORDER BY Id DESC LIMIT 1", (fl["VacationApprovalRules"],))
+    check(problems, bool(rule), "b1: the QA approval rule was not created")
+    if rule:
+        ui.goto(owner, "/Admin/Settings/ApprovalRules")
+        d27_step(run, "rule-update", lambda: post_form(owner, R + "Update", [("Form.Id", str(rule)), ("Form.JobTypeId", str(ids.jt)), ("Form.ApproverUserId", str(run.uid(ACTOR))),
+                                                                              ("Form.ApproverGrantKey", "ApproveVacations"), ("Form.MaxAutoApproveDays", "1"),
+                                                                              ("Form.ExtendedLeaveDaysThreshold", "5"), ("Form.Priority", "9"), ("Form.IsActive", "true")]),
+                 "ApprovalRuleUpdated", "VacationApprovalRule", name="approval rule for job type", desk=owner_desk, auto="VacationApprovalRule")
+        d27_step(run, "rule-delete", lambda: post_form(owner, R + f"Delete&ruleId={rule}", []), "ApprovalRuleDeleted", "VacationApprovalRule", name="approval rule for job type", desk=owner_desk)
+
+    # ---- Distribution lists (JSON)
+    ui.goto(page, week_url(run))     # the manager modal lives on the Shifts calendar; the handler page itself has no antiforgery token
+    DL = "/Calendar/ManageDistributionLists?handler="
+    d27_step(run, "list-create", lambda: ui.api_post(page, DL + "Create", {"MoleculeId": ids.mol, "Name": f"{L}-list", "UserIds": [ids.subject, ids.subject2]}, allow_reload_prone=True),
+             "DistributionListCreated", "DistributionList", name=f"{L}-list", auto="DistributionList")
+    lst = db.scalar("SELECT Id FROM DistributionLists WHERE Name = ?", (f"{L}-list",))
+    check(problems, bool(lst), "b1: the QA distribution list was not created")
+    if lst:
+        _, rows = d27_step(run, "list-update", lambda: ui.api_post(page, DL + "Update", {"ListId": lst, "Name": f"{L}-list2", "UserIds": [ids.subject]}, allow_reload_prone=True),
+                           "DistributionListUpdated", "DistributionList", name=f"{L}-list2")
+        upd = [x for x in rows if x["Action"] == "DistributionListUpdated"]
+        check(problems, bool(upd) and "-1" in (upd[0]["Description"] or ""), f"b1 list-update: the row should count the members (+0 / -1): {[x['Description'] for x in upd]!r}")
+        d27_step(run, "list-delete", lambda: ui.api_post(page, DL + "Delete", {"ListId": lst}, allow_reload_prone=True), "DistributionListDeleted", "DistributionList", name=f"{L}-list2")
+
+    # ---- Announcements (title only, never the text)
+    ui.goto(page, "/Admin/Announcements")
+    A = "/Admin/Announcements?handler="
+    text = f"{L} ANNOUNCE-BODY"
+    d27_step(run, "announcement-create", lambda: post_form(page, A + "Create", [("Title", f"{L}-ann"), ("AnnouncementContent", text), ("Scope", "0"), ("IsPinned", "false")]),
+             "AnnouncementCreated", "Announcement", name=f"{L}-ann", auto="Announcement")
+    ann = db.scalar("SELECT Id FROM Announcements WHERE Title = ?", (f"{L}-ann",))
+    check(problems, bool(ann), "b1: the QA announcement was not created")
+    if ann:
+        ui.goto(page, "/Admin/Announcements")
+        d27_step(run, "announcement-toggle", lambda: post_form(page, A + f"ToggleActive&id={ann}", []), "AnnouncementActiveChanged", "Announcement", name=f"{L}-ann", auto="Announcement")
+        d27_step(run, "announcement-delete", lambda: post_form(page, A + f"Delete&id={ann}", []), "AnnouncementDeleted", "Announcement", name=f"{L}-ann")
+        check(problems, all("ANNOUNCE-BODY" not in ((x["Details"] or "") + (x["Description"] or "")) for x in rows_after(fl_floor(run))), "b1: the announcement text appears in no audit row")
+
+    # ---- E-mail templates (Owner): the TYPE only, never the text
+    ui.goto(owner, "/Owner/EmailTemplates")
+    E = "/Owner/EmailTemplates?handler="
+    body = f"{L} EMAIL-BODY"
+    d27_step(run, "template-save", lambda: post_form(owner, E + "SaveTemplate", [("EditingTemplateType", "ShiftAssigned"), ("CustomMessage", body), ("IsEnabled", "true"), ("IsEnabled", "false")]),
+             "EmailTemplateSaved", "EmailTemplate", name="ShiftAssigned", auto="EmailTemplate")
+    ui.goto(owner, "/Owner/EmailTemplates")
+    d27_step(run, "template-apply-all", lambda: post_form(owner, E + "ApplyToAllCompanies", [("EditingTemplateType", "ShiftChanged"), ("CustomMessage", body), ("IsEnabled", "true"), ("IsEnabled", "false")]),
+             "EmailTemplateAppliedToAllDesks", "EmailTemplate", name="ShiftChanged")
+    ui.goto(owner, "/Owner/EmailTemplates")
+    d27_step(run, "template-reset", lambda: post_form(owner, E + "ResetTemplate&templateType=ShiftAssigned", []), "EmailTemplateReset", "EmailTemplate", name="ShiftAssigned")
+    check(problems, all("EMAIL-BODY" not in ((x["Details"] or "") + (x["Description"] or "")) for x in rows_after(fl_floor(run))), "b1: the e-mail template text appears in no audit row")
+
+    # ---- the whole B1 run: every Auto row of it is clean of forbidden properties
+    scan_forbidden(problems, autos(rows_after(fl_floor(run))), "b1/scan")
+
+
+def fl_floor(run):
+    return run.floors["AuditLogs"]
+
+
+def _clean_b1(run, fl):
+    users_with = db.q("SELECT Id FROM Users WHERE HomeTypeId IS NOT NULL AND HomeTypeId > ?", (fl["HomeTypes"],))
+    for u in users_with:
+        db.fixture_write("UPDATE Users SET HomeTypeId = NULL WHERE Id = ?", (u["Id"],), label=run.label)
+    for table, floor_key in (("MasterPrograms", "MasterPrograms"), ("ShiftPrograms", "ShiftPrograms"), ("HomeTypes", "HomeTypes"), ("DutyRotations", "DutyRotations"),
+                             ("VacationApprovalRules", "VacationApprovalRules"), ("DistributionLists", "DistributionLists"), ("Announcements", "Announcements"),
+                             ("EmailTemplateCustomizations", "EmailTemplateCustomizations")):
+        purge(run, table, "Id > ?", (fl[floor_key],))
+    db.fixture_write("DELETE FROM ShiftAssignments WHERE Id > ?", (fl["ShiftAssignments"],), label=run.label)
+    db.fixture_write("DELETE FROM ShiftInstances WHERE Id > ? AND NOT EXISTS (SELECT 1 FROM ShiftAssignments sa WHERE sa.ShiftInstanceId = ShiftInstances.Id)", (fl["ShiftInstances"],), label=run.label)
+    db.fixture_write("DELETE FROM ShiftTypes WHERE Id > ? AND Key LIKE 'HOME%' AND NOT EXISTS (SELECT 1 FROM ShiftInstances si WHERE si.ShiftTypeId = ShiftTypes.Id)", (fl["ShiftTypes"],), label=run.label)
+
+
+# ==============================================================================================================================
+# B3-5: vacation approval with HomeUnification for a person on a home rotation
+# ==============================================================================================================================
+def sec_b3_vacation(run):
+    ids, w, evidence, problems = run.ids, run.w, run.evidence, run.problems
+    page = run.pages[ACTOR]
+    emp = run.login("alhut2_tzafona")
+    person = ids.subject2
+    L = run.label
+    fl = {t: max_id(t) for t in ("HomeTypes", "ShiftInstances", "ShiftAssignments", "ShiftTypes", "TimeOffRequests")}
+    run.cleanups.append(("vacation fixtures", lambda: _clean_vacation(run, fl, person)))
+    evidence["b3_vacation"] = {}
+    ev = evidence["b3_vacation"]
+    hflag = db.scalar("SELECT IsEnabled FROM FeatureFlags WHERE Name = 'FF_HOME_UNIFICATION' AND CompanyId IS NULL AND UserId IS NULL")
+    check(problems, bool(hflag), f"b3_vacation: FF_HOME_UNIFICATION should be ON in the lane (the premise of the step): {hflag!r}")
+
+    # a rotation: HOME on Tuesday and Wednesday, every week; the person is assigned and 3 weeks are generated
+    ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+    H = f"/Admin/HomeTypes?MoleculeId={ids.mol}&handler="
+    post_form(page, H + "Create", ht_fields(run, f"{L}-rot-ht"))
+    ht = db.scalar("SELECT Id FROM HomeTypes WHERE Name = ?", (f"{L}-rot-ht",))
+    check(problems, bool(ht), "b3_vacation: the QA home type was not created")
+    if not ht:
+        return
+    ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+    post_form(page, H + "AssignUsers", [("AssignHomeTypeId", str(ht)), ("AssignUserIds", str(person))])
+    ui.goto(page, f"/Admin/HomeTypes?MoleculeId={ids.mol}")
+    post_form(page, H + "Generate", [("GenerateHomeTypeId", str(ht)), ("GenerateStartDate", w.d(0)), ("GenerateEndDate", w.d(20)), ("GenerateMode", "keep")])
+    base = home_rows(person, w.d(0), w.d(20))
+    ev["rotationHomeRows"] = [list(x) for x in base]
+    check(problems, any(x[0] == w.d(2) and x[1] == "HOME" for x in base) and any(x[0] == w.d(3) and x[1] == "HOME" for x in base),
+          f"b3_vacation: the rotation should give HOME on Tuesday {w.d(2)} and Wednesday {w.d(3)}: {base!r}")
+
+    # ---- the person files a vacation Monday..Thursday, the approver approves it
+    ui.goto(emp, "/My/Requests")
+    floor = audit_floor()
+    r = post_form(emp, "/My/Requests?handler=TimeOff", [("TimeOffRequest.StartDate", w.d(1)), ("TimeOffRequest.EndDate", w.d(4)), ("TimeOffRequest.Type", "0"),
+                                                        ("TimeOffRequest.Reason", f"{L} vac"), ("TimeOffRequest.Private", "false"), ("TimeOffRequest.ApproverId", str(run.uid(ACTOR)))])
+    req = db.scalar("SELECT Id FROM TimeOffRequests WHERE UserId = ? AND StartDate = ? AND Id > ?", (person, w.d(1), fl["TimeOffRequests"]))
+    note_rows(evidence, "b3_vacation/filed", rows_after(floor))
+    check(problems, bool(req), f"b3_vacation: the vacation was not filed (HTTP {r['status']} {r['url']})")
+    if not req:
+        return
+    ev["status_after_filing"] = db.scalar("SELECT Status FROM TimeOffRequests WHERE Id = ?", (req,))
+    appr = run.pages[ACTOR]
+    ui.goto(appr, "/Requests")
+    floor = audit_floor()
+    r = post_form(appr, f"/Requests?handler=ApproveTimeOff&id={req}", [])
+    rows = rows_after(floor)
+    note_rows(evidence, "b3_vacation/approved", rows)
+    status = db.scalar("SELECT Status FROM TimeOffRequests WHERE Id = ?", (req,))
+    check(problems, status == 1, f"b3_vacation: the request should be approved (Status {status!r}, HTTP {r['status']} {r['url']})")
+    check(problems, len([x for x in rows if x["Action"] == "TimeOffRequestApproved"]) == 1, f"b3_vacation: exactly ONE TimeOffRequestApproved row: {[compact(x) for x in rows]!r}")
+    flood = [x for x in autos(rows) if x["Action"].split(":")[1] in ("ShiftAssignment", "ShiftInstance", "ShiftType")]
+    check(problems, not flood, f"b3_vacation: NO HOME Auto row for the approval (the sync is bulk-suppressed): {len(flood)} found: {[compact(x) for x in flood[:3]]!r}")
+    homes = home_rows(person, w.d(0), w.d(8))
+    mine = [x for x in homes if x[2] == req]
+    ev["homeRowsAfterApproval"] = [list(x) for x in homes]
+    check(problems, len([x for x in mine if x[1] == "HOME"]) >= 4, f"b3_vacation: the approval should materialise HOME rows for the 4 days (source request {req}): {homes!r}")
+    ev["approvalAutoActions"] = sorted(x["Action"] for x in autos(rows))
+
+    # the calendar draws them
+    ui.goto(page, week_url(run))
+    home_st = db.scalar("SELECT Id FROM ShiftTypes WHERE Key = 'HOME' AND MoleculeId = ?", (ids.mol,))
+    drawn = ui.observe(page, f"() => !!document.querySelector('td[data-row-id=\"shift-{home_st}\"][data-date=\"{w.d(2)}\"] [data-user-id=\"{person}\"]')", ms=15000)
+    has_row = page.evaluate(f"() => !!document.querySelector('tr[data-row-id=\"shift-{home_st}\"]')")
+    ev["calendar"] = {"homeRowPresent": has_row, "chipDrawnOnTuesday": drawn}
+    ui.shot(page, "p11b_vacation_calendar_home_rows")
+    check(problems, drawn or not has_row, f"b3_vacation: the HOME row of the calendar should show the person on {w.d(2)} (row present: {has_row}, chip drawn: {drawn})")
+
+    # ---- cancel of an APPROVED request: the service only cancels a Pending one (observation) ----
+    floor = audit_floor()
+    ui.goto(emp, "/My/Requests")
+    c = ui.api_post(emp, f"/Api/TimeOffRequest/{req}?handler=Cancel", {}, allow_reload_prone=True)
+    ev["cancelOfApproved"] = {"http": c["status"], "body": c["body"][:160], "newAuditRows": [compact(x) for x in rows_after(floor)]}
+
+    # ---- shorten: Monday..Tuesday; Wednesday (a rotation day) goes back to the rotation's HOME ----
+    floor = audit_floor()
+    u = ui.api_post(emp, f"/Api/TimeOffRequest/{req}?handler=UpdateDates", {"NewStart": w.d(1), "NewEnd": w.d(2)}, allow_reload_prone=True)
+    rows = rows_after(floor)
+    note_rows(evidence, "b3_vacation/shortened", rows)
+    check(problems, u["status"] == 200, f"b3_vacation: shortening should be accepted: HTTP {u['status']} {u['body'][:200]}")
+    check(problems, len([x for x in rows if x["Action"] == "TimeOffRequestDatesUpdated"]) == 1, f"b3_vacation: exactly ONE TimeOffRequestDatesUpdated row: {[compact(x) for x in rows]!r}")
+    flood = [x for x in autos(rows) if x["Action"].split(":")[1] in ("ShiftAssignment", "ShiftInstance", "ShiftType")]
+    check(problems, not flood, f"b3_vacation: NO HOME Auto row for the shortening: {len(flood)} found: {[compact(x) for x in flood[:3]]!r}")
+    homes = home_rows(person, w.d(0), w.d(8))
+    ev["homeRowsAfterShorten"] = [list(x) for x in homes]
+    wed = [x for x in homes if x[0] == w.d(3) and x[1] == "HOME"]
+    check(problems, bool(wed) and all(x[2] is None for x in wed), f"b3_vacation: Wednesday {w.d(3)} should be the rotation's HOME again (no source request): {homes!r}")
+    check(problems, not [x for x in homes if x[0] == w.d(4) and x[2] == req], f"b3_vacation: Thursday {w.d(4)} must no longer be covered by the request: {homes!r}")
+
+    # ---- a PENDING vacation on two rotation days, cancelled: the rotation stays / is restored ----
+    ui.goto(emp, "/My/Requests")
+    r = post_form(emp, "/My/Requests?handler=TimeOff", [("TimeOffRequest.StartDate", w.d(9)), ("TimeOffRequest.EndDate", w.d(10)), ("TimeOffRequest.Type", "0"),
+                                                        ("TimeOffRequest.Reason", f"{L} vac2"), ("TimeOffRequest.Private", "false"), ("TimeOffRequest.ApproverId", str(run.uid(ACTOR)))])
+    req2 = db.scalar("SELECT Id FROM TimeOffRequests WHERE UserId = ? AND StartDate = ? AND Id > ?", (person, w.d(9), fl["TimeOffRequests"]))
+    check(problems, bool(req2), f"b3_vacation: the second vacation was not filed (HTTP {r['status']})")
+    if req2:
+        floor = audit_floor()
+        c = ui.api_post(emp, f"/Api/TimeOffRequest/{req2}?handler=Cancel", {}, allow_reload_prone=True)
+        rows = rows_after(floor)
+        note_rows(evidence, "b3_vacation/cancelled-pending", rows)
+        check(problems, c["status"] == 200, f"b3_vacation: cancelling a PENDING request: HTTP {c['status']} {c['body'][:200]}")
+        check(problems, len([x for x in rows if x["Action"] == "TimeOffRequestCanceled"]) == 1, f"b3_vacation: exactly ONE TimeOffRequestCanceled row: {[compact(x) for x in rows]!r}")
+        flood = [x for x in autos(rows) if x["Action"].split(":")[1] in ("ShiftAssignment", "ShiftInstance", "ShiftType")]
+        check(problems, not flood, f"b3_vacation: NO HOME Auto row for the cancel (the restore is bulk-suppressed): {len(flood)} found")
+        homes = home_rows(person, w.d(9), w.d(10))
+        ev["homeRowsAfterCancel"] = [list(x) for x in homes]
+        check(problems, {x[0] for x in homes if x[1] == "HOME"} >= {w.d(9), w.d(10)}, f"b3_vacation: the rotation's HOME rows on {w.d(9)} and {w.d(10)} should be present after the cancel: {homes!r}")
+
+    # ---- a manual time off entered on the calendar (an approved request + HOME rows in one go) ----
+    ui.goto(page, week_url(run))
+    floor = audit_floor()
+    q = ui.api_post(page, "/Api/Calendar/QuickAddTimeOff", {"userId": person, "type": "vacation", "date": w.d(16), "label": f"{L} manual"})
+    rows = rows_after(floor)
+    note_rows(evidence, "b3_vacation/manual", rows)
+    check(problems, json_ok(q), f"b3_vacation: the manual time off: HTTP {q['status']} {q['body'][:200]}")
+    check(problems, len([x for x in rows if x["Action"] == "TimeOffEnteredOnCalendar"]) == 1, f"b3_vacation: exactly ONE TimeOffEnteredOnCalendar row: {[compact(x) for x in rows]!r}")
+    flood = [x for x in autos(rows) if x["Action"].split(":")[1] in ("ShiftAssignment", "ShiftInstance", "ShiftType")]
+    check(problems, not flood, f"b3_vacation: NO HOME Auto row for the manual time off: {len(flood)} found")
+    homes = home_rows(person, w.d(16), w.d(17))
+    ev["homeRowsAfterManual"] = [list(x) for x in homes]
+    check(problems, any(x[0] == w.d(16) and x[1] == "HOME" and x[2] is not None for x in homes), f"b3_vacation: the manual leave should materialise HOME on {w.d(16)}: {homes!r}")
+
+
+def _clean_vacation(run, fl, person):
+    db.fixture_write("DELETE FROM ShiftAssignments WHERE Id > ?", (fl["ShiftAssignments"],), label=run.label)
+    db.fixture_write("UPDATE Users SET HomeTypeId = NULL WHERE Id = ?", (person,), label=run.label)
+    purge(run, "HomeTypes", "Id > ?", (fl["HomeTypes"],))
+    db.fixture_write("DELETE FROM TimeOffRequests WHERE Id > ?", (fl["TimeOffRequests"],), label=run.label)
+    db.fixture_write("DELETE FROM ShiftInstances WHERE Id > ? AND NOT EXISTS (SELECT 1 FROM ShiftAssignments sa WHERE sa.ShiftInstanceId = ShiftInstances.Id)", (fl["ShiftInstances"],), label=run.label)
+    db.fixture_write("DELETE FROM ShiftTypes WHERE Id > ? AND Key LIKE 'HOME%' AND NOT EXISTS (SELECT 1 FROM ShiftInstances si WHERE si.ShiftTypeId = ShiftTypes.Id)", (fl["ShiftTypes"],), label=run.label)
+
+
 SECTIONS = (("b3_shifts", sec_b3_shifts), ("b3_chores_oncall", sec_b3_chores_oncall), ("b3_clash", sec_b3_clash), ("b2_capture", sec_b2_capture),
-            ("b2_switch", sec_b2_switch))
+            ("b2_switch", sec_b2_switch), ("b1_d27", sec_b1_d27), ("b3_vacation", sec_b3_vacation))
 
 
 # ==============================================================================================================================
