@@ -105,7 +105,7 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
             var countOnly = AuditBulkScope.OpenFrame() != null;
             var capture = AuditCaptureEngine.Capture(context.ChangeTracker, withValues: !countOnly, _logger);
             if (capture.Total > 0)
-                _pending.Add(context, new Pending(capture, actorId, http));
+                _pending.AddOrUpdate(context, new Pending(capture, actorId, http));
         }
         catch (Exception ex)
         {
@@ -232,14 +232,17 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
 
     // ----- the actor ---------------------------------------------------------------------------------------------------------
 
-    private AuditActor? CachedActor(Pending pending)
-        => pending.Http.Items.TryGetValue(ActorItemKey, out var cached) && cached is AuditActor actor && actor != null
-            ? actor
+    /// <summary>The actor of a request with the id it was looked up for (a request object is only trusted for that id).</summary>
+    internal sealed record CachedActor(int ActorId, AuditActor Actor);
+
+    private static AuditActor? CachedActorOf(Pending pending)
+        => pending.Http.Items.TryGetValue(ActorItemKey, out var cached) && cached is CachedActor entry && entry.ActorId == pending.ActorId
+            ? entry.Actor
             : null;
 
     private async Task<AuditActor> GetActorAsync(DbContext context, Pending pending)
     {
-        if (CachedActor(pending) is { } cached)
+        if (CachedActorOf(pending) is { } cached)
             return cached;
         // SECURITY-AUDITED: IgnoreQueryFilters() is SAFE here. The lookup is by the primary key of the ACTING user (the authenticated caller's own
         // id, taken from the signed-in principal, never from the request body) and reads only Email and DisplayName for the denormalised actor
@@ -254,7 +257,7 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
 
     private AuditActor GetActor(DbContext context, Pending pending)
     {
-        if (CachedActor(pending) is { } cached)
+        if (CachedActorOf(pending) is { } cached)
             return cached;
         // SECURITY-AUDITED: see GetActorAsync (same lookup, synchronous overload).
         var found = context.Set<AppUser>().IgnoreQueryFilters().AsNoTracking()
@@ -271,7 +274,7 @@ public sealed class AuditChangeCaptureInterceptor : SaveChangesInterceptor
             // No Users row (a deleted user): AuditLogs.UserId has a foreign key to Users, so the row carries no user link; the id stays readable in the name.
             ? new AuditActor(null, $"deleted-user-{pending.ActorId}", $"User #{pending.ActorId} (deleted)", IpOf(http), UserAgentOf(http))
             : new AuditActor(pending.ActorId, email, displayName ?? string.Empty, IpOf(http), UserAgentOf(http));
-        http.Items[ActorItemKey] = actor;
+        http.Items[ActorItemKey] = new CachedActor(pending.ActorId, actor);
         return actor;
     }
 

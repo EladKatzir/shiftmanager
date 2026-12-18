@@ -402,6 +402,42 @@ public sealed class AuditChangeCaptureInterceptorTests
     }
 
     [Fact]
+    public async Task ACachedActorOfAnotherPerson_IsNotUsed_WhenARequestObjectIsReusedForADifferentUser()
+    {
+        // A pooled HttpContext is reused by the next request, and a save that outlives its request sees whatever object it holds: the cached actor
+        // carries the id it was looked up for and is only trusted for that id.
+        await using var w = await CreateAsync();
+        var http = w.NewRequest(Actor);
+        http.Items[AuditChangeCaptureInterceptor.ActorItemKey] = new AuditChangeCaptureInterceptor.CachedActor(
+            Subject, new AuditActor(Subject, "subject@test", "Subject Eight", "10.9.9.9", "stale-agent"));
+        var a = await w.Ctx.ShiftAssignments.SingleAsync(x => x.Id == AssignmentId);
+        a.Note = "whose row is this";
+
+        await w.Ctx.SaveChangesAsync();
+
+        var row = (await w.AutoRows()).Single();
+        row.UserId.Should().Be(Actor);
+        row.UserEmail.Should().Be("actor@test");
+        row.UserAgent.Should().Be("UnitTest/1.0");
+    }
+
+    [Fact]
+    public async Task ACachedActorOfTheSamePerson_IsReused_WithoutAnotherLookup()
+    {
+        await using var w = await CreateAsync();
+        var http = w.NewRequest(Actor);
+        http.Items[AuditChangeCaptureInterceptor.ActorItemKey] = new AuditChangeCaptureInterceptor.CachedActor(
+            Actor, new AuditActor(Actor, "cached@test", "Cached Name", "10.0.0.7", "UnitTest/1.0"));
+        var a = await w.Ctx.ShiftAssignments.SingleAsync(x => x.Id == AssignmentId);
+        a.Note = "cached";
+
+        await w.Ctx.SaveChangesAsync();
+
+        (await w.AutoRows()).Single().UserEmail.Should().Be("cached@test");
+        w.Events.Commands.Should().NotContain(c => c.Contains("FROM \"Users\"") && c.Contains("DisplayName"), "the cached actor needs no lookup");
+    }
+
+    [Fact]
     public async Task TheActorIsLookedUpOncePerRequest_NotOncePerSave()
     {
         await using var w = await CreateAsync();
