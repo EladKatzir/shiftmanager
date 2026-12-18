@@ -50,12 +50,17 @@ public class IndexModel : LocalizedPageModel
         return person is null ? null : (person.Id, person.DisplayName);
     }
 
-    /// <summary>D27: one queue row (a person added to or removed from a rotation), written only when the rotation is found.</summary>
-    private async Task AuditQueueChangeAsync(string action, bool added, int rotationId, int personId)
+    /// <summary>
+    /// The rotation of a queue change, read through the service BEFORE the change. A queue entry carries no desk of its own and the service
+    /// finds entries by the rotation's id alone, so this read (which goes through the desk filter) is what proves the rotation is one this
+    /// desk can see; a rotation of another desk gives null and the handler must stop without calling the service.
+    /// </summary>
+    private Task<ShiftManager.Models.DutyRotation?> VisibleRotationAsync(int rotationId)
+        => _dutyRotationService.GetRotationAsync(rotationId);
+
+    /// <summary>D27: one queue row (a person added to or removed from the already loaded <paramref name="rotation"/>).</summary>
+    private async Task AuditQueueChangeAsync(string action, bool added, ShiftManager.Models.DutyRotation rotation, int personId)
     {
-        var rotation = await _dutyRotationService.GetRotationAsync(rotationId);
-        if (rotation == null)
-            return;
         var person = await PersonOfThisDeskAsync(personId);
         var personText = AuditText.Person(personId, person?.DisplayName);
         var rotationText = AuditText.Entity(rotation.Id, rotation.Name);
@@ -301,12 +306,20 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage(new { rotationId = QueueRotationId });
         }
 
+        // A rotation of another desk is not found: the service is never called (it would change that desk's queue, and no row could name it).
+        var rotation = await VisibleRotationAsync(QueueRotationId);
+        if (rotation == null)
+        {
+            TempData["ErrorMessage"] = _localizer["Error_RotationNotFound"].Value;
+            return RedirectToPage();
+        }
+
         var success = await _dutyRotationService.AddUserToQueueAsync(QueueRotationId, QueueUserId);
 
         if (success)
         {
             // D27: one row for the person added (none when they were already in the queue).
-            await AuditQueueChangeAsync("DutyRotationMemberAdded", added: true, QueueRotationId, QueueUserId);
+            await AuditQueueChangeAsync("DutyRotationMemberAdded", added: true, rotation, QueueUserId);
             TempData["SuccessMessage"] = _localizer["Success_UserAddedToQueue"].Value;
         }
         else
@@ -325,12 +338,20 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage(new { rotationId = QueueRotationId });
         }
 
+        // A rotation of another desk is not found: the service is never called (see OnPostAddUserAsync).
+        var rotation = await VisibleRotationAsync(QueueRotationId);
+        if (rotation == null)
+        {
+            TempData["ErrorMessage"] = _localizer["Error_RotationNotFound"].Value;
+            return RedirectToPage();
+        }
+
         var success = await _dutyRotationService.RemoveUserFromQueueAsync(QueueRotationId, QueueUserId);
 
         if (success)
         {
             // D27: one row for the person removed (none when they were not in the queue).
-            await AuditQueueChangeAsync("DutyRotationMemberRemoved", added: false, QueueRotationId, QueueUserId);
+            await AuditQueueChangeAsync("DutyRotationMemberRemoved", added: false, rotation, QueueUserId);
             TempData["SuccessMessage"] = _localizer["Success_UserRemovedFromQueue"].Value;
         }
         else
@@ -364,19 +385,25 @@ public class IndexModel : LocalizedPageModel
             return RedirectToPage(new { rotationId = QueueRotationId });
         }
 
+        // A rotation of another desk is not found: the service is never called (see OnPostAddUserAsync).
+        var rotation = await VisibleRotationAsync(QueueRotationId);
+        if (rotation == null)
+        {
+            TempData["ErrorMessage"] = _localizer["Error_RotationNotFound"].Value;
+            return RedirectToPage();
+        }
+
         var success = await _dutyRotationService.ReorderQueueAsync(QueueRotationId, userIds);
 
         if (success)
         {
-            // D27: one row for the new order, with the number of people and never their list.
-            var reordered = await _dutyRotationService.GetRotationAsync(QueueRotationId);
-            if (reordered != null)
-            {
-                await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
-                    "DutyRotationReordered", "DutyRotation", reordered.Id,
-                    string.Create(CultureInfo.InvariantCulture,
-                        $"Reordered the queue of duty rotation {AuditText.Entity(reordered.Id, reordered.Name)}: new order of {userIds.Count} {(userIds.Count == 1 ? "member" : "members")}")));
-            }
+            // D27: one row for the new order, with the number of people IN the queue (its active entries, which a reorder never changes; the
+            // posted list may name people who are not in it) and never their list.
+            var memberCount = rotation.Entries.Count(e => e.IsActive);
+            await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+                "DutyRotationReordered", "DutyRotation", rotation.Id,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Reordered the queue of duty rotation {AuditText.Entity(rotation.Id, rotation.Name)}: new order of {memberCount} {(memberCount == 1 ? "member" : "members")}")));
 
             TempData["SuccessMessage"] = _localizer["Success_QueueReordered"].Value;
         }
