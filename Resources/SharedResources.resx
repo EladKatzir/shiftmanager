@@ -18932,7 +18932,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Hide automatic change records</value>
   </data>
   <data name="AuditLog_AutoCaptureNote" xml:space="preserve">
-    <value>Changes made in bulk (a draft commit, a program run, an import, a purge) appear as one summary row, not one row per change.</value>
+    <value>Changes made by bulk operations appear as one summary row; mass updates and deletes are not recorded change by change.</value>
   </data>
   <data name="AuditAction_DraftCommitted" xml:space="preserve">
     <value>Draft committed</value>

@@ -18892,7 +18892,7 @@
     <value>הסתרת רישומי שינוי אוטומטיים</value>
   </data>
   <data name="AuditLog_AutoCaptureNote" xml:space="preserve">
-    <value>שינויים שנעשו בבת אחת (שמירת טיוטה, הפעלת תוכנית, ייבוא, מחיקת נתונים ישנים) מופיעים בשורת סיכום אחת ולא שורה לכל שינוי.</value>
+    <value>שינויים שנעשו בפעולות מרוכזות מופיעים כשורת סיכום אחת; עדכונים ומחיקות המוניים אינם נרשמים שינוי אחר שינוי.</value>
   </data>
   <data name="AuditAction_DraftCommitted" xml:space="preserve">
     <value>טיוטה נשמרה</value>
