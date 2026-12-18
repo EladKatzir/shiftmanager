@@ -19,8 +19,8 @@ Sections (a failing or crashing section is RECORDED and the run continues):
                added through the page; stamped HOME rows exist for them on the Wednesdays of the on-weeks and in no off-week
   2 (a)        the ROSTER of every tab in an OFF week (no HOME row yet): P on tab A (home desk) and on tab B (live membership of desk B), C only on tab A,
                nobody on tab C.  NEGATIVE CONTROL: with P's membership soft-deleted P leaves tab B.  In the ON week the HOME rows of P and C are drawn on
-               the Wednesday under tab A and tab B, equal to the DB rows, and (rule: HOME is always-on, so a HOME row is a cross-over row) C is on tab B
-               and both are on tab C too
+               the Wednesday under tab A and tab B, equal to the DB rows, and (rule L31: HOME shows on every tab but pulls nobody onto one) C is NOT on
+               tab B and neither P nor C is on tab C
   3 (b)        a hidden tab (hidden through the Tabs page's own button) is absent from the Shifts strip, ``?Tab=<hidden>`` falls back to All, and the HOME
                rows of P are still drawn on the visible tabs and on All
   4 (c)        By Person with a tab selected, English and Hebrew: P's row carries the name span, then the qualification chip (first + "+", title = the
@@ -30,7 +30,7 @@ Sections (a failing or crashing section is RECORDED and the run continues):
   4c grouped   the same label checks on the other two By Person row builders with a tab selected: the category-grouped one (a shift category
                fixture holding P) and the distribution-list-grouped one (a list fixture holding P, C and N; also in Hebrew)
   5 unassign   P removed from the home type with the page's Remove button: his HOME rows go, his sub-label goes, his chip stays, he stays on tab A and B
-               (home desk, membership) and LEAVES tab C (the cross-over was the home type's); C keeps everything
+               (home desk, membership) and is still not on tab C (a HOME row never lists anyone there, L31); C keeps everything
   6 delete     the home type deleted with the page's Delete button: C's HOME rows and sub-label go
 
 Evidence: screenshots of the rows (EN / HE) and ``evidence.json``.
@@ -389,15 +389,16 @@ def run(ctx):
                 check(problems, P in on[k]["rows"], f"2/on: P is on {tab_key}: {on[k]['rows']!r}")
                 check(problems, on[k]["homeDrawn"].get("P") == [iso(wed_on)], f"2/on: P's HOME chip is drawn on {iso(wed_on)} (only) under {tab_key}: {on[k]['homeDrawn']!r}")
             check(problems, on["a"]["homeDrawn"].get("C") == [iso(wed_on)], f"2/on: C's HOME chip is drawn on {iso(wed_on)} under tab A: {on['a']['homeDrawn']!r}")
-            # rule (ShiftCalendarQueries.IsOnEveryTab + IsOnTabRoster): HOME is shown on every tab, so a HOME row is a cross-over row and lists its owner on any tab
-            check(problems, C in on["b"]["rows"] and C in on["c"]["rows"] and P in on["c"]["rows"],
-                  f"2/on: a HOME row is a cross-over row (HOME is always-on): C on tab B and C, P on tab C: {on!r}")
+            # rule L31 (ShiftCalendarQueries.PullsOntoTab + IsOnTabRoster): HOME is shown on every tab but a HOME row pulls nobody onto one, so the tab roster is
+            # the desks' people and the members only
+            check(problems, C not in on["b"]["rows"] and C not in on["c"]["rows"] and P not in on["c"]["rows"],
+                  f"2/on: a HOME row lists nobody on a tab (L31): C not on tab B or C, P not on tab C: {on!r}")
             check(problems, N not in on["b"]["rows"] and Z not in on["b"]["rows"] and N not in on["c"]["rows"], f"2/on: people with no HOME row and no membership stay off tab B / C: {on!r}")
             ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
             ui.shot(page, "p11e_tabB_on_week")
             evidence["rosterOn"] = on
-            notes.append("2: observation (by the code's own rule, ShiftCalendarQueries.IsOnEveryTab / IsOnTabRoster): in a week that holds a HOME row a person is listed on EVERY tab of the molecule "
-                         f"(tab B and tab C list C although C belongs to desk {home_a} only); in the off week he is not (checked above).")
+            notes.append("2: rule L31 (ShiftCalendarQueries.PullsOntoTab / IsOnTabRoster): a HOME row shows on every tab but lists nobody on one, so a week that holds a HOME row "
+                         f"gives the same tab rosters as a week that holds none (tab B and tab C do not list C, who belongs to desk {home_a} only).")
 
         # ---------------------------------------------------------------------------------------------- 3. (b) a hidden tab
         with Section(problems, "3/hidden-tab"):
@@ -428,8 +429,8 @@ def run(ctx):
 
         # ---------------------------------------------------------------------------------------------- 4. (c) By Person rows with a tab selected
         def label_checks(where, start, tab_key, hebrew, who="PCNZ", extra=""):
-            """The label cells of ``who`` (P / C / N / Z) on one tab and language.  Tab B lists only P and C in the on-week (membership, HOME
-            cross-over), so N and Z are checked on tab A."""
+            """The label cells of ``who`` (P / C / N / Z) on one tab and language.  Tab B lists only P in the on-week (membership; a HOME
+            row lists nobody on a tab, L31), so C, N and Z are checked on tab A."""
             ui.goto(page, week_url(ids, start, tabs[tab_key]["id"], extra=extra))
             if hebrew:
                 check(problems, page.evaluate("() => document.documentElement.getAttribute('dir')") == "rtl", f"{where}: the Hebrew page should be right-to-left")
@@ -477,7 +478,7 @@ def run(ctx):
 
         with Section(problems, "4/by-person-labels-en"):
             for tab_key in ("a", "b"):
-                label_checks(f"4/en/tab{tab_key.upper()}", week_on, tab_key, hebrew=False, who="PCNZ" if tab_key == "a" else "PC")
+                label_checks(f"4/en/tab{tab_key.upper()}", week_on, tab_key, hebrew=False, who="PCNZ" if tab_key == "a" else "P")
             ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
             page.locator('tbody tr[data-row-id="user-%d"]' % P).screenshot(path=os.path.join(common.evid_dir(), "p11e_row_P_tabB_en.png"))
             page.locator('tbody tr[data-row-id="user-%d"]' % P).locator("td.excel-calendar__row-label").screenshot(path=os.path.join(common.evid_dir(), "p11e_label_P_tabB_en.png"))
@@ -490,7 +491,7 @@ def run(ctx):
         with Section(problems, "4/by-person-labels-he"):
             set_culture(page.context, "he-IL")
             for tab_key in ("a", "b"):
-                label_checks(f"4/he/tab{tab_key.upper()}", week_on, tab_key, hebrew=True, who="PCNZ" if tab_key == "a" else "PC")
+                label_checks(f"4/he/tab{tab_key.upper()}", week_on, tab_key, hebrew=True, who="PCNZ" if tab_key == "a" else "P")
             ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
             check(problems, page.evaluate("() => document.documentElement.getAttribute('dir')") == "rtl", "4/he: the page should be right-to-left")
             page.locator('tbody tr[data-row-id="user-%d"]' % P).locator("td.excel-calendar__row-label").screenshot(path=os.path.join(common.evid_dir(), "p11e_label_P_tabB_he.png"))
@@ -509,7 +510,7 @@ def run(ctx):
             cells = label_checks("4c/category/tabA", week_on, "a", hebrew=False)
             check(problems, bool(cells) and cells["P"]["group"] == f"category-{cat_id}", f"4c/category: P's row should sit under his category group category-{cat_id}: {cells and cells['P']['group']!r}")
             check(problems, bool(cells) and cells["C"]["group"].startswith("company-"), f"4c/category: C (not a participant) stays under his company: {cells and cells['C']['group']!r}")
-            cells_b = label_checks("4c/category/tabB", week_on, "b", hebrew=False, who="PC")
+            cells_b = label_checks("4c/category/tabB", week_on, "b", hebrew=False, who="P")
             ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
             page.locator('tbody tr[data-row-id="user-%d"]' % P).screenshot(path=os.path.join(common.evid_dir(), "p11e_row_P_category_tabB_en.png"))
             _, list_id = db.fixture_write("INSERT INTO DistributionLists (CompanyId, MoleculeId, Name, CreatedBy, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?)",
@@ -519,7 +520,7 @@ def run(ctx):
             cells_l = label_checks("4c/list/tabA", week_on, "a", hebrew=False, who="PCN", extra=f"&DistributionListIds={list_id}")
             check(problems, bool(cells_l) and all(cells_l[k]["group"] == f"dl-{list_id}" for k in "PCN"),
                   f"4c/list: P, C and N should sit in the list's own section: {cells_l and {k: cells_l[k]['group'] for k in 'PCN'}!r}")
-            cells_lb = label_checks("4c/list/tabB", week_on, "b", hebrew=False, who="PC", extra=f"&DistributionListIds={list_id}")
+            cells_lb = label_checks("4c/list/tabB", week_on, "b", hebrew=False, who="P", extra=f"&DistributionListIds={list_id}")
             set_culture(page.context, "he-IL")
             label_checks("4c/list/he/tabA", week_on, "a", hebrew=True, who="PCN", extra=f"&DistributionListIds={list_id}")
             set_culture(page.context, "en-US")
@@ -527,7 +528,7 @@ def run(ctx):
             page.locator('tbody tr[data-row-id="user-%d"]' % P).screenshot(path=os.path.join(common.evid_dir(), "p11e_row_P_list_tabA_en.png"))
             evidence["groupedPaths"] = {"category": cat_id, "list": list_id, "pGroupCategory": cells and cells["P"]["group"], "pGroupList": cells_l and cells_l["P"]["group"]}
 
-        # ---------------------------------------------------------------------------------------------- 5. unassign P: the home type's cross-over goes with him
+        # ---------------------------------------------------------------------------------------------- 5. unassign P: his HOME rows and sub-label go
         with Section(problems, "5/unassign"):
             ht_id = state["ht"]
             st = remove_person_from_home_type(page, ids, ht_id, P)
@@ -537,9 +538,9 @@ def run(ctx):
             check(problems, home_dates(C, ht_id, iso(week_on), iso(week_on + datetime.timedelta(days=6))) == [iso(wed_on)], "5: C keeps his stamped HOME row")
             ra, rb, rc = (roster(page, ids, week_on, tabs[k]["id"]) for k in "abc")
             check(problems, P in ra["rows"] and P in rb["rows"], f"5: P stays on tab A (home desk) and tab B (membership): A {ra['rows']!r} B {rb['rows']!r}")
-            check(problems, P not in rc["rows"], f"5: P LEAVES tab C: the cross-over row was the home type's: {rc['rows']!r}")
-            check(problems, C in rc["rows"], f"5: C (still on the home type) is still on tab C: {rc['rows']!r}")
-            ui.goto(page, week_url(ids, week_on, tabs["b"]["id"]))
+            check(problems, P not in rc["rows"], f"5: P is not on tab C (a HOME row never lists anyone there, L31): {rc['rows']!r}")
+            check(problems, C not in rc["rows"], f"5: C (still on the home type) is not on tab C either: {rc['rows']!r}")
+            ui.goto(page, week_url(ids, week_on, tabs["a"]["id"]))
             lp, lc = page.evaluate(LABEL_JS, P), page.evaluate(LABEL_JS, C)
             check(problems, bool(lp) and lp.get("sub") is None and bool(lp.get("chip")), f"5: P has no sub-label any more and keeps his qualification chip: {lp!r}")
             check(problems, bool(lc) and bool(lc.get("sub")) and lc["sub"]["text"] == ht_name, f"5: C keeps the sub-label: {lc!r}")
@@ -559,7 +560,7 @@ def run(ctx):
             lc = page.evaluate(LABEL_JS, C)
             check(problems, bool(lc) and lc.get("sub") is None and drawn_home(page, C) == [], f"6: C shows no sub-label and no HOME chip: {lc!r}")
             rc = roster(page, ids, week_on, tabs["c"]["id"])
-            check(problems, C not in rc["rows"], f"6: C leaves tab C once his HOME row is gone: {rc['rows']!r}")
+            check(problems, C not in rc["rows"], f"6: C is not on tab C once his HOME row is gone (nor was he with it, L31): {rc['rows']!r}")
             state["ht"] = None
     finally:
         # ---------------------------------------------------------------------------------------------- cleanup (every fixture, then the neighbours)
