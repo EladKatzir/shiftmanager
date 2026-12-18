@@ -143,7 +143,7 @@ public static class FeatureFlagSeed
             // PT-26: automatic audit capture of saved changes to important data. Seeded ON: every desk is captured. Read through
             // IAuditCaptureSwitch (a background refresher reads the global row at start and every 30 s; never inside a save). A missing row
             // counts as ON, and seeding inserts only missing names, so a row the owner switched OFF stays OFF.
-            F(Flags.AuditChangeCapture, "Records every saved change to important data in the audit log automatically (who, what, before/after). Off = only the hand-written audit rows. Kill switch if saving ever gets slow; takes effect within a minute.", now),
+            F(Flags.AuditChangeCapture, "Records every saved change to important data in the audit log automatically (who, what, before/after). Off = only the hand-written audit rows. Read globally: company and user override rows are ignored, only the global row counts. Kill switch if saving ever gets slow; takes effect within a minute.", now),
         };
     }
 

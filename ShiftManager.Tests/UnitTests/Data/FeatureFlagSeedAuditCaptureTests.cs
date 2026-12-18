@@ -26,6 +26,16 @@ public class FeatureFlagSeedAuditCaptureTests
     }
 
     [Fact]
+    public void TheDescription_SaysThatOnlyTheGlobalRowCounts()
+    {
+        // The Owner Feature Flags page lets a person add a company or user row of any flag; the switch reads the global row only (the same sentence
+        // the calendar annotations flag uses).
+        var flag = FeatureFlagSeed.GetFeatureFlags().Single(f => f.Name == FeatureFlagSeed.Flags.AuditChangeCapture);
+
+        flag.Description.Should().Contain("company and user override rows are ignored").And.Contain("global row");
+    }
+
+    [Fact]
     public async Task AnExistingRowSwitchedOff_StaysOff_AfterAReSeed()
     {
         // Program.cs seeds with "insert the names that are missing" (the H-04 block, :1575-1583). This mirrors that rule against a real database.
