@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 
@@ -33,6 +34,7 @@ public partial class ImportService : IImportService
     private static readonly JsonSerializerOptions ManifestJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public ImportService(
         AppDbContext db,
@@ -41,9 +43,11 @@ public partial class ImportService : IImportService
         ILogger<ImportService> logger,
         IHttpContextAccessor httpContextAccessor,
         ICompanyCacheService companyCacheService,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
         _db = db;
         _tenantResolver = tenantResolver;
         _auditLogService = auditLogService;

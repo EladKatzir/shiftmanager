@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 
 namespace ShiftManager.Services;
@@ -12,13 +13,16 @@ public class HomeTypeService : IHomeTypeService
     private readonly AppDbContext _db;
     private readonly ILogger<HomeTypeService> _logger;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public HomeTypeService(
         AppDbContext db,
         ILogger<HomeTypeService> logger,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
         _db = db;
         _logger = logger;
     }

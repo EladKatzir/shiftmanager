@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services.Annotations;
+using ShiftManager.Services.Audit;
 
 namespace ShiftManager.Services;
 
@@ -19,6 +20,7 @@ public partial class DraftLifecycle : IDraftLifecycle
     private readonly IDraftAnnotationStaging? _annotationStaging;
     private readonly IAnnotationFeature? _annotationFeature;
     private readonly ILogger<DraftLifecycle>? _logger;
+    private readonly IAuditBulkScope? _bulkScope;
 
     /// <param name="db">The request's context; the commit transaction is opened on it.</param>
     /// <param name="reconcilers">One per surface.</param>
@@ -28,9 +30,11 @@ public partial class DraftLifecycle : IDraftLifecycle
     /// annotations are dropped and reported at commit, never applied.</param>
     /// <param name="logger">FX-FINAL (final review M-1): where a failed best-effort send after the commit is reported.
     /// Optional so that existing constructions compile unchanged; without it the failure is not reported.</param>
+    /// <param name="bulkScope">PT-26 (B3): the audit bulk scope. A commit writes ONE <c>DraftCommitted</c> summary row instead of one automatic
+    /// row per saved entity. Optional so that existing constructions compile unchanged; without it the commit's saves are audited one by one.</param>
     public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers,
         IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null,
-        ILogger<DraftLifecycle>? logger = null)
+        ILogger<DraftLifecycle>? logger = null, IAuditBulkScope? bulkScope = null)
     {
         _db = db;
         // One reconciler per surface. Duplicate registrations are a DI misconfiguration — fail loud.
@@ -38,6 +42,7 @@ public partial class DraftLifecycle : IDraftLifecycle
         _annotationStaging = annotationStaging;
         _annotationFeature = annotationFeature;
         _logger = logger;
+        _bulkScope = bulkScope;
     }
 
     private IDraftReconciler ReconcilerFor(DraftSurface surface) =>

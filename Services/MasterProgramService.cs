@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Models.Results;
 using ShiftManager.Resources;
@@ -25,6 +26,7 @@ public class MasterProgramService : IMasterProgramService
     private readonly ICompanyLocalizationService _localizationService;
     private readonly IStringLocalizer<SharedResources> _localizer;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public MasterProgramService(
         AppDbContext db,
@@ -33,9 +35,11 @@ public class MasterProgramService : IMasterProgramService
         IShiftProgramService shiftProgramService,
         ICompanyLocalizationService localizationService,
         IStringLocalizer<SharedResources> localizer,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
         _db = db;
         _logger = logger;
         _tenantResolver = tenantResolver;

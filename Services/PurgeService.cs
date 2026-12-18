@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Services.Backup;
 
@@ -39,6 +40,7 @@ public partial class PurgeService : IPurgeService
     private readonly ICompanyCacheService _companyCacheService;
 
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public PurgeService(
         AppDbContext db,
@@ -49,9 +51,11 @@ public partial class PurgeService : IPurgeService
         IConfiguration configuration,
         IHttpContextAccessor httpContextAccessor,
         ICompanyCacheService companyCacheService,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
         _db = db;
         _tenantResolver = tenantResolver;
         _archiveService = archiveService;

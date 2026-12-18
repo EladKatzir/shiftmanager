@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 
@@ -11,17 +12,20 @@ public class HomeMaterialiserService : IHomeMaterialiserService
     private readonly ILogger<HomeMaterialiserService> _logger;
     private readonly IHomeTypeService _homeTypeService;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public HomeMaterialiserService(
         AppDbContext db,
         ILogger<HomeMaterialiserService> logger,
         IHomeTypeService homeTypeService,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _db = db;
         _logger = logger;
         _homeTypeService = homeTypeService;
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
     }
 
     public async Task SyncMaterialisedHomeRowsAsync(int timeOffRequestId)
