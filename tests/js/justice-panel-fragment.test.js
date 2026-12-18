@@ -1070,3 +1070,201 @@ test('M5: the built-in fallback of an unreachable candidate helper is a localize
 
     assert.equal(s.errorMsg.textContent, 'Candidates: sorry.');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Final fix wave, closeout round: Make it real, and the paths that still dropped the focus onto <body>
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A browser blurs a focused control that becomes disabled (Chromium's focus fixup); the fake DOM never does. */
+function blurWhenDisabled(s, el) {
+    let disabled = false;
+    Object.defineProperty(el, 'disabled', {
+        configurable: true,
+        get() { return disabled; },
+        set(value) { disabled = !!value; if (disabled && s.doc.active === el) s.doc.active = null; }
+    });
+}
+
+/** The drawer with the candidates view open from a "Where to focus" item, and a "Make it real" button (user 11) focused in it. */
+async function candidatesWithMakeItReal(options) {
+    const s = setup(options);
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const item = q(s, '.justice-focus-list__item');
+    item.focus();
+    click(s, item);
+    await settle();
+    assert.equal(s.candidates.hasAttribute('hidden'), false, 'precondition: the candidates view is open');
+    const make = s.n('button', { type: 'button', 'data-justice-make-real': '', 'data-justice-user': '11' });
+    s.list.appendChild(make);
+    make.focus();
+    blurWhenDisabled(s, make);
+    return { s, make, item };
+}
+
+const eligibilityThenFragment = (hole) => (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok(hole) : ok(FRAGMENT_HTML));
+
+test('F1: Make it real keeps the keyboard in the drawer when the browser blurs the button that was disabled (plain assignment)', async () => {
+    const { s, make } = await candidatesWithMakeItReal({ respond: eligibilityThenFragment(HOLE_SHIFT) });
+    s.win.quickAddShift = () => Promise.resolve();
+
+    click(s, make);
+    assert.equal(s.doc.activeElement === make, false, 'precondition: disabling the focused button took the focus from it');
+    await settle();
+
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is back');
+    assert.equal(s.doc.activeElement, q(s, '[data-justice-fragment-root]'), 'the focus is on the fragment root, not on <body>');
+});
+
+test('F1: Make it real keeps the keyboard in the drawer when an override confirm took the focus and gave it up again', async () => {
+    const { s, make } = await candidatesWithMakeItReal({ respond: eligibilityThenFragment(HOLE_SHIFT) });
+    const dialogButton = s.n('button', { type: 'button', 'data-action': 'cancel' });
+    s.doc.body.appendChild(dialogButton);
+    // FeedbackModal.confirm: the dialog takes the focus (its Cancel button), the person answers, the dialog is hidden and the focus falls to <body>
+    s.win.quickAddShift = () => Promise.resolve().then(() => { dialogButton.focus(); }).then(() => { s.doc.active = null; });
+
+    click(s, make);
+    await settle();
+
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is back, as it is after a declined or failed assignment too');
+    assert.equal(s.doc.activeElement, q(s, '[data-justice-fragment-root]'), 'the focus is on the fragment root, not on <body>');
+});
+
+test('F1: Make it real does not take a focus the person had already moved to the calendar', async () => {
+    const { s, make } = await candidatesWithMakeItReal({ respond: eligibilityThenFragment(HOLE_SHIFT) });
+    const cell = s.n('td', { id: 'calendar-cell', tabindex: '0' });
+    s.doc.body.appendChild(cell);
+    s.win.quickAddShift = () => Promise.resolve().then(() => { cell.focus(); });
+
+    click(s, make);
+    await settle();
+
+    assert.equal(s.doc.activeElement, cell, 'the person clicked a calendar cell while the assignment was running: the drawer leaves the focus there');
+});
+
+test('F1: when the helper rejects, the button is enabled again and has the focus back', async () => {
+    const { s, make } = await candidatesWithMakeItReal({ respond: eligibilityThenFragment(HOLE_SHIFT) });
+    s.win.quickAddShift = () => Promise.reject(new Error('network'));
+
+    click(s, make);
+    await settle();
+
+    assert.equal(make.disabled, false);
+    assert.equal(s.doc.activeElement, make, 'the person can press it again');
+});
+
+test('F2: a load that fails does not move a focus the person put outside the drawer to Retry', async () => {
+    let answer = null;
+    const s = setup({ respond: (url) => (answer ? answer(url) : Promise.resolve(ok(FRAGMENT_HTML))) });
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const link = q(s, 'a[data-justice-fragment-link]');
+    link.focus();
+    let fail = null;
+    answer = () => new Promise((resolve, reject) => { fail = reject; });
+    click(s, link);
+    const outside = s.n('button', { type: 'button', id: 'calendar-outside' });
+    s.doc.body.appendChild(outside);
+    outside.focus();
+
+    fail(new Error('network'));
+    await settle();
+
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the error is shown');
+    assert.equal(s.doc.activeElement, outside, 'the focus stays where the person put it');
+});
+
+test('F3: Esc during a loading swap returns the focus to the toolbar button (the swap had already blurred the person\'s link)', async () => {
+    let answer = null;
+    const s = setup({ respond: (url) => (answer ? answer(url) : Promise.resolve(ok(FRAGMENT_HTML))) });
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const link = q(s, 'a[data-justice-fragment-link]');
+    link.focus();
+    answer = () => new Promise(() => {});
+    click(s, link);
+    assert.equal(s.doc.activeElement === link, false, 'precondition: the loading swap blurred the link');
+
+    s.doc.dispatch('keydown', s.doc.body, { key: 'Escape' });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), false, 'Esc closed the drawer');
+    assert.equal(s.doc.activeElement, s.trigger, 'the focus went back to the toolbar button, not to <body>');
+});
+
+test('F3: Esc with the focus on the calendar and a load running closes the drawer without taking the focus', async () => {
+    let answer = null;
+    const s = setup({ respond: (url) => (answer ? answer(url) : Promise.resolve(ok(FRAGMENT_HTML))) });
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const link = q(s, 'a[data-justice-fragment-link]');
+    link.focus();
+    answer = () => new Promise(() => {});
+    click(s, link);
+    const outside = s.n('button', { type: 'button', id: 'calendar-outside' });
+    s.doc.body.appendChild(outside);
+    outside.focus();
+
+    s.doc.dispatch('keydown', outside, { key: 'Escape' });
+
+    assert.equal(s.drawer.classList.contains('justice-drawer--open'), false);
+    assert.equal(s.doc.activeElement, outside);
+});
+
+test('F4: a candidate list that answers with an error hands the focus back to the item that was opened', async () => {
+    const s = setup({
+        respond: (url) => Promise.resolve(url.indexOf('handler=JusticeEligibility') >= 0 ? ok({ error: 'no_instance' }) : ok(FRAGMENT_HTML))
+    });
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const item = q(s, '.justice-focus-list__item');
+    item.focus();
+
+    click(s, item);
+    assert.equal(s.doc.activeElement === item, false, 'precondition: the loading swap blurred the item');
+    await settle();
+
+    assert.equal(s.content.hasAttribute('hidden'), false, 'the main view is back');
+    assert.equal(s.doc.activeElement, item, 'the item is the focus again, not <body>');
+});
+
+test('F4: a candidate list that cannot be loaded hands the focus to Retry', async () => {
+    const s = setup({
+        respond: (url) => (url.indexOf('handler=JusticeEligibility') >= 0 ? failing() : Promise.resolve(ok(FRAGMENT_HTML)))
+    });
+    parsingContent(s, parsedFragment(s));
+    blurOnHide(s);
+    click(s, s.trigger);
+    await settle();
+    const item = q(s, '.justice-focus-list__item');
+    item.focus();
+
+    click(s, item);
+    await settle();
+
+    assert.equal(s.error.hasAttribute('hidden'), false, 'the error is shown');
+    assert.equal(s.doc.activeElement, s.retry, 'Retry has the focus, not <body>');
+});
+
+test('F4: a grid cell that opens the candidates takes no focus when its list fails (the person is on the calendar)', async () => {
+    const s = setup({
+        respond: (url) => (url.indexOf('handler=JusticeEligibility') >= 0 ? failing() : Promise.resolve(ok(FRAGMENT_HTML)))
+    });
+    const cell = s.n('td', { 'data-justice-hole': '1', 'data-row-id': 'shiftinstance-7', 'data-date': '2026-12-15', tabindex: '0' });
+    s.doc.body.appendChild(cell);
+    cell.focus();
+
+    click(s, cell);
+    await settle();
+
+    assert.equal(s.doc.activeElement, cell, 'the focus stays on the grid cell');
+});
