@@ -78,7 +78,8 @@ internal static class AuditInventoryCheck
             lines.Add("FIX these lines (the file disagrees with the capture rules):");
             lines.AddRange(disagree.Select(d => "  " + d));
         }
-        lines.Add("RULE: a secret -> redacted; free text a person writes -> changed-only; bookkeeping (stamps, tokens, shadow keys) -> ignored; " +
+        lines.Add("RULE: a secret -> redacted; free text written for a RESTRICTED reader (a reason to an approver, a message or e-mail body, a private note, admin-only text) -> changed-only, " +
+                  "while a label or annotation already shown to everyone who sees that page stays recorded (cut at 200); bookkeeping (stamps, tokens, shadow keys) -> ignored; " +
                   "an AppUser property stays ignored unless it is allow-listed (CompanyId, Role, RoleTemplateId, JobTypeId, IsActive, DisplayName, Email).");
         return string.Join(Environment.NewLine, lines);
     }

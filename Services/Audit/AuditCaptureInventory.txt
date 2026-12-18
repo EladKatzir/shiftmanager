@@ -6,9 +6,14 @@
 # One line per property, in ordinal order:  Type.Property: recorded | redacted | changed-only | ignored
 #   recorded      the value is written to the audit row (text cut at 200 characters)
 #   redacted      a secret: "<changed>" on both sides (the name also decides: Password*, *Hash, *Salt, *Secret, *Token, *ApiKey ...)
-#   changed-only  free text a person writes (a reason, a message, a settings blob): the row says THAT it changed, never the text
+#   changed-only  free text written for a RESTRICTED reader (a reason to an approver, a message or e-mail body, a private note, admin-only
+#                 text): the row says THAT it changed, never the text
 #   ignored       bookkeeping (stamps, concurrency tokens, shadow keys) or a property the capture does not watch; AppUser stays
 #                 ignored unless it is allow-listed (CompanyId, Role, RoleTemplateId, JobTypeId, IsActive, DisplayName, Email)
+#
+# AUDIENCE TEST for free text: who may read the text where it is shown? A label or annotation already shown to everyone who sees that
+#   page (a shift assignment's note, a chore's or on-duty note) stays recorded; text only a restricted audience may read goes
+#   to the audit log's readers (admins, on the actor's desk) and so must be changed-only.
 # Lines starting with # and blank lines are comments.
 Announcement.CompanyId: recorded
 Announcement.Content: changed-only
@@ -213,7 +218,7 @@ Grant.Id: recorded
 Grant.IsAutoGrant: recorded
 Grant.JobTypeId: recorded
 Grant.MoleculeId: recorded
-Grant.Notes: recorded
+Grant.Notes: changed-only
 Grant.ProjectId: recorded
 Grant.UserId: recorded
 HomeType.CompanyId: recorded

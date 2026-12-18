@@ -116,11 +116,23 @@ public sealed class AuditCaptureCatalogRedactionTests
             .Select(kv => new object[] { kv.Key });
 
     [Fact]
-    public void TheChangedOnlyList_IsExactlyTheSevenKnownFreeTextProperties()
+    public void TheChangedOnlyList_IsExactlyTheEightKnownFreeTextProperties_ForARestrictedReader()
     {
+        // The audience test: free text written for a RESTRICTED reader (a reason to an approver, a message or e-mail body, a private note, admin-only
+        // text) is changed-only; a label or annotation already shown to everyone who sees that page stays recorded (ShiftAssignment.Note,
+        // Chore.Notes, OnDuty.Notes).
         AuditCaptureCatalog.Inventory.Where(kv => kv.Value == AuditPropertyClass.ChangedOnly).Select(kv => kv.Key).Should().BeEquivalentTo(
-            "Announcement.Content", "Company.SettingsJson", "EmailTemplateCustomization.CustomMessage",
+            "Announcement.Content", "Company.SettingsJson", "EmailTemplateCustomization.CustomMessage", "Grant.Notes",
             "SwapRequest.DeclineReason", "SwapRequest.Reason", "TimeOffRequest.Label", "TimeOffRequest.Reason");
+    }
+
+    [Theory]
+    [InlineData("ShiftAssignment.Note")]
+    [InlineData("Chore.Notes")]
+    [InlineData("OnDuty.Notes")]
+    public void ANoteEveryoneOnThePageSees_StaysRecorded(string key)
+    {
+        AuditCaptureCatalog.Inventory[key].Should().Be(AuditPropertyClass.Recorded, "the note is shown to everyone who sees that calendar or list");
     }
 
     [Theory]
@@ -311,7 +323,9 @@ public sealed class AuditCaptureCatalogRedactionTests
             "missing lines come in ordinal order");
         message.Should().Contain("DELETE these stale lines").And.Contain("  Widget.Gone: recorded");
         message.Should().Contain("FIX these lines").And.Contain("ShiftAssignment.CreatedAt: the file says recorded, the rules make it ignored");
-        message.Should().Contain("RULE:").And.Contain("secret -> redacted").And.Contain("free text a person writes -> changed-only")
+        message.Should().Contain("RULE:").And.Contain("secret -> redacted")
+            .And.Contain("free text written for a RESTRICTED reader").And.Contain("-> changed-only")
+            .And.Contain("already shown to everyone who sees that page stays recorded")
             .And.Contain("bookkeeping").And.Contain("ignored").And.Contain("AppUser");
     }
 

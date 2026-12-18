@@ -13,7 +13,10 @@ public enum AuditPropertyClass
     /// <summary>A secret: the row says <c>"&lt;changed&gt;"</c> on both sides and never the value.</summary>
     Redacted,
 
-    /// <summary>Free text a person writes (a reason, a message, a settings blob): the row says THAT it changed, never the text.</summary>
+    /// <summary>
+    /// Free text written for a RESTRICTED reader (a reason to an approver, a message or e-mail body, a private note, admin-only text, a settings blob):
+    /// the row says THAT it changed, never the text. A label or annotation already shown to everyone who sees that page stays <see cref="Recorded"/>.
+    /// </summary>
     ChangedOnly,
 
     /// <summary>Bookkeeping (stamps, concurrency tokens, shadow keys) or a property the capture does not watch: never stored, never a reason for a row.</summary>
