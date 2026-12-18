@@ -12,7 +12,9 @@ using System.Security.Claims;
 namespace ShiftManager.Pages.Admin.Settings;
 
 // SECURITY-AUDITED: All IgnoreQueryFilters() in this class are SAFE — requires Grant:SystemConfiguration policy;
-// rule CRUD operations are scoped by CompanyId from user claims; orphaned rule detection is company-scoped
+// a rule is CREATED under the CompanyId from the user's claims; Update and Delete find a rule by its id and work across desks, which is
+// allowed because SystemConfiguration is a system-scope grant (the audit rows of those two are filed under the rule's own desk);
+// orphaned rule detection is company-scoped
 [Authorize(Policy = "Grant:SystemConfiguration")]
 public class ApprovalRulesModel : LocalizedPageModel
 {

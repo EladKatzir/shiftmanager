@@ -122,8 +122,9 @@ public class MasterProgramsModel : PageModel
 
         if (!await HasProgramGrantAsync(userId, companyId, "EditShiftPrograms")) return Forbid();
 
-        // D27: the master program must belong to the viewed desk (master programs carry no tenant filter, so the id alone is not scoped),
-        // and its current values are read BEFORE the update (the service changes this same tracked entity) so the row can say what changed.
+        // D27: the master program must belong to the viewed desk (defence in depth: the desk filter already hides another desk's master
+        // program; this keeps the handler safe if the read ever bypasses it), and its current values are read BEFORE the update (the service
+        // changes this same tracked entity) so the row can say what changed.
         var before = await _masterProgramService.GetMasterProgramAsync(EditMasterProgramId.Value);
         if (before == null || before.CompanyId != companyId)
         {
@@ -175,7 +176,8 @@ public class MasterProgramsModel : PageModel
 
         var masterProgram = await _masterProgramService.GetMasterProgramAsync(masterProgramId);
 
-        // D27: a master program of another desk is "not found" here (master programs carry no tenant filter, so the id alone is not scoped).
+        // D27: a master program of another desk is "not found" here (defence in depth: the desk filter already hides it; this keeps the
+        // handler safe if the read ever bypasses it).
         if (masterProgram == null || masterProgram.CompanyId != companyId)
         {
             return RedirectToPage(new { error = _localizer["Error_MasterProgramService_NotFound"].Value });
@@ -219,7 +221,8 @@ public class MasterProgramsModel : PageModel
             return RedirectToPage(new { error = _localizer["Error_MasterProgramService_DateRangeTooLarge"].Value });
         }
 
-        // D27: generate only from a master program of the viewed desk (master programs carry no tenant filter, so the id alone is not scoped).
+        // D27: generate only from a master program of the viewed desk (defence in depth: the desk filter already hides another desk's
+        // master program; this keeps the handler safe if the read ever bypasses it).
         var master = await _masterProgramService.GetMasterProgramAsync(GenerateMasterProgramId);
         if (master == null || master.CompanyId != companyId)
         {

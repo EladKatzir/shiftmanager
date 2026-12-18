@@ -219,8 +219,9 @@ public class ProgramsModel : PageModel
                 // Ignore
             }
 
-            // D27: the program must belong to the viewed desk (programs carry no tenant filter, so the id alone is not scoped), and its
-            // current values are read BEFORE the update (the service changes this same tracked entity) so the row can say what changed.
+            // D27: the program must belong to the viewed desk (defence in depth: the desk filter already hides another desk's program; this
+            // keeps the handler safe if the read ever bypasses it), and its current values are read BEFORE the update (the service changes
+            // this same tracked entity) so the row can say what changed.
             var before = await _programService.GetProgramAsync(EditProgramId.Value);
             if (before == null || before.CompanyId != companyId)
             {
@@ -291,7 +292,8 @@ public class ProgramsModel : PageModel
 
             var program = await _programService.GetProgramAsync(programId);
 
-            // D27: a program of another desk is "not found" here (programs carry no tenant filter, so the id alone is not scoped).
+            // D27: a program of another desk is "not found" here (defence in depth: the desk filter already hides it; this keeps the handler
+            // safe if the read ever bypasses it).
             if (program == null || program.CompanyId != companyId)
             {
                 return RedirectToPage(new { error = "Program not found" });
@@ -346,7 +348,8 @@ public class ProgramsModel : PageModel
                 return RedirectToPage(new { error = "Date range cannot exceed 1 year" });
             }
 
-            // D27: generate only from a program of the viewed desk (programs carry no tenant filter, so the id alone is not scoped).
+            // D27: generate only from a program of the viewed desk (defence in depth: the desk filter already hides another desk's program;
+            // this keeps the handler safe if the read ever bypasses it).
             var program = await _programService.GetProgramAsync(GenerateProgramId);
             if (program == null || program.CompanyId != companyId)
             {
