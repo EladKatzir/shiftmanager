@@ -174,7 +174,7 @@ class Run:
         page.on("pageerror", lambda e: self.page_errors.append(f"{persona}: {e}"))
         if remember_language:
             uid = db.user_id(common.persona_email(persona))
-            self.pref_before.setdefault(uid, preferred_language(uid))
+            self.pref_before.setdefault(persona, (uid, preferred_language(uid)))
         self.pages[persona] = page
         return page
 
@@ -1142,8 +1142,305 @@ def _clean_vacation(run, fl, person):
     db.fixture_write("DELETE FROM ShiftTypes WHERE Id > ? AND Key LIKE 'HOME%' AND NOT EXISTS (SELECT 1 FROM ShiftInstances si WHERE si.ShiftTypeId = ShiftTypes.Id)", (fl["ShiftTypes"],), label=run.label)
 
 
+# ==============================================================================================================================
+# B3-7: the viewers
+# ==============================================================================================================================
+CONTRAST_JS = r"""(sel) => {
+  const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
+    return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+  const over = (t, b) => { const a = t.a + b.a * (1 - t.a); if (a === 0) return {r: 0, g: 0, b: 0, a: 0};
+    return {r: (t.r * t.a + b.r * b.a * (1 - t.a)) / a, g: (t.g * t.a + b.g * b.a * (1 - t.a)) / a, b: (t.b * t.a + b.b * b.a * (1 - t.a)) / a, a}; };
+  const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor);
+      if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; } }
+    let base = {r: 255, g: 255, b: 255, a: 1}; for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base); return base; };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const out = [];
+  for (const el of Array.from(document.querySelectorAll(sel))) {
+    if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;     // hidden (an unopened details row)
+    const text = (el.textContent || '').trim(); if (!text) continue;
+    const cs = getComputedStyle(el); const fg = parse(cs.color); if (!fg) { out.push({text: text.slice(0, 40), ratio: null, color: cs.color}); continue; }
+    const bg = bgOf(el); const fgc = over(fg, bg); const l1 = lum(fgc), l2 = lum(bg);
+    out.push({text: text.slice(0, 40), ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), color: cs.color, bg: `rgb(${Math.round(bg.r)}, ${Math.round(bg.g)}, ${Math.round(bg.b)})`});
+  }
+  return out;
+}"""
+
+VIEW_STATE_JS = r"""() => {
+  const q = (s) => Array.from(document.querySelectorAll(s));
+  const surface = (() => { const d = document.createElement('div'); d.style.background = 'var(--surface)'; document.body.appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })();
+  const th = q('table.audit-change-table thead th').filter(e => e.offsetParent);
+  const pre = q('pre.details-pre').filter(e => e.offsetParent);
+  const cellPad = q('table.audit-change-table td').filter(e => e.offsetParent).slice(0, 1).map(e => getComputedStyle(e).padding);
+  const outerPad = q('table.audit-table > tbody > tr:not(.details-row) > td').slice(0, 1).map(e => getComputedStyle(e).padding);
+  return {
+    theme: document.documentElement.getAttribute('data-theme'), dir: document.documentElement.getAttribute('dir'), lang: document.documentElement.getAttribute('lang'),
+    surface, changeTables: q('table.audit-change-table').length,
+    thText: th.slice(0, 3).map(e => e.textContent.trim()), thTransform: th.slice(0, 3).map(e => getComputedStyle(e).textTransform),
+    redactedLabels: q('.audit-change-empty').map(e => e.textContent.trim()).filter(t => t && t !== '—').slice(0, 4),
+    truncated: q('.audit-change-truncated').map(e => e.textContent.trim()),
+    bulkLists: q('ul.audit-bulk-counts').map(e => e.textContent.replace(/\s+/g, ' ').trim()),
+    bulkEmpty: q('p.audit-bulk-empty').map(e => e.textContent.trim()),
+    preCount: pre.length, preBg: pre.slice(0, 1).map(e => getComputedStyle(e).backgroundColor), preText: pre.slice(0, 6).map(e => e.textContent.trim().slice(0, 80)),
+    cellPad, outerPad,
+    optionTexts: q('#auditEntityType option').map(o => [o.value, o.textContent.trim()]),
+    toggles: q('.audit-details-toggle').length,
+    filterNote: (q('.filter-note')[0] || {}).textContent || '',
+    hideChecked: !!(q('input[name=HideAutomatic]')[0] || {}).checked,
+    rows: q('table.audit-table > tbody > tr:not(.details-row)').length,
+    overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  };
+}"""
+
+OPEN_ALL_JS = r"""() => { let n = 0; for (const b of document.querySelectorAll('.audit-details-toggle')) { if (b.getAttribute('aria-expanded') !== 'true') { b.click(); n++; } } return n; }"""
+
+TOGGLE_IDS_JS = r"""() => Array.from(document.querySelectorAll('.audit-details-toggle')).map(b => Number((b.getAttribute('aria-controls') || '').replace('details', '')))"""
+
+OVERFLOW_JS = r"""() => { const vw = document.documentElement.clientWidth;
+  return {scrollW: document.documentElement.scrollWidth, clientW: vw,
+          over: Array.from(document.querySelectorAll('body *')).filter(e => e.offsetParent && e.getBoundingClientRect().right > vw + 1)
+            .slice(0, 6).map(e => e.tagName.toLowerCase() + '.' + String(e.className || '').slice(0, 50) + ' right=' + Math.round(e.getBoundingClientRect().right))}; }"""
+
+CSV_JS = r"""async (url) => { const r = await fetch(url, {credentials: 'same-origin'}); const t = await r.text(); return {status: r.status, text: t, type: r.headers.get('content-type')}; }"""
+
+
+def csv_col(rows, name):
+    """The values of the column ``name`` of a parsed audit CSV (header row first)."""
+    if not rows:
+        return []
+    i = rows[0].index(name)
+    return [r[i] for r in rows[1:] if len(r) > i]
+
+
+def csv_rows(text):
+    """The rows of the audit CSV (BOM stripped) as lists of fields."""
+    import csv as _csv
+    import io as _io
+    return list(_csv.reader(_io.StringIO(text.lstrip("﻿"))))
+
+
+def insert_audit_fixture(run, action, entity, entity_id, description, details=None, desk=1):
+    """One labelled QA row for the viewer (a plain-text legacy row, a truncated v1 row, a type spelled the other way): the PRODUCT cannot be made to
+    write these on demand.  Removed again by label in the cleanup."""
+    ts = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S.%f") + "0"
+    db.fixture_write(
+        "INSERT INTO AuditLogs (Action, CompanyId, Description, Details, EntityId, EntityType, IpAddress, Timestamp, UserAgent, UserDisplayName, UserEmail, UserId, SubjectUserId) "
+        "VALUES (?, ?, ?, ?, ?, ?, '127.0.0.1', ?, 'qa', 'MolAdmin Oren', 'moladmin.oren@test', ?, NULL)",
+        (action, desk, description, details, entity_id, entity, ts, run.uid(ACTOR)), label=run.label)
+
+
+def sec_viewer(run):
+    ids, w, evidence, problems = run.ids, run.w, run.evidence, run.problems
+    page, owner = run.pages[ACTOR], run.pages[OWNER]
+    L = run.label
+    ev = evidence.setdefault("viewer", {})
+    fl = {t: max_id(t) for t in ("Announcements", "ShiftTypes", "Chores", "DraftSessions", "Areas", "ShiftInstances", "ShiftAssignments")}
+    run.cleanups.append(("viewer fixtures", lambda: _clean_viewer(run, fl)))
+
+    # ---- the data the viewers show: real rows through the product, plus labelled fixture rows for what it cannot be made to write ----
+    ui.goto(page, "/Owner/Blueprints")
+    st = qa_shift_type(run, "VW")
+    ui.api_post(page, "/Owner/Blueprints?handler=UpdateShiftTimes", {"shiftTypeId": st, "startTime": "08:00", "endTime": "16:00"})
+    ui.api_post(page, "/Owner/Blueprints?handler=UpdateShiftColor", {"shiftTypeId": st, "color": "#336699"})
+    ui.goto(page, "/Admin/Announcements")
+    post_form(page, "/Admin/Announcements?handler=Create", [("Title", f"{L}-vw-ann"), ("AnnouncementContent", f"{L} body"), ("Scope", "0"), ("IsPinned", "false")])
+    ui.goto(page, week_url(run))
+    C = "/Calendar/Chores?handler="
+    ui.goto(page, "/Calendar/Chores")
+    sids = []
+    for n_chores, label in ((3, "a"), (1, "b")):
+        r = ui.api_post(page, C + "EnterChoreDraft", {"moleculeId": ids.mol, "weekStart": w.d(35), "weekEnd": w.d(41)}, allow_reload_prone=True)
+        sid = (r["json"] or {}).get("draftSessionId")
+        for i in range(n_chores):
+            ui.api_post(page, C + "DraftChoreStage", {"draftSessionId": sid, "userId": ids.subject, "date": w.d(36 + i + (3 if label == "b" else 0)), "title": f"{L} vw chore {label}{i}", "choreTypeId": None}, allow_reload_prone=True)
+        ui.api_post(page, C + "CommitChoreDraft", {"draftSessionId": sid}, allow_reload_prone=True)
+    # the same chores again: a commit that applies nothing (capture ON): counts {}
+    r = ui.api_post(page, C + "EnterChoreDraft", {"moleculeId": ids.mol, "weekStart": w.d(35), "weekEnd": w.d(41)}, allow_reload_prone=True)
+    sid = (r["json"] or {}).get("draftSessionId")
+    ui.api_post(page, C + "DraftChoreStage", {"draftSessionId": sid, "userId": ids.subject, "date": w.d(36), "title": f"{L} vw chore a0", "choreTypeId": None}, allow_reload_prone=True)
+    ui.api_post(page, C + "CommitChoreDraft", {"draftSessionId": sid}, allow_reload_prone=True)
+    zero = db.q("SELECT Id, Description, Details FROM AuditLogs WHERE Action = 'DraftCommitted' AND Id > ? ORDER BY Id DESC LIMIT 1", (run.floors["AuditLogs"],))
+    ev["zeroCommit"] = [dict(x) for x in zero]
+    run.cleanups.append(("chores / duties", lambda: _delete_chore_duty_rows(run)))
+
+    # a real Area through the owner's page: the hand-written row spells the type "Area", the automatic row "area"
+    project = db.scalar("SELECT Id FROM Projects ORDER BY Id LIMIT 1")
+    ui.goto(owner, "/Admin/Organization/Areas")
+    post_form(owner, "/Admin/Organization/Areas?handler=Create", [("AreaName", f"{L}-area"), ("AreaDisplayName", f"{L}-area"), ("SelectedProjectId", str(project))])
+    area_id = db.scalar("SELECT Id FROM Areas WHERE Name = ?", (f"{L}-area",))
+    ev["realArea"] = {"id": area_id, "rows": [compact(x) for x in rows_after(run.floors["AuditLogs"], "EntityType IN ('Area','area')")]}
+    if area_id:
+        run.cleanups.append(("area", lambda: purge(run, "Areas", "Id = ?", (area_id,))))
+
+    insert_audit_fixture(run, "ShiftTypeColorChanged", "ShiftType", 1, f"{L} legacy plain-text row", "colour red to blue (written before the capture existed)")
+    insert_audit_fixture(run, "ArchiveValidated", "DataArchive", None, f"{L} json that is not version 1", '{"IsValid":true,"Errors":[],"Warnings":["x"]}')
+    insert_audit_fixture(run, "Auto:ShiftType:Modified", "ShiftType", 1, f"{L} truncated row",
+                         '{"v":1,"op":"Modified","changed":["End","Start"],"before":{"End":"17:00:00","Start":"09:00:00"},"after":{"End":"16:00:00","Start":"08:00:00"},"truncated":true}')
+    for ent, hand, auto in (("Company", "CompanyUpdated", "company"), ("Molecule", "ApprovalSettingsChanged", "molecule"), ("Area", "AreaRenamed", "area")):
+        insert_audit_fixture(run, hand, ent, 1, f"{L} {ent} hand-written row spelled {ent}")
+        insert_audit_fixture(run, f"Auto:{auto}:Modified", auto, 1, f"{L} {auto} automatic row spelled {auto}",
+                             '{"v":1,"op":"Modified","changed":["Name"],"before":{"Name":"a"},"after":{"Name":"b"}}')
+    off_row = db.scalar("SELECT Id FROM AuditLogs WHERE Action = 'DraftCommitted' AND Details IS NULL ORDER BY Id DESC LIMIT 1")
+    ev["captureOffCommitRowId"] = off_row
+
+    cases = (("admin", page, "/Admin/AuditLog"), ("owner", owner, "/Owner/Hub/AuditSearch"))
+    pref = {persona: (run.uid(persona), preferred_language(run.uid(persona))) for persona in (ACTOR, OWNER)}
+    for kind, pg, path in cases:
+        for mode in ("light", "dark", "he"):
+            culture = "he-IL" if mode == "he" else "en-US"
+            theme = "dark" if mode == "dark" else "light"
+            set_culture(pg.context, culture)
+            pg.evaluate(f"() => localStorage.setItem('theme', '{theme}')")
+            tag = f"{kind}-{mode}"
+            res = ev.setdefault(tag, {})
+            # Q1: the rows of this run (search on the label) - the table, the redacted label, the truncated note, the plain-text rows
+            ui.goto(pg, f"{path}?SearchTerm={L}")
+            pg.evaluate(OPEN_ALL_JS)
+            pg.wait_for_timeout(250)
+            st1 = pg.evaluate(VIEW_STATE_JS)
+            res["q1"] = st1
+            check(problems, st1["theme"] == theme, f"viewer {tag}: data-theme should be {theme}: {st1['theme']!r}")
+            check(problems, st1["dir"] == ("rtl" if mode == "he" else "ltr"), f"viewer {tag}: dir should be {'rtl' if mode == 'he' else 'ltr'}: {st1['dir']!r}")
+            check(problems, st1["changeTables"] >= 2, f"viewer {tag}: the Auto rows should show Field / Before / After tables: {st1['changeTables']} found")
+            check(problems, st1["thTransform"] and all(t != "uppercase" for t in st1["thTransform"]), f"viewer {tag}: the nested table header must NOT be upper-cased: {st1['thTransform']!r} {st1['thText']!r}")
+            check(problems, len(st1["thText"]) == 3 and all(t.strip() for t in st1["thText"]), f"viewer {tag}: the table has Field / Before / After headers: {st1['thText']!r}")
+            check(problems, bool(st1["redactedLabels"]) and all("<changed>" not in t for t in st1["redactedLabels"]), f"viewer {tag}: a redacted value shows the label, never the raw marker: {st1['redactedLabels']!r}")
+            check(problems, len(st1["truncated"]) >= 1 and all(t for t in st1["truncated"]), f"viewer {tag}: the truncated note shows for the truncated row: {st1['truncated']!r}")
+            check(problems, st1["preCount"] >= 2, f"viewer {tag}: the plain-text and non-v1 rows show in a details-pre block: {st1['preCount']}")
+            check(problems, not st1["preBg"] or st1["preBg"][0] == st1["surface"], f"viewer {tag}: .details-pre background should be --surface ({st1['surface']}): {st1['preBg']!r}")
+            check(problems, "{" not in " ".join(st1["bulkEmpty"]), f"viewer {tag}: no raw JSON in a bulk line")
+            for sel, what in (("pre.details-pre", "plain-text details"), ("table.audit-change-table td", "table cells"), ("table.audit-change-table tbody th", "field names"),
+                              ("table.audit-change-table thead th", "table headers"), (".audit-change-truncated", "truncated note"), (".audit-change-empty", "dash / redacted label")):
+                got = pg.evaluate(CONTRAST_JS, sel)
+                bad = [g for g in got if g["ratio"] is not None and g["ratio"] < 4.5]
+                res.setdefault("contrast", {})[what] = {"n": len(got), "min": round(min([g["ratio"] for g in got if g["ratio"] is not None] or [0]), 2)}
+                check(problems, bool(got) or what in ("truncated note", ), f"viewer {tag}: nothing to measure for {what}")
+                if sel == ".audit-change-empty":
+                    # the dash / redacted label is the muted colour by design: AA for text (4.5) is still expected
+                    pass
+                check(problems, not bad, f"viewer {tag}: contrast of {what} below 4.5: {bad[:3]!r}")
+            ui.shot(pg, f"p11b_viewer_{tag}_rows")
+            # Q2: the bulk summary rows
+            ui.goto(pg, f"{path}?Action=DraftCommitted")
+            pg.evaluate(OPEN_ALL_JS)
+            st2 = pg.evaluate(VIEW_STATE_JS)
+            res["q2"] = st2
+            check(problems, len(st2["bulkLists"]) >= 1, f"viewer {tag}: a bulk summary shows a counts list: {st2['bulkLists']!r}")
+            check(problems, all("{" not in b and '"v"' not in b for b in st2["bulkLists"]), f"viewer {tag}: the counts list holds no raw JSON: {st2['bulkLists']!r}")
+            check(problems, len(st2["bulkEmpty"]) >= 1, f"viewer {tag}: a commit that changed nothing shows the short 'no individual changes' line: {st2['bulkEmpty']!r}")
+            check(problems, all("0 change" not in t for t in st2["bulkEmpty"] + st2["bulkLists"]), f"viewer {tag}: never '0 changes'")
+            ui.shot(pg, f"p11b_viewer_{tag}_bulk")
+            # the capture-off commit: Details are NULL, so the row has no details expander at all (the brief expected the short line here)
+            if off_row:
+                row_state = pg.evaluate("""(id) => { const b = document.querySelector('.audit-details-toggle[aria-controls="details' + id + '"]'); return {hasToggle: !!b}; }""", off_row)
+                res["captureOffRow"] = {"id": off_row, **row_state}
+            # the entity dropdown: one entry per type whatever the spelling
+            opts = st1["optionTexts"]
+            low = {}
+            for val, text in opts:
+                low.setdefault(val.lower(), []).append((val, text))
+            for ent in ("company", "molecule", "area"):
+                entries = low.get(ent, [])
+                check(problems, len(entries) == 1, f"viewer {tag}: ONE '{ent}' entry in the entity dropdown (both spellings merge): {entries!r}")
+            if mode == "he":
+                comp = low.get("company", [(None, "")])[0][1]
+                check(problems, comp == "דסק", f"viewer {tag}: the Company entry should read דסק in Hebrew: {comp!r}")
+            else:
+                ev.setdefault("entityLabelsEn", {})[tag] = {k: low.get(k) for k in ("company", "molecule", "area")}
+
+    # ---- hide automatic: both pages, in light English (the pagination and the CSV do not depend on theme)
+    for kind, pg, path in cases:
+        set_culture(pg.context, "en-US")
+        pg.evaluate("() => localStorage.setItem('theme', 'light')")
+        tag = f"{kind}-hide"
+        res = ev.setdefault(tag, {})
+        ui.goto(pg, path)
+        ids_all = pg.evaluate(TOGGLE_IDS_JS)
+        check(problems, any(db.scalar("SELECT Action FROM AuditLogs WHERE Id = ?", (i,)).startswith("Auto:") for i in ids_all if i), f"viewer {tag}: without the filter the first page shows Auto rows (the premise)")
+        pg.check("input[name=HideAutomatic]")
+        with pg.expect_navigation():
+            pg.evaluate("() => document.querySelector('input[name=HideAutomatic]').form.requestSubmit()")
+        pg.wait_for_load_state("load")
+        st = pg.evaluate(VIEW_STATE_JS)
+        shown = [i for i in pg.evaluate(TOGGLE_IDS_JS) if i]
+        autos_shown = [i for i in shown if db.scalar("SELECT Action FROM AuditLogs WHERE Id = ?", (i,)).startswith("Auto:")]
+        check(problems, st["hideChecked"] and not autos_shown, f"viewer {tag}: with Hide automatic no Auto row shows (checked={st['hideChecked']}, Auto rows shown: {autos_shown[:5]!r})")
+        links = pg.evaluate("() => Array.from(document.querySelectorAll('.pagination-buttons a')).map(a => a.getAttribute('href'))")
+        res["paginationLinks"] = links[:4]
+        check(problems, bool(links) and all("HideAutomatic=True" in (h or "") for h in links), f"viewer {tag}: every pagination link carries HideAutomatic=True: {links[:3]!r}")
+        if links:
+            nxt = [h for h in links if "PageNumber=2" in (h or "")]
+            if nxt:
+                with pg.expect_navigation():
+                    pg.locator("a.btn-ghost[href*='PageNumber=2']").first.click()
+                pg.wait_for_load_state("load")
+                shown2 = [i for i in pg.evaluate(TOGGLE_IDS_JS) if i]
+                st2 = pg.evaluate(VIEW_STATE_JS)
+                autos2 = [i for i in shown2 if db.scalar("SELECT Action FROM AuditLogs WHERE Id = ?", (i,)).startswith("Auto:")]
+                check(problems, st2["hideChecked"] and not autos2, f"viewer {tag}: page 2 keeps the filter (checked={st2['hideChecked']}, Auto rows: {autos2[:5]!r})")
+                res["page2"] = {"url": pg.url, "rows": st2["rows"]}
+            else:
+                res["page2"] = "no page 2 (fewer rows than one page)"
+        csv_link = pg.evaluate("() => (Array.from(document.querySelectorAll('a')).find(a => (a.getAttribute('href') || '').includes('handler=ExportCsv')) || {}).href || null")
+        check(problems, bool(csv_link) and "HideAutomatic=True" in csv_link, f"viewer {tag}: the CSV link carries HideAutomatic=True: {csv_link!r}")
+        if csv_link:
+            got = pg.evaluate(CSV_JS, csv_link)
+            rows = csv_rows(got["text"])
+            acts = csv_col(rows, "Action")
+            check(problems, got["status"] == 200 and acts and not [a for a in acts if a.startswith("Auto:")], f"viewer {tag}: the CSV with Hide automatic holds no Auto rows ({len(acts)} rows, HTTP {got['status']})")
+            full = pg.evaluate(CSV_JS, csv_link.replace("HideAutomatic=True", "HideAutomatic=False"))
+            fa = csv_col(csv_rows(full["text"]), "Action")
+            check(problems, any(a.startswith("Auto:") for a in fa), f"viewer {tag}: the CSV without the filter holds Auto rows ({len(fa)} rows)")
+            res["csv"] = {"hiddenRows": len(acts), "fullRows": len(fa), "header": rows[0] if rows else None}
+        # one entity filter finds both spellings (CSV, either spelling typed)
+        for ent_val in ("area", "Area", "company", "Company", "molecule", "Molecule"):
+            got = pg.evaluate(CSV_JS, f"{path}?handler=ExportCsv&EntityType={ent_val}&SearchTerm={L}")
+            types = set(csv_col(csv_rows(got["text"]), "Entity Type"))
+            check(problems, {ent_val.lower(), ent_val.capitalize()} <= types, f"viewer {tag}: EntityType={ent_val} should find both spellings ({ent_val.lower()} and {ent_val.capitalize()}): {sorted(types)!r}")
+        ui.shot(pg, f"p11b_viewer_{tag}")
+
+    # ---- a narrow window: the nested table keeps compact padding
+    for kind, pg, path in cases:
+        tag = f"{kind}-narrow"
+        pg.set_viewport_size({"width": 390, "height": 844})
+        set_culture(pg.context, "en-US")
+        pg.evaluate("() => localStorage.setItem('theme', 'light')")
+        ui.goto(pg, f"{path}?SearchTerm={L}")
+        pg.evaluate(OPEN_ALL_JS)
+        st = pg.evaluate(VIEW_STATE_JS)
+        ev[tag] = {"cellPad": st["cellPad"], "outerPad": st["outerPad"], "overflowX": st["overflowX"], "overflow_open": pg.evaluate(OVERFLOW_JS)}
+        ui.goto(pg, f"{path}?SearchTerm=zzz-none-{L}")
+        ev[tag]["overflow_empty_result"] = pg.evaluate(OVERFLOW_JS)
+        ui.goto(pg, "/Admin/Announcements")
+        ev[tag]["overflow_baseline_other_page"] = pg.evaluate(OVERFLOW_JS)
+        ui.goto(pg, f"{path}?SearchTerm={L}")
+        pg.evaluate(OPEN_ALL_JS)
+        check(problems, bool(st["cellPad"]) and st["cellPad"][0] == "6px 10px", f"viewer {tag}: at <= 768 px the nested table cells keep the compact padding (6px 10px): {st['cellPad']!r} (outer cells {st['outerPad']!r})")
+        ui.shot(pg, f"p11b_viewer_{tag}")
+        pg.set_viewport_size({"width": 1280, "height": 900})
+
+    # ---- the shift-history list (the endpoint behind the popover) shows no Auto row
+    ui.goto(page, week_url(run))
+    hist = page.evaluate("""async (u) => { const r = await fetch('/Api/Calendar/ShiftHistory?userId=' + u + '&limit=200', {credentials: 'same-origin'}); return {status: r.status, rows: await r.json()}; }""", ids.subject)
+    ev["shiftHistory"] = {"http": hist["status"], "rows": len(hist["rows"]), "autoRows": [(x.get("action") or x.get("Action") or "") for x in hist["rows"] if (x.get("action") or x.get("Action") or "").startswith("Auto:")][:3],
+                          "note": "no client script in this tree calls the endpoint (no popover found); the endpoint that feeds it was checked"}
+    check(problems, hist["status"] == 200 and len(hist["rows"]) > 0, f"viewer shift-history: HTTP {hist['status']}, {len(hist['rows'])} rows (nothing to prove if empty)")
+    check(problems, not ev["shiftHistory"]["autoRows"], f"viewer shift-history: no Auto row in the list: {ev['shiftHistory']['autoRows']!r}")
+    both = db.scalar("SELECT COUNT(*) FROM AuditLogs WHERE Action LIKE 'Auto:ShiftAssignment:%' AND SubjectUserId = ?", (ids.subject,))
+    ev["shiftHistory"]["autoShiftAssignmentRowsInDb"] = both
+
+    # the pages' own state back
+    for kind, pg, path in cases:
+        pg.evaluate("() => localStorage.removeItem('theme')")
+        set_culture(pg.context, "en-US")
+
+
+def _clean_viewer(run, fl):
+    db.fixture_write("DELETE FROM AuditLogs WHERE Description LIKE ?", (f"{run.label}%",), label=run.label)
+    db.fixture_write("DELETE FROM Announcements WHERE Id > ?", (fl["Announcements"],), label=run.label)
+
+
 SECTIONS = (("b3_shifts", sec_b3_shifts), ("b3_chores_oncall", sec_b3_chores_oncall), ("b3_clash", sec_b3_clash), ("b2_capture", sec_b2_capture),
-            ("b2_switch", sec_b2_switch), ("b1_d27", sec_b1_d27), ("b3_vacation", sec_b3_vacation))
+            ("b2_switch", sec_b2_switch), ("b1_d27", sec_b1_d27), ("b3_vacation", sec_b3_vacation), ("viewer", sec_viewer))
 
 
 # ==============================================================================================================================
@@ -1164,11 +1461,14 @@ def run(ctx):
                 fn()
             except Exception as ex:  # noqa: BLE001 - recorded, never swallowed
                 leftovers[name] = f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
-        for uid, pref in r.pref_before.items():
+        for persona, (uid, pref) in r.pref_before.items():
             try:
-                restored = restore_preferred_language(page_actor, uid, pref or "en-US") if False else None
-            except Exception:  # noqa: BLE001
-                pass
+                if pref and preferred_language(uid) != pref:
+                    got = restore_preferred_language(r.pages[persona], uid, pref)
+                    if got != pref:
+                        leftovers[f"PreferredLanguage of {persona}"] = f"stored {got!r}, wanted {pref!r}"
+            except Exception as ex:  # noqa: BLE001 - recorded, never swallowed
+                leftovers[f"PreferredLanguage of {persona}"] = f"{type(ex).__name__}: {(str(ex).splitlines() or [''])[0][:160]}"
         r.evidence["cleanup"] = leftovers
     if r.page_errors:
         r.problems.append(f"{len(r.page_errors)} uncaught JavaScript error(s): {r.page_errors[:3]!r}")
