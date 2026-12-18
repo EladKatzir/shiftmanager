@@ -214,12 +214,18 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
         var from = date.AddDays(-CrossOverWindowDays);
         var to = date.AddDays(CrossOverWindowDays);
         // SECURITY-AUDITED: SAFE — one explicit user id, re-scoped to the calendar's assignments (molecule + job type).
-        var hasCrossOverRow = await ShiftCalendarQueries
+        // L31: as on the page, only a type the tab can choose pulls a person onto it (HOME, OFFLINE and the shared types show on every
+        // tab but pull nobody), so the types held in the window are read once (distinct, so the cost stays one query) and judged here.
+        var typesHeld = await ShiftCalendarQueries
             .AssignmentsForCalendar(_db.ShiftAssignments.IgnoreQueryFilters(), moleculeId, calendar.JobTypeId)
-            .AnyAsync(sa => sa.UserId == subjectId
+            .Where(sa => sa.UserId == subjectId
                 && shiftTypesOnTab.Contains(sa.ShiftInstance.ShiftTypeId)
                 && sa.ShiftInstance.WorkDate >= from
-                && sa.ShiftInstance.WorkDate <= to);
+                && sa.ShiftInstance.WorkDate <= to)
+            .Select(sa => new { sa.ShiftInstance.ShiftType.JobTypeId, sa.ShiftInstance.ShiftType.Key })
+            .Distinct()
+            .ToListAsync();
+        var hasCrossOverRow = typesHeld.Any(h => ShiftCalendarQueries.PullsOntoTab(calendar.JobTypeId, h.JobTypeId, h.Key));
 
         return ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow);
     }

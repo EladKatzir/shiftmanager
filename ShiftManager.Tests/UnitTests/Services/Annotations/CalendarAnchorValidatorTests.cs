@@ -428,7 +428,6 @@ public sealed class CalendarAnchorValidatorTests : IDisposable
     [InlineData(W.Alice)]   // Desk1 is Geo's desk
     [InlineData(W.Mila)]
     [InlineData(W.Bob)]     // Desk2, cross-over: live AlhutMorning on D
-    [InlineData(W.Hana)]    // Desk2, cross-over: live HOME_PM on D (HOME rows are on every tab)
     public async Task ASubjectOnTheTabRoster_IsValid(int userId)
     {
         var result = await ValidateAsync("shifts:1:1:tab1", AnnotationAnchorKind.PersonDay, userId);
@@ -438,6 +437,7 @@ public sealed class CalendarAnchorValidatorTests : IDisposable
     }
 
     [Theory]
+    [InlineData(W.Hana, W.Desk2)]    // live HOME_PM on D: HOME shows on every tab but pulls nobody onto one (L31)
     [InlineData(W.Frank, W.Desk2)]   // live AlhutEvening on D: not a shift type Geo shows
     [InlineData(W.Gil, W.Desk2)]     // live AreaShared on D: an area type without molecule is not in the calendar's assignments
     [InlineData(W.Eve, W.Desk2)]     // her only assignment is 40 days away

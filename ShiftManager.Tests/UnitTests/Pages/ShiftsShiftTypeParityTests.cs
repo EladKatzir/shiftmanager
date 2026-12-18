@@ -96,10 +96,10 @@ public sealed class ShiftsShiftTypeParityTests : IDisposable
     {
         // GetUsersForCalendarAsync: active, not GroupUser, home desk in the molecule, the calendar's job type
         { W.Molecule1, W.Alhut, null, new[] { W.Alice, W.Bob, W.Mila, W.Noa, W.Eve, W.Frank, W.Gil, W.Hana } },
-        // Geo (desks {Desk1}): Desk1's people + cross-over rows of the week: Bob (AlhutMorning) and Hana (HOME_PM,
-        // on every tab); not Frank (AlhutEvening is not on Geo), not Gil (an area type without molecule is not in
-        // the page's assignments), not Eve (her assignment is outside the week)
-        { W.Molecule1, W.Alhut, W.TabGeo, new[] { W.Alice, W.Mila, W.Noa, W.Bob, W.Hana } },
+        // Geo (desks {Desk1}): Desk1's people + the cross-over row of the week: Bob (AlhutMorning); not Hana (HOME_PM shows
+        // on every tab but pulls nobody onto one, L31), not Frank (AlhutEvening is not on Geo), not Gil (an area type without
+        // molecule is not in the page's assignments), not Eve (her assignment is outside the week)
+        { W.Molecule1, W.Alhut, W.TabGeo, new[] { W.Alice, W.Mila, W.Noa, W.Bob } },
         // Tacti: no desk selected = the whole roster
         { W.Molecule1, W.Alhut, W.TabTacti, new[] { W.Alice, W.Bob, W.Mila, W.Noa, W.Eve, W.Frank, W.Gil, W.Hana } },
         { W.Molecule1, W.Text, null, new[] { W.Carol, W.Tali } },
@@ -118,6 +118,66 @@ public sealed class ShiftsShiftTypeParityTests : IDisposable
         await model.BuildUserBasedCalendarAsync(moleculeId, jobTypeId);
 
         UserIdsOf(model.CalendarData.Rows).Should().BeEquivalentTo(expected);
+    }
+
+    // ---- L31: a row on an always-on type shows on every tab but pulls nobody onto one -------------------------------
+
+    private static bool DrawsChipOfType(IEnumerable<ExcelCalendarRow> rows, int userId, int shiftTypeId) => rows
+        .Where(r => r.Id == $"user-{userId}")
+        .SelectMany(r => r.Cells.Values)
+        .SelectMany(c => c.Assignments)
+        .Any(a => a.ShiftTypeId == shiftTypeId);
+
+    [Fact]
+    public async Task L31_APersonOfTheTabsDesk_StillHasTheirHomeChipOnTheTab()
+    {
+        _world.AddAssignment(W.HomePmAlhut, W.D.AddDays(1), W.Desk1, W.Alice);
+        var model = Model(W.Molecule1, W.Alhut, W.TabGeo);
+
+        await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+        UserIdsOf(model.CalendarData.Rows).Should().Contain(W.Alice);
+        DrawsChipOfType(model.CalendarData.Rows, W.Alice, W.HomePmAlhut).Should().BeTrue("HOME still shows on every tab for a person who is on it");
+    }
+
+    [Fact]
+    public async Task L31_AnOutsiderWithOnlyAHomeRow_IsOnTheOtherTabsAndAll_ButNotOnGeo()
+    {
+        // Hana (Desk2) holds HOME_PM on D and nothing else. Geo names Desk1 only, Tacti names no desk, All has everyone.
+        foreach (var (tab, expected) in new (int?, bool)[] { (W.TabGeo, false), (W.TabTacti, true), (null, true) })
+        {
+            var model = Model(W.Molecule1, W.Alhut, tab);
+
+            await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+            UserIdsOf(model.CalendarData.Rows).Contains(W.Hana).Should().Be(expected, "tab {0}", tab);
+        }
+    }
+
+    [Fact]
+    public async Task L31_AnOutsiderWhoAlsoWorksATypeOfTheTab_StaysOnTheTab_AndKeepsTheirHomeChip()
+    {
+        _world.AddAssignment(W.AlhutMorning, W.D.AddDays(2), W.Desk2, W.Hana);
+        var model = Model(W.Molecule1, W.Alhut, W.TabGeo);
+
+        await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+        UserIdsOf(model.CalendarData.Rows).Should().Contain(W.Hana, "AlhutMorning is a type Geo chooses, so it pulls her onto Geo");
+        DrawsChipOfType(model.CalendarData.Rows, W.Hana, W.HomePmAlhut).Should().BeTrue("and her HOME row shows once she is on the tab");
+    }
+
+    [Theory]
+    [InlineData(W.OfflineAlhut)]
+    [InlineData(W.SharedTactical)]
+    public async Task L31_AnOutsiderWithOnlyAnOfflineOrSharedRow_IsNotOnGeo(int alwaysOnType)
+    {
+        // Eve (Desk2): her only other row is 40 days away.
+        _world.AddAssignment(alwaysOnType, W.D.AddDays(1), W.Desk2, W.Eve);
+        var model = Model(W.Molecule1, W.Alhut, W.TabGeo);
+
+        await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+        UserIdsOf(model.CalendarData.Rows).Should().NotContain(W.Eve);
     }
 
     // ---- page ↔ annotation anchor validator ------------------------------------------------------------------------

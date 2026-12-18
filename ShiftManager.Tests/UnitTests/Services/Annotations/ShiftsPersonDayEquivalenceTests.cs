@@ -36,7 +36,7 @@ public sealed class ShiftsPersonDayEquivalenceTests : IAsyncLifetime
     public static TheoryData<int, int?, int?, int> Levels => new()
     {
         { W.Molecule1, W.Alhut, null, 19 },
-        { W.Molecule1, W.Alhut, W.TabGeo, 15 },
+        { W.Molecule1, W.Alhut, W.TabGeo, 14 },
         { W.Molecule1, W.Alhut, W.TabTacti, 19 },
         { W.Molecule1, W.Text, null, 2 },
         { W.Molecule1, W.Text, W.TabText, 1 },

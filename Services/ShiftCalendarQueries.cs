@@ -178,11 +178,26 @@ public static class ShiftCalendarQueries
             || ShiftType.IsHomeKey(key) || key == ShiftType.KEY_OFFLINE;
 
     /// <summary>
+    /// L31: whether an assignment on this shift type can pull a person ONTO a tab's roster as a cross-over row. A type that is
+    /// <see cref="IsOnEveryTab"/> (HOME and OFFLINE, and a shared type on a job-typed calendar) still SHOWS on every tab (PF7), but it
+    /// belongs to no tab, so it must not make the people of other desks part of every tab's roster: the generated HOME rotations (four
+    /// months ahead) put every person of a home type on every tab, and an approved vacation puts them there as well. Only a row on a type
+    /// the tab itself can choose counts. The people of the tab's own desks, and those with a live membership of one, are listed whatever
+    /// they hold (see <see cref="IsOnTabRoster"/>).
+    /// </summary>
+    /// <param name="calendarJobTypeId">The calendar's job type; null for a Tech calendar.</param>
+    /// <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
+    /// <param name="key">The shift type's key.</param>
+    public static bool PullsOntoTab(int? calendarJobTypeId, int? typeJobTypeId, string key)
+        => !IsOnEveryTab(calendarJobTypeId, typeJobTypeId, key);
+
+    /// <summary>
     /// Whether a person of the calendar's roster stays on a tab's roster: the tab names no desk (no restriction — the
     /// whole molecule), or their home desk is one of the tab's desks, or a live (non-deleted) membership of theirs is in
     /// one of the tab's desks (a person on several desks shows on the tab of each; the home-desk and membership halves are
     /// the tab picker's rule, <see cref="IShiftTabService.GetInTabUserIdsAsync"/>), or they have a cross-over row (an
-    /// assignment on a shift type the tab shows — what counts as one is the caller's window).
+    /// assignment on a shift type the tab shows that <see cref="PullsOntoTab"/> — HOME, OFFLINE and the shared types are shown on
+    /// every tab but pull nobody onto one (L31) — and what counts as one is the caller's window).
     /// </summary>
     /// <param name="tabCompanyIds">The tab's desks (<see cref="IShiftTabService.GetCompanyIdsForTabAsync"/>).</param>
     /// <param name="homeDeskId">The person's home desk (<see cref="AppUser.CompanyId"/>).</param>

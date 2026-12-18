@@ -33,6 +33,21 @@ public sealed class ShiftTabCoverageTests : IAsyncLifetime
         ShiftCalendarQueries.IsOnEveryTab(calendarJobTypeId, typeJobTypeId, key).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(10, null, "SHARED", false)]     // a shared row on a job-typed calendar shows on every tab but pulls nobody onto one
+    [InlineData(10, 10, "MORNING", true)]       // an ordinary row of the calendar's job type is the tab's to choose: it pulls
+    [InlineData(10, 10, "HOME", false)]
+    [InlineData(10, 10, "HOME_AM", false)]
+    [InlineData(10, 10, "OFFLINE", false)]
+    [InlineData(null, null, "TECH_A", true)]    // a Tech calendar: every row has no job type, and a ticked one pulls
+    [InlineData(null, null, "HOME", false)]
+    public void PullsOntoTab_IsTheOppositeOfIsOnEveryTab_L31(int? calendarJobTypeId, int? typeJobTypeId, string key, bool expected)
+    {
+        ShiftCalendarQueries.PullsOntoTab(calendarJobTypeId, typeJobTypeId, key).Should().Be(expected);
+        ShiftCalendarQueries.PullsOntoTab(calendarJobTypeId, typeJobTypeId, key)
+            .Should().Be(!ShiftCalendarQueries.IsOnEveryTab(calendarJobTypeId, typeJobTypeId, key));
+    }
+
     // ---- the page: what the warning lists ----
 
     /// <summary>A tab that ticks only Morning; every other row of M1's calendar is then "in no tab" unless it is always-on.</summary>

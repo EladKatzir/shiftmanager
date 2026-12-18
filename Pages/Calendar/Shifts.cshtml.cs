@@ -817,9 +817,15 @@ public class ShiftsModel : PageModel
         if (Tab is int activeTab && tabShiftTypeIds != null)
         {
             var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(activeTab);
+            // L31: only a type the tab can choose pulls a person onto it; HOME, OFFLINE and the shared types show on every tab (PF7) but
+            // pull nobody (a generated home rotation would otherwise list every person of a home type on every tab).
+            var pullingTypeIds = shiftTypesOfTheCalendar
+                .Where(st => ShiftCalendarQueries.PullsOntoTab(jobTypeId, st.JobTypeId, st.Key))
+                .Select(st => st.Id)
+                .ToHashSet();
             var crossOver = assignments
                 .Where(a => a.UserId.HasValue && a.ShiftInstance != null
-                    && tabShiftTypeIds.Contains(a.ShiftInstance.ShiftTypeId))
+                    && pullingTypeIds.Contains(a.ShiftInstance.ShiftTypeId))
                 .Select(a => a.UserId!.Value)
                 .ToHashSet();
             // One read for the whole roster, only the tab's desks (none to read when the tab names no desk: everyone stays).
