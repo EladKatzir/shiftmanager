@@ -35,7 +35,7 @@ internal sealed class PageAuditKit : IDisposable
         _connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
         _connection.Open();
         Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
-        Db.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(Db);
         Db.Companies.AddRange(
             new Company { Id = 1, Name = "DeskOne", DisplayName = "Desk One", Slug = "desk-one", MoleculeId = 5 },
             new Company { Id = 2, Name = "DeskTwo", DisplayName = "Desk Two", Slug = "desk-two" });

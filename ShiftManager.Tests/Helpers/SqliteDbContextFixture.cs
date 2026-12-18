@@ -90,7 +90,7 @@ public sealed class SqliteDbContextFixture : IAsyncDisposable
             .UseSqlite(connection)
             .Options;
         var db = new AppDbContext(options, tenantResolver);
-        await db.Database.EnsureCreatedAsync();
+        await SchemaTemplate.EnsureCreatedAsync(db);
 
         return new SqliteDbContextFixture(connection, options, tenantResolver, db);
     }

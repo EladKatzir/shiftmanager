@@ -119,7 +119,7 @@ public sealed class ShiftAssignScopeWorld : IDisposable
         Connection.Open();
         Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(Connection).Options;
         Db = new AppDbContext(Options);
-        Db.Database.EnsureCreated();
+        SchemaTemplate.EnsureCreated(Db);
         Grants = new GrantService(Db, new HierarchyService(Db), Mock.Of<IAuditLogService>());
     }
 
