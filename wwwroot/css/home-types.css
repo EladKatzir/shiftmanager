@@ -111,6 +111,11 @@
 .home-types-advanced__body { padding: 0 var(--space-4) var(--space-4); }
 
 .home-types-override { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); align-items: center; justify-content: center; z-index: 1000; }
+/* The editor is a full-viewport overlay that centres its card with flex. The shared .modal centres ITSELF (top/left 50% + translate(-50%,-50%), width 90%),
+   and .modal.is-open sets the translate again with a higher specificity: together they put the card half off-screen, under the sidebar (z-index 1020).
+   Reset the modal's own geometry, closed and open, and sit on the modal layer. */
+.modal.home-types-override { top: 0; left: 0; transform: none; width: auto; max-width: none; max-height: none; border-radius: 0; box-shadow: none; z-index: var(--z-modal); }
+.modal.home-types-override.is-open { transform: none; }
 .home-types-override:not([hidden]) { display: flex; }
 .home-types-override[hidden] { display: none; }
 .home-types-override .modal-content { max-width: 520px; width: 90%; padding: var(--space-4); }

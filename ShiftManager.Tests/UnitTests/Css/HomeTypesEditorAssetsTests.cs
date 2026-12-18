@@ -87,6 +87,26 @@ public class HomeTypesEditorAssetsTests
     }
 
     [Fact]
+    public void TheOverrideEditor_ResetsTheSharedModalsOwnCentring_SoTheCardIsOnScreen()
+    {
+        // The editor centres its card with flex inside a full-viewport overlay. The shared .modal also centres ITSELF (top/left 50% and
+        // translate(-50%,-50%)), and `.modal.is-open` repeats the translate with a higher specificity than the page rule: the card ended up half
+        // off-screen, under the sidebar (z-index 1020, the modal was 1000), and real clicks on Save and Cancel timed out (lane-2 browser run).
+        var rules = CssRuleReader.Parse(Read("wwwroot", "css", "home-types.css"));
+
+        var closed = rules.Single(r => r.Selector == ".modal.home-types-override" && r.AtContext.Length == 0);
+        closed.Get("transform").Should().Be("none");
+        closed.Get("width").Should().Be("auto");
+        closed.Get("max-width").Should().Be("none");
+        closed.Get("z-index").Should().Be("var(--z-modal)", "above the sidebar, like every other modal");
+        closed.Get("top").Should().Be("0");
+        closed.Get("left").Should().Be("0");
+
+        rules.Single(r => r.Selector == ".modal.home-types-override.is-open" && r.AtContext.Length == 0)
+            .Get("transform").Should().Be("none", "the open state must not translate the overlay again");
+    }
+
+    [Fact]
     public void TheOverrideEditor_IsOpenedAndClosed_WithTheModalOpenClass()
     {
         // `.modal` is visibility:hidden / opacity:0 until `.is-open` (components.css); clearing [hidden] alone left the "Edit override pattern"
