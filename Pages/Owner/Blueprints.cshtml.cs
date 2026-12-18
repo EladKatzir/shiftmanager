@@ -97,6 +97,10 @@ public class BlueprintsModel : PageModel
     [BindProperty] public int? NewShiftMoleculeId { get; set; }
     [BindProperty] public int? NewShiftJobTypeId { get; set; }
     [BindProperty] public int? NewShiftCompanyId { get; set; }
+    /// <summary>Plan 11 A1: the colour picked for the new shift type (any string posted; only a strict #RRGGBB is stored).</summary>
+    [BindProperty] public string? NewShiftColor { get; set; }
+    /// <summary>Plan 11 A1: "No color", ticked by default - a new shift type stays uncoloured unless the user unticks it.</summary>
+    [BindProperty] public bool NewShiftNoColor { get; set; } = true;
 
     // Shift categories (functional groupings, e.g. "Yekev") for the selected molecule.
     public List<ShiftCategory> Categories { get; set; } = new();
@@ -422,7 +426,9 @@ public class BlueprintsModel : PageModel
                 NameEn = NewShiftNameEn.Trim(),
                 NameHe = NewShiftNameHe.Trim(),
                 Start = NewShiftStart,
-                End = NewShiftEnd
+                End = NewShiftEnd,
+                // Plan 11 A1: uncoloured unless the user opted in; only a strict #RRGGBB is ever stored (anything else becomes "no colour").
+                RowColor = NewShiftNoColor ? null : ColorUtilities.SanitizeHexColor(NewShiftColor)?.ToUpperInvariant()
             };
 
             _db.ShiftTypes.Add(shiftType);
@@ -450,7 +456,7 @@ public class BlueprintsModel : PageModel
 
             await _auditLogService.LogAsync("ShiftTypeCreated", "ShiftType", shiftType.Id,
                 FormattableString.Invariant(
-                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}."));
+                    $"Created shift type {await AuditLabelAsync(shiftType)}: key {shiftType.Key}, scope {shiftType.Scope}, job type {shiftType.JobTypeId?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {shiftType.Start:HH\\:mm}-{shiftType.End:HH\\:mm}, colour {shiftType.RowColor ?? "none"}."));
             _logger.LogInformation("Created ShiftType {Key} (Scope={Scope}) by User {UserId}", NewShiftKey, NewShiftScope, userId);
             TempData["SuccessMessage"] = $"Shift type '{NewShiftNameEn}' created successfully";
             return RedirectToPage(new { selectedMoleculeId = NewShiftMoleculeId });
