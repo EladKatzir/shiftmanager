@@ -65,6 +65,12 @@ DELETE_NOTES_EN = "{} calendar note(s) written on this tab stay, read-only, on t
 OFF_TAB_HE = "משתמש זה אינו מהדסקים של לשונית זו."
 
 ADMIN = "/Admin/Organization/Tabs"
+# (name, the data-theme attribute or None = no attribute at all, the emulated prefers-color-scheme): a page is dark by the person's explicit choice,
+# or - with no choice - by the system.  "light-over-system-dark" is the control that an explicit light choice beats a dark system.
+THEME_MODES = (("light", "light", "light"), ("dark", "dark", "light"), ("system-dark", None, "dark"),
+               ("system-light", None, "light"), ("light-over-system-dark", "light", "dark"))
+DARK_MODES = ("dark", "system-dark")
+DARK_MUTED = "rgb(148, 163, 184)"    # the dark theme's --text-muted
 OK_WRITE = (200, 201)                # the Note endpoint answers 201 Created
 
 # ---- page probes ---------------------------------------------------------------------------------------------------------
@@ -160,6 +166,21 @@ LOOK_JS = r"""() => {
 }"""
 
 
+# The hidden row's text while the pointer is on it: the table's hover rule paints the row --surface-soft, a darker ground than the idle row's.
+HOVER_JS = r"""() => {
+  const rgb = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null;
+    const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+  const td = document.querySelector('tr.tab-row--hidden td'); if (!td) return null;
+  let bg = { r: 255, g: 255, b: 255, a: 1 }, from = null;
+  for (let e = td; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c && c.a > 0.99) { bg = c; from = e.tagName + (e.className ? '.' + String(e.className).split(' ')[0] : ''); break; } }
+  const fg = rgb(getComputedStyle(td).color), l1 = lum(fg), l2 = lum(bg);
+  return { hovered: td.closest('tr').matches(':hover'), color: getComputedStyle(td).color, background: 'rgb(' + bg.r + ', ' + bg.g + ', ' + bg.b + ')', backgroundFrom: from,
+           ratio: Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100 };
+}"""
+
+
 # ---- fixtures ------------------------------------------------------------------------------------------------------------
 def _fresh_created_at():
     sample = db.scalar("SELECT CreatedAt FROM ShiftTabs ORDER BY Id LIMIT 1")
@@ -177,6 +198,16 @@ def insert_tabs(ids, label):
             "VALUES (?, ?, ?, ?, 1, NULL, ?, 1, ?)", (ids.mol, ids.jt, en, he, top + n, _fresh_created_at()), label=label)
         out[key] = {"id": rid, "nameEn": en, "nameHe": he}
     return out
+
+
+def insert_extra_tab(ids, label, key):
+    """One more QA tab at the end of the calendar's strip (a visible one, no desk, no shift type) -> {id, nameEn, nameHe}."""
+    top = db.scalar("SELECT COALESCE(MAX(SortOrder), 0) FROM ShiftTabs WHERE MoleculeId = ? AND JobTypeId = ?", (ids.mol, ids.jt)) or 0
+    en, he = f"{label}-{key}", f"{label}-{key}-he"
+    _, rid = db.fixture_write(
+        "INSERT INTO ShiftTabs (MoleculeId, JobTypeId, NameEn, NameHe, PrioritizeCompanyUsers, Color, SortOrder, IsActive, CreatedAt) "
+        "VALUES (?, ?, ?, ?, 1, NULL, ?, 1, ?)", (ids.mol, ids.jt, en, he, top + 1, _fresh_created_at()), label=label)
+    return {"id": rid, "nameEn": en, "nameHe": he}
 
 
 def insert_area_type(ids, sibling, label):
@@ -517,27 +548,53 @@ def run(ctx):
             check(problems, bool(pill) and pill["hidden"], f"4: the preview pill of a hidden tab is dimmed: {pill!r}")
             check(problems, bool(row) and (row["toggle"] or "").strip() == "Show", f"4: the toggle of a hidden tab should read 'Show': {row and row['toggle']!r}")
 
-            # the muted, dashed look, light AND dark (computed styles; no opacity on text: the muted token on the page's own background)
+            # the muted, dashed look in every way a page is dark or light: the explicit data-theme choice, AND no choice at all with the system
+            # preference (prefers-color-scheme) deciding; computed styles, no opacity on text: the muted token on the page's own background
             looks = {}
-            for theme in ("light", "dark"):
-                was = page.evaluate(SET_THEME_JS, theme)
-                looks[theme] = page.evaluate(LOOK_JS)
-                ui.shot(page, f"p11c_hidden_{theme}")
-                page.locator("#tabsPreviewStrip").screenshot(path=os.path.join(common.evid_dir(), f"p11c_hidden_strip_{theme}.png"))
-                page.evaluate(SET_THEME_JS, was)
-                lk = looks[theme]
-                check(problems, bool(lk["pill"]) and lk["pill"]["borderStyle"] == "dashed", f"4/{theme}: the hidden preview pill's border should be dashed: {lk['pill']!r}")
-                check(problems, bool(lk["pill"]) and lk["pill"]["muted"], f"4/{theme}: the hidden preview pill's text should be the muted token {lk['muted']!r}: {lk['pill']!r}")
-                check(problems, bool(lk["normalPill"]) and lk["normalPill"]["borderStyle"] != "dashed",
-                      f"4/{theme}: a visible pill must NOT be dashed (the control that dashed means hidden): {lk['normalPill']!r}")
-                check(problems, bool(lk["badge"]) and lk["badge"]["borderStyle"] == "dashed", f"4/{theme}: the row's Hidden badge should be dashed: {lk['badge']!r}")
-                check(problems, bool(lk["badge"]) and lk["badge"]["muted"], f"4/{theme}: the Hidden badge's text should be the muted token: {lk['badge']!r}")
-                check(problems, bool(lk["rowText"]) and lk["rowText"]["muted"], f"4/{theme}: the hidden row's text should be the muted token: {lk['rowText']!r}")
-                for part in ("pill", "pillNote", "badge", "rowText"):
-                    one = lk[part]
-                    check(problems, bool(one) and one["opacity"] == "1", f"4/{theme}: {part} must not use opacity to look muted (contrast rule): {one!r}")
-                    check(problems, bool(one) and one["ratio"] is not None and one["ratio"] >= 4.5, f"4/{theme}: {part} text contrast should be >= 4.5: {one!r}")
+            orig_attr = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+            try:
+                for mode, attr, scheme in THEME_MODES:
+                    page.emulate_media(color_scheme=scheme)
+                    page.wait_for_timeout(400)                               # site.js re-sets data-theme when the system scheme CHANGES: let that settle, THEN set / clear the attribute
+                    was = page.evaluate(SET_THEME_JS, attr)
+                    looks[mode] = page.evaluate(LOOK_JS)
+                    looks[mode].update({"attribute": attr, "systemScheme": scheme, "systemDarkSeen": page.evaluate("() => matchMedia('(prefers-color-scheme: dark)').matches")})
+                    if mode in ("light", "dark"):                            # the pointer on the hidden row: measured and reported, not a pass / fail line
+                        page.hover("tr.tab-row--hidden td")
+                        looks[mode]["rowHover"] = page.evaluate(HOVER_JS)
+                        page.mouse.move(2, 2)
+                        notes.append(f"4: hidden row text under the pointer, {mode}: {looks[mode]['rowHover']!r}")
+                    ui.shot(page, f"p11c_hidden_{mode}")
+                    page.locator("#tabsPreviewStrip").screenshot(path=os.path.join(common.evid_dir(), f"p11c_hidden_strip_{mode}.png"))
+                    page.evaluate(SET_THEME_JS, was)
+                    lk, dark = looks[mode], mode in DARK_MODES
+                    where = f"4/{mode}"
+                    check(problems, lk["theme"] == attr, f"{where}: the page should be read with data-theme {attr!r} (nothing re-set it): {lk['theme']!r}")
+                    check(problems, lk["systemDarkSeen"] == (scheme == "dark"), f"{where}: the emulated system scheme should be {scheme!r} (matchMedia dark = {lk['systemDarkSeen']!r})")
+                    check(problems, (lk["muted"] == DARK_MUTED) == dark,
+                          f"{where}: the muted token should be {'the dark' if dark else 'the light'} one ({DARK_MUTED!r} is the dark value): {lk['muted']!r}")
+                    check(problems, bool(lk["pill"]) and lk["pill"]["borderStyle"] == "dashed", f"{where}: the hidden preview pill's border should be dashed: {lk['pill']!r}")
+                    check(problems, bool(lk["pill"]) and lk["pill"]["muted"], f"{where}: the hidden preview pill's text should be the muted token {lk['muted']!r}: {lk['pill']!r}")
+                    check(problems, bool(lk["normalPill"]) and lk["normalPill"]["borderStyle"] != "dashed",
+                          f"{where}: a visible pill must NOT be dashed (the control that dashed means hidden): {lk['normalPill']!r}")
+                    check(problems, bool(lk["badge"]) and lk["badge"]["borderStyle"] == "dashed", f"{where}: the row's Hidden badge should be dashed: {lk['badge']!r}")
+                    check(problems, bool(lk["badge"]) and lk["badge"]["muted"], f"{where}: the Hidden badge's text should be the muted token: {lk['badge']!r}")
+                    check(problems, bool(lk["rowText"]) and lk["rowText"]["muted"], f"{where}: the hidden row's text should be the muted token: {lk['rowText']!r}")
+                    if dark:                                                 # the literal value the controller asked for, not only "equals the token"
+                        for part in ("pill", "pillNote", "badge", "rowText"):
+                            one = lk[part]
+                            check(problems, bool(one) and one["color"] == DARK_MUTED, f"{where}: the {part} text colour should be {DARK_MUTED!r}: {one!r}")
+                    for part in ("pill", "pillNote", "badge", "rowText"):
+                        one = lk[part]
+                        check(problems, bool(one) and one["opacity"] == "1", f"{where}: {part} must not use opacity to look muted (contrast rule): {one!r}")
+                        check(problems, bool(one) and one["ratio"] is not None and one["ratio"] >= 4.5, f"{where}: {part} text contrast should be >= 4.5: {one!r}")
+            finally:
+                page.emulate_media(color_scheme="light")                     # the context's own default
+                page.evaluate(SET_THEME_JS, orig_attr)
             evidence["hiddenLook"] = looks
+            notes.append("4: measured contrast (text vs first opaque background) per look - " + "; ".join(
+                f"{m}: " + ", ".join(f"{part} {looks[m][part]['ratio']}" for part in ("pill", "pillNote", "badge", "rowText") if looks[m][part])
+                for m, _, _ in THEME_MODES))
             check(problems, looks["light"]["muted"] != looks["dark"]["muted"], "4: the muted token should differ between the themes (else the theme switch did not take effect)")
 
             after = strip(page, ids)
@@ -642,7 +699,51 @@ def run(ctx):
             check(problems, shown.is_visible(), f"6: the confirmation dialog shows {expect!r}")
             ui.shot(page, "p11c_delete_confirm")
             page.keyboard.press("Escape")                                    # cancel: the tab is kept (the cleanup removes it)
+            check(problems, db.count("ShiftTabs", "Id = ?", (tabs["a"]["id"],)) == 1, "6: cancelling the confirmation must keep the tab")
             evidence["deleteMessage"] = {"withNotes": with_notes.get("message"), "without": without.get("message")}
+
+            # a REAL delete, clicked through: a dedicated QA tab with one Free Text and one Cell Note; the notes outlive it, read-only, on All
+            real = insert_extra_tab(ids, label, "z")
+            qa_tab_ids.append(real["id"])
+            real_free = insert_free_text(ids, real["id"], label, day_offset=3)
+            real_cell = insert_cell_note(ids, real["id"], label, day_offset=3)
+            real_day = db.scalar("SELECT date('now', '+3 day')")
+            scope_tab, scope_all = f"shifts:{ids.mol}:{ids.jt}:tab{real['id']}", f"shifts:{ids.mol}:{ids.jt}"
+            admin(page, ids)
+            before = {"freeTexts": db.count("CalendarFreeTexts", "ScopeKey = ?", (scope_tab,)), "cellNotes": db.count("CalendarCellNotes", "ScopeKey = ?", (scope_tab,))}
+            check(problems, before == {"freeTexts": 1, "cellNotes": 1}, f"6/real: the QA tab should start with 1 Free Text and 1 Cell Note: {before!r}")
+            page.click(f'.js-delete-tab[data-id="{real["id"]}"]')
+            confirm_ok = page.locator('.modal--feedback [data-action="ok"]:visible').first
+            confirm_ok.wait_for(state="visible", timeout=10000)
+            dialog = page.locator(".modal--feedback:visible").first.inner_text()
+            check(problems, DELETE_NOTES_EN.format(2) in " ".join(dialog.split()), f"6/real: the dialog should say {DELETE_NOTES_EN.format(2)!r}: {dialog!r}")
+            check(problems, confirm_ok.inner_text().strip() == "Delete", f"6/real: the confirm button should read 'Delete': {confirm_ok.inner_text()!r}")
+            ui.shot(page, "p11c_delete_real_dialog")
+            with page.expect_navigation(wait_until="domcontentloaded") as nav:
+                confirm_ok.click()                                           # the real click: the page posts the delete form
+            page.wait_for_load_state("networkidle")
+            check(problems, nav.value is not None and nav.value.status == 200, f"6/real: the delete should end on the list (HTTP 200): {nav.value and nav.value.status!r}")
+            check(problems, db.count("ShiftTabs", "Id = ?", (real["id"],)) == 0, "6/real: the tab row should be gone")
+            check(problems, page.locator(f'.js-edit-tab[data-id="{real["id"]}"]').count() == 0, "6/real: the tab should be gone from the admin list")
+            ui.shot(page, "p11c_delete_real_after")
+            kept_free = db.q("SELECT Id, TabId, ScopeKey, CalendarKey, Text FROM CalendarFreeTexts WHERE Id = ?", (real_free,))
+            kept_cell = db.q("SELECT Id, TabId, ScopeKey, CalendarKey, Text, DeletedAt FROM CalendarCellNotes WHERE Id = ?", (real_cell,))
+            check(problems, len(kept_free) == 1 and kept_free[0]["TabId"] is None and kept_free[0]["Text"] != "", f"6/real: the Free Text must survive with TabId NULL: {kept_free!r}")
+            check(problems, len(kept_cell) == 1 and kept_cell[0]["TabId"] is None and kept_cell[0]["DeletedAt"] is None, f"6/real: the Cell Note must survive with TabId NULL: {kept_cell!r}")
+            # read-only on All: the calendar-level cell answers with the deleted tab's notes as an INHERITED, removed level and no write flag
+            cell = page.evaluate("""async ([scope, date]) => { const r = await fetch('/Api/Calendar/Annotations/Cell?scope=' + encodeURIComponent(scope) + '&kind=header&date=' + date + '&target=0', {credentials: 'same-origin'});
+                                    return {status: r.status, body: r.ok ? await r.json() : await r.text()}; }""", [scope_all, real_day])
+            body = cell["body"] if isinstance(cell["body"], dict) else {}
+            levels = body.get("inherited") or []
+            mine = next((l for l in levels if l.get("tabId") == real["id"]), None)
+            check(problems, cell["status"] == 200 and bool(mine), f"6/real: All's cell on {real_day} should list the deleted tab's level as inherited: HTTP {cell['status']}, inherited={levels!r}")
+            check(problems, bool(mine) and mine.get("removed") is True, f"6/real: the deleted tab's level should be marked removed: {mine!r}")
+            texts = [mine.get("freeText", {}) and mine["freeText"].get("text")] + [n.get("text") for n in mine.get("notes", [])] if mine else []
+            check(problems, f"{label} note" in texts and f"{label} cell note" in texts, f"6/real: both notes should still be readable on All (inherited): {texts!r}")
+            flags = [k for n in (mine or {}).get("notes", []) for k in n if k in ("canEdit", "canDelete", "canRestore")]
+            check(problems, cell["status"] == 200 and not body.get("notes") and not flags and not ((body.get("freeText") or {}).get("text") or "").startswith(label),
+                  f"6/real: they are read-only on All: shown as an inherited level (no edit / delete flags {flags!r}), not as the viewed level's own notes {body.get('notes')!r} / {body.get('freeText')!r}")
+            evidence["realDelete"] = {"tab": real, "free": kept_free, "cell": kept_cell, "allCell": cell, "dialog": " ".join(dialog.split())}
 
         # ------------------------------------------------------------------------------------------ 7. Hebrew
         with Section(problems, "7/hebrew"):
