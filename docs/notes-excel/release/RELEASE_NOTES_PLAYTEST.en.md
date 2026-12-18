@@ -6,7 +6,7 @@ Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx 
 
 - Version: **6.2.1** (was 6.1.0; 6.2.1 = 6.2.0 + updated Help pages and the desk-label `&` fix)
 - 6.2.1: Help (`/My/Help`, Calendar, Admin guides) now covers calendar notes (Free Text, notes, modes, keys, tab levels, Draft, Legacy notes), tabs (create a tab, choose its shift types), Hide from my calendar, Edit name, digest/Quiet, sidebar rules, housekeeping and backups, in English and Hebrew; outdated menu paths fixed. Full suite 9638/9638. No new migration.
-- 6.3.0 (suggested number; sections 5–13): Justice redesign, custom shift colours, Audit Log coverage and automatic before / after capture, calendar tabs, home types. Package version, date and final test counts: **TBD (controller)**.
+- 6.3.0 (suggested number; sections 5–13): Justice redesign, custom shift colours, Audit Log coverage and automatic before / after capture, calendar tabs, home types. Package version **6.3.0**, date 2026-12-18; final tests on tip `87acc21`: xUnit 11395 / 11395, Node 1647 / 1647.
 - Database (6.2.1): **3 new migrations**, all additive (new tables / columns only): `AddSidebarHideRules`, `AuditLogSubjectUser`, `AddDeskHiddenShiftTypes`. They run automatically at start-up; a pre-migration copy of the database is taken first.
 
 ## 1. What changes for users
@@ -77,7 +77,7 @@ Hebrew version: not written yet (the Hebrew UI texts themselves are in the resx 
 
 ## 5. 6.3.0 (after 6.2.1): what is in this build
 
-- **Build:** branch `ne/combined` (Justice redesign, plan 11 and the home-type work, merged). Tip when this section was written: `030bff2`; final sha: `TBD (controller)`. Not pushed, not merged into `dev` or `release`. Suggested version **6.3.0**; package version, date and the final test counts: `TBD (controller)`.
+- **Build:** branch `ne/combined` (Justice redesign, plan 11 and the home-type work, merged). The release code is tip `87acc21` (the final full suite ran on it; the commits after it are documentation, the regenerated `FinalProductPublish/` and its own commit). Pushed only as `excel-notes`; never merged into `dev` or `release`; no tag. Version **6.3.0**, date 2026-12-18, final tests xUnit 11395 / 11395 and Node 1647 / 1647.
 - **Full description** (users and administrators): section 9 of `RELEASE_NOTES.en.md` (Hebrew: `RELEASE_NOTES.he.md`). This file is the playtest view: what to try, what to expect, what is open.
 - **Click-through:** `docs/notes-excel/07_PLAYTEST_FIXES/16_OWNER_ACCEPTANCE_CHECKLIST.md`. Run it on a spare lane (2 to 5) started from the latest playtest snapshot, never on lane 1 (`:5199`) or `:5000`.
 - **Five parts:** Justice (section 6), custom shift colours (7), Audit Log (8), calendar tabs (9), home types (10). Deploy notes and behaviour changes: section 11. **Known limitations and open items: section 12.** How it was verified: section 13.
@@ -157,7 +157,7 @@ What to try: `/Admin/HomeTypes` (Home Types), then a Shifts By User row, Chores,
 - **With no visible tab** (all hidden) the tab coverage warning is silent.
 - **Reload browser tabs** that were open during the update.
 - **Removed:** `justice.css` (replaced by `justice-panel.css` and `justice-tabs.css`), the old Justice service members and view models, the Chores page's chore-category filter and about 120 unused Justice texts. The `JusticeTargets` table and its permission stay, dormant.
-- **Release steps** (controller, last session): version bump, `scripts/Update-FinalProductPublish.ps1 -Version <x> -SkipTests -SkipGit -Confirm:$false`, then the push `git push origin notes-excel:excel-notes`. `FinalProductPublish/` is generated and is never edited by hand. Final version and date: `TBD (controller)`.
+- **Release steps** (controller, last session): version bump, `scripts/Update-FinalProductPublish.ps1 -Version <x> -SkipTests -SkipGit -Confirm:$false`, then the push `git push origin notes-excel:excel-notes`. `FinalProductPublish/` is generated and is never edited by hand. Version 6.3.0, 2026-12-18.
 
 ## 12. Known limitations and open items
 
@@ -207,4 +207,6 @@ All figures are from the merge ledger and the Justice and home-type hand-offs; n
 - **Justice alone** (`notes-excel` `1bc2948`): xUnit 10154, Node 1597, golden e2e on lane 3 passed, regression 21 of 22 (the failing `test_evt02fx_chip_layout` fails identically before Justice), migration check on a copy of the owner database passed.
 - **Home types alone** (`feat/hometype-sync`, tip `3b12b11` code): xUnit 10305 / 10305, Node 1568, an independent review (4 Important issues fixed), browser-verified in Hebrew and English, light and dark, 375 px.
 - **Browser runs on lanes:** colours (lane 2, build `b32f4d1`): `test_p11a_shift_colours` passed with 0 problems, 113 coverage keys each measured at least once, lowest text contrast 4.58 : 1. Tabs (lane 4, build `cd6db52`): `test_p11c_tab_gaps` passed with 0 problems, including a real tab-delete click-through.
-- **Combined tree** (`ne/combined`): final xUnit and Node counts and the final lane runs: `TBD (controller)`.
+- **Combined tree** (`ne/combined`): the full serialized suite on the first combined tip `030bff2`: 11383 passed, 4 failed, 11387 total (4 test-fixture failures of the home-type audit tests, fixed). On the final code tip `87acc21`: **xUnit 11395 / 11395 passed, Node 1647 / 1647**, build 0 errors. Resource files: English and Hebrew both 6482 keys, no duplicates.
+- **Browser runs on the merged build** (each lane on its own copy of the frozen snapshot, builds `9147a49` to `cc4ed46`): colours PASS (113 coverage keys, lowest contrast 4.58 : 1); tab gaps PASS (9 sections) and the new combined tabs and home types script PASS; audit PASS (all sections of `test_p11b_audit`, the announcements and home-type checks of `test_p11f`), whose viewer check found the audit action badges at 2.96 : 1 light / 1.74 : 1 dark (fixed); home types (`test_p11d`, 12 sections) found an invisible and then off-screen override editor, a chip weekday at 4.16 : 1 and a banner at 2.14 : 1 (all fixed, re-verified with real clicks at 1600, 1280 and 375 px; the one remaining failure is 375 px phone emulation in English, caused by the existing header overflow, L33). `JUSTICE_RUN_PENDING`
+- **Not verified by anyone:** ADFS sign-in audit rows, the appsettings hard-off of the capture, import and purge audit, the shift-history popover, OS-level dark mode (only `data-theme`), print on a real printer, Chores/Overview/Team live updates, the qualification chip through the real profile form, the switched-home-desk side effect (L20).

@@ -7,7 +7,7 @@ Hebrew version: `RELEASE_NOTES.he.md` (needs native-speaker review). In the Hebr
 - Release date: 2026-12-15 (branch `excel-notes`; not yet merged into `dev`/`release`)
 - Audience: **every user, every desk, at once.** There is no pilot desk and no per-calendar switch (owner decision 2026-10-15).
 - Also in this file: **section 9 is the 6.3.0 release** (Justice redesign, custom shift colours, Audit Log coverage and automatic before/after capture, calendar tabs, home types), built after 6.2.1 on the combined branch `ne/combined`. It is independent of the Notes & Excel feature and of its switch.
-- Release 6.3.0 package version, release date and final test counts: **TBD (controller)** (6.3.0 is the suggested number; the controller regenerates FinalProductPublish).
+- Release package / version for this section: **6.3.0** (FinalProductPublish regenerated with `scripts/Update-FinalProductPublish.ps1 -Version 6.3.0`); release date 2026-12-18 (branch `excel-notes`; not merged into `dev` or `release`; no tag). Final test counts on tip `87acc21` (the code of the release): xUnit 11395 / 11395, Node 1647 / 1647.
 
 ---
 
