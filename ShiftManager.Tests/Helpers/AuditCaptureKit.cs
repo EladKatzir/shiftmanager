@@ -23,6 +23,19 @@ internal static class AuditCaptureKit
 
     public static readonly AuditActor Actor = new(UserId, "actor@test", "Actor Seven", "10.0.0.7", "UnitTest/1.0");
 
+    /// <summary>A request whose user is signed in as <paramref name="userId"/> (a NameIdentifier claim), the way the cookie scheme builds it.</summary>
+    public static Microsoft.AspNetCore.Http.DefaultHttpContext SignedIn(int userId)
+    {
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        var identity = new System.Security.Claims.ClaimsIdentity(
+            new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString(System.Globalization.CultureInfo.InvariantCulture)) },
+            authenticationType: "Test");
+        http.User = new System.Security.Claims.ClaimsPrincipal(identity);
+        http.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.7");
+        http.Request.Headers["User-Agent"] = "UnitTest/1.0";
+        return http;
+    }
+
     public static AppDbContext ModelOnlyContext()
         => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite("DataSource=:memory:").Options, null);
 
