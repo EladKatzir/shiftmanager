@@ -704,11 +704,14 @@
      * Double-submit protection: disable all "Make it real" buttons for the same user before
      * dispatching. The quick-add helpers catch their own errors and never reject: a success refreshes the grid in
      * place (no page reload), and a failed or cancelled assignment (an error toast, a declined override or
-     * capacity confirm) resolves as well. Every outcome therefore lands in the .then below, which reloads the
+     * capacity confirm) resolves as well. Every outcome therefore lands in afterAssignment, which reloads the
      * payload and drops back to the main view; the .catch re-enable is a safety net for a helper that does reject.
      */
     function makeItReal(userId) {
         if (!holeContext) return;
+        // BEFORE the buttons are disabled: a browser blurs a focused control that becomes disabled, and the confirm dialog of an override takes the focus and
+        // never gives it back, so by the time the helper answers the focus is on <body> and only this memo tells that the person was working in the drawer.
+        var hadFocus = focusIsInDrawer();
 
         var allMakeBtns = $all('[data-justice-make-real][data-justice-user="' + escape(String(userId)) + '"]', drawer);
         allMakeBtns.forEach(function (btn) {
@@ -720,13 +723,22 @@
                 btn.disabled = false;
                 btn.removeAttribute('aria-disabled');
             });
+            // The button the person pressed gets the focus back when the disabling took it (nothing changed: they can press it again).
+            if (hadFocus && allMakeBtns.length && focusLost()) focusElement(allMakeBtns[0]);
+        }
+        // Every outcome (assigned, failed, declined) lands here: the payload is reloaded and the main view returns. A person who had the focus in the drawer
+        // gets it on the fragment root when the new fragment arrives (restoreFocus with a memo that names nothing), unless they moved it elsewhere meanwhile.
+        function afterAssignment() {
+            if (hadFocus && !pendingFocus) pendingFocus = { href: null, id: null };
+            refreshPayload();
+            showMainView();
         }
 
         if (calendarKind === 'shifts' && typeof window.quickAddShift === 'function') {
             // Pass the specific hole's shiftInstanceId so the assignment fills THIS instance, not an
             // arbitrary same-ShiftType+Date instance in another company of the molecule.
             window.quickAddShift(holeContext.shiftTypeId, holeContext.date, userId, undefined, undefined, holeContext.shiftInstanceId)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
@@ -740,7 +752,7 @@
             // Pass holeContext.moleculeId so the override-token canonical at QuickAddOnDuty
             // matches what Justice's eligibility handler signed.
             window.quickAddOnDuty(holeContext.date, userId, holeContext.dutyTypeValue, holeContext.moleculeId)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
@@ -753,7 +765,7 @@
                 return;
             }
             window.quickAddChore(holeContext.date, userId, title, choreTypeId || null)
-                .then(function () { refreshPayload(); showMainView(); })
+                .then(afterAssignment)
                 .catch(function () { reEnableMakeBtns(); });
             return;
         }
