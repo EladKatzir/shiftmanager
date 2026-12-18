@@ -7,7 +7,8 @@ namespace ShiftManager.Services;
 
 // SECURITY-AUDITED: IgnoreQueryFilters() here is SAFE — ShiftTab/ShiftTabCompany/ShiftTabShiftType/ShiftType
 // are molecule-scoped (no tenant filter); writes are scoped by explicit ids and every membership set enforces
-// a same-molecule (and, for shift types, same-jobtype) invariant. The admin page re-verifies the
+// a same-molecule invariant for desks and, for shift types, membership of the tab's calendar: the molecule's own
+// types plus the area-wide types of its area, of the tab's job type or of none. The admin page re-verifies the
 // ManageCalendarTabs grant against the molecule before every call.
 public class ShiftTabService : IShiftTabService
 {

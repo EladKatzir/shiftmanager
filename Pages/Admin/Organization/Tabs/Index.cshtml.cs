@@ -336,7 +336,7 @@ public class IndexModel : LocalizedPageModel
         if (await _tabService.MoveAsync(tabId, delta))
             await _auditLogService.LogAsync("ShiftTabMoved", "ShiftTab", tabId,
                 $"Moved tab '{tab.NameEn}' {(delta < 0 ? "earlier" : "later")}.");
-        return Redirect(TabsListFragment);
+        return RedirectToTabsList();
     }
 
     /// <summary>C1 gap 4: hides (active false) or shows a tab. A hidden tab leaves the strip; nothing it holds is deleted.
@@ -354,7 +354,7 @@ public class IndexModel : LocalizedPageModel
         if (await _tabService.SetActiveAsync(tabId, active))
             await _auditLogService.LogAsync(active ? "ShiftTabShown" : "ShiftTabHidden", "ShiftTab", tabId,
                 active ? $"Showed tab '{nameEn}'." : $"Hid tab '{nameEn}'.");
-        return Redirect(TabsListFragment);
+        return RedirectToTabsList();
     }
 
     /// <summary>AJAX delete-impact preview (mirrors Blueprints' OnGetCheckTabUsage pattern).</summary>
@@ -416,5 +416,7 @@ public class IndexModel : LocalizedPageModel
 
     private void TempError(string key) => TempData["ErrorMessage"] = _localizer[key].Value;
     private const string TabsListFragment = "tabsConfiguredHeading";
-    private IActionResult Redirect(string? fragment = null) => RedirectToPage(null, null, new { MoleculeId, JobTypeId }, fragment);
+    private IActionResult Redirect() => RedirectToPage(new { MoleculeId, JobTypeId });
+    /// <summary>C1 gap 4: back to the list of configured tabs (the move / hide / show buttons sit there).</summary>
+    private RedirectToPageResult RedirectToTabsList() => RedirectToPage(null, null, new { MoleculeId, JobTypeId }, TabsListFragment);
 }
