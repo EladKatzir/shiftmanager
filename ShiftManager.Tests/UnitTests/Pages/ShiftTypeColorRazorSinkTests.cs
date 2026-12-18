@@ -42,6 +42,9 @@ public sealed class ShiftTypeColorRazorSinkTests
         before[declaration..].Should().NotContain("foreach", "the declaration belongs to the element's own loop iteration");
 
         foreach (Match assignment in Regex.Matches(source, @"itemTypeStyle\s*=[^=]"))
-            source[assignment.Index..].Split('\n')[0].Trim().Should().Be(Build, "itemTypeStyle has exactly one source");
+        {
+            var lineStart = source.LastIndexOf('\n', assignment.Index) + 1;
+            source[lineStart..].Split('\n')[0].Trim().Should().Be(Build, "itemTypeStyle has exactly one source");
+        }
     }
 }

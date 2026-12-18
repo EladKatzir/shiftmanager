@@ -160,9 +160,12 @@
     {
         @foreach (var item in Model.Items)
         {
+            // Plan 11 (A2): the fill and text colour of a coloured custom shift type (a strict #RRGGBB pair, else no style attribute at all).
+            var itemTypeStyle = ShiftManager.ViewComponents.StoredColorStyle.TypeStyle(item.TypeColor, item.TypeText);
             <div class="day-item @item.ColorClass @(item.IsCurrentUser ? "personal" : "other")"
                  data-item-type="@item.Type.ToString().ToLower()"
-                 data-item-id="@item.EntityId">
+                 data-item-id="@item.EntityId"
+                 style="@itemTypeStyle">
                 <div class="item-main">
                     <div class="item-header">
                         <span class="item-icon">@item.Icon</span>

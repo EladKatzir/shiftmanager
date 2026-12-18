@@ -157,6 +157,11 @@
                     <span class="legend-item legend-item--duty" title="@Localizer["OnDuty"]">
                         <span class="legend-dot"></span>@Localizer["OnDuty"]
                     </span>
+                    @* Plan 11 (A2, A.3.7): the coloured custom shift types of the period; nothing at all without one. *@
+                    @if (Model.CalendarData.TypeColorLegend.Count > 0)
+                    {
+                        @await Html.PartialAsync("~/Pages/Calendar/_ShiftTypeLegend.cshtml", Model.CalendarData.TypeColorLegend)
+                    }
                 </div>
             </div>
         </div>
