@@ -1087,8 +1087,9 @@
             leaveCandidates();
             return;
         }
-        // The focus goes back to the trigger only when it was inside the drawer (otherwise the person is working elsewhere).
-        close(focusIsInDrawer());
+        // The focus goes back to the trigger when it was inside the drawer, or when a loading swap just took it from there (it is on <body> and a load
+        // or a candidate request that the person started from the drawer is still running); a focus the person put elsewhere stays.
+        close(focusIsInDrawer() || ((!!pendingFocus || (holeLoading && !!holeOrigin)) && focusLost()));
     }
 
     function init() {
