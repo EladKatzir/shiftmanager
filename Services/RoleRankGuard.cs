@@ -105,4 +105,58 @@ public static class RoleRankGuard
 
         return byKey ?? LeastSeniorRank;
     }
+
+    /// <summary>
+    /// <see cref="GetUserRankAsync"/> for many users in three queries (a user list that filters hundreds of people must not
+    /// loop one query per person). Same rules: the template's rank, else the template their role maps to, else the least senior
+    /// rank; an id that is not a user is the least senior rank.
+    /// </summary>
+    public static async Task<Dictionary<int, int>> GetUserRanksAsync(AppDbContext db, IReadOnlyCollection<int> userIds)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        var ids = userIds.Distinct().ToList();
+        var ranks = ids.ToDictionary(id => id, _ => LeastSeniorRank);
+        if (ids.Count == 0)
+            return ranks;
+
+        // SECURITY-AUDITED: SAFE - resolves the role ordering of explicit user ids; no tenant data is returned.
+        var users = await db.Users
+            .IgnoreQueryFilters()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.RoleTemplateId, u.Role, JobTypeName = u.JobType != null ? u.JobType.Name : null })
+            .ToListAsync();
+
+        var templateIds = users.Where(u => u.RoleTemplateId.HasValue).Select(u => u.RoleTemplateId!.Value).Distinct().ToList();
+        var byId = templateIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await db.RoleTemplates.IgnoreQueryFilters()
+                .Where(rt => templateIds.Contains(rt.Id))
+                .ToDictionaryAsync(rt => rt.Id, rt => rt.SortOrder);
+
+        var keyOf = users.ToDictionary(u => u.Id, u => RoleTemplateMapper.MapUserRoleToRoleTemplateKey(u.Role, u.JobTypeName));
+        var needKeys = users
+            .Where(u => !(u.RoleTemplateId.HasValue && byId.ContainsKey(u.RoleTemplateId.Value)))
+            .Select(u => keyOf[u.Id]).Distinct().ToList();
+        var byKey = new Dictionary<string, int>();
+        if (needKeys.Count > 0)
+        {
+            var templates = await db.RoleTemplates.IgnoreQueryFilters()
+                .Where(rt => needKeys.Contains(rt.Key))
+                .Select(rt => new { rt.Id, rt.Key, rt.SortOrder })
+                .ToListAsync();
+            byKey = templates.GroupBy(t => t.Key).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Id).First().SortOrder);
+        }
+
+        foreach (var user in users)
+        {
+            if (user.RoleTemplateId.HasValue && byId.TryGetValue(user.RoleTemplateId.Value, out var templateRank))
+                ranks[user.Id] = templateRank;
+            else if (byKey.TryGetValue(keyOf[user.Id], out var keyRank))
+                ranks[user.Id] = keyRank;
+        }
+
+        return ranks;
+    }
 }
