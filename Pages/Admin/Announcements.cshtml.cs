@@ -22,6 +22,7 @@ public class AnnouncementsModel : LocalizedPageModel
     private readonly AppDbContext _db;
     private readonly ILogger<AnnouncementsModel> _logger;
     private readonly IRoleService _roleService;
+    private readonly IAuditLogService? _auditLog;
 
     public AnnouncementsModel(
         IStringLocalizer<SharedResources> localizer,
@@ -29,7 +30,8 @@ public class AnnouncementsModel : LocalizedPageModel
         ICurrentUserService currentUserService,
         AppDbContext db,
         ILogger<AnnouncementsModel> logger,
-        IRoleService roleService)
+        IRoleService roleService,
+        IAuditLogService? auditLog = null)
         : base(localizer)
     {
         _announcementService = announcementService;
@@ -37,6 +39,7 @@ public class AnnouncementsModel : LocalizedPageModel
         _db = db;
         _logger = logger;
         _roleService = roleService;
+        _auditLog = auditLog;
     }
 
     // View Models
@@ -159,6 +162,11 @@ public class AnnouncementsModel : LocalizedPageModel
 
         await _announcementService.CreateAsync(announcement, _currentUserService.UserId);
 
+        // D27: one row naming the announcement by its TITLE only - never its text (the service saved this same entity, so it has its id).
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "AnnouncementCreated", "Announcement", announcement.Id,
+            $"Created announcement {AuditText.Entity(announcement.Id, announcement.Title)}"));
+
         _logger.LogInformation("Announcement {AnnouncementId} created by user {UserId}: {Title}",
             announcement.Id, _currentUserService.UserId, announcement.Title);
 
@@ -177,6 +185,11 @@ public class AnnouncementsModel : LocalizedPageModel
 
         announcement.IsActive = !announcement.IsActive;
         await _announcementService.UpdateAsync(announcement);
+
+        // D27: one row saying which way it went, naming the announcement by its title only.
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "AnnouncementActiveChanged", "Announcement", announcement.Id,
+            $"{(announcement.IsActive ? "Activated" : "Deactivated")} announcement {AuditText.Entity(announcement.Id, announcement.Title)}"));
 
         _logger.LogInformation("Announcement {AnnouncementId} active status changed to {IsActive} by user {UserId}",
             id, announcement.IsActive, _currentUserService.UserId);
@@ -198,6 +211,11 @@ public class AnnouncementsModel : LocalizedPageModel
         }
 
         await _announcementService.DeleteAsync(id);
+
+        // D27: one row naming the announcement by its title only.
+        await _auditLog.TryLogCurrentUserAsync(User, new AuditEntry(
+            "AnnouncementDeleted", "Announcement", id,
+            $"Deleted announcement {AuditText.Entity(id, announcement.Title)}"));
 
         _logger.LogInformation("Announcement {AnnouncementId} deleted by user {UserId}: {Title}",
             id, _currentUserService.UserId, announcement.Title);

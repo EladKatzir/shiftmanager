@@ -34,8 +34,37 @@ public sealed class AuditCoverageLabelsTests
             "SetupTaskCompleted", "SetupTaskSkipped", "SetupTaskStarted",
             // Justice redesign B4: the Users-page write of the on-call pool
             "OnCallPoolChanged",
+            // Plan 11 B1 (D27): programs
+            "ShiftProgramCreated", "ShiftProgramUpdated", "ShiftProgramDeleted", "ShiftProgramGenerated",
+            // Plan 11 B1 (D27): master programs
+            "MasterProgramCreated", "MasterProgramUpdated", "MasterProgramDeleted", "MasterProgramGenerated",
+            // Plan 11 B1 (D27): home types
+            "HomeTypeCreated", "HomeTypeUpdated", "HomeTypeDeleted", "HomeTypeActiveChanged",
+            "HomeTypeUsersAssigned", "HomeTypeUserUnassigned", "HomeTypeGenerated", "HomeTypeOverrideSaved",
+            // Plan 11 B1 (D27): duty rotation
+            "DutyRotationCreated", "DutyRotationUpdated", "DutyRotationDeleted",
+            "DutyRotationMemberAdded", "DutyRotationMemberRemoved", "DutyRotationReordered",
+            // Plan 11 B1 (D27): approval rules
+            "ApprovalRuleCreated", "ApprovalRuleUpdated", "ApprovalRuleDeleted",
+            // Plan 11 B1 (D27): distribution lists
+            "DistributionListCreated", "DistributionListUpdated", "DistributionListDeleted",
+            // Plan 11 B1 (D27): announcements
+            "AnnouncementCreated", "AnnouncementActiveChanged", "AnnouncementDeleted",
+            // Plan 11 B1 (D27): e-mail templates
+            "EmailTemplateSaved", "EmailTemplateReset", "EmailTemplateAppliedToAllDesks",
         })
             yield return new object[] { action };
+    }
+
+    /// <summary>Plan 11 B1: the entity names the D27 rows use (the audit pages show <c>AuditEntity_{EntityType}</c>).</summary>
+    public static IEnumerable<object[]> D27Entities()
+    {
+        foreach (var entity in new[]
+        {
+            "ShiftProgram", "MasterProgram", "HomeType", "DutyRotation",
+            "VacationApprovalRule", "DistributionList", "Announcement", "EmailTemplate",
+        })
+            yield return new object[] { entity };
     }
 
     private static string Value(string resx, string key)
@@ -55,5 +84,29 @@ public sealed class AuditCoverageLabelsTests
         english.Should().NotBeNullOrWhiteSpace($"{key} needs an English label");
         hebrew.Should().NotBeNullOrWhiteSpace($"{key} needs a Hebrew label");
         hebrew.Should().NotBe(english, "the Hebrew label is translated, not a copy of the English one");
+    }
+
+    [Theory]
+    [MemberData(nameof(D27Entities))]
+    public void TheEntityHasAnEnglishAndAHebrewLabel(string entityType)
+    {
+        var key = $"AuditEntity_{entityType}";
+        var english = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.resx"), key);
+        var hebrew = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.he-IL.resx"), key);
+
+        english.Should().NotBeNullOrWhiteSpace($"{key} needs an English label");
+        hebrew.Should().NotBeNullOrWhiteSpace($"{key} needs a Hebrew label");
+        hebrew.Should().NotBe(english, "the Hebrew label is translated, not a copy of the English one");
+        hebrew.Should().NotContain("חברה").And.NotContain("חברות", "Hebrew \"Company\" is דסק, never חברה");
+    }
+
+    [Fact]
+    public void TheHebrewLabelOfASavedHomeTypeOverride_UsesTheNounOfTheHomeTypesPage()
+    {
+        // The page calls them "חריגות לפי משתמש" (HomeType_UserOverrides_Toggle); the log must say the same thing, not "דריסה".
+        var hebrew = Value(CssTestHelpers.ReadRepoFile("Resources", "SharedResources.he-IL.resx"), "AuditAction_HomeTypeOverrideSaved");
+
+        hebrew.Should().Be("חריגות משתמש בסוג סבב בית נשמרו");
+        hebrew.Should().NotContain("דריסה");
     }
 }
