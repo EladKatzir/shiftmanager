@@ -288,7 +288,7 @@ Status: built on the combined tree (branch `ne/combined`: the Justice redesign, 
 - **ADFS rows are rate-limited:** the callback is open to anybody, so unknown-account rows are limited to 10 per caller address per 15 minutes. Further failures from that address still show the failure page and are logged elsewhere as before, but add no Audit Log row until the window passes. A sign-in that works is never held back. A callback while ADFS sign-in is switched off writes no row.
 - **Storage:** see 9.4 (Size).
 - **Reload browser tabs** that were open during the update (scripts and styles of the drawer, the calendars and Blueprints changed).
-- **Rollback.** The batches are separate merge commits. Colours: revert the merge; the colours stay in `RowColor`. Automatic capture: switch `FF_AUDIT_CHANGE_CAPTURE` off first (about 30 seconds, no restart) before considering a revert. Tabs: run `UPDATE ShiftTabs SET IsActive=1` first (section 9.7). Justice: the last batch (removal of the old code, which also adds the new Help answers) can be reverted alone; after a revert the new table stays harmlessly. Home types: TBD (controller): the home-type handoff does not describe a rollback.
+- **Rollback.** The batches are separate merge commits. Colours: revert the merge; the colours stay in `RowColor`. Automatic capture: switch `FF_AUDIT_CHANGE_CAPTURE` off first (about 30 seconds, no restart) before considering a revert. Tabs: run `UPDATE ShiftTabs SET IsActive=1` first (section 9.7). Justice: the last batch (removal of the old code, which also adds the new Help answers) can be reverted alone; after a revert the new table stays harmlessly. Home types: revert the merge; the migration `AddHomeRotationProvenance` only adds two nullable columns and an index, which the old code ignores (they may stay); HOME rows generated meanwhile stay on the calendars and then behave like rows made by hand, and the daily top-up job stops. This is reasoned from the migration, not rehearsed.
 
 ### 9.9 Known limitations
 
@@ -312,9 +312,9 @@ No screen could set a colour on a custom shift type before this release, so none
 
 `SELECT Id, Key, RowColor FROM ShiftTypes WHERE Key LIKE 'CUSTOM_%' AND RowColor IS NOT NULL`
 
-The controller pastes its result here. Nothing is changed automatically.
+The result on the frozen playtest snapshot is below; run the same query on the production database before the update. Nothing is changed automatically.
 
-RESULT: TBD (controller)
+RESULT: on the frozen playtest snapshot (`app_20261017.db`) the query returns 0 rows (the snapshot holds 2 custom shift types, none with a colour). The owner's own playtest copy and the production database were not read by this session: run the query there.
 
 ### 9.11 Internal (no effect for users)
 
