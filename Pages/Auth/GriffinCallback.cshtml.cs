@@ -25,9 +25,11 @@ public class GriffinCallbackModel : LocalizedPageModel
     private readonly ILogger<GriffinCallbackModel> _logger;
     private readonly IGriffinAuthDiagnostics _diagnostics;
     // D27 audit rows of an ADFS sign-in. Optional (like LoginModel's) so a caller built with the old argument list still compiles; the
-    // host always supplies both. A row never holds the token, the e-mail address or a claim.
+    // host always supplies all three. A row never holds the token, the e-mail address or a claim.
     private readonly IAuditLogService? _auditLog;
     private readonly ISystemAuditWriter? _systemAudit;
+    // Bounds the unknown-account rows an ANONYMOUS caller can cause. Optional like the audit services.
+    private readonly IRateLimitingService? _rateLimiting;
     // SECURITY-AUDITED: SAFE — IgnoreQueryFilters used only for cross-company deactivated-user check
     // before tenant context is established; scoped by explicit email comparison
     private readonly AppDbContext _db;
@@ -57,7 +59,8 @@ public class GriffinCallbackModel : LocalizedPageModel
         AppDbContext db,
         IGriffinAuthDiagnostics diagnostics,
         IAuditLogService? auditLog = null,
-        ISystemAuditWriter? systemAudit = null)
+        ISystemAuditWriter? systemAudit = null,
+        IRateLimitingService? rateLimiting = null)
         : base(localizer)
     {
         _griffinService = griffinService;
@@ -69,6 +72,7 @@ public class GriffinCallbackModel : LocalizedPageModel
         _diagnostics = diagnostics;
         _auditLog = auditLog;
         _systemAudit = systemAudit;
+        _rateLimiting = rateLimiting;
     }
 
     private string CallerAddress() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -78,13 +82,32 @@ public class GriffinCallbackModel : LocalizedPageModel
     /// identity with no account here, an exception). Nobody is signed in and there is no tenant, so it is a system row: the writer files it
     /// under the lowest desk (an unknown account has no desk of its own), the same as the password sign-in's unknown-account row. The
     /// caller's address goes in <c>Details</c>; the token, the e-mail address and the claims never appear.
+    /// <para>
+    /// The callback is anonymous, so anybody can make it fail. At most 10 of these rows are written per caller address per 15 minutes (the
+    /// same limit as the password sign-in's per-address limit, <c>Login.cshtml.cs</c>); past that only the ROW is dropped. The failure
+    /// page, the security log and the diagnostics are unchanged, and a sign-in that works is never held back by this limit.
+    /// </para>
     /// </summary>
     private async Task AuditUnknownAccountAsync(string ipAddress)
     {
+        if (_rateLimiting is not null && !_rateLimiting.IsAllowed($"griffin:audit-unknown:{ipAddress}", 10, 15))
+            return;
         if (_systemAudit is null)
             return;
         await _systemAudit.WriteAsync(new AuditEntry(
             "LoginFailed", "User", null, "Failed ADFS sign-in for an unknown account", $"FromIp={ipAddress}"));
+    }
+
+    /// <summary>
+    /// D27: the unknown-account row for a failure found BEFORE the Griffin settings are read (no token, a token of the wrong shape). While
+    /// ADFS sign-in is switched off nobody can be signing in through it, so a call to the callback is not a sign-in attempt and writes no
+    /// row; the failure page is shown either way.
+    /// </summary>
+    private async Task AuditUnknownAccountWhenAdfsIsOnAsync(string ipAddress)
+    {
+        if ((await _griffinConfigService.GetGriffinConfigAsync())?.Enabled != true)
+            return;
+        await AuditUnknownAccountAsync(ipAddress);
     }
 
     /// <summary>
@@ -150,7 +173,7 @@ public class GriffinCallbackModel : LocalizedPageModel
         {
             _logger.LogWarning("Griffin callback invoked without token parameter. Query: {Query}",
                 Request.QueryString.Value);
-            await AuditUnknownAccountAsync(CallerAddress());
+            await AuditUnknownAccountWhenAdfsIsOnAsync(CallerAddress());
             return ShowFailure(new GriffinApiError(
                 GriffinStage.TokenExchange,
                 GriffinErrorCode.EmptyResponse,
@@ -163,7 +186,7 @@ public class GriffinCallbackModel : LocalizedPageModel
             _securityLogger.LogSecurityThreat("InvalidTokenShape",
                 $"Inbound Griffin token failed shape validation (length={effectiveToken.Length}). Possible URL crafting attempt.",
                 HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            await AuditUnknownAccountAsync(CallerAddress());
+            await AuditUnknownAccountWhenAdfsIsOnAsync(CallerAddress());
             return ShowFailure(new GriffinApiError(
                 GriffinStage.TokenExchange,
                 GriffinErrorCode.UnexpectedResponseShape,
