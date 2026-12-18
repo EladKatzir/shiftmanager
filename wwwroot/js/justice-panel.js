@@ -434,6 +434,19 @@
     }
 
     /**
+     * After a candidate request that failed (an error answer, an unreachable helper, no helper address): a person who opened the list from an item of the drawer
+     * (holeOrigin) is not left on <body>. The error block's Retry when that is what is showing, else the item, else the fragment root. A grid cell that opened the
+     * list (no holeOrigin) leaves the focus on the calendar.
+     */
+    function focusAfterHoleFailure() {
+        if (!holeOrigin || !focusLost()) return;
+        var errEl = $('[data-justice-error]', drawer);
+        if (errEl && !errEl.hasAttribute('hidden')) focusElement($('[data-justice-retry]', drawer));
+        else if (drawer.contains(holeOrigin) && !insideHidden(holeOrigin)) focusElement(holeOrigin);
+        else focusFragmentRoot();
+    }
+
+    /**
      * Open the candidates view for a hole. `hole` is {rowId, date} (a grid cell, or a chore / on-duty focus item: the raw data-row-id
      * with its prefix, such as "user-42" or "dutytype-0") or {shiftInstanceId, date} (a shift focus item).
      */
@@ -463,6 +476,7 @@
         var url = buildHelperUrl('JusticeEligibility', extra);
         if (!url) {
             showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
+            focusAfterHoleFailure();
             return;
         }
         var seq = ++holeSeq;
@@ -475,6 +489,7 @@
             if (data && data.error) {
                 // No instance / no scope: fall back to the main view.
                 showMainView();
+                focusAfterHoleFailure();
                 return;
             }
             holeContext = {
@@ -495,6 +510,7 @@
             holeLoading = false;
             console.error('[Justice] eligibility fetch failed', err);
             showError(loc('Justice_Panel_CandidatesLoadFailed', 'Couldn’t load candidates.'));
+            focusAfterHoleFailure();
         });
     }
 
