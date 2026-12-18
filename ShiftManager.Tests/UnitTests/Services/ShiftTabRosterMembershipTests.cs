@@ -149,6 +149,32 @@ public sealed class ShiftTabRosterMembershipTests : IDisposable
             .Should().Be(expected);
     }
 
+    // ---- cost: plan 11 section 7 (C2) -----------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheMembershipRead_IsOneQueryAPerson_AndOnlyOnATabThatNamesDesks()
+    {
+        async Task<(int OnThePage, int InTheValidator)> CountAsync(int? tab)
+        {
+            var counter = new AnnotationQueryCounter();
+            using var page = new ShiftsPageKit(_world, W.POwner, interceptor: counter);
+            var model = page.Model(W.Molecule1, W.Alhut, tab, "user");
+            model.StartDate = W.D;
+            model.EndDate = W.D.AddDays(6);
+            await model.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+            var onThePage = counter.CountFor("CompanyMemberships");
+
+            counter.Reset();
+            await W.Validator(page.Db).ValidateAsync(new CellAnchor(
+                CalendarRef.Shifts(W.Molecule1, W.Alhut, tab), AnnotationAnchorKind.PersonDay, W.D, W.Eve));
+            return (onThePage, counter.CountFor("CompanyMemberships"));
+        }
+
+        (await CountAsync(null)).Should().Be((0, 0), "no tab: the roster is the calendar's");
+        (await CountAsync(W.TabTacti)).Should().Be((0, 0), "a tab that names no desk keeps everyone: nothing to read");
+        (await CountAsync(W.TabGeo)).Should().Be((1, 1), "one read for the whole roster, one for the validator's subject");
+    }
+
     // ---- security: nobody outside the tab's desks or the molecule roster appears -------------------------------------
 
     [Fact]
