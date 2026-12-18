@@ -7,7 +7,7 @@ using Xunit;
 namespace ShiftManager.Tests.UnitTests.Pages;
 
 /// <summary>
-/// P0-01b regression fence over the Razor source. A stored color (a <c>Color</c> / <c>RowColor</c> / <c>TabColor</c>
+/// P0-01b regression fence over the Razor source. A stored color (a <c>Color</c> / <c>RowColor</c> / <c>TabColor</c> / <c>ColorHex</c> / <c>TypeColor</c> / <c>TypeFill</c> / <c>TypeText</c>
 /// member) may reach an inline <c>style</c>, a CSS custom-property declaration or a <c>data-color</c> attribute (which
 /// the quick-entry script copies into <c>style.cssText</c>) only through the strict <c>#RRGGBB</c> sanitizer:
 /// <c>ColorUtilities.SanitizeHexColor</c> or <c>StoredColorStyle</c> (which uses it). Razor HTML-encodes the value, so it
@@ -54,9 +54,10 @@ public sealed class StoredColorRazorGuardTests
     /// <summary>A CSS context: an inline style, a data-color attribute, or a custom-property declaration being built.</summary>
     private static readonly Regex CssContext = new(@"\bstyle\s*=|\bdata-color\s*=|--[a-z][a-z-]*\s*:", RegexOptions.IgnoreCase);
 
-    /// <summary>A read of a stored-color member: <c>x.Color</c>, <c>x?.Color</c>, <c>x!.Color</c>, <c>a[0].Color</c>, <c>F().Color</c>.</summary>
+    /// <summary>A read of a stored-color member: <c>x.Color</c>, <c>x?.Color</c>, <c>x!.Color</c>, <c>a[0].Color</c>, <c>F().Color</c>. Plan 11 widened the
+    /// member list with the colour members of the coloured shift types (<c>ColorHex</c>, <c>TypeColor</c>, <c>TypeFill</c>, <c>TypeText</c>): they carry a stored colour too.</summary>
     private static readonly Regex ColorRead =
-        new(@"(?:(?<recv>\w+)|[\)\]])[?!]*\.(?<member>Color|RowColor|TabColor)\b");
+        new(@"(?:(?<recv>\w+)|[\)\]])[?!]*\.(?<member>Color|RowColor|TabColor|ColorHex|TypeColor|TypeFill|TypeText)\b");
 
     /// <summary>The opening of a sanitizer call; its argument list is what counts as "sanitized".</summary>
     private static readonly Regex SanitizerCall =
@@ -256,6 +257,8 @@ public sealed class StoredColorRazorGuardTests
         { "greater-than inside the expression", "<span style=\"@(a > b ? x.Color : null)\"></span>" },
         { "custom-property string in code", "@{\n    var style = $\"--row-color: {row.Color}\";\n}" },
         { "TabColor outside the allowlisted file", "<span style=\"@(dayNote.TabColor != null ? \"background:\" + dayNote.TabColor : null)\"></span>" },
+        { "TypeColor member (a coloured shift type, plan 11)", "<span style=\"background: @item.TypeColor\"></span>" },
+        { "ColorHex member in data-color (plan 11)", "<button data-color=\"@Model.ColorHex\">x</button>" },
     };
 
     /// <summary>Every correctly sanitized idiom used in the commit, plus contexts that are not CSS.</summary>
@@ -274,6 +277,8 @@ public sealed class StoredColorRazorGuardTests
         { "color input value (not a CSS context)", "<input class=\"form-input\" type=\"color\" name=\"EditColor\" value=\"@(ct.Color ?? \"#3b82f6\")\" />" },
         { "hex text in a code element (not a CSS context)", "<code>@dt.Color</code>" },
         { "Razor comment", "@* style=\"@x.Color\" is only mentioned here *@" },
+        { "StoredColorStyle.Declaration of a TypeFill (plan 11)", "<span style=\"@(ShiftManager.ViewComponents.StoredColorStyle.Declaration(\"--type-fill\", x.TypeFill))\"></span>" },
+        { "SanitizeHexColor of a TypeText (plan 11)", "<span style=\"color: @(ShiftManager.Services.ColorUtilities.SanitizeHexColor(x.TypeText) ?? \"#000000\")\"></span>" },
     };
 
     [Theory]
