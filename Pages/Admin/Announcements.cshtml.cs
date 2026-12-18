@@ -194,9 +194,11 @@ public class AnnouncementsModel : LocalizedPageModel
         _logger.LogInformation("Announcement {AnnouncementId} active status changed to {IsActive} by user {UserId}",
             id, announcement.IsActive, _currentUserService.UserId);
 
+        // TempData holds plain strings only: a LocalizedString cannot be serialised, which ended the request in an error page AFTER the change
+        // and its audit row were saved (found by the plan 11 audit browser run).
         TempData["SuccessMessage"] = announcement.IsActive
-            ? _localizer["Success_AnnouncementActivated"]
-            : _localizer["Success_AnnouncementDeactivated"];
+            ? _localizer["Success_AnnouncementActivated"].Value
+            : _localizer["Success_AnnouncementDeactivated"].Value;
 
         return RedirectToPage();
     }

@@ -396,6 +396,27 @@ public sealed class AuditCoverageD27Tests : IDisposable
 
     private Mock<IHomeTypeService> HomeTypeService() => _kit.Double<IHomeTypeService>();
 
+    /// <summary>
+    /// Combined merge: the page now brings the calendars in line after a rule, active or override change, and reads the result. The double
+    /// answers with an empty result (an unset double returns null, which would end the handler before the row under test is written).
+    /// </summary>
+    private void SyncAnswersNothing()
+    {
+        var none = new HomeSyncResult(0, 0, 0, new List<GenerationConflict>());
+        HomeTypeService().Setup(s => s.SyncHomeTypeUsersAsync(It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(none);
+        HomeTypeService().Setup(s => s.SyncUserHomeAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateOnly?>())).ReturnsAsync(none);
+    }
+
+    /// <summary>
+    /// Combined merge: the page builds the rotation rule from the editor card's fields; without a home day and a week the handler refuses
+    /// and writes nothing (so a test of the row posts a valid rule, like the card does).
+    /// </summary>
+    private static void PostARule(HomeTypesPage page)
+    {
+        page.RuleHomeDays = new List<DayOfWeek> { DayOfWeek.Monday };
+        page.RuleWeekOffsets = new List<int> { 0 };
+    }
+
     private static HomeType Rotation(int id = 41, string name = "Rotation A", bool active = true) => new()
     {
         Id = id, CompanyId = Desk, MoleculeId = MolId, Name = name, IsActive = active, DerivedRule = null
@@ -427,6 +448,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
         var page = HomeTypes();
         page.Name = "Rotation A";
         page.CreateMoleculeId = MolId;
+        PostARule(page);
 
         await page.OnPostCreateAsync();
 
@@ -455,9 +477,11 @@ public sealed class AuditCoverageD27Tests : IDisposable
     {
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
         HomeTypeService().Setup(s => s.UpdateHomeTypeAsync(It.IsAny<HomeType>())).ReturnsAsync(true);
+        SyncAnswersNothing();
         var page = HomeTypes();
         page.EditId = 41;
         page.EditName = "Rotation B";
+        PostARule(page);
 
         await page.OnPostEditAsync();
 
@@ -472,9 +496,11 @@ public sealed class AuditCoverageD27Tests : IDisposable
     {
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
         HomeTypeService().Setup(s => s.UpdateHomeTypeAsync(It.IsAny<HomeType>())).ReturnsAsync(false);
+        SyncAnswersNothing();
         var page = HomeTypes();
         page.EditId = 41;
         page.EditName = "Rotation B";
+        PostARule(page);
 
         await page.OnPostEditAsync();
 
@@ -511,6 +537,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     {
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation(active: true));
         HomeTypeService().Setup(s => s.UpdateHomeTypeAsync(It.IsAny<HomeType>())).ReturnsAsync(true);
+        SyncAnswersNothing();
 
         await HomeTypes().OnPostToggleActiveAsync(41);
 
@@ -643,10 +670,52 @@ public sealed class AuditCoverageD27Tests : IDisposable
     }
 
     [Fact]
+    public async Task HomeTypes_Resync_WritesOneRow_WithTheTotals()
+    {
+        HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+        HomeTypeService().Setup(s => s.SyncHomeTypeUsersAsync(41, It.IsAny<int>()))
+            .ReturnsAsync(new HomeSyncResult(3, 12, 0, new List<GenerationConflict>()));
+
+        var result = await HomeTypes().OnPostResyncAsync(41);
+
+        result.Should().BeOfType<RedirectToPageResult>();
+        var row = TheRow("HomeTypeGenerated", "HomeType");
+        row.EntityId.Should().Be(41);
+        row.Description.Should().Be("Updated the calendars of home type Rotation A (41) (HOME rows removed 3, created 12)");
+        row.Details.Should().Be("Mode=Resync", "the row's details say which way the rows were derived, never a person's dates");
+        row.CompanyId.Should().Be(Desk);
+    }
+
+    [Fact]
+    public async Task HomeTypes_Resync_OfAMissingHomeType_WritesNoRow()
+    {
+        HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync((HomeType?)null);
+
+        await HomeTypes().OnPostResyncAsync(41);
+
+        NoRow();
+        HomeTypeService().Verify(s => s.SyncHomeTypeUsersAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HomeTypes_Resync_OutsideTheCallersScope_WritesNoRow()
+    {
+        ManageableMolecules();
+        HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+
+        var result = await HomeTypes().OnPostResyncAsync(41);
+
+        result.Should().BeOfType<ForbidResult>();
+        NoRow();
+        HomeTypeService().Verify(s => s.SyncHomeTypeUsersAsync(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
     public async Task HomeTypes_SaveOverride_WritesOneRow_ForThatPerson()
     {
         SeedHomeTypeRow();
         AddPerson(20, "Dana Levi", homeTypeId: 41);
+        SyncAnswersNothing();
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
 
         var result = await HomeTypes().OnPostSaveOverrideAsync(new HomeTypesPage.OverrideRequest(20, 41, new List<string> { "2026-02-03", "2026-02-04" }));
@@ -1199,6 +1268,18 @@ public sealed class AuditCoverageD27Tests : IDisposable
         var row = TheRow("AnnouncementActiveChanged", "Announcement");
         row.EntityId.Should().Be(51);
         row.Description.Should().Be("Deactivated announcement Maintenance window (51)");
+    }
+
+    [Fact]
+    public async Task Announcements_ToggleActive_FlashMessage_IsAPlainString()
+    {
+        // TempData is serialised after the handler returns; a LocalizedString in it throws on the real provider, after the change and its row are saved.
+        AnnouncementService().Setup(s => s.GetByIdAsync(51)).ReturnsAsync(Notice(active: true));
+        var page = Announcements();
+
+        await page.OnPostToggleActiveAsync(51);
+
+        page.TempData["SuccessMessage"].Should().BeOfType<string>();
     }
 
     [Fact]
