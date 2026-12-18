@@ -201,7 +201,7 @@ public static class AuditCaptureEngine
             Before = before,
             After = after,
             GeneratedProperties = (IReadOnlyList<string>?)generated ?? Array.Empty<string>(),
-            SubjectUserId = rule.SubjectProperty is { } subject && subject != "Id" ? Positive(PropertyValue(entry, subject, read)) : null,
+            SubjectUserId = SubjectOf(entry, rule, read),
             DeskId = DeskOf(entry, rule, state, read, entityId),
             Name = NameOf(entry, rule, read),
         };
@@ -244,6 +244,10 @@ public static class AuditCaptureEngine
             AuditDeskSource.OwnId => state == EntityState.Deleted ? null : entityId,
             _ => null,
         };
+
+    /// <summary>The person the change is about, from the rule's property (a user's own id is the entity key, not read here).</summary>
+    private static int? SubjectOf(EntityEntry entry, AuditTypeRule rule, Func<string, object?> read)
+        => rule.SubjectProperty is { } subject && subject != "Id" ? Positive(PropertyValue(entry, subject, read)) : null;
 
     private static string? NameOf(EntityEntry entry, AuditTypeRule rule, Func<string, object?> read)
     {
@@ -291,7 +295,11 @@ public static class AuditCaptureEngine
             foreach (var name in change.GeneratedProperties)
                 change.After![name] = change.Entry!.Property(name).CurrentValue;
 
-            var desk = change.Rule.Desk == AuditDeskSource.OwnId && change.State == EntityState.Added ? entityId : change.DeskId;
+            // An ADDED entity's desk and subject are read again now: at snapshot time a foreign key that points at a principal added in the same
+            // save (a new desk and its settings, a new user and his first assignment) was still a temporary, negative value.
+            var added = change.State == EntityState.Added && change.Entry != null;
+            var current = added ? (Func<string, object?>)(n => change.Entry!.Property(n).CurrentValue) : null;
+            var desk = added ? DeskOf(change.Entry!, change.Rule, EntityState.Added, current!, entityId) : change.DeskId;
             var deskId = desk is > 0 ? desk.Value : tenant.Value;
             if (deskId <= 0)
             {
@@ -299,7 +307,7 @@ public static class AuditCaptureEngine
                 continue;
             }
 
-            int? subject = change.Rule.SubjectProperty == "Id" ? entityId : change.SubjectUserId;
+            int? subject = change.Rule.SubjectProperty == "Id" ? entityId : added ? SubjectOf(change.Entry!, change.Rule, current!) : change.SubjectUserId;
             var details = AuditChangeDetails.Build(change.Op,
                 change.State == EntityState.Modified ? change.Changed.ToList() : null,
                 change.Before, change.After);
