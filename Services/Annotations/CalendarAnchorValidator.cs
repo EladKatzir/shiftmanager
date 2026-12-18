@@ -189,6 +189,25 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
         if (!onCalendarRoster || calendar.TabId is not int tabId)
             return onCalendarRoster;
 
+        // IsOnTabRoster is a union of reasons, so each stage asks it with what is known so far and stops at the first yes:
+        // the tab's desks and the home desk first (the tab names no desk, or the home desk is one of them: no more reads),
+        // then a live membership of one of the tab's desks (plan 11 C2, gap 5: as on the page and in the tab picker), and
+        // the cross-over rows last, only while the answer is still no.
+        var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(tabId);
+        var noDesks = new HashSet<int>();
+        if (ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, noDesks, hasCrossOverRow: false))
+            return true;
+
+        // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter; the read is one explicit user id (already
+        // on the calendar's roster, checked above), live rows only, and only the tab's own desks.
+        var memberDesks = (await ShiftCalendarQueries
+                .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), new[] { subjectId }, tabCompanies)
+                .Select(m => m.CompanyId)
+                .ToListAsync())
+            .ToHashSet();
+        if (ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow: false))
+            return true;
+
         // Cross-over rows (R90): LIVE assignments only. The page also counts the viewer's staged Draft assignments,
         // but a write has no viewer whose draft could count; a Draft-aware check is FND-07's extension point.
         var shiftTypesOnTab = await ShiftTypeIdsOnTabAsync(calendar, tabId);
@@ -201,21 +220,6 @@ public sealed class CalendarAnchorValidator : ICalendarAnchorValidator
                 && shiftTypesOnTab.Contains(sa.ShiftInstance.ShiftTypeId)
                 && sa.ShiftInstance.WorkDate >= from
                 && sa.ShiftInstance.WorkDate <= to);
-
-        // A live membership of one of the tab's desks counts as the home desk does, as on the page and in the tab picker
-        // (plan 11 C2, gap 5). Nothing to read when the tab names no desk: the whole roster stays.
-        var tabCompanies = await _tabService.GetCompanyIdsForTabAsync(tabId);
-        var memberDesks = new HashSet<int>();
-        if (tabCompanies.Count > 0)
-        {
-            // SECURITY-AUDITED: SAFE — CompanyMembership carries no tenant filter; the read is one explicit user id (already
-            // on the calendar's roster, checked above), live rows only, and only the tab's own desks.
-            memberDesks = (await ShiftCalendarQueries
-                    .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), new[] { subjectId }, tabCompanies)
-                    .Select(m => m.CompanyId)
-                    .ToListAsync())
-                .ToHashSet();
-        }
 
         return ShiftCalendarQueries.IsOnTabRoster(tabCompanies, homeDeskId, memberDesks, hasCrossOverRow);
     }
