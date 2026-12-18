@@ -52,6 +52,10 @@ Evidence: `ShiftManager.Tests/Spikes/PT26ReentrantSaveSpike.cs` (throw-away, 14 
 
 ## 8. Not captured
 - Saves with no authenticated request user (seeders incl. the 543-user one, migrations, hosted jobs, anonymous sign-in, hub methods: unverified), a save outliving its request (unverified); `ExecuteUpdate/ExecuteDelete` (~150 sites) and raw SQL; database cascades of untracked dependents (not re-verified); `AuditLog`; the excluded families; changes touching only ignored properties; switch off.
+- **A detached `DbSet.Update(entity)` or `Attach` + `State = Modified`** records nothing: EF takes the current values as the original ones, so there is nothing to compare and no row (the database row does change). Today's two `Update` sites are on tracked entities (`HomeTypeService.UpdateHomeTypeAsync` and one more), where the originals are real. Pinned by `ADetachedUpdate_ChangesTheRow_ButRecordsNothing...`.
+- **Deleting the desk the actor currently works in:** the row of a deleted desk falls back to the tenant, which is that very desk, so its id is no longer a valid foreign key for the audit row; the audit save fails, the delete stays committed, the row is lost and one Error is logged (types, operations, counts). Pinned by `DeletingTheDeskThePersonWorksIn_LosesTheAuditRow...`.
+- **API-key requests:** the automatic rows name the key's owner as the actor but carry no `apiKeyId`, unlike the hand-written API rows (`AuditLogServiceExtensions`: `{"apiKeyId":N}` in Details). Pinned by `AnApiKeyRow_CarriesNoApiKeyId...`.
+- The hand-written `TimeOffRequestCreated` row (private-leave dates) is outside B2 and is logged as an owner item.
 
 ## 9. B1 coexistence (R168)
 - Hand-written rows go through `PersistAsync` (added to the caller's context, or saved alone). `AuditLog` is not on the list: no recursion. In a mixed save both rows land (S); an audit-row-only save triggers no extra save (S).

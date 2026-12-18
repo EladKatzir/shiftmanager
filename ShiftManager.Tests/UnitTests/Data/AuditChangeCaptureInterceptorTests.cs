@@ -601,6 +601,56 @@ public sealed class AuditChangeCaptureInterceptorTests
         (await w.AuditRows()).Should().BeEmpty();
     }
 
+    // ----- documented limits (design note section 8): pinned so a change of behaviour is a decision, not an accident ------------------------------
+
+    [Fact]
+    public async Task ADetachedUpdate_ChangesTheRow_ButRecordsNothing_BecauseTheOriginalValuesEqualTheCurrentOnes()
+    {
+        // DbSet.Update(detachedEntity) marks every property modified with the CURRENT values as the originals: there is no "before" to compare with.
+        // (Today's two Update call sites work on tracked entities, see DbSetUpdateOnATrackedEntity...)
+        await using var w = await CreateAsync();
+        var detached = new ShiftAssignment { Id = AssignmentId, ShiftInstanceId = InstanceId, UserId = Subject, CompanyId = 1, Note = "set by a detached update" };
+
+        w.Ctx.ShiftAssignments.Update(detached);
+        await w.Ctx.SaveChangesAsync();
+
+        await using var plain = w.PlainContext();
+        (await plain.ShiftAssignments.AsNoTracking().SingleAsync(x => x.Id == AssignmentId)).Note.Should().Be("set by a detached update");
+        (await w.AuditRows()).Should().BeEmpty();
+        w.Events.SaveChangesCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DeletingTheDeskThePersonWorksIn_LosesTheAuditRow_LogsAnError_AndTheDeleteStaysCommitted()
+    {
+        // The row of a deleted desk falls back to the tenant, which IS the deleted desk: its id is no longer a valid foreign key for the audit row.
+        await using var w = await CreateAsync();
+        w.TenantId = 2;
+        var desk = await w.Ctx.Companies.SingleAsync(c => c.Id == 2);
+        w.Ctx.Companies.Remove(desk);
+
+        var saved = await w.Ctx.SaveChangesAsync();
+
+        saved.Should().Be(1);
+        await using var plain = w.PlainContext();
+        (await plain.Companies.AsNoTracking().AnyAsync(c => c.Id == 2)).Should().BeFalse("the delete is committed");
+        (await w.AuditRows()).Should().BeEmpty();
+        w.Log.Messages(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("LOST").And.Contain("company Deleted x1");
+    }
+
+    [Fact]
+    public async Task AnApiKeyRow_CarriesNoApiKeyId_UnlikeTheHandWrittenApiRows()
+    {
+        await using var w = await CreateAsync();
+        w.NewApiKeyRequest(Subject);
+        var a = await w.Ctx.ShiftAssignments.SingleAsync(x => x.Id == AssignmentId);
+        a.Note = "via api";
+
+        await w.Ctx.SaveChangesAsync();
+
+        (await w.AutoRows()).Single().Details.Should().NotContain("apiKeyId", "the hand-written API rows (AuditLogServiceExtensions) carry {\"apiKeyId\":N}; the automatic rows name the owner only");
+    }
+
     // ----- the 200-row cap ------------------------------------------------------------------------------------------------------------
 
     private static async Task AddInstances(AuditCaptureWorld w, int count)
