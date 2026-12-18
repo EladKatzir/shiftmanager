@@ -24,6 +24,10 @@ public class GriffinCallbackModel : LocalizedPageModel
     private readonly ISecurityLogger _securityLogger;
     private readonly ILogger<GriffinCallbackModel> _logger;
     private readonly IGriffinAuthDiagnostics _diagnostics;
+    // D27 audit rows of an ADFS sign-in. Optional (like LoginModel's) so a caller built with the old argument list still compiles; the
+    // host always supplies both. A row never holds the token, the e-mail address or a claim.
+    private readonly IAuditLogService? _auditLog;
+    private readonly ISystemAuditWriter? _systemAudit;
     // SECURITY-AUDITED: SAFE — IgnoreQueryFilters used only for cross-company deactivated-user check
     // before tenant context is established; scoped by explicit email comparison
     private readonly AppDbContext _db;
@@ -51,7 +55,9 @@ public class GriffinCallbackModel : LocalizedPageModel
         ISecurityLogger securityLogger,
         ILogger<GriffinCallbackModel> logger,
         AppDbContext db,
-        IGriffinAuthDiagnostics diagnostics)
+        IGriffinAuthDiagnostics diagnostics,
+        IAuditLogService? auditLog = null,
+        ISystemAuditWriter? systemAudit = null)
         : base(localizer)
     {
         _griffinService = griffinService;
@@ -61,6 +67,55 @@ public class GriffinCallbackModel : LocalizedPageModel
         _logger = logger;
         _db = db;
         _diagnostics = diagnostics;
+        _auditLog = auditLog;
+        _systemAudit = systemAudit;
+    }
+
+    private string CallerAddress() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    /// <summary>
+    /// D27: the row of an ADFS sign-in that failed for someone the callback cannot identify (no usable token, a token Griffin refused, an
+    /// identity with no account here, an exception). Nobody is signed in and there is no tenant, so it is a system row: the writer files it
+    /// under the lowest desk (an unknown account has no desk of its own), the same as the password sign-in's unknown-account row. The
+    /// caller's address goes in <c>Details</c>; the token, the e-mail address and the claims never appear.
+    /// </summary>
+    private async Task AuditUnknownAccountAsync(string ipAddress)
+    {
+        if (_systemAudit is null)
+            return;
+        await _systemAudit.WriteAsync(new AuditEntry(
+            "LoginFailed", "User", null, "Failed ADFS sign-in for an unknown account", $"FromIp={ipAddress}"));
+    }
+
+    /// <summary>
+    /// D27: the row of a refusal by <c>AuthenticateUserAsync</c>. A deactivated account is a KNOWN person: the row names them (found by the
+    /// validated e-mail, which is used for the lookup only and never recorded), is filed under their own desk and has them as actor and
+    /// subject. Any other refusal, or a person who cannot be found, is the unknown-account row.
+    /// </summary>
+    private async Task AuditAuthRefusalAsync(GriffinApiError error, string? claimsEmail, string ipAddress)
+    {
+        if (error.Code == GriffinErrorCode.UserDeactivated && !string.IsNullOrWhiteSpace(claimsEmail))
+        {
+            var emailLower = claimsEmail.Trim().ToLowerInvariant();
+            // SECURITY-AUDITED: SAFE — the sign-in has no tenant yet, so the lookup must cross desks (as GriffinService's own e-mail lookup does);
+            // it reads only the id, name and desk of the person the validated ADFS e-mail belongs to, to name the audit row. Nothing read is
+            // shown to the caller.
+            var person = await _db.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => u.Email.ToLower() == emailLower)
+                .Select(u => new { u.Id, u.DisplayName, u.CompanyId })
+                .FirstOrDefaultAsync();
+            if (person != null)
+            {
+                await _auditLog.TryLogUserActionAsync(person.Id, new AuditEntry(
+                    "LoginFailed", "User", person.Id,
+                    $"ADFS sign-in refused for {AuditText.Person(person.Id, person.DisplayName)}: the account is deactivated",
+                    SubjectUserId: person.Id, CompanyId: person.CompanyId > 0 ? person.CompanyId : null));
+                return;
+            }
+        }
+        await AuditUnknownAccountAsync(ipAddress);
     }
 
     // Server-side token shape gate. Griffin tokens are SHA-256 hex hashes (~64 chars) on
@@ -95,6 +150,7 @@ public class GriffinCallbackModel : LocalizedPageModel
         {
             _logger.LogWarning("Griffin callback invoked without token parameter. Query: {Query}",
                 Request.QueryString.Value);
+            await AuditUnknownAccountAsync(CallerAddress());
             return ShowFailure(new GriffinApiError(
                 GriffinStage.TokenExchange,
                 GriffinErrorCode.EmptyResponse,
@@ -107,6 +163,7 @@ public class GriffinCallbackModel : LocalizedPageModel
             _securityLogger.LogSecurityThreat("InvalidTokenShape",
                 $"Inbound Griffin token failed shape validation (length={effectiveToken.Length}). Possible URL crafting attempt.",
                 HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+            await AuditUnknownAccountAsync(CallerAddress());
             return ShowFailure(new GriffinApiError(
                 GriffinStage.TokenExchange,
                 GriffinErrorCode.UnexpectedResponseShape,
@@ -127,7 +184,10 @@ public class GriffinCallbackModel : LocalizedPageModel
         var exchangeResult = await _griffinService.ExchangeTokenAsync(
             token, griffinConfig.BaseUrl!, griffinConfig.TimeoutSeconds);
         if (!exchangeResult.Success)
+        {
+            await AuditUnknownAccountAsync(CallerAddress());
             return ShowFailure(exchangeResult.Error!);
+        }
 
         token = exchangeResult.Value!;   // All subsequent operations use the JWT.
 
@@ -156,6 +216,7 @@ public class GriffinCallbackModel : LocalizedPageModel
             // the positive cache and is essentially free.
             var emailForEvent = await TryGetClaimsEmailAsync(token, griffinConfig);
             RecordFailure(err, ex, email: emailForEvent, ipAddress);
+            await AuditUnknownAccountAsync(ipAddress);
             return ShowFailure(err);
         }
 
@@ -168,6 +229,9 @@ public class GriffinCallbackModel : LocalizedPageModel
             // Pull the email from claims cache so the failure event identifies the user.
             var emailForEvent = await TryGetClaimsEmailAsync(token, griffinConfig);
             RecordFailure(err, exception: null, email: emailForEvent, ipAddress);
+
+            // D27: ONE audit row for the refusal, whichever way the page goes on from here (refusal page, sign-up redirect or failure page).
+            await AuditAuthRefusalAsync(err, emailForEvent, ipAddress);
 
             // Valid Griffin user with no ShiftManager account. The FF_ALLOW_USERS_CREATION_VIA_ADFS
             // feature flag (managed at /Owner/FeatureFlags) decides what happens next:
@@ -277,14 +341,24 @@ public class GriffinCallbackModel : LocalizedPageModel
             // cookie/context.User on the *next* request). Mirrors the class-level
             // IgnoreQueryFilters() pattern already documented at the top of this file; scoped by
             // the just-validated numeric id, not by any caller-supplied value.
-            var preferredLanguage = await _db.Users
+            var profile = await _db.Users
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(u => u.Id == parsedUid)
-                .Select(u => u.PreferredLanguage)
+                .Select(u => new { u.PreferredLanguage, u.DisplayName })
                 .FirstOrDefaultAsync();
+            var preferredLanguage = profile?.PreferredLanguage;
             if (!string.IsNullOrEmpty(preferredLanguage))
                 LoginModel.ReseedCultureCookie(HttpContext, preferredLanguage);
+
+            // D27: one row for the sign-in. The person is both actor and subject (nobody is signed in yet for the audit service to find),
+            // named from the stored display name (never the e-mail address, which a claim may carry); the row belongs to the desk of the
+            // principal's CompanyId claim, or to no explicit desk when the claim is missing (the audit service drops a desk of 0).
+            var deskClaim = int.TryParse(principal.FindFirst("CompanyId")?.Value, out var claimDesk) && claimDesk > 0 ? claimDesk : (int?)null;
+            await _auditLog.TryLogUserActionAsync(parsedUid, new AuditEntry(
+                "LoginSucceeded", "User", parsedUid,
+                $"Signed in with ADFS as {AuditText.Person(parsedUid, profile?.DisplayName)}",
+                SubjectUserId: parsedUid, CompanyId: deskClaim));
         }
         _sw.Stop();
         _diagnostics.Record(new GriffinAuthEvent(
