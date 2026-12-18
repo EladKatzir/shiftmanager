@@ -147,7 +147,7 @@ public sealed class ShiftTypeColorCssScopeTests
         rules.Where(r => r.Selector.Contains("trainee-cube") || r.Selector.Contains("trainee-name")).Should().BeEmpty(
             "the trainee cube keeps its own info-soft pair: no rule of this file may name it (a descendant rule of the chip would reach it)");
         rules.Where(r => r.Selector.Contains(".chip-type-colored") && (r.Get("color") ?? string.Empty).Contains("--stc-ink")
-                         && !r.Selector.EndsWith(".excel-calendar__assignment-note") && !r.Selector.Contains(":not(.has-trainee)")
+                         && !r.Selector.EndsWith(".excel-calendar__assignment-note", StringComparison.Ordinal) && !r.Selector.Contains(":not(.has-trainee)")
                          && !r.Selector.Contains(".excel-calendar__worker-cube") && !r.Selector.Contains(".chip-type-colored:"))
             .Should().BeEmpty("the ink is given to named elements, never to a wildcard that would reach the trainee cube");
     }
@@ -191,8 +191,8 @@ public sealed class ShiftTypeColorCssScopeTests
         var rules = Rules();
 
         // annotations ON: the existing rule dims the cell-content child (calendar-annotations.css); a cell-content that holds a coloured chip is restored
-        var on = rules.Where(r => r.Selector.StartsWith(".excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__cell-content")
-                                  && r.Selector.EndsWith(":has(> .chip-type-colored)")).ToList();
+        var on = rules.Where(r => r.Selector.StartsWith(".excel-calendar[data-annotations-enabled] .excel-calendar__cell--past > .excel-calendar__cell-content", StringComparison.Ordinal)
+                                  && r.Selector.EndsWith(":has(> .chip-type-colored)", StringComparison.Ordinal)).ToList();
         on.Should().ContainSingle();
         on[0].Get("opacity").Should().Be("1");
         on[0].Get("filter").Should().Be("none");
@@ -200,7 +200,7 @@ public sealed class ShiftTypeColorCssScopeTests
         Wider(Spec(on[0].Selector), Spec(existing.Selector)).Should().BeTrue("the restore must outrank the rule that dims the cell-content");
 
         // annotations OFF: calendar.css dims the whole cell
-        var off = rules.Where(r => r.Selector.StartsWith(".excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(")
+        var off = rules.Where(r => r.Selector.StartsWith(".excel-calendar:not([data-annotations-enabled]) .excel-calendar__cell--past:has(", StringComparison.Ordinal)
                                    && !r.Selector.Contains(" > :not(") && !r.Selector.Contains("> .excel-calendar__add-btn")).ToList();
         off.Should().ContainSingle();
         off[0].Get("opacity").Should().Be("1");
@@ -218,7 +218,7 @@ public sealed class ShiftTypeColorCssScopeTests
         busy.Should().OnlyContain(r => r.Get("opacity") == "1" && r.Get("filter") == "none");
 
         // another person's item: .other { opacity: .7 } in the page styles
-        var other = rules.Where(r => !r.InPrint && r.Selector.EndsWith(".shift-type-colored.other") && r.Has("opacity")).ToList();
+        var other = rules.Where(r => !r.InPrint && r.Selector.EndsWith(".shift-type-colored.other", StringComparison.Ordinal) && r.Has("opacity")).ToList();
         other.Should().HaveCount(2, "the Month/Week item and the Day item");
         other.Should().OnlyContain(r => r.Declaration("opacity")!.Value == "1" && r.Declaration("opacity")!.Important);
     }
@@ -407,7 +407,7 @@ public sealed class ShiftTypeColorCssScopeTests
         var rules = Rules().Where(r => r.InScreen).ToList();
         foreach (var (ancestor, opacity, grayscale) in expected)
         {
-            var reDim = rules.Where(r => r.Selector.StartsWith(ancestor + ":has(.shift-type-colored)") && r.Selector.Contains(" > ") || r.Selector.StartsWith(ancestor + ":has(.shift-type-colored) ")).ToList();
+            var reDim = rules.Where(r => r.Selector.StartsWith(ancestor + ":has(.shift-type-colored)", StringComparison.Ordinal) && r.Selector.Contains(" > ") || r.Selector.StartsWith(ancestor + ":has(.shift-type-colored) ", StringComparison.Ordinal)).ToList();
             reDim.Should().NotBeEmpty("{0}: what is not a coloured item is faded again", ancestor);
             foreach (var r in reDim)
             {
@@ -423,7 +423,7 @@ public sealed class ShiftTypeColorCssScopeTests
     public void TheGripRule_Exists_AndOutranksTheHoverRuleOfCalendarCss()
     {
         var existing = SiteRules("calendar.css").Single(r => r.Selector == "tr[data-row-id]:hover .excel-calendar__row-grip");
-        var mine = Rules().Where(r => r.Selector.Contains("[data-type-colored]") && r.Selector.Contains(":hover") && r.Selector.EndsWith(".excel-calendar__row-grip")).ToList();
+        var mine = Rules().Where(r => r.Selector.Contains("[data-type-colored]") && r.Selector.Contains(":hover") && r.Selector.EndsWith(".excel-calendar__row-grip", StringComparison.Ordinal)).ToList();
 
         mine.Should().ContainSingle();
         mine[0].Get("opacity").Should().Be("1", "at .7 the ink on the fill falls under 4.5:1");
