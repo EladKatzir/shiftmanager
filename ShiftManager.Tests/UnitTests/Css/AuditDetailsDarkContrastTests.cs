@@ -137,4 +137,26 @@ public sealed class AuditDetailsDarkContrastTests
                 ContrastOf(empty.Get("color")!, table.Get("background")!, dark).Should().BeGreaterThanOrEqualTo(4.5, $"{name} dash on the table surface, {(dark ? "dark" : "light")} theme");
         }
     }
+
+    [Fact]
+    public void TheActionBadge_IsAnOpaqueTokenSurface_WithItsOwnText_ReadableInBothThemes()
+    {
+        // Found by the combined-build browser run: the badge was white text on a gradient from --accent to --primary. The light blue ends of that
+        // gradient gave 2.96:1 in the light theme and 1.74:1 in the dark theme (all 27 labels on both pages). It now uses the same opaque tokens as the
+        // qualification chip: a soft surface, the page text colour and a border.
+        foreach (var page in Pages)
+        {
+            var name = page[^1];
+            var rule = RulesOf(page).Where(r => r.Selector == ".action-badge" && r.AtContext.Length == 0).Should().ContainSingle($"{name} styles .action-badge once").Subject;
+
+            var background = rule.Get("background");
+            background.Should().NotBeNull();
+            background!.Should().NotContain("gradient", $"{name}: a gradient has no single background to measure the text against");
+            rule.Get("color").Should().NotBeNull($"{name}: the badge sets its own text colour");
+            Literal.IsMatch(background).Should().BeFalse($"{name}: the background is a design token");
+            Literal.IsMatch(rule.Get("color")!).Should().BeFalse($"{name}: the text colour is a design token");
+            foreach (var dark in new[] { false, true })
+                ContrastOf(rule.Get("color")!, background, dark).Should().BeGreaterThanOrEqualTo(4.5, $"{name} action badge, {(dark ? "dark" : "light")} theme");
+        }
+    }
 }
