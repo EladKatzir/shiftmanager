@@ -48,6 +48,15 @@ public static class AuditLabels
         return entityType;
     }
 
+    /// <summary>The word for an operation of the automatic capture (<c>Added</c>, <c>Modified</c>, <c>Deleted</c>); an operation without a label shows its raw name.</summary>
+    public static string OperationLabel(IStringLocalizer localizer, string? operation)
+    {
+        if (string.IsNullOrEmpty(operation))
+            return string.Empty;
+
+        return Lookup(localizer, "AuditAuto_" + operation) ?? operation;
+    }
+
     private static string AutoActionLabel(IStringLocalizer localizer, string action)
     {
         if (string.Equals(action, "Auto:Bulk", StringComparison.Ordinal))
@@ -63,7 +72,7 @@ public static class AuditLabels
             return action;
 
         var entity = EntityLabel(localizer, parts[1]);
-        var operation = Lookup(localizer, "AuditAuto_" + parts[2]) ?? parts[2];
+        var operation = OperationLabel(localizer, parts[2]);
         try
         {
             return string.Format(CultureInfo.CurrentCulture, pattern, entity, operation);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -130,6 +131,63 @@ public sealed class AuditPagesRenderTests
         var html = await RenderOwnerPageAsync(rows, new() { [913] = "Edited <b>x</b> (5)" }, new());
 
         html.Should().Contain("Edited &lt;b&gt;x&lt;/b&gt; (5)").And.NotContain("Edited <b>x</b>");
+    }
+
+    // PT-26 (B3): the pages write the automatic rows in words, the change table and the hide-automatic option.
+
+    private static AuditLog AutomaticRow(int id)
+    {
+        var row = Row(id, "Changed shift type 5", details: "{\"v\":1,\"op\":\"Modified\",\"changed\":[\"RowColor\"],\"before\":{\"RowColor\":\"#112233\"},\"after\":{\"RowColor\":\"#445566\"}}");
+        row.Action = "Auto:ShiftType:Modified";
+        row.EntityType = "ShiftType";
+        return row;
+    }
+
+    [Fact]
+    public async Task DeskPage_AnAutomaticRow_IsLabelledInWords_AndItsChangesAreATable()
+    {
+        var html = await RenderDeskPageAsync(new List<AuditLog> { AutomaticRow(921) }, new(), new());
+
+        html.Should().Contain("Automatic: Shift Type changed").And.NotContain("Auto:ShiftType:Modified");
+        html.Should().Contain("<table class=\"audit-change-table\">").And.Contain("<bdi>#112233</bdi>").And.Contain("<bdi>#445566</bdi>");
+    }
+
+    [Fact]
+    public async Task OwnerPage_AnAutomaticRow_IsLabelledInWords_AndItsChangesAreATable()
+    {
+        var html = await RenderOwnerPageAsync(new List<AuditLog> { AutomaticRow(922) }, new(), new());
+
+        html.Should().Contain("Automatic: Shift Type changed").And.NotContain("Auto:ShiftType:Modified");
+        html.Should().Contain("<table class=\"audit-change-table\">").And.Contain("<bdi>#112233</bdi>").And.Contain("<bdi>#445566</bdi>");
+    }
+
+    [Fact]
+    public async Task BothPages_TheHideAutomaticOption_IsOffByDefault_CheckedWhenSet_AndTheLinksCarryIt()
+    {
+        var rows = new List<AuditLog> { Row(923, "A row") };
+
+        var deskOff = await RenderDeskPageAsync(rows, new(), new());
+        var ownerOff = await RenderOwnerPageAsync(rows, new(), new());
+        var deskOn = await RenderAsync<AuditLogModel>("/Pages/Admin/AuditLog.cshtml", "/Admin/AuditLog", m =>
+        {
+            m.HideAutomatic = true; m.AuditLogs = rows; m.TotalRecords = 120; m.TotalPages = 3; m.CurrentPage = 2;
+        });
+        var ownerOn = await RenderAsync<AuditSearchModel>("/Pages/Owner/Hub/AuditSearch.cshtml", "/Owner/Hub/AuditSearch", m =>
+        {
+            m.HideAutomatic = true; m.AuditLogs = rows; m.TotalRecords = 120; m.TotalPages = 3; m.CurrentPage = 2;
+        });
+
+        foreach (var html in new[] { deskOff, ownerOff, deskOn, ownerOn })
+            html.Should().Contain("name=\"HideAutomatic\" value=\"true\"").And.Contain("Hide automatic change records")
+                .And.Contain("Changes made in bulk");
+        foreach (var html in new[] { deskOff, ownerOff })
+            html.Should().NotContain("checked=\"checked\"").And.Contain("handler=ExportCsv").And.Contain("HideAutomatic=False");
+        foreach (var html in new[] { deskOn, ownerOn })
+        {
+            html.Should().Contain("value=\"true\" checked=\"checked\"");
+            Regex.Matches(html, "HideAutomatic=True").Count.Should().BeGreaterThanOrEqualTo(5, "the CSV link and the pagination links carry the option");
+            html.Should().NotContain("HideAutomatic=False");
+        }
     }
 
     // ---- harness: the compiled page, rendered without a layout -----------------------------------------------------------

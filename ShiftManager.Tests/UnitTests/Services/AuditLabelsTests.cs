@@ -126,6 +126,25 @@ public sealed class AuditLabelsTests
     }
 
     [Fact]
+    public void AnOperationOfTheCapture_HasAWordInEachLanguage_AndAnUnknownOneIsItsRawName()
+    {
+        using (UiCulture.Set("en-US"))
+        {
+            AuditLabels.OperationLabel(Localizer, "Added").Should().Be("added");
+            AuditLabels.OperationLabel(Localizer, "Modified").Should().Be("changed");
+            AuditLabels.OperationLabel(Localizer, "Deleted").Should().Be("removed");
+            AuditLabels.OperationLabel(Localizer, "Frobbed").Should().Be("Frobbed");
+            AuditLabels.OperationLabel(Localizer, null).Should().BeEmpty();
+        }
+
+        using (UiCulture.Set("he-IL"))
+        {
+            AuditLabels.OperationLabel(Localizer, "Added").Should().Be("הוספה");
+            AuditLabels.OperationLabel(Localizer, "Deleted").Should().Be("הסרה");
+        }
+    }
+
+    [Fact]
     public void EveryTypeOfTheCaptureCatalog_HasAnEnglishAndAHebrewLabel()
     {
         // The audit pages show AuditEntity_{EntityType}: a catalog type without a label would show its class name to an owner reading Hebrew.

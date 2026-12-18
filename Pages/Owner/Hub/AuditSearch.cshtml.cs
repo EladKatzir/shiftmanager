@@ -99,7 +99,9 @@ public class AuditSearchModel : PageModel
                 .Distinct()
                 .ToListAsync();
             Actions = options.Select(o => o.Action).Distinct().OrderBy(a => a, StringComparer.Ordinal).ToList();
-            EntityTypes = options.Select(o => o.EntityType).Distinct().OrderBy(e => e, StringComparer.Ordinal).ToList();
+            // PT-26 (B3): "Company" and "company" are ONE entry (the capture and ten hand-written sites spell some types differently); the entity
+            // filter ignores case, so either spelling finds both. Sorted first, so the kept spelling does not depend on the order the database returns.
+            EntityTypes = options.Select(o => o.EntityType).OrderBy(e => e, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
             // Build query with filters (cross-tenant)
             var query = BuildQuery();
@@ -181,7 +183,7 @@ public class AuditSearchModel : PageModel
     private IQueryable<AuditLog> BuildQuery()
         => AuditLogFilter.Apply(
             _db.AuditLogs.IgnoreQueryFilters().AsNoTracking().Include(a => a.User).AsQueryable(),
-            StartDate, EndDate, UserId, Action, EntityType, SearchTerm, searchDetails: true, DisplayZone);
+            StartDate, EndDate, UserId, Action, EntityType, SearchTerm, searchDetails: true, DisplayZone, HideAutomatic);
 
     // Lightweight view model for user dropdown
     public class UserOption

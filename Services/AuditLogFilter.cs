@@ -14,6 +14,8 @@ public static class AuditLogFilter
 {
     /// <summary>Applies the filters. The caller supplies the query (tenant-filtered or not) and the zone the dates are in.</summary>
     /// <param name="searchDetails">Also search the row's Details text (the Owner search does; the desk page never did).</param>
+    /// <param name="hideAutomatic">PT-26 (B3): leave out the rows the automatic change capture wrote (action <c>Auto:...</c>). The page, the page count and the CSV
+    /// all go through here, so the file never lists what the screen hides.</param>
     public static IQueryable<AuditLog> Apply(
         IQueryable<AuditLog> query,
         DateTime? startDate,
@@ -23,7 +25,8 @@ public static class AuditLogFilter
         string? entityType,
         string? searchTerm,
         bool searchDetails,
-        TimeZoneInfo zone)
+        TimeZoneInfo zone,
+        bool hideAutomatic = false)
     {
         if (startDate.HasValue)
         {
@@ -44,8 +47,17 @@ public static class AuditLogFilter
         if (!string.IsNullOrWhiteSpace(action))
             query = query.Where(a => a.Action == action);
 
+        if (hideAutomatic)
+            query = query.Where(a => !a.Action.StartsWith("Auto:"));
+
+        // PT-26 (B3): the entity type is compared without regard to case. The automatic capture writes the catalog names "company", "molecule" and
+        // "area" in lower case while ten hand-written audit sites write "Company", "Molecule" and "Area": one choice in the list must find both.
+        // The value is lower-cased here and the column by the database (LOWER(), which is exact for the ASCII type names).
         if (!string.IsNullOrWhiteSpace(entityType))
-            query = query.Where(a => a.EntityType == entityType);
+        {
+            var entityLower = entityType.ToLowerInvariant();
+            query = query.Where(a => a.EntityType.ToLower() == entityLower);
+        }
 
         if (!string.IsNullOrWhiteSpace(searchTerm))
         {

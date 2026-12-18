@@ -75,6 +75,10 @@ public class ShiftHistoryModel : PageModel
                 || al.EntityType == "Chore"
                 || al.EntityType == "OnDuty");
 
+        // PT-26 (B3): the automatic change capture writes an "Auto:{Entity}:{Operation}" row for the same change as the hand-written row (same entity
+        // type, same id). Both listed would double every line of a person's history; the automatic rows stay on the audit pages.
+        query = query.Where(al => !al.Action.StartsWith("Auto:"));
+
         // Tenant scoping: scope audit logs based on user's access level
         var isAdmin = await _grantService.HasGrantAsync(currentUserId, "AdminAccess");
         if (!isAdmin)
