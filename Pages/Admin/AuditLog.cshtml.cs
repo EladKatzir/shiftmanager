@@ -57,6 +57,10 @@ public class AuditLogModel : LocalizedPageModel
     [BindProperty(SupportsGet = true)]
     public string? SearchTerm { get; set; }
 
+    /// <summary>PT-26 (B3): hide the rows the automatic change capture wrote (<c>Auto:...</c> actions).</summary>
+    [BindProperty(SupportsGet = true)]
+    public bool HideAutomatic { get; set; }
+
     [BindProperty(SupportsGet = true)]
     public int PageNumber { get; set; } = 1;
 
