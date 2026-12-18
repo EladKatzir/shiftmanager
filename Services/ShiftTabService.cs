@@ -340,8 +340,10 @@ public class ShiftTabService : IShiftTabService
             .Where(u => ids.Contains(u.Id) && tabCompanies.Contains(u.CompanyId))
             .Select(u => u.Id)
             .ToListAsync();
-        var byMembership = await _db.CompanyMemberships.IgnoreQueryFilters()
-            .Where(m => !m.IsDeleted && tabCompanies.Contains(m.CompanyId) && ids.Contains(m.UserId))
+        // The membership half is ShiftCalendarQueries.LiveMembershipsInDesks, the one rule the By Person roster and the anchor
+        // validator use too (plan 11 C2, gap 5).
+        var byMembership = await ShiftCalendarQueries
+            .LiveMembershipsInDesks(_db.CompanyMemberships.IgnoreQueryFilters(), ids, tabCompanies)
             .Select(m => m.UserId)
             .ToListAsync();
         return byPrimary.Concat(byMembership).ToHashSet();
