@@ -8,21 +8,31 @@ namespace ShiftManager.Tests.Helpers;
 /// Gives a fresh private in-memory SQLite database the production schema by COPYING a template instead of asking EF
 /// Core to generate it again. <see cref="EnsureCreated"/> is a drop-in for <c>db.Database.EnsureCreated()</c>.
 ///
-/// **Why.** <c>EnsureCreated()</c> walks the whole model (about 250 tables, several hundred indexes and foreign keys,
-/// the seeded rows), builds the DDL and runs it: 150 to 580 ms of CPU and a large allocation churn, paid again by
-/// every test. Measured on this suite, schema creation was about a third of the 46-minute serialized run, and the
-/// allocation churn is what stopped a parallel run from scaling (the same tests used about 1.3x the CPU on four threads
-/// and about 2.8x on eight). SQLite's online backup API copies an already-built in-memory database in 2 to 4 ms.
+/// **Why.** <c>EnsureCreated()</c> walks the whole model (113 tables counting <c>sqlite_sequence</c>, 335 indexes, 448
+/// schema objects in all, plus their foreign keys), builds the DDL and runs it: 150 to 580 ms of CPU and a large
+/// allocation churn, paid again by every test. Measured on this suite, schema creation was about a third of the
+/// 46-minute serialized run, and the allocation churn is what stopped a parallel run from scaling (the same tests used
+/// about 1.3x the CPU on four threads and about 2.8x on eight). SQLite's online backup API copies an already-built
+/// in-memory database in 2 to 4 ms.
 ///
-/// **What it does.** The first call builds one template database with the real <c>EnsureCreated</c> (so the schema and
-/// the seeded <c>HasData</c> rows are exactly what EF produces; nothing is hand-written) and keeps its connection open
-/// for the life of the test run. Every later call copies the template into the caller's connection under a lock (the
-/// copy is milliseconds, and a <see cref="SqliteConnection"/> is not thread-safe).
+/// **What it does.** The first call builds one template database with the real <c>EnsureCreated</c> (so the schema is
+/// exactly what EF produces; nothing is hand-written) and keeps its connection open for the life of the test run. The
+/// model has no <c>HasData</c>, so every table is empty after <c>EnsureCreated</c> and the template is the schema only.
+/// Every later call copies the template into the caller's connection under a lock (the copy is milliseconds, and a
+/// <see cref="SqliteConnection"/> is not thread-safe). <c>PRAGMA foreign_keys</c> is a property of the connection, not
+/// of the copied pages, so each caller's connection string (<c>Foreign Keys=True/False</c>) still decides it.
 ///
-/// **When it falls back to the real <c>EnsureCreated</c>**, so a caller never gets a different result: the connection is
-/// not a <see cref="SqliteConnection"/>, is closed, is a file or a shared-cache database, or already holds a table. The
+/// **When it falls back to the real <c>EnsureCreated</c>**, so a caller never gets a different result: the context is a
+/// subclass of <see cref="AppDbContext"/> (it could model more than the template does), the connection is not a
+/// <see cref="SqliteConnection"/>, is closed, is a file or a shared-cache database, or already holds a table. The
 /// query filters of the tenant-aware model do not change the DDL, so the template serves tenant-aware and plain
 /// contexts alike.
+///
+/// **Command interceptors.** A command interceptor on the passed context does not see the DDL that a real
+/// <c>EnsureCreated</c> would send. <c>SidebarRuleWorld</c> attaches a query counter to its context and is wired here;
+/// that is harmless because it calls <c>Counter.Reset()</c> after the setup. A helper whose interceptor must see the
+/// schema commands (<c>AuditPagesWorld</c>) keeps calling <c>EnsureCreated</c> directly, as does <c>ApiKeyTestKit</c>
+/// (a file database).
 /// </summary>
 internal static class SchemaTemplate
 {
@@ -49,7 +59,8 @@ internal static class SchemaTemplate
 
     private static bool TryCopyTemplate(AppDbContext db)
     {
-        if (db.Database.GetDbConnection() is not SqliteConnection target
+        if (db.GetType() != typeof(AppDbContext)
+            || db.Database.GetDbConnection() is not SqliteConnection target
             || target.State != System.Data.ConnectionState.Open
             || !IsPrivateMemory(target)
             || HasAnyTable(target))
@@ -83,13 +94,20 @@ internal static class SchemaTemplate
     private static SqliteConnection BuildTemplate()
     {
         var connection = new SqliteConnection("DataSource=:memory:");
-        connection.Open();
-        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
-        using (var context = new AppDbContext(options))
+        try
         {
+            connection.Open();
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+            using var context = new AppDbContext(options);
             context.Database.EnsureCreated();
+            return connection;
         }
-
-        return connection;
+        catch
+        {
+            // The connection is only handed out on success; do not leak it (and its in-memory database) when the
+            // schema could not be built.
+            connection.Dispose();
+            throw;
+        }
     }
 }
