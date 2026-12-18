@@ -14471,6 +14471,30 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="AuditEntity_department" xml:space="preserve">
     <value>Department</value>
   </data>
+  <data name="AuditEntity_ShiftProgram" xml:space="preserve">
+    <value>Shift Program</value>
+  </data>
+  <data name="AuditEntity_MasterProgram" xml:space="preserve">
+    <value>Master Program</value>
+  </data>
+  <data name="AuditEntity_HomeType" xml:space="preserve">
+    <value>Home Type</value>
+  </data>
+  <data name="AuditEntity_DutyRotation" xml:space="preserve">
+    <value>Duty Rotation</value>
+  </data>
+  <data name="AuditEntity_VacationApprovalRule" xml:space="preserve">
+    <value>Vacation Approval Rule</value>
+  </data>
+  <data name="AuditEntity_DistributionList" xml:space="preserve">
+    <value>Distribution List</value>
+  </data>
+  <data name="AuditEntity_Announcement" xml:space="preserve">
+    <value>Announcement</value>
+  </data>
+  <data name="AuditEntity_EmailTemplate" xml:space="preserve">
+    <value>E-mail Template</value>
+  </data>
 
   <!-- Cross-agent .resx keys -->
   <data name="HomeType_DaysSelected" xml:space="preserve">
@@ -18251,6 +18275,108 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
     <value>Setup task started</value>
+  </data>
+  <data name="AuditAction_ShiftProgramCreated" xml:space="preserve">
+    <value>Program created</value>
+  </data>
+  <data name="AuditAction_ShiftProgramUpdated" xml:space="preserve">
+    <value>Program updated</value>
+  </data>
+  <data name="AuditAction_ShiftProgramDeleted" xml:space="preserve">
+    <value>Program deleted</value>
+  </data>
+  <data name="AuditAction_ShiftProgramGenerated" xml:space="preserve">
+    <value>Shifts generated from program</value>
+  </data>
+  <data name="AuditAction_MasterProgramCreated" xml:space="preserve">
+    <value>Master program created</value>
+  </data>
+  <data name="AuditAction_MasterProgramUpdated" xml:space="preserve">
+    <value>Master program updated</value>
+  </data>
+  <data name="AuditAction_MasterProgramDeleted" xml:space="preserve">
+    <value>Master program deleted</value>
+  </data>
+  <data name="AuditAction_MasterProgramGenerated" xml:space="preserve">
+    <value>Shifts generated from master program</value>
+  </data>
+  <data name="AuditAction_HomeTypeCreated" xml:space="preserve">
+    <value>Home type created</value>
+  </data>
+  <data name="AuditAction_HomeTypeUpdated" xml:space="preserve">
+    <value>Home type updated</value>
+  </data>
+  <data name="AuditAction_HomeTypeDeleted" xml:space="preserve">
+    <value>Home type deleted</value>
+  </data>
+  <data name="AuditAction_HomeTypeActiveChanged" xml:space="preserve">
+    <value>Home type activated or deactivated</value>
+  </data>
+  <data name="AuditAction_HomeTypeUsersAssigned" xml:space="preserve">
+    <value>People assigned to home type</value>
+  </data>
+  <data name="AuditAction_HomeTypeUserUnassigned" xml:space="preserve">
+    <value>Person removed from home type</value>
+  </data>
+  <data name="AuditAction_HomeTypeGenerated" xml:space="preserve">
+    <value>Home shifts generated</value>
+  </data>
+  <data name="AuditAction_HomeTypeOverrideSaved" xml:space="preserve">
+    <value>Home type override saved</value>
+  </data>
+  <data name="AuditAction_DutyRotationCreated" xml:space="preserve">
+    <value>Duty rotation created</value>
+  </data>
+  <data name="AuditAction_DutyRotationUpdated" xml:space="preserve">
+    <value>Duty rotation updated</value>
+  </data>
+  <data name="AuditAction_DutyRotationDeleted" xml:space="preserve">
+    <value>Duty rotation deleted</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberAdded" xml:space="preserve">
+    <value>Person added to duty rotation</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberRemoved" xml:space="preserve">
+    <value>Person removed from duty rotation</value>
+  </data>
+  <data name="AuditAction_DutyRotationReordered" xml:space="preserve">
+    <value>Duty rotation order changed</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleCreated" xml:space="preserve">
+    <value>Approval rule created</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleUpdated" xml:space="preserve">
+    <value>Approval rule updated</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleDeleted" xml:space="preserve">
+    <value>Approval rule deleted</value>
+  </data>
+  <data name="AuditAction_DistributionListCreated" xml:space="preserve">
+    <value>Distribution list created</value>
+  </data>
+  <data name="AuditAction_DistributionListUpdated" xml:space="preserve">
+    <value>Distribution list updated</value>
+  </data>
+  <data name="AuditAction_DistributionListDeleted" xml:space="preserve">
+    <value>Distribution list deleted</value>
+  </data>
+  <data name="AuditAction_AnnouncementCreated" xml:space="preserve">
+    <value>Announcement created</value>
+  </data>
+  <data name="AuditAction_AnnouncementActiveChanged" xml:space="preserve">
+    <value>Announcement activated or deactivated</value>
+  </data>
+  <data name="AuditAction_AnnouncementDeleted" xml:space="preserve">
+    <value>Announcement deleted</value>
+  </data>
+  <data name="AuditAction_EmailTemplateSaved" xml:space="preserve">
+    <value>E-mail template saved</value>
+  </data>
+  <data name="AuditAction_EmailTemplateReset" xml:space="preserve">
+    <value>E-mail template reset</value>
+  </data>
+  <data name="AuditAction_EmailTemplateAppliedToAllDesks" xml:space="preserve">
+    <value>E-mail template applied to all desks</value>
   </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>Hide from my calendar</value>

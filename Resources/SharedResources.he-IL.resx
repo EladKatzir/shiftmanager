@@ -14435,6 +14435,30 @@
   <data name="AuditEntity_department" xml:space="preserve">
     <value>מחלקה</value>
   </data>
+  <data name="AuditEntity_ShiftProgram" xml:space="preserve">
+    <value>תוכנית משמרות</value>
+  </data>
+  <data name="AuditEntity_MasterProgram" xml:space="preserve">
+    <value>תוכנית ראשית</value>
+  </data>
+  <data name="AuditEntity_HomeType" xml:space="preserve">
+    <value>סוג סבב בית</value>
+  </data>
+  <data name="AuditEntity_DutyRotation" xml:space="preserve">
+    <value>רוטציית תורנות</value>
+  </data>
+  <data name="AuditEntity_VacationApprovalRule" xml:space="preserve">
+    <value>כלל אישור חופשות</value>
+  </data>
+  <data name="AuditEntity_DistributionList" xml:space="preserve">
+    <value>רשימת תפוצה</value>
+  </data>
+  <data name="AuditEntity_Announcement" xml:space="preserve">
+    <value>הודעה</value>
+  </data>
+  <data name="AuditEntity_EmailTemplate" xml:space="preserve">
+    <value>תבנית אימייל</value>
+  </data>
 
   <!-- Cross-agent .resx keys -->
   <data name="HomeType_DaysSelected" xml:space="preserve">
@@ -18211,6 +18235,108 @@
   </data>
   <data name="AuditAction_SetupTaskStarted" xml:space="preserve">
     <value>משימת הגדרה התחילה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramCreated" xml:space="preserve">
+    <value>תוכנית נוצרה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramUpdated" xml:space="preserve">
+    <value>תוכנית עודכנה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramDeleted" xml:space="preserve">
+    <value>תוכנית נמחקה</value>
+  </data>
+  <data name="AuditAction_ShiftProgramGenerated" xml:space="preserve">
+    <value>משמרות נוצרו מתוכנית</value>
+  </data>
+  <data name="AuditAction_MasterProgramCreated" xml:space="preserve">
+    <value>תוכנית ראשית נוצרה</value>
+  </data>
+  <data name="AuditAction_MasterProgramUpdated" xml:space="preserve">
+    <value>תוכנית ראשית עודכנה</value>
+  </data>
+  <data name="AuditAction_MasterProgramDeleted" xml:space="preserve">
+    <value>תוכנית ראשית נמחקה</value>
+  </data>
+  <data name="AuditAction_MasterProgramGenerated" xml:space="preserve">
+    <value>משמרות נוצרו מתוכנית ראשית</value>
+  </data>
+  <data name="AuditAction_HomeTypeCreated" xml:space="preserve">
+    <value>סוג סבב בית נוצר</value>
+  </data>
+  <data name="AuditAction_HomeTypeUpdated" xml:space="preserve">
+    <value>סוג סבב בית עודכן</value>
+  </data>
+  <data name="AuditAction_HomeTypeDeleted" xml:space="preserve">
+    <value>סוג סבב בית נמחק</value>
+  </data>
+  <data name="AuditAction_HomeTypeActiveChanged" xml:space="preserve">
+    <value>סוג סבב בית הופעל או כובה</value>
+  </data>
+  <data name="AuditAction_HomeTypeUsersAssigned" xml:space="preserve">
+    <value>אנשים שויכו לסוג סבב בית</value>
+  </data>
+  <data name="AuditAction_HomeTypeUserUnassigned" xml:space="preserve">
+    <value>אדם הוסר מסוג סבב בית</value>
+  </data>
+  <data name="AuditAction_HomeTypeGenerated" xml:space="preserve">
+    <value>משמרות בית נוצרו</value>
+  </data>
+  <data name="AuditAction_HomeTypeOverrideSaved" xml:space="preserve">
+    <value>דריסת סוג סבב בית נשמרה</value>
+  </data>
+  <data name="AuditAction_DutyRotationCreated" xml:space="preserve">
+    <value>רוטציית תורנות נוצרה</value>
+  </data>
+  <data name="AuditAction_DutyRotationUpdated" xml:space="preserve">
+    <value>רוטציית תורנות עודכנה</value>
+  </data>
+  <data name="AuditAction_DutyRotationDeleted" xml:space="preserve">
+    <value>רוטציית תורנות נמחקה</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberAdded" xml:space="preserve">
+    <value>אדם נוסף לרוטציית תורנות</value>
+  </data>
+  <data name="AuditAction_DutyRotationMemberRemoved" xml:space="preserve">
+    <value>אדם הוסר מרוטציית תורנות</value>
+  </data>
+  <data name="AuditAction_DutyRotationReordered" xml:space="preserve">
+    <value>סדר רוטציית התורנות שונה</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleCreated" xml:space="preserve">
+    <value>כלל אישור נוצר</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleUpdated" xml:space="preserve">
+    <value>כלל אישור עודכן</value>
+  </data>
+  <data name="AuditAction_ApprovalRuleDeleted" xml:space="preserve">
+    <value>כלל אישור נמחק</value>
+  </data>
+  <data name="AuditAction_DistributionListCreated" xml:space="preserve">
+    <value>רשימת תפוצה נוצרה</value>
+  </data>
+  <data name="AuditAction_DistributionListUpdated" xml:space="preserve">
+    <value>רשימת תפוצה עודכנה</value>
+  </data>
+  <data name="AuditAction_DistributionListDeleted" xml:space="preserve">
+    <value>רשימת תפוצה נמחקה</value>
+  </data>
+  <data name="AuditAction_AnnouncementCreated" xml:space="preserve">
+    <value>הודעה נוצרה</value>
+  </data>
+  <data name="AuditAction_AnnouncementActiveChanged" xml:space="preserve">
+    <value>הודעה הופעלה או כובתה</value>
+  </data>
+  <data name="AuditAction_AnnouncementDeleted" xml:space="preserve">
+    <value>הודעה נמחקה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateSaved" xml:space="preserve">
+    <value>תבנית אימייל נשמרה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateReset" xml:space="preserve">
+    <value>תבנית אימייל אופסה</value>
+  </data>
+  <data name="AuditAction_EmailTemplateAppliedToAllDesks" xml:space="preserve">
+    <value>תבנית אימייל הוחלה על כל הדסקים</value>
   </data>
   <data name="Blueprints_HideFromMyCalendar" xml:space="preserve">
     <value>הסתר מהלוח שלי</value>
