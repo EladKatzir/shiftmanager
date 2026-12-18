@@ -85,7 +85,12 @@ public class HomeTypeService : IHomeTypeService
             u.HomeTypeId = null;
 
         _db.HomeTypes.Remove(ht);
-        return await _db.SaveChangesAsync() > 0;
+        var deleted = await _db.SaveChangesAsync() > 0;
+
+        // The rotation is gone: take its generated days off the calendar (manual rows stay).
+        if (deleted && users.Count > 0)
+            await SyncUsersAsync(users.Select(u => u.Id).ToList(), 0, DateOnly.FromDateTime(DateTime.Today));
+        return deleted;
     }
 
     /// <summary>
@@ -196,6 +201,9 @@ public class HomeTypeService : IHomeTypeService
             user.HomeTypeId = homeTypeId;
 
         await _db.SaveChangesAsync();
+
+        if (filteredUsers.Count > 0)
+            await SyncUsersAsync(filteredUsers.Select(u => u.Id).ToList(), 0, DateOnly.FromDateTime(DateTime.Today));
     }
 
     public async Task UnassignUserAsync(int homeTypeId, int userId)
@@ -208,6 +216,7 @@ public class HomeTypeService : IHomeTypeService
         {
             user.HomeTypeId = null;
             await _db.SaveChangesAsync();
+            await SyncUsersAsync(new List<int> { user.Id }, 0, DateOnly.FromDateTime(DateTime.Today));
         }
     }
 
@@ -387,6 +396,7 @@ public class HomeTypeService : IHomeTypeService
                         ShiftInstanceId = instance.Id,
                         UserId = userId,
                         CompanyId = userInfo.TryGetValue(userId, out var assignUi) ? assignUi.CompanyId : homeType.CompanyId,
+                        GeneratedByHomeTypeId = homeTypeId,
                         CreatedAt = DateTime.UtcNow
                     });
                     created++;
@@ -461,6 +471,214 @@ public class HomeTypeService : IHomeTypeService
             .FirstOrDefaultAsync(o => o.HomeTypeId == homeTypeId && o.UserId == userId);
 
         return ov != null ? DeserializeDates(ov.OverridePatternJson) : new List<DateOnly>();
+    }
+
+    // --- Rotation sync ---
+
+    /// <summary>How far ahead the generated HOME rows reach (the daily top-up keeps this window full).</summary>
+    public const int HorizonMonths = 4;
+
+    private static bool IsHomeFamilyKey(string? key)
+        => key == ShiftType.KEY_HOME || key == ShiftType.KEY_HOME_PM || key == ShiftType.KEY_HOME_AM;
+
+    public async Task<int> RemoveGeneratedHomeAsync(int userId, DateOnly fromDate)
+    {
+        var rows = await _db.ShiftAssignments
+            .IgnoreQueryFilters()
+            .Where(sa => sa.UserId == userId
+                && sa.GeneratedByHomeTypeId != null
+                && sa.SourceTimeOffRequestId == null
+                && sa.ShiftInstance.WorkDate >= fromDate
+                && (sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME
+                    || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_PM
+                    || sa.ShiftInstance.ShiftType.Key == ShiftType.KEY_HOME_AM))
+            .ToListAsync();
+        if (rows.Count == 0) return 0;
+
+        // A generated day somebody wrote a note on is theirs now: keep it, as a manual row.
+        var annotated = rows.Where(r => !string.IsNullOrWhiteSpace(r.Note)).ToList();
+        foreach (var row in annotated)
+            row.GeneratedByHomeTypeId = null;
+        var doomed = rows.Except(annotated).ToList();
+        _db.ShiftAssignments.RemoveRange(doomed);
+        await _db.SaveChangesAsync();
+        return doomed.Count;
+    }
+
+    public async Task<HomeSyncResult> SyncUserHomeAsync(int userId, int actingUserId, DateOnly? fromDate = null)
+        => await SyncUsersAsync(new List<int> { userId }, actingUserId, fromDate ?? DateOnly.FromDateTime(DateTime.Today));
+
+    public async Task<HomeSyncResult> SyncHomeTypeUsersAsync(int homeTypeId, int actingUserId)
+    {
+        var userIds = await _db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.HomeTypeId == homeTypeId && u.IsActive)
+            .Select(u => u.Id)
+            .ToListAsync();
+        if (userIds.Count == 0)
+            return new HomeSyncResult(0, 0, 0, new List<GenerationConflict>());
+        return await SyncUsersAsync(userIds, actingUserId, DateOnly.FromDateTime(DateTime.Today));
+    }
+
+    /// <summary>
+    /// The one sync path: per user remove the generated rows from <paramref name="from"/> on, then (per rotation) generate the rotation
+    /// the user has now for [from, today + HorizonMonths], keeping every manual row. Participates in the caller's transaction when there
+    /// is one (and then leaves the announcing to the caller); otherwise owns one and announces after the commit.
+    /// </summary>
+    private async Task<HomeSyncResult> SyncUsersAsync(IReadOnlyCollection<int> userIds, int actingUserId, DateOnly from)
+    {
+        var ids = userIds.Distinct().ToList();
+        var users = await _db.Users.IgnoreQueryFilters().Where(u => ids.Contains(u.Id)).ToListAsync();
+        if (users.Count == 0)
+            return new HomeSyncResult(0, 0, 0, new List<GenerationConflict>());
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var horizonEnd = today.AddMonths(HorizonMonths);
+        var companyMolecule = await MoleculeByCompanyAsync(users.Select(u => u.CompanyId).Distinct().ToList());
+        var homeTypes = await EffectiveHomeTypesAsync(users, companyMolecule);
+
+        int removed = 0, created = 0, skipped = 0;
+        var conflicts = new List<GenerationConflict>();
+
+        var ownsTransaction = _db.Database.CurrentTransaction == null;
+        await using var transaction = ownsTransaction ? await _db.Database.BeginTransactionAsync() : null;
+        try
+        {
+            foreach (var user in users)
+                removed += await RemoveGeneratedHomeAsync(user.Id, from);
+
+            foreach (var group in users.Where(u => u.HomeTypeId.HasValue && homeTypes.ContainsKey(u.HomeTypeId.Value))
+                         .GroupBy(u => u.HomeTypeId!.Value))
+            {
+                if (from <= horizonEnd)
+                {
+                    var result = await GenerateHomeShiftsAsync(group.Key, from, horizonEnd,
+                        group.Select(u => u.Id).ToList(), actingUserId, RegenerationMode.KeepManualChanges);
+                    created += result.Created;
+                    skipped += result.Skipped;
+                    conflicts.AddRange(result.Conflicts);
+                }
+
+                foreach (var user in group)
+                    user.HomeGeneratedThrough = horizonEnd;
+
+                // The rotation is now in line with its rule: this clears the "regenerate" banner of the admin page.
+                var ht = await _db.HomeTypes.IgnoreQueryFilters().FirstAsync(h => h.Id == group.Key);
+                ht.LastGeneratedAt = DateTime.UtcNow;
+            }
+
+            foreach (var user in users.Where(u => !u.HomeTypeId.HasValue || !homeTypes.ContainsKey(u.HomeTypeId.Value)))
+                user.HomeGeneratedThrough = null;
+
+            await _db.SaveChangesAsync();
+            if (ownsTransaction) await transaction!.CommitAsync();
+        }
+        catch (Exception ex)
+        {
+            if (ownsTransaction) await transaction!.RollbackAsync();
+            _logger.LogError(ex, "Home rotation sync failed for {Count} user(s)", users.Count);
+            throw;
+        }
+
+        if (ownsTransaction)
+            await AnnounceAsync(users, from);
+
+        return new HomeSyncResult(removed, created, skipped, conflicts);
+    }
+
+    public async Task<int> TopUpHorizonAsync(DateOnly today)
+    {
+        var end = today.AddMonths(HorizonMonths);
+        var users = await _db.Users.IgnoreQueryFilters()
+            .Where(u => u.IsActive && u.HomeTypeId != null)
+            .ToListAsync();
+        if (users.Count == 0) return 0;
+
+        var companyMolecule = await MoleculeByCompanyAsync(users.Select(u => u.CompanyId).Distinct().ToList());
+        var homeTypes = await EffectiveHomeTypesAsync(users, companyMolecule);
+
+        var due = users
+            .Where(u => homeTypes.ContainsKey(u.HomeTypeId!.Value))
+            .Select(u => new
+            {
+                User = u,
+                Start = u.HomeGeneratedThrough.HasValue && u.HomeGeneratedThrough.Value >= today
+                    ? u.HomeGeneratedThrough.Value.AddDays(1)
+                    : today
+            })
+            .Where(x => x.Start <= end)
+            .GroupBy(x => (x.User.HomeTypeId!.Value, x.Start))
+            .ToList();
+
+        var total = 0;
+        var touched = new List<AppUser>();
+        foreach (var group in due)
+        {
+            try
+            {
+                var members = group.Select(x => x.User).ToList();
+                var result = await GenerateHomeShiftsAsync(group.Key.Item1, group.Key.Item2, end,
+                    members.Select(u => u.Id).ToList(), 0, RegenerationMode.KeepManualChanges);
+                foreach (var user in members)
+                    user.HomeGeneratedThrough = end;
+                await _db.SaveChangesAsync();
+                total += result.Created;
+                if (result.Created > 0) touched.AddRange(members);
+            }
+            catch (Exception ex)
+            {
+                // one rotation failing must not stop the others; its users are picked up again by the next run
+                _logger.LogError(ex, "Home rotation top-up failed for HomeType {HomeTypeId}", group.Key.Item1);
+                _db.ChangeTracker.Clear();
+            }
+        }
+
+        if (touched.Count > 0)
+            await AnnounceAsync(touched, today, personally: false);
+        return total;
+    }
+
+    /// <summary>The rotations that count: they exist, are active and belong to the molecule of the user's desk.</summary>
+    private async Task<Dictionary<int, HomeType>> EffectiveHomeTypesAsync(IReadOnlyCollection<AppUser> users, Dictionary<int, int?> companyMolecule)
+    {
+        var typeIds = users.Where(u => u.HomeTypeId.HasValue).Select(u => u.HomeTypeId!.Value).Distinct().ToList();
+        if (typeIds.Count == 0) return new Dictionary<int, HomeType>();
+
+        var types = await _db.HomeTypes.IgnoreQueryFilters()
+            .Where(h => typeIds.Contains(h.Id) && h.IsActive)
+            .ToDictionaryAsync(h => h.Id);
+
+        // a rotation of another molecule is not this user's rotation (it could never have been generated for them)
+        var wrongMolecule = types.Values
+            .Where(h => !users.Any(u => u.HomeTypeId == h.Id && companyMolecule.GetValueOrDefault(u.CompanyId) == h.MoleculeId))
+            .Select(h => h.Id).ToList();
+        foreach (var id in wrongMolecule) types.Remove(id);
+        return types;
+    }
+
+    private async Task<Dictionary<int, int?>> MoleculeByCompanyAsync(List<int> companyIds)
+        => await _db.Companies.IgnoreQueryFilters()
+            .Where(c => companyIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.MoleculeId);
+
+    /// <summary>Tells the open calendars after a commit: the person's own rows (when <paramref name="personally"/>) and ONE refresh
+    /// per desk, whatever the number of people. Best effort: a broadcast failure never fails the sync.</summary>
+    private async Task AnnounceAsync(IEnumerable<AppUser> users, DateOnly day, bool personally = true)
+    {
+        if (_shiftBroadcaster is null) return;
+        try
+        {
+            var list = users.ToList();
+            if (personally)
+                foreach (var user in list)
+                    await _shiftBroadcaster.NotifyPersonAsync(user.Id, day, ShiftChange.Updated);
+            foreach (var companyId in list.Select(u => u.CompanyId).Distinct())
+                await _shiftBroadcaster.NotifyCompanyCalendarsAsync(companyId, ShiftChange.Updated);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Home rotation sync could not announce the change to the open calendars");
+        }
     }
 
     // --- Private helpers ---
