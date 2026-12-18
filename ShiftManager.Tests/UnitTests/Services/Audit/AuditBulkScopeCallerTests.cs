@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using ShiftManager.Data;
@@ -159,16 +160,27 @@ public sealed class AuditBulkScopeCallerTests
 
     // ----- HOME: the rotation generator and the vacation materialiser ------------------------------------------------------------------------
 
+    private static void AddHomeType(AppDbContext db)
+        => db.HomeTypes.Add(new HomeType
+        {
+            Id = 1, CompanyId = Desk, MoleculeId = 1, Name = "Rotation A", CreatedBy = Actor,
+            PatternJson = "[\"" + Monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\",\"" + Monday.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\"]",
+        });
+
+    private static void AddHomeShiftTypes(AppDbContext db)
+    {
+        foreach (var (key, start, end) in new[] { (ShiftType.KEY_HOME, new TimeOnly(0, 0), new TimeOnly(23, 59)), (ShiftType.KEY_HOME_PM, new TimeOnly(16, 0), new TimeOnly(23, 59)), (ShiftType.KEY_HOME_AM, new TimeOnly(0, 0), new TimeOnly(13, 0)) })
+            db.ShiftTypes.Add(new ShiftType { Key = key, MoleculeId = 1, Scope = ShiftScope.Molecule, Start = start, End = end, RowColor = "#F8E7B1", NameEn = key, NameHe = key });
+    }
+
     [Fact]
     public Task HomeTypeGenerate_IsSuppressOnly_AndTheScopeLivesInsideTheMethod() => AssertSuppressedAsync(
         async r =>
         {
+            // The three HOME shift types already exist: nothing the generator does BEFORE its scope is a leak here.
             await using var db = r.W.PlainContext();
-            db.HomeTypes.Add(new HomeType
-            {
-                Id = 1, CompanyId = Desk, MoleculeId = 1, Name = "Rotation A", CreatedBy = Actor,
-                PatternJson = "[\"" + Monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\",\"" + Monday.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\"]",
-            });
+            AddHomeType(db);
+            AddHomeShiftTypes(db);
             await db.SaveChangesAsync();
         },
         async (r, scope) =>
@@ -200,6 +212,89 @@ public sealed class AuditBulkScopeCallerTests
         SeedApprovedAfterAsync,
         (r, scope) => Materialiser(r, scope).SyncMaterialisedHomeRowsAsync(1),
         r => r.Count(db => db.ShiftAssignments.Where(a => a.SourceTimeOffRequestId == 1)));
+
+    // B3 review fix 2 and 4: a suppress-only scope never hides what the CALLER left unsaved, and the generator's shift types keep their row.
+
+    private static async Task TrackAnUnsavedChangeAsync(Rig r)
+    {
+        var type = await r.Db.ShiftTypes.SingleAsync(t => t.Id == AuditCaptureWorld.ShiftTypeId);
+        type.RowColor = "#999999";   // tracked, NOT saved: the caller's own pending work
+    }
+
+    [Fact]
+    public async Task HomeMaterialiserSync_WithAnUnsavedChangeOfTheCaller_IsNotSuppressed_AndTheCallersChangeKeepsItsRow()
+    {
+        await using var r = await Rig.CreateAsync();
+        await SeedApprovedAfterAsync(r);
+        await TrackAnUnsavedChangeAsync(r);
+        var logger = new RecordingLogger<HomeMaterialiserService>();
+        var service = new HomeMaterialiserService(r.Db, logger, new HomeTypeService(r.Db, NullLogger<HomeTypeService>.Instance), null, r.Scope);
+
+        await service.SyncMaterialisedHomeRowsAsync(1);
+
+        (await r.W.AutoRows()).Select(a => a.Action).Should().Contain("Auto:ShiftType:Modified", "the materialiser's save also saved the caller's pending change: it must be audited");
+        (await r.Count(db => db.ShiftAssignments.Where(a => a.SourceTimeOffRequestId == 1))).Should().BeGreaterThan(0, "the materialiser still did its work");
+        logger.Messages(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("ShiftType").And.Contain("not suppressed");
+    }
+
+    [Fact]
+    public async Task HomeMaterialiserSync_WhenTheOnlyPendingThingIsAnAuditRow_StaysSuppressOnly()
+    {
+        await using var r = await Rig.CreateAsync();
+        await SeedApprovedAfterAsync(r);
+        r.Db.AuditLogs.Add(new AuditLog
+        {
+            CompanyId = Desk, UserId = Actor, UserEmail = "x", UserDisplayName = "x", Action = "TimeOffApproved", EntityType = "TimeOffRequest", EntityId = 1,
+            Description = "the approval's own row, waiting for the next save", Timestamp = DateTime.UtcNow, IpAddress = "ip", UserAgent = "ua",
+        });
+        var logger = new RecordingLogger<HomeMaterialiserService>();
+        var service = new HomeMaterialiserService(r.Db, logger, new HomeTypeService(r.Db, NullLogger<HomeTypeService>.Instance), null, r.Scope);
+
+        await service.SyncMaterialisedHomeRowsAsync(1);
+
+        (await r.W.AutoRows()).Should().BeEmpty("a pending audit row is not somebody's un-audited change");
+        logger.Messages(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HomeTypeGenerate_WithAnUnsavedChangeOfTheCaller_IsNotSuppressed_AndTheCallersChangeKeepsItsRow()
+    {
+        await using var r = await Rig.CreateAsync();
+        await using (var db = r.W.PlainContext())
+        {
+            AddHomeType(db);
+            AddHomeShiftTypes(db);
+            await db.SaveChangesAsync();
+        }
+        await TrackAnUnsavedChangeAsync(r);
+        var logger = new RecordingLogger<HomeTypeService>();
+        var service = new HomeTypeService(r.Db, logger, null, r.Scope);
+
+        var result = await service.GenerateHomeShiftsAsync(1, Monday, Monday.AddDays(6), new List<int> { Subject }, Actor);
+
+        result.Created.Should().Be(2);
+        (await r.W.AutoRows()).Select(a => a.Action).Should().Contain("Auto:ShiftType:Modified");
+        logger.Messages(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("ShiftType").And.Contain("not suppressed");
+    }
+
+    [Fact]
+    public async Task HomeTypeGenerate_TheHomeShiftTypesItCreates_KeepTheirAutomaticRow_WhileTheDerivedRowsStaySuppressed()
+    {
+        await using var r = await Rig.CreateAsync();
+        await using (var db = r.W.PlainContext())
+        {
+            AddHomeType(db);   // no HOME shift types: the generator creates the three
+            await db.SaveChangesAsync();
+        }
+        var service = new HomeTypeService(r.Db, NullLogger<HomeTypeService>.Instance, null, r.Scope);
+
+        var result = await service.GenerateHomeShiftsAsync(1, Monday, Monday.AddDays(6), new List<int> { Subject }, Actor);
+
+        result.Created.Should().Be(2);
+        (await r.W.AutoRows()).Select(a => a.Action).Should().BeEquivalentTo(
+            new List<string> { "Auto:ShiftType:Added", "Auto:ShiftType:Added", "Auto:ShiftType:Added" },
+            "creating a shift type is a real change that keeps its row; the instances and assignments it derives are dropped");
+    }
 
     // ----- import --------------------------------------------------------------------------------------------------------------------------
 
