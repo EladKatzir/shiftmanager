@@ -31,9 +31,19 @@ public sealed class PlanElevenResxParityTests
     /// <summary>Batch A2: the name of the colour key group on the Shifts, My Desk and Team toolbars ("Shift type colors" / "צבעי סוגי משמרת").</summary>
     public static TheoryData<string> BatchA2Keys() => new() { "Calendar_ShiftTypeLegend_Aria" };
 
+    /// <summary>Batch B3: the words of the automatic audit rows (the Action label and its three operations, the cap row), of the before/after table of the
+    /// details view, and of the audit pages' "hide automatic records" filter with its note.</summary>
+    public static TheoryData<string> BatchB3Keys() => new()
+    {
+        "AuditAuto_Label", "AuditAuto_Added", "AuditAuto_Modified", "AuditAuto_Deleted", "AuditAuto_BulkLabel",
+        "AuditDetails_Field", "AuditDetails_Before", "AuditDetails_After", "AuditDetails_Redacted", "AuditDetails_Truncated",
+        "AuditLog_HideAutomatic", "AuditLog_AutoCaptureNote",
+    };
+
     [Theory]
     [MemberData(nameof(BatchA1Keys))]
     [MemberData(nameof(BatchA2Keys))]
+    [MemberData(nameof(BatchB3Keys))]
     public void TheKey_IsInBothLanguages_TranslatedAndWithoutTheWordCompany(string key)
     {
         En.Should().ContainKey(key);
