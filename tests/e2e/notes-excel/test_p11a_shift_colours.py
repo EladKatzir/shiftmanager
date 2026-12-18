@@ -22,6 +22,9 @@ batches forbade starting a lane), so every selector, every fixture column and ev
 Known gaps, stated rather than hidden: the Draft-staged chip of step 2 (Draft mode on + one staged assignment) is not driven here; "busy
 elsewhere" (step 3) is not driven here; the Team page is opened with its defaults (no desk or job type picked), so its chip check only holds
 when the default view happens to show a fixture week; the hover-only colours (grip, outline) are not read.
+Step 6 also reads the Manage icon of a Day item against its own button (>= 3:1, light and dark, one black-ink and one white-ink item), and step 7 the
+print of a past Month day (a faded container prints un-faded).  A Month cell hides the items past its limit behind "show more": a probe takes the first
+item that is DRAWN, so a fixture item hidden there is reported as not found, not silently skipped.
 """
 import datetime
 import json
@@ -188,18 +191,21 @@ PAINT_JS = """([specs, ownSel]) => {
     for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
       const cs = getComputedStyle(e);
       o *= parseFloat(cs.opacity);
+      for (const m of (cs.filter || '').matchAll(/opacity\\(([\\d.]+)(%?)\\)/g)) o *= parseFloat(m[1]) / (m[2] ? 100 : 1);
       if (cs.filter && cs.filter !== 'none') f.push(String(e.className || e.tagName).split(' ')[0] + ': ' + cs.filter);
     }
     return {opacity: o, filters: f};
   };
+  // the first match that is really drawn (a Month cell hides the items past its limit behind "show more": a hidden one has no text to measure)
+  const pick = (sel) => { const all = Array.from(document.querySelectorAll(sel)); return all.find((n) => visible(n)) || null; };
   const visible = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility !== 'hidden'; };
   const hasText = (n) => Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim());
   const theme = (cssVar) => { const d = document.createElement('div'); d.style.color = 'var(' + cssVar + ')'; document.body.appendChild(d); const c = parse(getComputedStyle(d).color); d.remove(); return c; };
   return {
     surface: theme('--surface'), text: theme('--text'), infoSoft: theme('--info-soft'),
     items: specs.map((s) => {
-      const el = document.querySelector(s.sel);
-      if (!el) return {label: s.label, found: false};
+      const el = pick(s.sel);
+      if (!el) return {label: s.label, found: false, matches: document.querySelectorAll(s.sel).length};
       const cs = getComputedStyle(el);
       const texts = [], own = [];
       for (const n of [el].concat(Array.from(el.querySelectorAll('*')))) {
@@ -215,6 +221,16 @@ PAINT_JS = """([specs, ownSel]) => {
     }),
   };
 }"""
+
+# The product of the opacity of an element and of every ancestor, INCLUDING any ``opacity(x)`` in a ``filter`` (A2 re-dims the content of a restored
+# Month cell / Week column with filter functions, and ``getComputedStyle().opacity`` alone does not see them).  A statement list: it goes INSIDE the body of
+# the arrow function an evaluate call passes ("(sel) => { " + EFFECTIVE_OPACITY_JS + "..."), never in front of it.
+EFFECTIVE_OPACITY_JS = """const effOpacity = (el) => { let o = 1;
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+      const cs = getComputedStyle(e); o *= parseFloat(cs.opacity);
+      for (const m of (cs.filter || '').matchAll(/opacity\\(([\\d.]+)(%?)\\)/g)) o *= parseFloat(m[1]) / (m[2] ? 100 : 1);
+    } return o; };
+"""
 
 CLASS_JS = """(sel) => Array.from(document.querySelectorAll(sel)).slice(0, 6).map((e) => String(e.className))"""
 
@@ -233,7 +249,13 @@ def near(c, want, tol=2.0):
 
 
 def mix(fill, surface, share=0.30):
+    """``fill``: an (r, g, b) tuple (``rgb_tuple``); ``surface``: the {r, g, b} dict the probe returns.  The pale background of a coloured surface."""
     return tuple(share * fill[i] + (1 - share) * surface[k] for i, k in enumerate("rgb"))
+
+
+def type_fill(hx):
+    """Attribute filter for the element the product marks with a type's colour: ``StoredColorStyle.TypeStyle`` writes ``--type-fill: #RRGGBB`` into style."""
+    return f'[style*="--type-fill: {hx}" i]'
 
 
 class Fixtures:
@@ -275,7 +297,8 @@ class Fixtures:
             self._assign(sid, self.today, i.subject2, trainee=i.employee)
             self._assign(sid, self.future, i.subject)
             self._assign(sid, self.other_day, i.subject2)
-        self._assign(self.rows["type"][PAINT_COLOURS[0]], self.future, me)       # an item of the viewer's own
+        self._assign(self.rows["type"][PAINT_COLOURS[0]], self.future, me)       # an item of the viewer's own (black ink)
+        self._assign(self.rows["type"][PAINT_COLOURS[1]], self.other_day, me)    # and one with white ink: the Day Manage icon must show in light AND dark
         # a MORNING item in the visible month for the palette edge (step 8)
         self._assign(i.st_morning, self.future, i.subject2)
 
@@ -320,7 +343,7 @@ def check_paint(problems, where, got, fill_hex, golden, *, state):
     if not got.get("found"):
         problems.append(f"{where}: not found")
         return
-    fill = dict(zip("rgb", rgb_tuple(fill_hex)))
+    fill = rgb_tuple(fill_hex)
     if state == "solid":
         want_bg, want_ink = rgb_tuple(fill_hex), rgb_tuple(golden[fill_hex]["text"])
     else:
@@ -361,8 +384,8 @@ def step2_to_4_grid(ctx, ids, fx, golden, problems, annotations):
                                 problems.append(f"{tag}: row {row_id} not revealed: {type(ex).__name__}")
                                 continue
                             cell = ui.cell_selector(row_id, day.isoformat())
-                            # by person, the cell may hold chips of other types: the QA type is told by its name in the chip
-                            chip = f"{cell} .excel-calendar__assignment.chip-type-colored"
+                            # by person, the cell holds the chips of all three QA types: the one of THIS colour is told by its --type-fill
+                            chip = f"{cell} .excel-calendar__assignment.chip-type-colored{type_fill(hx)}"
                             specs = [{"label": "chip", "sel": f"{chip}:not(.has-trainee)"},
                                      {"label": "worker cube", "sel": f"{chip}.has-trainee .excel-calendar__worker-cube"},
                                      {"label": "trainee cube", "sel": f"{chip}.has-trainee .excel-calendar__trainee-cube"}]
@@ -414,18 +437,19 @@ def step6_month_week_day(ctx, ids, fx, golden, problems):
                 day = fx.future
                 ui.goto(page, f"/Calendar/{name}?year={day.year}&month={day.month}" + ("" if name == "Month" else f"&day={day.day}"), expect_ok=False)
                 item_cls = "day-item" if name == "Day" else "calendar-item"
-                own = with_theme_values(paint(page, [{"label": "own item", "sel": f".{item_cls}.shift-type-colored.personal"}]))[0]
+                own = with_theme_values(paint(page, [{"label": "own item", "sel": f".{item_cls}.shift-type-colored.personal{type_fill(hx)}"}]))[0]
                 if own["found"]:
                     check_paint(problems, f"{lang}/{name} own item", own, hx, golden, state="solid")
                     if own["borderStartWidth"] != "3px":
                         problems.append(f"{lang}/{name} own item: the primary border is {own['borderStartWidth']}, expected 3px")
                 else:
                     problems.append(f"{lang}/{name}: no own coloured item on {day} (the persona's fixture)")
-                other = with_theme_values(paint(page, [{"label": "other item", "sel": f".{item_cls}.shift-type-colored.other"}]))[0]
+                other = with_theme_values(paint(page, [{"label": "other item", "sel": f".{item_cls}.shift-type-colored.other{type_fill(hx)}"}]))[0]
                 if other["found"]:
                     check_paint(problems, f"{lang}/{name} other item", other, hx, golden, state="pale")
             # a past day of Month and the past column of Week hold a coloured item of the past fixture
-            for name, sel in (("Month", ".calendar-cell.past-date .calendar-item.shift-type-colored"), ("Week", ".week-column.past-date .calendar-item.shift-type-colored")):
+            for name, sel in (("Month", f".calendar-cell.past-date .calendar-item.shift-type-colored{type_fill(hx)}"),
+                              ("Week", f".week-column.past-date .calendar-item.shift-type-colored{type_fill(hx)}")):
                 d = fx.past
                 ui.goto(page, f"/Calendar/{name}?year={d.year}&month={d.month}" + ("" if name == "Month" else f"&day={d.day}"), expect_ok=False)
                 it = with_theme_values(paint(page, [{"label": "past item", "sel": sel}]))[0]
@@ -433,14 +457,50 @@ def step6_month_week_day(ctx, ids, fx, golden, problems):
                     problems.append(f"{lang}/{name}: no coloured item on the past day {d}")
                     continue
                 check_paint(problems, f"{lang}/{name} past item", it, hx, golden, state="pale")
-                dim = page.evaluate("""(sel) => { const el = document.querySelector(sel); const box = el.closest('.calendar-cell, .week-column');
-                    const date = box && box.querySelector('.cell-date, .day-date'); if (!date) return null;
-                    let o = 1; for (let e = date; e && e !== document.documentElement; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity);
-                    return o; }""", sel)
+                dim = page.evaluate("(sel) => { " + EFFECTIVE_OPACITY_JS + """const el = document.querySelector(sel); const box = el.closest('.calendar-cell, .week-column');
+                    const date = box && box.querySelector('.cell-date, .day-date'); return date ? effOpacity(date) : null; }""", sel)
                 if dim is not None and dim >= 0.99:
                     problems.append(f"{lang}/{name}: the day number of a day with a coloured item is not dimmed any more (effective opacity {dim:.2f})")
         finally:
             ctx.close_context(context, "month-week-day")
+
+
+# The Manage button of a Day item is an own surface (.btn.btn-secondary) with the icon INSIDE it; the icon strokes with currentColor, so it must take the
+# button's text colour, not the ink of the item (white on the button's light surface in light mode, black on its dark one in dark mode).
+MANAGE_ICON_JS = """(sel) => {
+  const parse = (c) => { const m = c && c.match(/^rgba?\\(([^)]+)\\)$/); if (!m) return null; const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c && c.a > 0.99) return c; } return {r: 255, g: 255, b: 255, a: 1}; };
+  const icon = Array.from(document.querySelectorAll(sel)).find((n) => n.getBoundingClientRect().width > 0);
+  if (!icon) return {found: false, matches: document.querySelectorAll(sel).length};
+  const btn = icon.closest('.btn'); const svg = icon.querySelector('svg');
+  const surface = bgOf(btn || icon);
+  const colour = parse(getComputedStyle(icon).color); const stroke = svg ? (parse(getComputedStyle(svg).stroke) || colour) : colour;
+  return {found: true, inButton: !!btn, surface: surface, color: colour, stroke: stroke, contrast: ratio(colour, surface), strokeContrast: ratio(stroke, surface)};
+}"""
+
+
+def step6b_day_manage_icon(ctx, fx, problems):
+    """Step 6 (Day): the Manage icon of a coloured item against its own button, in light AND dark, for a black-ink item and a white-ink item (>= 3:1)."""
+    for theme in ("light", "dark"):
+        context, page = open_view(ctx, "en", theme)
+        try:
+            for hx, day in ((PAINT_COLOURS[0], fx.future), (PAINT_COLOURS[1], fx.other_day)):
+                ui.goto(page, f"/Calendar/Day?year={day.year}&month={day.month}&day={day.day}", expect_ok=False)
+                set_theme(page, theme)
+                got = page.evaluate(MANAGE_ICON_JS, f".day-item.shift-type-colored.personal{type_fill(hx)} .item-actions .manage-icon")
+                tag = f"Day/{theme}/{hx} Manage icon"
+                if not got["found"]:
+                    problems.append(f"{tag}: not found ({got['matches']} match(es), none drawn: the persona needs the admin view of the Day page)")
+                elif not got["inButton"]:
+                    problems.append(f"{tag}: it is not inside a .btn any more (the test assumes the button is the surface)")
+                elif got["contrast"] < 3 or got["strokeContrast"] < 3:
+                    problems.append(f"{tag}: the icon colour {got['color']} (stroke {got['stroke']}) on the button {got['surface']} has contrast "
+                                    f"{min(got['contrast'], got['strokeContrast']):.2f} (< 3:1): the item ink must not reach it")
+        finally:
+            ctx.close_context(context, "day-manage-icon")
 
 
 def step7_print(ctx, ids, fx, problems):
@@ -456,7 +516,7 @@ def step7_print(ctx, ids, fx, problems):
             cell = ui.cell_selector(f"shift-{sid}", fx.future.isoformat())
             chip = page.evaluate("""(sel) => { const e = document.querySelector(sel); if (!e) return null; const cs = getComputedStyle(e);
                 return {bg: cs.backgroundColor, color: cs.color, edge: cs.borderInlineStartColor, width: cs.borderInlineStartWidth}; }""",
-                                 f"{cell} .excel-calendar__assignment.chip-type-colored")
+                                 f"{cell} .excel-calendar__assignment.chip-type-colored{type_fill(hx)}")
             if chip is None:
                 problems.append(f"print/{lang}: no coloured chip on Shifts")
             elif chip["bg"] != "rgb(255, 255, 255)" or chip["color"] != "rgb(0, 0, 0)" or chip["edge"] != want:
@@ -464,9 +524,9 @@ def step7_print(ctx, ids, fx, problems):
             d = fx.future
             ui.goto(page, f"/Calendar/Month?year={d.year}&month={d.month}", expect_ok=False)
             page.emulate_media(media="print")
-            item = page.evaluate("""() => { const e = document.querySelector('.calendar-item.shift-type-colored'); if (!e) return null; const cs = getComputedStyle(e);
+            item = page.evaluate("""(sel) => { const e = Array.from(document.querySelectorAll(sel)).find((n) => n.getBoundingClientRect().width > 0); if (!e) return null; const cs = getComputedStyle(e);
                 return {bg: cs.backgroundColor, color: cs.color, edge: cs.borderInlineStartColor, right: cs.borderRightColor, rightWidth: cs.borderRightWidth,
-                        dir: getComputedStyle(document.documentElement).direction}; }""")
+                        dir: getComputedStyle(document.documentElement).direction}; }""", f".calendar-item.shift-type-colored{type_fill(hx)}")
             if item is None:
                 problems.append(f"print/{lang}: no coloured item on Month")
             else:
@@ -474,6 +534,16 @@ def step7_print(ctx, ids, fx, problems):
                     problems.append(f"print/{lang} Month item: {item!r}, expected white / black / edge {want}")
                 if lang == "he" and (item["dir"] != "rtl" or item["right"] != want or item["rightWidth"] != "4px"):
                     problems.append(f"print/he Month item: the edge must be on the right in Hebrew (dir {item['dir']}, right {item['right']} {item['rightWidth']})")
+            # a past day (faded as a whole by site.css) prints un-faded when it holds a coloured item: the item is black on white at full strength
+            d = fx.past
+            ui.goto(page, f"/Calendar/Month?year={d.year}&month={d.month}", expect_ok=False)
+            page.emulate_media(media="print")
+            past = page.evaluate("(sel) => { " + EFFECTIVE_OPACITY_JS + """const e = Array.from(document.querySelectorAll(sel)).find((n) => n.getBoundingClientRect().width > 0);
+                return e ? {opacity: effOpacity(e), color: getComputedStyle(e).color} : null; }""", f".calendar-cell.past-date .calendar-item.shift-type-colored{type_fill(hx)}")
+            if past is None:
+                problems.append(f"print/{lang}: no coloured item on the past day {d} of Month")
+            elif abs(past["opacity"] - 1) > 0.001 or past["color"] != "rgb(0, 0, 0)":
+                problems.append(f"print/{lang} past Month item: effective opacity {past['opacity']:.3f}, colour {past['color']} (expected 1 and rgb(0, 0, 0): the container fade is undone in print)")
             page.emulate_media(media="screen")
         finally:
             ctx.close_context(context, "print")
@@ -530,7 +600,7 @@ def step9_theme_colour(ctx, ids, fx, problems):
         ui.goto(page, ids.shifts(common.week_start(fx.future).isoformat(), mode="shift"))
         ui.reveal_row(page, f"shift-{sid}")
         cell = ui.cell_selector(f"shift-{sid}", fx.future.isoformat())
-        specs = [{"label": "chip", "sel": f"{cell} .excel-calendar__assignment.chip-type-colored:not(.has-trainee)"},
+        specs = [{"label": "chip", "sel": f"{cell} .excel-calendar__assignment.chip-type-colored{type_fill(hx)}:not(.has-trainee)"},
                  {"label": "name cell", "sel": f'tr[data-row-id="shift-{sid}"] > .excel-calendar__row-label'}]
         before = with_theme_values(paint(page, specs))
         page.evaluate("() => window.ThemeEngine && window.ThemeEngine.apply('#E91E63')")
@@ -569,6 +639,7 @@ def run(ctx):
         set_switch.set_flag(ctx.browser, "FF_CALENDAR_ANNOTATIONS", True)
         step5_my_desk_and_team(ctx, ids, fx, problems)
         step6_month_week_day(ctx, ids, fx, golden, problems)
+        step6b_day_manage_icon(ctx, fx, problems)
         step7_print(ctx, ids, fx, problems)
         step8_palette(ctx, ids, fx, problems)
         step9_theme_colour(ctx, ids, fx, problems)
