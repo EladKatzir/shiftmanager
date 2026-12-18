@@ -2,7 +2,7 @@
 
 What this is: the click-through the owner does on the combined build before the release. It starts from plan 11 section 6.6 (the 15 steps for colours, audit and tabs), is corrected for how the audit log really behaves after batch B3, and adds the Justice, home-type and tab checks of the other two branches. English only.
 
-What it is not: a test report. Nothing below has been run by the person who wrote it. Where the controller must supply a fact, the text says `TBD (controller)`.
+What it is not: a test report. Nothing below has been run by the person who wrote it. The facts the controller had to supply (accounts, test person, the build) are filled in below.
 
 ## 0. Before you start
 
