@@ -121,9 +121,11 @@ public partial class DraftLifecycle : IDraftLifecycle
         // PT-26 (B3): a commit is ONE summary audit row ("Committed draft 12 (Shifts): 37 changes"), not one automatic row per saved
         // entity. The scope is opened BEFORE the transaction: on a failure the transaction is disposed (rolled back) first and the scope
         // after it, and a scope that was never completed writes nothing. The refusals above (no active session) never reach this line.
+        // The count is appended only when changes were really counted (capture on, a catalog entity changed): "Committed draft 12 (Shifts): 37 changes",
+        // "... 1 change", or just "Committed draft 12 (Shifts)" - never a "0 changes" the capture did not count.
         await using var bulk = _bulkScope?.Begin("DraftCommitted", "DraftSession", session.Id,
-            "Committed draft " + session.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " (" + session.Surface + "): {changes} changes");
+            "Committed draft " + session.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " (" + session.Surface + ")",
+            ": {changes} change{s}");
 
         // Spec F §5: EVERYTHING below is inside the transaction (closes the drift TOCTOU — the live re-read and
         // the reconcile write are not separable by another writer). Per-cell skip replaces all-or-nothing abort.
