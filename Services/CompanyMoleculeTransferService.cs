@@ -146,7 +146,8 @@ public class CompanyMoleculeTransferService : ICompanyMoleculeTransferService
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(u => u.JobTypeId, (int?)null)
                         .SetProperty(u => u.DepartmentId, (int?)null)
-                        .SetProperty(u => u.HomeTypeId, (int?)null));
+                        .SetProperty(u => u.HomeTypeId, (int?)null)
+                        .SetProperty(u => u.HomeGeneratedThrough, (DateOnly?)null));
             }
 
             // Home-rotation config for this company (carries the old MoleculeId).

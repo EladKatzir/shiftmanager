@@ -14440,6 +14440,12 @@
   <data name="HomeType_DaysSelected" xml:space="preserve">
     <value>{0} ימים נבחרו</value>
   </data>
+  <data name="HomeTypes_SyncSummary" xml:space="preserve">
+    <value>{0} הוסרו, {1} נוצרו, {2} דולגו</value>
+  </data>
+  <data name="HomeTypes_SyncConflicts" xml:space="preserve">
+    <value>{0} התנגשויות: ימים שכבר יש בהם משמרת או תורנות נשארו כפי שהם.</value>
+  </data>
   <data name="Realtime_Disconnected" xml:space="preserve">
     <value>החיבור נותק. מנסה שוב...</value>
   </data>

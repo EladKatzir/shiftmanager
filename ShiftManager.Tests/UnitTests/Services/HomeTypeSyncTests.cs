@@ -251,6 +251,23 @@ public sealed class HomeTypeSyncTests : IDisposable
         (await ReloadUserAsync(u.Id)).HomeGeneratedThrough.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("{\"marker\":1}")]
+    [InlineData("{\"CycleWeeks\":0,\"HomeDays\":[0],\"WeekOffsets\":[0]}")]
+    [InlineData("not json at all")]
+    public async Task Sync_HomeTypeWithAMalformedRule_GeneratesNothing_AndDoesNotThrow(string rule)
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        a.DerivedRule = rule;
+        _db.SaveChanges();
+        var u = AddUser(a.Id);
+
+        var result = await _service.SyncUserHomeAsync(u.Id, 1);
+
+        result.Created.Should().Be(0);
+        (await RowsAsync(u.Id)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Sync_LegacyUnstampedHomeRow_IsTreatedAsManual()
     {

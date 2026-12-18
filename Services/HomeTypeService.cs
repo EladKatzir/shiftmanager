@@ -747,10 +747,18 @@ public class HomeTypeService : IHomeTypeService
         if (string.IsNullOrEmpty(json)) return null;
         try
         {
-            return JsonSerializer.Deserialize<DerivedRotationRule>(json, new JsonSerializerOptions
+            var rule = JsonSerializer.Deserialize<DerivedRotationRule>(json, new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true
             });
+            // A rule that parsed but is not a rotation (missing lists, a cycle of no weeks) is no rule: generating from it would throw,
+            // and the sync now runs on every edit and every day.
+            if (rule == null || rule.HomeDays == null || rule.WeekOffsets == null || rule.CycleWeeks < 1)
+            {
+                _logger.LogWarning("HomeType rule JSON is not a usable rotation: {Json}", json.Substring(0, Math.Min(json.Length, 200)));
+                return null;
+            }
+            return rule;
         }
         catch (Exception ex)
         {

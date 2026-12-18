@@ -72,7 +72,7 @@ public class UserCompanyTransferServiceTests : IDisposable
         _db.Companies.AddRange(src, dest); await _db.SaveChangesAsync();
 
         var user = new AppUser { CompanyId = src.Id, Email = "u@x.com", DisplayName = "U",
-            JobTypeId = 5, DepartmentId = 6, HomeTypeId = 8, RoleTemplateId = null,
+            JobTypeId = 5, DepartmentId = 6, HomeTypeId = 8, HomeGeneratedThrough = new System.DateOnly(2027, 3, 1), RoleTemplateId = null,
             Role = UserRole.Employee, PasswordHash = System.Array.Empty<byte>(), PasswordSalt = System.Array.Empty<byte>() };
         _db.Users.Add(user); await _db.SaveChangesAsync();
 
@@ -271,6 +271,7 @@ public class UserCompanyTransferServiceTests : IDisposable
         after.JobTypeId.Should().BeNull();
         after.DepartmentId.Should().BeNull();
         after.HomeTypeId.Should().BeNull();
+        after.HomeGeneratedThrough.Should().BeNull("with no hometype nothing is generated; a stale horizon would make a later assignment skip days");
         after.CompanyId.Should().Be(dest);
     }
 

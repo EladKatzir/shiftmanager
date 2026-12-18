@@ -193,6 +193,7 @@ public class UserCompanyTransferService : IUserCompanyTransferService
             user.JobTypeId = null;
             user.DepartmentId = null;
             user.HomeTypeId = null;
+            user.HomeGeneratedThrough = null; // no rotation any more: nothing generated, nothing to top up
             // RoleTemplateId is global/cross-tenant — KEEP it.
             user.CompanyId = destCompanyId;
             // --- GRANTS + DirectorCompany + UserRoleAssignment (Task 8) ---

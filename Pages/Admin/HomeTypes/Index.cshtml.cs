@@ -108,6 +108,19 @@ public class IndexModel : PageModel
     /// <summary>PT-36: is this molecule inside the signed-in caller's ManageHomeTypes scope? Fails closed.</summary>
     private Task<bool> CallerCoversAsync(int moleculeId) => _grantService.CoversMoleculeAsync(User, GrantKey, moleculeId);
 
+    /// <summary>The id of the signed-in user, or 0 when the claim is missing (the sync records nothing about who ran it).</summary>
+    private int CurrentUserIdOrZero()
+        => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+
+    /// <summary>"3 removed, 12 created, 0 skipped" (+ "2 conflicts"): what a sync did, for the flash message.</summary>
+    private string SyncSummary(HomeSyncResult result)
+    {
+        var text = _localizer["HomeTypes_SyncSummary", result.Removed, result.Created, result.Skipped].Value;
+        if (result.Conflicts.Count > 0)
+            text += " " + _localizer["HomeTypes_SyncConflicts", result.Conflicts.Count].Value;
+        return text;
+    }
+
     private static DateOnly NextMonday()
     {
         var t = DateOnly.FromDateTime(DateTime.Today);
@@ -313,7 +326,11 @@ public class IndexModel : PageModel
         ht.UpdatedAt = DateTime.UtcNow;
 
         await _homeTypeService.UpdateHomeTypeAsync(ht);
-        TempData["SuccessMessage"] = $"Updated: {ht.Name}";
+
+        // The rule, the name or both changed: bring every assigned user's calendar rows in line (and refresh the open calendars,
+        // whose sub-labels show the name). This also clears the "regenerate" banner.
+        var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+        TempData["SuccessMessage"] = $"Updated: {ht.Name}. {SyncSummary(sync)}";
 
         return RedirectToPage(new { MoleculeId = ht.MoleculeId });
     }
@@ -344,6 +361,10 @@ public class IndexModel : PageModel
             ht.IsActive = !ht.IsActive;
             ht.UpdatedAt = DateTime.UtcNow;
             await _homeTypeService.UpdateHomeTypeAsync(ht);
+
+            // Inactive = the rotation is off: its generated days leave the calendar; active again = they come back.
+            var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
+            TempData["SuccessMessage"] = SyncSummary(sync);
         }
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
@@ -366,13 +387,9 @@ public class IndexModel : PageModel
         await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, userIds);
         TempData["SuccessMessage"] = $"Assigned {userIds.Count} user(s)";
 
+        // AssignUsersAsync generated the days for the new users itself, so the rotation is up to date: no UpdatedAt bump
+        // (it used to ask the admin to press Generate by hand, which re-raised the "regenerate" banner right after).
         var ht = await _homeTypeService.GetHomeTypeAsync(AssignHomeTypeId);
-        // Bump UpdatedAt — new users need shifts generated for them
-        if (ht != null)
-        {
-            ht.UpdatedAt = DateTime.UtcNow;
-            await _homeTypeService.UpdateHomeTypeAsync(ht);
-        }
         return RedirectToPage(new { MoleculeId = ht?.MoleculeId });
     }
 
@@ -471,7 +488,6 @@ public class IndexModel : PageModel
 
         await _homeTypeService.SaveUserOverrideAsync(req.HomeTypeId, req.UserId, dates, actorId);
 
-        // Bump UpdatedAt so the regen banner surfaces
         var ht = await _db.HomeTypes.IgnoreQueryFilters().FirstOrDefaultAsync(h => h.Id == req.HomeTypeId);
         if (ht != null)
         {
@@ -479,6 +495,9 @@ public class IndexModel : PageModel
             await _db.SaveChangesAsync();
         }
 
-        return new JsonResult(new { success = true });
+        // Only this person's days change: their rows are brought in line now (the sync also clears the regenerate banner).
+        var sync = await _homeTypeService.SyncUserHomeAsync(req.UserId, actorId);
+
+        return new JsonResult(new { success = true, removed = sync.Removed, created = sync.Created });
     }
 }

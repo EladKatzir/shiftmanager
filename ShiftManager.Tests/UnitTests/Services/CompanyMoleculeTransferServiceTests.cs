@@ -69,7 +69,7 @@ public class CompanyMoleculeTransferServiceTests : IDisposable
         var user = new AppUser
         {
             CompanyId = company.Id, Email = "u@x.com", DisplayName = "U",
-            JobTypeId = 5, DepartmentId = 6, HomeTypeId = 8, RoleTemplateId = null, Role = UserRole.Employee,
+            JobTypeId = 5, DepartmentId = 6, HomeTypeId = 8, HomeGeneratedThrough = new System.DateOnly(2027, 3, 1), RoleTemplateId = null, Role = UserRole.Employee,
             PasswordHash = System.Array.Empty<byte>(), PasswordSalt = System.Array.Empty<byte>()
         };
         _db.Users.Add(user); await _db.SaveChangesAsync();
@@ -127,6 +127,7 @@ public class CompanyMoleculeTransferServiceTests : IDisposable
         user.JobTypeId.Should().BeNull("old-molecule job type is reset");
         user.DepartmentId.Should().BeNull();
         user.HomeTypeId.Should().BeNull();
+        user.HomeGeneratedThrough.Should().BeNull("the old molecule's rotation is gone, so is the record of how far it was generated");
         (await _db.UserShiftCategories.CountAsync(uc => uc.UserId == s.UserId)).Should().Be(0, "old-molecule category memberships are cleared");
 
         // Grants for the user were rebuilt: old grant deleted, template re-applied for the new hierarchy.
