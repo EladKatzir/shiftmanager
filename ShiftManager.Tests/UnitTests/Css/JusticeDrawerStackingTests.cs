@@ -21,7 +21,7 @@ public class JusticeDrawerStackingTests
     {
         var m = CalcRegex.Match(calc);
         m.Success.Should().BeTrue($"'{calc}' is calc(var(--z-modal, N) +/- k)");
-        var value = int.Parse(m.Groups["base"].Value) + (m.Groups["op"].Value == "+" ? 1 : -1) * int.Parse(m.Groups["n"].Value);
+        var value = int.Parse(m.Groups["base"].Value, System.Globalization.CultureInfo.InvariantCulture) + (m.Groups["op"].Value == "+" ? 1 : -1) * int.Parse(m.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture);
         return value;
     }
 
@@ -61,7 +61,7 @@ public class JusticeDrawerStackingTests
     public void TheToastLayer_StaysAboveEveryFeedbackDialog_SoToastsAreStillSeen()
     {
         var tokens = CssTestHelpers.ReadRepoFile("wwwroot", "css", "tokens.css");
-        var toast = int.Parse(Regex.Match(tokens, @"--z-toast:\s*(\d+)").Groups[1].Value);
+        var toast = int.Parse(Regex.Match(tokens, @"--z-toast:\s*(\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         var dialog = Eval(Regex.Match(FeedbackModalJs(), @"Z_DIALOG\s*=\s*'(?<v>[^']+)'").Groups["v"].Value);
 
         toast.Should().BeGreaterThan(dialog);
