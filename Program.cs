@@ -724,8 +724,9 @@ using (var scope = app.Services.CreateScope())
     // SQLITE WAL MODE + BUSY TIMEOUT (fixes C-01)
     // WAL mode allows concurrent reads during writes.
     // busy_timeout prevents immediate SQLITE_BUSY errors under contention.
-    // NOTE: busy_timeout is also applied via the connection string (Busy Timeout=5000)
-    // which covers all connections. This PRAGMA is retained as defense-in-depth.
+    // NOTE (L12, corrected): no connection string sets a busy timeout. Every other connection waits for a lock for
+    // Microsoft.Data.Sqlite's "Default Timeout", 30 seconds unless the connection string names one. This PRAGMA sets 5 seconds
+    // on the single connection opened here (the start-up work below) and on no other.
     // ============================================================
     try
     {
