@@ -129,27 +129,37 @@
 
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @* 2026-04-15: Per-Area calendar palette override. Hex values are strict-validated via ColorUtilities.SanitizeHexColor before persistence.
-       Injected AFTER tokens.css (which is imported by site.css) so these custom properties cascade-override the defaults. *@
+       Injected AFTER tokens.css (which is imported by site.css) so these custom properties cascade-override the defaults.
+       Plan 11 (A.3.8): (1) every value is sanitised AGAIN here, at the sink: a strict #RRGGBB or nothing. (2) The selector list names the two dark
+       forms too: tokens.css redeclares the palette variables under :root[data-theme="dark"] and, for the dark preference, under
+       :root:not([data-theme="light"]) (both 0,2,0), which a plain :root (0,1,0) never beat, so an area's palette stopped at the light theme. *@
     @{
         var __paletteOverride = await AreaPaletteService.GetPaletteForCurrentUserAsync();
+        var __palMorning = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.ShiftMorning);
+        var __palAfternoon = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.ShiftAfternoon);
+        var __palNight = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.ShiftNight);
+        var __palHome = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.ShiftHome);
+        var __palOnDuty = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.OnDuty);
+        var __palChore = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.Chore);
+        var __palVacation = ShiftManager.Services.ColorUtilities.SanitizeHexColor(__paletteOverride?.Vacation);
     }
     @if (__paletteOverride != null)
     {
         <style id="area-palette-override">
-            :root {
-                @if (!string.IsNullOrEmpty(__paletteOverride.ShiftMorning))   { @:--shift-morning: @__paletteOverride.ShiftMorning;
+            :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+                @if (!string.IsNullOrEmpty(__palMorning))   { @:--shift-morning: @__palMorning;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.ShiftAfternoon)) { @:--shift-afternoon: @__paletteOverride.ShiftAfternoon;
+                @if (!string.IsNullOrEmpty(__palAfternoon)) { @:--shift-afternoon: @__palAfternoon;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.ShiftNight))     { @:--shift-night: @__paletteOverride.ShiftNight;
+                @if (!string.IsNullOrEmpty(__palNight))     { @:--shift-night: @__palNight;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.ShiftHome))      { @:--shift-home: @__paletteOverride.ShiftHome;
+                @if (!string.IsNullOrEmpty(__palHome))      { @:--shift-home: @__palHome;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.OnDuty))         { @:--onduty: @__paletteOverride.OnDuty; --shift-hakam: @__paletteOverride.OnDuty;
+                @if (!string.IsNullOrEmpty(__palOnDuty))    { @:--onduty: @__palOnDuty; --shift-hakam: @__palOnDuty;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.Chore))          { @:--chore: @__paletteOverride.Chore;
+                @if (!string.IsNullOrEmpty(__palChore))     { @:--chore: @__palChore;
                 }
-                @if (!string.IsNullOrEmpty(__paletteOverride.Vacation))       { @:--vacation: @__paletteOverride.Vacation;
+                @if (!string.IsNullOrEmpty(__palVacation))  { @:--vacation: @__palVacation;
                 }
             }
         </style>

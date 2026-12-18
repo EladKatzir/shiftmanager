@@ -33,7 +33,9 @@ public sealed class ShiftTypeColorDescendantCoverageTests
         }
         foreach (var page in pagesWithStyleBlocks)
             rules.AddRange(CssRuleReader.ParseStyleBlocks(CssTestHelpers.ReadRepoFile(page.Split('/'))));
-        return rules.Where(r => !r.InPrint).ToList();
+        // print rules are the print block's business; the HOME and commitment chips are never coloured (the grid never marks them), so a rule that
+        // needs .chip-home / .chip-commitment (calendar.css gives their name and time their own colours) never applies inside a coloured surface
+        return rules.Where(r => !r.InPrint && !r.Selector.Contains(".chip-home") && !r.Selector.Contains(".chip-commitment")).ToList();
     }
 
     private static List<CssRule> OurCss() => CssRuleReader.Parse(CssTestHelpers.ReadRepoFile("wwwroot", "css", "shift-type-colors.css")).Where(r => !r.InPrint).ToList();
@@ -199,7 +201,7 @@ public sealed class ShiftTypeColorDescendantCoverageTests
                 "item-icon", "item-title", "item-assignee", "item-time", "item-staffing", "item-description",
                 "detail-label", "detail-value", "item-manage-link", "manage-icon",
             },
-            ownSurface: new[] { "trainee-badge", "btn", "btn-secondary", "btn-sm" },
+            ownSurface: new[] { "trainee-badge", "btn", "btn-secondary", "btn-danger" }, // (btn-sm only sizes: no colour of its own)
             // the delete cross is rendered for chores and on-duty items only: a shift item (the only coloured kind) never has it
             otherKinds: new[] { "btn-delete-item" },
             LoadedCss("Pages/Calendar/Month.cshtml", "Pages/Calendar/Week.cshtml", "Pages/Calendar/Day.cshtml"));

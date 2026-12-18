@@ -108,7 +108,10 @@ public sealed class ShiftTypeColorContrastTests
             {
                 var ratio = Contrast(rule, vars);
                 if (ratio < Aa) failures.Add($"{name} {rule.Selector}: {ratio:0.00}");
-                if (Math.Abs(ratio - expectedPale) > 0.02) failures.Add($"{name} {rule.Selector}: {ratio:0.00} but plan 5.5.1 says {expectedPale:0.00}");
+                // the plan's table is the contrast of the exact mix; a browser paints the mix rounded to 8 bits per channel (this resolver does the same), so the
+                // two differ by up to about 0.5% (the dark theme is the more sensitive). The readability floor above is the guarantee: this only catches a
+                // changed percentage or text colour.
+                if (Math.Abs(ratio - expectedPale) > expectedPale * 0.01 + 0.01) failures.Add($"{name} {rule.Selector}: {ratio:0.00} but plan 5.5.1 says {expectedPale:0.00}");
             }
         }
 

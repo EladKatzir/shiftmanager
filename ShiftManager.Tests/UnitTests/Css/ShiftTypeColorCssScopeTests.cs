@@ -64,7 +64,8 @@ public sealed class ShiftTypeColorCssScopeTests
         {
             var text = m.Groups["sel"].Value.Trim();
             if (text.StartsWith('@')) continue; // @media / @supports: its inner rules are listed on their own
-            selectors.AddRange(text.Split(',').Select(s => Regex.Replace(s.Trim(), @"\s+", " ")).Where(s => s.Length > 0));
+            // split on the commas OUTSIDE parentheses only (a :is(.a, .b) list is one selector)
+            selectors.AddRange(CssRuleReader.SplitTopLevel(text, ',').Select(s => Regex.Replace(s.Trim(), @"\s+", " ")).Where(s => s.Length > 0));
         }
         return selectors;
     }
@@ -125,7 +126,7 @@ public sealed class ShiftTypeColorCssScopeTests
     [Fact]
     public void TheOuterChipRule_ExcludesTheTwoCubeChip()
     {
-        var paint = Rules().Where(r => r.Selector.Contains(".excel-calendar__assignment.chip-type-colored") && r.Has("background")).ToList();
+        var paint = Rules().Where(r => !r.InPrint && r.Selector.Contains(".excel-calendar__assignment.chip-type-colored") && r.Has("background")).ToList();
 
         paint.Should().ContainSingle("one paint rule for the plain chip");
         paint[0].Selector.Should().Contain(":not(.has-trainee)", "a chip with a trainee is transparent: its two cubes carry the colours");
@@ -138,7 +139,7 @@ public sealed class ShiftTypeColorCssScopeTests
     {
         var rules = Rules();
 
-        var worker = rules.Where(r => r.Selector.Contains(".chip-type-colored.has-trainee .excel-calendar__worker-cube") && r.Has("background")).ToList();
+        var worker = rules.Where(r => !r.InPrint && r.Selector.Contains(".chip-type-colored.has-trainee .excel-calendar__worker-cube") && r.Has("background")).ToList();
         worker.Should().ContainSingle();
         worker[0].Get("background").Should().Be("var(--stc-bg)");
         worker[0].Get("color").Should().Be("var(--stc-ink)");
@@ -154,7 +155,7 @@ public sealed class ShiftTypeColorCssScopeTests
     [Fact]
     public void TheMonthWeekDayItemRules_UseTheBackgroundShorthand_AndImportant_InsideMediaScreen()
     {
-        var item = Rules().Where(r => (r.Selector.Contains(".calendar-item.shift-type-colored") || r.Selector.Contains(".day-item.shift-type-colored"))
+        var item = Rules().Where(r => !r.InPrint && (r.Selector.Contains(".calendar-item.shift-type-colored") || r.Selector.Contains(".day-item.shift-type-colored"))
                                       && (r.Has("background") || r.Has("background-color") || r.Has("background-image"))).ToList();
 
         item.Should().NotBeEmpty();
@@ -216,7 +217,7 @@ public sealed class ShiftTypeColorCssScopeTests
         busy.Should().OnlyContain(r => r.Get("opacity") == "1" && r.Get("filter") == "none");
 
         // another person's item: .other { opacity: .7 } in the page styles
-        var other = rules.Where(r => r.Selector.EndsWith(".shift-type-colored.other") && r.Has("opacity")).ToList();
+        var other = rules.Where(r => !r.InPrint && r.Selector.EndsWith(".shift-type-colored.other") && r.Has("opacity")).ToList();
         other.Should().HaveCount(2, "the Month/Week item and the Day item");
         other.Should().OnlyContain(r => r.Declaration("opacity")!.Value == "1" && r.Declaration("opacity")!.Important);
     }
@@ -315,7 +316,8 @@ public sealed class ShiftTypeColorCssScopeTests
         rules.Where(r => r.Has("--stc-bg") || r.Has("--stc-ink")).Should().OnlyContain(
             r => !r.Has("background") && !r.Has("color") && !r.Has("background-color"), "solid and pale rules set only --stc-bg / --stc-ink");
 
-        foreach (var r in rules.Where(r => !ownSurface.Any(r.Selector.Contains)))
+        // (the annotations-off rule that restores a past CELL carries the cell's own mixed background: it is the cell's paint, not a surface's)
+        foreach (var r in rules.Where(r => !ownSurface.Any(r.Selector.Contains) && !r.Selector.Contains(".excel-calendar__cell--past:has(")))
         {
             if (r.Get("background") is { } bg) bg.Should().Be("var(--stc-bg)", "{0}: the one paint declaration", r.Selector);
             if (r.Get("color") is { } fg) fg.Should().Be("var(--stc-ink)", "{0}: the one ink declaration", r.Selector);
