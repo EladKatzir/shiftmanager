@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Services.Backup;
 
@@ -39,6 +40,7 @@ public partial class PurgeService : IPurgeService
     private readonly ICompanyCacheService _companyCacheService;
 
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public PurgeService(
         AppDbContext db,
@@ -49,9 +51,11 @@ public partial class PurgeService : IPurgeService
         IConfiguration configuration,
         IHttpContextAccessor httpContextAccessor,
         ICompanyCacheService companyCacheService,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
         _db = db;
         _tenantResolver = tenantResolver;
         _archiveService = archiveService;
@@ -125,6 +129,10 @@ public partial class PurgeService : IPurgeService
 
             // 4. Get DB size before
             result.DbSizeBeforeBytes = await GetDatabaseSizeAsync();
+
+            // PT-26 (B3): a purge deletes thousands of rows in one save: the automatic capture counts them and the count is dropped
+            // (suppress-only). The purge writes its own summary row below ("DataPurged"), which is unaffected.
+            await using var suppressCapture = _bulkScope?.Begin(null, "DataArchive", null, "Purge of old data");
 
             // 5. Begin transaction
             using var transaction = await _db.Database.BeginTransactionAsync();

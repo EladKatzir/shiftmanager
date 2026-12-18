@@ -60,6 +60,8 @@ public sealed class AuditCoverageLabelsTests
             "ShiftTabCreated",
             "ShiftTabUpdated",
             "ShiftTabDeleted",
+            // Plan 11 B3: a draft commit is one summary row
+            "DraftCommitted",
         })
             yield return new object[] { action };
     }
@@ -71,6 +73,26 @@ public sealed class AuditCoverageLabelsTests
         {
             "ShiftProgram", "MasterProgram", "HomeType", "DutyRotation",
             "VacationApprovalRule", "DistributionList", "Announcement", "EmailTemplate",
+        })
+            yield return new object[] { entity };
+    }
+
+    /// <summary>
+    /// Plan 11 B3: the entity names of the automatic capture (the audit pages show <c>AuditEntity_{EntityType}</c>): the 25 catalog types that had
+    /// no label (the other 20 already had one), the <c>DraftSession</c> of the draft-commit summary row, and <c>Multiple</c>, the entity type of the
+    /// cap row (<c>Auto:Bulk</c>), which would otherwise show an English word in the Hebrew pages.
+    /// </summary>
+    public static IEnumerable<object[]> B3Entities()
+    {
+        foreach (var entity in new[]
+        {
+            "ChoreCategory", "ChoreTemplate", "ChoreType", "CompanyMembership", "CompanySettings", "DeskHiddenShiftType",
+            "DistributionListMember", "DutyRotationEntry", "FeatureFlag", "HomeTypeOverride", "JobType", "MasterProgramItem",
+            "MoleculeApprovalSettings", "MoleculeSettings", "ProgramDay", "RoleTemplate", "RoleTemplateGrant", "ShiftCategory",
+            "ShiftGrouping", "ShiftTabCompany", "ShiftTabShiftType", "SidebarHideRule", "SidebarHideRuleItem", "SwapRequest",
+            "TimeOffRequest",
+            "DraftSession",
+            "Multiple",
         })
             yield return new object[] { entity };
     }
@@ -96,6 +118,7 @@ public sealed class AuditCoverageLabelsTests
 
     [Theory]
     [MemberData(nameof(D27Entities))]
+    [MemberData(nameof(B3Entities))]
     public void TheEntityHasAnEnglishAndAHebrewLabel(string entityType)
     {
         var key = $"AuditEntity_{entityType}";

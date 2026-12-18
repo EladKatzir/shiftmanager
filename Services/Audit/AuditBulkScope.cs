@@ -11,13 +11,19 @@ namespace ShiftManager.Services.Audit;
 /// hand-written row.
 ///
 /// <code>
-/// await using var bulk = _bulkScope.Begin("DraftCommitted", "DraftSession", id, "Committed draft {id}: {changes} changes");
+/// await using var bulk = _bulkScope.Begin("DraftCommitted", "DraftSession", id, "Committed draft 12 (Shifts)", ": {changes} change{s}");
 /// ... the work, the saves ...
 /// bulk.Complete();
 /// </code>
 ///
 /// <c>{changes}</c> in the description is replaced by the total number of counted changes. The scope is ambient (an AsyncLocal frame): it follows the
 /// flow of the caller into every await, and two parallel flows never see each other's frame. Nested scopes: counts go to the INNERMOST open scope.
+///
+/// A summary must never claim a count it does not have. The capture counts a save only while <see cref="IAuditCaptureSwitch"/> is on, and only for the
+/// entities of the capture catalog. So the optional <c>countClause</c> (for example <c>": {changes} change{s}"</c>) is appended to the description ONLY
+/// when changes were really counted (<c>{changes}</c> = the total, <c>{s}</c> = "" for one and "s" otherwise). The switch is read ONCE, at <c>Begin</c>:
+/// when it was off then, the summary has no count wording and no Details (an empty count would read as "nothing changed"); when it was on and nothing was
+/// counted (a commit that changed only what the catalog does not track), there is no count wording either and the Details are the empty bulk summary.
 /// </summary>
 public interface IAuditBulkScope
 {
@@ -26,7 +32,9 @@ public interface IAuditBulkScope
     /// <param name="entityType">The EntityType of the summary row.</param>
     /// <param name="entityId">The EntityId of the summary row.</param>
     /// <param name="description">The Description of the summary row; <c>{changes}</c> becomes the total count.</param>
-    AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description);
+    /// <param name="countClause">Text appended to the description ONLY when the scope really counted changes: <c>{changes}</c> is the total, <c>{s}</c> is
+    /// "" for one change and "s" for more. Null: the description is used as written.</param>
+    AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description, string? countClause = null);
 }
 
 /// <summary>The handle of an open <see cref="IAuditBulkScope"/>.</summary>
@@ -71,6 +79,11 @@ public sealed class AuditBulkScope : IAuditBulkScope
         public string EntityType { get; init; } = string.Empty;
         public int? EntityId { get; init; }
         public string Description { get; init; } = string.Empty;
+        public string? CountClause { get; init; }
+
+        /// <summary>Whether the capture was on when the scope was opened (read once: a flip in the middle must not make a partial count look whole).</summary>
+        public bool CaptureWasOn { get; init; } = true;
+
         public volatile bool Closed;
         public volatile bool Completed;
         private readonly Dictionary<string, Dictionary<string, int>> _counts = new(StringComparer.Ordinal);
@@ -102,15 +115,20 @@ public sealed class AuditBulkScope : IAuditBulkScope
 
     private readonly IAuditLogService _audit;
     private readonly ILogger<AuditBulkScope> _logger;
+    private readonly IAuditCaptureSwitch? _captureSwitch;
 
-    public AuditBulkScope(IAuditLogService audit, ILogger<AuditBulkScope> logger)
+    /// <param name="audit">Where the summary row is written.</param>
+    /// <param name="logger">The log of a summary that could not be written.</param>
+    /// <param name="captureSwitch">Optional: without one the capture counts as on.</param>
+    public AuditBulkScope(IAuditLogService audit, ILogger<AuditBulkScope> logger, IAuditCaptureSwitch? captureSwitch = null)
     {
         _audit = audit;
         _logger = logger;
+        _captureSwitch = captureSwitch;
     }
 
     /// <inheritdoc />
-    public AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description)
+    public AuditBulkHandle Begin(string? summaryAction, string entityType, int? entityId, string description, string? countClause = null)
     {
         var frame = new Frame
         {
@@ -119,6 +137,8 @@ public sealed class AuditBulkScope : IAuditBulkScope
             EntityType = entityType,
             EntityId = entityId,
             Description = description,
+            CountClause = countClause,
+            CaptureWasOn = _captureSwitch?.IsOn ?? true,
         };
         Current.Value = frame;
         return new AuditBulkHandle(this, frame);
@@ -158,8 +178,18 @@ public sealed class AuditBulkScope : IAuditBulkScope
         try
         {
             var (total, counts) = frame.Snapshot();
-            var description = frame.Description.Replace("{changes}", total.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            await _audit.LogAsync(new AuditEntry(frame.SummaryAction, frame.EntityType, frame.EntityId, description, AuditChangeDetails.BuildBulk(counts)));
+            var number = total.ToString(CultureInfo.InvariantCulture);
+            var description = frame.Description.Replace("{changes}", number, StringComparison.Ordinal);
+
+            // The count wording only when changes were really counted: the capture was on at Begin and at least one change reached the scope.
+            if (frame.CaptureWasOn && total > 0 && frame.CountClause != null)
+                description += frame.CountClause
+                    .Replace("{changes}", number, StringComparison.Ordinal)
+                    .Replace("{s}", total == 1 ? string.Empty : "s", StringComparison.Ordinal);
+
+            // Capture off at Begin: no Details at all (an empty count would read as "nothing changed").
+            var details = frame.CaptureWasOn ? AuditChangeDetails.BuildBulk(counts) : null;
+            await _audit.LogAsync(new AuditEntry(frame.SummaryAction, frame.EntityType, frame.EntityId, description, details));
         }
         catch (Exception ex)
         {

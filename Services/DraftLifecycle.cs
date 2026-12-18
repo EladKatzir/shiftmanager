@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using ShiftManager.Data;
 using ShiftManager.Models;
 using ShiftManager.Services.Annotations;
+using ShiftManager.Services.Audit;
 
 namespace ShiftManager.Services;
 
@@ -19,6 +20,7 @@ public partial class DraftLifecycle : IDraftLifecycle
     private readonly IDraftAnnotationStaging? _annotationStaging;
     private readonly IAnnotationFeature? _annotationFeature;
     private readonly ILogger<DraftLifecycle>? _logger;
+    private readonly IAuditBulkScope? _bulkScope;
 
     /// <param name="db">The request's context; the commit transaction is opened on it.</param>
     /// <param name="reconcilers">One per surface.</param>
@@ -28,9 +30,11 @@ public partial class DraftLifecycle : IDraftLifecycle
     /// annotations are dropped and reported at commit, never applied.</param>
     /// <param name="logger">FX-FINAL (final review M-1): where a failed best-effort send after the commit is reported.
     /// Optional so that existing constructions compile unchanged; without it the failure is not reported.</param>
+    /// <param name="bulkScope">PT-26 (B3): the audit bulk scope. A commit writes ONE <c>DraftCommitted</c> summary row instead of one automatic
+    /// row per saved entity. Optional so that existing constructions compile unchanged; without it the commit's saves are audited one by one.</param>
     public DraftLifecycle(AppDbContext db, IEnumerable<IDraftReconciler> reconcilers,
         IDraftAnnotationStaging? annotationStaging = null, IAnnotationFeature? annotationFeature = null,
-        ILogger<DraftLifecycle>? logger = null)
+        ILogger<DraftLifecycle>? logger = null, IAuditBulkScope? bulkScope = null)
     {
         _db = db;
         // One reconciler per surface. Duplicate registrations are a DI misconfiguration — fail loud.
@@ -38,6 +42,7 @@ public partial class DraftLifecycle : IDraftLifecycle
         _annotationStaging = annotationStaging;
         _annotationFeature = annotationFeature;
         _logger = logger;
+        _bulkScope = bulkScope;
     }
 
     private IDraftReconciler ReconcilerFor(DraftSurface surface) =>
@@ -113,6 +118,15 @@ public partial class DraftLifecycle : IDraftLifecycle
         var annotationsOn = _annotationStaging != null && _annotationFeature != null
             && await _annotationFeature.IsEnabledAsync();
 
+        // PT-26 (B3): a commit is ONE summary audit row ("Committed draft 12 (Shifts): 37 changes"), not one automatic row per saved
+        // entity. The scope is opened BEFORE the transaction: on a failure the transaction is disposed (rolled back) first and the scope
+        // after it, and a scope that was never completed writes nothing. The refusals above (no active session) never reach this line.
+        // The count is appended only when changes were really counted (capture on, a catalog entity changed): "Committed draft 12 (Shifts): 37 changes",
+        // "... 1 change", or just "Committed draft 12 (Shifts)" - never a "0 changes" the capture did not count.
+        await using var bulk = _bulkScope?.Begin("DraftCommitted", "DraftSession", session.Id,
+            "Committed draft " + session.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " (" + session.Surface + ")",
+            ": {changes} change{s}");
+
         // Spec F §5: EVERYTHING below is inside the transaction (closes the drift TOCTOU — the live re-read and
         // the reconcile write are not separable by another writer). Per-cell skip replaces all-or-nothing abort.
         await using var tx = await _db.Database.BeginTransactionAsync();
@@ -159,12 +173,18 @@ public partial class DraftLifecycle : IDraftLifecycle
             session.Status = DraftSessionStatus.Committed;
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
+            bulk?.Complete();
         }
         catch
         {
             _db.ChangeTracker.Clear();
             throw;
         }
+
+        // The summary is written NOW, right after the commit (disposing twice is harmless: the scope's own end-of-method dispose is a no-op).
+        // The broadcast and the annotation publish below are not part of the commit's changes and must not be counted into it.
+        if (bulk != null)
+            await bulk.DisposeAsync();
 
         // Spec F §5.6: after the commit succeeds, fire SignalR once per distinct group (best-effort).
         if (notifyGroups.Count > 0)

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Services.Audit;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 
@@ -11,17 +12,20 @@ public class HomeMaterialiserService : IHomeMaterialiserService
     private readonly ILogger<HomeMaterialiserService> _logger;
     private readonly IHomeTypeService _homeTypeService;
     private readonly IShiftBroadcaster? _shiftBroadcaster;
+    private readonly IAuditBulkScope? _bulkScope;
 
     public HomeMaterialiserService(
         AppDbContext db,
         ILogger<HomeMaterialiserService> logger,
         IHomeTypeService homeTypeService,
-        IShiftBroadcaster? shiftBroadcaster = null)
+        IShiftBroadcaster? shiftBroadcaster = null,
+        IAuditBulkScope? bulkScope = null)
     {
         _db = db;
         _logger = logger;
         _homeTypeService = homeTypeService;
         _shiftBroadcaster = shiftBroadcaster;
+        _bulkScope = bulkScope;
     }
 
     public async Task SyncMaterialisedHomeRowsAsync(int timeOffRequestId)
@@ -29,6 +33,12 @@ public class HomeMaterialiserService : IHomeMaterialiserService
         var req = await _db.TimeOffRequests.IgnoreQueryFilters()
             .FirstOrDefaultAsync(t => t.Id == timeOffRequestId);
         if (req == null) return;
+
+        // PT-26 (B3): the HOME rows of one request (and the shift types and instances they need) are derived rows: the automatic capture
+        // counts them and the count is dropped (suppress-only). The request's own status change is audited by its approval, in an
+        // earlier save, never inside this scope. Not opened when the caller left unsaved changes in the context (the first save below would
+        // also save them, and the scope would hide them): see AuditBulkScopeExtensions.BeginSuppressingIfClean.
+        await using var suppressCapture = _bulkScope.BeginSuppressingIfClean(_db, _logger, "TimeOffRequest", timeOffRequestId, "Materialised HOME rows");
 
         var desired = ComputeDesiredRows(req);
 

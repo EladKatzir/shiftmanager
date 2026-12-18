@@ -31,9 +31,20 @@ public sealed class PlanElevenResxParityTests
     /// <summary>Batch A2: the name of the colour key group on the Shifts, My Desk and Team toolbars ("Shift type colors" / "צבעי סוגי משמרת").</summary>
     public static TheoryData<string> BatchA2Keys() => new() { "Calendar_ShiftTypeLegend_Aria" };
 
+    /// <summary>Batch B3: the words of the automatic audit rows (the Action label and its three operations, the cap row), of the before/after table of the
+    /// details view, and of the audit pages' "hide automatic records" filter with its note.</summary>
+    public static TheoryData<string> BatchB3Keys() => new()
+    {
+        "AuditAuto_Label", "AuditAuto_Added", "AuditAuto_Modified", "AuditAuto_Deleted", "AuditAuto_BulkLabel",
+        "AuditDetails_Field", "AuditDetails_Before", "AuditDetails_After", "AuditDetails_Redacted", "AuditDetails_Truncated",
+        "AuditLog_HideAutomatic", "AuditLog_AutoCaptureNote",
+        "AuditDetails_NoChangesRecorded",
+    };
+
     [Theory]
     [MemberData(nameof(BatchA1Keys))]
     [MemberData(nameof(BatchA2Keys))]
+    [MemberData(nameof(BatchB3Keys))]
     public void TheKey_IsInBothLanguages_TranslatedAndWithoutTheWordCompany(string key)
     {
         En.Should().ContainKey(key);
@@ -55,6 +66,9 @@ public sealed class PlanElevenResxParityTests
     [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "פס צבעוני בצד")]
     [InlineData("Help_FAQ_ShiftTypeColor_A", "he", "באותו חלון אפשר גם להסיר את הצבע")]
     [InlineData("AuditAction_ShiftTypeColorChanged", "he", "שינוי צבע סוג משמרת")]
+    // Review of B3 (owner sign-off): the note names BOTH ideas - a bulk operation is one summary row, and a mass update or delete is not recorded change by change.
+    [InlineData("AuditLog_AutoCaptureNote", "en", "Changes made by bulk operations appear as one summary row; mass updates and deletes are not recorded change by change.")]
+    [InlineData("AuditLog_AutoCaptureNote", "he", "שינויים שנעשו בפעולות מרוכזות מופיעים כשורת סיכום אחת; עדכונים ומחיקות המוניים אינם נרשמים שינוי אחר שינוי.")]
     public void TheWording_SaysWhatTheReviewAsked(string key, string lang, string text)
         => (lang == "en" ? En : He)[key].Should().Contain(text);
 
