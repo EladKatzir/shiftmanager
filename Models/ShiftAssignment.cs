@@ -38,6 +38,13 @@ public class ShiftAssignment : IBelongsToCompany
     public int? SourceTimeOffRequestId { get; set; }
     public TimeOffRequest? SourceTimeOffRequest { get; set; }
 
+    /// <summary>
+    /// The home rotation (HomeType) that generated this HOME row. NULL = a manual row (painted by hand, a vacation, or a row
+    /// that predates this column): the rotation sync never deletes or overwrites a row with a NULL here. Deliberately no
+    /// foreign key: deleting a HomeType must not touch history, and the sync removes the rows itself.
+    /// </summary>
+    public int? GeneratedByHomeTypeId { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>

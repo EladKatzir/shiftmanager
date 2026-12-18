@@ -371,6 +371,10 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(sa => sa.TraineeUserId);
 
+        // Home rotation sync: finds a rotation's generated rows per user without a table scan
+        modelBuilder.Entity<ShiftAssignment>()
+            .HasIndex(sa => new { sa.GeneratedByHomeTypeId, sa.UserId });
+
         modelBuilder.Entity<ShiftAssignment>()
             .HasIndex(sa => sa.SourceTimeOffRequestId)
             .HasDatabaseName("IX_ShiftAssignments_SourceTimeOffRequestId")

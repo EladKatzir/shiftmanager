@@ -120,6 +120,12 @@ public class AppUser : IBelongsToCompany
     /// </summary>
     public int? HomeTypeId { get; set; }
 
+    /// <summary>
+    /// The last day for which the home rotation has generated HOME rows for this user (the 4-month horizon the daily top-up
+    /// extends). NULL = nothing generated / no rotation. Reset whenever the rotation changes or the user moves desk.
+    /// </summary>
+    public DateOnly? HomeGeneratedThrough { get; set; }
+
     // Navigation
     public JobType? JobType { get; set; }
     public Department? Department { get; set; }
