@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- PT-26: the one source of the automatic audit capture's per-property classes (see AuditCaptureCatalog). -->
+    <EmbeddedResource Include="Services\Audit\AuditCaptureInventory.txt" LogicalName="AuditCaptureInventory.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Exclude ALL item types from output/build/temp directories to prevent
          .cs files in publish output (e.g. Data/SeedData/) from being compiled -->
     <Compile Remove="Backups/**" />
