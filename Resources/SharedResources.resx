@@ -18663,4 +18663,64 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Help_Admin_OnCallPool_A" xml:space="preserve">
     <value>An on-call pool is the list of people counted for one duty type; the On-call tab of Justice takes its average over it. Assigning someone to a duty adds them to that duty's pool automatically, from their first assignment. To change a pool by hand, open People ▸ People, press Edit in the "On-call pool" column of the person, tick or untick the duty types and press Save. Unticking switches the person off for that duty: they are listed apart as "Switched off" and left out of the average until they are assigned to that duty again. "Officers only" duty types can be added for officers only. Each change is recorded in the audit log (Insights ▸ Audit Log).</value>
   </data>
+  <data name="Blueprints_Color" xml:space="preserve">
+    <value>Color</value>
+  </data>
+  <data name="Blueprints_NoColor" xml:space="preserve">
+    <value>No color</value>
+  </data>
+  <data name="Blueprints_ColorHint" xml:space="preserve">
+    <value>Only custom shift types can have a color. The text on it turns black or white automatically so it stays readable. Built-in shifts use the area palette.</value>
+  </data>
+  <data name="Blueprints_EditColor" xml:space="preserve">
+    <value>Edit color</value>
+  </data>
+  <data name="Modal_EditShiftTypeColor" xml:space="preserve">
+    <value>Edit shift type color</value>
+  </data>
+  <data name="Blueprints_ColorOnlyCustom" xml:space="preserve">
+    <value>Only custom shift types can be colored.</value>
+  </data>
+  <data name="Blueprints_InvalidColor" xml:space="preserve">
+    <value>Choose a color.</value>
+  </data>
+  <data name="Blueprints_ColorPreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Blueprints_ColorPreviewTextIs" xml:space="preserve">
+    <value>Text on this color:</value>
+  </data>
+  <data name="Blueprints_ColorPreviewContrast" xml:space="preserve">
+    <value>contrast</value>
+  </data>
+  <data name="Blueprints_ColorTextBlack" xml:space="preserve">
+    <value>Black</value>
+  </data>
+  <data name="Blueprints_ColorTextWhite" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="Blueprints_ColorCloseToLight" xml:space="preserve">
+    <value>This color is very close to the page background in light mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorCloseToDark" xml:space="preserve">
+    <value>This color is very close to the page background in dark mode, so the shift may not stand out.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNone" xml:space="preserve">
+    <value>No color: the shift looks as it does today.</value>
+  </data>
+  <data name="Blueprints_ColorPreviewNamePlaceholder" xml:space="preserve">
+    <value>Shift name</value>
+  </data>
+  <data name="Blueprints_ColorPreviewPerson" xml:space="preserve">
+    <value>Dana Cohen</value>
+  </data>
+  <data name="AuditAction_ShiftTypeColorChanged" xml:space="preserve">
+    <value>Shift type color changed</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_Q" xml:space="preserve">
+    <value>How do I give a custom shift its own color?</value>
+  </data>
+  <data name="Help_FAQ_ShiftTypeColor_A" xml:space="preserve">
+    <value>In Shift Blueprints, untick "No color" when you create the shift type and pick a color; the preview shows it in light and in dark mode. To change it later, click "Edit color" on the shift type (you need permission to edit it); the same dialog removes the color. The text on the color turns black or white automatically so it stays readable. Past days and other people's items show a paler shade of the color. On paper it prints as black text with a colored edge. Only custom shift types can have a color; built-in shifts use the area palette. A shift added from a Schedule Table starts without a color; if you added it in molecule mode you can color it later in Shift Blueprints.</value>
+  </data>
 </root>
