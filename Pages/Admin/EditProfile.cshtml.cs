@@ -430,7 +430,10 @@ public class EditProfileModel : LocalizedPageModel
             EmergencyContactName = EmergencyContactName,
             EmergencyContactPhone = EmergencyContactPhone,
             EmergencyContactRelation = EmergencyContactRelation,
-            Role = Role,
+            // M8: the legacy Role enum is NOT taken from the posted form. It is a hidden field, so anyone could post another value (even
+            // Owner, which the app reads as cross-company power) and ProfileService would apply it after only an EditCompanyUsers check.
+            // A role change on this page goes through the role template below, which RoleRankGuard checks.
+            Role = null,
             IsActive = IsActive
         };
 

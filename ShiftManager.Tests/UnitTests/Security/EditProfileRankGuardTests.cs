@@ -139,6 +139,22 @@ public sealed class EditProfileRankGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task ATamperedHiddenRoleField_IsNeverHandedToTheProfileService_M8()
+    {
+        ProfileUpdateDto? sent = null;
+        _profile.Setup(p => p.UpdateProfileAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<ProfileUpdateDto>()))
+            .Callback<int, int, ProfileUpdateDto>((_, _, dto) => sent = dto)
+            .ThrowsAsync(Reached);
+        var model = BuildModel(Employee);
+        model.Role = UserRole.Owner;   // the hidden input of the form, rewritten by the caller
+
+        await AssertReachedTheProfileServiceAsync(model);
+
+        sent.Should().NotBeNull();
+        sent!.Role.Should().BeNull("the posted legacy Role must never reach the service: only the checked role template changes a role");
+    }
+
+    [Fact]
     public void Lead_HoldsEditCompanyUsers_AtMoleculeScope_WhichIsWhyTheRankRuleMatters()
     {
         var editCompanyUsers = GrantTypeSeed.GetGrantTypes().Single(g => g.Key == "EditCompanyUsers");
