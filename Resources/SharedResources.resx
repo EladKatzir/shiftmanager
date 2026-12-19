@@ -18921,7 +18921,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>What does Housekeeping do? (Owner)</value>
   </data>
   <data name="Help_Admin_Housekeeping_A" xml:space="preserve">
-    <value>System ▸ Data &amp; Ops ▸ Housekeeping runs every night. It zips old months of the audit, API, e-mail and Griffin logs into checked archives before removing them from the database, deletes read notifications older than 90 days, and archives old note versions (the newest 20, and anything newer than 90 days, are kept). It ships in dry run: archives are written and checked but nothing is deleted until the Housekeeping:Mode setting is changed to Apply. "Compact the database now" gives the freed space back to the disk (it needs free disk space of twice the database size); compacting also runs on its own once a month after a run that deleted rows.</value>
+    <value>System ▸ Data &amp; Ops ▸ Housekeeping runs every night. It zips old months of the audit, API, e-mail and Griffin logs into checked archives before removing them from the database, deletes read notifications older than 90 days, and archives old note versions (the newest 20, and anything newer than 90 days, are kept). It ships in Apply mode: archives are written and checked, then exactly the archived rows are deleted. To stop deleting, set Housekeeping:Mode to DryRun (archives only) or Off. "Compact the database now" gives the freed space back to the disk (it needs free disk space of twice the database size); compacting also runs on its own once a month after a run that deleted rows.</value>
   </data>
   <data name="Help_Admin_Backups_Q" xml:space="preserve">
     <value>How are backups kept? (Owner)</value>

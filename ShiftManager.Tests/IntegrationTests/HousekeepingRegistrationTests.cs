@@ -28,10 +28,10 @@ public sealed class HousekeepingRegistrationTests : IClassFixture<ServerBootSmok
     }
 
     [Fact]
-    public void TheShippedMode_IsADryRun()
+    public void TheShippedMode_IsApply()
     {
         _ = _factory.Server;
 
-        _factory.Services.GetRequiredService<HousekeepingSettings>().Current.Mode.Should().Be(HousekeepingMode.DryRun);
+        _factory.Services.GetRequiredService<HousekeepingSettings>().Current.Mode.Should().Be(HousekeepingMode.Apply);
     }
 }

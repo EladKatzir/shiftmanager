@@ -88,6 +88,46 @@ public sealed class RevisionRetentionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ADeletedCellNote_KeepsItsTextInTheNoteRow_AndItsNewestRevisions_AfterApply()
+    {
+        // 25 old revisions; the newest is the author's soft delete (a tombstone). The deleted text must stay restorable.
+        var note = await _w.AddCellNoteAsync(25, March);
+        _w.Execute($"UPDATE \"CalendarCellNoteRevisions\" SET \"ChangeKind\" = {(int)AnnotationChangeKind.Deleted} WHERE \"CellNoteId\" = {note} AND \"Version\" = 25");
+
+        var result = await ArchiveAsync(HousekeepingTable.CellNoteRevisions, 2026, 3);
+
+        result.Rows.Should().Be(5);
+        _w.Versions("CalendarCellNoteRevisions", "CellNoteId", note).Should().Equal(Enumerable.Range(6, 20), "the tombstone and the 19 before it stay");
+        _w.Ids("CalendarCellNoteRevisions", $"\"CellNoteId\" = {note} AND \"Version\" = 25 AND \"ChangeKind\" = {(int)AnnotationChangeKind.Deleted} AND \"Text\" = 'v25'").Should().HaveCount(1);
+        _w.Count("CalendarCellNotes", $"\"Id\" = {note} AND \"Text\" = 'v25' AND \"Version\" = 25").Should().Be(1, "the note row itself, with its text, is never touched");
+    }
+
+    [Fact]
+    public async Task AVersionGap_IsRankedByTheNumberOfNewerRows_NotByTheVersionNumber()
+    {
+        var note = await _w.AddFreeTextAsync(25, March);
+        _w.Execute($"UPDATE \"CalendarFreeTextRevisions\" SET \"Version\" = \"Version\" * 10 + 1000 WHERE \"FreeTextId\" = {note}");
+
+        var result = await ArchiveAsync(HousekeepingTable.FreeTextRevisions, 2026, 3);
+
+        result.Rows.Should().Be(5);
+        _w.Versions("CalendarFreeTextRevisions", "FreeTextId", note).Should().Equal(Enumerable.Range(6, 20).Select(n => n * 10 + 1000));
+    }
+
+    [Fact]
+    public async Task ADuplicateVersion_KeepsMoreRows_NeverFewer()
+    {
+        // The cell-note revision index is not unique: v1 is renumbered to 3, so versions 3 and 3 tie. A tie counts as NOT newer, so it keeps rows.
+        var note = await _w.AddCellNoteAsync(22, March);
+        _w.Execute($"UPDATE \"CalendarCellNoteRevisions\" SET \"Version\" = 3 WHERE \"CellNoteId\" = {note} AND \"Version\" = 1");
+
+        var result = await ArchiveAsync(HousekeepingTable.CellNoteRevisions, 2026, 3);
+
+        result.Rows.Should().Be(1, "only the row with version 2 has 20 or more rows above it; the two version-3 rows have 19");
+        _w.Versions("CalendarCellNoteRevisions", "CellNoteId", note).Should().HaveCount(21);
+    }
+
+    [Fact]
     public async Task EveryNote_IsRankedOnItsOwn()
     {
         var big = await _w.AddFreeTextAsync(25, March, date: new DateOnly(2026, 12, 1));

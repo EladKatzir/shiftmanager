@@ -221,6 +221,20 @@ Still open, not counted as easy: L5/L33 (the shell header has a fixed height, so
 
 Verified on the fix branch: full serialized xUnit 11434/11434 (11395 + 39 new), Node 1647/1647; lane 4 browser runs `test_post_release_fixes`, `test_p11c_tab_gaps` (c2=1), `test_p11d_hometype_combined` and `test_p11e_tabs_hometype_combined` PASS.
 
+### 12b. Fixed after 6.3.1 (branch `ne/post-release-fixes-2`, NOT in the 6.3.1 package)
+
+The owner chose to ship Housekeeping as Apply (replacing the one-week DryRun of L26) after an independent review of the delete rules found no path that deletes a note's current text or anything the app needs (current text lives in the note row; only the older revisions beyond the newest 20 and older than 90 days are archived and then deleted, after a verified zip).
+
+| Item | Change | Check |
+|---|---|---|
+| L26 | `Housekeeping:Mode` ships as `Apply` in `appsettings.json`; the in-app help (English and Hebrew), RUNBOOK F.2 and the two tests that pinned DryRun say so. A site that carries its own `appsettings` over an upgrade keeps its own mode. The first archive run is local day 1 to 7 of a month (first: 2027-01-01); read notifications older than 90 days go from the first night | 224 Housekeeping tests, all pass |
+| Revision rules | New tests: a deleted cell note keeps its text and newest revisions; a version gap is ranked by row count; a duplicate version keeps more rows, never fewer; `RevisionsKept` below 1 or unreadable falls back to 20 | 7 tests |
+| F2 | `AssignUsersAsync` returns the ids it assigned; the "assign people to a home type" audit row names exactly those people | 3 tests |
+| M3 | Editing a home type re-syncs the calendar rows only when its rule changed; a rename keeps a day a person deleted by hand, leaves `UpdatedAt` alone (no regenerate banner) and still tells the open calendars | 3 tests |
+| M8 | Edit Profile no longer passes the posted legacy Role to the profile service (a role change goes through the role template, which the rank guard checks) | 1 test |
+
+What users lose after Apply, by design: note versions older than 90 days beyond the newest 20 of a note (no longer in the history panel; recoverable by hand from the archive zip), audit rows older than the previous month (gone from the audit pages, API, personal-data export), and read notifications older than 90 days (a repeated "notify" on an unchanged note then notifies again).
+
 ## 13. How it was verified
 
 All figures are from the merge ledger and the Justice and home-type hand-offs; nothing here was re-run for these notes.

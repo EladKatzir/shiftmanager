@@ -49,6 +49,16 @@ public sealed class HousekeepingOptionsTests
     }
 
     [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("many")]
+    [InlineData("")]
+    public void RevisionsKept_BelowOne_OrUnreadable_FallsBackTo20_SoApplyCanNeverKeepNothing(string value)
+    {
+        From(("RevisionsKept", value)).RevisionsKept.Should().Be(20);
+    }
+
+    [Theory]
     [InlineData("Off", HousekeepingVacuumMode.Off)]
     [InlineData("monthly", HousekeepingVacuumMode.Monthly)]
     [InlineData("daily", HousekeepingVacuumMode.Monthly)]
@@ -114,15 +124,15 @@ public sealed class HousekeepingOptionsTests
     }
 
     [Fact]
-    public void TheShippedAppsettings_ShipADryRun_WithTheDocumentedDefaults()
+    public void TheShippedAppsettings_ShipApply_WithTheDocumentedDefaults()
     {
         var json = CssTestHelpers.ReadRepoFile("appsettings.json");
         var config = new ConfigurationBuilder().AddJsonStream(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))).Build();
 
         var o = HousekeepingOptions.From(config, Root);
 
-        config["Housekeeping:Mode"].Should().Be("DryRun", "Q1(c) = A: the owner reads the first report and then flips the mode");
-        o.Mode.Should().Be(HousekeepingMode.DryRun);
+        config["Housekeeping:Mode"].Should().Be("Apply", "the owner switched the shipped mode from DryRun to Apply after the delete rules were reviewed");
+        o.Mode.Should().Be(HousekeepingMode.Apply);
         o.RunAt.Should().Be(new TimeOnly(3, 30));
         o.Vacuum.Should().Be(HousekeepingVacuumMode.Monthly);
         config["AuditLog:RetentionDays"].Should().BeNull("Q26 = A: the 365-day delete is retired, the key is gone");

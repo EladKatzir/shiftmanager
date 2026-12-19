@@ -282,15 +282,15 @@ Written by stream S9. Settings are in `appsettings.json` (`Housekeeping`, `Backu
 
 The old **365-day audit delete is retired** (`AuditLog:RetentionDays` is no longer read; the nightly backup no longer deletes audit rows). Audit rows older than the previous month are archived by the run above, never just deleted, and **until `Mode = Apply` they simply stay in the database**.
 
-### F.2 Mode: it ships as DryRun, how to switch to Apply
+### F.2 Mode: it ships as Apply (from the release after 6.3.1; 6.3.0 and 6.3.1 shipped DryRun)
 
 `Housekeeping:Mode`:
 
 * `Off` - nothing runs.
-* `DryRun` (**shipped**) - the archive zips are written and verified, **nothing is deleted** from the log and revision tables; notifications are only counted (the telemetry cleanup still runs). The zips are copies and use disk space. Owner → Housekeeping → "Run dry-run now" runs it on demand and shows the report.
-* `Apply` - the same, then exactly the rows that are in a verified zip are deleted. The zip is then the **only copy** of those rows.
+* `DryRun` - the archive zips are written and verified, **nothing is deleted** from the log and revision tables; notifications are only counted (the telemetry cleanup still runs). The zips are copies and use disk space. Owner → Housekeeping → "Run dry-run now" runs it on demand and shows the report.
+* `Apply` (**shipped**) - the same, then exactly the rows that are in a verified zip are deleted. The zip is then the **only copy** of those rows.
 
-To switch: read the DryRun report on Owner → Housekeeping first (months, row counts, no problems, enough free disk for `Archives`); then set `"Housekeeping": { "Mode": "Apply" }` in `appsettings.Production.json` (or the environment variable `Housekeeping__Mode=Apply`) and recycle the application pool (the setting is read at each run; a recycle makes sure the change is picked up). The first Apply run archives and deletes every old month in one go, so it is long and VACUUM follows (F.5). Keep `Archives` on every redeploy and in the site's file backups (A.5): after Apply the database no longer holds those rows, and the nightly Backups do not contain the archive folder. Switch back to `DryRun` or `Off` the same way; nothing is restored automatically.
+A site that carries its own `appsettings` over an upgrade keeps ITS mode (the upgrade guide copies the old settings into the new file), so a site that still runs DryRun stays on DryRun until the setting is changed. To switch a site to Apply: read the DryRun report on Owner → Housekeeping first (months, row counts, no problems, enough free disk for `Archives`); then set `"Housekeeping": { "Mode": "Apply" }` in `appsettings.Production.json` (or the environment variable `Housekeeping__Mode=Apply`) and recycle the application pool (the setting is read at each run; a recycle makes sure the change is picked up). The first Apply run archives and deletes every old month in one go, so it is long and VACUUM follows (F.5). Keep `Archives` on every redeploy and in the site's file backups (A.5): after Apply the database no longer holds those rows, and the nightly Backups do not contain the archive folder. Switch back to `DryRun` or `Off` the same way; nothing is restored automatically.
 
 ### F.3 The archive zips
 
