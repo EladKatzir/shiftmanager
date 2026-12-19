@@ -159,6 +159,79 @@ public sealed class HomeRotationHooksTests : IDisposable
     }
 
     [Fact]
+    public async Task EditNameOnly_DoesNotReAddADayThePersonDeletedByHand_M3()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var u = AddUser(a.Id);
+        await SyncedAsync(a, u);
+        var before = await HomeRowsAsync(u.Id);
+        before.Should().HaveCountGreaterThan(2);
+        var deletedDay = before[1].Date;
+        var doomed = await _db.ShiftAssignments.IgnoreQueryFilters()
+            .Where(x => x.UserId == u.Id && x.ShiftInstance.WorkDate == deletedDay).ToListAsync();
+        _db.ShiftAssignments.RemoveRange(doomed);
+        await _db.SaveChangesAsync();
+
+        var model = BuildModel();
+        model.EditId = a.Id;
+        model.EditName = "A renamed";
+        SetRule(model, DayOfWeek.Sunday); // same rule: only the name changes
+        await model.OnPostEditAsync();
+
+        var after = await HomeRowsAsync(u.Id);
+        after.Select(r => r.Date).Should().NotContain(deletedDay, "a rename must not bring back a day the person removed by hand");
+        after.Should().HaveCount(before.Count - 1);
+        model.TempData["SuccessMessage"].Should().BeOfType<string>().Which.Should().NotContain("HomeTypes_SyncSummary");
+    }
+
+    [Fact]
+    public async Task EditNameOnly_SavesTheName_AndDoesNotRaiseTheRegenerateBanner_M3()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var u = AddUser(a.Id);
+        await SyncedAsync(a, u);
+        DateTime updatedBefore, generatedBefore;
+        using (var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options))
+        {
+            var row = await db.HomeTypes.IgnoreQueryFilters().SingleAsync(h => h.Id == a.Id);
+            updatedBefore = row.UpdatedAt;
+            generatedBefore = row.LastGeneratedAt!.Value;
+        }
+
+        var model = BuildModel();
+        model.EditId = a.Id;
+        model.EditName = "A renamed";
+        SetRule(model, DayOfWeek.Sunday);
+        await model.OnPostEditAsync();
+
+        using var after = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
+        var ht = await after.HomeTypes.IgnoreQueryFilters().SingleAsync(h => h.Id == a.Id);
+        ht.Name.Should().Be("A renamed");
+        ht.UpdatedAt.Should().Be(updatedBefore, "no row changed, so nothing needs regenerating");
+        ht.LastGeneratedAt.Should().Be(generatedBefore);
+    }
+
+    [Fact]
+    public async Task EditWithAStoredLegacyPattern_StillResyncs_AndDropsThePattern_M3()
+    {
+        var a = AddHomeType("A", DayOfWeek.Sunday);
+        var u = AddUser(a.Id);
+        a.PatternJson = "[\"2026-01-04\"]";
+        await _db.SaveChangesAsync();
+        await SyncedAsync(a, u);
+
+        var model = BuildModel();
+        model.EditId = a.Id;
+        model.EditName = "A";
+        SetRule(model, DayOfWeek.Sunday);
+        await model.OnPostEditAsync();
+
+        using var after = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
+        (await after.HomeTypes.IgnoreQueryFilters().SingleAsync(h => h.Id == a.Id)).PatternJson.Should().BeNull();
+        model.TempData["SuccessMessage"].Should().BeOfType<string>().Which.Should().Contain("HomeTypes_SyncSummary");
+    }
+
+    [Fact]
     public async Task EditRule_ClearsTheRegenerateBanner()
     {
         var a = AddHomeType("A", DayOfWeek.Sunday);

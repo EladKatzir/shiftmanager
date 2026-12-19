@@ -54,8 +54,8 @@ public class IndexModel : PageModel
     private static int? RowDesk(HomeType homeType) => homeType.CompanyId > 0 ? homeType.CompanyId : null;
 
     /// <summary>
-    /// D27: the people among <paramref name="userIds"/> who work in one of the molecule's desks, with their names (the same filter
-    /// <c>AssignUsersAsync</c> applies). Used only to name an audit row; nothing read here reaches the caller.
+    /// D27: the people among <paramref name="userIds"/> who work in one of the molecule's desks, with their names. Used only to name an
+    /// audit row; nothing read here reaches the caller.
     /// </summary>
     private async Task<List<(int Id, string DisplayName)>> PeopleOfMoleculeAsync(int moleculeId, ICollection<int> userIds)
     {
@@ -66,6 +66,23 @@ public class IndexModel : PageModel
             .AsNoTracking()
             .Where(u => userIds.Contains(u.Id)
                 && _db.Companies.IgnoreQueryFilters().Any(c => c.MoleculeId == moleculeId && c.Id == u.CompanyId))
+            .Select(u => new { u.Id, u.DisplayName })
+            .ToListAsync();
+        return rows.Select(r => (r.Id, r.DisplayName)).ToList();
+    }
+
+    /// <summary>
+    /// F2: id and display name of exactly the people <c>AssignUsersAsync</c> reported it assigned, so the audit row cannot disagree with the
+    /// service's own filter. Used only to name an audit row; nothing read here reaches the caller.
+    /// </summary>
+    private async Task<List<(int Id, string DisplayName)>> NamesOfAsync(ICollection<int> userIds)
+    {
+        // SECURITY-AUDITED: SAFE - the ids are the ones the service returned after its own molecule check, for a home type the handler checked
+        // against the caller's ManageHomeTypes scope; only id and display name are read, to name the audit row.
+        var rows = await _db.Users
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
             .Select(u => new { u.Id, u.DisplayName })
             .ToListAsync();
         return rows.Select(r => (r.Id, r.DisplayName)).ToList();
@@ -453,12 +470,19 @@ public class IndexModel : PageModel
         var oldName = ht.Name;
         var oldNameHe = ht.NameHe ?? string.Empty;
         var oldRule = ht.DerivedRule;
+        var hadPattern = !string.IsNullOrEmpty(ht.PatternJson);
 
         ht.Name = newName!;
         ht.NameHe = string.IsNullOrWhiteSpace(newNameHe) ? null : newNameHe;
         ht.DerivedRule = JsonSerializer.Serialize(rule);
         ht.PatternJson = null;
-        ht.UpdatedAt = DateTime.UtcNow;
+
+        // M3: the calendar rows depend on the rule only. A rename (or a save that changes nothing) leaves every generated row as it is, so the
+        // sync below is skipped: it would re-add every day a person deleted by hand. A stored legacy pattern counts as a rule change (it is
+        // replaced by the derived rule). Any difference in the serialised rule syncs, as before.
+        var rowsNeedSync = hadPattern || !string.Equals(oldRule, ht.DerivedRule, StringComparison.Ordinal);
+        if (rowsNeedSync)
+            ht.UpdatedAt = DateTime.UtcNow;
 
         var saved = await _homeTypeService.UpdateHomeTypeAsync(ht);
 
@@ -479,8 +503,17 @@ public class IndexModel : PageModel
                 CompanyId: RowDesk(ht)));
         }
 
-        // The rule, the name or both changed: bring every assigned user's calendar rows in line (and refresh the open calendars,
-        // whose sub-labels show the name). This also clears the "regenerate" banner.
+        if (!rowsNeedSync)
+        {
+            // Name only: the open calendars are told (their sub-labels show the name) and no row is touched.
+            if (saved)
+                await _homeTypeService.AnnounceHomeTypeChangeAsync(ht.Id);
+            TempData["SuccessMessage"] = _localizer["HomeTypes_Updated", ht.Name].Value;
+            return RedirectToPage(new { MoleculeId = ht.MoleculeId });
+        }
+
+        // The rule changed: bring every assigned user's calendar rows in line (and refresh the open calendars). This also clears the
+        // "regenerate" banner.
         var sync = await _homeTypeService.SyncHomeTypeUsersAsync(ht.Id, CurrentUserIdOrZero());
         TempData["SuccessMessage"] = $"{_localizer["HomeTypes_Updated", ht.Name].Value}. {SyncSummary(sync)}";
 
@@ -564,14 +597,16 @@ public class IndexModel : PageModel
         var allowed = userIds.Where(actable.Contains).Distinct().ToList();
         var skippedSenior = userIds.Distinct().Count() - allowed.Count;
 
-        if (allowed.Count > 0)
-            await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, allowed);
+        var assignedIds = allowed.Count > 0
+            ? await _homeTypeService.AssignUsersAsync(AssignHomeTypeId, allowed)
+            : Array.Empty<int>();
 
-        // D27: one row for the whole batch. The people it names are the allowed ones who work in the molecule's desks (the service skips
-        // everyone else); one person is also the row's subject. A missing home type, or nobody assigned, writes no row.
-        if (assignTarget != null && allowed.Count > 0)
+        // D27 + F2: one row for the whole batch. It names exactly the people the service reports it assigned (it skips everyone outside the
+        // molecule's desks), so the row never disagrees with the service's own filter; one person is also the row's subject. A missing home
+        // type, or nobody assigned, writes no row.
+        if (assignTarget != null && assignedIds.Length > 0)
         {
-            var assigned = await PeopleOfMoleculeAsync(assignTarget.MoleculeId, allowed);
+            var assigned = await NamesOfAsync(assignedIds);
             if (assigned.Count > 0)
             {
                 var homeTypeText = AuditText.Entity(assignTarget.Id, assignTarget.Name);

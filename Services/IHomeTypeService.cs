@@ -40,7 +40,9 @@ public interface IHomeTypeService
 
     // User assignment
     Task<List<AppUser>> GetUsersForHomeTypeAsync(int homeTypeId);
-    Task AssignUsersAsync(int homeTypeId, List<int> userIds);
+    /// <summary>Assigns the people to the rotation (only those who work in one of its molecule's desks) and syncs their calendars.
+    /// Returns the ids it really assigned: the caller names exactly those in its audit row. A missing home type assigns nobody.</summary>
+    Task<int[]> AssignUsersAsync(int homeTypeId, List<int> userIds);
     Task UnassignUserAsync(int homeTypeId, int userId);
 
     // Generation
@@ -62,6 +64,10 @@ public interface IHomeTypeService
 
     /// <summary>The sync for every active user of the rotation (after its rule, name, active flag or a user's override changed).</summary>
     Task<HomeSyncResult> SyncHomeTypeUsersAsync(int homeTypeId, int actingUserId);
+
+    /// <summary>Tells the open calendars of the rotation's active people (their own rows and one refresh per desk) WITHOUT touching a row:
+    /// a rename changes the sub-labels, never the days. Best effort: a broadcast failure never fails the caller.</summary>
+    Task AnnounceHomeTypeChangeAsync(int homeTypeId);
 
     /// <summary>Deletes the user's generated HOME rows (stamped, still on a HOME shift) from the date on; returns how many. A stamped row
     /// somebody put a note on is kept as a manual row. No broadcast: the caller announces.</summary>

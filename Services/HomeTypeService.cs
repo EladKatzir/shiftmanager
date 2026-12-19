@@ -168,7 +168,7 @@ public class HomeTypeService : IHomeTypeService
             .ToListAsync();
     }
 
-    public async Task AssignUsersAsync(int homeTypeId, List<int> userIds)
+    public async Task<int[]> AssignUsersAsync(int homeTypeId, List<int> userIds)
     {
         // Load the HomeType to get its MoleculeId for scope validation
         var homeType = await _db.HomeTypes
@@ -178,7 +178,7 @@ public class HomeTypeService : IHomeTypeService
         if (homeType == null)
         {
             _logger.LogWarning("AssignUsersAsync: HomeType {HomeTypeId} not found", homeTypeId);
-            return;
+            return Array.Empty<int>();
         }
 
         // Load the molecule's company IDs for scope check
@@ -207,8 +207,10 @@ public class HomeTypeService : IHomeTypeService
 
         await _db.SaveChangesAsync();
 
-        if (filteredUsers.Count > 0)
-            await SyncUsersAsync(filteredUsers.Select(u => u.Id).ToList(), 0, DateOnly.FromDateTime(DateTime.Today));
+        var assignedIds = filteredUsers.Select(u => u.Id).ToArray();
+        if (assignedIds.Length > 0)
+            await SyncUsersAsync(assignedIds, 0, DateOnly.FromDateTime(DateTime.Today));
+        return assignedIds;
     }
 
     public async Task UnassignUserAsync(int homeTypeId, int userId)
@@ -535,6 +537,18 @@ public class HomeTypeService : IHomeTypeService
         if (userIds.Count == 0)
             return new HomeSyncResult(0, 0, 0, new List<GenerationConflict>());
         return await SyncUsersAsync(userIds, actingUserId, DateOnly.FromDateTime(DateTime.Today));
+    }
+
+    public async Task AnnounceHomeTypeChangeAsync(int homeTypeId)
+    {
+        // SECURITY-AUDITED: SAFE - reads only the desk (company) ids of the rotation's active people, to tell their open calendars; the home type id
+        // is the one the page handler already checked against the caller's ManageHomeTypes scope, and nothing read here reaches the caller.
+        var users = await _db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => u.HomeTypeId == homeTypeId && u.IsActive)
+            .ToListAsync();
+        if (users.Count == 0)
+            return;
+        await AnnounceAsync(users, DateOnly.FromDateTime(DateTime.Today));
     }
 
     /// <summary>

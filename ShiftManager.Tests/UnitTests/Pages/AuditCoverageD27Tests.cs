@@ -560,6 +560,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     public async Task HomeTypes_AssignUsers_WritesOneRow_WithTheNumberOfPeople()
     {
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+        HomeTypeService().Setup(s => s.AssignUsersAsync(41, It.IsAny<List<int>>())).ReturnsAsync(new[] { 20, 21 });
         AddPerson(20, "Dana Levi");
         AddPerson(21, "Noa Bar");
         var page = HomeTypes();
@@ -578,6 +579,7 @@ public sealed class AuditCoverageD27Tests : IDisposable
     public async Task HomeTypes_AssignUsers_OfOneActivePerson_CarriesTheSubject()
     {
         HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+        HomeTypeService().Setup(s => s.AssignUsersAsync(41, It.IsAny<List<int>>())).ReturnsAsync(new[] { 20 });
         AddPerson(20, "Dana Levi");
         var page = HomeTypes();
         page.AssignHomeTypeId = 41;
@@ -588,6 +590,40 @@ public sealed class AuditCoverageD27Tests : IDisposable
         var row = TheRow("HomeTypeUsersAssigned", "HomeType");
         row.Description.Should().Be("Assigned Dana Levi (20) to home type Rotation A (41)");
         row.SubjectUserId.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task HomeTypes_AssignUsers_NamesExactlyThePeopleTheServiceReports_F2()
+    {
+        // Two people are posted, the service assigns only one (the other is outside the molecule's desks): the row says so.
+        HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+        HomeTypeService().Setup(s => s.AssignUsersAsync(41, It.IsAny<List<int>>())).ReturnsAsync(new[] { 21 });
+        AddPerson(20, "Dana Levi");
+        AddPerson(21, "Noa Bar");
+        var page = HomeTypes();
+        page.AssignHomeTypeId = 41;
+        page.AssignUserIds = "20,21";
+
+        await page.OnPostAssignUsersAsync();
+
+        var row = TheRow("HomeTypeUsersAssigned", "HomeType");
+        row.Description.Should().Be("Assigned Noa Bar (21) to home type Rotation A (41)");
+        row.SubjectUserId.Should().Be(21);
+    }
+
+    [Fact]
+    public async Task HomeTypes_AssignUsers_WhenTheServiceAssignsNobody_WritesNoRow_F2()
+    {
+        HomeTypeService().Setup(s => s.GetHomeTypeAsync(41)).ReturnsAsync(Rotation());
+        HomeTypeService().Setup(s => s.AssignUsersAsync(41, It.IsAny<List<int>>())).ReturnsAsync(Array.Empty<int>());
+        AddPerson(20, "Dana Levi");
+        var page = HomeTypes();
+        page.AssignHomeTypeId = 41;
+        page.AssignUserIds = "20";
+
+        await page.OnPostAssignUsersAsync();
+
+        NoRow();
     }
 
     [Fact]

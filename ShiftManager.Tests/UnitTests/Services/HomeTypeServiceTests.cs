@@ -297,12 +297,25 @@ public class HomeTypeServiceTests : IDisposable
         );
         await _db.SaveChangesAsync();
 
-        await _service.AssignUsersAsync(1, new List<int> { 10, 11 });
+        var assigned = await _service.AssignUsersAsync(1, new List<int> { 10, 11 });
 
+        assigned.Should().Equal(new[] { 10 }, "the service reports exactly the people it assigned, so the caller's audit row can name them");
         var inUser = await _db.Users.FindAsync(10);
         inUser!.HomeTypeId.Should().Be(1);
         var outUser = await _db.Users.FindAsync(11);
         outUser!.HomeTypeId.Should().BeNull(); // excluded — company not in molecule
+    }
+
+    [Fact]
+    public async Task AssignUsersAsync_ForAMissingHomeType_AssignsAndReportsNobody()
+    {
+        _db.Users.Add(new AppUser { Id = 10, Email = "in@test.com", DisplayName = "In Molecule", CompanyId = TestCompanyId, IsActive = true, Role = UserRole.Employee });
+        await _db.SaveChangesAsync();
+
+        var assigned = await _service.AssignUsersAsync(404, new List<int> { 10 });
+
+        assigned.Should().BeEmpty();
+        (await _db.Users.FindAsync(10))!.HomeTypeId.Should().BeNull();
     }
 
     [Fact]
