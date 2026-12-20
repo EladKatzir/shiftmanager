@@ -62,6 +62,10 @@ public class SignupModel : LocalizedPageModel
     [BindProperty, Required]
     public string DisplayName { get; set; } = string.Empty;
 
+    /// <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows once the request is approved.</summary>
+    [BindProperty]
+    public string? Certifications { get; set; }
+
     [BindProperty, Required, MinLength(6)]
     public string Password { get; set; } = string.Empty;
 
@@ -178,6 +182,12 @@ public class SignupModel : LocalizedPageModel
         if (Password.Length > 128)
         {
             Error = _localizer["Error_Signup_PasswordTooLong"];
+            return Page();
+        }
+
+        if (Certifications != null && Certifications.Length > QualificationsParser.MaxTypedLength)
+        {
+            Error = _localizer["Error_CertificationsTooLong"];
             return Page();
         }
 
@@ -301,7 +311,8 @@ public class SignupModel : LocalizedPageModel
             RequestedRoleTemplateId = signupTemplate?.Id,
             Status = JoinRequestStatus.Pending,
             CreatedAt = DateTime.UtcNow,
-            AuthMethod = "Local"
+            AuthMethod = "Local",
+            Certifications = QualificationsParser.ToStoredValue(Certifications)
         };
 
         try
@@ -351,6 +362,7 @@ public class SignupModel : LocalizedPageModel
         // Clear form fields
         Email = string.Empty;
         DisplayName = string.Empty;
+        Certifications = null;
         Password = string.Empty;
         CompanyId = 0;
         RequestedRole = UserRole.Employee;

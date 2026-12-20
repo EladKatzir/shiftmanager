@@ -77,6 +77,9 @@ public partial class IndexModel : LocalizedPageModel
     public record SwapVM(int Id, string FromUser, string When, string ToUser, IReadOnlyList<string> WarningsAtCreation);
     public List<SwapVM> Swaps { get; set; } = new();
 
+    /// <summary>True while the global FF_HIDE_SHIFT_SWAP_REQUESTS flag is ON (the default): the page shows no Pending Swaps tab.</summary>
+    public bool SwapRequestsHidden { get; private set; }
+
     // ✅ Phase 18: Approved Time-Off (consolidated from Admin/TimeOff page)
     public record ApprovedTimeOffVM(int Id, string UserName, DateOnly StartDate, DateOnly EndDate,
                                    string? Reason, DateTime CreatedAt, DateTime ApprovedAt, Guid? LeaveGroupId);
@@ -101,6 +104,8 @@ public partial class IndexModel : LocalizedPageModel
         try
         {
             LogLoadingRequestsPage(_logger);
+            // Read first, so every exit that renders the page (even the early error ones) draws no swap tab while swaps are hidden.
+            SwapRequestsHidden = await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService);
 
             // Get current user for company/scope filtering
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -139,24 +144,28 @@ public partial class IndexModel : LocalizedPageModel
                     .Select(r => new TimeOffVM(r.Id, currentUser.DisplayName, r.StartDate, r.EndDate, r.Reason, r.LeaveGroupId))
                     .ToListAsync();
 
-                // IgnoreQueryFilters: need to join across tenant boundaries for swap request details
-                var ownSwaps = await (from s in _db.SwapRequests.IgnoreQueryFilters()
-                               join a in _db.ShiftAssignments.IgnoreQueryFilters() on s.FromAssignmentId equals a.Id
-                               join si in _db.ShiftInstances.IgnoreQueryFilters() on a.ShiftInstanceId equals si.Id
-                               join st in _db.ShiftTypes.IgnoreQueryFilters() on si.ShiftTypeId equals st.Id
-                               join u2 in _db.Users.IgnoreQueryFilters() on s.ToUserId equals u2.Id into toUserJoin
-                               from u2 in toUserJoin.DefaultIfEmpty()
-                               where s.Status == RequestStatus.Pending && a.UserId == currentUserId
-                               orderby s.CreatedAt
-                               select new
-                               {
-                                   s.Id,
-                                   When = si.WorkDate.ToString("yyyy-MM-dd") + " " + st.Key,
-                                   ToUser = u2 != null ? u2.DisplayName : "Open Request",
-                                   s.WarningsAtCreation
-                               }).ToListAsync();
-                Swaps = ownSwaps.Select(x => new SwapVM(x.Id, currentUser.DisplayName, x.When, x.ToUser,
-                    DeserializeWarnings(x.WarningsAtCreation))).ToList();
+                // Shift swaps are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default): skip their query, the view draws no swap tab.
+                if (!SwapRequestsHidden)
+                {
+                    // IgnoreQueryFilters: need to join across tenant boundaries for swap request details
+                    var ownSwaps = await (from s in _db.SwapRequests.IgnoreQueryFilters()
+                                   join a in _db.ShiftAssignments.IgnoreQueryFilters() on s.FromAssignmentId equals a.Id
+                                   join si in _db.ShiftInstances.IgnoreQueryFilters() on a.ShiftInstanceId equals si.Id
+                                   join st in _db.ShiftTypes.IgnoreQueryFilters() on si.ShiftTypeId equals st.Id
+                                   join u2 in _db.Users.IgnoreQueryFilters() on s.ToUserId equals u2.Id into toUserJoin
+                                   from u2 in toUserJoin.DefaultIfEmpty()
+                                   where s.Status == RequestStatus.Pending && a.UserId == currentUserId
+                                   orderby s.CreatedAt
+                                   select new
+                                   {
+                                       s.Id,
+                                       When = si.WorkDate.ToString("yyyy-MM-dd") + " " + st.Key,
+                                       ToUser = u2 != null ? u2.DisplayName : "Open Request",
+                                       s.WarningsAtCreation
+                                   }).ToListAsync();
+                    Swaps = ownSwaps.Select(x => new SwapVM(x.Id, currentUser.DisplayName, x.When, x.ToUser,
+                        DeserializeWarnings(x.WarningsAtCreation))).ToList();
+                }
 
                 ApprovedTimeOffs = await _db.TimeOffRequests
                     .Where(r => r.UserId == currentUserId && r.Status == RequestStatus.Approved)
@@ -216,30 +225,34 @@ public partial class IndexModel : LocalizedPageModel
                 .ToList();
             LogLoadedPendingTimeOff(_logger, TimeOff.Count);
 
-            // Load pending swap requests with company filtering
-            LogLoadingPendingSwaps(_logger);
-            // IgnoreQueryFilters: all joined tables have tenant filters that break multi-company views
-            var pendingSwaps = await (from s in _db.SwapRequests.IgnoreQueryFilters()
-                                      join a in _db.ShiftAssignments.IgnoreQueryFilters() on s.FromAssignmentId equals a.Id
-                                      join u1 in _db.Users.IgnoreQueryFilters() on a.UserId equals u1.Id
-                                      join si in _db.ShiftInstances.IgnoreQueryFilters() on a.ShiftInstanceId equals si.Id
-                                      join st in _db.ShiftTypes.IgnoreQueryFilters() on si.ShiftTypeId equals st.Id
-                                      join u2 in _db.Users.IgnoreQueryFilters() on s.ToUserId equals u2.Id into toUserJoin
-                                      from u2 in toUserJoin.DefaultIfEmpty()
-                                      where s.Status == RequestStatus.Pending && accessibleCompanyIds.Contains(u1.CompanyId)
-                                      orderby s.CreatedAt
-                                      select new
-                                      {
-                                          s.Id,
-                                          FromUser = u1.DisplayName,
-                                          When = $"{si.WorkDate:yyyy-MM-dd} {st.Key}",
-                                          ToUser = u2 != null ? u2.DisplayName : "Open Request",
-                                          s.WarningsAtCreation
-                                      }).ToListAsync();
+            // Shift swaps are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default): skip their query, the view draws no swap tab.
+            if (!SwapRequestsHidden)
+            {
+                // Load pending swap requests with company filtering
+                LogLoadingPendingSwaps(_logger);
+                // IgnoreQueryFilters: all joined tables have tenant filters that break multi-company views
+                var pendingSwaps = await (from s in _db.SwapRequests.IgnoreQueryFilters()
+                                          join a in _db.ShiftAssignments.IgnoreQueryFilters() on s.FromAssignmentId equals a.Id
+                                          join u1 in _db.Users.IgnoreQueryFilters() on a.UserId equals u1.Id
+                                          join si in _db.ShiftInstances.IgnoreQueryFilters() on a.ShiftInstanceId equals si.Id
+                                          join st in _db.ShiftTypes.IgnoreQueryFilters() on si.ShiftTypeId equals st.Id
+                                          join u2 in _db.Users.IgnoreQueryFilters() on s.ToUserId equals u2.Id into toUserJoin
+                                          from u2 in toUserJoin.DefaultIfEmpty()
+                                          where s.Status == RequestStatus.Pending && accessibleCompanyIds.Contains(u1.CompanyId)
+                                          orderby s.CreatedAt
+                                          select new
+                                          {
+                                              s.Id,
+                                              FromUser = u1.DisplayName,
+                                              When = $"{si.WorkDate:yyyy-MM-dd} {st.Key}",
+                                              ToUser = u2 != null ? u2.DisplayName : "Open Request",
+                                              s.WarningsAtCreation
+                                          }).ToListAsync();
 
-            Swaps = pendingSwaps.Select(x => new SwapVM(x.Id, x.FromUser, x.When, x.ToUser,
-                DeserializeWarnings(x.WarningsAtCreation))).ToList();
-            LogLoadedPendingSwaps(_logger, Swaps.Count);
+                Swaps = pendingSwaps.Select(x => new SwapVM(x.Id, x.FromUser, x.When, x.ToUser,
+                    DeserializeWarnings(x.WarningsAtCreation))).ToList();
+                LogLoadedPendingSwaps(_logger, Swaps.Count);
+            }
 
             // Load approved time-off requests
             LogLoadingApprovedTimeOff(_logger);
@@ -466,6 +479,10 @@ public partial class IndexModel : LocalizedPageModel
         if (!await RequireManagerAccessAsync())
             return Forbid();
 
+        // Hidden feature: a swap request cannot be decided while shift swaps are hidden, not even by a hand-made POST.
+        if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService))
+            return NotFound();
+
         // ✅ SECURITY FIX: Input validation
         if (id <= 0)
         {
@@ -592,6 +609,10 @@ public partial class IndexModel : LocalizedPageModel
         // SECURITY: Only managers can decline swaps
         if (!await RequireManagerAccessAsync())
             return Forbid();
+
+        // Hidden feature: a swap request cannot be decided while shift swaps are hidden, not even by a hand-made POST.
+        if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService))
+            return NotFound();
 
         // ✅ SECURITY FIX: Input validation
         if (id <= 0)

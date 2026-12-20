@@ -3,6 +3,8 @@
 @using Microsoft.Extensions.Localization
 @using ShiftManager.Resources
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
+@{ var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags); }
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["Onboarding_Title"];
@@ -61,7 +63,7 @@
                         <span class="feature-icon"><icon name="refresh-cw" /></span>
                         <div class="feature-text">
                             <strong><loc key="Onboarding_Feature_Requests" /></strong>
-                            <span><loc key="Onboarding_Feature_RequestsDesc" /></span>
+                            <span><loc key="@(swapRequestsHidden ? "Onboarding_Feature_RequestsDesc_NoSwaps" : "Onboarding_Feature_RequestsDesc")" /></span>
                         </div>
                     </li>
                     <li>

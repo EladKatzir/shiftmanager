@@ -124,6 +124,17 @@
                         </div>
 
                         <div class="auth-field">
+                            <label class="auth-field__label" for="Certifications"><loc key="Certifications" /></label>
+                            <input type="text"
+                                   id="Certifications"
+                                   name="Certifications"
+                                   class="auth-field__input"
+                                   value="@Model.Certifications"
+                                   placeholder="@Localizer["Optional"]"
+                                   maxlength="5000" />
+                        </div>
+
+                        <div class="auth-field">
                             <label class="auth-field__label" for="Password"><loc key="PasswordMinCharacters" /></label>
                             <input type="password"
                                    id="Password"

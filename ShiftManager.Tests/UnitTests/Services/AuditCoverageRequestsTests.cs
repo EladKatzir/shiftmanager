@@ -177,6 +177,8 @@ public sealed class AuditCoverageRequestsTests : IDisposable
         directors.Setup(d => d.GetDirectorCompanyIdsAsync(It.IsAny<int>())).ReturnsAsync(new List<int>());
         var flags = new Mock<IFeatureFlagService>();
         flags.Setup(f => f.IsEnabledAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(true);
+        // these tests pin the swap handlers' audit rows, so the feature is switched ON here (the global hide flag is seeded ON).
+        flags.Setup(f => f.IsEnabledAsync(ShiftManager.Data.SeedData.FeatureFlagSeed.Flags.HideShiftSwapRequests, It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(false);
         var model = new ShiftManager.Pages.Requests.IndexModel(
             Localizer(), _kit.Db, assignment.Object, Mock.Of<INotificationService>(), Mock.Of<ITraineeService>(),
             NullLogger<ShiftManager.Pages.Requests.IndexModel>.Instance, directors.Object, grant.Object,

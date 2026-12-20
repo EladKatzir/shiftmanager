@@ -73,6 +73,10 @@ public class GriffinSignupModel : LocalizedPageModel
     [BindProperty]
     public string Surname { get; set; } = string.Empty;
 
+    /// <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows once the request is approved.</summary>
+    [BindProperty]
+    public string? Certifications { get; set; }
+
     public string DisplayName { get; set; } = string.Empty;
 
     [BindProperty]
@@ -219,6 +223,12 @@ public class GriffinSignupModel : LocalizedPageModel
             return Page();
         }
 
+        if (Certifications != null && Certifications.Length > QualificationsParser.MaxTypedLength)
+        {
+            Error = _localizer["Error_CertificationsTooLong"];
+            return Page();
+        }
+
         // Resolve role template if provided
         RoleTemplate? signupTemplate = null;
         if (RequestedRoleTemplateId.HasValue)
@@ -333,7 +343,8 @@ public class GriffinSignupModel : LocalizedPageModel
             RequestedRoleTemplateId = signupTemplate?.Id,
             Status = JoinRequestStatus.Pending,
             CreatedAt = DateTime.UtcNow,
-            AuthMethod = "Griffin"
+            AuthMethod = "Griffin",
+            Certifications = QualificationsParser.ToStoredValue(Certifications)
         };
 
         try

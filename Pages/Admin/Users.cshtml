@@ -791,6 +791,10 @@
                     <input class="form-input" asp-for="NewDisplayName" autocomplete="name" required />
                 </div>
                 <div class="filter-group">
+                    <label for="NewCertifications">@Localizer["Certifications"]</label>
+                    <input class="form-input" asp-for="NewCertifications" maxlength="5000" placeholder="@Localizer["Optional"]" />
+                </div>
+                <div class="filter-group">
                     <label>@Localizer["Role"]</label>
                     <select class="form-input" asp-for="NewRoleTemplateId" data-searchable>
                         @foreach (var rt in Model.SelectableRoleTemplates)

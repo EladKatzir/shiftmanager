@@ -71,7 +71,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsList))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsList))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(ListSwapRequests), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));
@@ -154,7 +154,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsGet))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsGet))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(GetSwapRequest), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));
@@ -205,7 +205,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsCreate))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsCreate))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(CreateSwapRequest), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));
@@ -279,7 +279,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsApprove))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsApprove))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(ApproveSwapRequest), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));
@@ -361,7 +361,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsDecline))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsDecline))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(DeclineSwapRequest), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));
@@ -432,7 +432,7 @@ public partial class SwapRequestsController : ControllerBase
         try
         {
             // Check feature flag
-            if (!await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsDelete))
+            if (await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService) || !await _featureFlagService.IsEnabledAsync(FeatureFlagSeed.Flags.ApiSwapRequestsDelete))
             {
                 LogApiEndpointNotEnabled(_logger, nameof(DeleteSwapRequest), HttpContext.Request.Path);
                 return NotFound(ApiErrorResponse.Create("ENDPOINT_DISABLED", "This API endpoint is not enabled"));

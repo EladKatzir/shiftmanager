@@ -3,10 +3,13 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
 @model ShiftManager.Pages.Director.NotificationHubModel
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["NotificationHub"];
+    // Shift swap requests are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default): only the time-off card is drawn.
+    var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags);
 }
 
 @await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
@@ -20,7 +23,7 @@
     @Localizer["NotificationHubDescription"]
 </p>
 
-<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 2rem;">
+<div style="display: grid; grid-template-columns: @(swapRequestsHidden ? "1fr" : "1fr 1fr"); gap: 1rem; margin-bottom: 2rem;">
     <div class="card">
         <h3 style="margin-top:0"><loc key="PendingTimeOffRequests" /></h3>
         @if (Model.PendingTimeOffRequests.Any())
@@ -57,6 +60,8 @@
         }
     </div>
 
+    @if (!swapRequestsHidden)
+    {
     <div class="card">
         <h3 style="margin-top:0"><loc key="PendingSwapRequests" /></h3>
         @if (Model.PendingSwapRequests.Any())
@@ -92,6 +97,7 @@
             <p style="color: var(--muted); text-align: center; padding: 1rem;"><loc key="NoPendingSwapRequests" /></p>
         }
     </div>
+    }
 </div>
 
 <div class="card">

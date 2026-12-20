@@ -106,6 +106,7 @@ public partial class NotificationService : INotificationService
     // Optional so existing unit tests can construct NotificationService without it; production DI
     // always injects it. Drives the email gate (engagement/Quiet/mutes) and the 20-unread throttle.
     private readonly INotificationPreferenceService? _preferenceService;
+    private readonly IFeatureFlagService? _featureFlagService;
 
     /// <summary>
     /// Look up a notification recipient across tenants. The tenant query filter on AppUser would
@@ -115,7 +116,7 @@ public partial class NotificationService : INotificationService
     private Task<AppUser?> GetRecipientAcrossTenantsAsync(int userId)
         => _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId);
 
-    public NotificationService(AppDbContext db, ILogger<NotificationService> logger, ITenantResolver tenantResolver, IMailService mailService, IStringLocalizer<SharedResources> localizer, IConfiguration configuration, ILocalizationService localization, ICompanyLocalizationService companyLocalizationService, INotificationPreferenceService? preferenceService = null)
+    public NotificationService(AppDbContext db, ILogger<NotificationService> logger, ITenantResolver tenantResolver, IMailService mailService, IStringLocalizer<SharedResources> localizer, IConfiguration configuration, ILocalizationService localization, ICompanyLocalizationService companyLocalizationService, INotificationPreferenceService? preferenceService = null, IFeatureFlagService? featureFlagService = null)
     {
         _db = db;
         _logger = logger;
@@ -126,6 +127,7 @@ public partial class NotificationService : INotificationService
         _localization = localization;
         _companyLocalizationService = companyLocalizationService;
         _preferenceService = preferenceService;
+        _featureFlagService = featureFlagService;
     }
 
     /// <summary>
@@ -871,16 +873,20 @@ public partial class NotificationService : INotificationService
                     .Take(5)
                     .ToListAsync();
 
-                pendingSwaps = await _db.SwapRequests
-                    .Include(sr => sr.FromAssignment)
-                    .ThenInclude(sa => sa!.ShiftInstance)
-                    .ThenInclude(si => si!.ShiftType)
-                    .Where(sr => (sr.FromUserId == userId || sr.ToUserId == userId)
-                              && sr.CompanyId == companyId
-                              && sr.Status == RequestStatus.Pending)
-                    .OrderBy(sr => sr.CreatedAt)
-                    .Take(5)
-                    .ToListAsync();
+                // Shift swaps are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON: the digest must not list them either.
+                if (_featureFlagService == null || !await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService))
+                {
+                    pendingSwaps = await _db.SwapRequests
+                        .Include(sr => sr.FromAssignment)
+                        .ThenInclude(sa => sa!.ShiftInstance)
+                        .ThenInclude(si => si!.ShiftType)
+                        .Where(sr => (sr.FromUserId == userId || sr.ToUserId == userId)
+                                  && sr.CompanyId == companyId
+                                  && sr.Status == RequestStatus.Pending)
+                        .OrderBy(sr => sr.CreatedAt)
+                        .Take(5)
+                        .ToListAsync();
+                }
             }
 
             // Assigned Chores (next 7 days)

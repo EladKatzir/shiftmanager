@@ -122,6 +122,18 @@
                                    required />
                         </div>
 
+                        <!-- Certifications (optional free text; shown as the calendar chip once approved) -->
+                        <div class="auth-field">
+                            <label class="auth-field__label" for="Certifications"><loc key="Certifications" /></label>
+                            <input type="text"
+                                   id="Certifications"
+                                   name="Certifications"
+                                   class="auth-field__input"
+                                   value="@Model.Certifications"
+                                   placeholder="@Localizer["Optional"]"
+                                   maxlength="5000" />
+                        </div>
+
                         <!-- Molecule selection -->
                         <div class="auth-field" id="moleculeField">
                             <label class="auth-field__label" for="MoleculeId"><loc key="Auth_SelectMolecule" /></label>

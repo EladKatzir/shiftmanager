@@ -48,11 +48,13 @@ public sealed class LocalizationScriptSwitchTests
     // Justice_Panel_FewestFirst / _OutsideAverage / _AfterThis (the re-based helper's labels) are added, in both languages, and the one JS comment line
     // above them changed from "// Justice Panel (justice-panel.js) — Phase 2b/2c eligibility + preview labels" to
     // "// Justice Panel (justice-panel.js): fragment load, eligibility + preview labels" (the partial writes that comment into the page's script).
+    // Hebrew pin re-captured after the 6.4.0 copy commit (211f9a9): its one change this partial reads is Offline_SavedOffline (לא מקוון -> אופליין).
+    // The 6.4.1 changes (חפיפה for צל, the hidden-swaps copy, the certifications field) touch no key the partial reads.
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), en-US.</summary>
     internal const string PinEnglish = "9E10256B7A7E6DD1A59BD1891ACF99D91B9A523DE60D92F8E9E4B34DAF433790";
 
     /// <summary>SHA-256 of the BASE partial's output (CRLF folded to LF), he-IL.</summary>
-    internal const string PinHebrew = "96CEF3D3F8354A4AFA99E18C2A024B7CDDF8AFDF7CC652EEF97A2DE3E4117950";
+    internal const string PinHebrew = "AEAC611AC7F6E710040A88736119F1F509D980ABBA3BBBE23312A31193FC223C";
 
     // The keys EVT-04 adds, with the resx key whose value each one carries (the JS property name equals the key).
     private static readonly string[] DetailsKeys =

@@ -997,6 +997,10 @@ public class MailService : IMailService
             messageBody = _localizer["Email_AccountApprovedBody"];
         }
 
+        // Shift swaps are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON: the welcome text must not advertise them.
+        var nextStepsKey = _featureFlagService != null && await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService)
+            ? "Email_AccountApprovedNextSteps_NoSwaps" : "Email_AccountApprovedNextSteps";
+
         string htmlBody = $@"
 <!DOCTYPE html>
 <html dir='{emailDir}'>
@@ -1033,7 +1037,7 @@ public class MailService : IMailService
             </div>
 
             <p>{_localizer["Email_AccountApprovedLoginPrompt"]}</p>
-            <p>{_localizer["Email_AccountApprovedNextSteps"]}</p>
+            <p>{_localizer[nextStepsKey]}</p>
             <p>{_localizer["Email_AccountApprovedContactSupport"]}</p>
         </div>
         <div class='footer'>

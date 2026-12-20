@@ -636,6 +636,71 @@ public class SignupFlowTests : IDisposable
         jr.JobTypeId.Should().BeNull("AreaAdmin should never have JobTypeId");
     }
 
+    // ─────────────────────────────────────────────
+    // Optional certifications (הסמכות) typed on the request-access form
+    // ─────────────────────────────────────────────
+
+    private async Task<UserJoinRequest?> SubmitEmployeeAsync(string email, string? certifications)
+    {
+        var model = CreateSignupModel();
+        model.Email = email;
+        model.DisplayName = "Cert Applicant";
+        model.Password = "Test1234!";
+        model.MoleculeId = _workforceMol.Id;
+        model.JobTypeId = _jobType.Id;
+        model.CompanyId = _workforceCompany.Id;
+        model.RequestedRole = UserRole.Employee;
+        model.RequestedRoleTemplateId = 1;
+        model.Certifications = certifications;
+
+        await model.OnPostAsync();
+
+        return await _db.UserJoinRequests.FirstOrDefaultAsync(j => j.Email == email);
+    }
+
+    [Fact]
+    public async Task Signup_TypedCertifications_AreStoredAsTheProfileEditorStoresThem()
+    {
+        var jr = await SubmitEmployeeAsync("cert.typed@test.com", "  Pilot, Medic ,pilot,, ");
+
+        jr.Should().NotBeNull();
+        jr!.Certifications.Should().Be("[\"Pilot\",\"Medic\"]", "trimmed, de-duplicated, one JSON array like the profile editor writes");
+        QualificationsParser.Parse(jr.Certifications).Should().Equal("Pilot", "Medic");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(" , ,")]
+    public async Task Signup_EmptyCertifications_StoreNothing_AndStillSubmit(string? typed)
+    {
+        var jr = await SubmitEmployeeAsync($"cert.empty.{Math.Abs((typed ?? "null").GetHashCode())}@test.com", typed);
+
+        jr.Should().NotBeNull("the field is optional: the request goes through without it");
+        jr!.Certifications.Should().BeNull("an empty optional field stores nothing, not \"[]\"");
+    }
+
+    [Fact]
+    public async Task Signup_CertificationsOverTheLimit_AreRefused_AndNoRequestIsFiled()
+    {
+        var model = CreateSignupModel();
+        model.Email = "cert.long@test.com";
+        model.DisplayName = "Cert Applicant";
+        model.Password = "Test1234!";
+        model.MoleculeId = _workforceMol.Id;
+        model.JobTypeId = _jobType.Id;
+        model.CompanyId = _workforceCompany.Id;
+        model.RequestedRole = UserRole.Employee;
+        model.RequestedRoleTemplateId = 1;
+        model.Certifications = new string('x', QualificationsParser.MaxTypedLength + 1);
+
+        await model.OnPostAsync();
+
+        model.Error.Should().Be("Error_CertificationsTooLong");
+        (await _db.UserJoinRequests.AnyAsync(j => j.Email == "cert.long@test.com")).Should().BeFalse();
+    }
+
     public void Dispose()
     {
         _db?.Dispose();

@@ -4,9 +4,11 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["Help_PageTitle"];
+    var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags);
 }
 
 @await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
@@ -159,10 +161,13 @@
                     <summary class="help-faq__question"><loc key="Help_FAQ_VacationRequest_Q" /></summary>
                     <div class="help-faq__answer"><loc key="Help_FAQ_VacationRequest_A" /></div>
                 </details>
+                @if (!swapRequestsHidden)
+                {
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_FAQ_SwapShift_Q" /></summary>
                     <div class="help-faq__answer"><loc key="Help_FAQ_SwapShift_A" /></div>
                 </details>
+                }
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_FAQ_RequestStatus_Q" /></summary>
                     <div class="help-faq__answer"><loc key="Help_FAQ_RequestStatus_A" /></div>

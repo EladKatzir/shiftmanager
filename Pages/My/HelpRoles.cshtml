@@ -4,6 +4,8 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
+@{ var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags); }
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["Help_Roles_Title"];
@@ -32,11 +34,11 @@
                 </details>
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_Roles_Employee_Q" /></summary>
-                    <div class="help-faq__answer"><loc key="Help_Roles_Employee_A" /></div>
+                    <div class="help-faq__answer">@if (swapRequestsHidden) { <loc key="Help_Roles_Employee_A_NoSwaps" /> } else { <loc key="Help_Roles_Employee_A" /> }</div>
                 </details>
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_Roles_Manager_Q" /></summary>
-                    <div class="help-faq__answer"><loc key="Help_Roles_Manager_A" /></div>
+                    <div class="help-faq__answer">@if (swapRequestsHidden) { <loc key="Help_Roles_Manager_A_NoSwaps" /> } else { <loc key="Help_Roles_Manager_A" /> }</div>
                 </details>
                 <details class="help-faq">
                     <summary class="help-faq__question"><loc key="Help_Roles_Lead_Q" /></summary>

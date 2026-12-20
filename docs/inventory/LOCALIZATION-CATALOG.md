@@ -183,7 +183,7 @@ The Hebrew localization includes RTL-specific settings:
 | RemoveTrainee | Remove Trainee | הסר מתלמד | Table View |
 | AssignTrainee | Assign Trainee | שבץ מתלמד | Assignments |
 | AttachTrainee | -- Attach Trainee -- | -- צרף מתלמד -- | Assignments |
-| Shadowing | Shadowing | צל | My Shifts |
+| Shadowing | Shadowing | חפיפה | My Shifts |
 
 ### Time Off & Requests
 

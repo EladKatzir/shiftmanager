@@ -4,6 +4,8 @@
 @model ShiftManager.Pages.My.HelpNavigationModel
 @inject INavigationService Nav
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ShiftManager.Resources.SharedResources> L
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
+@{ var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags); }
 @{
     Layout = "_Layout";
     ViewData["Title"] = L["HelpNav_Title"];
@@ -64,7 +66,7 @@
             {
                 <div class="role-guide__card">
                     <h3 class="role-guide__name">@L["HelpNav_Persona_" + p]</h3>
-                    <p class="role-guide__desc">@L["HelpNav_PersonaDesc_" + p]</p>
+                    <p class="role-guide__desc">@L["HelpNav_PersonaDesc_" + p + (swapRequestsHidden && p == "Employee" ? "_NoSwaps" : "")]</p>
                 </div>
             }
         </div>

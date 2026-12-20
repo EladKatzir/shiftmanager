@@ -70,6 +70,20 @@ public static class QualificationsParser
         }
         return result;
     }
+
+    /// <summary>The longest text a form accepts for the field (the profile editors use the same limit).</summary>
+    public const int MaxTypedLength = 5000;
+
+    /// <summary>
+    /// The free text a person types on a form ("Pilot, Medic") in the shape the profile editor stores: a JSON array of the trimmed,
+    /// de-duplicated items, or null when nothing is left (an empty optional field stores nothing, not "[]").
+    /// It goes through <see cref="Parse"/>, so what is stored is exactly what the calendar chip reads back.
+    /// </summary>
+    public static string? ToStoredValue(string? typed)
+    {
+        var items = Parse(typed);
+        return items.Count == 0 ? null : JsonSerializer.Serialize(items);
+    }
 }
 
 /// <summary>

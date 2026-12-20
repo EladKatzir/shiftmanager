@@ -21,13 +21,15 @@ public class NotificationCenterModel : LocalizedPageModel
     private readonly ILogger<NotificationCenterModel> _logger;
     private readonly INotificationPreferenceService _preferences;
     private readonly ICalendarFeedService _calendarFeed;
+    private readonly IFeatureFlagService? _featureFlags;
 
-    public NotificationCenterModel(AppDbContext db, ILogger<NotificationCenterModel> logger, IStringLocalizer<SharedResources> localizer, INotificationPreferenceService preferences, ICalendarFeedService calendarFeed) : base(localizer)
+    public NotificationCenterModel(AppDbContext db, ILogger<NotificationCenterModel> logger, IStringLocalizer<SharedResources> localizer, INotificationPreferenceService preferences, ICalendarFeedService calendarFeed, IFeatureFlagService? featureFlags = null) : base(localizer)
     {
         _db = db;
         _logger = logger;
         _preferences = preferences;
         _calendarFeed = calendarFeed;
+        _featureFlags = featureFlags;
     }
 
     /// <summary>Absolute URL of the user's personal .ics subscription feed (add once in Outlook).</summary>
@@ -65,7 +67,9 @@ public class NotificationCenterModel : LocalizedPageModel
 
         EngagementMode = await _preferences.GetEngagementModeAsync(userId, companyId);
         var muted = await _preferences.GetMutedCategoriesAsync(userId, companyId);
-        Categories = MutableCategories.Select(c => new CategoryMuteViewModel
+        // No "Shift swaps" mute switch while shift swaps are hidden for everyone (FF_HIDE_SHIFT_SWAP_REQUESTS).
+        var swapsHidden = _featureFlags != null && await ShiftSwapVisibility.IsHiddenAsync(_featureFlags);
+        Categories = MutableCategories.Where(c => !(swapsHidden && c == NotificationCategory.Swap)).Select(c => new CategoryMuteViewModel
         {
             Category = (int)c,
             Label = _localizer[$"NotifCat_{c}"].Value,

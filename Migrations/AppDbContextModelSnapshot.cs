@@ -4815,6 +4815,9 @@ namespace ShiftManager.Migrations
                     b.Property<string>("AuthMethod")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Certifications")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("CompanyId")
                         .HasColumnType("INTEGER");
 

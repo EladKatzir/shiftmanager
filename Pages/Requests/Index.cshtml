@@ -390,11 +390,11 @@
     <h2 class="page-header-title"><loc key="Requests" /></h2>
     @if (Model.IsManager)
     {
-        <p class="page-subtitle"><loc key="ReviewAndApproveTeamRequests" /></p>
+        <p class="page-subtitle"><loc key="@(Model.SwapRequestsHidden ? "ReviewAndApproveTeamTimeOffRequests" : "ReviewAndApproveTeamRequests")" /></p>
     }
     else
     {
-        <p class="page-subtitle"><loc key="ViewYourRequests" /></p>
+        <p class="page-subtitle"><loc key="@(Model.SwapRequestsHidden ? "ViewYourTimeOffRequests" : "ViewYourRequests")" /></p>
     }
 </div>
 
@@ -429,6 +429,8 @@
             <span class="count-badge" style="margin-inline-start: 0.5rem;" aria-label="@Model.TimeOff.Count @Localizer["Requests"]">@Model.TimeOff.Count</span>
         }
     </button>
+    @if (!Model.SwapRequestsHidden)
+    {
     <button class="tab-button"
             id="tab-btn-swaps"
             data-tab="swaps"
@@ -442,6 +444,7 @@
             <span class="count-badge" style="margin-inline-start: 0.5rem;" aria-label="@Model.Swaps.Count @Localizer["Requests"]">@Model.Swaps.Count</span>
         }
     </button>
+    }
     <button class="tab-button"
             id="tab-btn-approved"
             data-tab="approved"
@@ -566,6 +569,9 @@
 </div>
 
 <!-- ✅ Phase 18: Tab Panel 2 - Pending Swaps -->
+@* Hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default). *@
+@if (!Model.SwapRequestsHidden)
+{
 <div class="tab-panel" id="tab-swaps" role="tabpanel" aria-labelledby="tab-btn-swaps" tabindex="0">
     <div class="requests-section">
         <div class="section-header">
@@ -663,6 +669,7 @@
     }
     </div>
 </div>
+}
 
 <!-- ✅ Phase 18: Tab Panel 3 - Approved Time-Off -->
 <div class="tab-panel" id="tab-approved" role="tabpanel" aria-labelledby="tab-btn-approved" tabindex="0">
@@ -800,7 +807,8 @@
         document.addEventListener('DOMContentLoaded', function() {
             const tabButtons = document.querySelectorAll('.tab-button[role="tab"]');
             const tabPanels = document.querySelectorAll('.tab-panel[role="tabpanel"]');
-            const tabList = ['timeoff', 'swaps', 'approved'];
+            // Built from the buttons actually on the page: the swaps tab is absent while shift swaps are hidden, and tabList[i] must stay the i-th button's tab.
+            const tabList = Array.from(tabButtons).map(btn => btn.dataset.tab);
 
             function showTab(tabName, focusTab = false) {
                 // Update buttons with ARIA attributes

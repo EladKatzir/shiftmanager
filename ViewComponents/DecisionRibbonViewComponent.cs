@@ -19,11 +19,13 @@ public class DecisionRibbonViewComponent : ViewComponent
 {
     private readonly AppDbContext _db;
     private readonly IGrantService _grantService;
+    private readonly IFeatureFlagService _featureFlagService;
 
-    public DecisionRibbonViewComponent(AppDbContext db, IGrantService grantService)
+    public DecisionRibbonViewComponent(AppDbContext db, IGrantService grantService, IFeatureFlagService featureFlagService)
     {
         _db = db;
         _grantService = grantService;
+        _featureFlagService = featureFlagService;
     }
 
     public async Task<IViewComponentResult> InvokeAsync()
@@ -50,7 +52,9 @@ public class DecisionRibbonViewComponent : ViewComponent
 
         // Phase 2: Check grants instead of roles
         bool canApproveVacations = await _grantService.HasGrantAsync(userId, "ApproveVacations");
-        bool canApproveSwaps = await _grantService.HasGrantAsync(userId, "ApproveSwaps");
+        // Shift swap requests are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default): they are neither counted nor a reason to show the ribbon.
+        bool canApproveSwaps = !await ShiftSwapVisibility.IsHiddenAsync(_featureFlagService)
+            && await _grantService.HasGrantAsync(userId, "ApproveSwaps");
 
         if (!canApproveVacations && !canApproveSwaps)
         {

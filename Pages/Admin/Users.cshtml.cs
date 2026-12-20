@@ -200,6 +200,8 @@ public partial class UsersModel : LocalizedPageModel
 
     [BindProperty, EmailAddress] public string NewEmail { get; set; } = string.Empty;
     [BindProperty] public string NewDisplayName { get; set; } = string.Empty;
+    /// <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows. Stored as the profile editor stores it.</summary>
+    [BindProperty] public string? NewCertifications { get; set; }
     [BindProperty] public string NewPassword { get; set; } = string.Empty;
     [BindProperty] public string NewRole { get; set; } = "Employee";
     [BindProperty] public int? NewRoleTemplateId { get; set; }
@@ -955,6 +957,9 @@ public partial class UsersModel : LocalizedPageModel
         if (NewDisplayName.Length > 200)
         { Error = _localizer["Error_DisplayNameTooLong"]; return Page(); }
 
+        if (NewCertifications != null && NewCertifications.Length > QualificationsParser.MaxTypedLength)
+        { Error = _localizer["Error_CertificationsTooLong"]; return Page(); }
+
         if (NewPassword.Length < 6)
         { Error = _localizer["Error_PasswordTooShort"]; return Page(); }
 
@@ -1113,7 +1118,8 @@ public partial class UsersModel : LocalizedPageModel
             HasCompletedOnboarding = true, // Admin-created users skip onboarding
             PasswordHash = h,
             PasswordSalt = s,
-            JobTypeId = NewJobTypeId
+            JobTypeId = NewJobTypeId,
+            Certifications = QualificationsParser.ToStoredValue(NewCertifications)
         };
         _db.Users.Add(newUser);
         {
@@ -3053,6 +3059,7 @@ public partial class UsersModel : LocalizedPageModel
                 DepartmentId = joinRequest.DepartmentId,
                 Role = approveTemplate?.DerivedUserRole ?? joinRequest.RequestedRole,
                 RoleTemplateId = approveTemplate?.Id,
+                Certifications = joinRequest.Certifications,
                 IsActive = true
             };
 
@@ -3415,6 +3422,7 @@ public partial class UsersModel : LocalizedPageModel
                     JobTypeId = joinRequest.JobTypeId,
                     Role = batchTemplate?.DerivedUserRole ?? assignedRole,
                     RoleTemplateId = batchTemplate?.Id,
+                    Certifications = joinRequest.Certifications,
                     IsActive = true
                 };
 

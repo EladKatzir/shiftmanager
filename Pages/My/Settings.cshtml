@@ -4,6 +4,8 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
+@{ var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags); }
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["My_Settings"];
@@ -435,7 +437,7 @@
                     <input type="checkbox" asp-for="IncludePendingRequests" />
                     <div class="checkbox-label">
                         <div class="checkbox-title">⏳ <loc key="Settings_IncludeRequests" /></div>
-                        <div class="checkbox-description"><loc key="Settings_IncludeRequests_Desc" /></div>
+                        <div class="checkbox-description"><loc key="@(swapRequestsHidden ? "Settings_IncludeRequests_Desc_NoSwaps" : "Settings_IncludeRequests_Desc")" /></div>
                     </div>
                 </label>
 

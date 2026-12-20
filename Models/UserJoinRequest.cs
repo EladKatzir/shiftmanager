@@ -93,6 +93,12 @@ public class UserJoinRequest : IBelongsToCompany
     /// </summary>
     public string? AuthMethod { get; set; }
 
+    /// <summary>
+    /// The optional certifications the applicant typed on the access request form, already in the stored shape of
+    /// <see cref="AppUser.Certifications"/> (a JSON array of strings); null when left empty. Copied to the new user on approval.
+    /// </summary>
+    public string? Certifications { get; set; }
+
     // Navigation properties
     public Company? Company { get; set; }
     public JobType? JobType { get; set; }

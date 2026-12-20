@@ -39,6 +39,9 @@ public sealed class AuditCoverageRestV1Tests : IDisposable
         _kit.AddUser(11, "Eli Katz");
         _kit.Double<IFeatureFlagService>()
             .Setup(f => f.IsEnabledAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(true);
+        // the swap tests below pin the swap endpoints' audit rows, so shift swaps are switched ON here (the global hide flag is seeded ON).
+        _kit.Double<IFeatureFlagService>()
+            .Setup(f => f.IsEnabledAsync(ShiftManager.Data.SeedData.FeatureFlagSeed.Flags.HideShiftSwapRequests, It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(false);
     }
 
     public void Dispose() => _kit.Dispose();
@@ -243,6 +246,30 @@ public sealed class AuditCoverageRestV1Tests : IDisposable
         await _kit.Db.SaveChangesAsync();
         _kit.Db.ChangeTracker.Clear();
         return swap.Id;
+    }
+
+    [Fact]
+    public async Task Swaps_WhileTheHideFlagIsOn_EveryEndpointAnswers404_AndWritesNothing()
+    {
+        var (_, slot) = _kit.AddShift(Day, 10);
+        var swapId = await SwapAsync(slot);
+        _kit.Double<IFeatureFlagService>()
+            .Setup(f => f.IsEnabledAsync(ShiftManager.Data.SeedData.FeatureFlagSeed.Flags.HideShiftSwapRequests, It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(true);
+        var api = Swaps(actor: KeyOwner);
+
+        var results = new IActionResult[]
+        {
+            await api.ListSwapRequests(),
+            await api.GetSwapRequest(swapId),
+            await api.CreateSwapRequest(new CreateSwapRequestDto { FromAssignmentId = slot, ToUserId = 11, Reason = "x" }),
+            await api.ApproveSwapRequest(swapId),
+            await api.DeclineSwapRequest(swapId, new DeclineSwapRequestDto { DeclineReason = "x" }),
+            await api.DeleteSwapRequest(swapId)
+        };
+
+        results.Should().AllBeOfType<NotFoundObjectResult>("the REST API is behind the same switch as the screens");
+        _kit.Audit.Entries.Should().BeEmpty();
+        (await _kit.Db.SwapRequests.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == swapId)).Status.Should().Be(RequestStatus.Pending);
     }
 
     [Fact]

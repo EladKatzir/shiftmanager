@@ -154,8 +154,8 @@ public sealed class PersonalTimelineLocalizedTitlesTests : IDisposable
         using (UiCulture.Set("he-IL"))
         {
             var item = (await TimelineAsync(PersonShiftWorld.Trainee)).Items.Single(i => i.SubType == "shadowing");
-            item.Title.Should().Be("משמרת — אחמש בוקר (צל)");
-            item.Metadata.Should().Be("צל: User 20");
+            item.Title.Should().Be("משמרת — אחמש בוקר (חפיפה)");
+            item.Metadata.Should().Be("חפיפה: User 20");
         }
         using (UiCulture.Set("en-US"))
         {

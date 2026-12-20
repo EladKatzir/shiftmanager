@@ -20,7 +20,7 @@
     @* Page Header *@
     <div class="page-header">
         <h1 class="page-title"><icon name="file-text" /> <loc key="MyRequests" /></h1>
-        <p class="page-subtitle"><loc key="ManageYourTimeOffAndShiftSwaps" /></p>
+        <p class="page-subtitle"><loc key="@(Model.SwapRequestsHidden ? "ManageYourTimeOffRequests" : "ManageYourTimeOffAndShiftSwaps")" /></p>
     </div>
 
     @* Inline alerts removed - feedback now flows through the unified _Layout.cshtml bridge *@
@@ -44,7 +44,9 @@
                 </div>
             </div>
 
-            @* Shift Swap Request Form *@
+            @* Shift Swap Request Form - hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default) *@
+            @if (!Model.SwapRequestsHidden)
+            {
             <div class="card">
                 <div class="card-header">
                     <h3 class="card-title"><icon name="refresh-cw" size="sm" /> <loc key="RequestShiftSwap" /></h3>
@@ -87,6 +89,7 @@
                     }
                 </div>
             </div>
+            }
         </div>
     </div>
 
@@ -158,7 +161,9 @@
                 </div>
             </div>
 
-            @* Swap Requests History *@
+            @* Swap Requests History - hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default) *@
+            @if (!Model.SwapRequestsHidden)
+            {
             <div class="card">
                 <div class="card-header">
                     <h3 class="card-title"><loc key="MySwapRequests" /></h3>
@@ -204,6 +209,7 @@
                     }
                 </div>
             </div>
+            }
         </div>
     </div>
 </div>

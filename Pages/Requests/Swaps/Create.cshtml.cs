@@ -14,6 +14,7 @@ using System.Security.Claims;
 namespace ShiftManager.Pages.Requests.Swaps;
 
 [Authorize]
+[HiddenWhenShiftSwapsHidden]
 public class CreateModel : LocalizedPageModel
 {
     private readonly AppDbContext _db;

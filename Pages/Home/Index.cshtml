@@ -5,10 +5,13 @@
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
 @inject ShiftManager.Services.ILocalizationService Localization
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
 @{
     ViewData["Title"] = Localizer["Home"];
     Layout = "_Layout";
     var firstName = Model.FirstName;
+    // Shift swap requests are hidden for everyone while FF_HIDE_SHIFT_SWAP_REQUESTS is ON (the default): no Pending Swaps counter.
+    var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags);
 }
 
 @* ✅ Breadcrumb *@
@@ -248,6 +251,8 @@
                     </div>
                 </div>
                 </a>
+                @if (!swapRequestsHidden)
+                {
                 <a href="/Requests/Index" class="card-link">
                 <div class="card card--metric">
                     <div class="card-body" style="text-align: center;">
@@ -256,6 +261,7 @@
                     </div>
                 </div>
                 </a>
+                }
             </div>
         </div>
     }
@@ -296,6 +302,8 @@
                     </div>
                 </div>
                 </a>
+                @if (!swapRequestsHidden)
+                {
                 <a href="/Requests/Index" class="card-link">
                 <div class="card card--metric">
                     <div class="card-body" style="text-align: center;">
@@ -304,6 +312,7 @@
                     </div>
                 </div>
                 </a>
+                }
             </div>
         </div>
 

@@ -1859,7 +1859,7 @@
     <value>שעות</value>
   </data>
   <data name="Shadowing" xml:space="preserve">
-    <value>צל</value>
+    <value>חפיפה</value>
   </data>
   <data name="TraineeLabel" xml:space="preserve">
     <value>מתלמד</value>
@@ -18677,7 +18677,7 @@
     <value>משמרת — {0}</value>
   </data>
   <data name="Timeline_ShiftTitleShadowing" xml:space="preserve">
-    <value>משמרת — {0} (צל)</value>
+    <value>משמרת — {0} (חפיפה)</value>
   </data>
   <data name="Timeline_Training" xml:space="preserve">
     <value>חפיפה: {0}</value>
@@ -18686,7 +18686,7 @@
     <value>{0:F1} שעות</value>
   </data>
   <data name="Timeline_Shadowing" xml:space="preserve">
-    <value>צל: {0}</value>
+    <value>חפיפה: {0}</value>
   </data>
   <data name="Timeline_Vacation" xml:space="preserve">
     <value>חופשה</value>
@@ -19647,5 +19647,35 @@
   </data>
   <data name="Tabs_DeleteConfirmOwnCategories" xml:space="preserve">
     <value>הקטגוריות הפרטיות של הלשונית ({0}) יימחקו יחד איתה; סוגי המשמרת שבהן לא יימחקו.</value>
+  </data>
+  <data name="ManageYourTimeOffRequests" xml:space="preserve">
+    <value>נהל את בקשות החופש שלך</value>
+  </data>
+  <data name="ReviewAndApproveTeamTimeOffRequests" xml:space="preserve">
+    <value>סקור ואשר בקשות חופש מהצוות שלך</value>
+  </data>
+  <data name="ViewYourTimeOffRequests" xml:space="preserve">
+    <value>צפה בבקשות החופש הממתינות והמאושרות שלך</value>
+  </data>
+  <data name="Section_RequestsApprovalsTimeOffDesc" xml:space="preserve">
+    <value>ניהול בקשות חופשה</value>
+  </data>
+  <data name="Onboarding_Feature_RequestsDesc_NoSwaps" xml:space="preserve">
+    <value>הגש בקשות חופשה לאישור המנהל.</value>
+  </data>
+  <data name="Settings_IncludeRequests_Desc_NoSwaps" xml:space="preserve">
+    <value>בקשות חופשה ממתינות לאישור</value>
+  </data>
+  <data name="Help_Roles_Employee_A_NoSwaps" xml:space="preserve">
+    <value>חיילים יכולים לצפות במשמרות ובלוחות הזמנים שלהם, לשלוח בקשות חופשה, לצפות בשיוכי תורנויות, לעדכן את הפרופיל שלהם, ולראות את לוח הסקירה של הצוות.</value>
+  </data>
+  <data name="Help_Roles_Manager_A_NoSwaps" xml:space="preserve">
+    <value>מנהלים יכולים לעשות את כל מה שחייל יכול, בנוסף: לשבץ ולהסיר שיבוצי משמרות, לאשר או לדחות בקשות חופשה, לנהל משתמשים בדסק שלהם, לצפות ביומני ביקורת, ולהגדיר סוגי משמרות ותורנויות.</value>
+  </data>
+  <data name="HelpNav_PersonaDesc_Employee_NoSwaps" xml:space="preserve">
+    <value>השבוע שלך, חופשות, והפרופיל שלך. אתה נמצא בבית, הלוח שלי, בקשות ואישי. הפעמון בסרגל העליון מחזיק את ההתראות שלך.</value>
+  </data>
+  <data name="Email_AccountApprovedNextSteps_NoSwaps" xml:space="preserve">
+    <value>לאחר ההתחברות, תוכל לצפות בלוח הזמנים שלך, לבקש חופשה ועוד.</value>
   </data>
 </root>

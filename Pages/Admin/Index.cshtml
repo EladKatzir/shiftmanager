@@ -4,9 +4,11 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @inject IStringLocalizer<SharedResources> Localizer
+@inject ShiftManager.Services.IFeatureFlagService FeatureFlags
 @{
     Layout = "_Layout";
     ViewData["Title"] = Localizer["AdminHub_Title"];
+    var swapRequestsHidden = await ShiftManager.Services.ShiftSwapVisibility.IsHiddenAsync(FeatureFlags);
 }
 
 @* Breadcrumb *@
@@ -341,7 +343,7 @@
             <div class="tool-icon"><icon name="edit" /></div>
             <div class="tool-content">
                 <h3><loc key="Section_RequestsApprovals">Requests & Approvals</loc></h3>
-                <p><loc key="Section_RequestsApprovalsDesc">Time-off and swap request management</loc></p>
+                <p><loc key="@(swapRequestsHidden ? "Section_RequestsApprovalsTimeOffDesc" : "Section_RequestsApprovalsDesc")" /></p>
             </div>
             <div class="tool-arrow">→</div>
         </a>
