@@ -534,6 +534,10 @@ public class IndexModel : LocalizedPageModel
         var noteCount = await _tabService.GetAnnotationCountAsync(tabId);
         if (noteCount > 0)
             message += " " + string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_DeleteConfirmNotes"], noteCount);
+        // The tab's own (private) categories are deleted with it; its shift types are not.
+        var ownCategoryCount = (await _tabService.GetOwnCategoriesForTabAsync(tabId))?.Count ?? 0;
+        if (ownCategoryCount > 0)
+            message += " " + string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_DeleteConfirmOwnCategories"], ownCategoryCount);
         return new JsonResult(new { ok = true, message });
     }
 

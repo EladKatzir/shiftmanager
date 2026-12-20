@@ -4991,7 +4991,7 @@
     <value>משמרת ערב</value>
   </data>
   <data name="ShiftType_OFFLINE_Name" xml:space="preserve">
-    <value>לא מקוון</value>
+    <value>אופליין</value>
   </data>
 
   <!-- Admin Hub -->
@@ -5242,7 +5242,7 @@
     <value>משהו השתבש</value>
   </data>
   <data name="Error_Network" xml:space="preserve">
-    <value>אתה במצב לא מקוון</value>
+    <value>אתה במצב אופליין</value>
   </data>
   <data name="Error_SessionExpiring" xml:space="preserve">
     <value>הפגישה תפוג בעוד {0}</value>
@@ -6848,7 +6848,7 @@
     <comment>A-015 - Status badge for active</comment>
   </data>
   <data name="Status_Offline" xml:space="preserve">
-    <value>לא מקוון</value>
+    <value>אופליין</value>
     <comment>A-015 - Status badge for offline</comment>
   </data>
   <data name="Status_Custom" xml:space="preserve">
@@ -7358,7 +7358,7 @@
 
   <!-- B-050: Offline/Flaky Network Handling -->
   <data name="Offline_Banner" xml:space="preserve">
-    <value>אתה במצב לא מקוון. השינויים יסונכרנו כשהחיבור יחזור.</value>
+    <value>אתה במצב אופליין. השינויים יסונכרנו כשהחיבור יחזור.</value>
     <comment>B-050 - Offline banner message</comment>
   </data>
   <data name="Offline_QueuedActions" xml:space="preserve">
@@ -7382,7 +7382,7 @@
     <comment>B-050 - Connection restored message</comment>
   </data>
   <data name="Offline_ConflictDetected" xml:space="preserve">
-    <value>רשומה זו שונתה בזמן שהיית במצב לא מקוון. ייתכן שיש צורך לבדוק את השינויים שלך.</value>
+    <value>רשומה זו שונתה בזמן שהיית במצב אופליין. ייתכן שיש צורך לבדוק את השינויים שלך.</value>
     <comment>B-050 - Conflict detected message</comment>
   </data>
   <data name="Offline_FormQueued" xml:space="preserve">
@@ -7394,7 +7394,7 @@
     <comment>B-050 - Retry later message</comment>
   </data>
   <data name="Offline_TimeoutSuggestOffline" xml:space="preserve">
-    <value>הבקשה נכשלה בגלל זמן קצוב. ייתכן שאתה במצב לא מקוון או שיש לך חיבור איטי.</value>
+    <value>הבקשה נכשלה בגלל זמן קצוב. ייתכן שאתה במצב אופליין או שיש לך חיבור איטי.</value>
     <comment>B-050 - Timeout suggests offline message</comment>
   </data>
   <data name="Offline_QueueCleared" xml:space="preserve">
@@ -9764,7 +9764,7 @@
     <value>איוש</value>
   </data>
   <data name="Offline_SavedOffline" xml:space="preserve">
-    <value>נשמר במצב לא מקוון</value>
+    <value>נשמר במצב אופליין</value>
   </data>
   <data name="Roster_Loading" xml:space="preserve">
     <value>טוען עובדים...</value>
@@ -16021,8 +16021,8 @@
   <data name="FP_Btn_ServerError" xml:space="preserve"><value>שרת: TempData שגיאה</value></data>
   <data name="FP_Pattern2_Title" xml:space="preserve"><value>דפוס 2 — ErrorStates (רשת / ניסיון חוזר)</value></data>
   <data name="FP_Pattern2_Desc" xml:space="preserve"><value>משטח שגיאות רשת ייעודי: באנר לא-מקוון מתמיד, טוסט עם ניסיון חוזר, דיאלוג התנגשויות.</value></data>
-  <data name="FP_Label_OfflineBanner" xml:space="preserve"><value>מוצג (באנר לא מקוון)</value></data>
-  <data name="FP_Sample_Offline" xml:space="preserve"><value>אתה כרגע לא מקוון. חלק מהיכולות עשויות להיות לא זמינות.</value></data>
+  <data name="FP_Label_OfflineBanner" xml:space="preserve"><value>מוצג (באנר אופליין)</value></data>
+  <data name="FP_Sample_Offline" xml:space="preserve"><value>אתה כרגע אופליין. חלק מהיכולות עשויות להיות לא זמינות.</value></data>
   <data name="FP_Btn_SimulateNetworkError" xml:space="preserve"><value>הדמה שגיאת רשת</value></data>
   <data name="FP_Btn_SimulateTimeout" xml:space="preserve"><value>הדמה פקיעה</value></data>
   <data name="FP_Btn_Simulate403" xml:space="preserve"><value>הדמה 403</value></data>
@@ -19644,5 +19644,8 @@
   </data>
   <data name="Tabs_Error_CategoryName" xml:space="preserve">
     <value>הזינו שם קטגוריה באורך של עד 60 תווים שעוד לא בשימוש.</value>
+  </data>
+  <data name="Tabs_DeleteConfirmOwnCategories" xml:space="preserve">
+    <value>הקטגוריות הפרטיות של הלשונית ({0}) יימחקו יחד איתה; סוגי המשמרת שבהן לא יימחקו.</value>
   </data>
 </root>
